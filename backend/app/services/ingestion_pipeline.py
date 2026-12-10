@@ -1420,14 +1420,7 @@ class IngestionPipeline:
         """
         if not duplicate_groups:
             return []
-        raw_coordinates = {
-            row.id: (row.row_index, row.column_name)
-            for row in self._db.query(
-                MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name
-            )
-            .filter(MeasurementRaw.job_id == job.id)
-            .all()
-        }
+        raw_coordinates = self._raw_coordinates(job.id)
         described = [
             {
                 "metric": metric_code,
@@ -1442,6 +1435,14 @@ class IngestionPipeline:
             key=lambda group: (group["metric"], group["acquisition_id"], group["time_hours"])
         )
         return described
+
+    def _raw_coordinates(self, job_id: UUID) -> dict[UUID, tuple[int, str]]:
+        rows = (
+            job_raw_measurements_query(self._db, job_id)
+            .with_entities(MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name)
+            .all()
+        )
+        return {row.id: (row.row_index, row.column_name) for row in rows}
 
     def _step_curate(
         self,
@@ -1470,18 +1471,9 @@ class IngestionPipeline:
             )
             .all()
         )
-        raw_rows = (
-            self._db.query(MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name)
-            .join(
-                MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
-            )
-            .filter(
-                MeasurementNormalized.job_id == job.id,
-                MeasurementNormalized.unit_resolution.notin_(UNCURATABLE_UNIT_STATES),
-            )
-            .all()
-        )
-        raw_map = {r.id: r for r in raw_rows}
+        # Normalized lineage guarantees the same job as the raw row. Separate job lookups
+        # prevent a quadratic nested loop on tables whose statistics lag behind bulk inserts.
+        raw_coordinates = self._raw_coordinates(job.id) if norm_rows else {}
 
         type_ids = {n.measurement_type_id for n in norm_rows}
         types = (
@@ -1497,7 +1489,7 @@ class IngestionPipeline:
 
         curated_batch = []
         for norm in norm_rows:
-            raw = raw_map[norm.raw_measurement_id]
+            row_index, column_name = raw_coordinates[norm.raw_measurement_id]
             mt = type_map.get(norm.measurement_type_id)
             unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
 
@@ -1508,7 +1500,7 @@ class IngestionPipeline:
                     acquisition_id=norm.acquisition_id,
                     acquisition_source_segment_id=norm.acquisition_source_segment_id,
                     observation_origin=source_cell_origin(
-                        norm.data_source_id, raw.row_index, raw.column_name
+                        norm.data_source_id, row_index, column_name
                     ),
                     file_id=file_id,
                     run_id=run_id,
@@ -1529,9 +1521,7 @@ class IngestionPipeline:
                     quality=norm.quality,
                     measurement_metadata={
                         "variable_name": mt.code if mt is not None else "",
-                        "variable_display_name": (
-                            self._column_labels.get(raw.column_name, raw.column_name) if raw else ""
-                        ),
+                        "variable_display_name": self._column_labels.get(column_name, column_name),
                         "unit_symbol": unit_symbol,
                     },
                     normalized_measurement_id=norm.id,
