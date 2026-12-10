@@ -145,7 +145,7 @@ def test_preview_corpus_publishes_demo_balances_within_scoring_limits(
     sidecar = _preview_studies(entries)
 
     monkeypatch.setenv("AUTH_MODE", "jwt")
-    client = api_client(base_url="https://testserver")
+    client = api_client(base_url="https://localhost")
     login = client.post(
         "/api/auth/login",
         json={"email": author.email, "password": "corpus-fixture-password"},
