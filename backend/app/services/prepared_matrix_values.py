@@ -7,7 +7,7 @@ from uuid import UUID
 
 from app.core.digests import decimal_identity
 from app.core.response_job_status import ResponseJobState
-from app.schemas.experiment_design import ConditionKindInput
+from app.schemas.experiment_design import ConditionKindInput, TreatmentFactorValue
 from app.schemas.prepared_study import (
     FilterCoverage,
     FilterExclusion,
@@ -52,7 +52,7 @@ class TreatmentLevel(NamedTuple):
         return {**self.level._asdict(), "factor_version_id": self.factor_version_id}
 
 
-def treatment_level(item: PreparedCondition) -> TreatmentLevel:
+def treatment_level(item: PreparedCondition | TreatmentFactorValue) -> TreatmentLevel:
     """Identify a planned or recorded treatment level without rounding its value."""
     return TreatmentLevel(
         FactorLevel(

@@ -159,6 +159,41 @@ The visual artifact in
 [`fixtures/run-comparison-ui-screenshot.png`](fixtures/run-comparison-ui-screenshot.png)
 was captured from `/analytics/compare` against a local mock API.
 
+## Treatments
+
+`GET /api/experiments/{experiment_id}/treatments` lists comparison groups for the
+experiment's home and current reference runs. The workspace viewer role and the delegated
+`experiments:read` scope can read it. An experiment outside the selected workspace returns
+`404 {"detail": {"code": "not_found"}}`.
+
+The page carries `treatments`, `total`, `limit`, and `offset`. `limit` defaults to 50
+and accepts 1 through 200. `total` counts entries across all pages. Each entry carries
+an opaque `id`, a `label`, a `kind`, `factor_values`, and `run_ids`. Runs are ordered by
+planned unit position, then reference position, then run ID, with absent positions
+last. An entry takes the position of its first run. Pagination keeps each entry whole.
+
+- `planned` pools home runs with open bindings and equal planned values for every active
+  factor. It compares unsuperseded assignments by factor ID, value and measurement unit,
+  with exact decimal equality. It pools across factor versions, blocks and replicate
+  groups. The ID is stable across selections of member runs and changes to factor order.
+  The label joins current factor names, assigned values and available unit symbols in
+  factor position order with ` · `.
+- `incomplete_planned_values` identifies a bound run that lacks one or more active factor
+  values or has no active planned values at all.
+- `retired_unit` identifies a home run whose latest binding was to a unit now retired.
+- `no_binding` identifies a home run without an open binding or a latest retired unit.
+- `reference_run` identifies a current reference. Its home design is outside this read.
+
+Each of the last four kinds has one run, labeled with the run's name. The incomplete
+and retired entries include their available current planned values. Every factor value
+includes the stable factor ID, pinned version ID and name, canonical decimal text or a
+categorical value, unit ID and symbol when present, and the dimensionless flag. A planned
+entry reports the assignment metadata of its first run.
+
+When the grouping service receives a run selection, it accepts home runs and current
+references of the experiment. A visible selected run outside that cohort returns
+`422 comparison_treatment_experiments`.
+
 ## Verification
 
 Use these checks from the documented working directory:

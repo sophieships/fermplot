@@ -38,6 +38,7 @@ from app.schemas.experiment_design import (
     FactorRead,
     FactorVersionRead,
     PlannedUnitRead,
+    TreatmentListResponse,
     UnitBatch,
     UnitListResponse,
 )
@@ -49,8 +50,36 @@ from app.services.experiment_design import (
     edit_factors,
     edit_units,
 )
+from app.services.experiment_treatments import resolve_treatments
 
 router = APIRouter(route_class=batch_validation_route())
+
+
+@router.get(
+    "/experiments/{experiment_id}/treatments",
+    response_model=TreatmentListResponse,
+    operation_id="list_experiment_treatments",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_treatments(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    limit: int = Query(50, ge=1, le=200),
+    offset: Offset = 0,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db),
+) -> TreatmentListResponse:
+    """List the experiment's treatments and their run membership."""
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
+    treatments = resolve_treatments(db, experiment_id, workspace_id=workspace_id)
+    return TreatmentListResponse(
+        treatments=treatments[offset : offset + limit],
+        total=len(treatments),
+        limit=limit,
+        offset=offset,
+    )
 
 
 def _factor_visibility(

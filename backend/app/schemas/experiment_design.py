@@ -19,7 +19,7 @@ from app.core.listing import OffsetPage
 from app.core.numeric_cells import PLAIN_DECIMAL
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.choice_coverage import NotAChoice
-from app.schemas.common import JsonInteger
+from app.schemas.common import JsonInteger, ResponseModel
 from app.schemas.experiments import LongText, Program
 
 FactorKindInput = Literal["numeric", "categorical"]
@@ -27,6 +27,39 @@ ConditionKindInput = Literal["planned", "recorded"]
 SampleRoleInput = Literal["treatment", "control", "blank"]
 DesignRoleInput = Literal["factorial", "center_point", "validation", "unspecified"]
 ReplicateKindInput = Literal["independent", "grouped", "unspecified"]
+TreatmentKind = Literal[
+    "planned", "incomplete_planned_values", "retired_unit", "no_binding", "reference_run"
+]
+
+
+class TreatmentFactorValue(ResponseModel):
+    """A current planned value and the immutable factor definition it uses."""
+
+    factor_id: UUID
+    factor_version_id: UUID
+    factor_name: str
+    value_numeric: str | None
+    value_categorical: str | None
+    unit_id: UUID | None
+    unit_symbol: str | None
+    dimensionless: bool
+
+
+class TreatmentRead(ResponseModel):
+    """A comparison group or a run that stands alone for the stated reason."""
+
+    id: str
+    label: str
+    kind: TreatmentKind
+    factor_values: list[TreatmentFactorValue]
+    run_ids: list[UUID]
+
+
+class TreatmentListResponse(OffsetPage):
+    """One page of an experiment's comparison groups."""
+
+    paging_after = "treatments"
+    treatments: list[TreatmentRead]
 
 
 def stored_decimal(value: str | None, what: str) -> str | None:

@@ -363,6 +363,10 @@ factor value belongs to the binding of the run that produced it. If a different 
 the unit, it keeps the unit's planned value and has its own recorded value once entered.
 _Avoid_: condition, level, setpoint
 
+**Treatment**:
+Runs that fill planned units in one experiment with the same complete planned factor values.
+Blocks and replicate groups pool into the same treatment.
+
 **Replicate**:
 One of several planned units with the same planned factor values. A replicate can stay
 empty. Each filled replicate has its own run.

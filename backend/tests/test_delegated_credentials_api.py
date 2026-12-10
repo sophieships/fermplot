@@ -226,6 +226,9 @@ ALLOWED_REQUESTS = {
     "GET /api/experiments/{experiment_id}/responses": Probe(
         "get", f"/api/experiments/{STUDY}/responses", 200
     ),
+    "GET /api/experiments/{experiment_id}/treatments": Probe(
+        "get", f"/api/experiments/{STUDY}/treatments", 200
+    ),
     "POST /api/experiments": Probe(
         "post", "/api/experiments", 404, _study_body_with_missing_predecessor, keyed=True
     ),

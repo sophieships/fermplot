@@ -59,6 +59,9 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/experiments/{experiment_id}/responses": DelegatedAllowance(
         frozenset({"experiments:read"}), WORKSPACE_MODE
     ),
+    "GET /api/experiments/{experiment_id}/treatments": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
     "POST /api/experiments": DelegatedAllowance(frozenset({"experiments:draft"}), WORKSPACE_MODE),
     "PUT /api/experiments/{experiment_id}/analysis-plan": DelegatedAllowance(
         frozenset({"experiments:draft"}), WORKSPACE_MODE

@@ -194,6 +194,7 @@
   "GET /api/experiments/{experiment_id}/factors": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/design-units": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/conditions": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/treatments": "workspace_viewer",
   "PUT /api/experiments/{experiment_id}/analysis-plan": "workspace_scientist",
   "PUT /api/experiments/{experiment_id}/factors": "workspace_scientist",
   "PUT /api/experiments/{experiment_id}/design-units": "workspace_scientist",
