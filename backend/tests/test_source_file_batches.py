@@ -243,7 +243,10 @@ def test_a_batch_with_a_bad_row_is_refused_whole_naming_each_row(batching):
         client, revision_id, [{"source_file_id": first, "new_run_name": "Z", "timezone": "Mars/X"}]
     )
     assert zoned.status_code == 422, zoned.text
-    assert zoned.json()["detail"] == {"code": "invalid_source_file_batch_request"}
+    assert zoned.json()["detail"] == {
+        "code": "invalid_source_file_batch_request",
+        "message": "Check the request fields and try again.",
+    }
 
 
 def test_a_file_only_its_revision_s_layout_reads_is_listed_under_that_revision(batching):
