@@ -93,8 +93,8 @@ substitutes an explicit directory. The suite clears it without deleting it.
 
 `make ci-integration` starts from an empty database. It therefore replays the frozen
 baseline through every revision. `backend/tests/test_schema_baseline.py` checks that the
-structural rows survive and `alembic check` is clean at head. The integration setup
-refuses a database that records a revision unknown to the checkout.
+structural rows survive and `alembic check` is clean at head. Alembic refuses a database
+that records a revision unknown to the checkout.
 
 `make dev-db-rebuild` refuses to connect unless `ENV=development`, workspace enforcement,
 matching application/owner URLs, a known local host and a known development database
