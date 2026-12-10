@@ -7,7 +7,7 @@ import {
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
-import { buildMetricPanelOption, PANEL_WIDTH } from '@/components/charts/metric-panel-option';
+import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
 import type { RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import {
   assignRunColorSlots,
@@ -152,7 +152,6 @@ function panelLines(panel: CohortPanel) {
     events: [],
     productionBand: null,
     xDomain: [0, 1],
-    plotWidthPx: PANEL_WIDTH,
     xMode: 'relative',
     clockOriginMs: null,
     theme: TEST_CHART_THEME,

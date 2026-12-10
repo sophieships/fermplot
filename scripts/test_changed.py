@@ -218,6 +218,7 @@ def gate_plan(
         "ci-doc-style",
         "lint-session-commits",
         "lint-string-refusals",
+        "lint-review-rules",
         "ci-scientific-versions",
         "ci-backend-docstyle",
         "ci-backend-docs-validate",

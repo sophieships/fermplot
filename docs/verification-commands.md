@@ -111,7 +111,7 @@ or the demo data loader, and by hand.
 ## Hosted CI
 
 `.github/workflows/ci.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`,
-`ready_for_review`), pushes to main and manual dispatch. Change detection reads the
+`ready_for_review`, `converted_to_draft`), pushes to main and manual dispatch. Change detection reads the
 live PR head and draft state before selecting work. Obsolete heads skip validation,
 and `Cancel superseded CI runs` cancels same-repository pull-request runs still queued
 or running for an older head. Duplicate events for one ready head queue without canceling each other. A draft
@@ -150,9 +150,9 @@ Other root scripts run the lane holding their tests,
 and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
 untested operations scripts) run none. When the diff can change a scientific result,
 full execution selects the backend lane, whose integration run executes the scientific
-profile and verifies it complete. The backend dependency audit runs on pull requests
-that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
-(`.github/workflows/dependency-audit.yml`). Run the same workflow on demand with
+profile and verifies it complete. `ci.yml` runs the backend dependency audit on pull requests
+that change `backend/pyproject.toml` or `backend/uv.lock`, and
+`.github/workflows/dependency-audit.yml` runs it weekly on main. Run that workflow on demand with
 `gh workflow run dependency-audit.yml --ref <branch>`. It also runs
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
 critical advisory in `frontend/bun.lock`. Dependabot's 7-day cooldown in
@@ -207,8 +207,8 @@ before them. The train removes both labels when it lands or removes a pull reque
 `ci.yml` also takes a `test_files` input, a JSON array of test files, for the train's
 targeted search after a red run (repo-gates#49). A run with it is a probe: it runs only
 the named files that exist in its tree, through the pull-request gate's path-scoped lanes
-(`Merge train probe (named test files)`), and skips every other lane. Nothing sends the
-input until the train's `targeted-input` setting names it.
+(`Merge train probe (named test files)`), and skips every other lane. The train sends it
+(`targeted-input: test_files` in `merge-train.yml`).
 
 ### CI runner selection
 

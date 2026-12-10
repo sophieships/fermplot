@@ -40,6 +40,8 @@ interface MetricHoverCardProps {
   anchor: HoverCardAnchor;
   xMode?: RunTimeAxisMode;
   subtitle?: React.ReactNode;
+  /** The events drawn at the pointer, by name. */
+  events?: readonly string[];
   showRowUnits?: boolean;
   widthPx?: number;
 }
@@ -118,6 +120,7 @@ export function MetricHoverCard({
   anchor,
   xMode = 'relative',
   subtitle,
+  events = [],
   showRowUnits = true,
   widthPx = HOVER_CARD_WIDTH_PX,
 }: MetricHoverCardProps) {
@@ -171,6 +174,11 @@ export function MetricHoverCard({
           </span>
         )}
       </div>
+      {events.length > 0 && (
+        <div className="pt-1 text-xs font-medium text-event" data-testid="hover-card-events">
+          {events.join(' · ')}
+        </div>
+      )}
       {subtitle && (
         <div className="pt-1 pb-0.5 text-xs font-medium" data-testid="hover-card-subtitle">
           {subtitle}

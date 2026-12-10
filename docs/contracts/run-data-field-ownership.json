@@ -155,10 +155,11 @@
     "unit_id": "data_revision+catalog_fingerprint+request",
     "variable_name": "data_revision+catalog_fingerprint+request"
   },
-  "RunEventSummary": {
+  "KindedRunEventSummary": {
     "created_at": "data_revision",
     "created_by": "data_revision",
     "description": "data_revision",
+    "event_kind": "data_revision",
     "event_ts_utc": "data_revision",
     "event_type": "data_revision",
     "id": "data_revision",

@@ -9,6 +9,7 @@ import type {
   RunTimeAxisMode,
   YAxisScale,
 } from '@/components/charts/metric-panel-option';
+import { eventLabelsAt } from '@/components/charts/run-event-markers';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -238,6 +239,7 @@ export function MetricPanelGrid({
           <MetricHoverCard
             hours={cursorHours}
             clockOriginMs={clockOriginMs}
+            events={eventLabelsAt(events, cursorHours)}
             rows={rows}
             slotColor={slotColor}
             anchor={pointer}

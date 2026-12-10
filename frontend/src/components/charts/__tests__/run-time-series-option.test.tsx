@@ -18,7 +18,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../run-time-series-chart';
-import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type { KindedRunEventSummary, RunDataResponse } from '@/lib/api/endpoints/runs';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -955,23 +955,28 @@ function tickLabels(container: HTMLElement): string[] {
     .filter((text) => /^-?\d+(?:\.\d+)?$/.test(text));
 }
 
-const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction', 'harvest'].map(
-  (event_type, index) => ({
-    id: `e${index}`,
-    event_type,
-    event_ts_utc: `2026-01-01T0${index}:00:00Z`,
-    description: null,
-    created_by: null,
-    time_source: 'synthetic' as const,
-    created_at: '2026-01-01T00:00:00Z',
-  })
-);
+const FOUR_EVENTS: KindedRunEventSummary[] = [
+  'inoculation',
+  'feed_start',
+  'induction',
+  'harvest',
+].map((event_type, index) => ({
+  id: `e${index}`,
+  event_type,
+  event_kind: event_type,
+  event_ts_utc: `2026-01-01T0${index}:00:00Z`,
+  description: null,
+  created_by: null,
+  time_source: 'synthetic' as const,
+  created_at: '2026-01-01T00:00:00Z',
+}));
 
-const FOUR_EVENT_LABELS = ['Inoculation', 'Feed start', 'Induction', 'Harvest'];
+// Inoculation is at hour 0: the x axis names it and its rule carries no label.
+const FOUR_EVENT_LABELS = ['Feed start', 'Induction', 'Harvest'];
 
 // Without MarkLineComponent registered, ECharts drops the markers with a console note.
 describe('buildRunTimeSeriesOption event markers render', () => {
-  function optionWithEvents(events: RunEventSummary[]): RunTimeSeriesOption {
+  function optionWithEvents(events: KindedRunEventSummary[]): RunTimeSeriesOption {
     return buildRunTimeSeriesOption(fourUnitRun, defaultAxisAssignment(fourUnitRun.variables), {
       theme: TEST_CHART_THEME,
       width: RENDER_WIDTH,
@@ -986,11 +991,12 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     expect(eventPaths(container).length).toBeGreaterThan(0);
   });
 
-  it('draws one vertical per event, labelled with its type as a word', () => {
+  it('draws one vertical per event but the one the axis is named after, labelled as a word', () => {
     const container = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
 
-    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENT_LABELS.length);
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
+    expect(container.textContent).toContain('Hours from inoculation');
   });
 
   it('keeps the markers when the first variable is hidden from the legend', () => {
@@ -1001,7 +1007,7 @@ describe('buildRunTimeSeriesOption event markers render', () => {
       legend: { ...(option.legend as object), selected: { [firstName]: false } },
     } as RunTimeSeriesOption);
 
-    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENT_LABELS.length);
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
   });
 
