@@ -572,7 +572,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' &&
       (needs.detect-changes.outputs.probe != 'true' || needs.detect-changes.outputs.probe_browser == 'true')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 9
     services:
       postgres: *ci-postgres
