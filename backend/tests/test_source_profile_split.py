@@ -96,15 +96,18 @@ def test_a_split_under_a_revision_it_cannot_read_is_refused_and_creates_nothing(
             rows,
             layout={"layout_profile": PROFILE, "source_profile_revision_id": approved},
         ),
-        _split(client, plate, rows, layout={}),
     ]
+    missing_layout = _split(client, plate, rows, layout={})
 
     assert [(response.status_code, response.json()["detail"]) for response in refused] == [
         (422, {"code": "layout_not_matched"}),
         (409, {"code": "source_profile_revision_not_approved", "state": "proposed"}),
         (422, {"code": "upload_layout_conflict"}),
-        (422, {"code": "invalid_source_file_split_request"}),
     ]
+    assert (missing_layout.status_code, missing_layout.json()["detail"]["code"]) == (
+        422,
+        "invalid_source_file_split_request",
+    )
     assert _counts(engine) == before
     for staged_id in (other_layout, plate):
         assert client.get(f"/api/source-files/{staged_id}").status_code == 200

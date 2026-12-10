@@ -15,14 +15,17 @@ An upload that cannot lock its run in time returns `409 command_busy` with `Retr
 The response model is `FileUploadResponse` (`backend/app/schemas/bioprocess.py`).
 
 `file_kind` selects the parser. Its values are `timeseries` (the default), `assay`, and
-`ambr250_station`. A `timeseries` or `assay` upload takes a `.csv` file whose MIME type
-libmagic reports as CSV or plain text (`validate_mime_type`). Any other type returns `415`.
+`ambr250_station`. A plain `timeseries` or `assay` upload takes a `.csv` file whose MIME
+type libmagic reports as CSV or plain text (`validate_mime_type`). A filename that fails
+the CSV extension check returns `422 upload_csv_extension_unsupported`. An unsupported
+MIME type returns `415`.
 
 `file_kind=ambr250_station` imports one ambr250 station from a `.zip` that
 `scripts/pack_ambr_station.py` builds. The ZIP contains `VariableIdentifiers.txt`,
 `ambr250 Experiment.txt`, and the station's `*.all.csv` history members. The route uses
 `validate_zip_upload` to check the local-header signature and the readability of the
-central directory. It skips libmagic. The route returns `415` if the file is not a ZIP.
+central directory. It skips libmagic. The route returns `422 ambr_zip_extension_unsupported`
+for a filename without the `.zip` extension and `415` if the file is not a readable ZIP.
 
 The route requires `timezone` to name the IANA zone of the station's naive clock. A missing
 zone returns `422 ambr_timezone_required`. A name outside the IANA zones returns
@@ -118,8 +121,10 @@ its own time and the reader creates a new sample without a time. Each result's
 `metadata.measured_at` holds its measurement time in UTC.
 
 The route returns `422 assay_reader_invalid` if the field accompanies another
-`file_kind` or a `layout_profile`, or if it fails validation. The route creates no data
-source in these cases. A file the reader refuses fails the ingestion job permanently.
+`file_kind` or a `layout_profile`, or if it fails validation. A filename with an extension
+the selected reader does not accept returns `422 assay_reader_extension_unsupported`.
+The route creates no data source in these cases. A file the reader refuses fails the
+ingestion job permanently.
 The job gives a `bio_ht_*`, `layout_*`, or plain CSV code naming the row and field.
 The same bytes under another map on the same run return
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,

@@ -423,7 +423,8 @@ def test_a_tab_separated_file_needs_a_profile(ingest_env, client):
     plain = _upload(client, ingest_env, run_id, data, None, filename="export.tsv")
     profiled = _upload(client, ingest_env, run_id, data, TIDY_TAB, filename="export.tsv")
 
-    assert plain.status_code == 400, plain.text
+    assert plain.status_code == 422, plain.text
+    assert plain.json()["detail"]["code"] == "upload_csv_extension_unsupported"
     assert profiled.status_code == 202, profiled.text
     limits = client.get("/api/upload/limits", headers={"Authorization": ingest_env}).json()
     assert limits["accepted_extensions"] == [".csv"]
