@@ -1,0 +1,20 @@
+{
+"test_synth_analysis_scoring": 4.68,
+"test_synth_bacillus": 2.36,
+"test_synth_cho": 4.10,
+"test_synth_data": 1.30,
+"test_synth_ecoli": 1.59,
+"test_synth_element_closure": 0.50,
+"test_synth_layout_matching": 0.09,
+"test_synth_layouts": 0.68,
+"test_synth_ledger": 0.55,
+"test_synth_numerics": 1.57,
+"test_synth_observations": 0.00,
+"test_synth_penicillium": 1.40,
+"test_synth_pichia": 3.12,
+"test_synth_preview": 1.13,
+"test_synth_proposer": 1.22,
+"test_synth_reactor": 0.05,
+"test_synth_short_runs": 0.05,
+"test_synth_yeast": 1.09
+}

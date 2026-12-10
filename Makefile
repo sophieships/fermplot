@@ -183,7 +183,7 @@ ci-backend-unit:
 
 test-synth:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "synth and not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 CI_SHARD_DURATIONS_FILE=synth-durations.json uv run pytest $(UNIT_PYTEST_ARGS) --durations=20 tests -m "synth and not integration"
 
 analysis-scoring:
 	@test -n "$(CORPUS)" || { echo "analysis-scoring requires CORPUS" >&2; exit 1; }
@@ -318,9 +318,10 @@ ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
 
+CI_SCALE_WORKERS ?= 1
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests -m "integration and scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n $(CI_SCALE_WORKERS) --dist=worksteal --durations=0 tests -m "integration and scale"
 
 coverage: test-db-check
 	$(BACKEND_SYNC)

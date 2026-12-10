@@ -126,11 +126,11 @@ to repeat them. The report marks a backend test `flaky` if it passes its serial 
 The original failure still fails CI. Download the JSON report with
 `gh run download <run-id> -n ci-failures`.
 
-Ordinary pull requests run the bounded `make ci-pr` plan in two jobs.
-`Pull-request gate integration (core and selected)` runs `test-integration` on its own
-runner with Postgres. `Pull-request gate (static, selected tests, core set)` runs the
-remaining lanes. Both jobs use the same pull-request event diff, and `CI success`
-requires both to pass. Local `make ci-pr` and `make test-changed` run their bounded
+Ordinary pull requests run the bounded `make ci-pr` plan in three jobs.
+`Pull-request gate (static, selected tests, core set)` runs the static and unit lanes.
+`Pull-request gate integration (core and selected) (1)` and `(2)` split `test-integration`
+across separate runners with Postgres. All three use the same event diff, and `CI success`
+requires all three to pass. Local `make ci-pr` and `make test-changed` run their bounded
 lanes together.
 
 The hosted bounded gate installs the backend test and lint groups.
@@ -239,10 +239,10 @@ path-scoped lanes to run only the named files in its tree
 
 Each job specifies a GitHub-hosted runner: `ubuntu-24.04`, `ubuntu-latest`, or
 `ubuntu-24.04-arm` for the arm64 image builds in `publish-images.yml`.
-Every job in `ci.yml` uses `ubuntu-24.04`. The two bounded pull-request gate jobs
-run on separate `ubuntu-24.04` runners so integration tests have their own CPU capacity.
-Merge-train runs use the full-mode jobs. The backend jobs use `ubuntu-24.04`
-for compiler compatibility with `pygraphviz` 1.14.
+Every job in `ci.yml` uses `ubuntu-24.04`, which supports `pygraphviz` 1.14.
+The bounded pull-request gate runs static and unit checks on one runner and integration
+on two. The synthetic-data suite runs on three runners. Both splits use committed
+test durations. Merge-train runs use the full-mode jobs.
 
 Maintainer approval applies to a new contributor's first workflow run. A fork pull
 request merges through a [carrier branch](ops/fork-pull-requests.md).

@@ -19,7 +19,13 @@ def _pytest(*args, **env):
     clean = {
         key: value
         for key, value in os.environ.items()
-        if key not in {"TEST_DATABASE_URL", "TEST_MIGRATION_DATABASE_URL", "PYTEST_ADDOPTS"}
+        if key
+        not in {
+            "TEST_DATABASE_URL",
+            "TEST_MIGRATION_DATABASE_URL",
+            "PYTEST_ADDOPTS",
+            "CORE_ONLY_TEST_PATHS",
+        }
         and not key.startswith(("PYTEST_XDIST", "CI_SHARD"))
     }
     return subprocess.run(
@@ -33,8 +39,9 @@ def _pytest(*args, **env):
     ).stdout
 
 
-def _collected(**env):
-    return [line for line in _pytest("--collect-only", *FILES, **env).splitlines() if "::" in line]
+def _collected(*paths, **env):
+    output = _pytest("--collect-only", *(paths or FILES), **env)
+    return [line for line in output.splitlines() if "::" in line]
 
 
 def test_the_shards_together_collect_every_test_once_and_never_split_a_file(tmp_path):
@@ -67,6 +74,23 @@ def test_the_split_record_changes_when_a_different_case_in_the_same_file_is_coll
     assert first["test_count"] == second["test_count"] == 1
     assert first["assignment_sha256"] == second["assignment_sha256"]
     assert first["collection_sha256"] != second["collection_sha256"]
+
+
+def test_bounded_integration_shards_cover_the_filtered_gate_collection(tmp_path):
+    paths = ("tests/test_pilot_fedbatch.py", "tests/test_scientific_regression.py")
+    args = (*paths, "-m", "integration and not scale and not conformance_sweep")
+    env = {"CORE_ONLY_TEST_PATHS": paths[0]}
+    unsharded = _collected(*args, **env)
+    shards = []
+    for index in (1, 2):
+        record = tmp_path / f"split-{index}.json"
+        shards.append(
+            _collected(*args, **env, CI_SHARD=f"{index}/2", CI_SHARD_SPLIT_OUT=str(record))
+        )
+        assert json.loads(record.read_text())["test_count"] == len(unsharded)
+
+    assert shards[0] and shards[1]
+    assert sorted(shards[0] + shards[1]) == sorted(unsharded)
 
 
 def test_a_shard_records_the_seconds_and_tests_of_each_file_it_ran(tmp_path):
