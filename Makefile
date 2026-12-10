@@ -183,7 +183,7 @@ ci-backend-unit:
 
 test-synth:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "synth and not integration"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 CI_SHARD_DURATIONS_FILE=synth-durations.json uv run pytest $(UNIT_PYTEST_ARGS) --durations=20 tests -m "synth and not integration"
 
 analysis-scoring:
 	@test -n "$(CORPUS)" || { echo "analysis-scoring requires CORPUS" >&2; exit 1; }

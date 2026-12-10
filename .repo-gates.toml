@@ -281,6 +281,9 @@ include_hosted = true
 "Pull-request gate integration (core and selected) (1)" = 450
 "Pull-request gate integration (core and selected) (2)" = 450
 "Synthetic-data generator tests" = 380
+"Synthetic-data generator tests (1)" = 380
+"Synthetic-data generator tests (2)" = 380
+"Synthetic-data generator tests (3)" = 380
 
 [ci_budget.slot_wait_p95]
 "ci.yml" = 0

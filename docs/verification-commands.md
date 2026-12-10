@@ -239,11 +239,10 @@ path-scoped lanes to run only the named files in its tree
 
 Each job specifies a GitHub-hosted runner: `ubuntu-24.04`, `ubuntu-latest`, or
 `ubuntu-24.04-arm` for the arm64 image builds in `publish-images.yml`.
-Every job in `ci.yml` uses `ubuntu-24.04`. The bounded pull-request gate runs the
-static and unit checks on one runner and splits the integration files across two
-runners using the committed integration durations.
-Merge-train runs use the full-mode jobs. The backend jobs use `ubuntu-24.04`
-for compiler compatibility with `pygraphviz` 1.14.
+Every job in `ci.yml` uses `ubuntu-24.04`, which supports `pygraphviz` 1.14.
+The bounded pull-request gate runs static and unit checks on one runner and integration
+on two. The synthetic-data suite runs on three runners. Both splits use committed
+test durations. Merge-train runs use the full-mode jobs.
 
 Maintainer approval applies to a new contributor's first workflow run. A fork pull
 request merges through a [carrier branch](ops/fork-pull-requests.md).

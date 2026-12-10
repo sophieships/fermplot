@@ -610,13 +610,17 @@ jobs:
           retention-days: 1
 
   synth:
-    name: Synthetic-data generator tests
+    name: Synthetic-data generator tests (${{ matrix.shard }})
     needs: detect-changes
     if: >-
       needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.probe != 'true' &&
       (needs.detect-changes.outputs.mode == 'full' || needs.detect-changes.outputs.synth == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -627,6 +631,8 @@ jobs:
         uses: ./.github/actions/toolchain
 
       - name: Run the synthetic-data generator tests
+        env:
+          CI_SHARD: ${{ matrix.shard }}/3
         run: make test-synth BACKEND_GROUPS="--group test"
 
   backend-scale:
@@ -833,7 +839,9 @@ jobs:
               attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
               per_page: 100,
             });
-            const matrixPrefixes = ['Backend integration (', 'Pull-request gate integration ('];
+            const matrixPrefixes = [
+              'Backend integration (', 'Pull-request gate integration (', 'Synthetic-data generator tests (',
+            ];
             const bad = jobs.filter((job) =>
               matrixPrefixes.some((prefix) => job.name.startsWith(prefix)) &&
               !['success', 'skipped'].includes(job.conclusion),
