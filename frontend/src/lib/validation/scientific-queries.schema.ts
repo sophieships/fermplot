@@ -29,7 +29,7 @@ export const SeriesQuerySchema = z
     kind: z.literal('series'),
     series_representation: SeriesRepresentationSchema,
     run_ids: z.array(UuidSchema).min(1).max(SELECTION_MAX_RUNS),
-    metric_ids: z.array(UuidSchema).max(SELECTION_MAX_METRICS).nullable().default(null),
+    metric_ids: z.array(UuidSchema).min(1).max(SELECTION_MAX_METRICS).nullable().default(null),
     acquisition_ids: z.array(UuidSchema).max(SELECTION_MAX_RUNS).nullable().default(null),
     alignment: z.enum(['relative', 'absolute']).default('relative'),
     event_anchor: z.string().min(1).max(120).nullable().default(null),

@@ -56,7 +56,7 @@ def definition_scope(kind: str, spec: dict[str, object]) -> ArtifactScope:
         metrics = definition.query.metric_ids
         return ArtifactScope(
             run_count=len(definition.query.run_ids),
-            metric_count=len(metrics) if metrics is not None and metrics else None,
+            metric_count=len(metrics) if metrics is not None else None,
             response_count=None,
             citation_count=None,
         )
