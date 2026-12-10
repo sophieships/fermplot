@@ -109,6 +109,28 @@ def test_compare_returns_assay_points_with_sample_identity(client, assay_auth):
     ]
 
 
+def test_assay_metric_remains_available_when_another_runs_assays_are_excluded(client, assay_auth):
+    good = create_run("Good glucose assay")
+    bad = create_run("Bad glucose assay")
+    _upload_assays(client, assay_auth, good, "S-1,,1,glucose,2,g/L,good\n")
+    _upload_assays(client, assay_auth, bad, "S-1,,1,glucose,8,g/L,bad\n")
+
+    alone = _compare(client, assay_auth, [good], metrics=None)
+    assert alone.status_code == 200, alone.text
+    assert [metric["variable_name"] for metric in alone.json()["assay_metrics"]] == ["glucose"]
+
+    cohort = _compare(client, assay_auth, [good, bad], metrics=None)
+    assert cohort.status_code == 200, cohort.text
+    payload = cohort.json()
+    assert [
+        (item["run_id"], item["variable_name"], item["reason"])
+        for item in payload["missing_series"]
+    ] == [(bad, "glucose", "no_numeric_measurements")]
+    assert [
+        (metric["variable_name"], metric["run_ids"]) for metric in payload.get("assay_metrics", [])
+    ] == [("glucose", [good])]
+
+
 @pytest.mark.parametrize(("diagnostic", "values"), [(False, [2.0, 4.0]), (True, [2.0, 4.0, 8.0])])
 def test_compare_assays_match_the_data_tab_population(client, assay_auth, diagnostic, values):
     run = create_run("Assay eligibility and quality")

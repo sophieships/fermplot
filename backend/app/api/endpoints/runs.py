@@ -536,7 +536,6 @@ def compare_runs(
             at_times=at_times,
             growth_metric_codes=growth_metric_codes,
         )
-        prepared, assay_series = with_comparison_assays(db, prepared)
         assay_metrics = []
         if metric_codes is None:
             channel_codes = {item.variable_name for item in prepared.series}
@@ -544,6 +543,7 @@ def compare_runs(
                 item.variable_name for item in prepared.missing_series if item.descriptor
             )
             assay_metrics = comparison_assay_metrics(db, comparison.run_ids, channel_codes)
+        prepared, assay_series = with_comparison_assays(db, prepared)
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
