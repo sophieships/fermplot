@@ -24,7 +24,9 @@ Freshness reports three independent axes computed from dependency edges without 
 - **`definition_state`** (`current`, `newer`): compares the pinned version against the artifact's head version.
 - **`evidence_state`** (`current`, `newer`): compares the pinned materialization against the artifact's head materialization.
 
-Refreshing or versioning an artifact requires an explicit command (inline or `preparation: "async"` via an `artifact_materialization` job); reads never enqueue work.
+Creating, versioning, or refreshing an artifact requires an explicit command. Reads never enqueue work.
+
+The server queues an `artifact_materialization` job for `timeseries:v1`, `response_table:v1`, and `kpi:v1` unless the command carries a Compare capture or uses a delegated credential. Background commands return `202` with a request receipt. The server prepares the remaining requests inline and returns an artifact receipt. `POST /api/artifacts/{artifact_id}/refresh` takes no body.
 
 ## Editable boards and narrative citations
 

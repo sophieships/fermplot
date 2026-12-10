@@ -415,6 +415,8 @@ def _create(study, spec, *, key=None):
 
 def _created_artifact(study, spec, *, key=None):
     created = _create(study, spec, key=key)
+    if created.status_code == 202:
+        return UUID(complete_materialization(study, created)["artifact_id"])
     assert created.status_code == 201, created.text
     return UUID(created.json()["result"]["id"])
 
@@ -456,6 +458,18 @@ def materialize(claim, engine, stop=None) -> str | None:
     return None
 
 
+def complete_materialization(study, receipt):
+    """Run the request accepted by the API and return the published evidence reference."""
+    assert receipt.status_code == 202, receipt.text
+    request_id = UUID(receipt.json()["result"]["id"])
+    claim = claim_materialization(study.engine)
+    assert claim is not None and claim.job_id == request_id
+    assert materialize(claim, study.engine) is None
+    read = study.client.get(f"/api/artifact-materialization-requests/{request_id}")
+    assert read.status_code == 200, read.text
+    return read.json()
+
+
 def release_materialization(engine, claim, code, *, backend_confirmed=True):
     """End a claim that did not publish, as the worker's loop would; return the job state."""
     return transact(
@@ -468,7 +482,6 @@ def _async_refresh(study, artifact_id, *, key=None):
     return study.client.post(
         f"/api/artifacts/{artifact_id}/refresh",
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": study.etag(artifact_id)},
-        json={"preparation": "async"},
     )
 
 

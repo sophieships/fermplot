@@ -25,10 +25,9 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.core.delegated_credentials import assert_inline_preparation
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.kernel.wire import NO_STORE, versioned_etag
+from app.kernel.wire import versioned_etag
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
     ARTIFACT_PAGE_MAX,
@@ -41,7 +40,6 @@ from app.schemas.artifacts import (
     ArtifactPreviewRead,
     ArtifactPreviewRequest,
     ArtifactReceiptRead,
-    ArtifactRefresh,
     ArtifactResultRead,
     ArtifactSpec,
     ArtifactVersionCreate,
@@ -78,18 +76,12 @@ def _receipt(
     )
 
 
-def _assert_preparation_admitted(actor: Principal, spec: ArtifactSpec, preparation: str) -> None:
-    """Refuse a durable request this kind or this credential cannot carry to publication.
-
-    Raises:
-        HTTPException: The kind prepares inline only (409), or the caller holds a
-            delegated credential a queued command cannot re-read at publication (403).
-    """
-    if preparation == "async" and not supports_async_preparation(spec.kind):
-        raise HTTPException(
-            409, detail={"code": "artifact_async_preparation_unsupported"}, headers=NO_STORE
-        )
-    assert_inline_preparation(actor, preparation)
+def _prepares_in_background(actor: Principal, spec: ArtifactSpec) -> bool:
+    return (
+        actor.delegated is None
+        and not (isinstance(spec, TimeseriesSpec) and spec.compare_capture is not None)
+        and supports_async_preparation(spec.kind)
+    )
 
 
 @router.get(
@@ -195,16 +187,13 @@ def post_artifact(
     """Create a draft artifact, its first definition and its first saved evidence."""
     capture = body.spec.compare_capture if isinstance(body.spec, TimeseriesSpec) else None
     spec = _definition_spec(body.spec)
-    # Queueing requires an immutable head definition before the worker can check the capture.
-    preparation = "inline" if capture is not None else body.preparation
-    _assert_preparation_admitted(actor, spec, preparation)
     command = CommandRequest(
         operation="artifacts.create",
         idempotency_key=idempotency_key,
         path={},
         body=body.model_dump(mode="json"),
     )
-    if preparation == "async":
+    if _prepares_in_background(actor, body.spec):
         slot.release()
         outcome = run_scoped_command(
             request,
@@ -324,6 +313,7 @@ def _commanded(
     "/artifacts/{artifact_id}/versions",
     response_model=ArtifactReceiptRead,
     operation_id="create_artifact_version",
+    responses={202: {"description": "Queued for preparation", "model": ArtifactReceiptRead}},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -340,7 +330,6 @@ def post_artifact_version(
 ) -> ArtifactReceiptRead:
     """Publish a new definition; every earlier payload, hash and pin stays exactly as it was."""
     spec = _definition_spec(body.spec)
-    _assert_preparation_admitted(actor, spec, body.preparation)
     artifact = _editable(db, active_workspace(actor).id, artifact_id)
     if artifact.kind != spec.kind:
         raise HTTPException(409, detail={"code": "artifact_kind_mismatch"})
@@ -355,7 +344,7 @@ def post_artifact_version(
     def check_visibility() -> None:
         _editable(db, active_workspace(actor).id, artifact_id)
 
-    if body.preparation == "async":
+    if _prepares_in_background(actor, body.spec):
         slot.release()
         outcome = run_scoped_command(
             request,
@@ -394,6 +383,7 @@ def post_artifact_version(
     "/artifacts/{artifact_id}/refresh",
     response_model=ArtifactReceiptRead,
     operation_id="refresh_artifact",
+    responses={202: {"description": "Queued for preparation", "model": ArtifactReceiptRead}},
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -401,7 +391,6 @@ def post_artifact_refresh(
     request: Request,
     response: Response,
     artifact_id: UUID,
-    body: ArtifactRefresh,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
     idempotency_key: str = Depends(require_idempotency_key),
@@ -414,19 +403,18 @@ def post_artifact_refresh(
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get_one(ArtifactVersion, artifact.head_version_id)
     spec = _spec_of(version)
-    _assert_preparation_admitted(actor, spec, body.preparation)
     command = CommandRequest(
         operation="artifacts.refresh",
         idempotency_key=idempotency_key,
         path={"artifact_id": str(artifact_id)},
-        body=body.model_dump(mode="json"),
+        body={},
         precondition=if_match,
     )
 
     def check_visibility() -> None:
         _editable(db, active_workspace(actor).id, artifact_id)
 
-    if body.preparation == "async":
+    if _prepares_in_background(actor, spec):
         slot.release()
         outcome = run_scoped_command(
             request,

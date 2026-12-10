@@ -44,6 +44,7 @@ from app.models.domain import (
     DelegatedCredentialRun,
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
+    Job,
     Run,
 )
 from app.services import delegated_credentials as credential_service
@@ -296,7 +297,6 @@ DELEGATED_REFUSALS = {
     "delegated_route_denied",
     "delegated_scope_denied",
     "delegated_resource_denied",
-    "delegated_deferred_preparation_denied",
     "delegated_study_not_planned",
 }
 
@@ -932,25 +932,43 @@ def test_a_fixed_run_credential_reaches_no_saved_evidence(delegated):
     assert templates.status_code == 200
 
 
-def test_deferred_preparation_is_refused_to_a_delegated_credential(delegated):
-    client, _ = delegated
+@pytest.mark.core
+def test_the_same_series_prepares_inline_for_a_delegate_and_queues_for_a_session(
+    delegated, monkeypatch
+):
+    client, engine = delegated
+    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
     secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
-    body = {"spec": _timeseries_spec(), "preparation": "async"}
+    body = {"spec": _timeseries_spec()}
 
-    delegated_answer = client.post(
+    inline = client.post(
         "/api/artifacts",
         headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
         json=body,
     )
-    human_answer = client.post(
+    assert inline.status_code == 201, inline.text
+    assert inline.json()["result"]["kind"] == "artifact"
+    artifact_id = inline.json()["result"]["id"]
+    detail = client.get(f"/api/artifacts/{artifact_id}", headers=HUMAN).json()
+    assert detail["head_materialization"]["payload"]["kind"] == "timeseries:v1"
+    with Session(engine) as db:
+        assert db.query(Job).filter_by(kind="artifact_materialization").count() == 0
+
+    background = client.post(
         "/api/artifacts", headers={**HUMAN, "Idempotency-Key": str(uuid4())}, json=body
     )
-
-    assert delegated_answer.status_code == 403
-    assert delegated_answer.json()["detail"] == {"code": "delegated_deferred_preparation_denied"}
-    assert delegated_answer.headers["Cache-Control"] == "private, no-store"
-    assert human_answer.status_code == 404
-    assert human_answer.json()["detail"]["code"] == "capability_unavailable"
+    assert background.status_code == 202, background.text
+    result = background.json()["result"]
+    assert result["kind"] == "artifact_request"
+    with Session(engine) as db:
+        job = db.get_one(Job, UUID(result["id"]))
+        assert (job.kind, job.state) == ("artifact_materialization", "queued")
+    request = client.get(
+        f"/api/artifact-materialization-requests/{result['id']}", headers=HUMAN
+    ).json()
+    pending = client.get(f"/api/artifacts/{request['artifact_id']}", headers=HUMAN).json()
+    assert pending["head_version"]["spec"]["title"] == "Titre over time"
+    assert pending["head_materialization"] is None
 
 
 def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):

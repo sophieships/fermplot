@@ -12,6 +12,7 @@ from tests.artifact_fixtures import (
     _table_query,
     _table_spec,
     author_response,
+    complete_materialization,
     compute_responses,
 )
 from tests.artifact_fixtures import (
@@ -38,9 +39,8 @@ def _refresh(study, artifact_id):
     refreshed = study.client.post(
         f"/api/artifacts/{artifact_id}/refresh",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
-        json={"preparation": "inline"},
     )
-    assert refreshed.status_code == 200, refreshed.text
+    complete_materialization(study, refreshed)
 
 
 def _bump_evaluator(monkeypatch):

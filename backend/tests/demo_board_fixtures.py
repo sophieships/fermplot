@@ -122,6 +122,7 @@ class FakeDemoApi(StudyApi):
         key = headers["Idempotency-Key"]
         if key not in self.receipts:
             result = {"id": self._write(path, body, headers.get("If-Match"))}
+            result["kind"] = "artifact" if path == "/api/artifacts" else "board"
             self.receipts[key] = {"result": {**result, "record_revision": 1}}
         return self.receipts[key]
 

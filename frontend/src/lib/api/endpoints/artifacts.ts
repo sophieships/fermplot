@@ -5,7 +5,6 @@ import {
   type ArtifactRequestState,
   type ArtifactSpec,
   ArtifactSpecSchema,
-  type PreparationMode,
 } from '@/lib/validation/artifacts.schema';
 import { DigestSchema } from '@/lib/validation/common.schema';
 import { ValidationError } from '../errors';
@@ -146,18 +145,13 @@ export const artifactsAPI = {
       { ...config, schema: PreviewChecks }
     ) as Promise<ArtifactPreviewRead>,
 
-  create: (
-    spec: ArtifactSpec,
-    preparation: PreparationMode,
-    key: string,
-    config: RequestConfig = {}
-  ) =>
+  create: (spec: ArtifactSpec, key: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',
       '/api/artifacts',
       {
         params: { header: command(key) },
-        body: { spec: ArtifactSpecSchema.parse(spec), preparation },
+        body: { spec: ArtifactSpecSchema.parse(spec) },
       },
       { ...config, headers: undefined, schema: undefined }
     ),
@@ -165,7 +159,6 @@ export const artifactsAPI = {
   addVersion: (
     id: string,
     spec: ArtifactSpec,
-    preparation: PreparationMode,
     key: string,
     etag: string,
     config: RequestConfig = {}
@@ -175,23 +168,17 @@ export const artifactsAPI = {
       '/api/artifacts/{artifact_id}/versions',
       {
         params: { path: { artifact_id: id }, header: command(key, etag) },
-        body: { spec: ArtifactSpecSchema.parse(spec), preparation },
+        body: { spec: ArtifactSpecSchema.parse(spec) },
       },
       { ...config, headers: undefined, schema: undefined }
     ),
 
-  refresh: (
-    id: string,
-    preparation: PreparationMode,
-    key: string,
-    etag: string,
-    config: RequestConfig = {}
-  ) =>
+  refresh: (id: string, key: string, etag: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',
       '/api/artifacts/{artifact_id}/refresh',
-      { params: { path: { artifact_id: id }, header: command(key, etag) }, body: { preparation } },
-      { ...config, headers: undefined, schema: undefined }
+      { params: { path: { artifact_id: id }, header: command(key, etag) } },
+      { ...config, headers: undefined, body: undefined, schema: undefined }
     ),
 
   archive: (id: string, key: string, etag: string, config: RequestConfig = {}) =>

@@ -107,7 +107,6 @@ def known_artifact_defect(case, response):
         return key in {
             "POST /api/artifacts",
             "POST /api/artifacts/preview",
-            "POST /api/artifacts/{artifact_id}/refresh",
             "POST /api/artifacts/{artifact_id}/versions",
         }
     if body == {"detail": {"code": "invalid_cursor"}}:
@@ -148,30 +147,6 @@ def validation_case(study, example):
         spec = _markdown_spec()
         spec["title"] = "\x00"
         return build("/api/artifacts/{artifact_id}/versions", {"spec": spec}, artifact_id)
-    if example == "create-async-markdown":
-        return build("/api/artifacts", {"spec": _markdown_spec(), "preparation": "async"})
-    if example in {"refresh-async-markdown", "version-async-markdown"}:
-        spec = _markdown_spec()
-        artifact_id = _created_artifact(study, spec)
-        body = {"preparation": "async"}
-        suffix = "refresh"
-        if example == "version-async-markdown":
-            suffix = "versions"
-            body["spec"] = spec
-        return build(
-            f"/api/artifacts/{{artifact_id}}/{suffix}",
-            body,
-            artifact_id,
-            request_headers={**headers, "If-Match": study.etag(artifact_id)},
-        )
-    if example == "create-kpi-missing-experiment":
-        spec = _kpi_spec(study)
-        spec["query"]["experiment_id"] = str(uuid4())
-        return build(
-            "/api/artifacts",
-            {"spec": spec},
-            request_headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
-        )
     if example == "create-kpi-treatment-without-condition":
         spec = _kpi_spec(study)
         spec["query"]["group_by"] = "treatment"
@@ -181,32 +156,21 @@ def validation_case(study, example):
         spec["query"]["condition_kind"] = None
         spec["query"]["factor_version_ids"] = [str(uuid4()), str(uuid4())]
         return build("/api/artifacts/preview", {"spec": spec})
-    if example in {
-        "refresh-empty-field",
-        "refresh-zero-preparation",
-        "version-block-sort-with-legacy-direction",
-        "version-block-sort-with-response",
-    }:
+    if example in {"version-block-sort-with-legacy-direction", "version-block-sort-with-response"}:
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
-        if example in {"refresh-empty-field", "refresh-zero-preparation"}:
-            path = "/api/artifacts/{artifact_id}/refresh"
-            body = {"": None} if example == "refresh-empty-field" else {"preparation": "0"}
+        spec = _table_spec(study)
+        spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
+        if example == "version-block-sort-with-legacy-direction":
+            spec["query"]["direction"] = "desc"
         else:
-            path = "/api/artifacts/{artifact_id}/versions"
-            spec = _table_spec(study)
-            spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
-            if example == "version-block-sort-with-legacy-direction":
-                spec["query"]["direction"] = "desc"
-            else:
-                spec["query"]["sort_response_id"] = str(uuid4())
-            body = {"spec": spec}
-        return build(path, body, artifact_id)
-    if example == "create-table-missing-experiment":
+            spec["query"]["sort_response_id"] = str(uuid4())
+        return build("/api/artifacts/{artifact_id}/versions", {"spec": spec}, artifact_id)
+    if example == "preview-table-missing-experiment":
         spec = _table_spec(study)
         spec["query"]["experiment_id"] = str(uuid4())
         return build(
-            "/api/artifacts",
+            "/api/artifacts/preview",
             {"spec": spec},
             request_headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
         )
@@ -259,28 +223,24 @@ def validation_case(study, example):
         return build("/api/artifacts/preview", {"spec": spec})
     artifact_id = _created_artifact(study, _markdown_spec())
     headers["If-Match"] = study.etag(artifact_id)
-    if example in {"refresh-invalid-preparation", "refresh-empty-preparation"}:
-        path = "/api/artifacts/{artifact_id}/refresh"
-        body = {"preparation": "" if example == "refresh-empty-preparation" else "__not_in_enum__"}
+    assert example in {
+        "version-factor-sort-without-condition",
+        "version-nonempty-factors-without-condition",
+        "version-treatment-without-condition",
+    }
+    path = "/api/artifacts/{artifact_id}/versions"
+    spec = _table_spec(study)
+    if example == "version-nonempty-factors-without-condition":
+        spec["query"]["factor_version_ids"] = [str(uuid4())]
+    elif example == "version-treatment-without-condition":
+        spec["query"]["group_by"] = "treatment"
     else:
-        assert example in {
-            "version-factor-sort-without-condition",
-            "version-nonempty-factors-without-condition",
-            "version-treatment-without-condition",
+        spec["query"]["sort"] = {
+            "kind": "factor",
+            "factor_version_id": str(uuid4()),
+            "direction": "asc",
         }
-        path = "/api/artifacts/{artifact_id}/versions"
-        spec = _table_spec(study)
-        if example == "version-nonempty-factors-without-condition":
-            spec["query"]["factor_version_ids"] = [str(uuid4())]
-        elif example == "version-treatment-without-condition":
-            spec["query"]["group_by"] = "treatment"
-        else:
-            spec["query"]["sort"] = {
-                "kind": "factor",
-                "factor_version_id": str(uuid4()),
-                "direction": "asc",
-            }
-        body = {"spec": spec}
+    body = {"spec": spec}
     return build(path, body, artifact_id)
 
 

@@ -52,19 +52,11 @@ def apply_plan(
             "artifact",
             slug,
             "/api/artifacts",
-            {"spec": _cited(artifact["spec"], heads), "preparation": "inline"},
+            {"spec": _cited(artifact["spec"], heads)},
             interval_s,
         )
         if slug not in heads:
-            artifact_id = receipt["result"]["id"]
-            head = api.request("GET", f"/api/artifacts/{artifact_id}")["head_materialization"]
-            if head is None:
-                raise RuntimeError(f"Artifact {slug} ({artifact_id}) has no rendered evidence")
-            heads[slug] = {
-                "artifact_id": artifact_id,
-                "materialization_id": head["id"],
-                "version_id": head["version_id"],
-            }
+            heads[slug] = _artifact_head(api, receipt["result"])
             journal.save()
     boards: dict[str, str] = {}
     for board in plan["boards"]:
@@ -104,6 +96,43 @@ def apply_plan(
         "artifacts": {slug: head["artifact_id"] for slug, head in heads.items()},
         "boards": boards,
     }
+
+
+def _artifact_head(api: StudyApi, result: dict[str, Any]) -> dict[str, str]:
+    if result["kind"] == "artifact_request":
+        return _await_evidence(api, result["id"])
+    artifact_id = result["id"]
+    head = api.request("GET", f"/api/artifacts/{artifact_id}")["head_materialization"]
+    if head is None:
+        raise RuntimeError(f"Artifact {artifact_id} has no rendered evidence")
+    return {
+        "artifact_id": artifact_id,
+        "materialization_id": head["id"],
+        "version_id": head["version_id"],
+    }
+
+
+def _await_evidence(api: StudyApi, request_id: str) -> dict[str, str]:
+    api.pending_jobs = True
+    deadline = time.monotonic() + 600
+    path = f"/api/artifact-materialization-requests/{request_id}"
+    while True:
+        request = api.request("GET", path)
+        if request["state"] == "succeeded":
+            api.pending_jobs = False
+            return {
+                "artifact_id": request["artifact_id"],
+                "materialization_id": request["materialization_id"],
+                "version_id": request["target_version_id"],
+            }
+        if request["state"] in {"failed", "cancelled"}:
+            api.pending_jobs = False
+            raise RuntimeError(
+                f"Artifact request {request_id} {request['state']}: {request['failure_code']}"
+            )
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Artifact request {request_id} still active after 600s")
+        time.sleep(2)
 
 
 def verify(
@@ -202,6 +231,8 @@ def _command(
         time.sleep(delay)
         delay = min(delay * 2, 10.0)
     if not sent:
+        if receipt["result"]["kind"] == "artifact_request":
+            api.pending_jobs = True
         time.sleep(interval_s)
     return receipt
 

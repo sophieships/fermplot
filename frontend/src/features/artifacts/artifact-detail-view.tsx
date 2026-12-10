@@ -141,10 +141,11 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
 
   // A command the reader ran themselves moves the revision; the next read is adopted
   // without a second review, because they made the change.
-  const run = async (send: () => Promise<unknown>, done: string) => {
-    if (!(await send())) return;
+  const run = async (send: () => ReturnType<typeof command.refresh>, done: string) => {
+    const receipt = await send();
+    if (!receipt) return;
     revision.review();
-    toast.success(done);
+    toast.success(receipt.result.kind === 'artifact_request' ? 'Data update queued' : done);
   };
 
   if (query.isPending) {
@@ -197,8 +198,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                   variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
                   disabled={readOnly || etag === null || revision.diverged || command.busy}
                   onClick={() =>
-                    etag &&
-                    void run(() => command.refresh(artifactId, 'inline', etag), 'Data updated')
+                    etag && void run(() => command.refresh(artifactId, etag), 'Data updated')
                   }
                 >
                   Update data

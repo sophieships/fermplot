@@ -72,8 +72,6 @@ export function SaveViewForm({
   const current = built.valid ? built.spec : null;
   const { preview, error: previewError, busy: previewing, run } = useArtifactPreview(current);
   const command = useArtifactSave();
-  // Preparation follows the catalogue, so a catalogue that did not load is not guessed at:
-  // saving inline instead would quietly change how the artifact is built.
   const kinds = useArtifactKinds();
   const entry = kinds.data?.kinds.find((candidate) => candidate.kind === initial.kind);
 
@@ -92,7 +90,7 @@ export function SaveViewForm({
   const save = async () => {
     const spec = build();
     if (!spec || !entry) return;
-    const saved = await command.save(spec, entry.supports_async_preparation ? 'async' : 'inline');
+    const saved = await command.save(spec);
     if (saved) onSaved(saved);
   };
 

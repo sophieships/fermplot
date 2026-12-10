@@ -11,6 +11,8 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import Board
 from tests.artifact_fixtures import (
+    _created_artifact,
+    _detail,
     _kpi_spec,
     _markdown_spec,
     _table_spec,
@@ -43,11 +45,7 @@ def study(artifact_study, monkeypatch):
 
 
 def _artifact(study, spec):
-    created = study.client.post(
-        "/api/artifacts", headers={"Idempotency-Key": str(uuid4())}, json={"spec": spec}
-    )
-    assert created.status_code == 201, created.text
-    detail = study.client.get(f"/api/artifacts/{created.json()['result']['id']}").json()
+    detail = _detail(study, _created_artifact(study, spec))
     return detail["artifact"], detail["head_materialization"]
 
 

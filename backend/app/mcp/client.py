@@ -267,7 +267,7 @@ class FermplotApi:
         """Create one artifact and its first evidence, prepared inline, under one key."""
         return self._send(
             ARTIFACT_CREATE,
-            body={"spec": spec, "preparation": "inline"},
+            body={"spec": spec},
             headers={IDEMPOTENCY_KEY_HEADER: idempotency_key},
         )
 

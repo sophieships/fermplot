@@ -13,8 +13,7 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _detail,
     _timeseries_spec,
-    claim_materialization,
-    materialize,
+    complete_materialization,
 )
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
@@ -56,7 +55,8 @@ def _record_shift(study, run_id, hour):
     return response.json()["result"]["id"]
 
 
-def test_stale_compare_create_requested_async_refuses_without_leaving_an_artifact(series_study):
+@pytest.mark.core
+def test_compare_capture_prepares_inline_and_stale_pins_publish_nothing(series_study):
     study = series_study
     _record_shift(study, study.run_ids[0], 1)
     spec = _capture_spec(study)
@@ -65,7 +65,7 @@ def test_stale_compare_create_requested_async_refuses_without_leaving_an_artifac
     stale = study.client.post(
         "/api/artifacts",
         headers={"Idempotency-Key": str(uuid4())},
-        json={"spec": spec, "preparation": "async"},
+        json={"spec": spec},
     )
 
     assert stale.status_code == 409, stale.text
@@ -76,9 +76,11 @@ def test_stale_compare_create_requested_async_refuses_without_leaving_an_artifac
     saved = study.client.post(
         "/api/artifacts",
         headers={"Idempotency-Key": str(uuid4())},
-        json={"spec": _capture_spec(study), "preparation": "async"},
+        json={"spec": _capture_spec(study)},
     )
     assert saved.status_code == 201, saved.text
+    assert saved.json()["result"]["kind"] == "artifact"
+    assert study.client.get("/api/artifact-materialization-requests").json()["items"] == []
     detail = _detail(study, saved.json()["result"]["id"])
     assert detail["head_materialization"]["payload"]["series"][1]["times"] == [-2.0, -1.0, 0.0]
 
@@ -105,9 +107,8 @@ def test_compare_capture_uses_the_active_plan_pin(series_study):
     )
 
 
-@pytest.mark.parametrize("preparation", ["inline", "async"])
 @pytest.mark.parametrize("operation", ["refresh", "versions"])
-def test_compare_evidence_recaptures_current_anchors(series_study, operation, preparation):
+def test_compare_evidence_recaptures_current_anchors(series_study, operation):
     study = series_study
     first = _record_shift(study, study.run_ids[0], 1)
     spec = _capture_spec(study)
@@ -116,15 +117,13 @@ def test_compare_evidence_recaptures_current_anchors(series_study, operation, pr
     old_capture = before["head_materialization"]["payload"]["compare_capture"]
     latest = _record_shift(study, study.run_ids[1], 2)
 
+    del spec["compare_capture"]
     reply = study.client.post(
         f"/api/artifacts/{artifact_id}/{operation}",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
-        json={"preparation": preparation, **({"spec": spec} if operation == "versions" else {})},
+        json={"spec": spec} if operation == "versions" else None,
     )
-    assert reply.status_code == (202 if preparation == "async" else 200), reply.text
-    if preparation == "async":
-        claim = claim_materialization(study.engine)
-        assert materialize(claim, study.engine) is None
+    complete_materialization(study, reply)
 
     detail = _detail(study, artifact_id)
     head = detail["head_materialization"]

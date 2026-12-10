@@ -290,7 +290,6 @@ it('saves the selected live response as an Effects artifact', async () => {
       experiment_id: experiment.id,
       response_id: response.response_id,
     },
-    'inline',
     expect.any(String)
   );
 });

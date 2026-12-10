@@ -286,11 +286,7 @@ def test_a_table_artifact_whose_response_retired_is_refused_inline_and_by_its_wo
     retired = _put_responses(client, experiment_id, {"responses": [{"id": second, "retire": True}]})
     assert retired.status_code == 200, retired.text
 
-    inline = client.post(
-        f"/api/artifacts/{artifact_id}/refresh",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)},
-        json={},
-    )
+    inline = client.post("/api/artifacts/preview", json={"spec": spec})
     assert (inline.status_code, inline.json()["detail"]) == (404, {"code": "not_found"})
     assert inline.headers["Cache-Control"] == PRIVATE
 

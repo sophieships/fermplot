@@ -12,6 +12,8 @@ from app.db.study_api import Journal
 from tests.artifact_fixtures import (
     ORIGIN,
     _put,
+    claim_materialization,
+    materialize,
     prepare_artifact_study,
 )
 from tests.artifact_fixtures import (
@@ -27,12 +29,31 @@ pytestmark = pytest.mark.integration
 BOUNDS = (2, 12)
 
 
+class ArtifactWorkerApi(ClientApi):
+    """Run queued artifact jobs when the author reads their status."""
+
+    def __init__(self, client, engine):
+        super().__init__(client)
+        self.engine = engine
+        self.pending_jobs = False
+
+    def request(self, method, path, *, body=None, headers=None):
+        data = super().request(method, path, body=body, headers=headers)
+        if path.startswith("/api/artifact-materialization-requests/"):
+            assert data is not None
+            if data["state"] == "queued":
+                claim = claim_materialization(self.engine)
+                assert claim is not None
+                assert materialize(claim, self.engine) is None
+        return data
+
+
 def test_the_author_publishes_rendered_artifacts_and_boards_once(
     artifact_study, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(author_demo_boards.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    api = ClientApi(artifact_study.client)
+    api = ArtifactWorkerApi(artifact_study.client, artifact_study.engine)
     plan = plan_workspace(api, BOUNDS)
     assert plan["lead"]["metrics"] == ["synthetic_artifact_titer"]
 
@@ -127,7 +148,7 @@ def test_a_designed_study_gets_a_grouped_table_and_an_anchored_overlay(
         )
         assert event.status_code == 201, event.text
     prepare_artifact_study(series_study, tmp_path)
-    api = ClientApi(client)
+    api = ArtifactWorkerApi(client, series_study.engine)
 
     plan = plan_workspace(api, BOUNDS)
     assert plan["lead"]["alignment"] == {"event_anchor": "induction"}

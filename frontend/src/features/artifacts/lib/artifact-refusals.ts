@@ -19,8 +19,6 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   artifact_has_no_definition: 'This artifact has no definition to refresh yet.',
   artifact_kind_mismatch:
     'A new definition must keep the kind the artifact was created with. Create a new artifact for a different kind.',
-  artifact_async_preparation_unsupported:
-    'This kind is prepared inline only; there is no background preparation for it.',
   artifact_materialization_in_flight:
     'A background preparation for this artifact is still running. Wait for it to finish or cancel it first.',
   artifact_source_unverified:

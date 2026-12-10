@@ -316,7 +316,6 @@ describe('artifact commands', () => {
     await waitFor(() =>
       expect(artifactsAPI.refresh).toHaveBeenCalledWith(
         ids.artifact,
-        'inline',
         expect.stringMatching(/^ui-/),
         `"artifact:${ids.artifact}:3"`
       )
@@ -361,7 +360,7 @@ describe('artifact commands', () => {
     await user.click(screen.getByRole('button', { name: 'Update data' }));
     await waitFor(() => expect(artifactsAPI.refresh).toHaveBeenCalledTimes(2));
 
-    const [lost, repeated] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[2]);
+    const [lost, repeated] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[1]);
     expect(repeated).not.toBe(lost);
     expect(vi.mocked(artifactsAPI.archive).mock.calls[0][1]).not.toBe(lost);
   });
@@ -451,7 +450,6 @@ describe('committing against a reviewed revision', () => {
     await waitFor(() =>
       expect(artifactsAPI.refresh).toHaveBeenCalledWith(
         ids.artifact,
-        'inline',
         expect.stringMatching(/^ui-/),
         `"artifact:${ids.artifact}:4"`
       )
@@ -494,7 +492,6 @@ describe('committing against a reviewed revision', () => {
       expect(artifactsAPI.addVersion).toHaveBeenCalledWith(
         ids.artifact,
         expect.objectContaining({ kind: 'timeseries:v1' }),
-        'inline',
         expect.stringMatching(/^ui-/),
         `"artifact:${ids.artifact}:4"`
       )

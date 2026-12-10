@@ -10,15 +10,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type {
-  ArtifactKindName,
-  ArtifactSpec,
-  PreparationMode,
-} from '@/lib/validation/artifacts.schema';
+import type { ArtifactKindName, ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
 import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
-import { ArtifactFormBody, PreparationSelect } from './artifact-authoring';
+import { ArtifactFormBody } from './artifact-authoring';
 
 /** A new definition of an existing artifact; the kind is fixed by the artifact that owns it. */
 export function ArtifactVersionDialog({
@@ -36,7 +32,6 @@ export function ArtifactVersionDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => (spec ? specToDraft(spec) : emptyDraft(kind)));
-  const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
   const command = useArtifactCommand(artifactId);
   const revision = useReviewedRevision(liveEtag);
@@ -49,7 +44,7 @@ export function ArtifactVersionDialog({
       return;
     }
     setErrors([]);
-    const receipt = await command.addVersion(artifactId, built.spec, preparation, revision.etag);
+    const receipt = await command.addVersion(artifactId, built.spec, revision.etag);
     if (receipt) setOpen(false);
   }
 
@@ -85,7 +80,6 @@ export function ArtifactVersionDialog({
             />
           </label>
           <ArtifactFormBody draft={draft} onChange={setDraft} />
-          <PreparationSelect kind={kind} value={preparation} onChange={setPreparation} />
           {errors.length > 0 ? (
             <Alert variant="error">
               <AlertDescription>

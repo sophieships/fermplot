@@ -59,7 +59,6 @@ from app.schemas.series import (
     SeriesRepresentation,
 )
 
-PreparationMode = Literal["inline", "async"]
 RENDERER_PROFILE = "interactive-v1"
 PAYLOAD_SCHEMA_BUILD = "artifact-payload-1"
 SUPPORTED_RENDERER_PROFILES = frozenset({RENDERER_PROFILE})
@@ -345,7 +344,6 @@ class ArtifactKindRead(Closed, ResponseModel):
     payload_schema_version: Literal[1] = 1
     renderer_profile: str
     renderer_build: str
-    supports_async_preparation: bool
     spec_schema: dict[str, object]
     payload_schema: dict[str, object]
 
@@ -520,20 +518,12 @@ class ArtifactCreate(Closed):
     """Create a draft artifact and its first definition."""
 
     spec: ArtifactSpec
-    preparation: PreparationMode = "inline"
 
 
 class ArtifactVersionCreate(Closed):
     """Publish a new definition of an existing artifact."""
 
     spec: ArtifactSpec
-    preparation: PreparationMode = "inline"
-
-
-class ArtifactRefresh(Closed):
-    """Re-materialize the current definition against current inputs."""
-
-    preparation: PreparationMode = "inline"
 
 
 class ArtifactRequestRead(Closed):

@@ -274,28 +274,6 @@ describe('artifact authoring', () => {
     ).toBeInTheDocument();
   });
 
-  it('offers background preparation only for a kind the catalogue supports', async () => {
-    const user = userEvent.setup();
-    await editor();
-    const select = await screen.findByLabelText('Preparation');
-    await chooseOption(select, 'Prepare in the background', user);
-    expect(select).toHaveTextContent('Prepare in the background');
-  });
-
-  it('says a narrative is prepared inline instead of offering a request it would refuse', async () => {
-    const user = userEvent.setup();
-    await editor('markdown:v1');
-    const select = await screen.findByLabelText('Preparation');
-    expect(
-      await screen.findByText(/Narrative artifacts cannot be prepared in the background/)
-    ).toBeInTheDocument();
-    await user.click(select);
-    expect(await screen.findByRole('option', { name: 'Prepare now' })).toBeInTheDocument();
-    expect(
-      screen.queryByRole('option', { name: 'Prepare in the background' })
-    ).not.toBeInTheDocument();
-  });
-
   it('reports an unsupported preview payload rather than drawing part of it', async () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-unequal-lengths')));
     const user = userEvent.setup();
@@ -318,8 +296,7 @@ describe('artifact authoring', () => {
     await waitFor(() =>
       expect(onSaved).toHaveBeenCalledWith({ artifactId: ids.artifact, requestId: null })
     );
-    expect(create.mock.calls[0][1]).toBe('inline');
-    expect(create.mock.calls[0][2]).toMatch(/^ui-/);
+    expect(create.mock.calls[0][1]).toMatch(/^ui-/);
   });
 
   it('closes on a background save and opens the artifact while it is prepared', async () => {
@@ -336,7 +313,6 @@ describe('artifact authoring', () => {
     expect(router.history.length).toBe(2);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(1);
-    expect(create.mock.calls[0][1]).toBe('async');
   });
 
   it('does not save a second artifact when the background request cannot be read', async () => {

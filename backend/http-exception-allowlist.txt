@@ -6,7 +6,6 @@ backend/app/api/endpoints/access_requests.py::_decider_id
 backend/app/api/endpoints/access_requests.py::access_request_errors
 backend/app/api/endpoints/analysis.py::get_analysis_run
 backend/app/api/endpoints/api_tokens.py::_human_agent_access
-backend/app/api/endpoints/artifacts.py::_assert_preparation_admitted
 backend/app/api/endpoints/artifacts.py::_editable
 backend/app/api/endpoints/artifacts.py::post_artifact_refresh
 backend/app/api/endpoints/artifacts.py::post_artifact_version
@@ -89,7 +88,6 @@ backend/app/core/authorization.py::reject_system_principal
 backend/app/core/authorization.py::require_platform_admin
 backend/app/core/capabilities.py::require_capability_enabled
 backend/app/core/delegated_credentials.py::assert_credential_undisturbed
-backend/app/core/delegated_credentials.py::assert_inline_preparation
 backend/app/core/delegated_credentials.py::assert_workspace_resource_mode
 backend/app/core/delegated_credentials.py::restrict_delegated_resources
 backend/app/core/delegated_policy.py::enforce_delegated_policy
