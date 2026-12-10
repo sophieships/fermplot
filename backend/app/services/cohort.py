@@ -8,11 +8,37 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
-from app.core.run_status import RUN_ARCHIVED
+from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED
 from app.kernel.refusals import RefusalKind
-from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
+from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run, RunGasSource
 from app.schemas.prepared_study import PreparedSelection
 from app.services.experiment_refusals import ExperimentRefused
+
+
+def active_cohort_runs(workspace_id: UUID, experiment_id: UUID) -> Select[UUID]:
+    """Select nonarchived home runs and current references within the workspace."""
+    reference = ExperimentReferenceRun
+    references = select(reference.run_id).where(
+        reference.workspace_id == workspace_id,
+        reference.experiment_id == experiment_id,
+        reference.removed_at.is_(None),
+    )
+    return select(Run.id).where(
+        Run.workspace_id == workspace_id,
+        Run.status != ARCHIVED_RUN_STATUS,
+        or_(Run.experiment_id == experiment_id, Run.id.in_(references)),
+    )
+
+
+def cohort_has_gas_sources(db: Session, workspace_id: UUID, experiment_id: UUID) -> bool:
+    """Check whether a nonempty authoring cohort has a gas declaration on every run."""
+    cohort = active_cohort_runs(workspace_id, experiment_id)
+    declared = (
+        select(RunGasSource.run_id)
+        .where(RunGasSource.workspace_id == workspace_id, RunGasSource.run_id == Run.id)
+        .exists()
+    )
+    return bool(db.scalar(select(cohort.exists() & ~cohort.where(~declared).exists())))
 
 
 def resolve_cohort(

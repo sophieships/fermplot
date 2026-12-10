@@ -91,15 +91,11 @@ class Refusal(Exception):
 
 
 class PreconditionRequiredError(Refusal):
-    """A versioned edit arrived without ``If-Match``."""
-
     def __init__(self) -> None:
         super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
 
 
 class PreconditionFailedError(Refusal):
-    """``If-Match`` did not name the current record revision."""
-
     def __init__(self, *, current_record_revision: int, etag: str) -> None:
         super().__init__(
             RefusalKind.PRECONDITION_FAILED,

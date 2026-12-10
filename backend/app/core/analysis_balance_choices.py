@@ -133,6 +133,7 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
                 "gas[composition].outlet.inert.gas",
                 "gas[rates].form",
                 "gas[totals].form",
+                "gas[from_run_declaration].form",
                 *(
                     f"gas[{form}].{role}.sign"
                     for form in ("rates", "totals")

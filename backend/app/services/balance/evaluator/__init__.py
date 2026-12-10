@@ -7,9 +7,6 @@ from app.services.balance.evaluator.closure import (
 )
 from app.services.balance.evaluator.evaluate import (
     REPORTED_IVCD_INPUT,
-    RUN_FACT_ACQUISITION_AMBIGUOUS,
-    RUN_FACT_ACQUISITION_NONE,
-    RUN_FACT_METRIC_UNAPPROVED,
     RunChannels,
     consumed_gas,
     effective_spec,
@@ -29,6 +26,9 @@ from app.services.balance.evaluator.repeats import (
     reduce_assay_repeats,
 )
 from app.services.balance.evaluator.results import (
+    RUN_FACT_ACQUISITION_AMBIGUOUS,
+    RUN_FACT_ACQUISITION_NONE,
+    RUN_FACT_METRIC_UNAPPROVED,
     BalanceInputAccounting,
     BalanceOutcome,
     BalanceReason,

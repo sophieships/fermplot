@@ -19,13 +19,12 @@ import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
 import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
 import { GAS_METRICS } from '@/lib/run-gas';
-import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { comparisonRunLimit } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { CohortMobileSheet } from './components/cohort-mobile-sheet';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
-import { CohortStrip } from './components/cohort-strip';
 import { CohortSummaryTable } from './components/cohort-summary-table';
 import { CompareAxisNote } from './components/compare-axis-note';
+import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
 import { CompareHeader } from './components/compare-header';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
@@ -76,6 +75,7 @@ export default function CompareView() {
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
   const {
     selectedRunIds,
+    group,
     selectedMetrics,
     preset,
     showAll,
@@ -89,7 +89,6 @@ export default function CompareView() {
   } = params;
 
   const [addRunsOpen, setAddRunsOpen] = useState<boolean | null>(null);
-  const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [gasMetric, setGasMetric] = useState('none');
   const [tableCode, setTableCode] = useState<string | null>();
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
@@ -98,10 +97,10 @@ export default function CompareView() {
 
   const runSlots = useRunColorSlots(selectedRunIds);
   const slotColor = useSlotColor();
-  const highlight = useRunHighlight(selectedRunIds);
 
   const cohortData = useCohortPanels({
     runIds: selectedRunIds,
+    group,
     selectedMetrics,
     preset,
     showAll,
@@ -124,12 +123,15 @@ export default function CompareView() {
     comparison,
     loading,
     error,
+    limitError,
     fallbackNotice,
     reload,
     runsById,
     runNames,
     failedRunIds,
     cohort,
+    treatments,
+    experimentId,
     panels,
     xDomain,
     eventBands,
@@ -142,6 +144,13 @@ export default function CompareView() {
     metricsError,
     reloadMetrics,
   } = cohortData;
+  const highlight = useRunHighlight(
+    treatments.length
+      ? treatments.map(({ id }) => id)
+      : group === 'treatment' && loading
+        ? null
+        : selectedRunIds
+  );
   const appliedKind = comparison?.event_alignment?.event_kind ?? null;
 
   const summaryColumns = useMemo(
@@ -149,12 +158,14 @@ export default function CompareView() {
     [columns, plottedCodes]
   );
   const showSummary =
-    panels.length > 0 ||
-    (!loading &&
-      !metricsLoading &&
-      !error &&
-      !metricsError &&
-      columns.some((column) => !plottedCodes.includes(column.metricCode)));
+    group === 'run' &&
+    (panels.length > 0 ||
+      (!loading &&
+        !metricsLoading &&
+        !error &&
+        !limitError &&
+        !metricsError &&
+        columns.some((column) => !plottedCodes.includes(column.metricCode))));
 
   const cohortName = useMemo(
     () => cohortLabel(selectedRunIds.map((runId) => runNames.get(runId) ?? runId)),
@@ -188,6 +199,7 @@ export default function CompareView() {
         metrics: selectedMetrics ? [...selectedMetrics] : null,
         preset,
         alignment,
+        group: comparison.request.group_by,
         occurrence,
         openedAt: Date.now(),
         ...recentEntryRef.current,
@@ -229,6 +241,7 @@ export default function CompareView() {
         // A stored preset the presets no longer recognise falls back to the default.
         preset: parseMetricPreset(cohortEntry.preset),
         alignment: cohortEntry.alignment,
+        group: cohortEntry.group,
         occurrence: cohortEntry.occurrence,
       }),
     [params]
@@ -243,7 +256,7 @@ export default function CompareView() {
     if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
   }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
-  const hasChannelPanel = panels.some((panel) => !panel.offline);
+  const hasChannelPanel = group === 'run' && panels.some((panel) => !panel.offline);
   const header = (
     <CompareHeader
       runCount={selectedRunIds.length}
@@ -255,12 +268,13 @@ export default function CompareView() {
       onExportLongCsv={exportLongCsv}
       onShare={share}
       exportDisabled={panels.length === 0}
+      csvDisabled={group === 'treatment'}
       saveEvidence={
         <SaveEvidenceDialog
           variant="default"
           disabled={!comparison || !hasChannelPanel}
           disabledReason={
-            comparison && panels.length > 0 && !hasChannelPanel
+            comparison && group === 'run' && panels.length > 0 && !hasChannelPanel
               ? 'Saved selections hold sensor channels only.'
               : undefined
           }
@@ -294,7 +308,10 @@ export default function CompareView() {
       open={addRunsOpen}
       onOpenChange={setAddRunsOpen}
       cohort={cohort}
-      cap={MAX_COMPARISON_RUNS}
+      cap={comparisonRunLimit(group)}
+      group={group}
+      experimentId={experimentId}
+      treatments={treatments}
       onApply={params.setRuns}
     />
   );
@@ -318,37 +335,14 @@ export default function CompareView() {
     <div className="min-w-0 px-4 py-5 lg:px-6 2xl:px-8">
       {header}
 
-      <div className="max-sm:hidden">
-        <CohortStrip
-          runs={cohort}
-          cap={MAX_COMPARISON_RUNS}
-          viewMode={viewMode}
-          slotColor={slotColor}
-          highlightRunId={highlight.runId}
-          pinnedRunId={highlight.pinnedRunId}
-          onHover={highlight.hover}
-          onFocus={highlight.focus}
-          onTogglePin={highlight.togglePin}
-          onRemove={params.removeRun}
-          onAddRuns={() => setAddRunsOpen(true)}
-        />
-      </div>
-      <div className="sm:hidden">
-        <CohortMobileSheet
-          runs={cohort}
-          cap={MAX_COMPARISON_RUNS}
-          slotColor={slotColor}
-          open={cohortSheetOpen}
-          onOpenChange={setCohortSheetOpen}
-          pinnedRunId={highlight.pinnedRunId}
-          onTogglePin={highlight.togglePin}
-          onRemove={params.removeRun}
-          onAddRuns={() => {
-            setCohortSheetOpen(false);
-            setAddRunsOpen(true);
-          }}
-        />
-      </div>
+      <CompareCohortStrip
+        cohort={cohort}
+        treatments={treatments}
+        params={params}
+        slotColor={slotColor}
+        highlight={highlight}
+        onAddRuns={() => setAddRunsOpen(true)}
+      />
 
       {failedRunIds.size > 0 && (
         <FailedRunBanner
@@ -395,31 +389,36 @@ export default function CompareView() {
           onUnitsChange={params.setUnits}
           viewMode={viewMode}
           onViewModeChange={params.setViewMode}
+          group={group}
+          runCount={selectedRunIds.length}
+          onGroupChange={params.setGroup}
         />
       </div>
 
-      <div className="mt-3">
-        <Select value={gasMetric} onValueChange={setGasMetric}>
-          <SelectTrigger size="compact" aria-label="Off-gas series">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Off-gas series</SelectItem>
-            <SelectItem value="vessel_our">OUR (whole vessel)</SelectItem>
-            <SelectItem value="vessel_cer">CER (whole vessel)</SelectItem>
-            <SelectItem value="our">OUR (volume-normalized)</SelectItem>
-            <SelectItem value="cer">CER (volume-normalized)</SelectItem>
-            <SelectItem value="rq">RQ</SelectItem>
-            <SelectItem value="o2_uptake_total">Cumulative O₂ uptake</SelectItem>
-            <SelectItem value="co2_release_total">Cumulative CO₂ release</SelectItem>
-            <SelectItem value="oxygen_transfer_capacity">
-              {GAS_METRICS.oxygen_transfer_capacity}
-            </SelectItem>
-            <SelectItem value="kla">{GAS_METRICS.kla}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      {gasMetric !== 'none' && (
+      {group === 'run' && (
+        <div className="mt-3">
+          <Select value={gasMetric} onValueChange={setGasMetric}>
+            <SelectTrigger size="compact" aria-label="Off-gas series">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Off-gas series</SelectItem>
+              <SelectItem value="vessel_our">OUR (whole vessel)</SelectItem>
+              <SelectItem value="vessel_cer">CER (whole vessel)</SelectItem>
+              <SelectItem value="our">OUR (volume-normalized)</SelectItem>
+              <SelectItem value="cer">CER (volume-normalized)</SelectItem>
+              <SelectItem value="rq">RQ</SelectItem>
+              <SelectItem value="o2_uptake_total">Cumulative O₂ uptake</SelectItem>
+              <SelectItem value="co2_release_total">Cumulative CO₂ release</SelectItem>
+              <SelectItem value="oxygen_transfer_capacity">
+                {GAS_METRICS.oxygen_transfer_capacity}
+              </SelectItem>
+              <SelectItem value="kla">{GAS_METRICS.kla}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+      {group === 'run' && gasMetric !== 'none' && (
         <CompareGasSeries
           runIds={selectedRunIds}
           revisions={runsById}
@@ -444,7 +443,11 @@ export default function CompareView() {
             />
           </div>
         )}
-        {(metricsError || error) && !comparison ? (
+        {limitError ? (
+          <Alert variant="error">
+            <AlertDescription>{limitError}</AlertDescription>
+          </Alert>
+        ) : (metricsError || error) && !comparison ? (
           <LoadError
             error={metricsError ?? (error ? withRunNames(error, runNames) : null)}
             onRetry={retryFailed}
@@ -475,7 +478,8 @@ export default function CompareView() {
         ) : viewMode === 'overlay' ? (
           <CompareOverlay
             panels={panels}
-            cohortRunCount={selectedRunIds.length}
+            cohortRunCount={treatments.length || selectedRunIds.length}
+            group={group}
             xDomain={xDomain}
             xMode={axisMode}
             clockOriginMs={axisMode === 'clock' ? 0 : null}
@@ -486,7 +490,8 @@ export default function CompareView() {
         ) : (
           <CohortPanelGrid
             panels={panels}
-            cohortRunCount={selectedRunIds.length}
+            cohortRunCount={treatments.length || selectedRunIds.length}
+            group={group}
             groupId="compare-cohort"
             xDomain={xDomain}
             xMode={axisMode}
@@ -496,7 +501,7 @@ export default function CompareView() {
             slotColor={slotColor}
             highlightRunId={highlight.runId}
             onExportPanel={exportPanel}
-            onExportCsv={exportCsv}
+            onExportCsv={group === 'run' ? exportCsv : undefined}
             onViewAsTable={setTableCode}
           />
         )}
@@ -551,6 +556,7 @@ export default function CompareView() {
         <CohortTableSheet
           panel={panels.find((panel) => panel.code === tableCode) ?? null}
           xMode={axisMode}
+          csvAvailable={group === 'run'}
           clockOriginMs={axisMode === 'clock' ? 0 : null}
           onOpenChange={(open) => !open && setTableCode(null)}
         />

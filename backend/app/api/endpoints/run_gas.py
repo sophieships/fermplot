@@ -18,14 +18,17 @@ from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
-from app.schemas.run_gas import RunGasSeriesRead, RunGasSourceDeclare
+from app.schemas.run_gas import (
+    GAS_SOURCE_INVALID,
+    GAS_SOURCE_MISSING,
+    RunGasSeriesRead,
+    RunGasSourceDeclare,
+)
 from app.schemas.runs import RunCommandReceiptRead
 from app.services.command_receipts import command_body
 from app.services.run_commands import visible_run
 from app.services.run_gas_series import read_gas_series
 from app.services.run_gas_sources import (
-    GAS_SOURCE_INVALID,
-    GAS_SOURCE_MISSING,
     declare_gas_source_command,
     read_gas_source,
 )
@@ -37,7 +40,10 @@ router = APIRouter(dependencies=[Depends(require_auth)])
     "/runs/{run_id}/gas-source",
     response_model=RunGasSourceDeclare,
     responses={
-        **coded_validation_responses(GAS_SOURCE_MISSING, message=TEXT),
+        **validation_responses(
+            coded_refusal(GAS_SOURCE_MISSING, message=TEXT),
+            coded_refusal(GAS_SOURCE_INVALID, message=TEXT, field=TEXT),
+        ),
         404: {"description": "No run in the active workspace has this id"},
     },
 )

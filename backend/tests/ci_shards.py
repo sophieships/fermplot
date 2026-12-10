@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
-DURATIONS = Path(__file__).with_name("integration-durations.json")
+DURATIONS = Path(__file__).with_name(
+    os.getenv("CI_SHARD_DURATIONS_FILE", "integration-durations.json")
+)
 
 # `tests.scientific_regression.report verify` needs every case of one invocation in one
 # output directory, so these files share the first shard, which runs the verify.

@@ -3,7 +3,6 @@ import { sanitizeCsvCell } from '@/lib/run-export';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
-import type { CohortSample } from './compare-assay-series';
 import type { CohortPanel, CohortRunSeries } from './compare-cohort';
 import type { LiveComparisonSnapshot } from './comparison-provenance';
 
@@ -11,12 +10,13 @@ const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hour
 const SAMPLE_HEADERS = ['sample_id', 'sample_code', 'sample_name'];
 const CSV_BLOB_OPTIONS = { type: 'text/csv;charset=utf-8' };
 const CSV_URL_GRACE_MS = 1_000;
+type PanelSample = CohortRunSeries['samples'][number];
 
-function observationTimeCells(sample: CohortSample | undefined): string[] {
+function observationTimeCells(sample: PanelSample | undefined): string[] {
   return [sample?.timestampUtc ?? '', String(sample?.sourceTimeHours ?? '')];
 }
 
-function sampleCells(sample: CohortSample | undefined): string[] {
+function sampleCells(sample: PanelSample | undefined): string[] {
   return [sample?.sampleId ?? '', sample?.sampleCode ?? '', sample?.sampleName ?? ''];
 }
 
@@ -52,11 +52,11 @@ interface CsvColumn {
  * separate occurrences and origin cells; an empty value is never replaced with zero. */
 function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
   const assayColumns = columns.map(
-    (column) => column.series.descriptor.acquisition.source_kind === 'assay'
+    (column) => column.series.descriptor?.acquisition.source_kind === 'assay'
   );
   const groups = new Map<string, Set<number>>();
   const cells = columns.map((column) => {
-    const byHour = new Map<number, CohortSample[]>();
+    const byHour = new Map<number, PanelSample[]>();
     const hours = groups.get(column.coordinateKey) ?? new Set<number>();
     for (const sample of column.series.samples) {
       byHour.set(sample.hours, [...(byHour.get(sample.hours) ?? []), sample]);
@@ -88,8 +88,8 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
             sample
               ? [
                   sample.value === null ? '' : String(sample.value),
-                  sample.quality,
-                  JSON.stringify(sample.observationOrigin),
+                  sample.quality ?? '',
+                  JSON.stringify(sample.observationOrigin) ?? '',
                 ]
               : ['', '', '']
           ),
@@ -200,15 +200,15 @@ export function cohortBundleLongCsv(
         time.format(sample.hours),
         ...observationTimeCells(sample),
         sample.value === null ? '' : String(sample.value),
-        sample.quality,
+        sample.quality ?? '',
         String(sample.gapAfter),
         String(series.downsampled),
         String(series.originalPointCount),
         series.seriesId,
-        series.acquisitionId,
+        series.acquisitionId ?? '',
         panel.coordinateKey,
-        JSON.stringify(series.descriptor),
-        JSON.stringify(sample.observationOrigin),
+        JSON.stringify(series.descriptor) ?? '',
+        JSON.stringify(sample.observationOrigin) ?? '',
         ...sampleCells(sample),
       ])
     )

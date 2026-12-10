@@ -51,7 +51,8 @@ const species: Pick<Species, 'code' | 'name' | 'formula'>[] = [
 async function setup(
   responses: ResponseDefinition[] = [],
   refusal?: Response,
-  catalogue: typeof species = species
+  catalogue: typeof species = species,
+  cohortHasGasSources = false
 ) {
   let revision = '1';
   const put = vi.fn<(body: unknown, tag: string | null) => void>();
@@ -90,7 +91,13 @@ async function setup(
           return jsonResponse(responseSaveReceipt);
         }
         return jsonResponse(
-          { responses, total: responses.length, limit: 20, offset: 0 },
+          {
+            responses,
+            cohort_has_gas_sources: cohortHasGasSources,
+            total: responses.length,
+            limit: 20,
+            offset: 0,
+          },
           { headers: { etag: `"experiment:${experiment.id}:${revision}"` } }
         );
       case `/api/experiments/${experiment.id}/response-input-runs`:
@@ -159,6 +166,28 @@ async function editClosure(user: User) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([true, false])('sets the new gas form for cohort coverage %s', async (covered) => {
+  const { user, put } = await setup([], undefined, species, covered);
+  await addClosure(user);
+  expect(screen.getByLabelText('Gas form')).toHaveValue(covered ? 'from_run_declaration' : '');
+  await pick(user, 'Entry 1', 'Concentration', /^Glucose\b/);
+  await user.click(save());
+  await screen.findByText('Response changes saved.');
+  const [body] = put.mock.calls[0];
+  expect(body).toMatchObject({
+    responses: [{ spec: { calculation: { method: 'closure:v1' } } }],
+  });
+  const spec = (body as { responses: { spec: unknown }[] }).responses[0].spec;
+  if (covered) expect(spec).toHaveProperty('gas', { form: 'from_run_declaration' });
+  else expect(spec).not.toHaveProperty('gas');
+});
+
+it('keeps an existing inline form when the whole cohort declares gas', async () => {
+  const { user } = await setup([storedClosure], undefined, species, true);
+  await editClosure(user);
+  expect(screen.getByLabelText('Gas form')).toHaveValue('totals');
+});
 
 it('saves the three species in entry order with a descriptive objective and no range', async () => {
   const { user, put } = await setup();

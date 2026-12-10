@@ -316,7 +316,7 @@ export const PreparedCellSchema = z.object({
   input_manifest_id: UuidSchema.nullable(),
   method: MethodNameSchema.or(BalanceMethodSchema).nullable(),
   implementation_digest: DigestSchema.nullable(),
-  // Inserting defaults into a frozen cell changes the payload its retained hash names.
+  // Keep optional without .default(): inserting a default changes the hashed frozen-cell payload.
   resolver_implementation_digest: DigestSchema.nullable().optional(),
   refresh: z
     .object({

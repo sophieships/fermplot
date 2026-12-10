@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.layout_profile import LayoutProfile, LayoutRefusal, survey_workbook
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
-from scripts.synth_data.run_table import read_corpus
+from scripts.synth_data.run_table import RunTable, read_corpus
 from tests.layout_profile_fixtures import (
     OUTCOMES,
     PROTOTYPE,
@@ -50,16 +50,23 @@ def file_scores(data: bytes, layout: Layout, profiles: list[LayoutProfile]) -> l
     return [score(reach(data, survey, profile)[1], profile) for profile in profiles]
 
 
+def scores_for_layout(runs: list[RunTable], layout: Layout) -> list[Score]:
+    """Score every answer profile in the corpus for one layout."""
+    scores: list[Score] = []
+    for held in files(runs, layout):
+        profiles = [key.profile for key in answers(held, layout)]
+        scores.extend(file_scores(render(held, layout), layout, profiles))
+    return scores
+
+
 def layout_scores() -> dict[str, list[Score]]:
     """Return the score of every answer profile of every preview-corpus file, by layout."""
     runs = read_corpus(PREVIEW_DIR)
-    scores: dict[str, list[Score]] = {}
-    for layout in (layout for layout in Layout if layout not in UNDRAFTED):
-        for held in files(runs, layout):
-            profiles = [key.profile for key in answers(held, layout)]
-            found = file_scores(render(held, layout), layout, profiles)
-            scores.setdefault(layout.value, []).extend(found)
-    return scores
+    return {
+        layout.value: scores_for_layout(runs, layout)
+        for layout in Layout
+        if layout not in UNDRAFTED
+    }
 
 
 def _row(label: str, scores: list[Score], *extra: str) -> str:

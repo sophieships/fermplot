@@ -8,12 +8,14 @@ from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
+from app.schemas.retained_balance import RunFactRefusal
 from app.schemas.retained_balance_results import (
     BalanceUnit,
     ProductivityEvidence,
     ViableCellIntegrals,
 )
 from app.schemas.run_calibrations import RunCalibrationRead
+from app.schemas.run_gas import GAS_SOURCE_INVALID, GAS_SOURCE_MISSING
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.scientific_specs import BalanceMethod
 from app.services.balance.evaluator.repeats import RepeatDisagreement, RepeatGroup
@@ -43,6 +45,10 @@ from app.services.scientific_methods import (
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
 NO_CALIBRATIONS: Mapping[UUID, RunCalibrationRead] = MappingProxyType({})
+RUN_FACT_METRIC_UNAPPROVED = "run_fact_metric_unapproved"
+RUN_FACT_ACQUISITION_NONE = "run_fact_acquisition_none"
+RUN_FACT_ACQUISITION_AMBIGUOUS = "run_fact_acquisition_ambiguous"
+RUN_FACT_GAS_CONFLICT = "run_fact_gas_conflict"
 
 
 class BalanceReason(StrEnum):
@@ -100,7 +106,7 @@ def _round_for_display(value: float) -> float:
     return float(exact.quantize(place, rounding=ROUND_HALF_UP))
 
 
-_REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
+_REFUSAL_OUTCOME: Mapping[str, Outcome] = {
     RefusalReason.NO_VOLUME_CHANNEL: Outcome.MISSING,
     RefusalReason.BROTH_DENSITY_MISSING: Outcome.MISSING,
     RefusalReason.NO_ONLINE_BRACKET: Outcome.MISSING,
@@ -127,6 +133,13 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.BOTTLE_REVERSAL: Outcome.INCOMPATIBLE,
     RefusalReason.DELIVERED_TWICE: Outcome.AMBIGUOUS,
     RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
+    ReasonCode.SOLUTION_DELIVERIES_DISJOINT: Outcome.MISSING,
+    RUN_FACT_ACQUISITION_NONE: Outcome.MISSING,
+    RUN_FACT_ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
+    RUN_FACT_METRIC_UNAPPROVED: Outcome.INCOMPATIBLE,
+    RUN_FACT_GAS_CONFLICT: Outcome.INCOMPATIBLE,
+    GAS_SOURCE_MISSING: Outcome.MISSING,
+    GAS_SOURCE_INVALID: Outcome.INCOMPATIBLE,
 }
 
 
@@ -176,6 +189,7 @@ class BalanceResult:
     accounting: Mapping[str, BalanceInputAccounting]
     value: float | None = None
     reason: ReasonCode | RefusalReason | BalanceReason | str | None = None
+    message: str | None = None
     role: str | None = None
     time_hours: float | None = None
     segment_start_hours: float | None = None
@@ -237,11 +251,7 @@ def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> Balanc
     if isinstance(reason, RefusalReason):
         outcome = _REFUSAL_OUTCOME[reason]
     else:
-        outcome = (
-            Outcome.MISSING
-            if reason == ReasonCode.SOLUTION_DELIVERIES_DISJOINT
-            else Outcome.INCOMPATIBLE
-        )
+        outcome = _REFUSAL_OUTCOME.get(reason, Outcome.INCOMPATIBLE)
     return replace(
         result,
         outcome=outcome,
@@ -264,4 +274,17 @@ def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> Balanc
         sources=refusal.sources,
         solution=refusal.solution,
         size_g=refusal.size_g,
+    )
+
+
+def refused_run_fact(result: BalanceResult, refusal: RunFactRefusal) -> BalanceResult:
+    """Project a refusal and its run-specific evidence into the result."""
+    return replace(
+        result,
+        outcome=_REFUSAL_OUTCOME.get(refusal.reason, Outcome.INCOMPATIBLE),
+        reason=refusal.reason,
+        role=refusal.role,
+        time_hours=refusal.time_hours,
+        sources=refusal.sources,
+        message=refusal.message,
     )

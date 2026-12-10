@@ -98,7 +98,9 @@ class SeriesQuery(Closed, ResponseModel):
         SeriesRepresentation, NotAChoice("Identifies the series wire format.")
     ]
     run_ids: list[UUID] = Field(min_length=1, max_length=SELECTION_MAX_RUNS)
-    metric_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_METRICS)
+    metric_ids: list[UUID] | None = Field(
+        default=None, min_length=1, max_length=SELECTION_MAX_METRICS
+    )
     acquisition_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_RUNS)
     alignment: Literal["relative", "absolute"] = "relative"
     event_anchor: str | None = Field(default=None, min_length=1, max_length=120)

@@ -135,9 +135,18 @@ def test_every_kind_survives_create_version_refresh_and_archive_unchanged(artifa
         assert (head["payload_hash"], head["payload"]) == frozen[name][1:]
 
 
+def test_create_artifact_refuses_an_empty_metric_selection(series_study):
+    refused = _create(series_study, _timeseries_spec(series_study, metric_ids=[]))
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "invalid_artifact_request"
+
+
 def test_the_listing_counts_what_each_head_definition_covers(artifact_study):
     runs = len(artifact_study.run_ids)
     chart_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
+    all_metrics_id = _created_artifact(
+        artifact_study, _timeseries_spec(artifact_study, metric_ids=None)
+    )
     table_id = _created_artifact(artifact_study, _table_spec(artifact_study))
     kpi_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))
     cited = _detail(artifact_study, chart_id)["head_materialization"]["id"]
@@ -152,6 +161,7 @@ def test_the_listing_counts_what_each_head_definition_covers(artifact_study):
         "response_count": None,
         "citation_count": None,
     }
+    assert scopes[all_metrics_id]["metric_count"] is None
     assert scopes[table_id] == {
         "run_count": runs,
         "metric_count": None,

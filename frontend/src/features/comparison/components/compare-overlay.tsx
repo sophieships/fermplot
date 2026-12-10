@@ -40,6 +40,7 @@ import {
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';
+import type { ComparisonGroup } from '@/lib/validation/runs.schema';
 
 echarts.use([
   TooltipComponent,
@@ -58,6 +59,7 @@ const AXIS_SIDES = ['left', 'right'] as const;
 interface CompareOverlayProps {
   panels: readonly CohortPlot[];
   cohortRunCount: number;
+  group?: ComparisonGroup;
   xDomain: [number, number];
   xMode: 'relative' | 'clock';
   clockOriginMs: number | null;
@@ -69,6 +71,7 @@ interface CompareOverlayProps {
 export function CompareOverlay({
   panels,
   cohortRunCount,
+  group = 'run',
   xDomain,
   xMode,
   clockOriginMs,
@@ -76,6 +79,7 @@ export function CompareOverlay({
   slotColor,
   highlightRunId,
 }: CompareOverlayProps) {
+  const member = group === 'treatment' ? 'treatment' : 'run';
   const theme = useChartTheme();
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
@@ -210,7 +214,7 @@ export function CompareOverlay({
             <>
               <span className="font-mono tabular-nums">{runCount}</span> of{' '}
               <span className="font-mono tabular-nums">{cohortRunCount}</span>{' '}
-              {pluralize(cohortRunCount, 'run')} ·{' '}
+              {pluralize(cohortRunCount, member)} ·{' '}
             </>
           )}
           <span className="font-mono tabular-nums">{plotted.length}</span> metrics
@@ -242,7 +246,7 @@ export function CompareOverlay({
         ref={plotRef}
         className="mt-1"
         role="img"
-        aria-label={`${plotted.length} metrics for ${countLabel(runCount, 'run')} on one axis group`}
+        aria-label={`${plotted.length} metrics for ${countLabel(runCount, member)} on one axis group`}
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <EChart

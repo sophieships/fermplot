@@ -13,7 +13,7 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "backend/app/db/seed_demo_corpus.py" = 43646
 "backend/app/db/test_database.py" = 28032
 "backend/app/models/artifacts.py" = 39913
-"backend/app/models/core.py" = 108787
+"backend/app/models/core.py" = 102350
 "backend/app/models/experiments.py" = 48195
 "backend/app/models/reports.py" = 20369
 "backend/app/models/responses.py" = 43489
@@ -258,6 +258,7 @@ removals_tighten = true
 include_hosted = true
 
 [ci_budget.jobs."ci.yml"]
+"Advance the merge train" = 9
 "Backend (unit, security, docs)" = 240
 "Backend integration (1)" = 450
 "Backend integration (2)" = 450
@@ -277,7 +278,12 @@ include_hosted = true
 "Metrics ratchet" = 55
 "Pull-request gate (static, selected tests, core set)" = 380
 "Pull-request gate integration (core and selected)" = 450
+"Pull-request gate integration (core and selected) (1)" = 450
+"Pull-request gate integration (core and selected) (2)" = 450
 "Synthetic-data generator tests" = 380
+"Synthetic-data generator tests (1)" = 380
+"Synthetic-data generator tests (2)" = 380
+"Synthetic-data generator tests (3)" = 380
 
 [ci_budget.slot_wait_p95]
 "ci.yml" = 0

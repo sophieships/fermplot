@@ -165,11 +165,15 @@ jobs:
           AUDIT_REQUIREMENTS: ${{ runner.temp }}/requirements.txt
 
   pr-gate-integration:
-    name: Pull-request gate integration (core and selected)
+    name: Pull-request gate integration (core and selected) (${{ matrix.shard }})
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres: &ci-postgres
         image: postgres:16-alpine
@@ -219,6 +223,8 @@ jobs:
           lanes: integration
         env:
           CI_INTEGRATION_WORKERS: "3"
+          # Both jobs read the same committed durations even if only one is rerun.
+          CI_SHARD: ${{ matrix.shard }}/2
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
@@ -604,13 +610,17 @@ jobs:
           retention-days: 1
 
   synth:
-    name: Synthetic-data generator tests
+    name: Synthetic-data generator tests (${{ matrix.shard }})
     needs: detect-changes
     if: >-
       needs.detect-changes.outputs.backend == 'true' && needs.detect-changes.outputs.probe != 'true' &&
       (needs.detect-changes.outputs.mode == 'full' || needs.detect-changes.outputs.synth == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -621,6 +631,8 @@ jobs:
         uses: ./.github/actions/toolchain
 
       - name: Run the synthetic-data generator tests
+        env:
+          CI_SHARD: ${{ matrix.shard }}/3
         run: make test-synth BACKEND_GROUPS="--group test"
 
   backend-scale:
@@ -649,6 +661,7 @@ jobs:
       - name: Run the scale tests
         run: make ci-scale CI_ENV_READY=1
         env:
+          CI_SCALE_WORKERS: "2"
           TEST_DATABASE_URL: *browser-test-dsn
           TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
 
@@ -824,8 +837,12 @@ jobs:
               attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
               per_page: 100,
             });
-            const bad = jobs.filter(
-              (job) => job.name.startsWith('Backend integration') && !['success', 'skipped'].includes(job.conclusion),
+            const matrixPrefixes = [
+              'Backend integration (', 'Pull-request gate integration (', 'Synthetic-data generator tests (',
+            ];
+            const bad = jobs.filter((job) =>
+              matrixPrefixes.some((prefix) => job.name.startsWith(prefix)) &&
+              !['success', 'skipped'].includes(job.conclusion),
             );
             for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
             if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);

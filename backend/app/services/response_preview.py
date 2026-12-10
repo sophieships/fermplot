@@ -4,7 +4,7 @@ import json
 from uuid import UUID
 
 from pydantic import ValidationError
-from sqlalchemy import or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import PREVIEW_POLICY
@@ -15,12 +15,10 @@ from app.core.authorization import (
 from app.core.clock import database_now
 from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import PREVIEW_JOB_KIND
-from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Acquisition,
-    ExperimentReferenceRun,
     Job,
     PreviewJob,
     ProcessPhase,
@@ -36,6 +34,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import dimensionless_pointer, event_selectors
+from app.services.cohort import active_cohort_runs
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
@@ -95,24 +94,7 @@ def _conflict(code: str) -> Refusal:
 
 
 def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: UUID) -> None:
-    reference = (
-        select(ExperimentReferenceRun.id)
-        .where(
-            ExperimentReferenceRun.workspace_id == workspace_id,
-            ExperimentReferenceRun.experiment_id == experiment_id,
-            ExperimentReferenceRun.run_id == run_id,
-            ExperimentReferenceRun.removed_at.is_(None),
-        )
-        .exists()
-    )
-    found = db.scalar(
-        select(Run.id).where(
-            Run.id == run_id,
-            Run.workspace_id == workspace_id,
-            Run.status != ARCHIVED_RUN_STATUS,
-            or_(Run.experiment_id == experiment_id, reference),
-        )
-    )
+    found = db.scalar(active_cohort_runs(workspace_id, experiment_id).where(Run.id == run_id))
     if found is None:
         raise NotVisible()
 

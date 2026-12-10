@@ -74,6 +74,7 @@ export const RunSearchSchema = z.object({
 export const CompareSearchSchema = z.object({
   ...MetricSearchSchema.shape,
   runs: SearchValueSchema,
+  group: SearchValueSchema,
   invalidated: SearchValueSchema,
   align: SearchValueSchema,
   occurrence: SearchValueSchema,

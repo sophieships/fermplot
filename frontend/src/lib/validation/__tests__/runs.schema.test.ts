@@ -40,6 +40,20 @@ describe('RunComparisonRequestSchema', () => {
       RunComparisonRequestSchema.parse({ series_representation: 'acquisition-v2', run_ids: runIds })
     ).toThrow(/Too big: expected array to have <=12 items/);
   });
+
+  it('accepts 48 runs by treatment and names the limits when refusing a 49th', () => {
+    const runIds = Array.from(
+      { length: 49 },
+      (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`
+    );
+    const request = { series_representation: 'acquisition-v2', group_by: 'treatment' };
+    expect(
+      RunComparisonRequestSchema.safeParse({ ...request, run_ids: runIds.slice(0, 48) }).success
+    ).toBe(true);
+    expect(() => RunComparisonRequestSchema.parse({ ...request, run_ids: runIds })).toThrow(
+      /48 runs and 12 treatments/
+    );
+  });
 });
 
 describe('RunUpdateSchema organism fields', () => {

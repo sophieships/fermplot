@@ -13,6 +13,24 @@ from tests.scientific_query_fixtures import seeded_query_fixture
 pytestmark = pytest.mark.integration
 
 
+def test_series_metric_selection_accepts_null_and_refuses_an_empty_list(
+    guarded_database, monkeypatch, api_client
+):
+    with seeded_query_fixture(guarded_database, monkeypatch, api_client) as queries:
+        body = {
+            "kind": "series",
+            "series_representation": "acquisition-v1",
+            "run_ids": [str(run_id) for run_id in queries.run_ids],
+        }
+        refused = queries.client.post("/api/scientific-queries", json={**body, "metric_ids": []})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["code"] == "invalid_scientific_query"
+
+        admitted = queries.client.post("/api/scientific-queries", json={**body, "metric_ids": None})
+        assert admitted.status_code == 200, admitted.text
+        assert admitted.json()["discovered_series"] == 4
+
+
 @pytest.mark.parametrize(
     ("selection", "series", "points"),
     [

@@ -62,6 +62,7 @@ from app.schemas.experiment_responses import (
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
+from app.services.cohort import cohort_has_gas_sources
 from app.services.command_receipts import CommandRequest
 from app.services.experiment_responses import (
     check_response_visibility,
@@ -209,6 +210,7 @@ def get_responses(
             for row in rows
             for version in (versions[row.id],)
         ],
+        cohort_has_gas_sources=cohort_has_gas_sources(db, workspace_id, experiment_id),
         total=total,
         limit=limit,
         offset=offset,

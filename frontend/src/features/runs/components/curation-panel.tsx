@@ -83,10 +83,7 @@ interface CurationPanelProps {
   onRunDataChanged: (dataRevision?: DataRevision) => void;
 }
 
-/**
- * A queued reversal answers with a job receipt. Only a receipt carries both its id and the
- * job it queued, so a field either shape might gain later cannot route one as the other.
- */
+// Check both keys so a single field added to CurationMutationResponse cannot match as a job receipt.
 function isCurationJobReceipt(
   response: CurationMutationResponse | CurationJobReceipt
 ): response is CurationJobReceipt {
@@ -225,8 +222,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
 
   const [historyOffset, setHistoryOffset] = useState(0);
 
-  // staleTime 0 keeps the read-on-open the tab always had: assay entry and other screens
-  // change these rows without invalidating these keys.
+  // staleTime: 0 forces a refetch on mount because other screens mutate these rows without
+  // invalidating these query keys.
   const history = useQuery({
     queryKey: runKeys.curationActions(scopeKey, runId, historyOffset),
     queryFn: () =>
@@ -347,7 +344,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       value_numeric: numericValue,
     });
     if (!result) {
-      // The typed number was in the unit the refused read showed; it must not carry over.
+      // Clear editValue on refusal: the typed value matches the prior unit and must not carry over.
       setEditValue('');
       await Promise.all([refetchMetrics(), refetchRows()]);
       return;

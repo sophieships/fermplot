@@ -1,4 +1,4 @@
-"""Reading a staged file in full under a layout profile, writing nothing."""
+"""Preview a staged source file under a layout profile without writing."""
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
@@ -73,17 +73,14 @@ _RECORDED = frozenset({"step", "code", "message"})
 
 
 def metric_ref(metric: MeasurementType) -> MetricRef:
-    """Return a catalogue metric by identity, code and name."""
     return MetricRef(id=metric.id, code=metric.code, name=metric.name)
 
 
 def unit_ref(unit: Unit | None) -> UnitRef | None:
-    """Return a catalogue unit by identity and symbol, or None."""
     return None if unit is None else UnitRef(id=unit.id, symbol=unit.symbol)
 
 
 def refusal_read(code: str, message: str, context: Mapping[str, Any]) -> SourceFileRefusalRead:
-    """Return a refusal as a response carries it."""
     return SourceFileRefusalRead(code=code, message=message, context=dict(context))
 
 
@@ -123,8 +120,6 @@ def _reading(record: RawRecord) -> ReadingRead:
 
 
 class _Channel:
-    """One channel's count, unit and earliest and latest readings, gathered in one pass."""
-
     def __init__(self, record: RawRecord) -> None:
         self.position = record["column_position"]
         self.unit_raw = record["unit_raw"]
@@ -156,7 +151,6 @@ def _binding(
 
 
 def _stated(unit_raw: str | None) -> str | None:
-    """Return the unit a channel states, or None when the reader's cut may have changed it."""
     return None if unit_may_be_cut(unit_raw) else unit_raw
 
 
@@ -177,13 +171,6 @@ def _preview_digest(
     withheld: Mapping[str, str | None],
     rules: Rules,
 ) -> str:
-    """Return the digest of what a preview shows.
-
-    It covers the file, the profile, the channel rules, the reader, the zone, each
-    channel's binding or ignore and whether its readings would be withheld, and for every
-    metric and unit a channel binds to its catalogue fingerprints and stored definition,
-    including the species and reporting basis of bound metrics.
-    """
     rows = metric_row_fingerprints(db)
     metrics = unit_evidence_fingerprints(db)
     trees = unit_tree_fingerprints(db)
@@ -247,11 +234,7 @@ def _empty_refusal(
     gathered: Mapping[str, _Channel],
     bindings: Mapping[str, ColumnResolution | None],
 ) -> SourceFileRefusalRead | None:
-    """Return the refusal ingestion records for a file it reads none, or normalises none, of.
-
-    A channel's records normalise exactly when its binding names a metric, as in the
-    normalisation loop.
-    """
+    """Return the empty-ingestion refusal if no rows parse or bind to a metric, else None."""
     rows_parsed = sum(channel.count for channel in gathered.values())
     rows_normalized = sum(
         gathered[name].count
@@ -291,10 +274,10 @@ def _bind(
     units: UnitResolver,
     gathered: Mapping[str, _Channel],
 ) -> tuple[dict[str, ColumnResolution | None], dict[str, LayoutRefusal]]:
-    """Return each channel's binding and any refusal, sorted by name.
+    """Bind channels sorted by name and collect per-channel layout refusals.
 
-    A channel stating a unit its rule contradicts is bound as its rule declares, as a
-    channel stating no unit is, so the review shows the rule the refusal names.
+    On a unit conflict (except non-molar gas flow), rebinds with ``unit_raw=None`` so
+    the preview still displays the rule's declared binding alongside the refusal.
     """
     metrics = MetricResolver(db)
     bindings: dict[str, ColumnResolution | None] = {}
@@ -405,19 +388,12 @@ def _read_preview(
 
 
 def admit_preview(row: StagedSourceFile, profile: LayoutProfile) -> None:
-    """Check that the staged file name fits the profile's container."""
     admit_name(row.original_name, profile)
 
 
 @dataclass(frozen=True)
 class Previewed:
-    """A staged file's preview, and the layout signature of the table the profile found.
-
-    Attributes:
-        preview: The preview :func:`preview_staged_file` returns.
-        layout_signature: The signature of the table read, absent when the profile could
-            not read the file.
-    """
+    """Staged file preview paired with its table layout signature (None if unreadable)."""
 
     preview: SourceFilePreview
     layout_signature: dict[str, Any] | None
@@ -431,7 +407,6 @@ def preview_staged_file(
     timezone: str | None,
     rules: Rules,
 ) -> SourceFilePreview:
-    """Return the preview of a staged file that :func:`read_staged_file` reads."""
     return read_staged_file(db, row, path, profile, timezone, rules).preview
 
 
@@ -443,25 +418,15 @@ def read_staged_file(
     timezone: str | None,
     rules: Rules,
 ) -> Previewed:
-    """Read a staged file in full under a profile, and bind its channels as normalisation would.
+    """Parse a staged file in full under ``profile`` and bind channels without writing.
 
-    A channel with a rule binds by it; the others go to the resolver. Rules with a stale
-    pin, or a read that fails, bind nothing: the preview carries the refusal ingestion
-    would record and no series. A refusal of a read that succeeds still lists every
-    channel. A unit contradiction shows the rule's binding and withholds the readings.
-    A rule choosing a measured flow metric for a setpoint or a unit outside the molar-flow
-    catalog for a gas flow leaves the channel unbound.
-
-    The producer that ingestion runs reads every row, so a refusal anywhere in the file
-    comes back with the code, message and cell the ingestion job would record. Readings
-    are shown as the file states them, before any unit conversion; nothing is written.
-    Every catalogue read behind the response and its digest runs in one read-only snapshot,
-    opened once the file is read, so the digest hashes the catalogue the response shows.
+    A failed parse or stale rule pin returns a refusal with no series. A successful parse
+    lists every channel with readings before conversion and flags any withheld binding.
+    Read the catalog once after parsing so the preview and digest describe the same state.
 
     Raises:
-        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
-            for its container, or yields more than ``PREVIEW_RECORDS`` records.
-        ScientificReadUnavailable: When the catalogue snapshot exhausts its budget.
+        Refusal: ``preview_bound_exceeded`` if bytes or ``PREVIEW_RECORDS`` are exceeded.
+        ScientificReadUnavailable: When the catalog snapshot exhausts its budget.
     """
     admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
@@ -496,7 +461,7 @@ def describe_profile_read(
     rules: Rules,
     result: ParseResult,
 ) -> Previewed:
-    """Describe a completed profile read and bind its channels in a catalog snapshot."""
+    """Bind channels for a completed parse result inside a read-only catalog snapshot."""
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(profiled_interpretation(profile, timezone))
         preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
@@ -507,16 +472,14 @@ def describe_profile_read(
 def staged_series(
     size: int, source: BinaryIO, profile: LayoutProfile, read: Collection[str] = ()
 ) -> list[tuple[str, int]]:
-    """Return the series a staged file holds under a profile that selects none, in file order.
+    """List ``(series_name, count)`` pairs in file order for an unselected profile.
 
-    A workbook's cells are checked only where a reading of a series in ``read`` reads them,
-    as :func:`list_series` checks them.
+    Check file structure, row identifiers, and series keys across the file. For workbooks,
+    read controls which series-specific time and value cells are checked.
 
     Raises:
-        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
-            for its container.
-        LayoutRefusal: When the file, a row's identifier or series key, or a checked cell, is
-            refused, with the code and cell ingestion would record.
+        Refusal: ``preview_bound_exceeded`` when ``size`` exceeds the container byte bound.
+        LayoutRefusal: When the file, row identity, series key, or a checked cell is invalid.
     """
     _admit(size, PREVIEW_BYTES[profile.container.kind])
     return list_series(source.read(), profile, read)

@@ -49,6 +49,13 @@ describe('reading the URL', () => {
 });
 
 describe('writing the URL', () => {
+  it('clears the inactive treatment mode when leaving clock time', async () => {
+    const page = await open('runs=a,b&group=treatment&align=clock');
+    act(() => page.params.current.setAlignment('elapsed'));
+    expect(await page.written()).toBe('/analytics/compare?runs=a%2Cb&align=elapsed');
+    expect(page.params.current.group).toBe('run');
+  });
+
   it('writes a non-default view and removes it again on the way back', async () => {
     const overlay = await open('runs=a,b');
     act(() => overlay.params.current.setViewMode('overlay'));

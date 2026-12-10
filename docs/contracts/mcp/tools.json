@@ -931,6 +931,7 @@
                       "type": "string"
                     },
                     "maxItems": 64,
+                    "minItems": 1,
                     "type": "array"
                   },
                   {
@@ -2541,6 +2542,7 @@
                       "type": "string"
                     },
                     "maxItems": 64,
+                    "minItems": 1,
                     "type": "array"
                   },
                   {
@@ -4129,6 +4131,7 @@
                       "type": "string"
                     },
                     "maxItems": 64,
+                    "minItems": 1,
                     "type": "array"
                   },
                   {
@@ -5962,6 +5965,22 @@
             "title": "GasConstant",
             "type": "object"
           },
+          "GasFromRunDeclaration": {
+            "additionalProperties": false,
+            "description": "Resolve the rig's composition from each run's gas source declaration.",
+            "properties": {
+              "form": {
+                "const": "from_run_declaration",
+                "title": "Form",
+                "type": "string"
+              }
+            },
+            "required": [
+              "form"
+            ],
+            "title": "GasFromRunDeclaration",
+            "type": "object"
+          },
           "InletLineSpec": {
             "additionalProperties": false,
             "description": "One gas supply: its process flow, the basis of the flow and the fractions, its gas.",
@@ -6877,6 +6896,7 @@
                     "discriminator": {
                       "mapping": {
                         "composition": "#/$defs/CompositionGas",
+                        "from_run_declaration": "#/$defs/GasFromRunDeclaration",
                         "rates": "#/$defs/RatesGas",
                         "totals": "#/$defs/TotalsGas"
                       },
@@ -6891,6 +6911,9 @@
                       },
                       {
                         "$ref": "#/$defs/TotalsGas"
+                      },
+                      {
+                        "$ref": "#/$defs/GasFromRunDeclaration"
                       }
                     ]
                   },

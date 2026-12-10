@@ -142,6 +142,9 @@ class RetainedBalanceResult(ClosedStrict, ResponseModel):
     ]
     value: Annotated[FiniteFloat | None, NotAChoice("Reports the evaluated point value.")] = None
     reason: Annotated[BalanceResultReason, NotAChoice("Explains the outcome.")] = None
+    message: Annotated[str | None, NotAChoice("Explains a refusal in context.")] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     role: Annotated[str | None, NotAChoice("Identifies the input that decided the refusal.")] = None
     time_hours: Annotated[FiniteFloat | None, NotAChoice("Reports the refusal time.")] = None
     segment_start_hours: Annotated[FiniteFloat | None, NotAChoice("Reports the refused start.")] = (

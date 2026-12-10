@@ -13,7 +13,7 @@ import {
 } from '@/lib/run-data-revision-sync';
 import { RunStatus } from '@/lib/run-status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { RunComparisonRequest } from '@/lib/validation/runs.schema';
+import type { ComparisonGroup, RunComparisonRequest } from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
@@ -38,6 +38,7 @@ export interface ComparisonRequestParams {
   metrics: readonly string[];
   atTimes?: RunComparisonRequest['at_times'];
   alignment: CompareAlignment;
+  group?: ComparisonGroup;
   occurrence?: EventOccurrence;
   showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
@@ -74,7 +75,14 @@ export function useComparisonData(
   const runKey = params.runIds.join(',');
   const metricKey = params.metrics.join(',');
   const atTimesKey = JSON.stringify(params.atTimes ?? []);
-  const { alignment, occurrence, enabled = true, snapshot, showInvalidated = false } = params;
+  const {
+    alignment,
+    group,
+    occurrence,
+    enabled = true,
+    snapshot,
+    showInvalidated = false,
+  } = params;
   const snapshotKey = snapshot?.fingerprint;
 
   useEffect(() => {
@@ -148,6 +156,8 @@ export function useComparisonData(
             compatibility_mode: 'warn',
             quality: [...(showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER)],
             ...identity,
+            group_by: group,
+            ...(group === 'treatment' ? { max_points_per_series: 300 } : {}),
             ...(metrics.length > 0 ? { metrics } : {}),
             ...(atTimes.length > 0 ? { at_times: atTimes } : {}),
             ...alignmentRequestFields(mode, mode === alignment ? occurrence : undefined),
@@ -219,6 +229,7 @@ export function useComparisonData(
     runKey,
     metricKey,
     alignment,
+    group,
     occurrence,
     enabled,
     scopeKey,

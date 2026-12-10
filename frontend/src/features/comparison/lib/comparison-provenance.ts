@@ -37,6 +37,8 @@ export function comparisonShareUrl(url: string, comparison: RunComparisonRespons
           : DEFAULT_COMPARE_ALIGNMENT;
   if (alignment === DEFAULT_COMPARE_ALIGNMENT) target.searchParams.delete('align');
   else target.searchParams.set('align', alignment);
+  if (comparison.request.group_by === 'treatment') target.searchParams.set('group', 'treatment');
+  else target.searchParams.delete('group');
   if (comparison.request.occurrence == null) target.searchParams.delete('occurrence');
   else target.searchParams.set('occurrence', String(comparison.request.occurrence));
   if (comparison.request.quality?.includes('bad')) target.searchParams.set('invalidated', '1');

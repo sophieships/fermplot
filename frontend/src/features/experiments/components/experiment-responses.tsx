@@ -454,6 +454,7 @@ function ResponsesPanel({
             >
               <ResponseEditor
                 experimentId={experiment.id}
+                cohortHasGasSources={snapshot.data.cohort_has_gas_sources}
                 drafts={drafts}
                 metrics={metricChoices}
                 units={catalog.data ?? []}

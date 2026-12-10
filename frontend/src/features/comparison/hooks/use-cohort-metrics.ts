@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { metricNameWithoutUnit } from '@/lib/units';
+import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // Only the metric list is needed, so the request asks for the smallest series the endpoint
@@ -12,6 +13,7 @@ const CATALOG_POINTS_PER_SERIES = 10;
 export interface CohortMetrics {
   metrics: PlottableMetric[];
   events: RunComparisonResponse['events'];
+  runs: RunComparisonResponse['runs'];
   loading: boolean;
   error: Error | null;
   reload: () => void;
@@ -26,23 +28,38 @@ function metricOption(metric: RunComparisonResponse['metrics'][number]): Plottab
   };
 }
 
-export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
+export function useCohortMetrics(runIds: readonly string[], enabled: boolean): CohortMetrics {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
-    queryFn: ({ signal }) =>
-      runsAPI.compare(
-        {
-          run_ids: [...runIds],
-          max_points_per_series: CATALOG_POINTS_PER_SERIES,
-          event_anchor_kind: null,
-        },
-        { signal }
-      ),
-    enabled: runIds.length > 0,
-    select: (response) => ({
-      events: response.events,
-      metrics: response.metrics.map(metricOption),
+    queryFn: ({ signal }) => {
+      // Small per-run reads discover metrics without aggregating unselected treatment readings.
+      const requests = [];
+      for (let offset = 0; offset < runIds.length; offset += MAX_COMPARISON_RUNS) {
+        requests.push(
+          runsAPI.compare(
+            {
+              run_ids: runIds.slice(offset, offset + MAX_COMPARISON_RUNS),
+              max_points_per_series: CATALOG_POINTS_PER_SERIES,
+              event_anchor_kind: null,
+            },
+            { signal }
+          )
+        );
+      }
+      return Promise.all(requests);
+    },
+    enabled: enabled && runIds.length > 0,
+    select: (responses) => ({
+      events: Object.assign({}, ...responses.map((response) => response.events)),
+      runs: responses.flatMap((response) => response.runs),
+      metrics: [
+        ...new Map(
+          responses.flatMap((response) =>
+            response.metrics.map((metric) => [metric.variable_name, metricOption(metric)] as const)
+          )
+        ).values(),
+      ],
     }),
   });
   const metrics = query.data?.metrics ?? [];
@@ -50,6 +67,7 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
   return {
     metrics,
     events: query.data?.events ?? {},
+    runs: query.data?.runs ?? [],
     loading: query.isLoading,
     error: query.error,
     reload: () => void query.refetch(),

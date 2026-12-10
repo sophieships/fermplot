@@ -106,6 +106,104 @@ export function comparison(
   };
 }
 
+type TreatmentGrid = NonNullable<RunComparisonResponse['treatment_grids']>[number];
+const grid: TreatmentGrid = {
+  panel_id: 'titer',
+  panel: {
+    metric_id: RUN_A,
+    metric_code: 'product_concentration',
+    metric_version: 1,
+    unit_id: null,
+    unit_symbol: 'g/L',
+    method: null,
+    basis: null,
+    frame: 'run_relative',
+    source_kind: 'timeseries',
+  },
+  times: [0, 12],
+};
+
+export function mockTreatments(
+  sizes: readonly number[],
+  { withAssay = false, withReference = false } = {}
+) {
+  let nextId = 0;
+  const treatments: NonNullable<RunComparisonResponse['treatments']> = sizes.map((size, index) => ({
+    id: `setpoint-${index + 1}`,
+    label: `Setpoint ${index + 1}`,
+    kind: withReference && index === 0 ? 'reference_run' : 'planned',
+    factor_values: [],
+    run_ids: Array.from(
+      { length: size },
+      () => `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}`
+    ),
+  }));
+  const ids = treatments.flatMap(({ run_ids }) => run_ids);
+  const raw = comparison([], ids);
+  if (withReference) {
+    raw.runs = raw.runs.map((run) => ({
+      ...run,
+      experiment_id: treatments[0].run_ids.includes(run.id)
+        ? '00000000-0000-4000-8000-0000000000ab'
+        : '00000000-0000-4000-8000-0000000000cd',
+    }));
+  }
+  const grids: TreatmentGrid[] = withAssay
+    ? [
+        grid,
+        {
+          ...grid,
+          panel_id: 'glucose',
+          panel: {
+            ...grid.panel,
+            metric_id: RUN_B,
+            metric_code: 'glucose',
+            source_kind: 'assay',
+          },
+        },
+      ]
+    : [grid];
+  const metrics = withAssay
+    ? [
+        ...raw.metrics,
+        { ...raw.metrics[0], variable_name: 'glucose', variable_display_name: 'Glucose' },
+      ]
+    : raw.metrics;
+  const grouped: RunComparisonResponse = {
+    ...raw,
+    metrics,
+    request: { ...raw.request, group_by: 'treatment' },
+    alignment: { ...raw.alignment, interpolation: 'linear_bracketed' },
+    treatments,
+    treatment_grids: grids,
+    treatment_series: grids.flatMap(({ panel_id }) =>
+      treatments.map(({ id, run_ids }, index) => {
+        const members = panel_id === 'glucose' ? run_ids.slice(0, -1) : run_ids;
+        return {
+          panel_id,
+          treatment_id: id,
+          run_ids: members,
+          excluded_runs: run_ids
+            .slice(members.length)
+            .map((run_id) => ({ run_id, reason: 'no_readings' })),
+          n: [members.length, members.length],
+          mean: members.length ? [4.1 + index, 5 + index] : [null, null],
+          sd: [null, null],
+          min: [null, null],
+          max: [null, null],
+        };
+      })
+    ),
+  };
+  mockCompareRuns.runsAPI.compare.mockImplementation(async (request) =>
+    request.group_by === 'treatment' ? grouped : { ...raw, metrics }
+  );
+  return {
+    grouped,
+    search: `runs=${ids.join(',')}&align=elapsed&group=treatment&metrics=${metrics.map(({ variable_name }) => variable_name).join(',')}`,
+  };
+}
+
 export async function renderView(ui: ReactElement, search = `runs=${RUN_A},${RUN_B}`) {
   const { renderAt } = await import('@/__tests__/memory-router');
   const client = createTestQueryClient();
@@ -165,6 +263,9 @@ export const mockCompareChart = {
         getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
         dispatchAction: () => undefined,
         resize: () => undefined,
+        containPixel: () => true,
+        convertFromPixel: (_axis: unknown, x: number) => (x - 60) / 10,
+        convertToPixel: (_axis: unknown, hours: number) => hours * 10 + 60,
       });
     }, [onChartReady]);
     return <div data-testid="echarts" />;

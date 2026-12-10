@@ -1,5 +1,3 @@
-"""Layout profile grammar version 1: the declared facts an export's file cannot settle."""
-
 from __future__ import annotations
 
 from collections import Counter
@@ -63,8 +61,6 @@ class Header(GrammarModel):
 
 
 class NumberFormat(GrammarModel):
-    """The decimal separator and the extra missing markers of every read cell."""
-
     decimal: Literal[".", ","]
     missing: tuple[str, ...] = ()
 
@@ -93,10 +89,7 @@ class Series(GrammarModel):
 
 
 class UnreadRows(GrammarModel):
-    """The data rows left unread: those whose trimmed cell at ``column`` is one of ``texts``.
-
-    ``column`` is a position in ``columns``; a text matches only exactly, case included.
-    """
+    """Skip rows whose trimmed ``columns[column]`` cell matches ``texts`` (case-sensitive)."""
 
     column: int = Field(ge=0)
     texts: tuple[Annotated[str, Field(min_length=1, max_length=UNREAD_TEXT_CHARS)], ...] = Field(
@@ -115,21 +108,18 @@ class UnreadRows(GrammarModel):
         return tuple(sorted(texts))
 
     def holds(self, text: str) -> bool:
-        """Return whether a cell's text, trimmed, is one of the listed texts."""
         return text.strip() in self.texts
 
 
 @dataclass(frozen=True)
 class Selection:
-    """The cells a reading of some series leaves unread, so that no cell rule applies to them.
+    """Column positions left unread (exempt from cell rules) when reading selected series.
 
     Attributes:
-        unread: The positions unread in every row: under series labels, the time and value
-            columns of the series left out.
-        key: The series key's position, when the reading picks its rows by their key.
-        series: The series keys whose rows are read.
-        elsewhere: The positions unread in a row of any other key: all but its key,
-            identifier and ``unread_rows`` cells, which every row's reading checks.
+        unread: Positions skipped in every row (unselected value/time columns under series labels).
+        key: Series-key column position when filtering rows by key, or None.
+        series: Series keys whose rows are read.
+        elsewhere: Positions skipped in non-matching rows (all except key, identifier, unread_rows).
     """
 
     unread: frozenset[int] = frozenset()
@@ -157,7 +147,7 @@ class LayoutProfile(GrammarModel):
     columns: tuple[Column, ...]
     shape: Literal["wide", "long"]
     series: Series | None = None
-    # Absent from the dump when undeclared, so a profile without it keeps its digest.
+    # Omit when None so profiles without optional fields keep their canonical digest.
     unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     blocks: Blocks | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]
@@ -176,11 +166,9 @@ class LayoutProfile(GrammarModel):
         return self.header.find if block is None or block.header is None else block.header
 
     def positions(self, role: str) -> list[int]:
-        """Return the header positions of the columns with ``role``."""
         return [index for index, column in enumerate(self.columns) if column.role == role]
 
     def labels(self) -> dict[int, str]:
-        """Return each labelled value column's position and its series label."""
         return {
             index: column.series
             for index, column in enumerate(self.columns)
@@ -188,19 +176,14 @@ class LayoutProfile(GrammarModel):
         }
 
     def outside_selection(self) -> Selection:
-        """Return the cells the selected series does not read.
-
-        A profile that selects no series reads every cell.
-        """
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return the cells no series in ``series`` reads.
+        """Return unread cells for the supplied series names.
 
-        Under value column labels, these are the value columns of other series and the time
-        columns none of their value columns reads. Under a series key, they are the cells of
-        the rows of other series, but their key, identifier and ``unread_rows`` cells. Any
-        other profile reads every cell.
+        With value labels, keep each requested value column and its time column readable,
+        including shared time columns. With a series key, still check the key, identifier,
+        and unread-row cells of other rows.
         """
         key = next(iter(self.positions("series_key")), None)
         if key is not None:
@@ -371,7 +354,7 @@ class LayoutProfile(GrammarModel):
 
 
 def parse_profile(text: str | bytes) -> LayoutProfile:
-    """Return the profile a JSON document declares.
+    """Parse a grammar v1 JSON document into a LayoutProfile.
 
     Raises:
         LayoutRefusal: ``layout_profile_invalid`` when the document is not grammar 1.
@@ -406,11 +389,11 @@ def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
 
 
 def require_splittable(profile: LayoutProfile) -> None:
-    """Refuse a profile a split cannot divide: one that selects a series, or names none.
+    """Verify that ``profile`` can be split into multiple timeseries.
 
     Raises:
-        LayoutRefusal: ``layout_profile_invalid`` when the profile does not target
-            timeseries, selects a series, or has no series key, series labels or blocks.
+        LayoutRefusal: ``layout_profile_invalid`` when ``profile`` does not target
+            timeseries, already selects a series, or defines no series key, labels, or blocks.
     """
     if profile.target != "timeseries":
         problem = f"A {profile.target} layout_profile is not split into series"

@@ -1,5 +1,3 @@
-"""Atomic response definition authoring with immutable spec versions."""
-
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any, cast
@@ -75,14 +73,13 @@ _NEW_DEFAULTS = {
 
 
 def canonical_spec_digest(spec: Mapping[str, object]) -> str:
-    """Return the SHA-256 of an effective spec's canonical JSON."""
     return canonical_digest(spec, ASCII_COMPACT_FINITE)
 
 
 def check_response_visibility(
     db: Session, workspace_id: UUID, experiment_id: UUID, body: Mapping[str, Any]
 ) -> None:
-    """Hide foreign or unknown response identities before role checks and replay."""
+    """Raise 404 on foreign or unknown experiment/response IDs before role checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
     ids = {item["id"] for item in body.get("responses", ()) if item.get("id") is not None}
     _visible_rows(db, ExperimentResponseDefinition, workspace_id, experiment_id, ids)
@@ -113,7 +110,7 @@ def _validate_spec_references(
     metric_id = UUID(spec["input"]["metric_id"])
     metric = select(harvest_titer_metric()).where(MeasurementType.id == metric_id)
     if quantity == HARVEST_TITER.quantity:
-        # Hold eligibility through commit so a role removal can count this response.
+        # Lock metric FOR SHARE through commit so concurrent role removal sees this response.
         metric = metric.with_for_update(read=True)
     is_titer = db.scalar(metric)
     metric_pointer = f"/responses/{index}/spec/input/metric_id"
@@ -140,7 +137,7 @@ def _validate_spec_references(
 def event_window_authoring_issue(
     db: Session, workspace_id: UUID, spec: ResponseSpec, spec_pointer: str
 ) -> dict[str, str] | None:
-    """Check the catalog and bound event kinds when a caller supplies a new specification."""
+    """Return the first event-window issue dict, or None; raises 404 on unknown bound events."""
     window = spec.selection.window
     if isinstance(spec, ScientificSpecV1) and spec.calculation.method == "event_value:v1":
         params = spec.calculation.parameters
@@ -198,7 +195,6 @@ def _event_selector_issue(
 
 
 def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
-    """Apply explicit response upserts and retirements as one atomic authored change."""
     experiment = _locked_experiment(db, context, experiment_id)
     items = context.request.body["responses"]
     _unique_ids(items, "responses")
@@ -241,12 +237,12 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
                 message="An existing response keeps its named quantity.",
             )
         _validate_objective(index, content)
-        # The command body is the unset-excluded request; the stored spec is the effective
-        # specification with every default applied.
         metrics = {}
         balance_identity = None
         spec_pointer = f"/responses/{index}/spec"
         quantity = cast(ResponseQuantity | None, content["quantity"])
+        # request.body omits unset fields; re-validate spec so stored JSON and digest
+        # include defaults.
         if item.get("spec") is not None:
             parsed = RESPONSE_SPEC.validate_python(item["spec"])
             declared_basis = (
@@ -323,8 +319,8 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
     change_id = uuid4()
     now = utc_now()
     authored = person_origin(context.audit.actor_name, context.actor.id, now, "response")
-    # The partial label and primary indexes are immediate; temporarily retiring the rows
-    # being rewritten lets one batch swap labels or move the primary flag atomically.
+    # Partial unique indexes on label and is_primary are non-deferrable; temporarily retire
+    # rewritten rows and flush so one batch can swap labels or move is_primary.
     for row, *_ in changes:
         if row in db:
             row.retired_at, row.is_primary = now, False

@@ -31,6 +31,7 @@ import {
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
+import type { ComparisonGroup } from '@/lib/validation/runs.schema';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
@@ -44,6 +45,7 @@ const COHORT_HOVER_CARD_WIDTH_PX = 360;
 interface CohortPanelGridProps {
   panels: readonly CohortPanel[];
   cohortRunCount: number;
+  group?: ComparisonGroup;
   /** One per grid, so two Compare tabs cannot link their cursors to each other. */
   groupId: string;
   xDomain: [number, number];
@@ -56,7 +58,7 @@ interface CohortPanelGridProps {
   highlightRunId: string | null;
   /** The panel's y scale too, so the PNG shows the axis on screen. */
   onExportPanel: (code: string, yScale: YAxisScale) => void;
-  onExportCsv: (code: string) => void;
+  onExportCsv?: (code: string) => void;
   onViewAsTable: (code: string) => void;
 }
 
@@ -72,6 +74,7 @@ function cohortSeriesKey(entry: { runId: string; seriesId: string }): string {
 export function CohortPanelGrid({
   panels,
   cohortRunCount,
+  group = 'run',
   groupId,
   xDomain,
   xMode,
@@ -84,6 +87,7 @@ export function CohortPanelGrid({
   onExportCsv,
   onViewAsTable,
 }: CohortPanelGridProps) {
+  const member = group === 'treatment' ? 'treatment' : 'run';
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
@@ -236,18 +240,18 @@ export function CohortPanelGrid({
                         <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
                           · <span className="font-mono tabular-nums">{runCount}</span> of{' '}
                           <span className="font-mono tabular-nums">{cohortRunCount}</span>{' '}
-                          {pluralize(cohortRunCount, 'run')}
+                          {pluralize(cohortRunCount, member)}
                         </span>
                       )
                     }
-                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, 'run')} against ${panel.coordinateLabel}`}
+                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, member)} against ${panel.coordinateLabel}`}
                     footnote={footnote}
                     cursorHours={
                       hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null
                     }
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code, scales[index])}
-                    onExportCsv={() => onExportCsv(panel.code)}
+                    onExportCsv={onExportCsv ? () => onExportCsv(panel.code) : undefined}
                     exportCsvLabel={`Export CSV, ${countLabel(runCount, 'run')}`}
                     onViewAsTable={() => onViewAsTable(panel.code)}
                     onYScaleChange={(scale) => setPanelScale(panel.code, scale)}

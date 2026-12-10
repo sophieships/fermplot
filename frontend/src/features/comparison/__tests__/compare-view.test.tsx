@@ -543,16 +543,21 @@ describe('CompareView', () => {
     ).toBeInTheDocument();
   });
 
-  it('sends every run a link names past the cap, rather than plotting a silent subset', async () => {
-    const ids = Array.from(
-      { length: 13 },
-      (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
-    );
-    await renderView(<CompareView />, `runs=${ids.join(',')}`);
+  it.each(['', '&group=treatment&align=clock'])(
+    'names the per-run limit for an oversized link (%s)',
+    async (suffix) => {
+      const ids = Array.from(
+        { length: 13 },
+        (_, index) => `${index.toString(16)}0000000-0000-4000-8000-000000000000`
+      );
+      await renderView(<CompareView />, `runs=${ids.join(',')}${suffix}`);
 
-    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalled());
-    expect(vi.mocked(runsAPI.compare).mock.calls[0][0]).toMatchObject({ run_ids: ids });
-  });
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Per run and Clock time accept up to 12 runs.'
+      );
+      expect(runsAPI.compare).not.toHaveBeenCalled();
+    }
+  );
 
   it('offers one action and one sentence when nothing is picked', async () => {
     await renderView(<CompareView />, '');

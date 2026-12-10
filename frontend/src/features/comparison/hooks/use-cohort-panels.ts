@@ -6,11 +6,23 @@ import { defaultSelection, MAX_PLOTTED_METRICS, type MetricPresetId } from '@/li
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { assignRunStyles } from '@/lib/run-styles';
 import { type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
+import {
+  type ComparisonGroup,
+  comparisonRunLimit,
+  RUN_COMPARISON_LIMIT_MESSAGE,
+  TREATMENT_COMPARISON_LIMIT_MESSAGE,
+} from '@/lib/validation/runs.schema';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import { comparisonPlotSeries } from '../lib/compare-assay-series';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
 import type { CompareColumn } from '../lib/compare-summary';
+import {
+  type CohortTreatment,
+  cohortTreatments,
+  treatmentExperimentId,
+  treatmentPanels,
+} from '../lib/compare-treatments';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
   type ComparisonExclusionGroup,
@@ -28,6 +40,7 @@ export interface CohortPanelsInput {
   snapshot?: ComparisonSnapshot;
   columns?: readonly CompareColumn[];
   runIds: readonly string[];
+  group?: ComparisonGroup;
   selectedMetrics: readonly string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
@@ -49,12 +62,15 @@ export interface CohortPanelsResult {
   comparison: RunComparisonResponse | null;
   loading: boolean;
   error: string | null;
+  limitError: string | null;
   fallbackNotice: string | null;
   reload: () => void;
   runsById: ReadonlyMap<string, RunSummary>;
   runNames: ReadonlyMap<string, string>;
   failedRunIds: ReadonlySet<string>;
   cohort: CohortRun[];
+  treatments: CohortTreatment[];
+  experimentId?: string;
   panels: CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: MetricPanelEventBand[];
@@ -70,8 +86,15 @@ export interface CohortPanelsResult {
 
 export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const { runIds, selectedMetrics, preset, showAll, alignment, units, runSlots, runCache } = input;
+  const group = input.group ?? 'run';
+  const limitError =
+    runIds.length > comparisonRunLimit(group)
+      ? group === 'treatment'
+        ? TREATMENT_COMPARISON_LIMIT_MESSAGE
+        : RUN_COMPARISON_LIMIT_MESSAGE
+      : null;
   const axisMode = alignmentAxisMode(alignment);
-  const metricCatalog = useCohortMetrics(runIds);
+  const metricCatalog = useCohortMetrics(runIds, limitError === null);
 
   const metrics = metricCatalog.metrics;
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
@@ -103,21 +126,23 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     {
       runIds,
       metrics: plottedCodes,
-      atTimes,
+      atTimes: group === 'run' ? atTimes : undefined,
+      group,
       alignment,
       occurrence: input.occurrence ?? undefined,
       snapshot: input.snapshot,
       showInvalidated: input.showInvalidated,
-      enabled: plottedCodes.length > 0,
+      enabled: limitError === null && plottedCodes.length > 0,
     },
     input.onAlignmentFallback
   );
 
   const runsById = useMemo(() => {
     const map = new Map(runCache);
+    for (const run of metricCatalog.runs) map.set(run.id, run);
     for (const run of comparison?.runs ?? []) map.set(String(run.id), run);
     return map;
-  }, [runCache, comparison]);
+  }, [runCache, metricCatalog.runs, comparison]);
 
   const runNames = useMemo(() => {
     const names = new Map<string, string>();
@@ -133,13 +158,13 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   // An excluded run did load; the axis note says why it is off the axis, so the
   // "did not load" banner must not claim it failed.
   const failedRunIds = useMemo(() => {
-    if (!comparison || plottedCodes.length === 0) return new Set<string>();
+    if (group === 'treatment' || !comparison || plottedCodes.length === 0) return new Set<string>();
     const withSeries = new Set(comparisonPlotSeries(comparison).map((series) => series.run_id));
     const excluded = new Set(exclusions.flatMap((group) => group.runIds));
     return new Set(runIds.filter((runId) => !withSeries.has(runId) && !excluded.has(runId)));
-  }, [comparison, runIds, exclusions, plottedCodes.length]);
+  }, [group, comparison, runIds, exclusions, plottedCodes.length]);
 
-  const conditions = useRunConditions(runIds, runsById);
+  const conditions = useRunConditions(group === 'run' ? runIds : [], runsById);
   const runStyles = useMemo(
     () => assignRunStyles(runIds, runSlots, conditions),
     [runIds, runSlots, conditions]
@@ -170,21 +195,17 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [plottedCodes, metrics]
   );
 
-  const panels = useMemo(
-    () =>
-      comparison
-        ? cohortPanels({
-            comparison,
-            metricCodes: plottedCodes,
-            runIds,
-            runStyles,
-            runNames,
-            units,
-            mode: axisMode,
-          })
-        : [],
-    [comparison, plottedCodes, runIds, runStyles, runNames, units, axisMode]
+  const treatments = useMemo(
+    () => (group === 'treatment' && comparison ? cohortTreatments(comparison) : []),
+    [group, comparison]
   );
+  const panels = useMemo(() => {
+    if (!comparison) return [];
+    const input = { comparison, metricCodes: plottedCodes, runIds, units };
+    return group === 'treatment'
+      ? treatmentPanels(input, treatments)
+      : cohortPanels({ ...input, runStyles, runNames, mode: axisMode });
+  }, [comparison, plottedCodes, runIds, runStyles, runNames, units, axisMode, group, treatments]);
 
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.
   const xDomain = useMemo(() => cohortXDomain(panels), [panels]);
@@ -196,6 +217,10 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const eventBands = useMemo(() => {
     if (!comparison) return [];
+    if (group === 'treatment') {
+      const label = panels.find(({ anchorLabel }) => anchorLabel !== undefined)?.anchorLabel;
+      return label ? bandsInDomain([{ label, from: 0, to: 0, everyRun: true }], xDomain) : [];
+    }
     const descriptorByRun = new Map<string, SeriesDescriptor>();
     for (const series of comparisonPlotSeries(comparison)) {
       if (!descriptorByRun.has(series.run_id)) {
@@ -213,7 +238,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     });
     const bands = bandsInDomain(cohortEventBands(runs, axisMode), xDomain);
     return axisMode === 'clock' ? bandsNarrowerThanHalf(bands, xDomain) : bands;
-  }, [comparison, cohortRunEvents, runIds, axisMode, xDomain]);
+  }, [comparison, cohortRunEvents, runIds, axisMode, xDomain, group, panels]);
 
   /** Warnings not already stated by the footnotes (decimation) or their own sentences (exclusions, unit). */
   const diagnostics = useMemo(() => {
@@ -244,12 +269,16 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     comparison,
     loading,
     error,
+    limitError,
     fallbackNotice,
     reload,
     runsById,
     runNames,
     failedRunIds,
     cohort,
+    treatments,
+    experimentId:
+      group === 'treatment' && comparison ? treatmentExperimentId(comparison) : undefined,
     panels,
     xDomain,
     eventBands,

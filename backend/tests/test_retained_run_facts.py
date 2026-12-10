@@ -1,21 +1,30 @@
 """Prepare and replay balances that consume run declarations and channel evidence."""
 
 import json
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType
+from app.models.domain import AnalysisResult, MeasurementChannel, MeasurementType, Run
 from app.services.balance.evaluator import retain_balance_result
+from app.services.balance.retained import resolve as balance_resolve
 from tests.balance_response_fixtures import (
+    _assays,
     _author_version,
+    _cells,
+    _compute,
+    _define,
     _formation_spec,
     _measured_formation,
     _prepare_version,
     _prepared,
     balance_spec,
 )
+from tests.balance_response_fixtures import jobs_lab as jobs_lab
 from tests.channel_rules_fixtures import apply
+from tests.response_fixtures import _etag
 from tests.retained_balance_fixtures import (
     _activate,
     _declare_probe,
@@ -229,7 +238,7 @@ def test_prepare_refuses_initial_volume_feed_without_inoculation(lab):
 
 
 @pytest.fixture
-def gas_run(lab):
+def gas_rig(lab):
     _online(
         lab,
         "gas.csv",
@@ -244,7 +253,7 @@ def gas_run(lab):
     def measurement(code):
         return {"metric_id": str(lab.metrics[code][0]), "source_kind": "measurements"}
 
-    gas = {
+    return {
         "form": "composition",
         "lines": {
             "air": {
@@ -266,27 +275,32 @@ def gas_run(lab):
             "water": None,
         },
     }
+
+
+def _declare_gas(lab, gas):
     response = lab.client.put(lab.url + "/gas-source", headers=keyed({}), json={"gas": gas})
     assert response.status_code == 200, response.text
+
+
+@pytest.fixture
+def gas_run(lab, gas_rig):
+    _declare_gas(lab, gas_rig)
     return lab
+
+
+def _closure_spec(lab, metric, *, element="carbon"):
+    spec = balance_spec("closure:v1", concentration=lab.metrics[metric][0])
+    spec["calculation"]["parameters"].update(element=element, max_bracket_gap_hours=10)
+    spec["species"] = [{"inputs": spec.pop("inputs")}]
+    spec["inputs"] = {}
+    return spec
 
 
 def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
     lab = gas_run
     _probe(lab)
     _formation_spec(lab)
-    spec = balance_spec("closure:v1")
-    spec["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
-    spec["species"] = [
-        {
-            "inputs": {
-                "concentration": {
-                    "metric_id": str(lab.metrics["lactate_conc"][0]),
-                    "source_kind": "assay_results",
-                }
-            }
-        }
-    ]
+    spec = _closure_spec(lab, "lactate_conc")
     plan = _activate(lab)
     prepared = _prepared(lab, spec, plan)
     assert prepared.result.gas is not None, prepared.result
@@ -304,8 +318,100 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
     )
 
 
-def test_nitrogen_closure_ignores_the_runs_gas_source(gas_run):
-    lab = gas_run
+def test_explicit_run_gas_matches_inline_exchange_and_stales_after_correction(jobs_lab, gas_rig):
+    lab = jobs_lab
+    _probe(lab)
+    _assays(lab, "S0,0,15.013\nS10,10,7.5065\nS20,20,0\n", "glucose")
+    spec = _closure_spec(lab, "glucose")
+    _activate(lab)
+    inline = _post_preview(lab, spec | {"gas": gas_rig})
+    assert inline.status_code == 200, inline.text
+    expected = inline.json()["result"]
+    assert (expected["outcome"], expected["reason"]) == ("value", None)
+
+    _declare_gas(lab, gas_rig)
+    using_run = spec | {"gas": {"form": "from_run_declaration"}}
+    definitions = _define(lab, Carbon=using_run)
+    assert definitions["Carbon"]["active_spec"]["spec"]["gas"] == using_run["gas"]
+    _compute(lab, definitions)
+    current = _cells(lab, definitions)["Carbon"]
+    assert current["freshness"] == "current"
+    for exchange in ("net_oxygen_uptake_g", "net_carbon_dioxide_release_g"):
+        amounts = expected["gas"][exchange]["values"]
+        assert amounts[-1] > 0
+        assert current["scalar"]["gas"][exchange]["values"] == pytest.approx(amounts)
+
+    gas_rig["lines"]["air"]["oxygen"]["constant"] = 0.22
+    _declare_gas(lab, gas_rig)
+    stale = _cells(lab, definitions)["Carbon"]
+    assert stale["freshness"] == "stale"
+    assert stale["freshness_reasons"] == ["run_changed"]
+
+
+def test_explicit_run_gas_refuses_with_the_run_name_then_the_invalid_field(jobs_lab, gas_rig):
+    lab = jobs_lab
+    spec = _closure_spec(lab, "glucose") | {"gas": {"form": "from_run_declaration"}}
+    _activate(lab)
+    missing = _post_preview(lab, spec)
+    assert missing.status_code == 200, missing.text
+    result = missing.json()["result"]
+    assert (result["outcome"], result["reason"], result["run_id"]) == (
+        "missing",
+        "gas_source_missing",
+        str(lab.run),
+    )
+    run = lab.client.get(lab.url).json()
+    assert run["name"] in result["message"]
+
+    _declare_gas(lab, gas_rig)
+    _remove_oxygen_channel(lab)
+    gas_series = lab.client.get(lab.url + "/gas-series")
+    assert gas_series.status_code == 422, gas_series.text
+    invalid = _post_preview(lab, spec)
+    assert invalid.status_code == 200, invalid.text
+    result = invalid.json()["result"]
+    detail = gas_series.json()["detail"]
+    assert (result["outcome"], result["reason"], result["role"], result["message"]) == (
+        "incompatible",
+        detail["code"],
+        detail["field"],
+        detail["message"],
+    )
+
+
+def _remove_oxygen_channel(lab):
+    with Session(lab.fixture.engine) as db, db.begin():
+        db.execute(
+            delete(MeasurementChannel).where(
+                MeasurementChannel.run_id == lab.run,
+                MeasurementChannel.measurement_type_id == lab.metrics["o2_percent"][0],
+            )
+        )
+
+
+def test_cohort_gas_default_requires_declarations_even_on_current_references(jobs_lab, gas_rig):
+    lab = jobs_lab
+    path = lab.root + "/responses"
+    assert lab.client.get(path).json()["cohort_has_gas_sources"] is False
+    _declare_gas(lab, gas_rig)
+    assert lab.client.get(path).json()["cohort_has_gas_sources"] is True
+
+    with Session(lab.fixture.engine) as db, db.begin():
+        run = db.get_one(Run, lab.run)
+        reference = uuid4()
+        db.add(Run(id=reference, workspace_id=run.workspace_id, name="Reference"))
+    linked = lab.client.post(
+        lab.root + "/reference-runs",
+        headers=keyed({"If-Match": _etag(lab.client, lab.experiment)}),
+        json={"run_id": str(reference), "label": "Reference", "position": 1},
+    )
+    assert linked.status_code == 200, linked.text
+    assert lab.client.get(path).json()["cohort_has_gas_sources"] is False
+
+
+def test_nitrogen_closure_stales_on_balance_resolver_upgrade(jobs_lab, gas_rig, monkeypatch):
+    lab = jobs_lab
+    _declare_gas(lab, gas_rig)
     _probe(lab)
     _upload(
         lab,
@@ -313,21 +419,63 @@ def test_nitrogen_closure_ignores_the_runs_gas_source(gas_run):
         "sample_code,sample_time_hours,analyte,value,unit\n"
         "S0,0,ammonia_conc,5,g/L\nS10,10,ammonia_conc,3,g/L\nS20,20,ammonia_conc,1,g/L\n",
     )
-    spec = balance_spec("closure:v1")
-    spec["calculation"]["parameters"].update(element="nitrogen", max_bracket_gap_hours=10)
-    spec["absent_gases"] = ["carbon_dioxide"]
-    spec["species"] = [
-        {
-            "inputs": {
-                "concentration": {
-                    "metric_id": str(lab.metrics["ammonia_conc"][0]),
-                    "source_kind": "assay_results",
-                }
-            }
-        }
-    ]
-    result = _prepared(lab, spec, _activate(lab)).result
-    assert (result.outcome, result.value, result.gas) == ("value", 0.0, None)
+    spec = _closure_spec(lab, "ammonia_conc", element="nitrogen") | {
+        "absent_gases": ["carbon_dioxide"]
+    }
+    _activate(lab)
+    definitions = _define(lab, Nitrogen=spec)
+    with monkeypatch.context() as previous_release:
+        previous_release.setattr(balance_resolve, "BALANCE_RESOLVER_VERSION", 4)
+        _compute(lab, definitions)
+        previous = _cells(lab, definitions)["Nitrogen"]
+        assert previous["freshness"] == "current"
+        result = previous["scalar"]
+        assert (result["outcome"], result["value"], result["gas"]) == ("value", 0.0, None)
+
+    stale = _cells(lab, definitions)["Nitrogen"]
+    assert stale["freshness"] == "stale"
+    assert stale["freshness_reasons"] == ["resolver_changed"]
+    assert stale["scalar"] == previous["scalar"]
+
+
+def test_nitrogen_closure_with_explicit_run_gas_ignores_missing_and_invalid_sources(
+    jobs_lab, gas_rig
+):
+    lab = jobs_lab
+    _probe(lab)
+    _assays(lab, "S0,0,5\nS10,10,3\nS20,20,1\n", "ammonia_conc")
+    spec = _closure_spec(lab, "ammonia_conc", element="nitrogen")
+    declared = spec | {"gas": {"form": "from_run_declaration"}}
+    _activate(lab)
+
+    inline = _post_preview(lab, spec | {"gas": gas_rig})
+    missing = _post_preview(lab, declared)
+    assert inline.status_code == 200, inline.text
+    assert missing.status_code == 200, missing.text
+    expected = inline.json()["result"]
+    evaluated = missing.json()["result"]
+    assert (evaluated["outcome"], evaluated["value"], evaluated["gas"]) == ("value", 0.0, None)
+    for key in ("outcome", "reason", "value", "closure", "gas"):
+        assert evaluated[key] == expected[key]
+
+    definitions = _define(lab, Baseline=spec, Declared=declared)
+    for declaration in (None, gas_rig):
+        if declaration is not None:
+            _declare_gas(lab, declaration)
+            _remove_oxygen_channel(lab)
+        _compute(lab, definitions)
+        cells = _cells(lab, definitions)
+        assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
+        with Session(lab.fixture.engine) as db:
+            baseline, result = (
+                db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
+                for label in ("Baseline", "Declared")
+            )
+            assert baseline.catalogue_digest and baseline.plan_approval_digest
+            assert (result.catalogue_digest, result.plan_approval_digest) == (
+                baseline.catalogue_digest,
+                baseline.plan_approval_digest,
+            )
 
 
 @pytest.mark.parametrize(

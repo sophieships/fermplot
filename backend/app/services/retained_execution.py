@@ -1,5 +1,3 @@
-"""Bounded preparation of retained scalar executions and previews."""
-
 from __future__ import annotations
 
 import json
@@ -59,16 +57,6 @@ from app.services.scientific_rate_units import log_chain_compatible, matching_ra
 
 @dataclass(frozen=True, slots=True)
 class SnapshotBudget:
-    """The immutable time, lock and row limits one streaming preparation may consume.
-
-    Attributes:
-        wall_seconds: Whole allowance for checkout, statements, hashing and computation.
-        statement_ms: Ceiling for any single SQL statement.
-        lock_ms: Ceiling for any single lock wait.
-        row_limit: Largest eligible input row count the preparation may consume.
-        count_before_extraction: Whether a capped count refuses an oversized input first.
-    """
-
     wall_seconds: float
     statement_ms: int
     lock_ms: int
@@ -83,8 +71,8 @@ RETAINED_BUDGET = SnapshotBudget(
     row_limit=25_000_000,
     count_before_extraction=False,
 )
-# The smallest observation the schema accepts encodes to more bytes than this, so the
-# chunk ceiling refuses any input of more observations and the count can refuse it first.
+# Valid observations encode to >700 bytes, so pre-extraction count can refuse inputs
+# guaranteed to exceed MAX_CHUNKS * MAX_CHUNK_BYTES.
 LEAST_OBSERVATION_BYTES = 700
 CHUNKED_OBSERVATIONS = MAX_CHUNKS * (MAX_CHUNK_BYTES // LEAST_OBSERVATION_BYTES)
 PREVIEW_STATEMENT_MS = 5_000
@@ -98,8 +86,6 @@ RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 @dataclass(frozen=True, slots=True)
 class _StreamedSnapshot:
-    """What one bounded streaming preparation resolved, verified and evaluated."""
-
     context: ScalarSnapshotContext
     evidence: tuple[ScalarSourceEvidence, ...]
     references: tuple[RetainedSourceReference, ...]
@@ -112,7 +98,6 @@ def _scientific_snapshot(
     guard: retained_publication.PreparationGuard,
     budget: SnapshotBudget,
 ) -> Generator[Session]:
-    """Open one read-only repeatable-read snapshot registered to ``guard`` under ``budget``."""
     try:
         with bind.connect().execution_options(isolation_level="REPEATABLE READ") as connection:
             with (
@@ -144,7 +129,6 @@ def _stream_scalar_snapshot(
     budget: SnapshotBudget,
     writer: retained_publication._ChunkWriter | None,
 ) -> _StreamedSnapshot:
-    """Resolve and evaluate a scalar, with a chunk writer for durable executions."""
     run = db.execute(
         select(
             Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind, Run.operation_mode
@@ -241,14 +225,15 @@ def _stream_scalar_snapshot(
                     )
                 )
                 proofs.append(proof)
-    # Preview checks the same provenance limits as the durable path.
+    # Run even when writer is None so preview enforces the same provenance limits as durable runs.
     retained_records._provenance(
         db,
         retained_records._provenance_scopes(inputs, workspace_id, run_id, source_ids),
         writer,
         checkpoint,
     )
-    # Channel rows are read whole before their first record.
+    # ChannelInputs buffers rows before yielding, so enforce limits before extraction regardless
+    # of budget.count_before_extraction.
     if budget.count_before_extraction or isinstance(inputs, ChannelInputs):
         checkpoint()
         if inputs.exceeds(budget.row_limit):
@@ -345,7 +330,7 @@ def prepare_retained_scalar(
     storage_root: Path,
     spec_version_id: UUID | None = None,
 ) -> retained_publication.PreparedScalarExecution:
-    """Freeze bounded scalar evidence under a reservation the caller owns."""
+    """Stream and freeze scalar evidence under a caller-held reservation without publishing it."""
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
         assert_live_response_authority(authority_db, actor)
@@ -404,11 +389,10 @@ def prepare_scalar_preview(
     storage_root: Path,
     deadline_monotonic: float,
 ) -> tuple[ScalarSnapshotContext, tuple[ScalarSourceEvidence, ...]]:
-    """Evaluate one unsaved spec against live inputs and retain nothing.
+    """Evaluate an unsaved spec in a bounded snapshot registered to the preparation guard.
 
-    The same streaming core the durable path uses reads through ``preparation_guard``'s
-    registered connection under the interactive budget. No reservation, chunk, manifest,
-    result or job row is created, and the returned context carries no execution identity.
+    Registering the snapshot lets the reaper stop the read. Returns the result in memory
+    without creating retained evidence.
     """
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:

@@ -14,9 +14,10 @@ from app.schemas.balance_roles import MetricIdentity
 from app.schemas.gas_specs import (
     CompositionGas,
     GasConstant,
+    GasFormSpec,
+    GasFromRunDeclaration,
     RatesGas,
     RateSpec,
-    TotalsGas,
     gas_inputs,
 )
 from app.schemas.scientific_specs import SpecInput
@@ -92,7 +93,7 @@ def _rate(rate: RateSpec, key: str, series: Mapping[str, Series]) -> ControllerR
 
 
 def gas_totals(
-    gas: CompositionGas | RatesGas | TotalsGas,
+    gas: GasFormSpec,
     series: Mapping[str, Series],
     identities: Mapping[UUID, MetricIdentity],
     *,
@@ -118,6 +119,8 @@ def gas_totals(
             max_bracket_gap_hours=max_bracket_gap_hours,
             assay_times=assay_times,
         )
+    if isinstance(gas, GasFromRunDeclaration):
+        raise ValueError("resolve the run gas declaration before calculating totals")
     uptake, release = gas.oxygen_uptake, gas.carbon_dioxide_release
     return gas_totals_from_totals(
         ControllerTotal(series["gas.oxygen_uptake.total"], Sign(uptake.sign)),
@@ -125,7 +128,7 @@ def gas_totals(
     )
 
 
-def fraction_inputs(gas: CompositionGas | RatesGas | TotalsGas) -> set[str]:
+def fraction_inputs(gas: GasFormSpec) -> set[str]:
     """Return the gas inputs that hold mole fractions, whose values may be dimensionless."""
     return {
         key
