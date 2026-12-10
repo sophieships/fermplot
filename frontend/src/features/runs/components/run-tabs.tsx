@@ -12,7 +12,7 @@ import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
-import type { RunDetail, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type { KindedRunEventSummary, RunDetail } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 interface RunTabsProps {
@@ -20,7 +20,7 @@ interface RunTabsProps {
   activeTab: RunTab;
   workspaceRole?: string;
   onTabChange: (tab: RunTab) => void;
-  events?: readonly RunEventSummary[];
+  events?: readonly KindedRunEventSummary[];
   onRunDataChanged: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
 

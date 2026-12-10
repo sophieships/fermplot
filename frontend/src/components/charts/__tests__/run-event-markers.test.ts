@@ -1,34 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { seriesOf } from '@/__tests__/chart-series';
-import type { RunEventSummary } from '@/lib/api/endpoints/runs';
-import { RUN_EVENT_SERIES_ID, runEventMarkers, runEventMarkLine } from '../run-event-markers';
+import type { KindedRunEventSummary } from '@/lib/api/endpoints/runs';
+import {
+  eventHoursNear,
+  eventLabelsAt,
+  RUN_EVENT_SERIES_ID,
+  runEventMarkers,
+  runEventMarkLine,
+} from '../run-event-markers';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
-function event(overrides: Partial<RunEventSummary> & { id: string }): RunEventSummary {
+function event(overrides: Partial<KindedRunEventSummary> & { id: string }): KindedRunEventSummary {
   return {
     event_ts_utc: null,
     description: null,
     created_by: null,
     event_type: 'inoculation',
+    event_kind: overrides.event_type ?? 'inoculation',
     time_source: 'synthetic',
     created_at: '2026-01-01T00:00:00Z',
     ...overrides,
   };
 }
 
-const EVENTS: RunEventSummary[] = [
+const EVENTS: KindedRunEventSummary[] = [
   event({ id: 'e1', event_type: 'inoculation', event_ts_utc: '2026-01-01T00:00:00Z' }),
   event({ id: 'e2', event_type: 'feed_start', event_ts_utc: '2026-01-01T02:00:00Z' }),
 ];
 
 describe('runEventMarkers', () => {
-  it('places each event at its elapsed hours, labelled as a word', () => {
+  it('places each event at its elapsed hours, labelled as a word, with its kind', () => {
     expect(runEventMarkers(fourUnitRun, EVENTS)).toEqual([
-      { hours: 0, label: 'Inoculation' },
-      { hours: 2, label: 'Feed start' },
+      { hours: 0, label: 'Inoculation', kind: 'inoculation' },
+      { hours: 2, label: 'Feed start', kind: 'feed_start' },
     ]);
   });
 
@@ -50,9 +57,14 @@ describe('runEventMarkers', () => {
   });
 
   it('keeps the raw code for an event type that humanises to nothing', () => {
-    const odd = event({ id: 'e5', event_type: '__', event_ts_utc: '2026-01-01T01:00:00Z' });
+    const odd = event({
+      id: 'e5',
+      event_type: '__',
+      event_kind: 'unassigned',
+      event_ts_utc: '2026-01-01T01:00:00Z',
+    });
 
-    expect(runEventMarkers(fourUnitRun, [odd])).toEqual([{ hours: 1, label: '__' }]);
+    expect(runEventMarkers(fourUnitRun, [odd]).map((marker) => marker.label)).toEqual(['__']);
   });
 
   it('orders the markers by time whatever order they arrive in', () => {
@@ -83,10 +95,7 @@ describe('runEventMarkers', () => {
     const unified_time = Array.from({ length: 200_000 }, (_, index) => index * 0.01);
     const longRun = { ...fourUnitRun, unified_time, variables: [] };
 
-    expect(runEventMarkers(longRun, EVENTS)).toEqual([
-      { hours: 0, label: 'Inoculation' },
-      { hours: 2, label: 'Feed start' },
-    ]);
+    expect(runEventMarkers(longRun, EVENTS).map((marker) => marker.hours)).toEqual([0, 2]);
   });
 
   it('uses the run-data origin that defines curve time', () => {
@@ -110,16 +119,10 @@ describe('runEventMarkers', () => {
 });
 
 describe('runEventMarkLine', () => {
-  const geometry = { xDomain: [0, 4] as const, plotWidthPx: 600 };
-
   it('draws one thin solid rule per event in the event colour, unanimated', () => {
-    const markLine = runEventMarkLine(
-      runEventMarkers(fourUnitRun, EVENTS),
-      TEST_CHART_THEME,
-      geometry
-    );
+    const markLine = runEventMarkLine(runEventMarkers(fourUnitRun, EVENTS), TEST_CHART_THEME);
 
-    expect(markLine?.data).toMatchObject([
+    expect(markLine?.data).toEqual([
       { xAxis: 0, name: 'Inoculation' },
       { xAxis: 2, name: 'Feed start' },
     ]);
@@ -128,12 +131,23 @@ describe('runEventMarkLine', () => {
       type: 'solid',
       width: 1,
     });
-    expect(markLine?.label).toMatchObject({ color: TEST_CHART_THEME.event });
     expect(markLine?.animation).toBe(false);
   });
 
+  it('draws one rule for events at the same hour', () => {
+    const markLine = runEventMarkLine(
+      [
+        { hours: 2, label: 'Feed start' },
+        { hours: 2, label: 'Production start' },
+      ],
+      TEST_CHART_THEME
+    );
+
+    expect(markLine?.data).toEqual([{ xAxis: 2, name: 'Feed start · Production start' }]);
+  });
+
   it('draws nothing at all when the run has no markers', () => {
-    expect(runEventMarkLine([], TEST_CHART_THEME, geometry)).toBeUndefined();
+    expect(runEventMarkLine([], TEST_CHART_THEME)).toBeUndefined();
   });
 });
 
@@ -141,8 +155,48 @@ function legendData(option: ReturnType<typeof buildRunTimeSeriesOption>): string
   return (option.legend as { data: string[] }).data;
 }
 
+describe('eventHoursNear', () => {
+  const markers = [
+    { hours: 4, label: 'Antifoam addition', kind: 'antifoam_addition' },
+    { hours: 4.5, label: 'Feed start', kind: 'feed_start' },
+  ];
+  const toPx = (hours: number) => hours * 10;
+  const inPlot = () => true;
+
+  it.each([
+    [41, 4],
+    [44, 4.5],
+    [49, 4.5],
+    [50, null],
+    [35, null],
+  ])('finds the event drawn nearest %i px, if within reach', (pointerPx, hours) => {
+    expect(eventHoursNear(markers, pointerPx, toPx, inPlot)).toBe(hours);
+  });
+
+  it('passes over an event zoomed out of the plot', () => {
+    // The plot starts at 41 px: the event at 40 px is out of view, though nearer.
+    expect(eventHoursNear(markers, 41, toPx, (px) => px >= 41)).toBe(4.5);
+  });
+});
+
+describe('eventLabelsAt', () => {
+  it('names every event at the hour once', () => {
+    expect(
+      eventLabelsAt(
+        [
+          { hours: 4, label: 'Feed start' },
+          { hours: 4, label: 'Production start' },
+          { hours: 4, label: 'Feed start' },
+          { hours: 5, label: 'Antifoam addition' },
+        ],
+        4
+      )
+    ).toEqual(['Feed start', 'Production start']);
+  });
+});
+
 describe('buildRunTimeSeriesOption event markers', () => {
-  function optionWith(events?: RunEventSummary[]) {
+  function optionWith(events?: KindedRunEventSummary[]) {
     return buildRunTimeSeriesOption(fourUnitRun, defaultAxisAssignment(fourUnitRun.variables), {
       theme: TEST_CHART_THEME,
       width: 1200,
@@ -155,12 +209,12 @@ describe('buildRunTimeSeriesOption event markers', () => {
     const annotation = series.filter((entry) => entry.id === RUN_EVENT_SERIES_ID);
 
     expect(annotation).toHaveLength(1);
-    expect((annotation[0].markLine as { data: unknown[] }).data).toHaveLength(EVENTS.length);
+    expect((annotation[0].markLine as { data: unknown[] }).data).toEqual([
+      { xAxis: 2, name: 'Feed start' },
+    ]);
     expect(annotation[0]).toMatchObject({
-      type: 'line',
-      data: [],
+      type: 'custom',
       silent: true,
-      showSymbol: false,
       animation: false,
       tooltip: { show: false },
       xAxisIndex: 0,
@@ -183,7 +237,7 @@ describe('buildRunTimeSeriesOption event markers', () => {
   });
 
   it.each([
-    ['an empty event list', [] as RunEventSummary[]],
+    ['an empty event list', [] as KindedRunEventSummary[]],
     ['no events at all', undefined],
   ])('adds no annotation series for %s', (_name, events) => {
     const series = seriesOf(optionWith(events));

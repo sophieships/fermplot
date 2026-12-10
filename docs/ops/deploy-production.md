@@ -107,6 +107,13 @@ is attached, `sudo systemctl start docker` mounts it and starts the stack.
 Without the CloudWatch overlay, each service keeps three 10 MB `json-file` logs on the
 root volume. Alpha's container logs are in [CloudWatch](logs.md#read-the-logs).
 
+The frontend and worker use internal networks. The worker reaches Postgres on its
+internal network and uses the shared storage mount for input and output files.
+`make ci-compose` checks the network memberships and shared mount. The backend uses
+the instance role for SES and downloads the public example during bootstrap.
+With the optional CloudWatch logging overlay, Docker sends the worker's logs from
+the host.
+
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
 `~/.local/state/fermplot-alpha-infra/terraform.tfstate`; losing it orphans the resources.

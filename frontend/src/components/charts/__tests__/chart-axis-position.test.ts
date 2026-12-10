@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMetricPanelOption, PANEL_WIDTH } from '../metric-panel-option';
+import { buildMetricPanelOption } from '../metric-panel-option';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
@@ -18,7 +18,6 @@ describe('axis positions when the time range crosses zero', () => {
       events: [{ hours: 0, label: 'Induction' }],
       productionBand: null,
       xDomain: [-40, 80],
-      plotWidthPx: PANEL_WIDTH,
       xMode: 'relative',
       clockOriginMs: null,
       theme: TEST_CHART_THEME,
