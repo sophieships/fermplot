@@ -5,6 +5,10 @@ import { OrganismCodeSchema } from './organisms.schema';
 import { EventKindCodeSchema, EventOccurrenceSchema } from './series.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
+export const MAX_TREATMENT_RUNS = 48;
+export const MAX_TREATMENTS = 12;
+export const RUN_COMPARISON_LIMIT_MESSAGE = `Per run and Clock time accept up to ${MAX_COMPARISON_RUNS} runs.`;
+export const TREATMENT_COMPARISON_LIMIT_MESSAGE = `Treatment comparisons accept up to ${MAX_TREATMENT_RUNS} runs and ${MAX_TREATMENTS} treatments.`;
 export const LIVE_SERIES_REPRESENTATION = 'acquisition-v2' as const;
 export const RunStatusSchema = z.nativeEnum(RunStatus);
 
@@ -52,42 +56,69 @@ export const MAX_SUMMARY_COLUMNS = 6;
 
 const RunComparisonAlignmentModeSchema = z.enum(['relative', 'absolute']);
 const RunComparisonCompatibilityModeSchema = z.enum(['warn', 'strict']);
+export const ComparisonGroupSchema = z.enum(['run', 'treatment']);
+export type ComparisonGroup = z.infer<typeof ComparisonGroupSchema>;
+
+export function comparisonRunLimit(group: ComparisonGroup): number {
+  return group === 'treatment' ? MAX_TREATMENT_RUNS : MAX_COMPARISON_RUNS;
+}
+
 export const MAX_COMPARISON_AT_TIMES = 32;
 export const COMPARISON_HOUR_LIMIT = 1_000_000;
 
-export const RunComparisonRequestSchema = z.object({
-  series_representation: z.literal(LIVE_SERIES_REPRESENTATION),
-  expected_revisions: z
-    .array(z.object({ run_id: UuidSchema, expected_data_revision: DataRevisionSchema }))
-    .nullish(),
-  expected_catalog_fingerprint: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/)
-    .nullish(),
-  run_ids: z.array(UuidSchema).min(1).max(MAX_COMPARISON_RUNS),
-  metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
-  alignment: RunComparisonAlignmentModeSchema.optional(),
-  max_points_per_series: z.number().int().min(10).max(10000).optional(),
-  quality: z.array(QualitySchema).min(1).nullable().optional(),
-  event_anchor_kind: EventKindCodeSchema.nullish(),
-  occurrence: EventOccurrenceSchema.nullish(),
-  phase_filter: z.string().trim().min(1).nullable().optional(),
-  requested_unit: z.string().trim().min(1).nullable().optional(),
-  compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
-  at_times: z
-    .array(
-      z.object({
-        metric_code: z
-          .string()
-          .regex(/^\P{Cc}+$/u)
-          .trim()
-          .min(1),
-        requested_hours: z.number().min(-COMPARISON_HOUR_LIMIT).max(COMPARISON_HOUR_LIMIT),
-      })
-    )
-    .max(MAX_COMPARISON_AT_TIMES)
-    .optional(),
-});
+export const RunComparisonRequestSchema = z
+  .object({
+    series_representation: z.literal(LIVE_SERIES_REPRESENTATION),
+    expected_revisions: z
+      .array(z.object({ run_id: UuidSchema, expected_data_revision: DataRevisionSchema }))
+      .nullish(),
+    expected_catalog_fingerprint: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .nullish(),
+    group_by: ComparisonGroupSchema.optional(),
+    run_ids: z.array(UuidSchema).min(1),
+    metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
+    alignment: RunComparisonAlignmentModeSchema.optional(),
+    max_points_per_series: z.number().int().min(10).max(10000).optional(),
+    quality: z.array(QualitySchema).min(1).nullable().optional(),
+    event_anchor_kind: EventKindCodeSchema.nullish(),
+    occurrence: EventOccurrenceSchema.nullish(),
+    phase_filter: z.string().trim().min(1).nullable().optional(),
+    requested_unit: z.string().trim().min(1).nullable().optional(),
+    compatibility_mode: RunComparisonCompatibilityModeSchema.optional().default('warn'),
+    at_times: z
+      .array(
+        z.object({
+          metric_code: z
+            .string()
+            .regex(/^\P{Cc}+$/u)
+            .trim()
+            .min(1),
+          requested_hours: z.number().min(-COMPARISON_HOUR_LIMIT).max(COMPARISON_HOUR_LIMIT),
+        })
+      )
+      .max(MAX_COMPARISON_AT_TIMES)
+      .optional(),
+  })
+  .superRefine(({ group_by = 'run', run_ids }, context) => {
+    if (run_ids.length <= comparisonRunLimit(group_by)) return;
+    if (group_by === 'treatment') {
+      context.addIssue({
+        code: 'custom',
+        path: ['run_ids'],
+        message: TREATMENT_COMPARISON_LIMIT_MESSAGE,
+      });
+    } else {
+      context.addIssue({
+        code: 'too_big',
+        origin: 'array',
+        maximum: MAX_COMPARISON_RUNS,
+        inclusive: true,
+        path: ['run_ids'],
+      });
+    }
+  });
 
 export type RunUpdate = z.input<typeof RunUpdateSchema>;
 export type RunComparisonAlignmentMode = z.infer<typeof RunComparisonAlignmentModeSchema>;

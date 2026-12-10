@@ -13,6 +13,7 @@ export interface CohortRun {
   condition: string | null;
   failed?: boolean;
   noAnchor?: boolean;
+  count?: number;
 }
 
 interface CohortStripProps {
@@ -97,14 +98,14 @@ export function CohortStrip({
   );
 }
 
-function AddRunsButton({
+export function AddRunsButton({
   onClick,
   disabled,
   describedBy,
 }: {
   onClick: () => void;
-  disabled: boolean;
-  describedBy: string | undefined;
+  disabled?: boolean;
+  describedBy?: string;
 }) {
   return (
     <button
@@ -121,7 +122,7 @@ function AddRunsButton({
   );
 }
 
-function CohortChip({
+export function CohortChip({
   run,
   color,
   viewMode,
@@ -178,6 +179,11 @@ function CohortChip({
           <LineSample color={color} dash={run.dash} />
         )}
         <span className="max-w-56 truncate">{run.name}</span>
+        {run.count !== undefined && (
+          <span className="font-mono font-normal tabular-nums text-muted-foreground">
+            n = {run.count}
+          </span>
+        )}
         {run.noAnchor && (
           <span id={anchorDescriptionId} className="text-muted-foreground">
             No anchor

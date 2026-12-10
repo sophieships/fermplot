@@ -20,9 +20,9 @@ interface CohortTableRow {
   seriesId: string;
   seriesName: string;
   value: number | null;
-  quality: Quality;
+  quality?: Quality;
   sampleLabel?: string;
-  observationOrigin: ObservationOrigin;
+  observationOrigin?: ObservationOrigin;
 }
 
 const helper = createColumnHelper<typeof panelTableFeatures, CohortTableRow>();
@@ -31,6 +31,7 @@ interface CohortTableSheetProps {
   panel: CohortPanel | null;
   xMode: RunTimeAxisMode;
   clockOriginMs: number | null;
+  csvAvailable?: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -54,6 +55,7 @@ export function CohortTableSheet({
   panel,
   xMode,
   clockOriginMs,
+  csvAvailable = true,
   onOpenChange,
 }: CohortTableSheetProps) {
   const all = useMemo(() => (panel ? cohortTableRows(panel) : []), [panel]);
@@ -84,7 +86,10 @@ export function CohortTableSheet({
         helper.accessor('observationOrigin', {
           id: 'origin',
           header: 'Observation origin',
-          cell: ({ getValue }) => observationOriginLabel(getValue()),
+          cell: ({ getValue }) => {
+            const origin = getValue();
+            return origin ? observationOriginLabel(origin) : null;
+          },
         }),
       ]),
     [xMode, clockOriginMs, offline]
@@ -103,7 +108,7 @@ export function CohortTableSheet({
       }
       description={
         all.length > rows.length
-          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
+          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series.${csvAvailable ? ' Export the panel as CSV for all of them.' : ''}`
           : `${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`
       }
       columns={columns}

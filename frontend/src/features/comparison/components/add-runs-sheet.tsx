@@ -33,8 +33,14 @@ import { formatCount } from '@/lib/format-number';
 import { formatDuration } from '@/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
-import { RunStatusSchema } from '@/lib/validation/runs.schema';
+import {
+  type ComparisonGroup,
+  MAX_TREATMENTS,
+  RunStatusSchema,
+  TREATMENT_COMPARISON_LIMIT_MESSAGE,
+} from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import type { CohortTreatment } from '../lib/compare-treatments';
 import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
@@ -62,16 +68,30 @@ interface AddRunsSheetProps {
   onOpenChange: (open: boolean) => void;
   cohort: readonly CohortRun[];
   cap: number;
+  group?: ComparisonGroup;
+  experimentId?: string;
+  treatments?: readonly CohortTreatment[];
   onApply: (runIds: readonly string[]) => void;
 }
 
-export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRunsSheetProps) {
+export function AddRunsSheet({
+  open,
+  onOpenChange,
+  cohort,
+  cap,
+  group = 'run',
+  experimentId,
+  treatments = [],
+  onApply,
+}: AddRunsSheetProps) {
   const { scopeKey } = useCurrentUser();
   const cohortIds = useMemo(() => cohort.map((run) => run.id), [cohort]);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
   const [draft, setDraft] = useState<readonly string[]>(cohortIds);
   const [pendingAdd, setPendingAdd] = useState<RunListItem | null>(null);
   const [leftOut, setLeftOut] = useState(0);
+  const [refused, setRefused] = useState(false);
+  const byTreatment = group === 'treatment';
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const query = useMemo(
@@ -103,6 +123,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
       setDraft(cohortIds);
       setPendingAdd(null);
       setLeftOut(0);
+      setRefused(false);
     }
   }
 
@@ -115,15 +136,39 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   ]);
 
   const groups = useMemo(() => groupByExperiment(library.runs), [library.runs]);
-  const treatments = useQueries({
+  const experimentIds = [
+    ...new Set([
+      ...groups.flatMap(({ key }) => (key === null ? [] : [key])),
+      ...(byTreatment
+        ? [experimentId, ...draft.map((id) => library.cache.get(id)?.experiment_id)].filter(
+            (id): id is string => Boolean(id)
+          )
+        : []),
+    ]),
+  ];
+  const treatmentReads = useQueries({
     queries: open
-      ? groups.flatMap(({ key }) =>
-          key === null
-            ? []
-            : [{ ...experimentTreatmentsQueryOptions(scopeKey, key), select: factorLabelsByRun }]
-        )
+      ? experimentIds.map((id) => ({
+          ...experimentTreatmentsQueryOptions(scopeKey, id),
+          select: treatmentDetailsByRun,
+        }))
       : [],
   });
+  const treatmentDetails = new Map(
+    experimentIds.map((id, index) => [id, treatmentReads[index]?.data])
+  );
+  const currentTreatments = new Map(
+    treatments.flatMap(({ id, runIds }) => runIds.map((runId) => [runId, id]))
+  );
+  const treatmentKey = (id: string) =>
+    (experimentId && treatmentDetails.get(experimentId)?.get(id)?.id) ||
+    treatmentDetails.get(library.cache.get(id)?.experiment_id ?? '')?.get(id)?.id ||
+    currentTreatments.get(id) ||
+    id;
+  const treatmentCount = (ids: readonly string[]) => new Set(ids.map(treatmentKey)).size;
+  const fits = (ids: readonly string[]) =>
+    ids.length <= cap && (!byTreatment || treatmentCount(ids) <= MAX_TREATMENTS);
+  const awaitingTreatments = byTreatment && treatmentReads.some(({ isPending }) => isPending);
   const listed = useMemo(() => groups.flatMap((group) => group.runs), [groups]);
   const unselected = listed.filter((run) => !draft.includes(String(run.id)));
 
@@ -131,25 +176,33 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
     setFilters((current) => ({ ...current, [field]: value }));
     library.setOffset(0);
     setLeftOut(0);
+    setRefused(false);
   }
 
   function changePage(offset: number) {
     library.setOffset(offset);
     setLeftOut(0);
+    setRefused(false);
     if (resultsRef.current) resultsRef.current.scrollTop = 0;
   }
 
   function toggle(runId: string, checked: boolean) {
     setLeftOut(0);
-    setDraft((current) =>
-      checked ? [...current, runId] : current.filter((entry) => entry !== runId)
-    );
+    const next = checked ? [...draft, runId] : draft.filter((entry) => entry !== runId);
+    const refused = checked && !fits(next);
+    setRefused(refused);
+    if (!refused) setDraft(next);
   }
 
   function selectAll() {
-    const fitting = unselected.slice(0, cap - draft.length).map((run) => String(run.id));
-    setDraft((current) => [...current, ...fitting]);
-    setLeftOut(unselected.length - fitting.length);
+    const next = [...draft];
+    for (const { id } of unselected) {
+      if (fits([...next, id])) next.push(id);
+    }
+    const skipped = unselected.length - (next.length - draft.length);
+    setDraft(next);
+    setLeftOut(skipped);
+    setRefused(byTreatment && skipped > 0);
   }
 
   function dropFor(runId: string) {
@@ -189,6 +242,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
               value={library.search}
               onChange={(event) => {
                 setLeftOut(0);
+                setRefused(false);
                 library.setSearch(event.target.value);
               }}
               placeholder="Search runs by name"
@@ -230,7 +284,13 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
             />
           </div>
 
-          {atCap && !pendingAdd && (
+          {byTreatment && (refused || (!awaitingTreatments && !fits(draft))) && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {TREATMENT_COMPARISON_LIMIT_MESSAGE}
+            </p>
+          )}
+
+          {!byTreatment && atCap && !pendingAdd && (
             <p
               className="rounded-md border bg-muted/40 px-2.5 py-1.75 text-xs text-balance text-muted-foreground"
               data-testid="cohort-cap-line"
@@ -277,7 +337,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                     · <span className="font-mono tabular-nums">{leftOut}</span> did not fit
                   </span>
                 )}
-                {!atCap && unselected.length > 0 && (
+                {!atCap && !awaitingTreatments && unselected.length > 0 && (
                   <Button
                     variant="ghost"
                     size="xs"
@@ -289,7 +349,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                   </Button>
                 )}
               </div>
-              {groups.map((group, index) => (
+              {groups.map((group) => (
                 <div key={group.key ?? UNGROUPED}>
                   {groups.length > 1 && (
                     <p
@@ -304,10 +364,13 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                       key={run.id}
                       run={run}
                       factorValues={
-                        group.key === null ? undefined : treatments[index]?.data?.get(run.id)
+                        group.key === null
+                          ? undefined
+                          : treatmentDetails.get(group.key)?.get(run.id)?.label
                       }
                       checked={draft.includes(String(run.id))}
-                      atCap={atCap}
+                      atCap={!byTreatment && atCap}
+                      disabled={awaitingTreatments && !draft.includes(run.id)}
                       onToggle={(checked) => toggle(String(run.id), checked)}
                       onSwapIn={() => setPendingAdd(run)}
                     />
@@ -327,15 +390,21 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
 
         <SheetFooter bordered className="flex-row items-center">
           <span className="mr-auto text-xs whitespace-nowrap text-muted-foreground">
-            <span className="font-mono tabular-nums">{draft.length}</span> of{' '}
-            <span className="font-mono tabular-nums">{cap}</span> selected
+            {byTreatment ? (
+              `${countLabel(draft.length, 'run')} · ${treatmentCount(draft)} of ${MAX_TREATMENTS} treatments`
+            ) : (
+              <>
+                <span className="font-mono tabular-nums">{draft.length}</span> of{' '}
+                <span className="font-mono tabular-nums">{cap}</span> selected
+              </>
+            )}
           </span>
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button
             size="sm"
-            disabled={added === 0 && removed === 0}
+            disabled={(added === 0 && removed === 0) || awaitingTreatments || !fits(draft)}
             onClick={() => {
               onApply(draft);
               onOpenChange(false);
@@ -363,9 +432,9 @@ function groupByExperiment(runs: readonly RunListItem[]): ExperimentGroup[] {
   return ungrouped ? [...named, ungrouped] : named;
 }
 
-function factorLabelsByRun(treatments: readonly components['schemas']['TreatmentRead'][]) {
+function treatmentDetailsByRun(treatments: readonly components['schemas']['TreatmentRead'][]) {
   return new Map(
-    treatments.flatMap(({ factor_values, run_ids }) => {
+    treatments.flatMap(({ id, factor_values, run_ids }) => {
       const label = factor_values
         .map(({ factor_name, value_numeric, value_categorical, unit_symbol }) =>
           [factor_name, value_numeric ?? value_categorical, formatUnitSymbol(unit_symbol)]
@@ -373,7 +442,7 @@ function factorLabelsByRun(treatments: readonly components['schemas']['Treatment
             .join(' ')
         )
         .join(' · ');
-      return run_ids.map((id) => [id, label] as const);
+      return run_ids.map((runId) => [runId, { id, label }] as const);
     })
   );
 }
@@ -414,6 +483,7 @@ function ResultRow({
   factorValues,
   checked,
   atCap,
+  disabled,
   onToggle,
   onSwapIn,
 }: {
@@ -421,6 +491,7 @@ function ResultRow({
   factorValues?: string;
   checked: boolean;
   atCap: boolean;
+  disabled: boolean;
   onToggle: (checked: boolean) => void;
   onSwapIn: () => void;
 }) {
@@ -435,6 +506,7 @@ function ResultRow({
         className="shrink-0"
         aria-label={run.name}
         checked={checked}
+        disabled={disabled}
         onCheckedChange={(next) => (full ? onSwapIn() : onToggle(next === true))}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-px overflow-hidden">
