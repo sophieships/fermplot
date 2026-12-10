@@ -32,8 +32,8 @@ def _response_queue(request):
 
 def _artifact_queue(request):
     study = request.getfixturevalue("series_study")
-    for _ in range(2):
-        artifact_id = _created_artifact(study, _timeseries_spec(study))
+    artifact_ids = [_created_artifact(study, _timeseries_spec(study)) for _ in range(2)]
+    for artifact_id in artifact_ids:
         assert _async_refresh(study, artifact_id).status_code == 202
     return study.engine, claim_materialization(study.engine).job_id
 
@@ -51,7 +51,10 @@ def test_the_claim_window_decides_whether_a_waiting_job_is_listed(
     engine, claimed = QUEUES[kind](request)
     with Session(engine) as db:
         waiting = db.scalar(text("SELECT id FROM jobs WHERE state = 'queued'"))
+        setup_jobs = db.scalars(text("SELECT id FROM jobs WHERE state = 'succeeded'")).all()
     window = stuck_states.CLAIM_DEADLINE
+    for job_id in setup_jobs:
+        backdate_row("jobs", job_id, window + MARGIN, "claimed_at", "finished_at")
     backdate_row("jobs", waiting, window + timedelta(hours=1), "run_after")
     backdate_row("jobs", claimed, window + claim_offset, "claimed_at")
 
