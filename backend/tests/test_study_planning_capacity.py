@@ -86,6 +86,6 @@ def test_a_move_into_a_full_study_is_refused_and_leaves_the_run_where_it_was(pla
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"code": "experiment_capacity_exceeded", "limit": 500}
     with Session(engine) as db:
-        assert db.get(Run, run_id).experiment_id is None
+        assert db.get_one(Run, run_id).experiment_id is None
     units = client.get(f"/api/experiments/{destination}/design-units", params={"limit": 1})
     assert units.json()["total"] == 0

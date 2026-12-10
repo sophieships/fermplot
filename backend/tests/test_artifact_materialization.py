@@ -98,7 +98,7 @@ def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study
 
     pending = _request(series_study.engine, request_id)
     with Session(series_study.engine) as db:
-        artifact = db.get(Artifact, pending.artifact_id)
+        artifact = db.get_one(Artifact, pending.artifact_id)
         assert artifact.head_version_id == pending.target_version_id
         assert artifact.head_materialization_id is None
         assert db.query(ArtifactMaterialization).count() == 0
@@ -225,7 +225,7 @@ def test_a_revoked_membership_publishes_nothing(series_study):
     assert claim is not None
 
     with Session(series_study.engine) as db:
-        db.get(
+        db.get_one(
             WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
         ).is_active = False
         db.commit()
@@ -354,7 +354,7 @@ def _queue(db, artifact_id, version_id, **authority):
         .order_by(ArtifactMaterializationRequest.created_at)
         .first()
     )
-    asked = db.get(Job, template.id)
+    asked = db.get_one(Job, template.id)
     job = Job(
         id=uuid4(),
         workspace_id=asked.workspace_id,
@@ -396,7 +396,7 @@ def _queue_for_colleague(series_study, artifact_id):
         request_id = _queue(
             db,
             artifact_id,
-            db.get(Artifact, artifact_id).head_version_id,
+            db.get_one(Artifact, artifact_id).head_version_id,
             principal_id=colleague_id,
             principal_type="user",
             actor_name="Colleague",
@@ -453,7 +453,7 @@ def test_a_workspace_at_its_limit_claims_none_of_its_requests(series_study):
 
     assert _claim(series_study.engine) is None
     with Session(series_study.engine) as db:
-        assert db.get(Job, colleague_request_id).state == "queued"
+        assert db.get_one(Job, colleague_request_id).state == "queued"
         assert [row.job_id for row in _held(db)] == [claim.job_id]
 
 
@@ -520,8 +520,8 @@ def test_the_version_a_request_names_is_the_only_one_it_can_publish_to(series_st
     accepted = _async_refresh(series_study, artifact_id)
     request_id = UUID(accepted.json()["result"]["id"])
     with Session(series_study.engine) as db:
-        request = db.get(ArtifactMaterializationRequest, request_id)
-        asked = db.get(Job, request_id)
+        request = db.get_one(ArtifactMaterializationRequest, request_id)
+        asked = db.get_one(Job, request_id)
         other = ArtifactVersion(
             id=uuid4(),
             artifact_id=request.artifact_id,

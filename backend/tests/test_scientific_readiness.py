@@ -57,7 +57,7 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(
 ):
     run_id, workspace_id, plan = historical
     with SessionLocal() as db:
-        before = db.get(Run, run_id).data_revision
+        before = db.get_one(Run, run_id).data_revision
         batch = _batch(db, historical)
         assert {row.row_index: (row.status, row.action) for row in batch.observations} == {
             0: ("safe", "admit"),
@@ -68,7 +68,7 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(
         report = write_inventory(db, workspace_id, plan, output)
         assert report["counts"]["measurement.total"] == 2
         assert report["counts"]["measurement.safe"] == 2
-        assert db.get(Run, run_id).data_revision == before
+        assert db.get_one(Run, run_id).data_revision == before
         payload = next(
             path for path in output.glob("*.json") if path.name != "inventory.json"
         ).read_text()
@@ -77,7 +77,7 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(
         db.commit()
         assert result["changed_observations"] == 2
         assert result["repaired_observations"] == 0
-        assert db.get(Run, run_id).data_revision == before + 1
+        assert db.get_one(Run, run_id).data_revision == before + 1
         assert _channel(db, run_id).value == [1.0, 2.0]
         assert _decisions(db, run_id) == {"safe": [[0, 1]]}
     assert run_data_admission(client, ingest_auth, str(run_id)) == ({"glucose": [9.25, 2.0]}, [])
@@ -92,7 +92,7 @@ def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch, change
         if change == "value":
             _channel(db, run_id).value = [12.0, 2.0]
         elif change == "revision":
-            db.get(Run, run_id).data_revision += 1
+            db.get_one(Run, run_id).data_revision += 1
         elif change == "mapping":
             db.query(MetricMapping).one().is_confirmed = False
         db.commit()
@@ -112,12 +112,12 @@ def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch, change
             monkeypatch.setattr(
                 scientific_readiness, "fence_catalog_epoch", concurrent_catalogue_write
             )
-        before_apply = db.get(Run, run_id).data_revision
+        before_apply = db.get_one(Run, run_id).data_revision
         with pytest.raises((ValueError, RuntimeError)):
             _apply(db, batch, plan, repair=change == "epoch")
         db.rollback()
         assert _channel(db, run_id).unit_review is None
-        assert db.get(Run, run_id).data_revision == before_apply
+        assert db.get_one(Run, run_id).data_revision == before_apply
         assert db.query(IngestionJob).filter_by(status="pending").count() == 0
 
 
@@ -127,13 +127,13 @@ def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, mo
     monkeypatch.setenv("AUDIT_STRICT", strict)
     with SessionLocal() as db:
         batch = _batch(db, historical)
-        before_apply = db.get(Run, run_id).data_revision
+        before_apply = db.get_one(Run, run_id).data_revision
         db.rollback()
         with pytest.raises(DBAPIError, match="forced audit failure"):
             _apply(db, batch, plan)
         db.rollback()
         assert _channel(db, run_id).unit_review is None
-        assert db.get(Run, run_id).data_revision == before_apply
+        assert db.get_one(Run, run_id).data_revision == before_apply
         assert (
             db.scalar(
                 select(func.count()).select_from(AuditLog).where(AuditLog.target_id == str(run_id))
@@ -146,13 +146,13 @@ def test_an_apply_past_its_deadline_commits_nothing(historical):
     run_id, _, plan = historical
     with SessionLocal() as db:
         batch = _batch(db, historical)
-        before_apply = db.get(Run, run_id).data_revision
+        before_apply = db.get_one(Run, run_id).data_revision
         db.rollback()
         with pytest.raises(TimeoutError, match="deadline"):
             _apply(db, batch, plan, deadline=monotonic())
         db.rollback()
         assert _channel(db, run_id).unit_review is None
-        assert db.get(Run, run_id).data_revision == before_apply
+        assert db.get_one(Run, run_id).data_revision == before_apply
 
 
 def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):
@@ -181,7 +181,7 @@ def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
     run_id, _, plan = historical
     with SessionLocal() as db:
         source = db.query(DataSource).one()
-        path = resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path)
+        path = resolve_upload_path(db.get_one(UploadedFile, source.uploaded_file_id).file_path)
         if damage == "missing":
             path.unlink()
         else:

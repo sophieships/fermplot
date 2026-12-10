@@ -144,7 +144,7 @@ def test_capitalization_is_not_folded_into_a_match(ingest_env, client):
     upper = mapping_for(upper_run, "Agitation (RPM)")
     assert upper.unit_resolution == "resolved"
     with SessionLocal() as db:
-        assert db.get(Unit, upper.unit_id).symbol == "RPM"
+        assert db.get_one(Unit, upper.unit_id).symbol == "RPM"
 
 
 @pytest.mark.integration
@@ -192,7 +192,7 @@ def test_bracketed_header_units_resolve_like_parenthesised_ones(ingest_env, clie
     with SessionLocal() as db:
         resolved = {
             header: (
-                db.get(MeasurementType, mapping.measurement_type_id).code,
+                db.get_one(MeasurementType, mapping.measurement_type_id).code,
                 mapping.resolution_method,
                 mapping.unit_symbol_raw,
             )
@@ -222,7 +222,7 @@ def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
     assert glucose.unit_resolution == "absent_default"
     assert glucose.unit_symbol_raw is None
     with SessionLocal() as db:
-        assert db.get(Unit, glucose.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, glucose.unit_id).symbol == "g/L"
 
     glucose_row = normalized_rows(run_id, "Glucose")[0]
     assert glucose_row.unit_resolution == "absent_default"
@@ -310,8 +310,8 @@ def test_a_converted_row_records_the_rule_that_converted_it(ingest_env, client):
     assert row.quality == "good"
     assert row.norm_metadata["conversion_rule"] == "mg/L[1/1000,0]>g/L|g/L"
     with SessionLocal() as db:
-        assert db.get(Unit, row.original_unit_id).symbol == "mg/L"
-        assert db.get(Unit, row.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, row.original_unit_id).symbol == "mg/L"
+        assert db.get_one(Unit, row.unit_id).symbol == "g/L"
 
 
 @pytest.mark.integration
@@ -334,7 +334,7 @@ def test_a_reading_too_large_for_the_metric_unit_fails_the_job_naming_the_cell(i
         "Channel 'Glucose (g/L)' at time '1': '1e308' g/L is too large to convert to mg/L."
     )
     with SessionLocal() as db:
-        assert db.get(IngestionJob, job_id).error_detail["row_index"] == 1
+        assert db.get_one(IngestionJob, job_id).error_detail["row_index"] == 1
         assert db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id).count() == 0
     assert curated_codes(run_id) == set()
 
@@ -356,7 +356,7 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
     # What PATCH /api/metric-mappings/{id} writes when a technician names the unit the
     # headerless column reports. `unit_symbol_raw` stays NULL: the header did not change.
     with SessionLocal() as db:
-        mapping = db.get(MetricMapping, mapping_for(run_id, "Glucose").id)
+        mapping = db.get_one(MetricMapping, mapping_for(run_id, "Glucose").id)
         mapping.unit_id = db.query(Unit).filter(Unit.symbol == "mg/L").one().id
         mapping.unit_origin = "mapping"
         mapping.unit_resolution = "resolved"
@@ -382,8 +382,8 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
     assert row.quality == "good"
     assert row.norm_metadata.get("unit_assumption") is None
     with SessionLocal() as db:
-        assert db.get(Unit, row.unit_id).symbol == "g/L"
-        assert db.get(Unit, row.original_unit_id).symbol == "mg/L"
+        assert db.get_one(Unit, row.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, row.original_unit_id).symbol == "mg/L"
     assert "glucose" in curated_codes(run_id)
 
 
@@ -459,7 +459,7 @@ def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_en
     ingest(client, ingest_env, "reviewed.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
     with SessionLocal() as db:
         measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
-        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
         metadata = dict(normalized.norm_metadata)
         metadata.pop("scientific_unit_evidence")
         normalized.norm_metadata = metadata
@@ -495,7 +495,7 @@ def test_a_stored_unitless_review_does_not_admit_a_row_without_a_unit(ingest_env
     ingest(client, ingest_env, "unitless.csv", "Time (h),OD 600\n0,0.1\n", run_id)
     with SessionLocal() as db:
         measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
-        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
         assert (normalized.unit_resolution, normalized.unit_id) == ("absent", None)
         measurement.measurement_metadata = {
             "scientific_unit_review": {

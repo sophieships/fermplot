@@ -318,7 +318,7 @@ def test_only_a_human_scientist_may_publish(study, api_client):
     assert low.status_code == 403, low.text
     assert low.json()["detail"]["code"] == "workspace_permission_denied"
     with Session(study.engine) as db:
-        db.get(WorkspaceMembership, membership_id).role_id = original_role
+        db.get_one(WorkspaceMembership, membership_id).role_id = original_role
         db.commit()
 
     delegated = human.model_copy(update={"credential_type": "delegated"})

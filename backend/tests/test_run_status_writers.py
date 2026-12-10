@@ -38,7 +38,7 @@ def _draft_run(name: str) -> str:
 
 def _status(run_id: str) -> str:
     with SessionLocal() as db:
-        return db.get(Run, UUID(run_id)).status
+        return db.get_one(Run, UUID(run_id)).status
 
 
 def _status_moves(run_id: str) -> list[tuple[str, str]]:
@@ -59,7 +59,7 @@ def _status_moves(run_id: str) -> list[tuple[str, str]]:
 
 def _demotion(run_id: str) -> tuple[bool, list[tuple[bool, bool]]]:
     with SessionLocal() as db:
-        flag = bool((db.get(Run, UUID(run_id)).run_metadata or {}).get("ingestion_incomplete"))
+        flag = bool((db.get_one(Run, UUID(run_id)).run_metadata or {}).get("ingestion_incomplete"))
         rows = (
             db.query(AuditLog)
             .filter(AuditLog.target_type == "run", AuditLog.target_id == run_id)

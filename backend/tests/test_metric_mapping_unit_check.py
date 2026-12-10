@@ -52,5 +52,5 @@ def test_a_state_that_agrees_with_the_unit_is_stored(grams_per_liter, state, wit
     )
 
     with SessionLocal() as db:
-        stored = db.get(MetricMapping, mapping_id)
+        stored = db.get_one(MetricMapping, mapping_id)
         assert (stored.unit_resolution, stored.unit_id) == (state, unit_id)

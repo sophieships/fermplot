@@ -116,7 +116,7 @@ def _counted(db: Session, source_id: UUID, layer: str) -> Counter:
 def source_state(job_id: str) -> dict:
     """Return a job's outcome and its source's mappings, row counts and mapping evidence."""
     with Session(engine) as db:
-        job = db.get(IngestionJob, UUID(job_id))
+        job = db.get_one(IngestionJob, UUID(job_id))
         source_id = job.data_source_id
         metrics = {row.id: row.code for row in db.scalars(select(MeasurementType))}
         units = {row.id: row.symbol for row in db.scalars(select(Unit))}
@@ -132,7 +132,7 @@ def source_state(job_id: str) -> dict:
         return {
             "job": (job.status, detail.get("code"), detail.get("rules")),
             "source_id": source_id,
-            "run_id": str(db.get(DataSource, source_id).run_id),
+            "run_id": str(db.get_one(DataSource, source_id).run_id),
             "mappings": {
                 row.column_name: (
                     row.resolution_method,

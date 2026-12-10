@@ -308,7 +308,7 @@ def test_archiving_a_pinned_run_makes_evidence_unavailable_but_still_readable(se
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     materialization_id = _detail(series_study, artifact_id)["head_materialization"]["id"]
     with Session(series_study.engine) as db:
-        run = db.get(Run, series_study.run_ids[0])
+        run = db.get_one(Run, series_study.run_ids[0])
         run.status = "archived"
         db.commit()
     detail = _detail(series_study, artifact_id)
@@ -961,7 +961,7 @@ def test_two_commands_sharing_one_precondition_leave_the_loser_a_412(series_stud
     assert refused.json()["detail"]["code"] == "precondition_failed"
     assert refused.json()["detail"]["etag"] == series_study.etag(artifact_id)
     with Session(series_study.engine) as db:
-        assert db.get(Artifact, artifact_id).record_revision == 2
+        assert db.get_one(Artifact, artifact_id).record_revision == 2
 
 
 def test_the_listing_filters_by_kind_and_by_freshness_behind_its_own_cursor(artifact_study):
@@ -1218,7 +1218,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(series_study, inli
     assert versioned.status_code == 200, versioned.text
 
     with Session(series_study.engine) as db:
-        version = db.get(
+        version = db.get_one(
             ArtifactVersion, UUID(_detail(series_study, artifact_id)["artifact"]["head_version_id"])
         )
         assert version.credential_kind == "delegated"

@@ -163,7 +163,7 @@ def test_source_segments_require_explicit_coordinate_declarations_to_share(obser
     db, rows = observations
     first, second = rows["segments"]
     assert first.acquisition_id != second.acquisition_id
-    acquisition = db.get(Acquisition, first.acquisition_id)
+    acquisition = db.get_one(Acquisition, first.acquisition_id)
     reused = ensure_source_segment(
         db,
         rows["sources"][0],
@@ -313,7 +313,7 @@ def test_direct_children_cannot_cross_recorded_lineage(observations, attack):
             **identity,
         )
     elif attack == "assay_projection_segment":
-        acquisition = db.get(Acquisition, rows["segments"][0].acquisition_id)
+        acquisition = db.get_one(Acquisition, rows["segments"][0].acquisition_id)
         shared = ensure_source_segment(
             db,
             rows["sources"][2],

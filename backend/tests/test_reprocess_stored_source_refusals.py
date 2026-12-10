@@ -110,7 +110,7 @@ def test_two_readings_of_one_metric_at_one_instant_in_one_acquisition_fail_the_j
     body = _failed(client, auth, accepted["job_id"])
     assert body["error_code"] == "duplicate_timestamp"
     with SessionLocal() as db:
-        detail = db.get(IngestionJob, UUID(accepted["job_id"])).error_detail
+        detail = db.get_one(IngestionJob, UUID(accepted["job_id"])).error_detail
         source_id = UUID(accepted["data_source_id"])
         stored = db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
         assert stored.count() == 0
@@ -148,7 +148,7 @@ def test_a_channel_token_a_release_describes_differently_fails_the_reprocess(
     body = _failed(client, auth, job_id)
     assert body["error_code"] == "channel_token_collision"
     with SessionLocal() as db:
-        detail = db.get(IngestionJob, UUID(job_id)).error_detail
+        detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
         new_raw = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id))
         assert new_raw.count() == 0
     assert (detail["channel"], detail["stored_descriptor"], detail["declared_descriptor"]) == (
@@ -187,7 +187,7 @@ def test_a_samples_profile_a_release_no_longer_reads_fails_the_reprocess(
     body = _failed(client, auth, job_id)
     assert body["error_code"] == "source_interpretation_unsupported"
     with SessionLocal() as db:
-        detail = db.get(IngestionJob, UUID(job_id)).error_detail
+        detail = db.get_one(IngestionJob, UUID(job_id)).error_detail
         results = db.scalars(select(AssayResult).where(AssayResult.data_source_id == source_id))
         assert sorted(result.value_numeric for result in results) == [3.1, 4.2]
     assert detail["parser_version"] == "fermplot_samples_table_v2"

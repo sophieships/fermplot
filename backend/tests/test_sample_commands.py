@@ -43,7 +43,7 @@ def _receipts(operation: str) -> int:
 
 def _revision(run_id: str) -> int:
     with SessionLocal() as db:
-        return db.get(Run, UUID(run_id)).data_revision
+        return db.get_one(Run, UUID(run_id)).data_revision
 
 
 def _rows(model, run_id: str) -> int:
@@ -110,7 +110,7 @@ def test_sample_create_answers_a_receipt_that_replays_and_refuses_a_reused_key(c
     assert _receipts("sample.create") == before + 1
     assert _revision(run_id) == 1
     with SessionLocal() as db:
-        workspace_id = db.get(Run, UUID(run_id)).workspace_id
+        workspace_id = db.get_one(Run, UUID(run_id)).workspace_id
     (audit,) = [row for row in _audits("sample", workspace_id) if row.target_id == sample["id"]]
     assert audit.after_json["sample_code"] == "S-1"
 
@@ -188,7 +188,7 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
     assert row["observation_origin"]["kind"] == "manual_entry"
     assert _revision(run_id) == 2
     with SessionLocal() as db:
-        workspace_id = db.get(Run, UUID(run_id)).workspace_id
+        workspace_id = db.get_one(Run, UUID(run_id)).workspace_id
     assert [row.target_id for row in _audits("assay_result", workspace_id)] == [
         receipt["result"]["id"]
     ]
@@ -457,7 +457,7 @@ def test_timestamp_samples_project_hours_only_when_the_run_has_an_origin(client,
     )
 
     with SessionLocal() as db:
-        run = db.get(Run, UUID(run_id))
+        run = db.get_one(Run, UUID(run_id))
         run.origin_ts_utc = datetime(2025, 1, 1, tzinfo=timezone.utc)
         run.origin_kind = "declared"
         db.commit()

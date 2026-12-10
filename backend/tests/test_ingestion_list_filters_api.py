@@ -31,7 +31,7 @@ JOBS = (
 
 
 def _seed_jobs(db) -> dict[str, str]:
-    db.get(User, TEAMMATE.id).display_name = ME.display_name
+    db.get_one(User, TEAMMATE.id).display_name = ME.display_name
     run = Run(
         id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Origin run", status="completed"
     )

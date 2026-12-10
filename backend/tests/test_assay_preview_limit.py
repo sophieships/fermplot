@@ -33,9 +33,9 @@ class _Guard:
 
 def _assay_results(fixture, values):
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get(Unit, metric.default_unit_id)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get_one(Unit, metric.default_unit_id)
         for hours, value in enumerate(values, start=1):
             sample = create_sample(
                 db,

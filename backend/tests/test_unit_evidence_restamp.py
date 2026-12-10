@@ -46,7 +46,7 @@ def superseded(requires_postgres, monkeypatch, tmp_path, client):
             "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
         }
         db.commit()
-        return run_id, db.get(Run, run_id).workspace_id
+        return run_id, db.get_one(Run, run_id).workspace_id
 
 
 def _fingerprint(db, run_id):
@@ -74,16 +74,16 @@ def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(
     run_id, workspace_id = superseded
     with SessionLocal() as db:
         plan = glucose_plan(db)
-        before = db.get(Run, run_id).data_revision
+        before = db.get_one(Run, run_id).data_revision
     dry = _restamp(workspace_id, plan, apply=False)
     assert (dry["examined"], dry["restamped"], dry["still_stale"]) == (2, 2, {})
     with SessionLocal() as db:
-        assert db.get(Run, run_id).data_revision == before
+        assert db.get_one(Run, run_id).data_revision == before
         assert workspace_has_stale_catalogue(db, workspace_id) is True
     applied = _restamp(workspace_id, plan, apply=True)
     assert (applied["examined"], applied["restamped"], applied["still_stale"]) == (2, 2, {})
     with SessionLocal() as db:
-        assert db.get(Run, run_id).data_revision == before + 1
+        assert db.get_one(Run, run_id).data_revision == before + 1
         assert workspace_has_stale_catalogue(db, workspace_id) is False
         channel = _channel(db, run_id)
         assert (
@@ -136,12 +136,12 @@ def test_superseded_evidence_stays_stale_when_its_unit_chain_changed(superseded)
         milligrams.conversion_factor_numerator, milligrams.conversion_factor_denominator = 1, 100
         db.commit()
         plan = glucose_plan(db)
-        before = db.get(Run, run_id).data_revision
+        before = db.get_one(Run, run_id).data_revision
     report = _restamp(workspace_id, plan, apply=True)
     assert (report["examined"], report["restamped"]) == (2, 0)
     assert report["still_stale"] == {"unit_evidence_changed": 2}
     with SessionLocal() as db:
-        assert db.get(Run, run_id).data_revision == before
+        assert db.get_one(Run, run_id).data_revision == before
         assert workspace_has_stale_catalogue(db, workspace_id) is True
         assert _fingerprint(db, run_id) == SUPERSEDED_GLOBAL_DIGEST
 
@@ -165,7 +165,7 @@ def test_stale_total_leaves_out_archived_workspaces(superseded):
     _, workspace_id = superseded
     with SessionLocal() as db:
         assert stale_observation_count(db) == 2
-        db.get(Workspace, workspace_id).status = "archived"
+        db.get_one(Workspace, workspace_id).status = "archived"
         db.commit()
         assert stale_observation_count(db) == 0
 
@@ -280,7 +280,7 @@ def chunked(requires_postgres, monkeypatch, tmp_path, client):
                 "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
             }
         db.commit()
-        return run_id, db.get(Run, run_id).workspace_id, glucose_plan(db)
+        return run_id, db.get_one(Run, run_id).workspace_id, glucose_plan(db)
 
 
 def _chunks(db, run_id) -> list[MeasurementChannel]:
@@ -316,12 +316,12 @@ def test_restamp_pages_take_whole_channels_within_the_caps(chunked, monkeypatch,
     run_id, workspace_id, plan = chunked
     monkeypatch.setattr(f"app.services.unit_evidence_restamp.{cap}", limit)
     with SessionLocal() as db:
-        before = db.get(Run, run_id).data_revision
+        before = db.get_one(Run, run_id).data_revision
     report = _restamp(workspace_id, plan, apply=True)
     assert (report["pages"], report["examined"], report["restamped"]) == (pages, 15, 15)
     with SessionLocal() as db:
         assert _stale_points(db, run_id) == []
-        assert db.get(Run, run_id).data_revision == before + pages
+        assert db.get_one(Run, run_id).data_revision == before + pages
 
 
 def test_one_failing_chunk_keeps_its_whole_channel_stale(chunked):

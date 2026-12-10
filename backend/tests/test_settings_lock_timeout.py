@@ -37,7 +37,7 @@ def _audit_rows():
 
 def _committed() -> tuple:
     with SessionLocal() as db:
-        return db.get(SystemSetting, "default_timezone").value, len(_audit_rows())
+        return db.get_one(SystemSetting, "default_timezone").value, len(_audit_rows())
 
 
 @pytest.mark.parametrize("moment", ["between_statements", "at_commit"])
@@ -88,7 +88,7 @@ def test_setting_update_waiting_on_a_concurrent_write_records_that_write_as_befo
 ):
     with SessionLocal() as blocker, ThreadPoolExecutor(max_workers=1) as pool:
         blocker.execute(text(_HOLD_ROW))
-        blocker.get(SystemSetting, "default_timezone").value = "America/New_York"
+        blocker.get_one(SystemSetting, "default_timezone").value = "America/New_York"
         blocker.flush()
         pending = pool.submit(admin_client.put, _TIMEZONE, json={"value": "Europe/Berlin"})
         wait_for_a_lock_waiter()

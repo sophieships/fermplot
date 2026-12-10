@@ -133,7 +133,7 @@ def test_result_pointer_guard_rejects_mismatched_execution_and_older_evidence(re
     experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
     with Session(engine) as db:
         job = db.query(ResponseJob).filter_by(experiment_id=experiment_id).one()
-        definition = db.get(ExperimentResponseDefinition, job.response_id)
+        definition = db.get_one(ExperimentResponseDefinition, job.response_id)
         insert = text("""
             INSERT INTO experiment_response_results (workspace_id, experiment_id, response_id, run_id,
                 spec_version_id, spec_version, analysis_run_id, analysis_result_id, input_manifest_id, job_id,

@@ -50,9 +50,9 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
             )
         )
         reading.value_numeric = 5.0
-        db.get(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 5.0
+        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 5.0
         rewrite_run_channels(db, study.run_ids[0])
-        db.get(Run, study.run_ids[0]).data_revision += 1
+        db.get_one(Run, study.run_ids[0]).data_revision += 1
         db.commit()
     assert study.effects()["withheld"] == "responses_not_current"
     study.refresh(study.run_ids[:1])

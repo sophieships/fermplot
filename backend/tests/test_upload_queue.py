@@ -65,10 +65,12 @@ def _assert_queued(engine, tmp_path, response, *, filename, worker_kind):
     assert payload["file_id"] == payload["data_source_id"]
     assert payload["interpretation"]["timezone"] == "UTC"
     with Session(engine) as db:
-        assert db.get(UploadedFile, UUID(payload["file_id"])).status == "processing"
-        assert db.get(Run, UUID(payload["run_id"])).status == "draft"
-        assert db.get(DataSource, UUID(payload["data_source_id"])).run_id == UUID(payload["run_id"])
-        job = db.get(IngestionJob, UUID(payload["job_id"]))
+        assert db.get_one(UploadedFile, UUID(payload["file_id"])).status == "processing"
+        assert db.get_one(Run, UUID(payload["run_id"])).status == "draft"
+        assert db.get_one(DataSource, UUID(payload["data_source_id"])).run_id == UUID(
+            payload["run_id"]
+        )
+        job = db.get_one(IngestionJob, UUID(payload["job_id"]))
         assert job.status == "pending"
         assert job.step_details["worker"]["kind"] == worker_kind
     assert _upload_audits(engine) == sorted(
@@ -166,7 +168,7 @@ def test_active_duplicate_answers_202_with_the_same_job(uploads):
     run_id = _new_run(engine)
     first = _attached(client, run_id)
     with Session(engine) as db:
-        db.get(Run, UUID(run_id)).timezone = None
+        db.get_one(Run, UUID(run_id)).timezone = None
         claim = job_queue.claim(db, INGESTION_KIND, owner="upload-test")
         db.commit()
     assert claim is not None and str(claim.job_id) == first["job_id"]
@@ -179,7 +181,7 @@ def test_active_duplicate_answers_202_with_the_same_job(uploads):
     assert duplicate.json()["is_duplicate"] is True
     assert _row_counts(engine, (IngestionJob,)) == {"IngestionJob": 1}
     with Session(engine) as db:
-        assert db.get(Run, UUID(run_id)).timezone == "UTC"
+        assert db.get_one(Run, UUID(run_id)).timezone == "UTC"
 
 
 def test_forced_duplicate_reuses_the_active_generation(uploads):
@@ -243,7 +245,7 @@ def test_upload_at_the_size_ceiling_queues(uploads, monkeypatch, tmp_path, exces
     else:
         assert response.status_code == 202, response.text
         with Session(engine) as db:
-            assert db.get(UploadedFile, UUID(response.json()["file_id"])).file_size == ceiling
+            assert db.get_one(UploadedFile, UUID(response.json()["file_id"])).file_size == ceiling
 
 
 def test_concurrent_identical_attaches_create_one_source(uploads):

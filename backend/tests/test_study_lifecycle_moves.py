@@ -35,7 +35,7 @@ def _start_evidence(client, engine, experiment_id):
         )
         audit = db.query(AuditLog).filter(AuditLog.id == change.audit_log_id).one()
         receipt = db.get(CommandReceipt, change.receipt_id)
-        started_at = db.get(Experiment, UUID(experiment_id)).started_at
+        started_at = db.get_one(Experiment, UUID(experiment_id)).started_at
         return {
             "before": {field: change.before_snapshot[field] for field in _START_FIELDS},
             "after_status": change.after_snapshot["status"],
@@ -149,7 +149,7 @@ def test_each_lifecycle_time_is_the_database_clock_of_its_move(planning):
         assert _transition(client, study, body).status_code == 200
         clocks[field] = _latest_change(engine, study).created_at
     with Session(engine) as db:
-        row = db.get(Experiment, UUID(study))
+        row = db.get_one(Experiment, UUID(study))
         assert {field: getattr(row, field) for field in clocks} == clocks
 
 

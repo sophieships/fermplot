@@ -117,8 +117,8 @@ def _seed(db, run, metric, *, hours_offset=0.0, changes=None, **options):
 )
 def test_seeded_points_are_the_same_in_channel_rows_and_row_tables(scalar_fixture, options):
     with Session(scalar_fixture.engine) as db:
-        run = db.get(Run, scalar_fixture.run_id)
-        glucose = db.get(MeasurementType, scalar_fixture.spec.input.metric_id)
+        run = db.get_one(Run, scalar_fixture.run_id)
+        glucose = db.get_one(MeasurementType, scalar_fixture.spec.input.metric_id)
         other = db.scalar(
             select(MeasurementType)
             .where(MeasurementType.id != glucose.id)
@@ -140,8 +140,8 @@ def test_an_authored_review_lands_in_unit_review_for_exactly_the_points_that_car
     scalar_fixture,
 ):
     with Session(scalar_fixture.engine) as db:
-        run = db.get(Run, scalar_fixture.run_id)
-        glucose = db.get(MeasurementType, scalar_fixture.spec.input.metric_id)
+        run = db.get_one(Run, scalar_fixture.run_id)
+        glucose = db.get_one(MeasurementType, scalar_fixture.spec.input.metric_id)
         for point in db.scalars(select(Measurement).where(Measurement.run_id == run.id)):
             point.measurement_metadata = {
                 key: value
@@ -164,8 +164,8 @@ def test_an_authored_review_lands_in_unit_review_for_exactly_the_points_that_car
 @pytest.mark.integration
 def test_points_of_one_metric_in_two_units_are_two_channels(scalar_fixture):
     with Session(scalar_fixture.engine) as db:
-        run = db.get(Run, scalar_fixture.run_id)
-        glucose = db.get(MeasurementType, scalar_fixture.spec.input.metric_id)
+        run = db.get_one(Run, scalar_fixture.run_id)
+        glucose = db.get_one(MeasurementType, scalar_fixture.spec.input.metric_id)
         _seed(db, run, glucose, hours_offset=10.0, changes={1: {"unit_id": None}})
 
         rows = _row_table_points(db, run.id)
@@ -181,8 +181,8 @@ def test_points_of_one_metric_in_two_units_are_two_channels(scalar_fixture):
 @pytest.mark.integration
 def test_a_column_holding_two_metric_versions_has_no_channel_rows(scalar_fixture):
     with Session(scalar_fixture.engine) as db:
-        run = db.get(Run, scalar_fixture.run_id)
-        glucose = db.get(MeasurementType, scalar_fixture.spec.input.metric_id)
+        run = db.get_one(Run, scalar_fixture.run_id)
+        glucose = db.get_one(MeasurementType, scalar_fixture.spec.input.metric_id)
         before = _channel_points(db, run.id)
         _seed(
             db,

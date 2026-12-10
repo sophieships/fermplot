@@ -170,7 +170,7 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
     )
 
     with SessionLocal() as db:
-        job = db.get(IngestionJob, UUID(accepted["job_id"]))
+        job = db.get_one(IngestionJob, UUID(accepted["job_id"]))
         assert job.status == "dead_letter"
         assert job.error_detail["code"] == "duplicate_timestamp"
         assert job.error_detail["row_indexes"] == [0, 2]
@@ -193,7 +193,7 @@ def test_independent_columns_record_one_metric_at_the_same_instant(
     )
 
     with SessionLocal() as db:
-        job = db.get(IngestionJob, UUID(accepted["job_id"]))
+        job = db.get_one(IngestionJob, UUID(accepted["job_id"]))
         assert job.status == "completed"
         rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
         assert sorted(row.value_numeric for row in rows) == [0.1, 0.3]

@@ -47,7 +47,7 @@ def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
     )
     metric_id = mapping_for(run_id, "Glucose (g/L)").measurement_type_id
     with SessionLocal() as db:
-        metric = db.get(MeasurementType, metric_id)
+        metric = db.get_one(MeasurementType, metric_id)
         metric.is_active = False
         metric.is_reviewed = False
         db.commit()

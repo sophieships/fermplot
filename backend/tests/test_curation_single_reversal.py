@@ -65,7 +65,7 @@ def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
             .filter(CurationAction.reversed_action_id == UUID(action_id))
             .all()
         )
-        original = db.get(CurationAction, UUID(action_id))
+        original = db.get_one(CurationAction, UUID(action_id))
         assert [row.id for row in reversals] == [original.reversed_by_action_id]
         assert original.status == "reversed"
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
@@ -84,7 +84,7 @@ def test_the_database_refuses_a_second_reversal_and_a_reverser_on_an_applied_act
     assert reversed_once.status_code == 200, reversed_once.text
 
     with SessionLocal() as db:
-        reversal = db.get(CurationAction, UUID(reversed_once.json()["id"]))
+        reversal = db.get_one(CurationAction, UUID(reversed_once.json()["id"]))
         duplicate = CurationAction(
             workspace_id=reversal.workspace_id,
             action_type="reverse_action",
@@ -97,7 +97,7 @@ def test_the_database_refuses_a_second_reversal_and_a_reverser_on_an_applied_act
             db.flush()
         db.rollback()
 
-        reversal = db.get(CurationAction, UUID(reversed_once.json()["id"]))
+        reversal = db.get_one(CurationAction, UUID(reversed_once.json()["id"]))
         reversal.reversed_by_action_id = reversal.id
         with pytest.raises(IntegrityError, match="chk_curation_actions_reversed_by_status"):
             db.flush()

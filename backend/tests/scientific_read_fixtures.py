@@ -240,10 +240,10 @@ def establish_scientific_read_fixture(
         known = {}
         if previous:
             assert len({row.ingestion_job_id for row in previous}) == 1
-            first = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
+            first = db.get_one(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
             source = _source(db, first.data_source_id)
             job_id = previous[0].ingestion_job_id
-            frame = db.get(Acquisition, first.acquisition_id).native_origin["kind"]
+            frame = db.get_one(Acquisition, first.acquisition_id).native_origin["kind"]
             for row in previous:
                 known.setdefault(
                     _column_constants(row),
@@ -288,7 +288,7 @@ def establish_scientific_read_fixture(
         for constants, column_rows in by_column.items():
             if constants in known:
                 segment_id, column_name = known[constants]
-                segment = db.get(AcquisitionSourceSegment, segment_id)
+                segment = db.get_one(AcquisitionSourceSegment, segment_id)
             else:
                 segment, column_name = _new_column(db, source, frame, shared)
                 if one_acquisition and shared is None:

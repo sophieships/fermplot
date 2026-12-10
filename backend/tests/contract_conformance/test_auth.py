@@ -103,7 +103,7 @@ def _session_context(engine, user_id):
 def _recovery_token(engine, path):
     target_id, _ = _account(engine)
     with Session(engine) as db:
-        user = db.get(User, target_id)
+        user = db.get_one(User, target_id)
         return (issue_invite(user) if "invite" in path else issue_password_reset(user)).token
 
 

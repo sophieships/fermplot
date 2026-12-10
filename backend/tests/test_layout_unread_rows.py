@@ -459,7 +459,7 @@ def test_an_upload_under_an_approved_revision_stores_the_data_rows_only(profilin
     _ingest()
 
     with Session(engine) as db:
-        job = db.get(IngestionJob, UUID(response.json()["job_id"]))
+        job = db.get_one(IngestionJob, UUID(response.json()["job_id"]))
         stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).all()
         status = job.status
         rows = sorted((row.row_index, row.column_name, row.value_numeric) for row in stored)

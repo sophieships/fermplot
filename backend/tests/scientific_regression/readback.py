@@ -586,7 +586,7 @@ def readback(fixture, case, publications, actual) -> dict:
         assert report["ready"], report
         plan_id = registration.id
         contexts = {
-            key: db.get(ScientificInputManifest, publication.manifest_id).context
+            key: db.get_one(ScientificInputManifest, publication.manifest_id).context
             for key, publication in publications.items()
         }
         db.commit()

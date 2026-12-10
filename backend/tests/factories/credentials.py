@@ -94,7 +94,7 @@ def account(email: str = "ada@example.com", **options) -> UUID:
 def store_hash(user_id: UUID, password_hash: str | None) -> None:
     """Commit ``password_hash`` as the account's stored hash."""
     with SessionLocal() as db:
-        db.get(User, user_id).password_hash = password_hash
+        db.get_one(User, user_id).password_hash = password_hash
         db.commit()
 
 
@@ -106,7 +106,7 @@ def superseded_hash(password: str) -> str:
 def stored_hash(user_id: UUID) -> str | None:
     """Return the account's stored password hash."""
     with SessionLocal() as db:
-        return db.get(User, user_id).password_hash
+        return db.get_one(User, user_id).password_hash
 
 
 def recovery_token(kind: str, user_id: UUID) -> str:

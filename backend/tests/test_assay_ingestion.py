@@ -511,7 +511,7 @@ def test_assay_upload_creates_linked_samples_and_results(
         r["id"] for r in results["assay_results"]
     ]
     with SessionLocal() as db:
-        assert db.get(Run, run_id).data_revision == 1
+        assert db.get_one(Run, run_id).data_revision == 1
         assert db.query(AuditLog).filter(AuditLog.target_id.in_(created_ids)).count() == 0
         (generation,) = (
             db.query(AuditLog)
@@ -576,7 +576,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
         assert job is not None
         assert job.status == "dead_letter"
         assert job.failure_kind == "permanent"
-        assert db.get(Run, run_id).data_revision == 0
+        assert db.get_one(Run, run_id).data_revision == 0
         assert "unknown analyte" in (job.error_message or "")
         assert job.error_detail["code"] == "unknown_analyte"
         assert job.error_detail["step"] == "assay_ingest"
@@ -615,7 +615,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     assert detail["current_step"] == "assay_ingest"
     with SessionLocal() as db:
         data_source = db.query(DataSource).filter(DataSource.run_id == run_id).one()
-        uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
+        uploaded_file = db.get_one(UploadedFile, data_source.uploaded_file_id)
         assert uploaded_file.status == "failed"
         gram_per_litre = db.query(Unit).filter(Unit.symbol == "g/L").one()
         db.add(UnitAlias(unit_id=gram_per_litre.id, alias="gramsPerLitre"))
@@ -635,7 +635,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     with SessionLocal() as db:
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
         data_source = db.query(DataSource).filter(DataSource.run_id == run_id).one()
-        assert db.get(UploadedFile, data_source.uploaded_file_id).status == "completed"
+        assert db.get_one(UploadedFile, data_source.uploaded_file_id).status == "completed"
 
 
 @pytest.mark.integration
@@ -649,7 +649,7 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = create_run("timestamp CSV reconciliation")
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         run.origin_ts_utc = datetime(2025, 1, 1, tzinfo=timezone.utc)
         run.origin_kind = "declared"
         db.add(Sample(run_id=run.id, sample_code="existing"))
@@ -673,7 +673,7 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
             "existing": 2.0,
             "new": 3.0,
         }
-        assert db.get(Run, run_id).data_revision == 1
+        assert db.get_one(Run, run_id).data_revision == 1
         existing = next(sample for sample in samples if sample.sample_code == "existing")
         (filled,) = db.query(AuditLog).filter(AuditLog.target_id == str(existing.id)).all()
         (generation,) = (
@@ -720,5 +720,5 @@ def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothin
     with SessionLocal() as db:
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 0
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
-        assert db.get(Run, run_id).data_revision == 0
-        assert db.get(IngestionJob, response.json()["job_id"]).status != "completed"
+        assert db.get_one(Run, run_id).data_revision == 0
+        assert db.get_one(IngestionJob, response.json()["job_id"]).status != "completed"

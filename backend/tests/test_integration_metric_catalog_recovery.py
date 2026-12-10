@@ -103,10 +103,10 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert job.error_detail["rows_normalized"] == 0
             assert job.error_detail["metric_catalog_size"] == 0
 
-            uploaded_file = db.get(UploadedFile, UUID(payload["file_id"]))
+            uploaded_file = db.get_one(UploadedFile, UUID(payload["file_id"]))
             assert uploaded_file.status == "failed"
 
-            run = db.get(Run, UUID(payload["run_id"]))
+            run = db.get_one(Run, UUID(payload["run_id"]))
             assert run.status == "draft"
             assert run.data_revision == 0
             assert run.run_start_ts_utc is None
@@ -182,11 +182,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert job.status == "completed"
             assert job.error_message is None
 
-            uploaded_file = db.get(UploadedFile, UUID(payload["file_id"]))
+            uploaded_file = db.get_one(UploadedFile, UUID(payload["file_id"]))
             assert uploaded_file.status == "completed"
             assert "ingestion_error" not in (uploaded_file.upload_metadata or {})
 
-            run = db.get(Run, UUID(payload["run_id"]))
+            run = db.get_one(Run, UUID(payload["run_id"]))
             assert run.status == "completed"
             assert run.data_revision == 1
             moves = [
@@ -200,7 +200,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert moves == [("draft", "completed")]
             assert run.run_start_ts_utc is None
             assert run.run_end_ts_utc is None
-            source = db.get(DataSource, data_source_id)
+            source = db.get_one(DataSource, data_source_id)
             assert source.origin_provenance == "relative_frame"
             assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0
 
@@ -240,7 +240,7 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
     assert payload["columns_detected"] == [column.strip() for column in header]
     assert payload["time_ranges"] and set(payload["time_ranges"]) <= set(header)
     with SessionLocal() as db:
-        run = db.get(Run, UUID(payload["run_id"]))
+        run = db.get_one(Run, UUID(payload["run_id"]))
         assert run.status == "completed"
         assert run.data_revision == 1
         assert db.query(Measurement).filter(Measurement.run_id == run.id).count() > 0

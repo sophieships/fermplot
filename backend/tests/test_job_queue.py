@@ -96,7 +96,7 @@ def _claim(engine, kind):
 
 def _stored(engine, job_id):
     with Session(engine) as db:
-        job = db.get(Job, job_id)
+        job = db.get_one(Job, job_id)
         db.expunge(job)
     return job
 

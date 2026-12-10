@@ -118,7 +118,7 @@ def _start(client, study: str):
 
 def _study_state(engine, study: str) -> tuple[str, int]:
     with Session(engine) as db:
-        row = db.get(Experiment, UUID(study))
+        row = db.get_one(Experiment, UUID(study))
         return row.status, row.record_revision
 
 
@@ -268,8 +268,8 @@ def test_a_delegated_draft_is_owned_by_the_credential_holder(drafting):
     assert created.status_code == 201, created.text
     with Session(engine) as db:
         assert db.query(Experiment).filter(Experiment.name == "Assigned draft").count() == 0
-        owner = db.get(Experiment, UUID(created.json()["result"]["id"])).owner_membership_id
-        holder = db.get(WorkspaceMembership, owner)
+        owner = db.get_one(Experiment, UUID(created.json()["result"]["id"])).owner_membership_id
+        holder = db.get_one(WorkspaceMembership, owner)
     assert holder.user_id == DEVELOPER_USER_ID
     assert holder.workspace_id == DEVELOPMENT_SANDBOX_ID
 
@@ -286,7 +286,7 @@ def test_a_delegated_draft_may_name_its_predecessor(drafting):
 
     assert followed.status_code == 201, followed.text
     with Session(engine) as db:
-        study = db.get(Experiment, UUID(followed.json()["result"]["id"]))
+        study = db.get_one(Experiment, UUID(followed.json()["result"]["id"]))
     assert study.predecessor_id == UUID(earlier)
 
 

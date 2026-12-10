@@ -156,7 +156,7 @@ def test_every_segment_carries_the_descriptor_of_its_member(ingest_env, client, 
     detail = _import(client, ingest_env, ambr_station_zip(), run_id)
 
     with SessionLocal() as db:
-        source = db.get(DataSource, UUID(detail["data_source_id"]))
+        source = db.get_one(DataSource, UUID(detail["data_source_id"]))
         members = json.loads(source.interpretation_options)["members"]
         segments = (
             db.query(AcquisitionSourceSegment)
@@ -329,7 +329,7 @@ def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failur
     assert detail["status"] == "dead_letter"
     assert detail["error_code"] == "no_columns_matched_metric_catalog"
     with SessionLocal() as db:
-        job = db.get(IngestionJob, UUID(response.json()["job_id"]))
+        job = db.get_one(IngestionJob, UUID(response.json()["job_id"]))
         assert job.error_message == (
             "No ambr250 channels matched the metric catalog; 0 of 300 rows normalized. "
             "Unmatched channels: Total O₂ flow (mL/min)"
@@ -446,6 +446,6 @@ def test_a_history_line_that_is_not_utf8_fails_the_job_naming_the_member(
         "ambr_history_invalid",
     )
     with SessionLocal() as db:
-        context = db.get(IngestionJob, UUID(job_id)).error_detail
+        context = db.get_one(IngestionJob, UUID(job_id)).error_detail
         stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id)).count()
     assert (context["member"], context["offset"], stored) == (TEMPERATURE, offset, 0)

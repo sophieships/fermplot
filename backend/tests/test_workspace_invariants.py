@@ -183,7 +183,7 @@ def test_replace_generation_with_more_prior_rows_than_bind_parameters(guarded_da
     ids = _seed_workspace_graph(engine)
     new_job = uuid4()
     with Session(engine) as db:
-        previous_job = db.get(IngestionJob, ids["job_a"])
+        previous_job = db.get_one(IngestionJob, ids["job_a"])
         previous_job.status = "running"
         db.flush()
         previous_job.status = "completed"

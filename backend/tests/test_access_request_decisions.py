@@ -67,7 +67,7 @@ def test_approve_creates_the_account_its_workspace_and_an_invite(admin, admin_cl
     user = _account()
     assert user.password_hash is None and user.is_active
     with SessionLocal() as db:
-        decided = db.get(AccessRequest, request_id)
+        decided = db.get_one(AccessRequest, request_id)
         assert (decided.decided_by_user_id, decided.user_id) == (admin.id, user.id)
         assert decided.decided_at is not None
         workspace = db.scalars(

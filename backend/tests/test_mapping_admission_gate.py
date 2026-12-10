@@ -77,7 +77,7 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(auth, client):
 
     mapping = mapping_for(run_id, FUZZY_HEADER)
     with SessionLocal() as db:
-        assert db.get(MeasurementType, mapping.measurement_type_id).code == "glucose"
+        assert db.get_one(MeasurementType, mapping.measurement_type_id).code == "glucose"
     assert (mapping.resolution_method, mapping.is_confirmed) == ("fuzzy", False)
     assert run_data_admission(client, auth, run_id) == (
         {},
@@ -106,7 +106,9 @@ def test_evidence_without_a_resolution_method_proves_no_exact_match(
     run_id = create_run("evidence-before-resolution-method")
     ingest(client, auth, "old.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
     with SessionLocal() as db:
-        normalized = db.get(MeasurementNormalized, normalized_rows(run_id, "Glucose (mg/L)")[0].id)
+        normalized = db.get_one(
+            MeasurementNormalized, normalized_rows(run_id, "Glucose (mg/L)")[0].id
+        )
         evidence = dict(normalized.norm_metadata["scientific_unit_evidence"])
         del evidence["mapping_resolution_method"]
         evidence["mapping_confirmed"] = confirmed

@@ -205,9 +205,9 @@ def test_recompute_needs_an_active_current_plan_and_eligible_selection_then_queu
         and detail.headers["Cache-Control"] == "private, no-store"
     )
     with Session(engine) as db:
-        stored = db.get(ResponseJob, UUID(job["id"]))
+        stored = db.get_one(ResponseJob, UUID(job["id"]))
         assert stored.plan_registration_id == registration_id
-        assert db.get(Job, stored.id).credential_kind == "development"
+        assert db.get_one(Job, stored.id).credential_kind == "development"
         assert db.query(ExperimentChange).filter_by(experiment_id=experiment_id).count() == 2
     respec = _put_responses(
         client,
@@ -364,7 +364,7 @@ def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(
     )
     assert planned.status_code == 200, planned.text
     with Session(engine) as db:
-        db.get(Run, reference_id).status = "archived"
+        db.get_one(Run, reference_id).status = "archived"
         db.commit()
     added = client.post(
         f"/api/experiments/{experiment_id}/reference-runs",
@@ -528,8 +528,8 @@ def test_matrix_snapshot_keeps_context_and_run_revisions_coherent_during_a_concu
 
     def concurrent_change(db, workspace_id, identity, selection):
         with Session(engine) as writer:
-            writer.get(Run, run_ids[0]).data_revision += 1
-            study = writer.get(Experiment, experiment_id)
+            writer.get_one(Run, run_ids[0]).data_revision += 1
+            study = writer.get_one(Experiment, experiment_id)
             study.name = "Concurrent name"
             study.record_revision += 1
             study.context_revision += 1
@@ -615,7 +615,7 @@ def test_response_discovery_scopes_current_members_references_and_selected_ids(r
         assert hidden.status_code == 404 and hidden.json()["detail"] == {"code": "not_found"}
         assert hidden.headers["Cache-Control"] == "private, no-store"
     with Session(engine) as db:
-        db.get(Run, reference_id).status = "archived"
+        db.get_one(Run, reference_id).status = "archived"
         db.commit()
     assert client.get(base, params={"include_references": True}).json()["total"] == 3
     assert (
@@ -816,7 +816,7 @@ def test_selected_metric_uuid_discovery_keeps_inactive_unreviewed_labels_and_old
 ):
     client, engine, _, catalogue = responses
     with Session(engine) as db:
-        current = db.get(MeasurementType, catalogue["metric_id"])
+        current = db.get_one(MeasurementType, catalogue["metric_id"])
         current.is_active = False
         current.is_reviewed = False
         selected = MeasurementType(

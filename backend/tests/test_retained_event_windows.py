@@ -40,7 +40,7 @@ def test_an_event_window_matches_the_catalog_kind(
 ):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        origin = db.get(Run, fixture.run_id).origin_ts_utc
+        origin = db.get_one(Run, fixture.run_id).origin_ts_utc
         event_ids = [uuid4() for _ in event_kinds]
         db.add_all(
             RunEvent(

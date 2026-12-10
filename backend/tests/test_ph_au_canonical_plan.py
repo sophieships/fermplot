@@ -325,7 +325,7 @@ def test_a_pilot_plan_adopting_ph_and_au_registers_and_activates_on_the_bootstra
         assert active_plan(db).registration.id == registration.id
         adopted = unit_evidence_fingerprints(db).adopt_canonical
         symbols = {
-            metric.code: db.get(Unit, metric.default_unit_id).symbol
+            metric.code: db.get_one(Unit, metric.default_unit_id).symbol
             for metric in approved
             if str(metric.id) in adopted
         }

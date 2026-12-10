@@ -68,7 +68,7 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
     )
     with SessionLocal() as db:
         samples = {sample.id for sample in db.query(Sample).filter(Sample.run_id == run_id)}
-        revision = db.get(Run, run_id).data_revision
+        revision = db.get_one(Run, run_id).data_revision
         metric = db.query(MeasurementType).filter(MeasurementType.code == "glucose").one()
         metric.default_unit_id = db.query(Unit).filter(Unit.symbol == "g/L").one().id
         if legacy:
@@ -94,14 +94,14 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with SessionLocal() as db:
-        assert db.get(IngestionJob, first_job).status == "superseded"
+        assert db.get_one(IngestionJob, first_job).status == "superseded"
         current_job = (
             db.query(IngestionJob)
             .filter(IngestionJob.data_source_id == source_id, IngestionJob.status == "completed")
             .one()
         )
         assert current_job.step_details["assay_ingest"]["samples_created"] == 0
-        assert db.get(Run, run_id).data_revision == revision + 1
+        assert db.get_one(Run, run_id).data_revision == revision + 1
         assert {sample.id for sample in db.query(Sample).filter(Sample.run_id == run_id)} == samples
         results = db.query(AssayResult).filter(AssayResult.run_id == run_id).all()
         assert len(results) == 2
@@ -152,11 +152,11 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
             worker.run_once()
     with SessionLocal() as db:
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 2
-        assert db.get(Sample, original).sample_name == (None if conflict else "Reconciled")
+        assert db.get_one(Sample, original).sample_name == (None if conflict else "Reconciled")
         assert db.query(AssayResult).filter(AssayResult.sample_id == original).count() == (
             1 if conflict else 2
         )
-        job = db.get(IngestionJob, response.json()["job_id"])
+        job = db.get_one(IngestionJob, response.json()["job_id"])
         assert job.status == ("dead_letter" if conflict else "completed")
         if conflict:
             assert job.error_detail["code"] == "assay_sample_metadata_conflict"
@@ -277,8 +277,8 @@ def test_reprocessing_preserves_manual_results(requires_postgres, client, monkey
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with SessionLocal() as db:
-        assert db.get(AssayResult, manual_id).value_numeric == 99
-        assert db.get(AssayResult, manual_id).sample_id == sample_id
+        assert db.get_one(AssayResult, manual_id).value_numeric == 99
+        assert db.get_one(AssayResult, manual_id).sample_id == sample_id
         assert db.get(Sample, sample_id) is not None
 
 
@@ -307,7 +307,7 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
         sample = db.query(Sample).filter(Sample.run_id == run_id).one()
         sample_id, timestamp = sample.id, sample.sample_ts_utc
         assert sample.sample_time_hours == 9
-        revision = db.get(Run, run_id).data_revision
+        revision = db.get_one(Run, run_id).data_revision
     if same_instant:
         response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
     else:
@@ -328,11 +328,11 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
                 worker.run_once()
             assert error.value.context["field"] == "sample_ts_utc"
     with SessionLocal() as db:
-        sample = db.get(Sample, sample_id)
+        sample = db.get_one(Sample, sample_id)
         assert sample.sample_time_hours == 9
         assert sample.sample_ts_utc == timestamp
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
-        assert db.get(Run, run_id).data_revision == revision + int(same_instant)
+        assert db.get_one(Run, run_id).data_revision == revision + int(same_instant)
 
 
 @pytest.mark.integration
@@ -360,7 +360,7 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     source_id = response.json()["data_source_id"]
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
-        source = db.get(DataSource, source_id)
+        source = db.get_one(DataSource, source_id)
         assert source.source_kind == "timeseries"
         run_id = source.run_id
         sample = Sample(run_id=run_id, sample_code="legacy-synthetic", sample_time_hours=2)
@@ -379,8 +379,8 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
         db.add(result)
         db.commit()
         result_id, sample_id = result.id, sample.id
-        revision = db.get(Run, run_id).data_revision
-        assert db.get(Run, run_id).workspace_id == INGEST_WORKSPACE_ID
+        revision = db.get_one(Run, run_id).data_revision
+        assert db.get_one(Run, run_id).workspace_id == INGEST_WORKSPACE_ID
     response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
@@ -397,4 +397,4 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
         assert retained.sample_id == sample_id
         assert retained.value_numeric == 15
         assert retained.ingestion_job_id is None
-        assert db.get(Run, run_id).data_revision == revision + 1
+        assert db.get_one(Run, run_id).data_revision == revision + 1

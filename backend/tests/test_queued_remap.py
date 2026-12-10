@@ -81,12 +81,12 @@ def _state(env) -> dict:
             .one()
         )
         return {
-            "metric": db.get(MeasurementType, mapping.measurement_type_id).code,
+            "metric": db.get_one(MeasurementType, mapping.measurement_type_id).code,
             "confirmed": mapping.is_confirmed,
             "actions": sorted(
                 (action.action_type, action.status) for action in db.query(CurationAction)
             ),
-            "revision": db.get(Run, env.run_id).data_revision,
+            "revision": db.get_one(Run, env.run_id).data_revision,
             "rows": sorted(
                 str(row.id)
                 for row in db.query(Measurement).filter(Measurement.run_id == env.run_id)
@@ -181,10 +181,10 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
     assert reversed_state["revision"] == applied["revision"] + 1
     assert int(reverse_job["result"]["data_revision"]) == reversed_state["revision"]
     with SessionLocal() as db:
-        reversal = db.get(CurationAction, UUID(reverse_job["curation_action_id"]))
+        reversal = db.get_one(CurationAction, UUID(reverse_job["curation_action_id"]))
         assert reversal.action_type == "reverse_action"
         assert reversal.actor == remap_job["actor"]
-        remap = db.get(CurationAction, UUID(remap_job["curation_action_id"]))
+        remap = db.get_one(CurationAction, UUID(remap_job["curation_action_id"]))
         assert remap.reversed_by_action_id == reversal.id
 
 
@@ -204,7 +204,7 @@ def test_reversing_a_legacy_remap_returns_a_deleted_header_alias_to_review(remap
     assert remap["status"] == "completed", remap
     action_id = UUID(remap["curation_action_id"])
     with SessionLocal() as db:
-        action = db.get(CurationAction, action_id)
+        action = db.get_one(CurationAction, action_id)
         before = dict(action.before_state["mapping"])
         del before["unit_origin"]
         action.before_state = {**action.before_state, "mapping": before}
@@ -284,7 +284,7 @@ def test_a_legacy_reversal_restores_the_audited_operator_unit(
     mapping = mapping_for(env.run_id, column)
     assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "mapping")
     with SessionLocal() as db:
-        assert db.get(Unit, mapping.unit_id).symbol == "mg/L"
+        assert db.get_one(Unit, mapping.unit_id).symbol == "mg/L"
     rows = normalized_rows(env.run_id, column)
     assert [row.value_numeric for row in rows] == [0.013, 0.015]
     assert [row.norm_metadata["scientific_unit_evidence"]["unit_origin"] for row in rows] == [
@@ -393,7 +393,7 @@ def _fault(monkeypatch, failure_point: str, mapping_id: UUID) -> None:
         pipeline._db.execute(text("SELECT 1 / 0"))
 
     def fail_worker(worker, job, payload, ctx):
-        mapping = worker._db.get(MetricMapping, mapping_id)
+        mapping = worker._db.get_one(MetricMapping, mapping_id)
         mapping.is_confirmed = not mapping.is_confirmed
         worker._db.flush()
         worker._db.execute(text("SELECT 1 / 0"))
@@ -468,11 +468,11 @@ def test_a_failed_remap_is_dead_lettered_once_and_never_applied(
         assert "division by zero" not in response.text
     assert "/srv/fermplot" not in str(job) and "division by zero" not in str(job)
     with SessionLocal() as db:
-        stored = db.get(IngestionJob, job_id)
+        stored = db.get_one(IngestionJob, job_id)
         assert stored.status == "dead_letter"
         assert "/srv/fermplot" not in str(stored.error_message)
         if in_savepoint:
-            action = db.get(CurationAction, UUID(job["curation_action_id"]))
+            action = db.get_one(CurationAction, UUID(job["curation_action_id"]))
             assert "/srv/fermplot" not in str(action.after_state)
         failed_audit = (
             db.query(AuditLog).filter(AuditLog.idempotency_key == f"{job_id}:1:failed").count()

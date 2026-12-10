@@ -176,7 +176,7 @@ def test_a_restarted_ledger_drops_its_earlier_completion_time(database, tmp_path
     workspace = _seed_workspace(database, "ledger-restart")
     manifest_path = _one_entry_manifest(tmp_path / "corpus")
     item = _stale_item(database, workspace, manifest_path, status="failed")
-    ledger = database.get(CorpusLoad, item.corpus_load_id)
+    ledger = database.get_one(CorpusLoad, item.corpus_load_id)
     ledger.status = "completed"
     ledger.completed_at = EARLIER
     database.commit()
