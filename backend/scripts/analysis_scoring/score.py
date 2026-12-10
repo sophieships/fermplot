@@ -10,11 +10,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from scripts.analysis_scoring.corpus import CorpusRun, read_corpus
+from scripts.analysis_scoring.corpus import read_campaign, read_corpus
 from scripts.analysis_scoring.quantities import QUANTITIES
 from scripts.analysis_scoring.scoring import (
     Row,
@@ -25,16 +24,8 @@ from scripts.analysis_scoring.scoring import (
     score_rows,
     score_runs,
 )
-from scripts.synth_data.campaign_factory import build_campaign
 
 TOLERANCES_PATH = Path(__file__).with_name("tolerances.json")
-
-
-def _preview_corpus(runs: Sequence[CorpusRun]) -> bool:
-    if not all("company_history" in run.truth.get("tags", ()) for run in runs):
-        return False
-    preview = build_campaign("company_history_preview")
-    return Counter(run.model_key for run in runs) == Counter(run.recipe for run in preview.runs)
 
 
 def score_corpus(directory: Path) -> tuple[list[Row], list[RunResult]]:
@@ -48,9 +39,9 @@ def score_corpus(directory: Path) -> tuple[list[Row], list[RunResult]]:
     except json.JSONDecodeError as error:
         raise ValueError(f"{TOLERANCES_PATH.name}: {error}") from None
     tolerances = parse_tolerances(document, QUANTITIES)
-    runs = read_corpus(directory)
-    results = score_runs(runs, QUANTITIES)
-    return score_rows(results, QUANTITIES, tolerances, preview=_preview_corpus(runs)), results
+    campaign = read_campaign(directory)
+    results = score_runs(read_corpus(directory), QUANTITIES)
+    return score_rows(results, QUANTITIES, tolerances, campaign=campaign), results
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -16,10 +16,8 @@ The corpus pairs each `*.csv` with its `*.truth.json` from `scripts/synth_data/g
 Generator revisions `v4-mechanistic-11`, `-14`, `-15`, and `-16` add truth for dry-cell-weight
 rates, CHO qP, ethanol yield, and volumetric productivity, respectively.
 
-The command prints one row per quantity and organism model, then an `ALL` row per
-quantity. It prints coverage rows in a second table, then each refused run with its
-reason. It exits 0 if every row passes and 1 on a breach. It exits 2 if it cannot read
-the corpus or tolerance file. It names the file and what it could not read.
+The command prints rows by model and for `ALL`, followed by coverage and refusal reasons.
+It exits 0 on a pass, 1 on a breach, or 2 with the file and its read error.
 
 ## What each row computes
 
@@ -74,9 +72,11 @@ The closure reference uses the inventory, delivery, sampling and gas terms from
 stored under a product alias. Leaving out pools the spec cannot read gives both sides
 the same inputs.
 
-Calibrate on the original `alpha_studies` seeds and their offsets. Use offsets of
-5,260,000, 7,310,000, 9,870,000, 16,820,000, 21,430,000, 30,270,000, and 34,130,000.
-Use generator revision `v4-mechanistic-10` for all seeds.
+For cross-corpus calibration use the original `alpha_studies` seeds and offsets 5,260,000,
+7,310,000, 9,870,000, 16,820,000, 21,430,000, 30,270,000, and 34,130,000.
+Growth, net formation, biomass yield, and carbon and electron closure use `v4-mechanistic-10`.
+Specific-rate limits use `v4-mechanistic-11`. The company-history mean-rate limit, CHO qP,
+productivity and matched product yields use `v4-mechanistic-16`.
 
 For each model and the `ALL` row, take the largest observed median and p95 across those
 seeds. Add 25% to each and
@@ -97,8 +97,8 @@ The spec reads `Sampled Volume (L)` and the closures' gas rates. A run without b
 rate columns yields `partial_coverage`.
 
 With a perfect reading of those columns, the truth's `ratio` divides by measured end
-mass. The generator weighs broth and each delivered solution at their respective densities
-(#246). The limits come from the
+mass. The generator weighs broth and each delivered solution at its density (#246).
+The limits use `v4-mechanistic-7`. See the
 [mass closure holdout](evidence/2026-12-02-mass-closure-holdout.md).
 
 A ceiling is the most product a gram of glucose gives when every electron of the
@@ -244,16 +244,15 @@ intervals, 57% of 20-run rows and 69% of 51-run rows fall inside the band. At 18
 
 ## Tolerance file
 
-`backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity a
-`median` and a `p95` limit. They apply to every model's row and to the `ALL` row. An
-override replaces both limits for one model's row, never the `ALL` row, and needs a
-reason. The default limits can also carry a `reason`. A coverage quantity has a
-`minimum` and a `maximum` share instead, with no
-overrides. `minimum_runs` gives the fewest runs a row needs before the harness judges
-each statistic.
+`backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity
+default `median` and `p95` limits for all rows. A model override supplies both limits and
+a reason. Coverage uses `minimum` and `maximum` shares. `minimum_runs` sets the run
+count required to judge each statistic.
 
-`mean_specific_rate.preview_median` applies to the pooled company-history preview.
-Its calibration weights the five scored models equally in each `alpha_studies` corpus.
+`campaigns.<campaign>.<quantity>.<model>` supplies both limits and a reason for a row,
+including `ALL`. The harness reads `campaign` from `manifest.jsonl` and falls back to
+model overrides and quantity defaults. Both company-history campaigns use a pooled
+mean-rate median calibrated with equal weight for their five models.
 
     "minimum_runs": {"median": 10, "p95": 20},
     "growth_rate_on_amounts": {
@@ -263,9 +262,9 @@ Its calibration weights the five scored models equally in each `alpha_studies` c
     },
     "growth_rate_interval_coverage": {"minimum": 0.90, "maximum": 0.98}
 
-The harness refuses a file that lacks `minimum_runs` or a quantity. It also refuses a
-file with an unknown quantity or key, or a limit that is not a positive number. For a
-band, it requires two shares in (0, 1] and a minimum at or below the maximum.
+The harness requires `minimum_runs`, a limit or band for each quantity, and positive
+numeric limits. It names unknown keys. A band needs two shares in (0, 1] with the
+minimum at or below the maximum.
 
 Whoever judges a lane owns this file, the truth fields and the holdout seeds; a lane the
 harness scores edits none of them. Limits only tighten, and a pull request that loosens

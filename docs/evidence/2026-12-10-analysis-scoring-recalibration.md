@@ -57,41 +57,44 @@ Each column is a calibration seed offset. Each score gives median / p95 relative
 
 ## Limits and held-out check
 
-Each limit uses the largest unrounded value of each statistic across the eight calibration
-corpora, increased by 25% and rounded up to a half percentage point. The verdict uses
+Recalibrated limits use the largest value of each statistic across the eight calibration
+corpora, increased by 25% and rounded up to a half percentage point. The maxima are
+shown at the precision used for calibration. The verdict uses
 the 41,890,000 corpus. The Penicillium chosen-window and CHO demo yield rows use their
-original limits because of the reproduced cases below. The matched ethanol-yield errors
+original limits because of the reproduced cases in #866 and #867. The CHO chosen-window
+row met its original limits in all eight calibration corpora. The matched ethanol-yield errors
 meet their limits throughout. CHO breaches both the chosen-window p95 limit and the
 demo yield limits on the holdout. The full scoring command passes 96 of 98 judged rows.
 
 | Quantity | Model | Old limit | Calibration maxima | New limit | Holdout errors | Holdout |
 | --- | --- | --- | --- | --- | --- | --- |
-| `growth_rate_chosen_window` | `bacillus_secreted` | 5.00% / 12.00% | 4.39% / 15.84% | 5.50% / 20.00% | 5.08% / 11.45% | Pass |
-| `growth_rate_chosen_window` | `cho_fed_batch` | 4.00% / 12.00% | 2.83% / 10.34% | 4.00% / 13.00% | 2.95% / 14.08% | Fail |
-| `growth_rate_chosen_window` | `penicillium_penicillin` | 4.00% / 12.00% | 4.08% / 10.25% | 4.00% / 12.00% | 1.37% / 7.03% | Pass |
-| `growth_rate_truth_window` | `bacillus_secreted` | 5.00% / 12.00% | 6.94% / 12.29% | 9.00% / 15.50% | 4.57% / 11.56% | Pass |
-| `growth_rate_truth_window` | `cho_fed_batch` | 4.00% / 12.00% | 3.02% / 13.08% | 4.00% / 16.50% | 2.53% / 9.36% | Pass |
-| `growth_rate_truth_window` | `yeast_ethanol` | 4.00% / 22.00% | 4.78% / 20.82% | 6.00% / 26.50% | 4.79% / 11.33% | Pass |
-| `growth_rate_on_amounts` | `bacillus_secreted` | 5.00% / 12.00% | 7.12% / 12.52% | 9.00% / 16.00% | 4.79% / 11.83% | Pass |
-| `growth_rate_on_amounts` | `yeast_ethanol` | 4.00% / 22.00% | 4.48% / 20.75% | 6.00% / 26.00% | 4.78% / 11.32% | Pass |
-| `net_formation` | `bacillus_secreted` | 5.00% / 12.00% | 5.91% / 17.70% | 7.50% / 22.50% | 2.56% / 7.21% | Pass |
-| `biomass_yield_on_glucose` | `bacillus_secreted` | 5.00% / 12.00% | 5.51% / 18.39% | 7.00% / 23.00% | 2.43% / 6.19% | Pass |
-| `biomass_yield_on_glucose` | `yeast_ethanol` | 5.00% / 12.00% | 4.79% / 12.75% | 6.00% / 16.00% | 3.23% / 11.17% | Pass |
-| `mean_specific_rate` | ALL | 2.50% / 13.50% | 2.00% / 10.70% | 2.50% / 13.50% | 1.70% / 8.96% | Pass |
-| `cho_qp` | `cho_fed_batch` | 4.50% / 13.50% | 6.03% / 14.96% | 8.00% / 19.00% | 5.06% / 14.39% | Pass |
-| `cho_qp` | ALL | 4.50% / 13.50% | 6.03% / 14.96% | 8.00% / 19.00% | 5.06% / 14.39% | Pass |
-| `volumetric_productivity` | `cho_fed_batch` | 5.00% / 14.00% | 5.28% / 14.18% | 7.00% / 18.00% | 5.05% / 15.12% | Pass |
-| `volumetric_productivity` | `pichia_methanol` | 4.50% / 14.50% | 5.63% / 11.97% | 7.50% / 15.00% | 3.84% / 13.98% | Pass |
-| `volumetric_productivity_culture_average` | `cho_fed_batch` | 5.00% / 14.50% | 5.27% / 14.09% | 7.00% / 18.00% | 5.02% / 15.14% | Pass |
-| `volumetric_productivity_culture_average` | `pichia_methanol` | 4.50% / 14.00% | 5.60% / 11.53% | 7.50% / 14.50% | 3.13% / 13.43% | Pass |
-| `ethanol_yield_on_glucose` | `yeast_ethanol` | 5.00% / 12.00% | 4.08% / 9.78% | 5.00% / 12.00% | 2.44% / 8.10% | Pass |
-| `ethanol_yield_on_glucose` | ALL | 5.00% / 12.00% | 4.08% / 9.78% | 5.00% / 12.00% | 2.44% / 8.10% | Pass |
-| `demo_product_yield` | `cho_fed_batch` | 5.00% / 12.00% | 6.19% / 17.36% | 5.00% / 12.00% | 5.44% / 14.05% | Fail |
-| `demo_product_yield` | `ecoli_recombinant` | 5.00% / 12.00% | 5.81% / 17.38% | 7.50% / 22.00% | 4.68% / 12.76% | Pass |
-| `demo_product_yield` | `pichia_methanol` | 5.00% / 12.00% | 5.37% / 16.68% | 7.00% / 21.00% | 3.26% / 14.85% | Pass |
-| `demo_product_yield` | ALL | 5.00% / 12.00% | 4.83% / 13.49% | 6.50% / 17.00% | 4.60% / 12.76% | Pass |
+| `growth_rate_chosen_window` | `bacillus_secreted` | 5.00% / 12.00% | 4.390475366964935% / 15.83651995789753% | 5.50% / 20.00% | 5.08% / 11.45% | Pass |
+| `growth_rate_chosen_window` | `cho_fed_batch` | 4.00% / 12.00% | 2.8313521159898453% / 10.344629892163297% | 4.00% / 12.00% | 2.95% / 14.08% | Fail |
+| `growth_rate_chosen_window` | `penicillium_penicillin` | 4.00% / 12.00% | 4.081388405078211% / 10.252478618025668% | 4.00% / 12.00% | 1.37% / 7.03% | Pass |
+| `growth_rate_truth_window` | `bacillus_secreted` | 5.00% / 12.00% | 6.935842238473085% / 12.292865091993262% | 9.00% / 15.50% | 4.57% / 11.56% | Pass |
+| `growth_rate_truth_window` | `cho_fed_batch` | 4.00% / 12.00% | 3.0234171300562544% / 13.075632235282336% | 4.00% / 16.50% | 2.53% / 9.36% | Pass |
+| `growth_rate_truth_window` | `yeast_ethanol` | 4.00% / 22.00% | 4.7810428974433654% / 20.818691764314748% | 6.00% / 26.50% | 4.79% / 11.33% | Pass |
+| `growth_rate_on_amounts` | `bacillus_secreted` | 5.00% / 12.00% | 7.11799891450711% / 12.520812174540136% | 9.00% / 16.00% | 4.79% / 11.83% | Pass |
+| `growth_rate_on_amounts` | `yeast_ethanol` | 4.00% / 22.00% | 4.476566974600918% / 20.752392455311003% | 6.00% / 26.00% | 4.78% / 11.32% | Pass |
+| `net_formation` | `bacillus_secreted` | 5.00% / 12.00% | 5.906361164102684% / 17.702037038432178% | 7.50% / 22.50% | 2.56% / 7.21% | Pass |
+| `biomass_yield_on_glucose` | `bacillus_secreted` | 5.00% / 12.00% | 5.514525578204801% / 18.394388702224784% | 7.00% / 23.00% | 2.43% / 6.19% | Pass |
+| `biomass_yield_on_glucose` | `yeast_ethanol` | 5.00% / 12.00% | 4.7876015647026544% / 12.745979006042096% | 6.00% / 16.00% | 3.23% / 11.17% | Pass |
+| `mean_specific_rate` | ALL | 2.50% / 13.50% | 1.998745347709318% / 10.700949864012399% | 2.50% / 13.50% | 1.70% / 8.96% | Pass |
+| `cho_qp` | `cho_fed_batch` | 4.50% / 13.50% | 6.032797786466613% / 14.96242164193327% | 8.00% / 19.00% | 5.06% / 14.39% | Pass |
+| `cho_qp` | ALL | 4.50% / 13.50% | 6.032797786466613% / 14.96242164193327% | 8.00% / 19.00% | 5.06% / 14.39% | Pass |
+| `volumetric_productivity` | `cho_fed_batch` | 5.00% / 14.00% | 5.277867092119481% / 14.184217203755417% | 7.00% / 18.00% | 5.05% / 15.12% | Pass |
+| `volumetric_productivity` | `pichia_methanol` | 4.50% / 14.50% | 5.626513099800162% / 11.974848726286083% | 7.50% / 15.00% | 3.84% / 13.98% | Pass |
+| `volumetric_productivity_culture_average` | `cho_fed_batch` | 5.00% / 14.50% | 5.271772659012557% / 14.089533946330027% | 7.00% / 18.00% | 5.02% / 15.14% | Pass |
+| `volumetric_productivity_culture_average` | `pichia_methanol` | 4.50% / 14.00% | 5.60076510288516% / 11.52606861545032% | 7.50% / 14.50% | 3.13% / 13.43% | Pass |
+| `ethanol_yield_on_glucose` | `yeast_ethanol` | 5.00% / 12.00% | 4.076137439176035% / 9.782215265572514% | 5.00% / 12.00% | 2.44% / 8.10% | Pass |
+| `ethanol_yield_on_glucose` | ALL | 5.00% / 12.00% | 4.076137439176035% / 9.782215265572514% | 5.00% / 12.00% | 2.44% / 8.10% | Pass |
+| `demo_product_yield` | `cho_fed_batch` | 5.00% / 12.00% | 6.194660985311912% / 17.35780021433191% | 5.00% / 12.00% | 5.44% / 14.05% | Fail |
+| `demo_product_yield` | `ecoli_recombinant` | 5.00% / 12.00% | 5.810304359294359% / 17.37647234698509% | 7.50% / 22.00% | 4.68% / 12.76% | Pass |
+| `demo_product_yield` | `pichia_methanol` | 5.00% / 12.00% | 5.366561280566809% / 16.680427003371237% | 7.00% / 21.00% | 3.26% / 14.85% | Pass |
+| `demo_product_yield` | ALL | 5.00% / 12.00% | 4.829074071980945% / 13.490372063705822% | 6.50% / 17.00% | 4.60% / 12.76% | Pass |
 
-## Runs that set the calibration limits
+
+## Runs that set the calibration maxima
 
 Each cell gives the seed offset, run seed, and relative error with observed → clean
 assays. The assay times and recorded process readings stay fixed. For chosen-window
@@ -153,7 +156,7 @@ recombinant E. coli. Seven of 117 runs exceed 12% error. Substituting only the c
 product concentrations at the opening and closing assays reduces the seven errors to
 0.13–0.31%. The substitution uses the recorded volume, substrate and withdrawals.
 
-## CHO yield across a feed bolus
+## CHO yield across a feed bolus (#867)
 
 Run `30777004` sets the CHO demo yield median at offset 30,270,000. The shared assay
 window is 72.55–312 h, and the first bolus starts at 72.512 h. The clean glucose-delivery
@@ -171,10 +174,10 @@ error over the same window.
 
 The held-out CHO chosen-window p95 run is `42490042`. Its rate error is 14.08%, with
 23.45–95.75 h selected. With clean viable cell density the selected interval is the same
-and the error is 4.69%. The dense reference fits 24–120 h. The 13.00% p95 limit comes
-from the eight calibration corpora.
+and the error is 4.69%. The dense reference fits 24–120 h. All eight calibration corpora
+meet the 12.00% p95 limit.
 
-## Preview mean specific rate
+## Company-history mean specific rate
 
 The 129-run alpha pool peaks at 1.99875% median and 10.70095% p95. The rule gives
 2.50% / 13.50%. The committed preview has two scored runs per model and a 2.59%
@@ -196,13 +199,14 @@ The weighted median is the smallest error with at least half the weight at or be
 | 34,130,000 | 2.60% |
 | 41,890,000 (held out) | 2.56% |
 
-The largest calibration median is 3.28184%. Adding 25% and rounding up gives the
-preview median limit of 4.50%. The committed preview passes all 18 judged rows.
+The largest weighted calibration median is 3.281842230938908%. Adding 25% and rounding
+up gives 4.50%. Both company-history campaigns use that median limit, selected by
+the manifest campaign. The committed preview passes all 18 judged rows.
 
 The preview median run `300012` changes from 2.59% to 0.10% error with clean biomass.
 The preview p95 run `300005` changes from 5.99% to 0.007% error.
 
-## Penicillium growth window
+## Penicillium growth window (#866)
 
 At offset 9,870,000, the chosen-window median and p95 are 4.08% and 8.99%. For the
 median run `10378061`, replacing dry-cell-weight readings with clean concentrations
@@ -220,7 +224,7 @@ The largest calibration p95 is 10.25% on run `5860051` at offset 5,260,000. Its
 reference window has four assays between 3 and 34 h. With clean data the suggestion
 still starts at 0 h and ends at 33.05 h, giving 6.04% error.
 
-## Specific rates with zero biomass
+## Specific rates with zero biomass (#865)
 
 At offset 9,870,000 both specific-rate methods return `non_positive_amount` on 13 of
 15 Bacillus runs over the whole run. Both return values for all 15 using the fed interval.

@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from fractions import Fraction
 
 from scripts.analysis_scoring.corpus import CorpusRun
@@ -30,7 +30,6 @@ P95 = Fraction(95, 100)
 _LIMIT_KEYS = frozenset({"median", "p95"})
 _BAND_KEYS = ("minimum", "maximum")
 MINIMUM_RUNS = "minimum_runs"
-MEAN_SPECIFIC_RATE = "mean_specific_rate"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,20 +64,14 @@ class Tolerances:
     overrides: Mapping[tuple[str, str], Limits]
     minimum_runs: MinimumRuns
     bands: Mapping[str, Band]
-    preview_mean_median: float | None = None
+    campaigns: Mapping[str, Mapping[tuple[str, str], Limits]]
 
-    def for_row(self, quantity: str, model: str, *, preview: bool = False) -> Limits:
+    def for_row(self, quantity: str, model: str, *, campaign: str | None = None) -> Limits:
         """Return the limits for this row and corpus."""
-        limit = self.overrides.get((quantity, model), self.limits[quantity])
-        median = self.preview_mean_median
-        if (
-            median is not None
-            and preview
-            and model == ALL_MODELS
-            and quantity == MEAN_SPECIFIC_RATE
-        ):
-            return replace(limit, median=median)
-        return limit
+        limits = self.campaigns.get(campaign) if campaign is not None else None
+        if limits is not None and (limit := limits.get((quantity, model))) is not None:
+            return limit
+        return self.overrides.get((quantity, model), self.limits[quantity])
 
 
 def _object(value: object, allowed: Collection[str] | None, where: str) -> Mapping[str, object]:
@@ -103,6 +96,32 @@ def _limits(entry: Mapping[str, object], where: str) -> Limits:
         median=_positive_limit(entry.get("median"), f"{where}: median"),
         p95=_positive_limit(entry.get("p95"), f"{where}: p95"),
     )
+
+
+def _model_limits(value: object, where: str) -> dict[str, Limits]:
+    limits = {}
+    for model, override_value in _object(value, None, where).items():
+        path = f"{where}.{model}"
+        override = _object(override_value, _LIMIT_KEYS | {"reason"}, path)
+        reason = override.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"{path}: an override needs a reason")
+        limits[model] = _limits(override, path)
+    return limits
+
+
+def _campaign_limits(
+    value: object, quantities: Collection[str]
+) -> dict[str, dict[tuple[str, str], Limits]]:
+    campaigns = {}
+    for campaign, overrides in _object(value, None, "campaigns").items():
+        where = f"campaigns.{campaign}"
+        campaigns[campaign] = {
+            (quantity, model): limit
+            for quantity, models in _object(overrides, quantities, where).items()
+            for model, limit in _model_limits(models, f"{where}.{quantity}").items()
+        }
+    return campaigns
 
 
 def _minimum_runs(value: object) -> MinimumRuns:
@@ -144,7 +163,7 @@ def parse_tolerances(document: object, quantities: Collection[Quantity]) -> Tole
     """
     errors = {q.key for q in quantities if q.ceiling is None and not q.coverage}
     coverage = sorted(q.key for q in quantities if q.coverage)
-    entries = dict(_object(document, {*errors, *coverage, MINIMUM_RUNS}, "tolerances"))
+    entries = dict(_object(document, {*errors, *coverage, MINIMUM_RUNS, "campaigns"}, "tolerances"))
     if MINIMUM_RUNS not in entries:
         raise ValueError(f"tolerances: no {MINIMUM_RUNS}")
     minimum_runs = _minimum_runs(entries.pop(MINIMUM_RUNS))
@@ -152,30 +171,17 @@ def parse_tolerances(document: object, quantities: Collection[Quantity]) -> Tole
     if missing:
         raise ValueError(f"tolerances: no limits for {', '.join(missing)}")
     bands = {key: _band(entries.pop(key), key) for key in coverage}
+    campaigns = _campaign_limits(entries.pop("campaigns", {}), errors)
     limits, overrides = {}, {}
-    preview_mean_median = None
     for quantity, value in entries.items():
-        keys = _LIMIT_KEYS | {"overrides", "reason"}
-        if quantity == MEAN_SPECIFIC_RATE:
-            keys |= {"preview_median"}
-        entry = _object(value, keys, quantity)
-        if "preview_median" in entry:
-            preview_mean_median = _positive_limit(
-                entry["preview_median"], f"{quantity}: preview_median"
-            )
+        entry = _object(value, _LIMIT_KEYS | {"overrides", "reason"}, quantity)
         reason = entry.get("reason")
         if "reason" in entry and (not isinstance(reason, str) or not reason.strip()):
             raise ValueError(f"{quantity}: reason must be nonempty text")
         limits[quantity] = _limits(entry, quantity)
-        models = _object(entry.get("overrides", {}), None, f"{quantity}.overrides")
-        for model, override_value in models.items():
-            where = f"{quantity}.overrides.{model}"
-            override = _object(override_value, _LIMIT_KEYS | {"reason"}, where)
-            reason = override.get("reason")
-            if not isinstance(reason, str) or not reason.strip():
-                raise ValueError(f"{where}: an override needs a reason")
-            overrides[(quantity, model)] = _limits(override, where)
-    return Tolerances(limits, overrides, minimum_runs, bands, preview_mean_median)
+        models = _model_limits(entry.get("overrides", {}), f"{quantity}.overrides")
+        overrides.update({(quantity, model): limit for model, limit in models.items()})
+    return Tolerances(limits, overrides, minimum_runs, bands, campaigns)
 
 
 @dataclass(frozen=True, slots=True)
@@ -368,7 +374,7 @@ def score_rows(
     quantities: Sequence[Quantity],
     tolerances: Tolerances,
     *,
-    preview: bool = False,
+    campaign: str | None = None,
 ) -> list[Row]:
     """Return each quantity's rows: one per model with a run in it, in name order, then ``ALL``.
 
@@ -391,7 +397,7 @@ def score_rows(
                 band = tolerances.bands[quantity.key] if model == ALL_MODELS else None
                 rows.append(_coverage_row(quantity, model, band, tolerances.minimum_runs, row))
             elif quantity.ceiling is None:
-                limits = tolerances.for_row(quantity.key, model, preview=preview)
+                limits = tolerances.for_row(quantity.key, model, campaign=campaign)
                 rows.append(_error_row(quantity, model, limits, tolerances.minimum_runs, row))
             else:
                 rows.append(_bound_row(quantity, model, quantity.ceiling, row))
