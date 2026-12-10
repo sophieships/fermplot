@@ -23,16 +23,19 @@ from app.api.session_cookies import (
     require_session_mode,
     signed_in,
 )
-from app.auth import InactiveUserError, get_authorization_context
+from app.auth import (
+    InactiveUserError,
+    demo_account_problem,
+    get_authorization_context,
+    resolve_demo_account,
+)
 from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.demo_access import (
     DemoAccountUnsafeError,
     DemoNotConfiguredError,
-    demo_account_problem,
     demo_configured,
     demo_session_lifetime,
     is_demo_address,
-    resolve_demo_account,
 )
 from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable
 from app.core.passwords import (

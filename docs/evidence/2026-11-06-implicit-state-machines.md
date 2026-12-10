@@ -231,7 +231,7 @@ under partial indexes (`services/experiment_design.py:226-237`).
   delegated credentials, so a reactivated membership revives them.
 
 **User account**: no password, has password, inactive; plus the demo-safe condition
-(`core/demo_access.py:78-103`).
+(`auth/demo_account.py:27-59`).
 
 - Read: deactivation revokes sessions only.
 - Read: `POST /users/{id}/invite` has no demo check (`api/endpoints/users.py:250-258`);

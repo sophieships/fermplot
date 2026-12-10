@@ -1,5 +1,5 @@
 {
- "commit": "4d2639bc3267c15e253112a5d5771034625a1042",
+ "commit": "22db22eccf80eb8ae0a5fb5c03cb27801e9997e2",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 0,
@@ -23,7 +23,7 @@
  "ignore_lists": {
   "vulture_whitelist": 41,
   "knip_ignores": 1,
-  "importlinter_ignores": 19,
+  "importlinter_ignores": 18,
   "session_commit_allowlist": 40,
   "http_exception_allowlist": 198,
   "review_rules_allowlist": 3,

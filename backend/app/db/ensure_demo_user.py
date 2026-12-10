@@ -15,12 +15,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.demo_access import (
-    DEMO_ROLE,
-    DEMO_USER_EMAIL_ENV,
-    demo_account_problem,
-    demo_workspace_slug,
-)
+from app.auth import demo_account_problem
+from app.core.demo_access import DEMO_ROLE, DEMO_USER_EMAIL_ENV, demo_workspace_slug
 from app.core.emails import normalize_email
 from app.models.domain import (
     CredentialRevocationReason,

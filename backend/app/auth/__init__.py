@@ -67,6 +67,7 @@ from app.auth.delegated_policy import (
     resolve_delegated_request,
     selects_delegated_authentication,
 )
+from app.auth.demo_account import demo_account_problem, resolve_demo_account
 
 __all__ = [
     "CREDENTIAL_LIST_LIMIT",
@@ -96,6 +97,7 @@ __all__ = [
     "configured_capabilities",
     "delegated_credential_is_live",
     "delegated_credential_live",
+    "demo_account_problem",
     "enforce_delegated_policy",
     "get_authorization_context",
     "issue_secret",
@@ -114,6 +116,7 @@ __all__ = [
     "require_workspace_technician",
     "require_workspace_viewer",
     "resolve_delegated_request",
+    "resolve_demo_account",
     "resolve_workspace_context",
     "resource_denied_error",
     "restrict_delegated_resources",

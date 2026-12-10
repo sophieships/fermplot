@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.core.demo_access import resolve_demo_account
+from app.auth import resolve_demo_account
 from app.db.database import SessionLocal
 from tests.factories.access_requests import (
     admin as admin,
