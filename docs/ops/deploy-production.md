@@ -68,8 +68,8 @@ data they handle change, update the [privacy notice](https://fermplot.com/privac
 The stack has seven services. `FEATURE_REPORTS_ENABLED` enables reports; see the
 [capability gates](workbench-capabilities.md).
 
-The Mac builds the images and pushes them to GHCR. The host only pulls images.
-GitHub Actions never builds an image.
+The publish workflow builds the images on GitHub-hosted runners and pushes them to GHCR.
+The host only pulls images. No other machine builds or pushes a release image.
 
 Access:
 
