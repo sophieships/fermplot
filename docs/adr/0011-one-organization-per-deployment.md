@@ -40,7 +40,7 @@ No customer asked for the second case.
 - Each table that a workspace owns directly keeps its workspace column, so a database
   that several organizations share stays possible later.
 
-Rule: `docs/contracts/workspace-ownership.md`, "Boundary".
+Rule: `docs/contracts/workspace-ownership.md`, "Deployment boundary".
 
 ## Rejected options
 

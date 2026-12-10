@@ -1,58 +1,10 @@
-# fermPlot architecture in plain words
+# fermPlot architecture
 
-This document says how the parts of fermPlot connect, in words a reader new to the code
-can follow. Each part links to the contract that holds its rule and to the ADR that holds
-the reason. `docs/README.md` says which document holds which type of fact. When this
-document and a contract disagree, the contract is right and this document needs fixing.
+How fermPlot's backend, worker, PostgreSQL database, and browser client connect. Domain terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); detailed specifications live in [`docs/contracts/`](contracts/) and costly-to-reverse trade-offs in [`docs/adr/`](adr/).
 
-## The two questions
+## Workspace boundary
 
-Run data readers and workspace commands answer two questions.
-
-- **Which version of this data did I read?** The answer is the **data revision** of the
-  run.
-- **Did the server accept my command?** A **receipt** records the accepted workspace
-  command and lets the server recognize a retry.
-
-## The words
-
-Read `GLOSSARY.md` for terms such as run, observation, acquisition, and audit trail.
-The terms below describe the architecture and appear in the ADRs.
-
-- **Principal.** An authenticated user or the system service principal that recomputes
-  responses. The local MCP adapter acts as the user who issued its delegated credential.
-  A workspace membership gives a user one **role**: viewer, technician, scientist or admin.
-- **Platform.** The part of the system no workspace owns: metrics, units, organisms,
-  roles, settings and user accounts. Platform data is global to the deployment.
-- **Deployment.** One running copy of fermPlot with its own database. A deployment serves
-  one organization, and its workspaces are that organization's teams.
-- **Layers.** Time-series ingestion writes raw and normalized rows. A reading with an
-  incompatible unit has no curated row. The glossary distinguishes
-  [readings from assay results](../GLOSSARY.md#what-is-measured).
-- **Segment.** The part of one source that feeds one acquisition, such as one parser
-  column of a time-series file.
-- **Idempotency key.** A random string the client makes once per intended change and sends
-  again, unchanged, on every retry of that change.
-- **Command.** One requested change to data. Its **operation** is the name of its kind,
-  such as `run.archive`.
-- **Receipt.** The stored record of one accepted workspace command. It names the result
-  and, where one applies, the data revision that the command left.
-- **Handler.** The function that does the domain work of one command.
-- **Runner.** The function that applies shared checks and commits the work of a
-  handler. There are three runners: one for workspace commands, one for platform
-  commands and one for credential commands such as sign-in and password reset.
-- **Capability.** A switch for the whole deployment that turns a group of operations
-  off. An **ungated** operation is one that no capability can turn off.
-- **Advisory lock.** A PostgreSQL lock on a number that the application selects. The
-  lock stays until the transaction ends. Two transactions that ask for the same number
-  run one after the other.
-- **Corpus loader.** The script that loads synthetic runs in bulk (`db/corpus/loader.py`).
-
-## The workspace is the boundary
-
-Each row of private product data belongs to one workspace. Product routes require
-an active membership, and a principal has one role in the selected workspace.
-Platform admins can read workspace audit entries through the global audit endpoint.
+One deployment serves one organization whose teams operate in separate **workspaces**. Private product data (runs, experiments, files, observations, artifacts, boards, reports, receipts, jobs) belongs to one workspace. Platform reference data (metrics, units, organisms, species, roles, settings, analysis conventions, user accounts) is global.
 
 ```mermaid
 flowchart LR
@@ -73,78 +25,22 @@ flowchart LR
   wsA x--x|no references| wsB
 ```
 
-A reader can check the code against these statements:
+- `X-Workspace-ID` is the sole workspace selector; request bodies never choose an owner.
+- Unknown or inaccessible workspaces and objects return generic `404`; insufficient workspace roles return `403 workspace_permission_denied`.
+- PostgreSQL composite `(id, workspace_id)` foreign keys and deferrable constraint triggers enforce same-workspace lineage across direct and inherited tables.
+- fermPlot does not use PostgreSQL row-level security; isolating untrusted organizations requires separate deployments and databases.
 
-- **Direct and inherited owners.** Runs and other directly owned product rows require
-  a workspace ID. The audit table uses a null workspace ID for platform entries.
-  Events and samples inherit the run's workspace. Some child rows also store the ID,
-  such as acquisition source segments.
-- **One selector.** The request header `X-Workspace-ID` is the only value that selects
-  the workspace. A request body never names an owner.
-- **Scoped lookups.** The server returns a generic `404` when a workspace or target lookup
-  finds nothing visible to the principal. A route can refuse an insufficient workspace
-  role with `403 workspace_permission_denied` before it looks up the target.
-- **Same-workspace links.** Composite foreign keys and triggers enforce workspace
-  lineage. Application code can check it again to give a clearer message.
-- **A membership can change during a request.** The runner reads the membership and the
-  role again inside the write transaction. Thus a principal who lost access cannot
-  complete a write that the server admitted a moment before.
-- **A run reads platform data by id.** A run names a metric by its id. fermPlot does not
-  copy the definition of the metric into the workspace.
+Rule: [`docs/contracts/workspace-ownership.md`](contracts/workspace-ownership.md). Reason: [ADR-0011](adr/0011-one-organization-per-deployment.md).
 
-The workspaces are teams of one organization. These protections are not sufficient for
-customers who do not trust each other. A hosted service gives each customer its own
-database.
+## Reads, data revisions, and snapshots
 
-Rule: `docs/contracts/workspace-ownership.md`. Reason: ADR-0011.
+Each run carries a monotonic integer `data_revision` incremented once per committed command that alters scientific or plot inputs. Scientific reads (`GET /api/runs/{id}/data`, comparison, typed scientific queries) open a repeatable-read, read-only PostgreSQL snapshot returning points, companions, and revisions coherently. Browser query keys include `data_revision` so cache invalidation never serves stale series data across writes.
 
-## Reads: the data revision
+Rule: [`docs/contracts/run-data.md`](contracts/run-data.md). Reason: [ADR-0001](adr/0001-data-revision-and-receipt.md).
 
-Each run has a data revision. A client that holds a data revision can tell if its copy
-of the data is old.
+## Command runners, receipts, and audit trail
 
-The browser includes the data revision in the cache keys for run readings and events.
-A mutation, a cross-tab message or a revision mismatch can install a newer revision.
-That path removes older reading entries. A conditional detail read can advance the
-revision and leave older entries in the cache under their original keys.
-
-Rule: `docs/contracts/run-data.md`, "Revision-addressed cache". Reason: ADR-0001.
-
-## Writes: the receipt
-
-Each workspace receipt has an idempotency key. The server keeps one receipt for each
-combination of workspace, principal, operation and key.
-
-```mermaid
-sequenceDiagram
-  participant C as Client
-  participant S as Server
-  C->>S: PATCH run, key K, body B
-  S->>S: no receipt for K: run handler, store receipt
-  S--xC: 200, receipt, revision 7 (lost on the network)
-  C->>S: PATCH run, key K, body B (retry)
-  S->>S: check access and match the canonical request
-  S-->>C: 200, same receipt, header Command-Replayed: true
-  C->>S: PATCH run, key K, body B2
-  S-->>C: 409 idempotency_key_mismatch
-```
-
-- A retry returns the stored receipt when the scoped key and canonical request match
-  and the live access and capability checks pass. The server skips the handler and
-  commits no change.
-- The server compares the path, precondition and validated body. Reusing a scoped
-  key for a different canonical request returns `409 idempotency_key_mismatch`.
-- The command conventions say
-  [when the client must supply a key](contracts/conventions.md#idempotency-keys-2026-11-22).
-- A refusal leaves no committed receipt or domain change from the command transaction.
-
-Rule: `docs/agents/write-path.md`. Reason: ADR-0001 and ADR-0002.
-
-## The workspace command runner
-
-The route gives the runner a handler and the command details. The runner checks access
-and commits the handler's work and the receipt together. A prepared command can check
-for replay and prepare its inputs before this write transaction.
+Workspace mutations execute through `run_scoped_command` (`backend/app/api/command_routes.py`), and platform or credential writes execute through `run_global_command` (`backend/app/services/global_commands.py`).
 
 ```mermaid
 sequenceDiagram
@@ -153,99 +49,46 @@ sequenceDiagram
   participant X as Runner
   participant H as Handler
   participant D as PostgreSQL
-  B->>R: request with workspace context and a client key if supplied
+  B->>R: request with workspace context and Idempotency-Key
   R->>X: run_scoped_command(operation, key, handler)
   X->>D: advisory lock on (workspace, principal, operation, key)
-  X->>D: re-read membership and role
-  X->>D: is the target visible to this principal
-  X->>X: is the capability on, unless the operation is ungated
-  X->>D: is there a committed receipt for this key
-  alt receipt exists and canonical request and credential pass
+  X->>D: check visibility, capability, and committed receipt
+  alt receipt exists and canonical request matches
     X-->>R: stored receipt, Command-Replayed: true
-    R-->>B: stored receipt
   else no receipt
-    X->>H: handler(context)
-    H->>D: stage changes and any audit entries
+    X->>H: handler(context) stages rows and audit entries
     H-->>X: result and revision
-    X->>D: insert receipt, commit
+    X->>D: insert receipt and commit
     X-->>R: receipt
-    R-->>B: receipt
   end
 ```
 
-The purpose of each step:
+- **Idempotent retries:** a committed workspace command stores one receipt keyed by `(workspace, principal, operation, idempotency_key)`. Matching retries replay the receipt (`Command-Replayed: true`); reusing a key for a different canonical request returns `409 idempotency_key_mismatch`.
+- **Single committer:** handlers stage rows and audit entries without committing. `make lint-session-commits` enforces `backend/session-commit-allowlist.txt` for commits outside the runners.
+- **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE`.
 
-- **The advisory lock.** Attempts with the same scoped key take turns. A retry can
-  replay a committed receipt. If the previous attempt rolled back, the handler can run.
-- **The membership read.** The principal must have access when the write commits, and
-  not only when the request arrives.
-- **The visibility check.** It keeps the `404` rule inside the lock.
-- **The capability check.** It refuses an operation that a capability turned off. One
-  place in the code lists the ungated operations.
-- **The receipt lookup.** It is the retry behavior that the section above describes.
-- **The handler.** A run edit locks the existing run, so edits to that run take turns.
-  A create handler can insert a new row. A run edit that changes nothing returns
-  a receipt without an audit entry.
-- **The commit.** Within a command, the runner owns the commit.
+Rule: [`docs/agents/write-path.md`](agents/write-path.md) and [`docs/contracts/conventions.md`](contracts/conventions.md). Reason: [ADR-0001](adr/0001-data-revision-and-receipt.md), [ADR-0002](adr/0002-one-command-runner-for-workspace-writes.md), and [ADR-0009](adr/0009-the-audit-trail.md).
 
-`make lint-session-commits` scans transaction commits in `backend/app`. Calls it
-counts outside the runners must match `backend/session-commit-allowlist.txt`.
-The list covers worker, loader and maintenance transactions as well as some routes.
-
-Rule: `docs/agents/write-path.md` and `docs/contracts/workspace-writer-inventory.md`.
-Reason: ADR-0002.
-
-## Platform and credential writes share one runner
-
-See [platform and credential writes](agents/write-path.md#platform-and-credential-writes).
-
-## A reading has three layers
+## Ingestion layers, channel rows, and curation
 
 ```mermaid
 flowchart LR
   file[time-series file] --> raw[raw] --> norm[normalized]
-  norm -->|if eligible| cur[curated]
-  cur --> chunks[channel rows]
-  chunks --> reads["time-series plots, exports and response inputs"]
+  norm -->|valid metric + unit| cur[curated]
+  cur --> chunks[measurement_channels]
+  chunks --> reads["plots, exports, and scientific responses"]
 ```
 
-fermPlot stores a time-series channel in one or more channel rows, one per chunk.
-Readers use these rows with metric and unit records and point overrides. The run
-bundle also reads assay results and their sample, metric and unit information.
-A reading that has no number has a value condition that gives the reason.
+- Time-series ingestion writes raw, normalized, and chunked curated `measurement_channels` rows (~100,000 points per chunk). Readings with unresolved or incompatible units stay in normalization as `suspect` and produce no curated rows.
+- Each source channel maps to one **acquisition** by default; the synthetic corpus loader uses the same ingestion path as interactive uploads.
+- Reprocessing atomically commits a new generation, replays eligible curations in `(created_at, id)` order, deletes the prior generation, and marks prior terminal jobs `superseded`.
+- Scientist point curations write `measurement_point_overrides` addressed by source cell `(data_source_id, column_name, row_index)` and apply at read time without mutating channel rows.
 
-Rule: `docs/contracts/measurement-rw.md` and `docs/contracts/run-data.md`.
-Reason: ADR-0004.
+Rule: [`docs/contracts/source-interpretation.md`](contracts/source-interpretation.md) and [`docs/contracts/measurement-rw.md`](contracts/measurement-rw.md). Reason: [ADR-0004](adr/0004-channel-rows.md), [ADR-0005](adr/0005-a-reprocess-replaces-the-generation.md), and [ADR-0007](adr/0007-acquisitions-and-bulk-loads.md).
 
-## A change replaces data and adds an audit entry
+## Declared state machines and background jobs
 
-The observation tables hold the current generation of each source. A successful
-reprocess writes a new generation and deletes the older generation's observations in
-one transaction. It also marks eligible older jobs `superseded`.
-
-```mermaid
-flowchart LR
-  src[source] --> g1[generation 1: rows deleted, job superseded]
-  src --> g2[generation 2: current rows]
-  g2 --> reader[readers]
-  g1 -. job status change .-> ledger[audit trail]
-```
-
-A curation does not change the reading that ingestion made. fermPlot stores a quality
-mark or a changed number as an override of one reading. It applies the override when it
-reads the channel. A time-series reprocess replays applied corrections of eligible
-types for that source. When an eligible correction cannot apply, fermPlot records
-the reason.
-
-Commands that change data add audit entries with snapshots for the operation. A
-snapshot over the size limit holds a preview and its original length. The database
-account of the application cannot change or delete an entry. Audit lists and the
-run bundle for workspace admins read these entries.
-
-Rule: `docs/contracts/ingestion-worker.md` and `docs/contracts/measurement-rw.md`.
-Reason: ADR-0005 and ADR-0009.
-
-## A run status changes only along declared moves
+Five core status machines (`RUN_STATUS`, `INGESTION_JOB`, `UPLOADED_FILE`, `EXPERIMENT_STATUS`, `JOB`) are declared in `backend/app/core/*_status.py` and enforced by PostgreSQL triggers so invalid transitions fail for every writer.
 
 ```mermaid
 stateDiagram-v2
@@ -256,104 +99,19 @@ stateDiagram-v2
   running --> archived: DELETE /api/runs/id
   completed --> archived: DELETE /api/runs/id
   archived --> draft: PATCH status
-  archived --> completed: PATCH status, with a channel or assay result
+  archived --> completed: PATCH status, with channel or assay
 ```
 
-The diagram shows all the moves. The request `DELETE /api/runs/{id}` archives the run
-without deleting it. A `PATCH` of the status restores an archived run.
+Background work (ingestion, response evaluation, response previews, async artifact materialization, and source-profile matching) runs in the worker process from the shared `jobs` table. Workers use lease tokens, per-workspace concurrency slot pools, fixed SQL/wall deadlines, and a reaper thread (`make stuck-states` inspects overdue rows).
 
-`RUN_STATUS` in `core/run_status.py` declares the moves. A trigger on `runs` refuses any
-other move. Each writer changes the status only if the status is still the one that it
-read. Each move adds an entry to the audit trail with the status before and after.
+Rule: [`docs/contracts/scientific-response-jobs.md`](contracts/scientific-response-jobs.md) and [`docs/ops/stuck-states.md`](ops/stuck-states.md). Reason: [ADR-0006](adr/0006-run-lifecycle.md) and [ADR-0010](adr/0010-declared-status-moves.md).
 
-Rule: `docs/contracts/state-machine-inventory.md`. Reason: ADR-0006 and ADR-0010.
+## Scientific evaluation and balance packages
 
-## An ingestion job and its uploaded file change only along declared moves
+- **Analysis choices:** `backend/app/core/analysis_choices.py` holds the single code register of guarantees, defaults, and declarations served at `GET /api/analysis-choices`.
+- **Balance packages:** `app.services.balance` separates `retained` (resolution and preparation), `evaluator` (methods and projection), `run_facts` (declarations and reactor-record assembly), and `kernel` (pure unsteady-state balance, closure, and gas math), enforced by import-linter contracts.
+- **Specifications:** [`scientific-specifications.md`](contracts/scientific-specifications.md), [`reactor-balance.md`](contracts/reactor-balance.md), [`reactor-closure.md`](contracts/reactor-closure.md), [`reactor-gas.md`](contracts/reactor-gas.md), [`study-effects.md`](contracts/study-effects.md), and [`run-calibrations.md`](contracts/run-calibrations.md).
 
-An ingestion job and its uploaded file have separate status moves. `INGESTION_JOB` and
-`UPLOADED_FILE` in `core/ingestion_status.py` list them. A trigger on each table refuses
-other moves. An authorized operator can queue an eligible failed job again. The retry
-returns a failed upload to `processing` and leaves a completed upload completed.
+## Frontend client
 
-Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0010.
-
-## An experiment status changes only through its actions
-
-`EXPERIMENT_ACTIONS` in `core/experiment_status.py` lists the moves that each action
-makes. A binding, or a move of a run into a `planned` experiment, makes the `start` move.
-A trigger on `experiments` refuses any other move.
-
-Rule: `docs/contracts/study-planning.md`. Reason: ADR-0010.
-
-## Analysis choices
-
-The analysis choice register sits in backend core. The read API exposes the register
-through closed response models. Scientific services apply the choices where they
-calculate results or prepare reads. See the [analysis choices contract](contracts/analysis-choices.md)
-and [ADR-0013](adr/0013-one-register-for-analysis-choices.md).
-
-## Balance packages
-
-The `app.services.balance.retained` package resolves and prepares balance
-responses. The `evaluator` applies scientific methods and projects their results.
-The `run_facts` package reads declarations and builds reactor records that the
-`kernel` computes on. Each layer exposes its package as its public module.
-Import contracts enforce that boundary and the order of dependencies.
-
-## A job changes only along declared moves
-
-A job is `queued`, `running`, `succeeded`, `failed` or `cancelled`. The last three are
-final. `JOB` in `core/job_status.py` lists the moves, and a trigger refuses any other
-move. A response job and the job that makes a saved output each link to a subject row.
-Triggers protect the subject's identity and tie its result to job success.
-A failed response job has a code from
-`ResponseFailureCode`.
-
-Rule: `docs/contracts/jobs.md` and `docs/contracts/scientific-response-jobs.md`.
-Reason: ADR-0010.
-
-## Each waiting state has an owner
-
-Sessions and delegated credentials have no table of moves. Each has one SQL condition on
-the database clock that all readers use (`session_live`, `delegated_credential_live`).
-
-A job can keep its slot after its code returns, until fermPlot confirms that its
-database backend is gone. A response job tries to abandon unpublished storage on
-its way out. The storage reconciler can recover a reservation if that cleanup fails.
-
-`make stuck-states` lists the rows of each machine in `db/stuck_states.py` that are past
-their deadline or that have no owner. It uses one read-only transaction.
-
-Rule: `docs/ops/stuck-states.md` and `docs/contracts/jobs.md`. Reason: ADR-0010.
-
-## A loader uses the product writers
-
-The corpus loader uses the time-series and assay ingestion paths for observations.
-It moves the run to `completed` through the same status writer as an upload.
-The database requires an assay acquisition for an assay result with lineage, with
-an exception for projections that keep the source reading's lineage.
-
-Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0007.
-
-## The frontend is a set of static files
-
-nginx in the frontend container serves the built app and sends every path that is not a
-file to `index.html`. The router runs in the browser. The front nginx sends `/api` to the
-backend. The browser asks the backend for the auth mode when the app starts, and asks who
-is signed in before it shows a private page. There is no frontend server.
-
-Reason: ADR-0012.
-
-## The frontend reads on the client with one key factory
-
-The browser uses the shared HTTP client for workspace API requests. It sends session
-refresh directly to the auth endpoint. TanStack Query reads can use generated OpenAPI
-response types or validate responses with a runtime schema. Each resource's key factory
-builds its revisioned keys.
-
-The shared receipt hook keeps an idempotency key while the outcome is unknown and
-invalidates the cache entries its caller names after an answer. Experiment authoring
-handles its own retry. Batch ingestion updates its cached result directly without a
-batch-level key. The page frame is a static file and holds no workspace.
-
-Rule: `frontend/README.md`, "Reads and writes". Reason: ADR-0008.
+The frontend (`frontend/`) is a static React 19 single-page application built with Vite and served by nginx (routing `/api` to FastAPI and fallback paths to `index.html`). All workspace data is fetched client-side through TanStack Query with per-resource revisioned key factories, generated OpenAPI response types, and shared receipt/idempotency hooks (`frontend/README.md`).

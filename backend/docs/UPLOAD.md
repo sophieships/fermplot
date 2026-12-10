@@ -78,7 +78,7 @@ returns a generic `404` for a staged file outside the caller's workspace.
 
 For a `timeseries` upload with a `layout_profile` form field, the reader uses that profile
 in place of the plain CSV parser. The field takes a grammar 1 profile of at most 512 KiB
-(`docs/contracts/layout-profiles.md`) with `target` of `timeseries`. For an `assay`
+(`docs/contracts/source-interpretation.md`) with `target` of `timeseries`. For an `assay`
 upload with a `samples` profile, the reader uses the profile in place of the plain
 assay CSV parser. It reads the file into samples and assay results.
 

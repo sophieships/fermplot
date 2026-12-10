@@ -178,15 +178,15 @@ to retry and `POST /api/ingestions/{data_source_id}/reprocess` to reprocess.
 Reprocessing creates a new job and new raw, normalized and curated rows. It keeps the
 earlier raw rows and preserves confirmed metric mappings. `POST /api/data-sources/{data_source_id}/channel-rules` pins a profiled
 source to a newer approved revision of its source profile and reprocesses it under that
-revision's channel rules (`docs/contracts/source-profiles.md`). A missing retained source file is `404 {"code": "source_file_missing", ...}`.
-Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
+revision's channel rules (`docs/contracts/source-interpretation.md`). A missing retained source file is `404 {"code": "source_file_missing", ...}`.
+Lease, retry and replay rules: `docs/contracts/scientific-response-jobs.md` and `docs/contracts/measurement-rw.md`.
 
 ### Runs
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination (`flagged=true` keeps runs with a `suspect` or `bad` measurement); facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
-| `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-comparison.md` |
+| `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-data.md` |
 | `GET` | `/api/runs/{run_id}` | Detail |
 | `PATCH` | `/api/runs/{run_id}` | Scientist; `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`); 200 receipt |
 | `DELETE` | `/api/runs/{run_id}` | Admin; sets `status = archived`, optional `reason` for the audit row; 200 receipt |
@@ -213,7 +213,7 @@ have relative time), `max_points_per_series`, `quality`, `event_anchor_kind`, `o
 synthesize missing points.
 
 Both comparison and run data use one detached series preparation service through adapters
-(`docs/contracts/scientific-queries.md`). Both retain their request and response shapes,
+(`docs/contracts/run-data.md`). Both retain their request and response shapes,
 cache protocol and conflict codes.
 
 `GET /api/runs/{run_id}/export` streams a ZIP with `manifest.json`, `run.json`,
@@ -226,7 +226,7 @@ spreadsheet would evaluate as a formula.
 
 ### Experiments
 
-The API supports experiment commands. The [experiment planning contract](../../docs/contracts/study-planning.md)
+The API supports experiment commands. The [experiment planning and analysis plan contract](../../docs/contracts/analysis-plan.md)
 defines the design, binding, lifecycle and history rules. All reads are viewer-scoped and
 private/no-store. Lists use `limit` 1–200, `offset`, `status` and literal `search`;
 `run_count` excludes archived runs just as `GET /api/runs?experiment_id=` does.
@@ -252,7 +252,7 @@ plan/context and 403 revoked authority.
 
 Response authoring and preview accept `event_span` with a `start` and an `end`
 event selector in a scalar specification. The
-[scientific method list](../../docs/contracts/scientific-specifications.md#methods)
+[scientific method list](../../docs/contracts/scientific-specifications.md#scalar-methods)
 also describes the separate balance evaluator, including `specific_rate:v1` and
 `mean_specific_rate:v1`. Response jobs take scalar version 1 specifications.
 
@@ -346,8 +346,8 @@ remaps update the mapping and reprocess the data source. Rules: `docs/contracts/
 
 ### Analysis
 
-`GET /api/analysis-choices` lists the [global register](../../docs/contracts/analysis-choices.md).
-`GET /api/balance-methods` lists the [inputs for authoring balance responses](../../docs/contracts/scientific-specifications.md#balance-quantities-on-several-inputs-2026-11-16).
+`GET /api/analysis-choices` lists the [global register](../../docs/contracts/analysis-plan.md#analysis-choices-register).
+`GET /api/balance-methods` lists the [inputs for authoring balance responses](../../docs/contracts/scientific-specifications.md#multi-input-balance-specification-scientificspecv2).
 `GET /api/analysis-runs` (filter by `run_id`) and `GET /api/analysis-runs/{id}` read
 retained response executions. Each execution keeps its method version, spec, input
 manifest, quality filter, warnings and scalar result. Run and result warnings carry
@@ -463,7 +463,7 @@ pins. Completing an experiment does not enqueue computation or publish a report.
 | `POST /api/scientific-queries` | Viewer; typed `series`, `responses` or `table` result; private/no-store |
 | `POST /api/scientific-queries/estimate` | Viewer; discovery, limits and refusal estimate without extracting observations; private/no-store |
 
-[Scientific queries](../../docs/contracts/scientific-queries.md) owns the closed
+[Run data and scientific queries](../../docs/contracts/run-data.md#interactive-query-budgets-and-admission) owns the closed
 schemas, shared preparation budgets and selection semantics. Hidden identities return
 404; budget refusals return 422 `scientific_query_refused` (413 for request/payload
 bytes), admission exhaustion 429, and snapshot exhaustion 503
@@ -492,7 +492,7 @@ available without it.
 
 ### Editable boards
 
-[Boards](../../docs/contracts/boards.md) owns arrangement, current/pinned bindings,
+[Artifacts and boards](../../docs/contracts/artifacts.md#editable-boards-and-narrative-citations) owns arrangement, current/pinned bindings,
 whole-document replacement and citation rules. Responses are private/no-store;
 hidden objects return generic 404 and invalid cursors 422.
 
@@ -507,7 +507,7 @@ a board item does not delete its retained evidence.
 
 ### Starter templates
 
-[Boards](../../docs/contracts/boards.md) defines the code-owned templates, typed
+[Artifacts and templates](../../docs/contracts/artifacts.md#code-owned-starter-templates) defines the code-owned templates, typed
 bindings, atomic instantiation and shared aggregate budget.
 
 | Routes | Role and protocol |
@@ -522,7 +522,7 @@ exhaustion 503 `template_deadline_exceeded`. A receipt replay returns the origin
 
 ### Report editions
 
-The [report edition contract](../../docs/contracts/report-publication.md) defines the
+The [report edition specification](../../docs/contracts/artifacts.md#immutable-report-editions) defines the
 frozen manifest, reviewed pins, relationship to the live board, and how the edition
 shows source status.
 

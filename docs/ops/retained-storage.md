@@ -1,7 +1,7 @@
 # Retained storage capacity
 
 Four private operator commands configure and protect the retained scientific volume that
-`docs/contracts/retained-scientific-inputs.md` requires before any retained scalar write.
+`docs/contracts/scientific-response-jobs.md` requires before any retained scalar write.
 Each command needs explicit database and root configuration. None defaults to the
 application database, seeds data on its own or activates a capability. A synthetic
 fixture measurement proves the software. It does not set production capacity.

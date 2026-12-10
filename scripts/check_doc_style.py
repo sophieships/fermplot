@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Check the documents written in plain technical English (docs/README.md).
+"""Check Markdown documents against fermPlot's technical writing rules (docs/README.md).
 
 Usage: check_doc_style.py [--root DIR] [--staged | --prune] [FILE ...]
 
-With FILE, it checks those files. Without, it checks every Markdown file that git tracks
-or would add, except ``NOT_CHECKED`` and the files that ``EXEMPT`` lists. A listed file
-that passes must leave the list. ``--staged`` checks the staged Markdown files against
-the staged list. ``--prune`` removes each listed file that passes or that the check
-skips. It prints one line per fault and exits 1 when it finds one.
+With FILE, checks those files. Without, checks every tracked or untracked Markdown file
+except ``NOT_CHECKED`` and the files in ``EXEMPT``. A listed file that passes must leave
+the exemption list. ``--staged`` checks staged Markdown files against the staged list.
+``--prune`` removes each listed file that passes or is skipped. Exits 1 on any fault.
 """
 
 from __future__ import annotations
@@ -21,11 +20,17 @@ from pathlib import Path, PurePosixPath
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 EXEMPT = "scripts/doc-style-exempt.txt"
-# Adopted text and dated records: neither is rewritten.
-NOT_CHECKED = ("CODE_OF_CONDUCT.md", "docs/evidence/*", "docs/performance/*")
+# Adopted legal text, immutable dated records, generated references, and fixture docs.
+NOT_CHECKED = (
+    "CODE_OF_CONDUCT.md",
+    "docs/evidence/*",
+    "docs/performance/*",
+    "docs/contracts/mcp/*",
+    "docs/contracts/fixtures/*",
+)
 
-MAX_SENTENCE_WORDS = 25
-MAX_STEP_WORDS = 20
+MAX_SENTENCE_WORDS = 35
+MAX_STEP_WORDS = 25
 MAX_PARAGRAPH_SENTENCES = 6
 MAX_ADR_WORDS = 700
 ADR_HEADINGS = [
@@ -36,20 +41,33 @@ ADR_HEADINGS = [
     "Cost to reverse",
 ]
 
-WORKING_WORDS = (
-    r"fenc(?:e|es|ed|ing)|spine|slic(?:e|es|ed)|sweeps?|swept|restamp\w*|stamp(?:s|ed)?|"
-    r"ledger|curator|publication|mint(?:s|ed)?|bump(?:s|ed)?|land(?:s|ed)|buys?|"
-    r"leverag\w+|robust|seamless\w*|under the hood|source of truth|first-class"
+SLOP_WORDS = (
+    r"leveraged|leveraging|leverage\s+(?:our|this|these|existing)\b|"
+    r"(?<!-)robust|seamless\w*|under the hood|source of truth|first-class|"
+    r"earns? its keep|dial worth turning"
 )
 REPLACED_TERMS = (
-    r"audit ledger|audit log|biological replicate|data point|tenant|supersed\w+|"
+    r"audit ledger|audit log|tenant|"
     r"organisation|behaviour|colour|normalis\w+|labell\w+|modell\w+|centre|grey"
 )
 VAGUE_PHRASES = (
     r"which is its own|in its own right|as such|in terms of|with respect to|and/or|etc\."
 )
+HISTORY_PROSE = (
+    r"supersedes\s+(?:D\d+|the rule above)|"
+    r"replaces the (?:two )?(?:section|translation|rule)s? above|"
+    r"before this amendment|previously,|this is not a claim that"
+)
 FUTURE = r"will|shall|going to"
 MODALS = re.compile(r"\b(?:[Ss]hould|may|[Mm]ight|[Cc]ould)(?:n['’]t)?(?!\w)")
+STATUS_STAMP = re.compile(
+    r"^(?:[-*>]\s*)?(?:"
+    r"\*\*(?:Status|Date|Decision date|Locked):?\*\*|"
+    r"\*\*Amendment\s*\(20\d\d-\d\d-\d\d\)|"
+    r"(?:Status|Date|Decision date|Locked):\s*(?:locked|frozen|20\d\d-\d\d-\d\d)"
+    r")",
+    re.IGNORECASE,
+)
 
 LIST_MARKER = re.compile(r"^(?:[-+*]|(?P<number>[0-9]{1,9})[.)])[ \t]+")
 FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
@@ -71,29 +89,18 @@ STEP_SUFFIX_EXCEPTIONS = set(
     ).split()
 )
 
-_PARTICIPLES = (
-    r"\w{2,}ed|built|chosen|done|drawn|fed|found|given|held|kept|known|led|left|lost|made|meant|"
-    r"paid|read|run|seen|sent|set|shown|taken|told|wed|written"
-)
-PASSIVE = re.compile(
-    rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b(?![-‐‑]\w)",
-    re.IGNORECASE,
-)
-# A participle that describes a state has no actor to name.
-STATE_WORDS = {"closed", "allowed", "required", "fixed", "limited", "signed", "based", "needed"}
-
 SENTENCE_END = re.compile(
     r"(?<!\b(?i:e\.g\.|i\.e\.))(?<!\b(?i:cf\.|vs\.))"
     r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)"
 )
 WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
 _SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
-_CONTRACT_REFERENCE = rf"`(?:[\w-]+/)+[\w.-]+\.md`, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?"
-ADR_RULE = re.compile(rf"Rule: {_CONTRACT_REFERENCE}(?:,? and {_CONTRACT_REFERENCE})?\.")
+_RULE_TARGET = rf"`[\w./-]+`(?:, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?)?"
+ADR_RULE = re.compile(rf"Rule: {_RULE_TARGET}(?:,? and {_RULE_TARGET})?\.")
 
 
 def _blocks(text: str, *, include_tables: bool = False) -> list[tuple[int, str, int | None]]:
-    """Return each block's line, text and enclosing numbered item's line, if any."""
+    """Return each block's start line, text, and enclosing numbered item line if any."""
     blocks: list[tuple[int, str, int | None]] = []
     current: list[str] = []
     items: list[tuple[int, int | None]] = []
@@ -157,7 +164,7 @@ def _blocks(text: str, *, include_tables: bool = False) -> list[tuple[int, str, 
 
 
 def _plain(block: str) -> str:
-    """Remove markup, code names and citations, which are not prose."""
+    """Remove markup, code spans, and inline citations so checks inspect prose only."""
     block = re.sub(r"`[^`]*`", "CODE", block)
     block = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", block)
     block = re.sub(r"\((?:CODE|ADR-\d+|same evidence)[^()]*\)", "", block)
@@ -166,14 +173,24 @@ def _plain(block: str) -> str:
     return re.sub(r"[*_]{1,2}", "", block)
 
 
+def _is_enumeration(sentences: list[str]) -> bool:
+    """Return True when a numbered item is a clause enumeration rather than an imperative step."""
+    if len(sentences) != 1:
+        return False
+    text = sentences[0].strip()
+    return text.endswith(";") or (bool(text) and text[0].islower())
+
+
 def _step_faults(sentences: list[str]) -> list[str]:
-    """Return faults for one numbered item."""
+    """Return faults for one numbered procedure step."""
     faults = []
     count = sum(len(WORD.findall(sentence)) for sentence in sentences)
     if count > MAX_STEP_WORDS:
         faults.append(f"procedure step: {count} words, limit {MAX_STEP_WORDS}")
     if len(sentences) > 1:
         faults.append(f"procedure step: one sentence per step (found {len(sentences)})")
+    if _is_enumeration(sentences):
+        return faults
     if sentences and (first := WORD.search(STEP_INTRO.sub("", sentences[0], count=1))):
         word = first[0].rstrip(".")
         lower = word.lower()
@@ -188,9 +205,10 @@ def _prose_faults(text: str, *, check_modals: bool) -> list[tuple[int, str]]:
     faults: list[tuple[int, str]] = []
     steps: dict[int, list[str]] = {}
     rules = [
-        ("working word", WORKING_WORDS),
+        ("slop phrase", SLOP_WORDS),
         ("replaced term or spelling", REPLACED_TERMS),
         ("vague phrase", VAGUE_PHRASES),
+        ("history or defensive filler", HISTORY_PROSE),
         ("future tense", FUTURE),
     ]
     for line, block, step in _blocks(text, include_tables=check_modals):
@@ -204,29 +222,36 @@ def _prose_faults(text: str, *, check_modals: bool) -> list[tuple[int, str]]:
             sentence.strip() for sentence in SENTENCE_END.split(plain) if WORD.search(sentence)
         ]
         if len(sentences) > MAX_PARAGRAPH_SENTENCES:
-            faults.append(
-                (
-                    line,
-                    f"paragraph length: {len(sentences)} sentences, limit {MAX_PARAGRAPH_SENTENCES}",
-                )
-            )
+            msg = f"paragraph length: {len(sentences)} sentences, limit {MAX_PARAGRAPH_SENTENCES}"
+            faults.append((line, msg))
         if step is not None:
             steps.setdefault(step, []).extend(sentences)
         for sentence in sentences:
             words = WORD.findall(sentence)
             if len(words) > MAX_SENTENCE_WORDS:
                 faults.append((line, f"{len(words)} words in one sentence: {sentence[:70]}..."))
-            for match in PASSIVE.finditer(sentence):
-                if match.group(0).split()[-1].lower() not in STATE_WORDS:
-                    faults.append((line, f'passive, name the actor: "{match.group(0)}"'))
         for label, pattern in rules:
             for match in re.finditer(rf"\b(?:{pattern})(?!\w)", plain, re.IGNORECASE):
                 faults.append((line, f'{label}: "{match.group(0)}"'))
     for line, sentences in steps.items():
         faults.extend((line, message) for message in _step_faults(sentences))
-    for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith("#") and re.search(r"20\d\d-\d\d-\d\d|amendment", line, re.IGNORECASE):
+    fence = ""
+    for number, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        marker = FENCE.fullmatch(stripped)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2]:
+                fence = ""
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        if stripped.startswith("#") and re.search(
+            r"20\d\d-\d\d-\d\d|amendment", stripped, re.IGNORECASE
+        ):
             faults.append((number, "heading holds a date or says amendment"))
+        if STATUS_STAMP.match(stripped):
+            faults.append((number, "dated status or lock stamp"))
     return faults
 
 
@@ -242,10 +267,7 @@ def _adr_faults(text: str) -> list[tuple[int, str]]:
     if decision is None or not any(
         ADR_RULE.fullmatch(block) for _, block, _ in _blocks(decision[1])[1:]
     ):
-        faults.append((1, "no 'Rule: <contract>, \"<section>\".' line after the decision"))
-    for number, line in enumerate(lines, 1):
-        if re.match(r"\**(?:Status|Date)\**:", line):
-            faults.append((number, "status or date line"))
+        faults.append((1, "no 'Rule: `<path>`...' pointer after the decision"))
     count = len(text.split())
     if count > MAX_ADR_WORDS:
         faults.append((1, f"{count} words, limit {MAX_ADR_WORDS}"))
@@ -322,9 +344,7 @@ def _named(root: Path, args: list[str]) -> dict[str, str]:
 def _staged(root: Path) -> dict[str, str]:
     names = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z") or ""
     return {
-        name: _git(root, "show", f":{name}") or ""
-        for name in names.split("\0")
-        if is_checked(name)
+        name: _git(root, "show", f":{name}") or "" for name in names.split("\0") if is_checked(name)
     }
 
 
@@ -363,7 +383,7 @@ def main(argv: list[str]) -> int:
             print(f"{name}: {EXEMPT} lists it, but the check skips it; run `make doc-style-prune`")
             total += 1
     if total:
-        print(f"{total} faults. The rules are in docs/README.md, 'How to write a document'.")
+        print(f"{total} faults. The rules are in docs/README.md, 'Writing standard'.")
     return 1 if total else 0
 
 

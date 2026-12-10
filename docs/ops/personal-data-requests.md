@@ -104,8 +104,8 @@ COMMIT;
 
 Run the export again to verify the result. Look up the captured audit IDs directly in
 `audit_logs` and check that they show the actor and event without the fields the
-script cleared. The [audit contract](../contracts/workspace-writer-inventory.md#audit-trail)
-defines the owner's exception.
+script cleared. [ADR-0009](../adr/0009-the-audit-trail.md)
+defines the audit trail rules.
 
 Approving an access request can name the new workspace after the requester. The
 script replaces each label that still matches the generated name or slug with a

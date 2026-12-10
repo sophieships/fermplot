@@ -17,10 +17,11 @@ A receipt and audit row account for each admission. A separate audit transaction
 records a refusal after the command rolls back. [Saltzer and Schroeder, The Protection
 of Information in Computer Systems (1975)](https://web.mit.edu/Saltzer/www/publications/protection/).
 
-Rule: `docs/contracts/workspace-writer-inventory.md`, "System commands", and
-`docs/contracts/jobs.md`, "Initiating authority".
+Rule: `docs/contracts/scientific-response-jobs.md`, "Response authoring, recompute, and refresh",
+and `docs/contracts/workspace-ownership.md`.
 
-The [job contract](../contracts/jobs.md#initiating-authority) specifies worker authority.
+The [response jobs contract](../contracts/scientific-response-jobs.md#response-authoring-recompute-and-refresh)
+specifies worker authority.
 
 ## Rejected options
 

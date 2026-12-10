@@ -29,7 +29,7 @@ that loads synthetic runs in bulk, added no audit entries for its runs
   the run export of an admin. No plot, calculation or retry uses it. A retry uses the
   receipt, and the browser uses the data revision (ADR-0001).
 
-Rule: `docs/contracts/workspace-writer-inventory.md`, "Audit trail".
+Rule: `docs/agents/write-path.md` and `docs/contracts/workspace-ownership.md`.
 
 ## Rejected options
 

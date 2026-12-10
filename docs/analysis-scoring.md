@@ -134,7 +134,7 @@ endpoints of their overlapping span. Formation comes from clean inventory change
 delivery plus the species withdrawn at each sample. Exposure integrates the clean
 biomass amount over the dense simulation clock, including the change in amount at each
 withdrawal. The evaluator estimates those same quantities from the exported assays and
-online readings using its [balance rules](contracts/reactor-balance.md#specific-rates).
+online readings using its [balance rules](contracts/reactor-balance.md#balance-quantities).
 
 The limits use the closure calibration rule and seed offsets, with the held-out offset
 of 41,890,000. [Specific-rate scores and limits](evidence/2026-12-07-specific-rate-scoring.md).

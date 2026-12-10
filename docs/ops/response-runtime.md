@@ -4,7 +4,7 @@ The `worker` compose service (`python -m app.workers`) runs scientific jobs besi
 ingestion (`workers/job_threads.py`). Response jobs, artifact materializations and response
 previews each have a loop thread. Each thread claims one job at a time and runs its body
 in the worker process. The `jobs` table holds all three kinds. They use the same loop
-code as every other job kind (`docs/contracts/jobs.md`).
+code as every other job kind (`docs/contracts/scientific-response-jobs.md`).
 
 A fourth thread, the reaper, recovers jobs that no loop in this process is running.
 It also deletes ended preview jobs and expired preparation admissions. A fifth thread
@@ -128,4 +128,4 @@ An artifact materialization request retries `lease_expired`, `worker_stopped` an
 `busy_contention`, within the same three attempts. It fails at once with
 `sql_deadline_exceeded` when the reaper ends its snapshot past the SQL deadline. A request
 with a cancellation ends `cancelled` whatever code its claim ended with. Its other codes
-are in `docs/contracts/jobs.md` and `docs/contracts/artifacts.md`.
+are in `docs/contracts/scientific-response-jobs.md` and `docs/contracts/artifacts.md`.

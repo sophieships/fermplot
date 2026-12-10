@@ -74,8 +74,8 @@ The public demo is https://alpha.fermplot.com/demo: a read-only viewer session i
 | Compare | http://localhost:3100/analytics/compare | Empty state "Pick 2–12 runs to compare" with Add runs; then a metric picker and overlaid series |
 
 After a fresh seed, every page shows a yellow "Observations withheld: metric catalogue changed"
-banner with a Review and repair button. The seeded catalog causes the banner. Your
-change does not cause it. Other pages include `/experiments`, `/data-library` and
+banner with a Review and repair button; this comes from the seeded catalog, not from local
+changes under test. Other pages include `/experiments`, `/data-library` and
 `/data-library/metrics`, `/artifacts`, `/boards`, `/reports`, and `/templates`.
 
 Upload without a browser:

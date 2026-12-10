@@ -1,7 +1,7 @@
 # Ingestion worker liveness and audit contention
 
 Ingestion runs as the `ingestion` kind of the shared job loop
-([job contract](../contracts/jobs.md)). Its queue state is the `jobs` row with the
+([response jobs contract](../contracts/scientific-response-jobs.md#job-execution-leases-and-fencing)). Its queue state is the `jobs` row with the
 generation's id. The lease token protects the transaction that saves ingestion results.
 The token does not limit elapsed attempt time, because ingestion sets no SQL or wall
 deadline. Each claim runs on its own worker engine with a 15-minute idle-in-transaction
@@ -71,7 +71,7 @@ The shared job loop already has what a bounded attempt needs. It sets a SQL dead
 a wall deadline at the claim and never renews them. The watch thread cancels and then
 terminates the registered science backend. The next heartbeat detects a cancellation.
 The reaper fails a job past its wall deadline only once its backend is gone
-([job contract](../contracts/jobs.md)). The ingestion kind uses none of them yet.
+([response jobs contract](../contracts/scientific-response-jobs.md#job-execution-leases-and-fencing)). The ingestion kind uses none of them yet.
 
 Neither worker session timeout sets a suitable elapsed-time budget by itself. Backend
 registration lets the watch thread and the reaper end that session and no other

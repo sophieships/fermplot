@@ -1,454 +1,291 @@
 # fermPlot glossary
 
-Terms for fermentation data and the work people do with it. Use one term per concept
-in code, UI text and documentation. The names after _Avoid_ are synonyms to leave out.
+Standard domain and system vocabulary for fermPlot. Use one term per concept across code, UI text, and documentation. Avoid the synonyms listed after _Avoid_.
 
-## Workspaces and runs
+## Workspaces and identity
 
 **Workspace**:
-One team's area for runs, experiments, artifacts, boards and their evidence. A person
-uses these records through their membership in one workspace at a time.
+An isolated team area within one deployment. A workspace owns runs, experiments, files, observations, artifacts, boards, reports, and receipts. Users access workspace records through an active workspace membership selected via `X-Workspace-ID`.
 _Avoid_: tenant, project
 
 **Role**:
-The actions a person can take in a workspace. Each role includes the actions above it.
+The permission level assigned to a workspace membership. Each role includes the permissions of the roles above it.
 
-- `viewer`: reads the data of the workspace.
-- `technician`: also uploads files, adds data to runs, and makes charts and boards.
-- `scientist`: also corrects data, plans and analyzes experiments, and publishes reports.
-- `admin`: also archives runs and experiments, and reads the audit trail.
+- `viewer`: reads workspace data.
+- `technician`: uploads files, imports observations, edits run records, and authors artifacts and boards.
+- `scientist`: curates observations, plans and analyzes experiments, and publishes reports.
+- `admin`: archives runs and experiments, revokes workspace credentials, and reads the workspace audit trail.
 
-Editing the shared catalog requires a separate [platform admin grant](docs/agents/write-path.md#platform-and-credential-writes).
+Modifying the global catalog or deployment settings requires a separate platform admin role.
 
-See [system identity](docs/glossary/workspaces.md#workspace-authority) for internal response work.
+**System identity**:
+The internal service principal used by fermPlot to refresh stale response results within the owning workspace. It has no API key and no workspace membership.
+
+**Catalog**:
+The deployment-wide reference list of metrics, units, organisms, and chemical species. Metrics and units are versioned.
+
+## Runs and sampling
 
 **Run**:
-One fermentation in one vessel. A run belongs to one workspace. It belongs to one experiment
-or to no experiment.
+A single fermentation or culture executed in one bioreactor vessel. A run belongs to one workspace and to zero or one home experiment.
 _Avoid_: experiment, batch, trial
 
 **Organism**:
-The taxonomic species that a run grew. The shared organism catalog gives its code,
-scientific name and NCBI Taxonomy ID. Use that ID to join published data to an organism.
+The taxonomic species cultured in a run, keyed by its NCBI Taxonomy ID in the global organism catalog. Published reference data joins to an organism by NCBI Taxonomy ID rather than by name.
 
 **Strain**:
-Free text for a strain or cell line within a run's organism. A run needs an organism
-before it can name a strain. Example: Cricetulus griseus with the strain `CHO-K1`.
+Free text naming a strain or cell line within a run's organism (for example, `CHO-K1` under *Cricetulus griseus*). A run requires an organism before a strain can be recorded.
+
+**Operation mode**:
+The declared bioreactor operating regime of a run, such as `batch`, `fed_batch`, `continuous`, or `perfusion`.
 
 **Time origin**:
-The instant that is 0 h for a run. fermPlot measures elapsed time from it for timestamped
-readings. A reading from an elapsed-time column keeps its hour on the source's clock.
-A scientist can declare the origin. Without a declaration, fermPlot derives it from the
-earliest absolute timestamp in successful time-series ingestion.
+The reference timestamp representing 0 h for a run. Elapsed time for timestamped readings is measured from this origin. A scientist can declare the origin explicitly; otherwise fermPlot derives it from the earliest absolute timestamp among successful time-series ingestions.
 
-A scalar response needs both a declared run origin and a recorded clock alignment to
-place a timestamped event on an elapsed-only source. The alignment matches the source's
-0 h to the run's 0 h.
+To place an absolute timestamped event onto an elapsed-time-only source, a scalar response requires both a declared run origin and a recorded **clock alignment** matching the source's 0 h to the run's 0 h.
 
 **Event**:
-Something a person records on a run, such as inoculation or the start of feed. An event
-usually has a time, but a person can save it without one.
+A recorded operational milestone on a run, such as inoculation, induction, feed start, or harvest. An event carries an **event kind** (a stable catalog code, or `unassigned`), a **source label** (the original text supplied by the user or file), and an optional timestamp or elapsed hour.
 
 **Phase**:
-A named interval a person records, such as the feed phase. Events and phases mark run
-times separately from observations.
+A named time interval recorded on a run, such as an exponential growth phase or feed phase.
+
+**Trigger**:
+The elapsed time or measured criterion that initiates a transfer, feed, or induction event.
 
 **Sample**:
-Material that a person took from a run at one time.
+A discrete aliquot of culture broth withdrawn from a vessel at a recorded time for offline analysis.
 
-## What is measured
+**Aliquot**:
+A prepared subsample taken from a physical sample for an analytical assay.
+
+**Injection**:
+A single instrument measurement performed on an aliquot, such as one HPLC injection from a sample vial.
+
+**Repeat ordinal**:
+A positive integer distinguishing repeated assay measurements of the same aliquot or sample.
+
+**Run status**:
+The operational and archival state of a run record, independent of the biological state of the fermentation:
+
+- `draft`: initial state before a measurement channel or assay result is stored, or after restoration without data.
+- `completed`: the run holds at least one stored measurement channel or assay result.
+- `archived`: set aside by a workspace admin. Observations and existing bindings remain intact, but experiment calculations exclude the run and new bindings are refused.
+- `running`: reserved status not assigned by current writes.
+
+## Observations and quality
 
 **Metric**:
-A quantity that a lab measures on a run. Examples: biomass, glucose, dissolved oxygen.
+A measured or derived physical quantity tracked on a run, such as dissolved oxygen, biomass concentration, or glucose concentration.
 _Avoid_: parameter, variable, signal
 
 **Unit**:
-The unit of measurement of a number. Example: in "glucose 4.2 g/L", the unit is g/L.
+The unit of measurement associated with a numeric value, such as `g/L` or `mmol/(L·h)`.
 _Avoid_: scale
 
-**Catalog**:
-The shared list of metrics, units, organisms and species. Metrics and units have versions.
-
 **Observation**:
-One recorded value of one metric on one run. An observation is a reading or an assay
-result.
-_Avoid_: measurement, data point, data row
+One recorded value of a metric on a run, either a time-series **reading** or an offline **assay result**.
+_Avoid_: measurement, data row
 
 **Reading**:
-An observation from a time-series file: the value of one metric at one time. Example:
-dissolved oxygen 41 % at 12.5 h. A reading can have no number.
+An observation imported from a time-series file, recording a metric value at a specific time (for example, dissolved oxygen 41 % at 12.5 h). A reading can have a non-numeric value condition.
 
 **Assay result**:
-An observation that a laboratory reports for one sample. It can hold a number, a limit
-such as "less than 0.1 g/L", text or structured data. A scalar response keeps the limit
-as evidence and excludes it from numeric calculations. A person uploads an assay sheet
-or enters results one at a time.
-
-**Aliquot**:
-A portion of a sample prepared for an assay.
-
-**Injection**:
-One instrument reading from an aliquot, such as one HPLC injection from a vial.
-
-**Repeat ordinal**:
-A positive number that distinguishes a repeat assay reading when recorded.
+An offline analytical observation reported for a sample. An assay result can store a finite number, a censored limit (such as `< 0.1 g/L`), text, or structured data. Scalar responses retain censored results as evidence and exclude them from numeric averages and slopes.
 
 **Titer**:
-Product mass or activity per volume of broth. A [titer basis](docs/contracts/scientific-specifications.md#titer)
-identifies how the lab reported the product.
+Product concentration or activity in a culture. A [titer basis](docs/contracts/scientific-specifications.md#titer-and-harvest-titer) specifies how the assay reports product:
 
-- **Concentration** measures product mass per volume of broth.
-- **Cell content** measures product mass per dry cell mass.
-- **Mass fraction** measures product mass per broth mass.
-- **Active titer** measures product activity per volume of broth.
+- **Concentration**: product mass per volume of broth (g/L).
+- **Cell content**: product mass per dry cell mass (g/g DCW).
+- **Mass fraction**: product mass per broth mass (wt%).
+- **Active titer**: product activity per volume of broth (for example, U/mL).
 
 **Value condition**:
-The kind of entry a file gives for a reading. The curated form keeps this condition
-through point corrections.
+The lexical and numeric classification of an ingested reading, preserved through point corrections:
 
-- `finite`: a number.
-- `nan`: "not a number".
+- `finite`: a finite numeric value.
+- `nan`: not a number.
 - `pos_inf`: positive infinity.
 - `neg_inf`: negative infinity.
 - `blank`: an empty cell.
-- `invalid_lexical`: text that fermPlot cannot read as a number.
+- `invalid_lexical`: text that cannot be parsed as a number.
 
 _Avoid_: quality, status, flag
 
 **Quality**:
-A label that plots and calculations use to select eligible observations.
+The eligibility label governing whether plots and calculations include an observation:
 
-- `good`: default plots and responses include eligible values.
-- `suspect`: a check failed or a person doubts the value. Default plots include it.
-  A plot's quality filter can omit it. A response must ask for it explicitly.
-- `bad`: plots omit it by default. Responses exclude it.
+- `good`: included by default in plots and responses.
+- `suspect`: flagged by validation checks or a scientist. Included in default plots unless filtered out; excluded from responses unless explicitly selected.
+- `bad`: excluded from default plots and all responses.
 
-Time-series ingestion assigns `good` or `suspect`. A scientist or admin can change a
-reading's quality. An assay sheet sets its results' quality on import. A technician
-can enter an assay result with `bad` quality. Curation applies to readings.
-
-## How data enters a run
+## Data ingestion and storage
 
 **Source**:
-One uploaded file as it applies to one run. A time-series file gives readings. An assay
-sheet gives assay results. Splitting a file across runs creates one source for each run
-the uploader selects. A manual assay result has no source file.
+One uploaded file scoped to one run. A time-series file produces readings; an assay sheet produces assay results. Splitting a multi-run file creates one source per selected run. Manually entered assay results have no source file.
 
 **Channel**:
-One series of values in a source. Example: the dissolved oxygen column of a bioreactor
-export. An assay source has one channel, which holds all its assay results.
+One time-ordered series of values within a source, such as a single probe column in a bioreactor export. An assay source has one channel holding its assay results.
 
 **Acquisition**:
-The observations of one run that come from one of these:
+A single logical stream of observations on a run originating from one of:
 
-- one channel of a time-series source, or several channels a person explicitly maps to
-  the same acquisition, such as one probe logged in two files;
+- one time-series channel, or multiple channels explicitly mapped to the same acquisition (such as one probe split across two export files);
 - one assay source;
-- the manual assay results for one metric and method, or an individual historical
-  manual entry.
+- manual assay results sharing a metric and method, or an individual legacy manual entry.
 
-An import assigns each observation to an acquisition of its own kind. Two pH probes in
-one vessel give separate acquisitions and plot series. A scalar response selects one
-acquisition for each run.
+Two physical probes measuring the same metric in one vessel form separate acquisitions and separate plotted series. A scalar response selects one acquisition per run.
 
 **Technical replicate**:
-One of several observations of the same quantity at the same time on one run, such as
-three injections from one HPLC vial. fermPlot keeps accepted repeat observations
-separately. It refuses duplicate absolute timestamps within one time-series channel.
-The response method determines how to use repeated observations. A mean can use several.
+Repeated measurements of the same quantity on the same run at the same time (for example, triplicate HPLC injections from one vial). fermPlot stores repeated assay observations separately and refuses duplicate absolute timestamps within one time-series channel.
 
 **Ingestion**:
-Reading a source file and storing its observations. A new source queues ingestion.
-A duplicate upload can reuse the source or its active job. To **reprocess** a source
-is to ingest it again.
+The asynchronous process of parsing a source file, resolving metrics and units, and writing observations. **Reprocessing** ingests an existing source again.
 
 **Generation**:
-The observations from one successful ingestion of a source. Reprocessing publishes a new
-generation and deletes the old one in the same transaction. A failed reprocess leaves the
-current generation in place.
+The complete set of observations produced by one successful ingestion of a source. Reprocessing atomically commits a new generation and deletes the previous generation in the same transaction; a failed reprocess leaves the existing generation intact.
 _Avoid_: version, batch, import
 
 **Metric mapping**:
-The metric, unit and unit evidence for one channel, or a rule to ignore the channel.
-Example: the column "DO [%]" maps to dissolved oxygen in %.
+The assignment of a source channel to a catalog metric, unit, and unit evidence, or a rule ignoring the channel.
 
 **Unit evidence**:
-The facts that show why fermPlot gave a channel its unit. Example: the header
-"Glucose [g/L]".
+The recorded basis for a channel's assigned unit, such as a column header (`Glucose [g/L]`) or an approved catalog plan.
 
 **Layout profile**:
-Rules for reading a lab file's format, header, units, number format and columns. The
-source keeps its layout as part of its interpretation.
+A declarative parsing specification for tabular files, defining file format, header rows, column roles, unit locations, and number formatting.
 
 **Source profile**:
-A workspace's layout profile and optional channel rules for one type of lab file.
-Each change makes a numbered revision. A person approves or rejects a revision once.
-Approval applies to the preview the person reviewed. An upload can use an approved
-revision, an inline layout or the default parser.
+A versioned workspace record pairing a layout profile with optional channel mapping rules for a recurring instrument export format. Revisions are proposed and approved or rejected once against a reviewed preview.
 _Avoid_: template, parser config, import preset
 
 **Layout fingerprint**:
-A code from the file's header and layout that helps find matching source profiles.
-Upload review preselects a sole match. When several match, the uploader can choose one.
-The uploader can also make a new profile.
-
-## Stored forms and corrections
+A deterministic hash derived from a file's header and layout structure, used to match incoming uploads to approved source profiles.
 
 **Layer**:
-One of three forms of a reading, from the file to the plot. An assay result has no
-layers.
+One of three stored representations of a time-series reading (assay results do not use layers):
 
-- **Raw**: the reading as the file gave it, with its row and column in the file.
-- **Normalized**: the reading after fermPlot identified its metric and its unit, where
-  that was possible.
-- **Curated**: the normalized reading with the curations of a scientist. fermPlot plots
-  this form and uses it in calculations.
-
-A reading needs a mapped metric. An unresolved or incompatible mapped unit blocks
-curation. A mapping can have no unit, for example after a scientist clears a unit fermPlot
-does not recognize. If the metric has no default unit either, fermPlot can still curate
-the reading without one. Ingestion
-creates this form without a scientist reviewing each reading.
+- **Raw**: verbatim value text and source coordinates as parsed from the file.
+- **Normalized**: value converted to the mapped metric's canonical unit, when unit resolution succeeds.
+- **Curated**: normalized value combined with active scientist curations. Plots, exports, and calculations read this layer.
 
 **Curation**:
-A recorded action of a scientist on the readings of a run. The actions are:
+An auditable scientist action modifying how observations are interpreted without overwriting raw or normalized layers:
 
-- mark a reading `suspect` or `bad`, or remove that mark;
-- change the number of a reading;
-- change the metric of a channel, after which fermPlot reprocesses the source;
-- add a deviation note;
-- reverse an earlier curation.
-
-Point corrections preserve the raw and normalized forms. A remap creates a new
-generation. Reprocessing reapplies eligible corrections for that source and records why
-any could not carry over. Deviation notes stay in the action history. A scientist cannot
-reverse a reversal.
-
-**Deviation note**:
-A note that a scientist adds to readings to record something unusual. It changes no
-value. Example: "foam-over at 30 h".
+- changing a reading's quality (`good`, `suspect`, `bad`);
+- overriding a reading's numeric value;
+- remapping a channel to a different metric (triggering source reprocess);
+- attaching a **deviation note** (an annotation that changes no value, such as *"foam-over at 30 h"*);
+- reversing a prior curation action (reversals themselves cannot be reversed).
 
 **Data revision**:
-A counter on a run. When fermPlot saves a change to the run's scientific inputs, the
-counter increases once, even if many observations change. Examples include the following.
-
-- a new generation;
-- a curation that changes a number, a quality or a metric;
-- a change to an event, a phase, a sample or an assay result;
-- a change to the run's time origin, organism or strain;
-- aligning a source's clock with the run's or withdrawing that alignment.
-
-Renaming, editing the description, changing status or adding a deviation note leaves the
-revision alone. Archiving can change an experiment comparison at the same run revision.
-A scientific read takes its rows and revision from one database snapshot. Live run reads
-serve the current revision.
+A monotonic per-run integer counter incremented once per committed command that changes a run's scientific inputs (ingestion, value/quality/metric curation, events, phases, samples, assays, time origin, clock alignment, organism/strain, volume, gas, solutions, or calibrations). Metadata edits such as renaming, status changes, and deviation notes do not increment the data revision.
 _Avoid_: version, updated-at, ETag
 
 **Audit trail**:
-The append-only record of data changes. An action can record before and after values.
-Large snapshots keep a preview. Workspace admins can read their workspace trail.
-Platform admins can also read workspace entries through the platform audit endpoint.
+The append-only database record of state-changing commands, carrying actor attribution and before/after snapshots. The application database role has insert and read privileges only.
 _Avoid_: audit ledger, audit log
 
-**Run status**:
-A label for the run's data and archive state.
-
-- `draft`: the starting status. A draft can already hold manual assay results. A
-  scientist can restore an archived run to draft.
-- `completed`: the run has a stored measurement channel or assay result. Successful
-  ingestion can complete a draft. A scientist can also restore an eligible archived run
-  as completed, including a run with only manual assays. The fermentation can still
-  be in progress.
-- `archived`: an admin set the run aside. It keeps its data, experiment and existing binding.
-  Experiment calculations leave it out, and it cannot take a new binding.
-- `running`: a reserved status. Current writes never move a run into it.
-
-## Species balances
+## Material balances and stoichiometry
 
 **Species**:
-What a balance counts, such as glucose, ethanol or biomass. A metric that reports an
-amount can name the species it measures.
+A chemical or biological component tracked in a material balance, such as glucose, ethanol, oxygen, carbon dioxide, or biomass.
 
 **Ingredient**:
-What a lab weighs out, such as ammonium sulfate. One mole of ammonium sulfate gives two
-moles of ammonium. The main closure ratio counts an unassayed ingredient as used up only
-when `used_by_cells` is `yes`. A separate ratio also counts the known contributions of
-ingredients with `no` or `not_known` as used up. For example, yeast extract with unknown
-use adds its carbon only to the second ratio's input.
+A weighed medium or feed reagent (such as ammonium sulfate or yeast extract) that supplies one or more chemical species. In elemental closures, an unassayed ingredient counts as consumed in the primary ratio only when `used_by_cells` is `yes`.
 
 **Composition**:
-A formula with its charge. Only an empirical formula can include an ash fraction.
-A molecular formula uses whole counts and `·`, `*` or `.` between parts, such as the water
-of a hydrate.
-An empirical formula uses decimal counts per carbon mole. Without a formula, a composition
-can give **element fractions**, such as grams of carbon or nitrogen per gram of ingredient.
-The **ash fraction** is the share of dry mass the formula does not describe.
+The elemental specification of a species or ingredient, stated in one of three forms:
+
+- a molecular formula with integer atom counts and optional hydrate notation (`·`, `*`, or `.`);
+- an empirical formula with decimal atom counts per carbon mole and an optional **ash fraction**;
+- explicit **element fractions**, such as grams of carbon or nitrogen per gram of ingredient.
 
 **Degree of reduction**:
-The moles of electrons one mole gives up on oxidation to CO2, H2O, NH3, phosphate and
-sulfate. For those elements it is `4C + H - 2O - 3N + 5P + 6S - charge`. K, Na, Mg, Ca and
-Cl contribute by their fixed valence. Element fractions and formulas with other elements
-have no degree of reduction here.
+The number of available electron equivalents per mole of a compound upon complete oxidation to CO₂, H₂O, NH₃, phosphate, and sulfate: `γ = 4C + H − 2O − 3N + 5P + 6S − charge`, with fixed-valence contributions for K, Na, Mg, Ca, and Cl.
 
 **Solution**:
-A liquid added to the vessel with a stated composition, such as a medium, feed, base
-or inoculum. A declaration belongs to one run.
+A liquid stream added to a vessel with a declared composition, such as batch medium, nutrient feed, base, or inoculum. Solutions are delivered either through a time-series channel (mass, volume, rate, or **bottle scale**) or through discrete **stated additions** at specified elapsed hours.
 
 **Bottle scale**:
-A scale that weighs the bottle a pump draws solution from. Its readings give the mass
-remaining in the bottle.
-
-**Addition**:
-A quantity that enters the vessel at a stated time. A balance takes the mass of each
-species in the addition, such as the glucose in a bolus.
-
-**Stated addition**:
-An amount of a solution put into the vessel at a stated elapsed hour, for a solution
-delivered through additions instead of a channel.
+A gravimetric scale weighing a feed reservoir bottle. Cumulative mass delivered is computed from mass loss across readings, with explicit tare resets at declared bottle-change times.
 
 **Calibration**:
-A factor a run declares for one optical density metric. It gives grams of dry cell
-weight per liter of broth for each unit of the reading.
+A run-scoped conversion factor for an optical density metric, stated in grams of dry cell weight per liter of broth per canonical optical density unit (`g_per_l_per_unit`).
 
 **Species balance**:
-An account of one species over an interval. The terms are the amounts at the start and
-end and the amounts delivered, withdrawn in samples or removed by another route.
+An unsteady-state material account of one species over an interval, combining inventory change, delivered mass, sample and harvest withdrawals, and non-sample removals.
 
 **Closure**:
-For carbon, nitrogen or electrons, the amount formed divided by the amount consumed on
-the net-conversion basis. For mass, the calculated end mass divided by the measured end
-mass on the inventory basis. The signed unaccounted amount gives the difference between
-the corresponding amounts.
+For carbon, nitrogen, or electrons, the net-conversion ratio of total element formed to total element consumed (`formed / consumed`). For total broth mass, the inventory ratio of calculated end mass to measured end mass. Both report the signed unaccounted amount alongside the ratio.
 
-**Broth** and **liquid**:
-Broth is the liquid and cells in the vessel, excluding gas. Liquid is the cell-free part.
-The **liquid fraction** is the liters of liquid per liter of broth, above zero and at most
-one. Multiply a liquid-basis concentration by this fraction to get a broth-basis value.
+**Broth**, **liquid**, and **liquid fraction**:
+**Broth** is the gas-free mixture of liquid and suspended cells in the vessel. **Liquid** is the cell-free supernatant. **Liquid fraction** (`φ`, in `(0, 1]`) is the volume of liquid per volume of broth; multiplying a liquid-basis concentration by `φ` yields the broth-basis concentration.
 
 **Working volume** and **gas hold-up**:
-Working volume is the broth volume. Its series names its source, such as a probe, mass
-over density, a controller, or a reconstruction from additions and withdrawals.
-Gas hold-up is the gas share of the aerated volume. Gas raises the measured level.
+**Working volume** is the ungassed broth volume in the vessel, declared with its source (measured ungassed volume, tared mass over density, controller volume, or reconstructed volume). **Gas hold-up** is the gas volume fraction in aerated broth, which raises a level probe above the ungassed broth volume.
 _Avoid_ for working volume: level, fill volume
 
-## Experiments
+## Experiments, analysis, and evidence
 
 **Experiment**:
-A set of runs that a scientist plans and compares. An experiment has a design: its factors,
-its planned units and their factor values. Older text may say "study".
+A planned collection of runs designed to evaluate factor effects on one or more responses. Older code and payloads occasionally use the term "study".
 _Avoid_: campaign, project
 
-**Analysis plan**:
-An experiment's analysis declarations and pinned conventions.
-
-**Revised after results were available**:
-A revision a scientist saves when the experiment already has a published response result.
-
-**Correction**:
-A revision marked by its author with evidence.
-
 **Factor**:
-A process input that an experiment changes on purpose. A factor is numeric, such as
-temperature or feed rate, or categorical, such as strain.
+An input variable intentionally varied across an experiment, declared as either numeric (such as temperature or feed rate) or categorical (such as strain).
 
 **Planned unit**:
-One fermentation that the design of an experiment plans, with its factor values. At most one
-run fills a planned unit at one time. Example: a design with three fermentations at
-30 °C and three at 37 °C has six planned units.
+One experimental run slot defined in an experiment design, carrying planned factor values and a replicate declaration. At most one run is bound to a planned unit at a time.
 _Avoid_: design unit, experimental unit
 
 **Factor value**:
-The planned factor value is the value the design specifies for a planned unit. A recorded
-factor value belongs to the binding of the run that produced it. If a different run fills
-the unit, it keeps the unit's planned value and has its own recorded value once entered.
+A factor setting for a planned unit. The **planned factor value** is specified by the design; the **recorded factor value** belongs to the bound run and never silently inherits the planned value.
 _Avoid_: condition, level, setpoint
 
 **Treatment**:
-Runs that fill planned units in one experiment with the same complete planned factor values.
-Blocks and replicate groups pool into the same treatment.
+Runs bound to planned units in one experiment that share identical complete planned factor values. Blocks and replicate groups pool into the same treatment.
 
-**Replicate**:
-One of several planned units with the same planned factor values. A replicate can stay
-empty. Each filled replicate has its own run.
-_Avoid_: biological replicate
+**Replicate** and **replicate kind**:
+Multiple planned units sharing the same planned factor values. Each planned unit declares a **replicate kind** governing how Effects models count it:
 
-**Replicate kind**:
-When authoring a design, a scientist declares how to count a planned unit in factor effects.
-
-- `independent` declares an independent fermentation. The fit counts it once.
-- `grouped` declares a shared preparation, such as a seed culture. The scientist names the
-  replicate group. Eligible members must share a block and planned factor values. The fit
-  averages available responses in the group on the declared raw or log scale and uses that
-  mean once.
-- `unspecified` leaves the replicate kind undeclared. An eligible unit with this kind
-  prevents a fit, as does an eligible `grouped` unit without a group.
-
-Frozen prepared payloads can carry `biological` or `technical`. The reader interprets
-them as `independent` and `grouped`, respectively.
+- `independent`: an independent biological replicate; counted as one experimental unit.
+- `grouped`: runs sharing a common preparation (such as one seed train), identified by a replicate group name; averaged on the analysis scale into one experimental unit.
+- `unspecified`: undeclared replicate structure; blocks inferential model fitting until declared.
 
 **Binding**:
-The link between one run and one planned unit. A scientist makes it when the scientist
-assigns the run to the planned unit. When a scientist removes the run, fermPlot ends the
-binding and keeps it as history.
+The link assigning a run to a planned unit. Unbinding closes the binding and retains it in history.
 
 **Reference run**:
-A run that an experiment shows for comparison. The run does not belong to that experiment.
+An external run included in an experiment view for visual comparison without changing its home experiment or entering inferential fits.
 
 **Experiment status**:
-A label on an experiment that tells you where the experiment is in its life. A scientist can change
-the design while the experiment is `planned` or `active`.
+The lifecycle state of an experiment:
 
-- `planned`: the experiment has not started.
-- `active`: the experiment has started. A scientist starts it. The first run that a scientist
-  assigns to a planned unit, or moves into the experiment, also starts it.
-- `completed`: a scientist wrote a conclusion and completed the experiment. Nobody can change
-  the design until a scientist opens the experiment again.
-- `archived`: an admin set the experiment aside. fermPlot does not delete it. An admin can
-  restore it.
+- `planned`: design editable, experiment not started.
+- `active`: started explicitly or by binding or moving the first run; design remains editable.
+- `completed`: design frozen with a **completion snapshot** until reopened.
+- `archived`: set aside by an admin without deletion.
 
-**Completion snapshot**:
-A fixed copy of the conclusion, design, runs and available response evidence at experiment
-completion. The snapshot keeps incomplete cells when the response matrix is available.
-A scientist completing with incomplete evidence acknowledges it and gives one reason
-for the completion.
+**Analysis plan**:
+An immutable, versioned record of an experiment's analysis declarations (model terms, factor codings, split-plot strata, equivalence targets, response limits) pinned to one organization convention version. A revision saved after published response results exist is marked **revised after results were available**; an author can also mark a revision as a **correction** with supporting evidence.
 
-## Analysis choices
-
-See [Analysis choices](docs/glossary/analysis-choices.md).
-
-## Responses
+**Analysis choice**:
+Any setting or fixed rule that affects a computed number or statistical claim, classified in the code register as a **guarantee** (fixed invariant), **default** (rule-selected value or method), or **declaration** (user- or source-supplied fact).
 
 **Response**:
-A quantity an experiment compares across runs and the method that calculates it, such as
-maximum titer. A change to the method makes a new response version. An experiment with active
-responses has exactly one active primary response.
+A versioned scalar or balance calculation evaluated across the runs of an experiment (for example, harvest titer or biomass yield). Every experiment with active responses has one primary response.
 
 **Response result**:
-A response's evaluation outcome for one run.
+The evaluation outcome of one response on one run: `value` (numeric scalar), `bounded` (interval bounds from left-censored substrate assays), `missing`, `incompatible`, or `ambiguous`. Non-value outcomes carry a closed `reason` code. Each published result stores **retained inputs** (observations, window, units, run revision, catalog fingerprint, and method version) for inspection and deterministic replay.
 
-- `value` carries a number, such as maximum titer of 4.1 g/L for run R-12.
-- `missing` means the run has no value that the method can use.
-- `incompatible` means the method cannot use the run's values or the window it needs.
-- `ambiguous` means the method cannot choose an input, such as an acquisition or an
-  occurrence of a repeated event.
+**Artifact**, **artifact version**, and **saved output**:
+An **artifact** is a workspace-owned saved chart, response table, KPI summary, Effects outcome, or Markdown narrative. Each edit creates an immutable **artifact version**. A **saved output** (API name: `materialization`) is the frozen rendered payload of one version against specific run revisions and catalog fingerprints.
 
-A non-value outcome carries a separate `reason` code. For example,
-`no_candidate_within_tolerance` explains `missing`, and `event_untimed` explains
-`incompatible`. A prepared cell has a separate `freshness` field. A stale cell can
-still carry a retained value.
+**Board**:
+An editable, ordered layout of artifacts with captions and optional page breaks. Each board item either follows its artifact's current saved output or pins a specific saved output.
 
-**Response value change**:
-An immutable record of the previous and new outcomes and the causes of a changed
-result for the same response version and run.
-
-**Response job**:
-The background work that calculates one response result.
-
-**Retained inputs**:
-The observations, time window, units and method fermPlot keeps for a response result.
-They record the run revision and catalog fingerprint so a person can inspect or replay
-the calculation. A catalog change can make the result stale even at the same run revision.
-
-## Artifacts and boards
-
-See [Artifacts and boards](docs/glossary/artifacts-and-boards.md).
+**Report edition**:
+An immutable snapshot published by a human scientist from a board, freezing its saved outputs, order, captions, layouts, and narrative citations. Report editions are never edited or deleted; corrections publish a new edition.
+_Avoid_: snapshot

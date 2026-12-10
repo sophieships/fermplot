@@ -35,7 +35,7 @@ class IngestionJobOrigin(StrEnum):
 
 
 class IngestionActor(StrEnum):
-    """Who may move an ingestion job or its upload (``docs/contracts/ingestion-worker.md``)."""
+    """Who may move an ingestion job or its upload (``docs/contracts/measurement-rw.md``)."""
 
     WORKER = "worker"
     PIPELINE = "pipeline"

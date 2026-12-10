@@ -1,6 +1,7 @@
 """Record, stop and fence the scientific backend of a claim, each write fenced by the lease token.
 
-``docs/contracts/jobs.md`` holds the rules; ``job_queue`` holds the claim itself.
+``docs/contracts/scientific-response-jobs.md`` holds the rules; ``job_queue`` holds the claim
+itself.
 """
 
 from __future__ import annotations

@@ -1,413 +1,143 @@
-# Reactor balance
+# Reactor material balances
 
-The evaluator uses this pure module for [balance quantities on several inputs](scientific-specifications.md#balance-quantities-on-several-inputs-2026-11-16).
-Run opening declarations have their own API. Balance quantities are available through
-the evaluator and the run record builder.
+Unsteady-state material balances for open fed-batch and batch bioreactors, following section 6.1 of [Doran, *Bioprocess Engineering Principles*, 2nd edition](https://www.sciencedirect.com/book/9780122208515/bioprocess-engineering-principles). Because feeding, evaporation, and sampling alter vessel volume, concentration differences do not equal amounts formed or consumed, and ratios of concentration differences are not yields.
 
-`backend/app/services/balance/kernel/balance.py` computes quantities of an open reactor on
-amounts, from one `ReactorRecord` (`services/balance/kernel/record.py`). A fed and sampled vessel
-changes volume, so a concentration is not an amount and a ratio of concentration
-differences is not a yield.
+All series enter the balance in canonical units (`g`, `L`, `h`) on monotonic clocks with finite values.
 
-## Inputs
+## Vessel state and inputs
 
-The species balance follows the unsteady-state material balance in section 6.1 of
-[Doran, *Bioprocess Engineering Principles*, 2nd edition](https://www.sciencedirect.com/book/9780122208515/bioprocess-engineering-principles).
-Net formation is the change in inventory plus outflow minus inflow. For example,
-10 g/L of glucose in 2.000 L at inoculation and 5 g/L in 2.050 L at the end give
-inventories of 20.000 and 10.250 g. A feed of 0.050 L at 400 g/L delivers 20.000 g.
-With no withdrawals, net formation is 10.250 − 20.000 − 20.000 = −29.750 g.
+A reactor record contains:
 
-All series are finite and in canonical units (g, L, h), each on its own clock with times
-that never decrease. A record holds:
+- **Working volume `V(t)`:** gas-free broth volume in liters, paired with its declared source.
+- **Analytical withdrawals:** optional cumulative sampled volume `Vs(t)` in liters or discrete `(time, liters)` draw events.
+- **Harvests:** discrete `(time, liters)` partial and final harvest events. The first timed final harvest closes the balance window.
+- **Species concentrations `c(t)`:** mass per liter of broth, or per liter of liquid when paired with a liquid fraction `φ(t)` (liters of liquid per liter of broth, in `(0, 1]`).
+- **Delivered mass `F(t)`:** optional cumulative grams or discrete `(time, grams)` additions per species. Solution channels and stated additions for the same species sum over their shared coverage span.
+- **Initial charges:** optional `(time, grams)` opening charges (batch medium, inoculum), counted in the opening state rather than in delivered mass.
+- **Non-sample removals `R(t)`:** optional signed cumulative grams leaving the vessel outside liquid withdrawals (such as net CO₂ in off-gas).
+- **Unmeasured species sort:** `flow_only` (zero vessel inventory, such as O₂ or CO₂) or `unassayed` (added without concentration assay, such as yeast extract). A missing concentration is never treated as zero.
 
-- the working volume `V(t)`, the volume of broth in the vessel, in a form that declares
-  its source;
-- analytical sampling, optional, as a cumulative volume `Vs(t)` or a list of
-  (time, liters) pairs;
-- harvests, as a separate list of (time, liters) pairs for partial and final harvests.
-  The first timed final harvest is the latest possible reading in the balance window;
-- concentration `c(t)` per species, per litre of broth, or per litre of liquid when the
-  species has a liquid fraction `φ(t)`: the litres of liquid in one litre of broth;
-- mass delivered `F(t)` per species, optional: a cumulative series, or a list of
-  additions, one (time, grams) pair each. A solution channel and stated additions can
-  both deliver the same species; their masses add;
-- initial charges per species, optional: one (time, grams) pair per charge, such as
-  batch medium or inoculum;
-- mass removed `R(t)` per species, optional: the cumulative mass that left the vessel
-  other than in samples, such as carbon dioxide in the off-gas or ethanol stripped by the
-  gas stream;
-- a sort for a species with no concentration: `flow_only` or `unassayed`.
+### Working volume sources
 
-Species are the caller's keys. Unit conversion and the choice of which metric is which
-species belong to the caller. The pure balance uses concentrations and any liquid
-fractions that the caller supplies. In supported methods, the
-[v2 evaluator](scientific-specifications.md#biomass-from-optical-density-2026-12-02)
-uses a run calibration to convert admitted optical density readings to broth-basis
-biomass concentrations before calling the balance.
+A run declares at most one working volume source. There is no default; a run without a declaration returns `no_volume_channel`.
 
-**Working volume.** The form is the source, and there is no default:
-
-| Form | Source | Series |
+| Source | Required input | Rules |
 | --- | --- | --- |
-| `MeasuredVolume` | `measured` | litres from a level or volume probe, which reads `ungassed_volume` or `gassed_level` |
-| `WeightOverDensity` | `weight_over_density` | broth mass in grams on a tared scale, over a density |
-| `ControllerVolume` | `controller` | litres calculated by the controller |
-| `ReconstructedVolume` | `reconstructed` | litres calculated from the additions and withdrawals |
+| `measured` | Volume channel (`ungassed_volume` or `gassed_level`), optional density and evaporation | `gassed_level` is refused (`gassed_level`) because gas hold-up inflates apparent volume. |
+| `weight_over_density` | Tared broth-mass channel (`broth_mass_tared: true`) and positive density in g/L, optional evaporation | `V(t) = M(t) / ρ(t)`. Mass and density interpolate independently at `t`. |
+| `controller` | Controller-computed volume channel | Used as reported; cannot carry density or evaporation corrections. |
+| `reconstructed` | Reconstructed volume channel, `gas_and_evaporation` (`counted` or `not_counted`), optional density and evaporation | When `not_counted`, applies `V(t) − (CO₂_out(t) − O₂_in(t) + evap(t)) / ρ(t)` where inputs cover `t`. |
 
-Every result names the source (`volume_source`). The caller supplies the rebuilt
-series and any resolved [off-gas totals](reactor-gas.md).
-A gassed level is refused, because bubbles raise the level above the broth volume. A
-record with no volume is `no_volume_channel`; the module never assumes a constant volume.
+Density is declared as a measured series, a measured value over an inclusive `[start_hours, end_hours]` range, or a positive constant with a nonblank provenance string. There is no default density (`1.00 g/mL` is never assumed). For reconstructed volume corrections, the declared density takes precedence over the run's `broth_density` channel; missing correction inputs leave the supplied volume unchanged and record a `volume_warning`. Evaporation is declared as a nondecreasing cumulative gram series or a nonnegative constant rate in `g/h` (default zero if undeclared).
 
-**Reconstructed volume.** When the series is declared `not_counted`, working volume at
-time `t` is `V(t) − (CO₂ out(t) − O₂ in(t) + evaporation(t)) / ρ(t)` wherever the
-inputs cover the reading. The gas terms are signed cumulative net exchange in grams.
-Evaporation is cumulative grams from a channel or a constant rate multiplied by hours
-since elapsed hour zero. With no evaporation declaration the evaporation term is zero.
-The correction tries the declared density, then the run's broth-density channel.
+### Solutions and feed deliveries
 
-If a required correction input is unavailable at a reading, the balance uses the
-supplied volume there and records `rebuilt volume: gas exchange and evaporation not counted`
-in `volume_warning`. A `counted` series is used as supplied. `volume_correction`
-records the two gas totals, evaporation mass and density used at the balance's end time
-when a correction is applied there.
+A run can declare named liquid solutions with ordered composition lines. Each line specifies a species or ingredient (mass fraction, mass per volume, molarity requiring a catalog formula, or volume fraction requiring ingredient density) or a nested same-run stock solution by volume fraction without cycles. Mass fractions in a recipe must not exceed 1, and all recipes on a run must agree on `used_by_cells` for any shared species.
 
-**Density.** For weight over density, `V(t) = M(t) / ρ(t)`. The density is a measured
-series, a measured value with the time range it holds for (both ends included), or a
-declared constant with a text that says where the number comes from. There is no default
-density, and 1.00 g/mL is never assumed.
+A solution is delivered either via one time-series channel or via discrete stated additions (defaulting to `initial_charge` at `t ≤ 0` and `addition` at `t > 0`):
 
-**Sorts.** A flow-only species (oxygen, carbon dioxide) has no amount in the vessel. An
-unassayed species (yeast extract, an ammonium salt nobody measures) was put in, and nobody
-measures what is left. A missing concentration is never read as zero.
+- **Cumulative mass or volume channels:** must be nondecreasing over the balance interval (`decreasing_counter` on any drop).
+- **Bottle scale channels:** compute mass delivered as mass lost since the first reading, resetting tare at each declared bottle-change time (`change_hours`, strictly increasing). Within one bottle, an upward jump below `resolution_g` holds the delivered total; a jump at or above `resolution_g` returns `bottle_reversal`.
+- **Feed rate channels:** integrate by the trapezoid rule from zero at the first reading, scaled by `rate_basis`. `vessel` uses the logged whole-vessel rate, `current_volume` multiplies by `V(t)` at each rate reading, and `initial_volume` multiplies by `V(t_inoc)` at the unique timed inoculation event (`inoculation_event_missing` if absent or repeated).
+- **Basis conversions:** converting between weighed (per-gram) and volumetric (per-liter) delivery requires the solution's declared density (`solution_density_missing` if absent).
 
-## Clocks
+If both an explicit spec `delivered` role and a run solution supply the same species, the balance returns `delivered_twice`. Disjoint delivery channels for one species return `solution_deliveries_disjoint`.
 
-[Reactor balance clocks](reactor-balance-clocks.md) describes interpolation, the gap cap
-and the order of samples and additions.
+## Clocks, event ordering, and gap caps
 
-### Rate deliveries
+Each input series is read on its own clock. Online series (`V`, `Vs`, `F`, `R`, cumulative gas, evaporation) are linearly interpolated at each concentration observation time; a time outside `[first, last]` returns `no_online_bracket`. Offline density and liquid-fraction series interpolate linearly without a gap cap and return `no_offline_bracket` outside their bounds or `out_of_range` if `≤ 0` (or `φ > 1`). Repeated timestamps within any online series return `repeated_time`.
 
-[Rate deliveries](reactor-balance-clocks.md#rate-deliveries) use the working-volume
-basis declared for each feed rate.
+**Gap cap.** Every balance specification supplies a finite nonnegative `max_bracket_gap_hours` with no default. Any consecutive online segment wider than this cap that an interpolation or integral crosses returns `bracket_too_wide` with the segment bounds. Specifically, the cap governs:
 
-### Gas source
+- the bracketing segment around any interpolated online point lookup (exact hits use no segment);
+- every `Vs` segment overlapping the interval for channel withdrawal integrals `W`;
+- every `V` and `Vs` segment spanning fitted observations for channel growth corrections (and the `V` segment around each listed sample);
+- every feed-rate segment integrated for rate deliveries.
 
-[Gas source clocks](reactor-balance-clocks.md#gas-source) determine which series
-the closures read.
+Because `F(t₁) − F(t₀)` and `R(t₁) − R(t₀)` interpolate only at interval endpoints, interior segments of `F` and `R` are not gap-capped.
 
-### Counters
+**Event ordering at coincident timestamps.** By default (`sample_order_default:v1`), a reading at time `t` represents the vessel state immediately before samples and additions at `t`, so listed events on `[t₀, t₁]` are counted in `[t₀, t₁)`. When the volume source profile declares `reading_after_sample`, listed events are counted in `(t₀, t₁]`.
 
-`Vs` and every delivered amount are cumulative, so neither may fall inside
-the interval the balance reads it over. A reading below the one before it, on any segment
-that overlaps that interval, is `decreasing_counter` with the channel and the time of the
-reading it falls from; a listed sample or addition below 0 falls at its own time. An
-unassayed species' delivered amount is checked from its first reading, because its start
-amount reads all of it. The rule is strict: any decrease refuses, however small. The
-[balance input builder](run-solutions.md#the-balance-input) converts bottle weights to
-delivered amounts and flattens reversals below the stated resolution before the balance
-reads the series.
+*Reference example.* For volumes `2.000`, `1.900`, `1.800 L` and product concentrations `1.0`, `3.0`, `5.0 g/L` at `0`, `10`, `20 h` with three `0.100 L` draws at those times, net formation is `9.0 − 2.0 + 0.4 = 7.400 g` under `reading_before_sample` and `9.0 − 2.0 + 0.8 = 7.800 g` under `reading_after_sample`.
 
-A removed series, and the delivered amount of a flow-only species, are net exchange across
-the vessel: out minus in, or in minus out. Either may fall, for example where more oxygen
-leaves than enters, and is read as it is, never clipped.
+**Analytical sample share warning.** A single listed analytical draw exceeding 5% of pre-draw working volume (`sample_share_warning:v1`) emits a warning with its time and fraction; exactly 5% does not warn.
 
-## Quantities
+## Balance quantities
 
-**Amount in vessel.** `n(t) = c(t) · V(t) · φ(t)`, with `φ = 1` for a species read per litre
-of broth.
+### Inventory and net formation
 
-**Shared interval for yields and closures.** One call balances its named species over one interval: from the first
-to the last time inside the request at which every named species with a concentration was
-observed. Fewer than two shared times is `no_shared_interval`. A flow-only or unassayed
-species does not narrow the interval, and the liquid fraction does not either. The result
-reports the bounds.
+Amount in vessel at time `t`:
 
-### Opening amount for run formation
+```text
+n(t) = c(t) · V(t) · φ(t)        (φ = 1 for broth-basis concentration)
+```
 
-Run formation uses the species' opening inventory and closes at the last admitted assay
-by the requested end or the first timed final harvest, whichever is earlier. It needs a
-unique timed inoculation on the run's elapsed clock. It can close with one assay when
-zero was established at inoculation.
+Net formation over `[t₀, t₁]`:
 
-- **Measured.** `opening_assay_window:v1` takes the first admitted assay drawn from
-  inoculation through 4 h after it, inclusive. It multiplies the concentration by the
-  working volume and any liquid fraction at the draw. That draw starts the balance
-  interval. Evidence identifies the assay, the elapsed time, its distance from
-  inoculation and any zero declaration it overrode.
-- **Declared zero.** A declaration supplies zero at inoculation. The result retains the
-  declaration with its reason, actor and time. Removing it restores opening resolution
-  from the remaining evidence. See [Run data](run-data.md#opening-amount-declarations).
-- **Supplied later.** `opening_substrate_supplied_later:v1` supplies zero at inoculation
-  for a substrate the catalogue marks as used by cells when the record shows its first
-  supply strictly later and there is no opening assay or zero declaration. A positive
-  initial charge precludes the rule. A cumulative supply channel must show zero at or
-  before inoculation and stay at zero past it before the first increasing segment.
-  Evidence cites the rule and the first supply time or the start of that segment.
+```text
+Δn_net = n(t₁) − n(t₀) − (F(t₁) − F(t₀)) + W + (R(t₁) − R(t₀))
+```
 
-For a zero opening, the balance uses a zero concentration at inoculation for
-withdrawal interpolation. The supplied-later rule also anchors it at zero immediately
-before the first supply when that precedes the first assay. Sampling and harvests
-follow the same event order and mass accounting as other intervals.
+where `W` is withdrawn mass: `∫ c(t) φ(t) dVs(t)` integrated exactly on piecewise-linear segments by Simpson's rule for a `Vs` channel, or `Σ c(τ) φ(τ) v_τ` for discrete samples and partial harvests. Net consumption is `−Δn_net`.
 
-Without a unique inoculation on the run clock, formation refuses
-`inoculation_event_missing` with the run, species and recorded inoculation event count.
-With an inoculation time, it refuses `opening_amount_missing` with the run and species
-when no assay in the window, zero declaration or supplied-later rule establishes the
-opening. Later assays can give a closing amount or contribute to withdrawal accounting.
+*Worked example.* Glucose at `10 g/L` in `2.000 L` at inoculation (`20.000 g`) and `5 g/L` in `2.050 L` at end (`10.250 g`), with `0.050 L` of `400 g/L` feed (`20.000 g`) and no withdrawals, gives net formation `10.250 − 20.000 − 20.000 = −29.750 g` (`29.750 g` consumed).
 
-**Net formation over the interval.**
+For **run formation** (`net_formation:v1`), the balance closes at the last admitted assay in the window or the first timed final harvest (whichever is earlier), and requires a unique timed inoculation (`inoculation_event_missing` otherwise). Opening inventory resolves in strict precedence:
 
-    n(t1) − n(t0) − (F(t1) − F(t0)) + W + (R(t1) − R(t0))
+- **1. Measured (`opening_assay_window:v1`):** first admitted assay within `[t_inoc, t_inoc + 4 h]` inclusive, anchoring the interval start at that draw.
+- **2. Declared zero:** explicit zero declaration on the run with actor and reason.
+- **3. Supplied later (`opening_substrate_supplied_later:v1`):** zero at inoculation for a catalog substrate with no positive initial charge whose first positive delivery occurs strictly after inoculation.
 
-`W` includes analytical samples and harvests. A sampled volume channel contributes
-`∫ c φ dVs`. Listed withdrawals contribute `Σ c(τ) φ(τ) v`, each taking the
-concentration at its own time. A final harvest at the closing reading follows the
-declared order of events. Over a channel, each piece between the merged readings of `Vs`, `c` and `φ` is a quadratic in
-time, so Simpson's rule integrates it exactly. Broth removed by sampling is neither
-consumed nor formed. Delivered and removed are masses, so the liquid fraction does not
-change them. Consumption is negative formation. The result reports `withdrawal_source`:
-`channel`, `samples` or `not_supplied`; nothing is refused for `not_supplied`.
+Without one of these three sources, run formation returns `opening_amount_missing`.
 
-A flow-only species has start and end amounts of 0 and withdraws nothing. An unassayed
-species starts with its initial charges and the deliveries already included in the
-opening state. Its end amount, withdrawn amount and net formation are unknown.
+### Yield
 
-**Yield.** Net formation of one species over net consumption of another, over the two
-species' shared interval. Species are never compared over different spans. A species
-whose net formation is unknown gives `insufficient_observations`. A scalar yield requires
-positive consumption.
+Yield (`yield:v1`) is the net formation of one species divided by the net consumption of another over their **shared interval**. The shared interval runs from the first to the last time within the requested window at which every participating assayed species is observed (`no_shared_interval` if fewer than two shared times exist). A scalar yield requires positive consumption (`non_positive_consumption` otherwise).
 
 ### Volumetric productivity
 
-Volumetric productivity measures product formation per working volume per time, in
-g/(L·h). The volumetric rate convention follows Pauline M. Doran, *Bioprocess
-Engineering Principles*, 2nd edition, Academic Press, 2013.
+Volumetric productivity (`volumetric_productivity:v1`, in `g/(L·h)`) follows Doran (2nd ed., 2013). Every variant uses the prior harvest concentration at or before the `final_harvest` event and closes at the pre-harvest working volume `V_final` immediately before the final withdrawal.
 
-All variants use the [harvest titer](scientific-specifications.md#harvest-titer)
-event and prior selection for the closing concentration. The balance still closes at
-the event and uses the working volume immediately before the final withdrawal. It
-uses the same recorded withdrawal order as the other balances. The final withdrawal
-itself contributes no mass to the numerator because the closing amount includes it.
-
-| Variant | Interval | Amount added back | Denominator |
+| Variant | Interval | Withdrawn mass added back | Denominator |
 | --- | --- | --- | --- |
-| `final_pre_harvest` | Inoculation to final harvest | Earlier partial harvests | Final pre-harvest volume × elapsed hours |
-| `culture_average` | Inoculation to final harvest | Analytical samples and earlier partial harvests | Trapezoid integral of working volume over the recorded readings |
-| `production_phase` | Selected start event to final harvest | Earlier partial harvests within the interval | Final pre-harvest volume × elapsed hours |
-| `whole_cycle` | Inoculation to final harvest | Earlier partial harvests | Final pre-harvest volume × (elapsed hours + declared turnaround hours) |
+| `final_pre_harvest` | Inoculation to final harvest | Earlier partial harvests | `V_final · Δt` |
+| `culture_average` | Inoculation to final harvest | Analytical samples and earlier partial harvests | `∫ V(t) dt` (trapezoid rule over recorded readings) |
+| `production_phase` | Selected start event to final harvest | Earlier partial harvests in interval | `V_final · Δt` |
+| `whole_cycle` | Inoculation to final harvest | Earlier partial harvests | `V_final · (Δt + turnaround_hours)` |
 
-Each numerator subtracts the starting amount and product delivered from the time of
-that amount through harvest. Withdrawal mass is counted over the same span.
-A whole-run opening uses an admitted opening assay or a zero declaration with a
-reason. An opening assay after inoculation gives the amount at its draw time and
-the elapsed time still starts at inoculation. Without either source the balance gives
-`opening_amount_missing`. Production phase uses the amount at the selected event.
-A supernatant assay uses the run's declared liquid fraction for all concentration-to-amount
-conversions. The denominator always uses working volume. A volume step uses the
-readings before and after the draw at the times recorded.
+All variants except `whole_cycle` carry the label *"excludes turnaround."* Continuous and perfusion runs return `productivity_outflow_missing`. Missing final harvest gives `event_missing`; missing positive timed final withdrawal gives `final_harvest_withdrawal_missing`; a `supernatant` matrix without a run liquid fraction gives `liquid_fraction_missing`.
 
-Sample share is the total analytical sample volume from inoculation to final harvest
-divided by final pre-harvest volume. It uses the same listed withdrawals or
-cumulative sample channel as the balance. All variants except whole cycle carry the
-label “excludes turnaround.”
+*Reference cases.*
+- **Batch:** `1.000 L`, `0` initial product, `+0.5 g/(L·h)` for `20 h`, four `0.050 L` samples at `4, 8, 12, 16 h` (`V_final = 0.800 L`) → `final_pre_harvest = 0.500000 g/(L·h)` and `culture_average = 9.0 / 18.0 = 0.500000 g/(L·h)`.
+- **Fed-batch:** opening product `0.50 g`; `0.10 L` samples at `10, 20, 30 h` (`2, 6, 10 g/L`); `0.40 L` partial harvest at `30 h` (`4.0 g`); `V_final = 2.40 L` at `40 h` (`14.0 g/L`). Pre/post-draw volume readings `(0, 2.00)`, `(10, 2.10)`, `(10+1/60, 2.00)`, `(20, 2.20)`, `(20+1/60, 2.10)`, `(30, 2.70)`, `(30+1/60, 2.20)`, `(40, 2.40)` give `final_pre_harvest = 37.1 / 96 = 0.386458 g/(L·h)` and `culture_average = 38.9 / 88.4975 = 0.439560 g/(L·h)`. Sample share is `12.5%`, `production_phase` from `10 h` is `33.4 / 72 = 0.463889 g/(L·h)`, and `whole_cycle` with `6 h` turnaround is `37.1 / 110.4 = 0.336051 g/(L·h)`.
 
-A missing harvest event gives `event_missing` on the final harvest role. An event
-without a timed, positive final withdrawal volume at that event gives
-`final_harvest_withdrawal_missing`. A supernatant assay without a run liquid fraction
-gives `liquid_fraction_missing`. Continuous and perfusion operation gives
-`productivity_outflow_missing` until the ledger accounts for liquid outflow.
+### Specific growth rate on amounts
 
-**Reference cases.**
+Specific growth rate (`growth_rate_on_amounts:v1`, in `1/h`) is the ordinary least-squares slope against time of the withdrawal-corrected log amount:
 
-- Batch. Beginning at 1.000 L and zero product, concentration rises at 0.5 g/L/h
-  for 20 h. Four 0.050 L samples at 4, 8, 12, and 16 h leave 0.800 L.
-  Final pre-harvest productivity is 0.500000 g/(L·h). Culture-average productivity
-  is 9.0 g divided by 18.0 L·h, or 0.500000 g/(L·h).
-- Fed-batch. Opening product is 0.50 g. Three 0.10 L samples at 10, 20, and 30 h
-  have 2, 6, and 10 g/L. A 0.40 L partial harvest at 30 h takes 4.0 g. At 40 h
-  the pre-harvest volume is 2.40 L at 14.0 g/L. Readings in (h, L) are
-  (0, 2.00), (10, 2.10), (10 + 1/60, 2.00), (20, 2.20), (20 + 1/60, 2.10),
-  (30, 2.70), (30 + 1/60, 2.20), and (40, 2.40). Final pre-harvest is
-  37.1/96 = 0.386458 g/(L·h). Culture average is 38.9/88.4975 = 0.439560 g/(L·h).
-  Sample share is 12.5%. A production phase from 10 h is
-  33.4/72 = 0.463889 g/(L·h). A whole cycle with 6 h turnaround is
-  37.1/110.4 = 0.336051 g/(L·h).
-- Opening amount. At 30 h, harvest is 2.40 L at 12.0 g/L.
-  An opening assay of 0.60 g/L at 2.10 L and 0.5 h gives 0.382500 g/(L·h).
-  A declared zero in the absence of that assay gives 0.400000 g/(L·h).
-  With neither source the result gives `opening_amount_missing`.
-  With 0.30 g delivered by the opening assay and 1.30 g delivered by harvest,
-  the headline is 26.54/72 = 0.368611 g/(L·h). With recorded volumes of 2.00 L
-  at inoculation, 2.10 L at the opening assay, and 2.40 L at harvest, and no
-  deliveries or analytical withdrawals, culture average is 0.408605 g/(L·h).
-- A perfusion run gives `productivity_outflow_missing`.
+```text
+y(t) = ln n(t) + Σ [−ln(1 − v_k / V_before,k)] + ∫ dVs / V
+```
 
-### Substrate below the reporting limit
+summing over listed withdrawals (`v_k < V_before,k`, returning `non_positive_volume` otherwise) and integrating continuous sampling channels from the first fitted observation. This follows `dn/dt = μ n − (n / V) dVs/dt`: feed dilution does not mask growth and sampling does not mimic death, while liquid fraction `φ` cancels in `v / V`. Nonpositive observations are excluded; fewer than three positive observations refuse. Delivered biomass is not subtracted (cell recycle or seed transfer reads as apparent growth).
 
-The evaluator can read a left-censored substrate assay. This applies to net formation of
-a substrate, the consumption term of a yield, and both specific rates in the consumption
-direction. The caller supplies the assay ID, time and reporting limit in g/L. The usual
-quality selection and time window apply. A censored assay cannot establish a measured
-opening amount. The [retained input resolver](retained-scientific-inputs.md#balance-input-manifests-2026-12-07)
-admits reporting limits for the balance's substrate inputs.
+### Specific rates and viable-cell integrals
 
-The substrate concentration lies between zero and its reporting limit. To find the
-endpoints, the evaluator checks how each assay changes the result at zero and at its
-limit. For an amount or specific rate, each assay can move the result up or down.
-For yield, the evaluator first finds the bounds of consumption and then divides
-product formation by that range. If consumption can be zero or negative but can also
-be positive, a positive yield has no finite upper bound. If consumption cannot be
-positive, the yield gives `non_positive_consumption`.
-A specific uptake range keeps a lower end at or below zero when consumption at the
-limit is zero or negative.
+Over the overlap of usable species and biomass observations in the window, cumulative biomass exposure `E(t)` integrates in-vessel biomass amount `X(t) = c_X(t) · V(t)` by the trapezoid rule over merged biomass and volume times. Exposure has units of `g·h` on a mass basis or `cells·h` on a viable-cell count basis.
 
-The outcome is `bounded` with reason `residual_below_quantification_limit`. It carries
-the interval endpoints and the assays with their limits. A null endpoint means there is
-no finite bound in that direction. The evaluator gives a display value only if both
-ends round to the same number at four significant figures. A censored assay with no
-effect on the result contributes no evidence to the range. If no censored assay
-affects the result, the evaluator gives a scalar. A reporting limit of zero or less
-counts as `missing_value`.
+- **`specific_rate:v1`:** equal-weight ordinary least-squares slope of cumulative net species formation (or consumption, with sign reversed) against `E(t)` at species observation times (minimum 3 observations), following [MacDonald et al. (2022)](https://doi.org/10.1080/19420862.2022.2083465).
+- **`mean_specific_rate:v1`:** total net species change divided by total exposure `E(t₁)`, following [Metiner et al. (2026)](https://doi.org/10.1007/s00449-026-03370-2).
+- **Units:** `g/(g·h)` on a mass basis; `pg/(cell·day)` (mass product) or `pmol/(cell·day)` (molar product) on a count basis.
+- **`viable_cell_integrals:v1`:** reports IVCC (`cells·day`, in-vessel volume-weighted exposure) as scalar and IVCD (`cells·day/L`, concentration integral without volume weighting), alongside imported cumulative IVCD delta where bracketed.
 
-Zero residual is an endpoint for the calculation. It cannot serve as the reported
-measurement. Substitution can bias later analyses. ICH M10 treats a result below the
-lower limit of quantification as unquantified. See [Helsel, *Statistics for Censored
-Environmental Data*](https://doi.org/10.1002/9781118162729) and
-[ICH M10, *Bioanalytical Method Validation and Study Sample Analysis*](https://ich.org/guidelines/m10/).
+*Discretization reference.* Over one exact exponential doubling (`5 × 10⁸` to `1 × 10⁹` cells over `24 h`), the trapezoid rule gives `1.8000 × 10¹⁰ cells·h` versus the exact exponential integral `(X₂ − X₁)Δt / ln(X₂ / X₁) = 1.7312 × 10¹⁰ cells·h` (+4.0%).
 
-Use the full range for limit checks and comparisons. If the range crosses the limit,
-the outcome is unknown. A yield from 0.20 to below 0.25 g/g gives an unknown result
-against a lower limit of 0.24 g/g. The pilot yield range of 0.223784 to 0.223873 g/g
-passes a lower limit of 0.22 g/g. The evaluator does not check limits on these quantities.
+### Left-censored substrate assays
 
-**Analytical sample share.** A single analytical draw above 5% of the working volume
-just before the draw gives a warning with its time and fraction. A draw of exactly 5% gives no
-warning. The balance reads the share when the working volume is available at the draw.
-The threshold comes from `sample_share_warning:v1` until conventions v2
-carries it. Harvests and cumulative sampling channels do not give individual sample
-shares.
+For substrate net formation, yield consumption, and specific consumption rates, left-censored assays (`< LLOQ`) are evaluated over `[0, LLOQ]` rather than substituted by zero or half-LLOQ, following [Helsel, *Statistics for Censored Environmental Data*](https://doi.org/10.1002/9781118162729) and [ICH M10](https://ich.org/guidelines/m10/). Censored assays cannot establish a measured opening amount.
 
-**Specific growth rate on amounts.** The slope against time of
+The evaluator computes exact interval endpoints across the extreme assignments (`0` vs `LLOQ`) of each censored assay. When censoring changes the result, the outcome is `bounded` (`residual_below_quantification_limit`) with both endpoints (null if unbounded in that direction, such as a yield whose denominator spans zero). A `display_value` is reported only when both endpoints agree to four significant figures. If consumption cannot be positive across the interval, yield returns `non_positive_consumption`.
 
-    ln n(t) + Σ[-ln(1 − v/Vbefore)] + ∫ dVs / V
+## Scope exclusions
 
-Both corrections run from the first fitted observation. For listed samples and harvests,
-the declared sample order sets which events to count. `v` is the total volume withdrawn
-at one time. `Vbefore` is the working volume just before those withdrawals. With
-`reading_after_sample`, add `v` to the working volume read at that time to get `Vbefore`.
-If `v` is at least `Vbefore`, the growth fit returns `non_positive_volume`.
-
-Over a sampled-volume channel, the integral uses
-the fitted observation times and the merged reading times of the sampled-volume and
-working-volume inputs. For weight over density, this includes the scale and any density
-series. Reconstructed volume includes the available correction series.
-The integral evaluates both volumes at these times and treats them as linear
-between those times. The module returns this series.
-`growth_rate_on_amounts:v1` fits it with `rate:v1`'s least squares. This is the amount the
-culture would hold had nothing been withdrawn. A listed draw leaves the fraction
-`1 − v/Vbefore` of the amount. The continuous term follows from
-`dn/dt = μ·n − (n/V)·dVs/dt`. Feed dilution does not hide growth and sampling does not
-look like death. Adding the withdrawn amount back inside the logarithm is not equivalent,
-because withdrawn cells stop growing. The liquid fraction multiplies `n` only: it cancels
-in what a sample withdraws over what the vessel holds.
-
-Observations that are not positive are left out, as `rate:v1` does
-(`scientific-specifications.md`); fewer than three positive observations is a refusal.
-Delivered mass is not subtracted, so a feed that carries the species (cell recycle, a seed
-transfer) reads as growth.
-
-### Specific rates
-
-The first and last usable points of each concentration within the requested window bound
-its coverage. An evidenced opening can supply the first species point. The calculation
-uses the overlap, interpolates concentrations on that span and reads volume, delivered
-mass and sampling with the usual balance brackets.
-
-The exposure clock includes the covered window's endpoints and every working-volume and
-biomass observation time in it. At each time the biomass amount is the interpolated
-concentration multiplied by the working volume read from its declared source. The
-cumulative trapezoid sum gives exposure in g biomass·h or cells·h from the start of the window.
-The biomass input's unit dimension determines the basis. A concentration of the
-`viable_cells` species in any cells-per-volume unit supplies the count basis.
-Growth on amounts uses that same count times working volume before taking the logarithm.
-Both bases require a declared working-volume source.
-An observation between clock times uses the partial trapezoid of the linearly interpolated
-amount. Cumulative species formation counts inventory change minus delivery plus
-withdrawals and removals.
-The `consumption` direction reverses the sign and refuses non-positive consumption.
-
-`specific_rate:v1` fits cumulative species change against cumulative exposure at the
-species observation times. It uses equal-weight least squares with an intercept and
-requires at least three species observations. `mean_specific_rate:v1` divides the net
-change over the window by exposure at its end. Both use g species/(g biomass·h) on a
-mass basis, equivalent to 1/h. On a count basis they calculate g species/(cell·h) and
-report pg/cell/day for a mass-based product or pmol/cell/day for a species with a molar mass.
-A substrate with too few usable observations gives `insufficient_observations`.
-
-Over an interval with one doubling, the trapezoid overstates the exact exponential
-integral `(X₂ − X₁)Δt / ln(X₂/X₁)` by 4.0%. From 5 × 10⁸ to 1 × 10⁹ cells
-over 24 h, the trapezoid gives 1.8000 × 10¹⁰ cells·h and the exponential integral
-gives 1.7312 × 10¹⁰ cells·h.
-
-`viable_cell_integrals:v1` returns IVCC in cells·day and IVCD in cells·day/L
-between the first and last usable density observations in the window. IVCC uses
-the in-vessel exposure above. IVCD integrates the measured concentration without
-volume weighting. The scalar value is IVCC. Reported IVCD subtracts the run's imported
-cumulative IVCD at the computed window start from its value at the window end. Each
-bound uses an exact reading or linear interpolation between its neighboring eligible
-readings. The result includes the reading times used and gives the difference in
-cells·day/L. If either bound lacks a bracket, reported IVCD is unavailable.
-
-These are amount-balance versions of the published integrated-biomass methods for
-specific productivity. The fit follows the per-cell trend-line slope in MacDonald et al. The mean
-follows the interval quotient in Metiner et al. Both use net species mass and in-vessel
-biomass exposure on the same window.
-[MacDonald et al., 2022](https://doi.org/10.1080/19420862.2022.2083465).
-[Metiner et al., 2026](https://doi.org/10.1007/s00449-026-03370-2).
-
-## Refusals
-
-Every way of not answering is a closed code with the channel, species and time that
-decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`,
-`insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`,
-`non_positive_consumption`,
-`non_positive_amount`, `non_positive_volume`, `repeated_time`, `decreasing_counter`,
-`gassed_level`, `no_offline_bracket`, `out_of_range`. `bracket_too_wide` names the bounds
-of the segment in place of a time. A repeated time is two readings of one series at one
-time, which interpolation cannot choose between. `gassed_level` names the channel
-`volume`. `no_offline_bracket` and `out_of_range` name the channel `density` or
-`liquid_fraction` with its species; `out_of_range` names the time of the reading that is
-out of range, or the time read for a density value or constant.
-
-A non-finite reading, a time out of order, a record with both sampling forms, a liquid
-fraction or a sort that contradicts the concentrations, a volume that is not one of the
-four forms and a declared density with no source are the caller's defect.
-
-## Scoring
-
-`make analysis-scoring` scores growth on amounts, its interval coverage, biomass net
-formation, specific rates and the biomass and ethanol yields against generator truth. It checks each
-yield's electron-balance ceiling (`docs/analysis-scoring.md`). The
-first holdout measurements are `docs/evidence/2026-11-15-analysis-scoring-holdout.md` and
-`docs/evidence/2026-11-15-biomass-yield-holdout.md`.
-
-## Not covered
-
-An element closure (`closure:v1`, `reactor-closure.md`) covers gas-phase carbon and
-oxygen: it counts the net carbon dioxide release and oxygen uptake that its spec's gas
-form gives (`reactor-gas.md`; `scientific-specifications.md`, "Gas form"). An ingredient
-nobody assays enters it as an unassayed species (`reactor-closure.md`, "Unassayed
-ingredients").
-
-Not read by any quantity:
-
-- a feed's composition: the [balance input builder](run-solutions.md#the-balance-input)
-  supplies the delivered-mass series for each species;
-- the gas terms of `reactor-gas.md`, "Not counted", among them a volatile product
-  evaporating with the off-gas;
-- carbon monoxide, taken up or released;
-- a continuous liquid outflow (`reactor-closure.md`, "Five streams");
-- the uncertainty of net formation, yields and closures. The growth rate's interval
-  covers only the scatter about its fit.
+Material balances do not account for volatile products stripped in off-gas, carbon monoxide exchange, continuous liquid outflow (chemostat/perfusion effluent), or error propagation of volume/assay uncertainty into net formation, yields, or closures.

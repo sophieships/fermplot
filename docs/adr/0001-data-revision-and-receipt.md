@@ -42,8 +42,7 @@ cite").
   returns its receipt without applying the change again.
 - A refused command changes nothing and leaves no receipt.
 
-Rule: `docs/contracts/run-data.md`, "Revision-addressed cache", and
-`docs/agents/write-path.md`, "What each layer guarantees".
+Rule: `docs/contracts/run-data.md`, "Data revision and revision-addressed cache", and `docs/agents/write-path.md`, "What each layer guarantees".
 
 The key requirements are in `docs/contracts/conventions.md`.
 
@@ -66,6 +65,6 @@ The key requirements are in `docs/contracts/conventions.md`.
 
 ## Cost to reverse
 
-Medium. One function for each type of data names the copies in the browser (ADR-0008),
+Medium. One key factory per resource names cached copies in the browser,
 so few places hold the data revision. Receipts are harder to remove: jobs, audit
 entries, experiment changes and completion snapshots refer to them.

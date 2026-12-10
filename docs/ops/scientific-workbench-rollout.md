@@ -162,7 +162,7 @@ Preview and query reads do not.
 ## Capacity and recovery
 
 Before its first chunk, each response attempt reserves the bytes its snapshot
-calculates (`docs/contracts/retained-scientific-inputs.md`). The reservation has
+calculates (`docs/contracts/scientific-response-jobs.md`). The reservation has
 a ceiling of `RESPONSE_MAX_RETAINED_BYTES` (default 2 GiB). Two active attempts
 per workspace need at most 4 GiB of allowance at that default. A lower allowance
 fails jobs with `storage_refused`.

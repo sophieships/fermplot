@@ -1,29 +1,25 @@
-# Domain docs
+# Domain documentation
 
-How the engineering skills read this repo's domain documentation. `docs/README.md` says
-which document holds which type of fact.
+Guidelines for using fermPlot's domain documentation (`docs/README.md` maps each kind of fact
+to its home).
 
-## Before exploring, read these
+## Reading order
 
-- **`GLOSSARY.md`** and **`docs/glossary/`** hold the words of the lab domain.
-- **`docs/architecture.md`**: how the parts connect. Each part links to its contract and
-  its ADR.
-- **`docs/contracts/`**: the rule as it is now. Read the contract for the area you are
-  about to change.
-- **`docs/adr/`**: the reason for a decision. Read the ADRs that the architecture
-  document links from that area.
+- **`GLOSSARY.md`**: standard bioprocess and fermPlot domain vocabulary.
+- **`docs/architecture.md`**: subsystem overview with links to specifications and ADRs.
+- **`docs/contracts/`**: current scientific specifications, data-integrity rules, and security
+  boundaries for the subsystem under change.
+- **`docs/adr/`**: rationale and trade-offs for costly-to-reverse architectural decisions.
 
-## Use the glossary's vocabulary
+## Vocabulary
 
-Use the terms from `GLOSSARY.md` and `docs/glossary/` whenever you name a domain concept. This includes
-issue titles, proposals, hypotheses and test names. Skip the words the glossary lists
-after _Avoid_ for that concept.
+Use the canonical terms in `GLOSSARY.md` across code, issue titles, proposals, and tests.
+Avoid the synonyms listed after _Avoid_ for each concept. Add new domain concepts to
+`GLOSSARY.md` when introducing them.
 
-If the glossary omits a concept, check whether the project uses it. If it does, add the
-term with `/domain-modeling`.
+## Flagging ADR conflicts
 
-## Flag ADR conflicts
-
-If your output contradicts an existing ADR, say so:
+When a proposal contradicts an existing ADR, state the conflict and why the trade-off should
+be revisited:
 
 > _Contradicts ADR-0007 (acquisitions), but worth reopening because…_

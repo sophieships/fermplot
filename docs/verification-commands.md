@@ -195,7 +195,7 @@ OIDC token, so the repository stores no Codecov secret.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every dispatch outside a merge-train batch runs every lane. The
-[agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence.
+[agent guide](../AGENTS.md#gates-and-ci-workflow) defines the development, merge and repair sequence.
 The image publish workflow requires a green CI run on main for the exact commit, or the
 merge train's status on it.
 

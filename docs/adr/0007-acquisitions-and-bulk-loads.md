@@ -27,8 +27,7 @@ made one.
 - **One code path.** The corpus loader writes time series and assay results through
   the ingestion pipeline. It uses the same audited status move as an upload.
 
-Rule: `docs/contracts/source-interpretation.md`, "Acquisition identity", and
-`docs/contracts/ingestion-worker.md`, "Corpus loader".
+Rule: `docs/contracts/source-interpretation.md`, "Duplicate timestamps and acquisition identity", and `backend/app/db/corpus/loader.py`.
 
 ## Rejected options
 

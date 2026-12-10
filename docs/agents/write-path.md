@@ -82,7 +82,6 @@ audit row through `execute_bounded_command` after rollback.
 Platform and credential writes use `run_global_command` in `services/global_commands.py`.
 Platform routes supply admitted platform-admin authority. Credential handlers verify any
 credential or proof the caller supplies. The runner commits the change and any audit rows the
-handler stages in one bounded transaction, with no workspace receipt. See the inventory's
-[platform command rules](../contracts/workspace-writer-inventory.md#platform-commands).
+handler stages in one bounded transaction, with no workspace receipt.
 
-Decision: ADR-0003.
+Decision: ADR-0002.

@@ -1,6 +1,6 @@
 """Claim, renew, finish, release and reap jobs, each write fenced by the lease token.
 
-``docs/contracts/jobs.md`` holds the rules. Each function writes on its caller's
+``docs/contracts/scientific-response-jobs.md`` holds the rules. Each function writes on its caller's
 transaction; ``transact`` is how a worker thread commits one.
 """
 

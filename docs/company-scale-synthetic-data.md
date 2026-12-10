@@ -70,7 +70,7 @@ saves a resumable load record. The workspace owns the load record.
 The loader creates runs and sources, retains source CSV and truth files in the upload
 layout, and ingests observations.
 
-Each run declares [working volume](contracts/run-volume.md) on the simulated
+Each run declares [working volume](contracts/reactor-balance.md#working-volume-sources) on the simulated
 `Vessel Volume (L)` channel. Development preview refresh can replace that declaration.
 A declaration that a person changes blocks refresh. The loader places the manifest's
 events and phases on the run clock. Each run has typed `inoculation` and `final_harvest`

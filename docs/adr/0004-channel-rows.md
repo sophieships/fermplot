@@ -19,7 +19,7 @@ channels. No plot, export or calculation selects readings by their value.
   channel row. A channel with more than about 100,000 readings uses several rows.
 - The channel row holds three lists of equal length. They give, for each reading, its
   elapsed time, its value in the standard unit of the metric, and its row in the file.
-  The [channel row contract](../contracts/measurement-rw.md#channel-rows) defines the
+  The [channel row contract](../contracts/measurement-rw.md#stored-layers-and-channel-rows) defines the
   value entries.
 - The channel row also holds the quality and the value condition of each reading. It
   leaves each of the two empty when every reading is `good` or `finite`.
@@ -32,10 +32,10 @@ channels. No plot, export or calculation selects readings by their value.
   overrides. The server filters readings for plots and thins long series on request.
 - Time-series ingestion also writes raw and normalized rows. A reading with an
   incompatible unit has no curated row.
-- [Assay results](../../GLOSSARY.md#what-is-measured) stay one row each. A run export
+- [Assay results](../../GLOSSARY.md#observations-and-quality) stay one row each. A run export
   can read them with their samples.
 
-Rule: `docs/contracts/measurement-rw.md`, "Channel rows".
+Rule: `docs/contracts/measurement-rw.md`, "Stored layers and channel rows".
 
 ## Rejected options
 

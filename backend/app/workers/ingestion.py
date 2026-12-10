@@ -1026,7 +1026,7 @@ def _uploaded_file(db: Session, job: IngestionJob) -> UploadedFile | None:
         )
         return None
     # A `completed` upload belongs to a prior canonical generation, which the
-    # empty-replacement rule of `docs/contracts/ingestion-worker.md` requires a failed
+    # empty-replacement rule of `docs/contracts/measurement-rw.md` requires a failed
     # reprocess to leave exactly as it was.
     return uploaded_file if uploaded_file.status == "processing" else None
 
