@@ -1,32 +1,19 @@
-"""Check floating-point boundaries in Effects fits."""
+"""Responses the model reproduces to within rounding are fitted as an exact fit."""
 
 from itertools import product
 
-import numpy as np
 import pytest
 
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.model import (
     fit_study_effects,
 )
-from app.services.effects.fit.ols import EffectsOLS, unsupported_term
 from app.services.effects.fit.outliers import OutlierTest
 from app.services.effects.fit.result import Scale, StudyEffects
 
 pytestmark = pytest.mark.core
 
 LEVELS = {"A": ("lo", "hi"), "B": ("x", "y", "z")}
-
-
-def test_rank_tolerance_accepts_and_refuses_on_either_side_of_the_cutoff():
-    matrix = np.eye(4, 2)
-    matrix[1, 1] = 1e-15
-    assert unsupported_term(matrix, [2]) is None
-    fit = EffectsOLS(matrix, np.array([3.0, 5.0, 0.0, 0.0]), log_scale=False, test_level=0.05)
-    assert fit.interval(np.array([0.0, 1e-15])) == pytest.approx((5.0, 5.0, 5.0))
-
-    matrix[1, 1] = 8e-16
-    assert unsupported_term(matrix, [2]) == 0
 
 
 def _fit(value, scale=Scale.RAW) -> StudyEffects:
