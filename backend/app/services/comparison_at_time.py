@@ -67,11 +67,15 @@ class _Readings:
         return candidates
 
 
+type TimeSeriesIdentity = tuple[str, int | None, UUID | None, str | None, str | None]
+
+
 @dataclass
 class _TimedSeries:
     acquisition_id: UUID | None
     unit: str | None
     tolerance_hours: int
+    identity: TimeSeriesIdentity
     assay_readings: AssayReadings = field(default_factory=AssayReadings)
     readings: _Readings | None = None
 
@@ -125,8 +129,24 @@ class ComparisonAtTimes:
     def _register_channel(self, identity: ChannelSeriesIdentity) -> _TimedSeries:
         series = self._series[identity.run_id, identity.variable_name]
         return series.setdefault(
-            ("measurements", identity.key), _TimedSeries(identity.acquisition.id, identity.unit, 1)
+            ("measurements", identity.key),
+            _TimedSeries(
+                identity.acquisition.id,
+                identity.unit,
+                1,
+                (
+                    "timeseries",
+                    identity.measurement_type_version,
+                    identity.unit_id,
+                    identity.method,
+                    identity.basis,
+                ),
+            ),
         )
+
+    def identity(self, result: RunComparisonTimeResult) -> TimeSeriesIdentity:
+        """Return the compatibility identity of a cell with a value."""
+        return next(iter(self._series[result.run_id, result.metric_code].values())).identity
 
     def read_channels(
         self,
@@ -203,7 +223,18 @@ class ComparisonAtTimes:
             )
             series = self._series[run_id, row.code]
             if key not in series:
-                series[key] = _TimedSeries(row.acquisition_id, row.symbol, 4)
+                series[key] = _TimedSeries(
+                    row.acquisition_id,
+                    row.symbol,
+                    4,
+                    (
+                        "assay",
+                        row.measurement_type_version,
+                        row.canonical_unit_id,
+                        row.effective_method,
+                        row.basis,
+                    ),
+                )
             if row.quality == "bad" or row.quality not in qualities:
                 continue
             hours, instant = row.sample_time_hours, row.sample_ts_utc
@@ -244,9 +275,9 @@ def _eligible_assays(
     float | None,
     str,
     str,
+    str | None,
     str,
     str,
-    float | None,
     *tuple[object, ...],
 ]:
     return (
@@ -258,6 +289,7 @@ def _eligible_assays(
             AssayResult.canonical_value_numeric,
             AssayResult.quality,
             func.coalesce(AssayResult.method, MeasurementType.method).label("effective_method"),
+            MeasurementType.basis,
             MeasurementType.code,
             Unit.symbol,
             Sample.sample_time_hours,

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -29,16 +30,18 @@ from app.schemas.run_comparison_treatments import (
     TreatmentGrid,
     TreatmentLines,
     TreatmentPanel,
+    TreatmentSummary,
     treatment_cap_refusal,
 )
 from app.schemas.runs import RunComparisonRequest
-from app.schemas.series import SeriesDescriptor
+from app.schemas.series import SeriesDescriptor, SeriesSummary
 from app.services.assay_reads import AssayReadings, assay_projection
 from app.services.bracketed_linear import BracketedArray
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, stored_channel_statement
 from app.services.channel_series import ChannelSeriesIdentity, ChannelSeriesRead
 from app.services.experiment_treatments import resolve_treatments
 from app.services.treatment_statistics import t_quantile, treatment_grid, treatment_series
+from app.services.treatment_summaries import treatment_summary
 
 MAX_TREATMENT_READINGS = 4_320_000
 
@@ -126,21 +129,38 @@ def compare_treatments(
             Experiment.workspace_id == workspace_id, Experiment.id == experiment_id
         )
     ).scalar_one()
-    return ComparisonTreatments(treatments, (str(experiment_id), revision), request.metrics)
+    return ComparisonTreatments(treatments, (str(experiment_id), revision), request)
 
 
-type _Readings = tuple[NDArray[np.float64], NDArray[np.float64]] | AssayReadings
+@dataclass(slots=True)
+class _ChannelReadings:
+    times: NDArray[np.float64]
+    values: NDArray[np.float64]
+    summary: SeriesSummary | None = None
+
+
+class TreatmentAssayReadings(AssayReadings):
+    """Carry full-resolution assay readings and their native series summary."""
+
+    summary: SeriesSummary | None = None
+
+
+type _Readings = _ChannelReadings | TreatmentAssayReadings
 
 
 class ComparisonTreatments:
     """Collect full-resolution native series before reducing any plots."""
 
     def __init__(
-        self, treatments: list[TreatmentRead], design: tuple[str, int], metrics: list[str] | None
+        self,
+        treatments: list[TreatmentRead],
+        design: tuple[str, int],
+        request: RunComparisonRequest,
     ) -> None:
         self.treatments = treatments
         self.design = design
-        self._metrics = None if metrics is None else set(metrics)
+        self.include_members = request.include_members
+        self._metrics = None if request.metrics is None else set(request.metrics)
         self._anchors: frozenset[str] | None = None
         self._panels: dict[TreatmentPanel, dict[UUID, dict[UUID, _Readings]]] = defaultdict(
             lambda: defaultdict(dict)
@@ -181,9 +201,19 @@ class ComparisonTreatments:
                 values, usable = points.value[placed], points.plottable[placed]
             else:
                 hours, values, usable = points.time_hours, points.value, points.plottable
-            readings[identity.acquisition.id] = hours, np.where(usable, values, np.nan)
+            readings[identity.acquisition.id] = _ChannelReadings(
+                hours, np.where(usable, values, np.nan)
+            )
 
-    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> AssayReadings:
+    def set_channel_summary(
+        self, identity: ChannelSeriesIdentity, summary: SeriesSummary | None, *, anchored: bool
+    ) -> None:
+        """Store the native summary used for the member's channel series."""
+        readings = self._channel(identity, anchored)[identity.acquisition.id]
+        assert isinstance(readings, _ChannelReadings)
+        readings.summary = summary
+
+    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> TreatmentAssayReadings:
         """Register one native assay series and return its full-resolution readings."""
         acquisition = descriptor.acquisition
         panel = TreatmentPanel(
@@ -197,36 +227,42 @@ class ComparisonTreatments:
             source_kind="assay",
             frame="anchor_relative" if self._anchors is not None else "run_relative",
         )
-        readings = AssayReadings()
+        readings = TreatmentAssayReadings()
         self._panels[panel][acquisition.run_id][acquisition.id] = readings
         return readings
 
     def _trace(
         self, run_id: UUID, series: dict[UUID, _Readings], *, assay: bool
-    ) -> BracketedArray | TreatmentExclusionReason:
+    ) -> tuple[BracketedArray, SeriesSummary | None] | TreatmentExclusionReason:
         if self._anchors is not None and str(run_id) not in self._anchors:
             return "no_anchor"
         usable = None
         for readings in series.values():
-            times, values = readings.columns() if isinstance(readings, AssayReadings) else readings
+            times, values = (
+                readings.columns()
+                if isinstance(readings, TreatmentAssayReadings)
+                else (readings.times, readings.values)
+            )
             trace = BracketedArray.build(times, values, capped=not assay)
             if np.isnan(trace.values).all():
                 continue
             if usable is not None:
                 return "multiple_series"
-            usable = trace
+            usable = trace, readings.summary
         return usable if usable is not None else "no_readings"
 
-    def results(self, budget: int) -> TreatmentLines:
-        """Return one line per panel and treatment, indexed by its shared grid."""
+    def results(self, budget: int, time_counts: set[int]) -> TreatmentLines:
+        """Return lines and summaries per panel and quantiles for all treatment cells."""
         grids, lines = [], []
+        summaries: list[TreatmentSummary] = []
+        counts = set(time_counts)
         for panel, runs in self._panels.items():
             assay = panel.source_kind == "assay"
             traces = {
                 run_id: self._trace(run_id, series, assay=assay) for run_id, series in runs.items()
             }
             times = treatment_grid(
-                [trace for trace in traces.values() if isinstance(trace, BracketedArray)],
+                [trace[0] for trace in traces.values() if isinstance(trace, tuple)],
                 budget,
                 assay=assay,
             )
@@ -234,20 +270,26 @@ class ComparisonTreatments:
             panel_id = canonical_digest(panel.model_dump(mode="json"), ASCII_COMPACT)
             grids.append(TreatmentGrid(panel_id=panel_id, panel=panel, times=times))
             for treatment in self.treatments:
-                members, excluded = {}, []
+                members, excluded, run_summaries = {}, [], []
                 for run_id in treatment.run_ids:
                     trace = traces.get(run_id)
                     if trace is None:
                         trace = self._trace(run_id, {}, assay=assay)
-                    if isinstance(trace, BracketedArray):
-                        members[run_id] = trace
+                    if isinstance(trace, tuple):
+                        members[run_id], summary = trace
+                        if summary is not None:
+                            run_summaries.append(summary)
                     else:
                         excluded.append(TreatmentExclusion(run_id=run_id, reason=trace))
                 lines.append(treatment_series(panel_id, treatment.id, grid, members, excluded))
-        counts = {n for line in lines for n in line.n if n > 1}
+                summary = treatment_summary(panel_id, treatment.id, run_summaries)
+                summaries.append(summary)
+                counts.update((summary.last.n, summary.min.n, summary.max.n, summary.mean.n))
+        counts.update(n for line in lines for n in line.n)
         return TreatmentLines(
             treatments=self.treatments,
             treatment_grids=grids,
             treatment_series=lines,
-            t_quantiles={n: t_quantile(n) for n in sorted(counts)},
+            treatment_summaries=summaries,
+            t_quantiles={n: t_quantile(n) for n in sorted(counts) if n > 1},
         )

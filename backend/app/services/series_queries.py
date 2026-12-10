@@ -459,7 +459,7 @@ def prepare_series(
     if collector is not None and metric_codes is not None:
         metric_codes = tuple(sorted(set(metric_codes) | collector.metric_codes))
 
-    treatment_mode = collector is not None and collector.treatments is not None
+    treatments = collector.treatments if collector is not None else None
     result = read_channel_series(
         db,
         actor,
@@ -472,7 +472,7 @@ def prepare_series(
         start_hours=selection.start_hours,
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
-        quality_breaks=treatment_mode,
+        quality_breaks=treatments is not None,
     )
     growth_anchor_metrics = tuple(
         sorted(
@@ -622,9 +622,11 @@ def prepare_series(
                 )
             )
             continue
-        if treatment_mode:
-            continue
         summary = summarize_channel_points(points) if include_summary else None
+        if treatments is not None:
+            treatments.set_channel_summary(identity, summary, anchored=anchored)
+            if not treatments.include_members:
+                continue
         decimated = decimate_series(
             points.time_hours,
             points.value,

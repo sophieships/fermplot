@@ -51,6 +51,8 @@ from app.schemas.run_comparison_treatments import (
     MAX_TREATMENT_RUNS,
     TreatmentGrid,
     TreatmentSeries,
+    TreatmentSummary,
+    TreatmentTimeResult,
     treatment_cap_refusal,
 )
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
@@ -332,7 +334,7 @@ class RunComparisonRequest(ResponseModel):
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_times", "event_anchor_kind", "occurrence", "group_by"
+            "at_times", "event_anchor_kind", "occurrence", "group_by", "include_members"
         )
     )
 
@@ -342,6 +344,9 @@ class RunComparisonRequest(ResponseModel):
     group_by: Annotated[
         Literal["run", "treatment"], NotAChoice("Selects the response grouping.")
     ] = Field(default="run", exclude_if=lambda value: value == "run")
+    include_members: Annotated[
+        bool, NotAChoice("Includes reduced member series in treatment comparisons.")
+    ] = Field(default=False, exclude_if=lambda value: not value)
     run_ids: list[str] = Field(min_length=1, json_schema_extra={"maxItems": MAX_TREATMENT_RUNS})
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
     expected_catalog_fingerprint: Annotated[
@@ -375,6 +380,8 @@ class RunComparisonRequest(ResponseModel):
             raise ValueError("expected_revisions must match run_ids in order")
         if self.occurrence is not None and type(self.event_anchor_kind) is not str:
             raise ValueError("occurrence requires event_anchor_kind")
+        if self.group_by == "run":
+            self.include_members = False
         return self
 
     @field_validator("run_ids", mode="before")
@@ -685,12 +692,14 @@ class RunComparisonResponse(ResponseModel):
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
             "at_time_results",
+            "series",
             "assay_series",
             "anchor_origin",
             "occurrence_origin",
             "treatments",
             "treatment_grids",
             "treatment_series",
+            "treatment_summaries",
             "t_quantiles",
         )
     )
@@ -711,7 +720,7 @@ class RunComparisonResponse(ResponseModel):
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
-    series: list[RunComparisonSeries]
+    series: list[RunComparisonSeries] | MISSING = MISSING
     assay_series: list[RunComparisonAssaySeries] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
@@ -720,13 +729,14 @@ class RunComparisonResponse(ResponseModel):
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
     eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
-    at_time_results: list[RunComparisonTimeResult] = Field(
+    at_time_results: list[RunComparisonTimeResult | TreatmentTimeResult] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
 
     treatments: list[TreatmentRead] | MISSING = MISSING
     treatment_grids: list[TreatmentGrid] | MISSING = MISSING
     treatment_series: list[TreatmentSeries] | MISSING = MISSING
+    treatment_summaries: list[TreatmentSummary] | MISSING = MISSING
     t_quantiles: dict[int, FiniteFloat] | MISSING = MISSING
 
     @model_validator(mode="after")
@@ -734,7 +744,8 @@ class RunComparisonResponse(ResponseModel):
         if not self.quality_filter:
             raise ValueError("quality_filter must name at least one quality value")
         allowed = set(self.quality_filter)
-        for entry in (*self.series, *self.assay_series):
+        series = self.series if isinstance(self.series, list) else []
+        for entry in (*series, *self.assay_series):
             excluded = set(entry.qualities) - allowed
             if excluded:
                 raise ValueError(
