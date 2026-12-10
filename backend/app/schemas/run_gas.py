@@ -9,6 +9,9 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber
 from app.schemas.gas_specs import CompositionGas
 
+GAS_SOURCE_INVALID = "gas_source_invalid"
+GAS_SOURCE_MISSING = "gas_source_missing"
+
 
 @choice_bearing()
 class RunGasSourceDeclare(Closed):

@@ -20,6 +20,7 @@ type DisplayedBalance = Pick<
   | 'unit'
   | 'basis'
   | 'reason'
+  | 'message'
   | 'missing_terms'
   | 'role'
   | 'time_hours'
@@ -242,7 +243,8 @@ export function balanceDisplay(
   if (reason === 'run_fact_acquisition_ambiguous') {
     return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
   }
-  const explanation = reason === null ? null : `${reasonLabel(reason)}${channel}${time}`;
+  const explanation =
+    result.message ?? (reason === null ? null : `${reasonLabel(reason)}${channel}${time}`);
   if (outcome === 'bounded' && bounds !== null) {
     const [lower, upper] = formatMeasurementBounds(bounds.lower, bounds.upper);
     const text =

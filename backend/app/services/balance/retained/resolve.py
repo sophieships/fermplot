@@ -21,6 +21,7 @@ from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.balance_roles import cell_biomass_role
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.gas_specs import GasFromRunDeclaration
 from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
@@ -35,6 +36,7 @@ from app.schemas.retained_inputs import (
     RetainedSourceReference,
     ScalarSourceEvidence,
 )
+from app.schemas.run_gas import GAS_SOURCE_MISSING
 from app.schemas.series import CollectionOrigin
 from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
@@ -55,8 +57,10 @@ from app.services.balance.retained.observations import (
     snapshot_repeats,
 )
 from app.services.balance.retained.run_channels import (
+    balance_gas_source,
     balance_identities,
     freeze_run_facts,
+    invalid_gas_fact,
     replay_balance,
     run_fact_acquisition_refusal,
     run_fact_channels,
@@ -87,7 +91,7 @@ from app.services.retained_snapshot import (
     select_acquisition,
 )
 from app.services.retained_storage import RetainedStorageError
-from app.services.run_gas_sources import find_gas_source
+from app.services.run_gas_sources import invalid_gas_acquisition
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
@@ -139,10 +143,18 @@ def stream_balance(
         else current_analysis_convention(db)
     )
     facts = read_run_facts(db, run_id)
-    gas = find_gas_source(db, workspace_id, run_id)
+    explicit_gas = isinstance(spec.gas, GasFromRunDeclaration)
+    gas, fact_refusal = balance_gas_source(db, workspace_id, run_id, explicit=explicit_gas)
+    if explicit_gas and gas is None and fact_refusal is None:
+        name = db.scalar(select(Run.name).where(Run.id == run_id, Run.workspace_id == workspace_id))
+        fact_refusal = RunFactRefusal(
+            reason=GAS_SOURCE_MISSING,
+            role="run.gas_source",
+            message=f'Run "{name}" is missing a gas source declaration.',
+        )
     identities, species = balance_identities(db, effective_spec(spec, gas), metrics, gas)
     fact_inputs = run_fact_channels(db, spec, facts, gas, identities, species)
-    fact_refusal = gas_source_conflict(spec, gas)
+    fact_refusal = fact_refusal or gas_source_conflict(spec, gas)
     context = BalanceSnapshotContext(
         workspace_id=workspace_id,
         run_id=run_id,
@@ -273,6 +285,8 @@ def stream_balance(
             fact_refusal = run_fact_acquisition_refusal(
                 db, run_id, key, reader, acquisitions[key], run.origin_ts_utc, run.origin_kind
             )
+            if explicit_gas and key.startswith("gas.") and fact_refusal is not None:
+                fact_refusal = invalid_gas_fact(invalid_gas_acquisition(key))
     frames = {key: acq.native_origin for key, (acq, _, _) in acquisitions.items() if acq}
     run_clock = bool(
         facts.sample_hours

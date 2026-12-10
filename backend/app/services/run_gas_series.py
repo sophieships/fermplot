@@ -41,7 +41,7 @@ from app.services.run_commands import visible_run
 from app.services.run_gas_sources import (
     acquisition_for,
     gas_identities,
-    invalid_source,
+    invalid_gas_acquisition,
     read_gas_source,
 )
 from app.services.run_volume_sources import volume_declaration
@@ -260,10 +260,7 @@ def _composition_rates(
             continue
         trace = read(field, item.spec_input)
         if trace is None:
-            raise invalid_source(
-                field,
-                "Expected one eligible acquisition with compatible units and distinct times.",
-            )
+            raise invalid_gas_acquisition(field)
         traces[field] = trace
         series[field] = Series.from_points(
             (time, value)

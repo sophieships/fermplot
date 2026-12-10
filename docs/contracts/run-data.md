@@ -43,3 +43,7 @@ Typed scientific queries (`series`, `responses`, `table`) enforce whole-operatio
 - **Growth suggestion (`GET /api/runs/{run_id}/growth-suggestion`):** read-only ephemeral estimate of an exponential biomass window and log-linear rate; stores no analysis run or receipt. When multiple biomass metrics qualify and `metric_id` is omitted, returns `metric_choice_required`.
 - **Run export (`GET /api/runs/{run_id}/export`):** ZIP bundle (manifest format version 3, `scientific-dataset-v2`) containing requested time series, assays (with `censoring`), events, phases, sources, curations, and provenance pinned to `data_revision` and catalog fingerprint.
 - **Run declarations:** runs can store workspace-scoped declarations for working volume, off-gas source, DO calibration, solutions, optical-density calibrations, and opening-zero species amounts; each change increments `runs.data_revision` and writes an audit row.
+
+## Off-gas source
+
+Declare the rig's composition, flow channels, and bases on the run with `PUT /api/runs/{run_id}/gas-source`. The gas-series endpoint and closures using [`from_run_declaration`](scientific-specifications.md#gas-form) read that same declaration. Correcting it increments the run's data revision and marks retained closure results from the earlier revision stale.

@@ -1,7 +1,7 @@
 """Resolve the scope of balance admission and result digests."""
 
 from collections.abc import Mapping
-from functools import cached_property, lru_cache
+from functools import cached_property, lru_cache, partial
 from typing import Any
 from uuid import UUID
 
@@ -12,16 +12,16 @@ from app.models.domain import MeasurementType
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.experiment_responses import ResponseSpec
-from app.schemas.run_gas import RunGasSourceDeclare
+from app.schemas.gas_specs import GasFromRunDeclaration
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput
 from app.services.balance.evaluator import REPORTED_IVCD_INPUT, effective_spec
 from app.services.balance.retained.run_channels import (
+    balance_gas_source,
     balance_identities,
     run_fact_channels,
 )
 from app.services.balance.run_facts import RunFacts, read_run_facts
 from app.services.pilot_catalogue_plans import plan_admission_refusal
-from app.services.run_gas_sources import find_gas_source
 
 
 def _missing_balance_approval(inputs: Mapping[str, SpecInput], approved: set[UUID]) -> str | None:
@@ -34,21 +34,22 @@ class BalanceRunInputs:
 
     def __init__(self, db: Session) -> None:
         self.db = db
-        self.run = lru_cache(maxsize=512)(self._run)
+        self.run = lru_cache(maxsize=512)(partial(read_run_facts, db))
+        self.gas = lru_cache(maxsize=512)(partial(balance_gas_source, db))
 
     @cached_property
     def metrics(self) -> dict[UUID, MeasurementType]:
         """Load the physical metric definitions only when checking a balance."""
         return {item.id: item for item in self.db.scalars(select(MeasurementType))}
 
-    def _run(self, workspace_id: UUID, run_id: UUID) -> tuple[RunFacts, RunGasSourceDeclare | None]:
-        return read_run_facts(self.db, run_id), find_gas_source(self.db, workspace_id, run_id)
-
     def inputs(
         self, workspace_id: UUID, run_id: UUID, spec: ScientificSpecV2
     ) -> tuple[dict[str, SpecInput], RunFacts, set[str]]:
         """Return run channels and the recipe and species evidence for this spec."""
-        facts, gas = self.run(workspace_id, run_id)
+        gas, _ = self.gas(
+            workspace_id, run_id, explicit=isinstance(spec.gas, GasFromRunDeclaration)
+        )
+        facts = self.run(run_id)
         metrics, species = balance_identities(self.db, effective_spec(spec, gas), self.metrics, gas)
         channels = run_fact_channels(self.db, spec, facts, gas, metrics, species)
         return channels, facts, set(species)

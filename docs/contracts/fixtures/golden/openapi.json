@@ -16946,6 +16946,22 @@
         "title": "GasConstant",
         "type": "object"
       },
+      "GasFromRunDeclaration": {
+        "additionalProperties": false,
+        "description": "Resolve the rig's composition from each run's gas source declaration.",
+        "properties": {
+          "form": {
+            "const": "from_run_declaration",
+            "title": "Form",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form"
+        ],
+        "title": "GasFromRunDeclaration",
+        "type": "object"
+      },
       "GasPoint": {
         "description": "One elapsed-hour reading, with why it is absent or a reported-basis flag.",
         "properties": {
@@ -29221,6 +29237,11 @@
       "ResponseListResponse": {
         "description": "Bounded page of an experiment's responses in display order.",
         "properties": {
+          "cohort_has_gas_sources": {
+            "default": false,
+            "title": "Cohort Has Gas Sources",
+            "type": "boolean"
+          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -30746,6 +30767,17 @@
                 "type": "null"
               }
             ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           },
           "method": {
             "enum": [
@@ -35801,6 +35833,17 @@
             "title": "Clock Alignments",
             "type": "object"
           },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -39106,6 +39149,7 @@
                 "discriminator": {
                   "mapping": {
                     "composition": "#/components/schemas/CompositionGas-Input",
+                    "from_run_declaration": "#/components/schemas/GasFromRunDeclaration",
                     "rates": "#/components/schemas/RatesGas-Input",
                     "totals": "#/components/schemas/TotalsGas-Input"
                   },
@@ -39120,6 +39164,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/TotalsGas-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GasFromRunDeclaration"
                   }
                 ]
               },
@@ -39234,6 +39281,7 @@
                 "discriminator": {
                   "mapping": {
                     "composition": "#/components/schemas/CompositionGas-Output",
+                    "from_run_declaration": "#/components/schemas/GasFromRunDeclaration",
                     "rates": "#/components/schemas/RatesGas-Output",
                     "totals": "#/components/schemas/TotalsGas-Output"
                   },
@@ -39248,6 +39296,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/TotalsGas-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GasFromRunDeclaration"
                   }
                 ]
               },
@@ -81892,6 +81943,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
+                                      "gas_source_invalid",
                                       "gas_source_missing",
                                       "invalid_dev_persona",
                                       "invalid_workspace_id"
@@ -81919,6 +81971,34 @@
                           "required": [
                             "code",
                             "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "gas_source_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "field"
                           ],
                           "type": "object"
                         }

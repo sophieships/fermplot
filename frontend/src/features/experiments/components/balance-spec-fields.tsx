@@ -12,8 +12,8 @@ import {
 } from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
-import { AbsentGasFields } from './absent-gas-fields';
 import { BalanceRoleField } from './balance-role-field';
+import { ClosureGasFields } from './closure-gas-fields';
 import { ClosureSpecFields } from './closure-spec-fields';
 import { ResponseEventSelectorFields } from './response-event-selector-fields';
 import { ResponseWindowFields } from './response-window-fields';
@@ -221,10 +221,19 @@ export function BalanceSpecFields({
       )}
       {metrics.error && <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />}
       {mass && (
-        <AbsentGasFields
+        <ClosureGasFields
+          id={`${id}-gas-form`}
           draft={mass}
           disabled={disabled}
-          onChange={(absentGases) => onChange({ ...draft, massClosure: { ...mass, absentGases } })}
+          onChange={(fields) =>
+            onChange({
+              ...draft,
+              massClosure: fields,
+              inputs: fields.gas
+                ? { ...draft.inputs, oxygen_uptake: undefined, carbon_dioxide_release: undefined }
+                : draft.inputs,
+            })
+          }
         />
       )}
       {roles

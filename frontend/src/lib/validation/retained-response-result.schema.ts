@@ -167,6 +167,7 @@ export const RetainedBalanceResultSchema = z
     outcome: z.enum([...OutcomeSchema.options, 'bounded']),
     value: z.number().nullable(),
     reason: BalanceReasonSchema.nullable(),
+    message: z.string().nullable().optional(),
     role: z.string().nullable(),
     time_hours: z.number().nullable(),
     segment_start_hours: z.number().nullable(),

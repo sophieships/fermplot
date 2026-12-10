@@ -176,6 +176,7 @@ class BalanceResult:
     accounting: Mapping[str, BalanceInputAccounting]
     value: float | None = None
     reason: ReasonCode | RefusalReason | BalanceReason | str | None = None
+    message: str | None = None
     role: str | None = None
     time_hours: float | None = None
     segment_start_hours: float | None = None

@@ -13,10 +13,10 @@ from app.schemas.balance_roles import (
     cell_rate_unit,
 )
 from app.schemas.balance_specs import ClosureCalculation, ScientificSpecV2, spec_inputs
-from app.schemas.gas_specs import EXCHANGE_SPECIES, CompositionGas
+from app.schemas.gas_specs import EXCHANGE_SPECIES, CompositionGas, GasFromRunDeclaration
 from app.schemas.retained_balance import RunFactRefusal
 from app.schemas.retained_balance_results import ReportedIVCD
-from app.schemas.run_gas import RunGasSourceDeclare
+from app.schemas.run_gas import GAS_SOURCE_MISSING, RunGasSourceDeclare
 from app.services.balance.evaluator.admission import classify_balance_observations
 from app.services.balance.evaluator.evaluation import BalanceEvaluation
 from app.services.balance.evaluator.gas import gas_totals, unused_gas_inputs
@@ -71,7 +71,11 @@ def gas_source_conflict(
     spec: ScientificSpecV2, source: RunGasSourceDeclare | None
 ) -> RunFactRefusal | None:
     """Name the conflicting declarations when the spec and run supply gas evidence."""
-    if source is None or not _closure_reads_gas(spec):
+    if (
+        source is None
+        or isinstance(spec.gas, GasFromRunDeclaration)
+        or not _closure_reads_gas(spec)
+    ):
         return None
     given = [f"spec.inputs.{key}" for key in EXCHANGE_SPECIES if key in spec.inputs]
     if spec.gas is not None:
@@ -86,11 +90,10 @@ def gas_source_conflict(
 
 
 def effective_spec(spec: ScientificSpecV2, source: RunGasSourceDeclare | None) -> ScientificSpecV2:
-    """Supply a closure's undeclared gas form from the retained run declaration."""
-    if (
-        source is not None
-        and _closure_reads_gas(spec)
-        and gas_source_conflict(spec, source) is None
+    """Resolve the gas form for evaluation while retaining the authored spec."""
+    if source is not None and (
+        isinstance(spec.gas, GasFromRunDeclaration)
+        or (_closure_reads_gas(spec) and gas_source_conflict(spec, source) is None)
     ):
         return spec.model_copy(update={"gas": consumed_gas(source.gas)})
     return spec
@@ -170,6 +173,7 @@ def evaluate_balance_run(
         outcome = {
             RUN_FACT_ACQUISITION_NONE: Outcome.MISSING,
             RUN_FACT_ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
+            GAS_SOURCE_MISSING: Outcome.MISSING,
         }.get(refusal.reason, Outcome.INCOMPATIBLE)
         return replace(
             base,
@@ -178,6 +182,7 @@ def evaluate_balance_run(
             role=refusal.role,
             time_hours=refusal.time_hours,
             sources=refusal.sources,
+            message=refusal.message,
         )
     if problems := balance_role_problems(spec, identities, species):
         return refused(base, Refusal("balance_role_invalid"), next(iter(problems)))

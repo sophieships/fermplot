@@ -71,8 +71,14 @@ Partner assays (`dry_cell_weight` or `broth_density`, or a positive constant `in
 - **Biomass from optical density:** when a yield or closure names both dry weight and optical density, dry weight takes precedence if its acquisition resolves or fails for any reason other than `acquisition_none_eligible`. Otherwise optical density converts via the run's [OD calibration](run-calibrations.md) (`calibration_missing` if undeclared).
 - **Repeat assay pooling (`balance_repeat_mean:v1`):** admitted quantitative assays carrying sample identity at one timestamp average hierarchically with equal weight at each level (injections within aliquot, aliquots within sample, samples at the same time) in exact rationals. Withholding excessive replicate spread follows [FDA OOS Guidance (May 2022), sections IV.C.1 and V.B.2](https://www.fda.gov/media/158416/download). Relative spread `(max − min) / |mean|` above a declared acceptance limit refuses (`repeats_disagree`); without a limit, spread above `10%` emits an advisory. Readings without sample identity at identical times return `repeated_time`.
 - **Volumetric productivity:** `final_pre_harvest`, `culture_average`, and `whole_cycle` (requiring nonnegative `turnaround_hours`) require an `all` window; `production_phase` requires an `event_span`. `product_matrix` defaults to `broth` (`supernatant` requires a run liquid fraction).
-- **Closures and gas forms:** `closure:v1` declares `element` (`carbon`, `nitrogen`, or `electrons`) and a nonempty `species` list; measured entries omit `sort`, unmeasured entries declare `flow_only` or `unassayed`. Every `gas` field (`composition`, `rates`, or `totals`) is explicit with no defaults; inlet/outlet flows must bind `mol/h` process-flow metrics (never `analyser_sample_flow`).
+- **Closures:** `closure:v1` declares `element` (`carbon`, `nitrogen`, or `electrons`) and a nonempty `species` list. Measured entries omit `sort`. Unmeasured entries declare `flow_only` or `unassayed`.
 - **Intervals:** `growth_rate_on_amounts:v1` reports a 95% slope interval covering fit scatter only; net formation, yields, specific rates, and closures withhold uncertainty intervals (`not_propagated_through_balance`).
+
+### Gas form
+
+`from_run_declaration` reads each run's rig from its workspace-scoped [off-gas source](run-data.md#off-gas-source). The closure applies the same composition calculation as an inline `composition` form. A missing declaration returns `gas_source_missing` with the run named. An unusable declaration returns `gas_source_invalid` with the failing field.
+
+The response editor defaults new closure specs to `from_run_declaration` for a nonempty cohort in which every nonarchived home run and current nonarchived reference run has a declaration. Saved specs keep their gas form until revised. The API accepts explicit `composition`, `rates`, and `totals` forms. Declared inlet and outlet flows bind only `mol/h` process-flow metrics.
 
 ### Balance outcome classification
 
@@ -80,8 +86,8 @@ Primary outcome-to-reason mappings (the authoritative complete table is in `back
 
 | Outcome | Reason codes |
 | --- | --- |
-| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
-| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input`, `bottle_reversal`, `repeats_disagree`, `non_finite_value` |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `gas_source_missing`, `partial_coverage`, `calibration_missing` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input`, `gas_source_invalid`, `bottle_reversal`, `repeats_disagree`, `non_finite_value` |
 | `ambiguous` | `repeated_time`, `delivered_twice` |
 
 ## Versioning and freshness digests
