@@ -2,17 +2,12 @@
 
 import pytest
 
-from scripts.proposer_score import UNDRAFTED, layout_scores
+from scripts.proposer_score import UNDRAFTED, scores_for_layout
 from scripts.synth_data.layouts import Layout
-from tests.layout_profile_fixtures import Score
+from scripts.synth_data.run_table import RunTable
+from tests.synth_layout_fixtures import preview as preview
 
 pytestmark = pytest.mark.synth
-
-
-@pytest.fixture(scope="module")
-def scores() -> dict[str, list[Score]]:
-    """Score every answer profile of every preview-corpus file once for the module."""
-    return layout_scores()
 
 
 @pytest.mark.parametrize(
@@ -21,10 +16,10 @@ def scores() -> dict[str, list[Score]]:
     ids=lambda layout: layout.value,
 )
 def test_every_answer_profile_is_drafted_or_answered(
-    layout: Layout, scores: dict[str, list[Score]]
+    layout: Layout, preview: list[RunTable]
 ) -> None:
     """Each answer profile is drafted with no question, or the questions' answers give it."""
-    outcomes = [score.outcome for score in scores[layout.value]]
+    outcomes = [score.outcome for score in scores_for_layout(preview, layout)]
 
     assert outcomes
     assert set(outcomes) <= {"right", "answered"}
