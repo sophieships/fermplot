@@ -40,6 +40,3 @@ docs/contracts/study-effects.md
 docs/contracts/study-planning.md
 docs/contracts/workspace-ownership.md
 docs/contracts/workspace-writer-inventory.md
-docs/ops/deploy-production.md
-docs/ops/host-maintenance.md
-docs/verification-commands.md

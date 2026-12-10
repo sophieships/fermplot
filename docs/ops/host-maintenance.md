@@ -21,7 +21,7 @@ sudo apt-get --simulate upgrade
 ```
 
 Install the reviewed updates during the window. If Ubuntu requests a reboot,
-confirm the expected kernel is installed before rebooting.
+confirm the host has the expected kernel before rebooting.
 
 ## After the update or reboot
 
