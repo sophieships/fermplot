@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.refusals import coded_refusal, refusal_responses
-from app.core.auth import (
+from app.auth import (
     JWT_ACCESS_COOKIE,
     JWT_CHALLENGE,
     _resolve_user_principal,

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.models.domain import (
     AssayResult,
     Measurement,

@@ -234,7 +234,7 @@ def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli
 @pytest.mark.parametrize(
     "path",
     [
-        "backend/app/core/auth.py",
+        "backend/app/auth/authentication.py",
         "backend/app/db/app_role.py",
         "backend/tests/conftest.py",
         "backend/uv.lock",

@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.core.auth import (
+from app.auth import (
     JWT_ACCESS_COOKIE,
     _resolve_disabled_principal,
     require_auth,

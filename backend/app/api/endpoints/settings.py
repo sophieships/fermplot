@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.refusals import coded_refusal, refusal_responses
-from app.auth import require_platform_admin
-from app.core.auth import require_auth
+from app.auth import require_auth, require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db

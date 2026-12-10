@@ -254,7 +254,7 @@ hash (`core/tokens.py:189-223`).
 **User session** (`models/core.py:799-842`): live, revoked, expired but unmarked, purged.
 No CHECK.
 
-- Read: reads check only the JWT and `user.is_active` (`core/auth.py:479-521`); commands
+- Read: reads check only the JWT and `user.is_active` (`auth/authentication.py:479-521`); commands
   and refresh read the session row; a revoked session keeps reading for up to 15 minutes.
 
 **Delegated credential** (`models/delegation.py:42-132`): live, suspended (any authority
@@ -273,7 +273,7 @@ off), expired, revoked. The stored row moves only to revoked.
 on job tables, frozen attribution elsewhere.
 
 - Read: for a browser session `credential_expires_at` is the access token's `exp`
-  (`core/auth.py:520`), so deferred work gets about 15 minutes and refresh never extends it.
+  (`auth/authentication.py:520`), so deferred work gets about 15 minutes and refresh never extends it.
 
 **Command receipt and idempotency key** (`services/command_receipts.py:316-417`): unused,
 in flight, committed. Receipts are immutable; deletes are refused while the linked

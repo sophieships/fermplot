@@ -23,7 +23,7 @@ from starlette.requests import Request
 
 from app.api.endpoints import audit as audit_endpoints
 from app.api.endpoints.audit import get_audit_logs
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
 from app.db.database import SessionLocal, get_db

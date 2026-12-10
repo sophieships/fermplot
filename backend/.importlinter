@@ -57,8 +57,6 @@ source_modules = app.core
 forbidden_modules = app.db
 allow_indirect_imports = True
 ignore_imports =
-    app.core.auth -> app.db.database
-    app.core.auth -> app.db.seeds.workspaces
     app.core.delegated_credentials -> app.db.database
     app.core.mail -> app.db.database
 
@@ -70,7 +68,6 @@ forbidden_modules = app.models
 allow_indirect_imports = True
 ignore_imports =
     app.core.ambr.history -> app.models.domain
-    app.core.auth -> app.models.domain
     app.core.csv_processor -> app.models.domain
     app.core.delegated_credentials -> app.models.domain
     app.core.demo_access -> app.models.domain

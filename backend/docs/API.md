@@ -10,7 +10,7 @@ native uvicorn. Examples below use 8100.
 
 ## Authentication
 
-`require_auth` (`backend/app/core/auth.py`) resolves the authenticated principal that
+`require_auth` (`backend/app/auth/authentication.py`) resolves the authenticated principal that
 `/api/*` routes require. The exceptions include `POST /api/auth/login`, `/logout`,
 `/refresh`, `/request-access`, `/forgot-password`, `/password-reset`, `/accept-invite`, and
 `/demo`. They also include the two `GET` token previews (`/api/auth/invite`,

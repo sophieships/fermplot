@@ -73,6 +73,10 @@ backend/app/api/upload_files.py::validate_zip_upload
 backend/app/api/upload_sources.py::get_run_or_404
 backend/app/api/upload_sources.py::queue_ingestion
 backend/app/api/upload_sources.py::refuse_reinterpreted_source
+backend/app/auth/authentication.py::_delegated_workspace
+backend/app/auth/authentication.py::_resolve_dev_persona
+backend/app/auth/authentication.py::require_auth
+backend/app/auth/authentication.py::resolve_workspace_context
 backend/app/auth/authorization.py::_active_workspace
 backend/app/auth/authorization.py::_assert_active_workspace
 backend/app/auth/authorization.py::_assert_live_credential
@@ -86,10 +90,6 @@ backend/app/auth/capabilities.py::require_capability_enabled
 backend/app/auth/delegated_policy.py::enforce_delegated_policy
 backend/app/auth/delegated_policy.py::presented_delegated_secret
 backend/app/auth/delegated_policy.py::resolve_delegated_request
-backend/app/core/auth.py::_delegated_workspace
-backend/app/core/auth.py::_resolve_dev_persona
-backend/app/core/auth.py::require_auth
-backend/app/core/auth.py::resolve_workspace_context
 backend/app/core/delegated_credentials.py::assert_credential_undisturbed
 backend/app/core/delegated_credentials.py::assert_workspace_resource_mode
 backend/app/core/delegated_credentials.py::restrict_delegated_resources

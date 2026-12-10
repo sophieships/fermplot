@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text
 
-from app.core.auth import JWT_ACCESS_COOKIE, require_auth
+from app.auth import JWT_ACCESS_COOKIE, require_auth
 from app.core.tokens import issue_access_token, refresh_ttl
 from app.db.database import SessionLocal
 from app.kernel.wire import WORKSPACE_ID_HEADER

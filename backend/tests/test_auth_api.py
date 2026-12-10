@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
-from app.core.auth import (
+from app.auth import (
     INVALID_SESSION_TOKEN_DETAIL,
     JWT_ACCESS_COOKIE,
     MISSING_SESSION_TOKEN_DETAIL,

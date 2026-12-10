@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
-from app.core.auth import ROTATION_GRACE
+from app.auth import ROTATION_GRACE
 from app.core.passwords import hash_password
 from app.core.tokens import issue_access_token, refresh_ttl, session_ttl
 from app.db.bootstrap_admin import BootstrapResult, bootstrap_admin

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import IntegrityError
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.db.database import get_db
 from app.main import app
 from app.models.domain import (

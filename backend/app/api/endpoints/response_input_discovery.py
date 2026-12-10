@@ -9,8 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route
 from app.api.endpoints.metric_reads import METRIC_MISSING
-from app.auth import active_workspace, require_workspace_viewer
-from app.core.auth import require_auth
+from app.auth import active_workspace, require_auth, require_workspace_viewer
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_event_limits import EVENT_TYPE_MAX

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.auth import (
+    require_auth,
     require_idempotency_key,
     require_workspace_scientist,
     require_workspace_technician,
@@ -19,7 +20,6 @@ from app.auth import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.auth import require_auth
 from app.core.listing import Offset
 from app.core.quality import requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter

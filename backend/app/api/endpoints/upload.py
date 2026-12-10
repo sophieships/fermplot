@@ -58,12 +58,12 @@ from app.api.upload_sources import get_run_or_404
 from app.auth import (
     active_workspace,
     get_authorization_context,
+    require_auth,
     require_idempotency_key,
     require_workspace_technician,
     workspace_not_found,
 )
 from app.core.ambr.refusal import AmbrRefusal
-from app.core.auth import require_auth
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
     LAYOUT_PROFILE_INVALID,

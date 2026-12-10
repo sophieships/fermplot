@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Depends, Request
 
+from app.auth import require_auth
 from app.core.analysis_choices import ANALYSIS_CHOICES, FACTS
-from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.schemas.analysis_choices import CHOICE_LABELS, AnalysisChoicesRead
 from app.schemas.response_templates import RESPONSE_AUTHORING

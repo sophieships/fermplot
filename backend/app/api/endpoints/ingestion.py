@@ -16,6 +16,7 @@ from app.api.upload_sources import refuse_reinterpreted_source
 from app.auth import (
     optional_idempotency_key,
     parse_id_or_not_found,
+    require_auth,
     require_idempotency_key,
     require_workspace_technician,
     require_workspace_viewer,
@@ -23,7 +24,6 @@ from app.auth import (
     workspace_not_found,
 )
 from app.core.attempt_policies import policy_for
-from app.core.auth import require_auth
 from app.core.ingestion_status import (
     INGESTION_FAILED,
     IngestionJobOrigin,

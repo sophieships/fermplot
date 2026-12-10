@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.main import app
 from app.models.domain import DataSource, ProcessPhase, Run, RunEvent, SourceClockAlignment
 from app.schemas.scientific_specs import ScientificSpecV1

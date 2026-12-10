@@ -22,7 +22,7 @@ from sqlalchemy import delete, event, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.db import transaction_budget as budget_module
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID

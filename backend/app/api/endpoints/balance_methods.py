@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Request
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.schemas.balance_method_options import BalanceMethodsRead, balance_method_options
 
