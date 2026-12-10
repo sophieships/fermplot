@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from pydantic import (
     Field,
     Strict,
     ValidationInfo,
+    WithJsonSchema,
 )
 from pydantic_core import PydanticUndefined
 
@@ -35,6 +37,25 @@ FiniteNumber = Annotated[StrictNumber, Field(allow_inf_nan=False)]
 # with no route context; a response model refuses it instead (#649). Lax, because response
 # values arrive from Python and include `Decimal`.
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
+
+
+# Preserve the published decimal pattern while covering Decimal's exponent form.
+DecimalRead = Annotated[
+    Decimal,
+    WithJsonSchema(
+        {
+            "type": "string",
+            "anyOf": [
+                {
+                    "pattern": r"^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$",
+                    "allOf": [{"pattern": r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"}],
+                },
+                {"pattern": r"^-?(?:0|[1-9](?:\.[0-9]+)?)E[+-][1-9][0-9]*$"},
+            ],
+        },
+        mode="serialization",
+    ),
+]
 
 
 def _require_integer_input(value: object) -> object:

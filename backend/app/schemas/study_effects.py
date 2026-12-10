@@ -1,7 +1,6 @@
 """Effects model outcomes fitted on read or retained as evidence."""
 
 from datetime import datetime
-from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -11,7 +10,14 @@ from app.core.artifact_vocabulary import EffectsCaptureCause
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
+from app.schemas.common import (
+    ClosedStrict,
+    DecimalRead,
+    Digest,
+    FiniteFloat,
+    ResponseModel,
+    Revision,
+)
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_effects_anova import EffectsTerm, EffectsWholePlotError
@@ -213,8 +219,8 @@ class EffectsNumericCoding(ClosedStrict):
     """Center and half-range in the planned levels' natural units."""
 
     kind: Literal["numeric"]
-    center: Annotated[Decimal, NotAChoice("Calculated from the planned levels.")]
-    half_range: Annotated[Decimal, NotAChoice("Calculated from the planned levels.")]
+    center: Annotated[DecimalRead, NotAChoice("Calculated from the planned levels.")]
+    half_range: Annotated[DecimalRead, NotAChoice("Calculated from the planned levels.")]
     unit: Annotated[str | None, NotAChoice("Reports the planned levels' unit.")]
 
 

@@ -1,13 +1,12 @@
 """Surface, prediction support and limit verdicts for Effects fits."""
 
-from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field, FiniteFloat
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict
+from app.schemas.common import ClosedStrict, DecimalRead
 
 Bounds = tuple[FiniteFloat, FiniteFloat]
 
@@ -77,7 +76,7 @@ class EffectsCandidate(ClosedStrict):
 
     coded: dict[str, str | FiniteFloat]
     natural: Annotated[
-        dict[str, str | Decimal], NotAChoice("Reports the same setting in natural units.")
+        dict[str, str | DecimalRead], NotAChoice("Reports the same setting in natural units.")
     ]
     prediction: EffectsCandidatePrediction
     limits: list[EffectsCandidateLimit]
@@ -116,7 +115,7 @@ class EffectsStationaryCoordinate(ClosedStrict):
 
     factor: Annotated[str, _CANONICAL_OUTPUT]
     coded: Annotated[FiniteFloat, _CANONICAL_OUTPUT]
-    natural: Annotated[Decimal, _CANONICAL_OUTPUT]
+    natural: Annotated[DecimalRead, _CANONICAL_OUTPUT]
     in_range: Annotated[bool, _CANONICAL_OUTPUT]
 
 
