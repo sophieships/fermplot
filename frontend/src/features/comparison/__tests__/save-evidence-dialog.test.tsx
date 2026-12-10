@@ -5,7 +5,6 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
 import {
   createReceipt,
-  kindsRead,
   requestRead,
   saveInBackground,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
@@ -27,7 +26,6 @@ vi.mock(
       artifactsAPI: {
         preview: vi.fn(),
         create: vi.fn(),
-        kinds: vi.fn(),
         request: vi.fn(),
         requests: vi.fn(),
       },
@@ -117,7 +115,6 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.kinds.mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({ limit: 50, offset: 0, runs: [], total: 0 });
   vi.mocked(runsAPI.acquisitions).mockResolvedValue(
     runAcquisitionPageFixture({ run_id: runIds[0], acquisitions: [] })
@@ -176,23 +173,11 @@ describe('saving a Compare view as an artifact', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
-    expect(api.create.mock.calls[0][1]).toBe('async');
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'timeseries:v1' }),
+      expect.stringMatching(/^ui-/)
+    );
     expectArtifactLink(dialog);
-  });
-
-  it('refuses to save when the preparation catalogue did not load', async () => {
-    api.kinds.mockRejectedValue(new APIError(503, 'Unavailable'));
-    const { user, dialog } = await openDialog();
-
-    expect(
-      await within(dialog).findByText('The server is unavailable. Try again shortly.')
-    ).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(api.create).not.toHaveBeenCalled();
-
-    api.kinds.mockResolvedValue(kindsRead());
-    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled());
   });
 
   it('shows the stale-capture refusal when the requested background save is refused', async () => {
@@ -230,33 +215,10 @@ describe('saving a Compare view as an artifact', () => {
     );
     expect(api.create).toHaveBeenCalledWith(
       expect.objectContaining({ compare_capture: expect.any(Object) }),
-      'async',
       expect.any(String)
     );
     expect(save).toBeEnabled();
   });
-
-  it.each(['__proto__', 'model:v1'])(
-    'refuses to guess the preparation when the catalogue lists %s instead',
-    async (kind) => {
-      const read = kindsRead();
-      api.kinds.mockResolvedValue({
-        ...read,
-        kinds: read.kinds.map((entry) =>
-          entry.kind === 'timeseries:v1' ? { ...entry, kind } : entry
-        ),
-      } as typeof read);
-      const { dialog } = await openDialog();
-
-      expect(
-        await within(dialog).findByText(
-          'This view cannot be saved: the server does not list this kind of artifact. Reload the page.'
-        )
-      ).toBeInTheDocument();
-      expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-      expect(api.create).not.toHaveBeenCalled();
-    }
-  );
 
   it('keeps Preview after a render the dialog cannot draw', async () => {
     api.preview.mockResolvedValue({
@@ -365,6 +327,9 @@ describe('saving a Compare view as an artifact', () => {
     expectArtifactLink(dialog);
     expect(within(dialog).queryByRole('button', { name: 'Save artifact' })).not.toBeInTheDocument();
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(api.create.mock.calls[0][1]).toBe('async');
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'timeseries:v1' }),
+      expect.stringMatching(/^ui-/)
+    );
   });
 });

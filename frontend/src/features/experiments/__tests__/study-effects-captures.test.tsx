@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createReceipt, kindsRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { createReceipt } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
@@ -70,7 +70,7 @@ vi.mock(
   '@/lib/api/endpoints/artifacts',
   () =>
     ({
-      artifactsAPI: { create: vi.fn(), kinds: vi.fn(), requests: vi.fn() },
+      artifactsAPI: { create: vi.fn(), requests: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
 vi.mock(
@@ -256,7 +256,6 @@ it('saves the selected live response as an Effects artifact', async () => {
   access.role = 'scientist';
   const response = effectsPayload.responses[0];
   vi.mocked(studyResultsAPI.effects).mockResolvedValue(effectsPayload);
-  vi.mocked(artifactsAPI.kinds).mockResolvedValue(kindsRead());
   vi.mocked(artifactsAPI.create).mockResolvedValue(createReceipt('artifact'));
   vi.mocked(experimentsAPI.list).mockResolvedValue({
     experiments: [experiment],
@@ -290,7 +289,6 @@ it('saves the selected live response as an Effects artifact', async () => {
       experiment_id: experiment.id,
       response_id: response.response_id,
     },
-    'inline',
     expect.any(String)
   );
 });

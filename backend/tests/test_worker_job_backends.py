@@ -4,9 +4,10 @@ from dataclasses import replace
 from functools import partial
 from threading import Event
 from time import monotonic
+from uuid import UUID
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -237,13 +238,15 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
     engine = series_study.engine
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     head = _detail(series_study, artifact_id)["head_materialization"]["id"]
-    _async_refresh(series_study, artifact_id)
+    accepted = _async_refresh(series_study, artifact_id)
+    assert accepted.status_code == 202, accepted.text
+    request_id = UUID(accepted.json()["result"]["id"])
     kind = replace(ARTIFACT_KIND, body=partial(run_attempt, database_url=_database_url(engine)))
     loop = KindLoop(engine, kind)
 
     def registered():
         with Session(engine) as db:
-            job = db.scalars(select(Job)).one()
+            job = db.get_one(Job, request_id)
             return job.backend_pid is not None and job
 
     with Session(engine) as blocker:
@@ -262,13 +265,13 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
 
     assert not backend_alive(engine, **identity)
     with Session(engine) as db:
-        recorded = db.scalars(select(Job)).one()
+        recorded = db.get_one(Job, request_id)
         assert recorded.state != "succeeded"
         assert recorded.backend_pid is None and recorded.backend_start is None
         assert recorded.backend_application_name is None
         assert db.query(ScientificPreparationAdmission).filter_by(finished_at=None).count() == 0
         assert db.query(ArtifactMaterialization).count() == 1
-        assert db.scalars(select(ArtifactMaterializationRequest)).one().materialization_id is None
+        assert db.get_one(ArtifactMaterializationRequest, request_id).materialization_id is None
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
 
 

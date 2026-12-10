@@ -22,6 +22,7 @@ from tests.artifact_fixtures import (
     _kpi_spec,
     _table_spec,
     _timeseries_spec,
+    complete_materialization,
 )
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
@@ -215,9 +216,8 @@ def test_epoch_only_run_edges_keep_epoch_freshness_until_recapture(series_study,
     refreshed = study.client.post(
         f"/api/artifacts/{artifact_id}/refresh",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
-        json={"preparation": "inline"},
     )
-    assert refreshed.status_code == 200, refreshed.text
+    complete_materialization(study, refreshed)
     _edit_other_metric(study, "A later spelling for the unrelated metric")
     _assert_freshness(study, artifact_id, [])
 

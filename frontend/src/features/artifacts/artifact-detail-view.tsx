@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { z } from 'zod';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -22,18 +23,20 @@ import {
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { humanizeCode } from '@/lib/status';
+import * as storage from '@/lib/storage';
 import {
   ArtifactKindNameSchema,
   ArtifactSpecSchema,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
+import { CountSchema, UuidSchema } from '@/lib/validation/common.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
 import { ArtifactVersionDialog } from './components/artifact-version-dialog';
-import { useArtifactCommand } from './hooks/use-artifact-command';
+import { type ArtifactCommandReceipt, useArtifactCommand } from './hooks/use-artifact-command';
 import { isOpenRequest, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useReviewedRevision } from './hooks/use-reviewed-revision';
 import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
@@ -111,13 +114,23 @@ function SavedEvidence({
   );
 }
 
+const QueuedCommandSchema = z.object({
+  id: UuidSchema,
+  reservedRevision: CountSchema.optional(),
+  publicationRevision: CountSchema,
+});
+
 export default function ArtifactDetailView({ artifactId }: { artifactId: string }) {
-  const { principal } = useCurrentUser();
+  const { principal, scopeKey } = useCurrentUser();
   const canEdit = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const query = useArtifact(artifactId);
-  const command = useArtifactCommand(artifactId);
   const requests = useArtifactRequests(artifactId, true);
   const [tab, setTab] = useState('results');
+  const queuedKey = storage.signedInStorageKey(scopeKey, `artifact.${artifactId}.queued-command`);
+  const [queuedCommand, setQueuedCommandState] = useState(
+    () => QueuedCommandSchema.safeParse(storage.readSessionJson(queuedKey)).data ?? null
+  );
+  const [inlineVersionRevision, setInlineVersionRevision] = useState<string | null>(null);
 
   const { refetch: reload } = query;
   const refetch = useCallback(() => {
@@ -125,27 +138,41 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   }, [reload]);
 
   const detail = query.data?.data;
-  const revision = useReviewedRevision(query.data?.etag ?? null);
-  const etag = revision.etag;
   const materialization = detail?.head_materialization ?? null;
-  const hasJobs = (requests.data?.items.length ?? 0) > 0;
-  const jobsOpen = (requests.data?.items ?? []).some(isOpenRequest);
+  const jobs = requests.data?.items ?? [];
+  const hasJobs = jobs.length > 0;
+  const jobsOpen = jobs.some(isOpenRequest);
+  const preparationReasonId = useId();
+  const queuedRequest = jobs.find((job) => job.id === queuedCommand?.id);
+  const publishedRequest = queuedRequest?.state === 'succeeded' ? queuedRequest : undefined;
+  const publishedRequestId = publishedRequest?.id;
+  const liveArtifact = detail?.artifact;
+  const command = useArtifactCommand(artifactId, ({ result }) => {
+    if (result.kind === 'artifact_request' && liveArtifact) {
+      setQueuedCommand({ id: result.id, publicationRevision: liveArtifact.record_revision + 1 });
+    }
+  });
+  const ownsLiveRevision =
+    liveArtifact !== undefined &&
+    (String(liveArtifact.record_revision) === inlineVersionRevision ||
+      liveArtifact.record_revision === queuedCommand?.reservedRevision ||
+      (liveArtifact.record_revision === queuedCommand?.publicationRevision &&
+        publishedRequest?.materialization_id != null &&
+        liveArtifact.head_materialization_id === publishedRequest.materialization_id));
+  const revision = useReviewedRevision(query.data?.etag ?? null, ownsLiveRevision);
+  const etag = revision.etag;
   const jobsWereOpen = useRef(false);
+  const lastPublishedRequest = useRef<string | undefined>(undefined);
 
-  // A finished job advances the head version, materialization and title together.
   useEffect(() => {
-    if (jobsWereOpen.current && !jobsOpen) refetch();
+    const requestJustPublished =
+      publishedRequestId !== undefined && publishedRequestId !== lastPublishedRequest.current;
+    if (requestJustPublished || (jobsWereOpen.current && !jobsOpen)) refetch();
+    lastPublishedRequest.current = publishedRequestId;
     jobsWereOpen.current = jobsOpen;
-  }, [refetch, jobsOpen]);
+    if (queuedRequest && !isOpenRequest(queuedRequest)) storage.removeSession(queuedKey);
+  }, [refetch, jobsOpen, publishedRequestId, queuedRequest, queuedKey]);
   usePublishBreadcrumbTitle(detail?.artifact.title);
-
-  // A command the reader ran themselves moves the revision; the next read is adopted
-  // without a second review, because they made the change.
-  const run = async (send: () => Promise<unknown>, done: string) => {
-    if (!(await send())) return;
-    revision.review();
-    toast.success(done);
-  };
 
   if (query.isPending) {
     return (
@@ -175,6 +202,35 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const spec = ArtifactSpecSchema.safeParse(detail.head_version?.spec);
   const readOnly = artifact.state !== 'active';
 
+  function setQueuedCommand(queued: z.infer<typeof QueuedCommandSchema>) {
+    storage.writeSessionJson(queuedKey, queued);
+    setQueuedCommandState(queued);
+  }
+
+  const run = async (send: () => ReturnType<typeof command.refresh>, done: string) => {
+    const receipt = await send();
+    if (!receipt) return;
+    if (receipt.result.kind === 'artifact_request') {
+      toast.success('Data update queued');
+      return;
+    }
+    revision.review();
+    toast.success(done);
+  };
+
+  const reviewVersionReceipt = ({ result }: ArtifactCommandReceipt) => {
+    if (result.kind === 'artifact') {
+      setInlineVersionRevision(result.record_revision);
+    } else if (result.kind === 'artifact_request') {
+      const reservedRevision = artifact.record_revision + 1;
+      setQueuedCommand({
+        id: result.id,
+        reservedRevision,
+        publicationRevision: reservedRevision + 1,
+      });
+    }
+  };
+
   return (
     <PageContainer>
       <div className="space-y-5">
@@ -189,16 +245,20 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                     artifactId={artifactId}
                     kind={kind.data}
                     liveEtag={query.data?.etag ?? null}
-                    disabled={readOnly}
+                    disabled={readOnly || jobsOpen || command.busy}
+                    disabledReasonId={jobsOpen ? preparationReasonId : undefined}
                     spec={spec.data ?? null}
+                    onReceipt={reviewVersionReceipt}
                   />
                 )}
                 <Button
                   variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
-                  disabled={readOnly || etag === null || revision.diverged || command.busy}
+                  aria-describedby={jobsOpen ? preparationReasonId : undefined}
+                  disabled={
+                    readOnly || jobsOpen || etag === null || revision.diverged || command.busy
+                  }
                   onClick={() =>
-                    etag &&
-                    void run(() => command.refresh(artifactId, 'inline', etag), 'Data updated')
+                    etag && void run(() => command.refresh(artifactId, etag), 'Data updated')
                   }
                 >
                   Update data
@@ -212,6 +272,19 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                 >
                   Archive
                 </Button>
+                {jobsOpen ? (
+                  <div className="basis-full">
+                    <h2 className="sr-only">Artifact preparation</h2>
+                    {/* eslint-disable-next-line fermplot/no-helper-text -- Explains why New version and Update data are disabled. */}
+                    <p
+                      id={preparationReasonId}
+                      className="text-muted-foreground text-sm"
+                      role="status"
+                    >
+                      Waiting for the queued preparation.
+                    </p>
+                  </div>
+                ) : null}
               </div>
             ) : undefined
           }

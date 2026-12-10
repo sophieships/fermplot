@@ -22,7 +22,7 @@ vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-moc
 const create = vi.mocked(artifactsAPI.create);
 
 function sentKeys(): string[] {
-  return create.mock.calls.map((call) => call[2]);
+  return create.mock.calls.map((call) => call[1]);
 }
 
 async function write(text: string) {

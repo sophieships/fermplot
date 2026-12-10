@@ -54,8 +54,10 @@ def test_a_job_past_its_lease_and_an_ended_job_with_a_backend_are_listed(
     series_study, guarded_database, backdate_row
 ):
     engine = series_study.engine
-    for _ in range(3):
-        artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    artifact_ids = [
+        _created_artifact(series_study, _timeseries_spec(series_study)) for _ in range(3)
+    ]
+    for artifact_id in artifact_ids:
         assert _async_refresh(series_study, artifact_id).status_code == 202
     lapsed, ended = claim_materialization(engine), claim_materialization(engine)
     backdate_row("jobs", lapsed.job_id, HOUR_AGO, "claimed_at", "lease_expires_at")

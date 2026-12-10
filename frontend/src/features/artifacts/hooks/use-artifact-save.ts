@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { logError } from '@/lib/error-utils';
-import type { ArtifactSpec, PreparationMode } from '@/lib/validation/artifacts.schema';
+import type { ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { useArtifactCommand } from './use-artifact-command';
 
 export interface SavedArtifact {
@@ -37,11 +37,8 @@ export function useArtifactSave() {
   const [committed, setCommitted] = useState(false);
   const [linkFailed, setLinkFailed] = useState(false);
 
-  const save = async (
-    spec: ArtifactSpec,
-    preparation: PreparationMode
-  ): Promise<SavedArtifact | null> => {
-    const receipt = await command.create(spec, preparation);
+  const save = async (spec: ArtifactSpec): Promise<SavedArtifact | null> => {
+    const receipt = await command.create(spec);
     if (!receipt) return null;
     setCommitted(true);
     setResolving(true);

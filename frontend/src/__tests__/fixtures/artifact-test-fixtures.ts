@@ -1,12 +1,10 @@
 import { within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import { chooseOption } from '@/__tests__/select-option';
 import type {
   ArtifactDependencyRead,
   ArtifactDetail,
   ArtifactFreshness,
-  ArtifactKindsRead,
   ArtifactMaterializationRead,
   ArtifactPage,
   ArtifactPreviewRead,
@@ -202,32 +200,6 @@ export function requestRead(overrides: Partial<ArtifactRequestRead> = {}): Artif
   };
 }
 
-/** The kind catalogue as `GET /api/artifact-kinds` publishes it: narrative is inline only. */
-export function kindsRead(): ArtifactKindsRead {
-  return {
-    schema_version: 1,
-    kinds: (
-      [
-        ['timeseries:v1', 'Time series', true],
-        ['response_table:v1', 'Response table', true],
-        ['kpi:v1', 'Key performance indicator', true],
-        ['markdown:v1', 'Narrative', false],
-        ['effects:v1', 'Effects', false],
-      ] as const
-    ).map(([kind, title, asynchronous]) => ({
-      kind,
-      title,
-      spec_schema_version: 1 as const,
-      payload_schema_version: 1 as const,
-      renderer_profile: 'interactive-v1',
-      renderer_build: 'artifact-payload-1',
-      supports_async_preparation: asynchronous,
-      spec_schema: {},
-      payload_schema: {},
-    })),
-  };
-}
-
 export function page(items: ArtifactRead[], next: string | null = null): ArtifactPage {
   return { schema_version: 1 as const, items, next_cursor: next };
 }
@@ -247,11 +219,6 @@ export async function saveInBackground(
   user: ReturnType<typeof userEvent.setup>,
   scope: HTMLElement
 ) {
-  await chooseOption(
-    within(scope).getByLabelText('Preparation'),
-    'Prepare in the background',
-    user
-  );
   await user.click(within(scope).getByRole('button', { name: 'Save artifact' }));
 }
 

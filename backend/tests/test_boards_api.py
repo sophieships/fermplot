@@ -26,6 +26,7 @@ from tests.artifact_fixtures import (
     _kpi_spec,
     _markdown_spec,
     _timeseries_spec,
+    complete_materialization,
 )
 from tests.artifact_fixtures import (
     artifact_study as artifact_study,
@@ -158,9 +159,8 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
     refreshed = series_study.client.post(
         f"/api/artifacts/{chart_id}/refresh",
         headers={"Idempotency-Key": str(uuid4()), "If-Match": series_study.etag(chart_id)},
-        json={"preparation": "inline"},
     )
-    assert refreshed.status_code == 200, refreshed.text
+    complete_materialization(series_study, refreshed)
     current = _detail(series_study, chart_id)["head_materialization"]["id"]
     assert current != evidence
 
@@ -255,7 +255,7 @@ def test_a_pinned_item_keeps_its_evidence_when_the_artifact_moves(series_study):
         headers={"Idempotency-Key": str(uuid4()), "If-Match": series_study.etag(chart_id)},
         json={"spec": _timeseries_spec(series_study, point_budget=4)},
     )
-    assert versioned.status_code == 200, versioned.text
+    complete_materialization(series_study, versioned)
     item = _board_detail(series_study, board_id)["items"][0]
     assert item["materialization_id"] == pinned
     assert item["freshness"]["definition_state"] == "older_version"

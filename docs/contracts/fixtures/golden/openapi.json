@@ -2001,15 +2001,6 @@
         "additionalProperties": false,
         "description": "Create a draft artifact and its first definition.",
         "properties": {
-          "preparation": {
-            "default": "inline",
-            "enum": [
-              "inline",
-              "async"
-            ],
-            "title": "Preparation",
-            "type": "string"
-          },
           "spec": {
             "discriminator": {
               "mapping": {
@@ -2424,10 +2415,6 @@
             "title": "Spec Schema Version",
             "type": "integer"
           },
-          "supports_async_preparation": {
-            "title": "Supports Async Preparation",
-            "type": "boolean"
-          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2440,7 +2427,6 @@
           "payload_schema_version",
           "renderer_profile",
           "renderer_build",
-          "supports_async_preparation",
           "spec_schema",
           "payload_schema"
         ],
@@ -3038,23 +3024,6 @@
         "title": "ArtifactReceiptRead",
         "type": "object"
       },
-      "ArtifactRefresh": {
-        "additionalProperties": false,
-        "description": "Re-materialize the current definition against current inputs.",
-        "properties": {
-          "preparation": {
-            "default": "inline",
-            "enum": [
-              "inline",
-              "async"
-            ],
-            "title": "Preparation",
-            "type": "string"
-          }
-        },
-        "title": "ArtifactRefresh",
-        "type": "object"
-      },
       "ArtifactRequestPage": {
         "additionalProperties": false,
         "description": "One page of materialization requests with a stable scoped cursor.",
@@ -3343,15 +3312,6 @@
         "additionalProperties": false,
         "description": "Publish a new definition of an existing artifact.",
         "properties": {
-          "preparation": {
-            "default": "inline",
-            "enum": [
-              "inline",
-              "async"
-            ],
-            "title": "Preparation",
-            "type": "string"
-          },
           "spec": {
             "discriminator": {
               "mapping": {
@@ -52976,16 +52936,6 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ArtifactRefresh"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {
@@ -52997,15 +52947,15 @@
             },
             "description": "Successful Response"
           },
-          "400": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BodyParseError"
+                  "$ref": "#/components/schemas/ArtifactReceiptRead"
                 }
               }
             },
-            "description": "The request body cannot be parsed"
+            "description": "Queued for preparation"
           },
           "403": {
             "content": {
@@ -53439,6 +53389,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactReceiptRead"
+                }
+              }
+            },
+            "description": "Queued for preparation"
           },
           "400": {
             "content": {

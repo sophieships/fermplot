@@ -148,7 +148,7 @@ export function BoardTextCell({
             ? created.current.artifactId
             : null;
         if (artifactId === null) {
-          const receipt = await command.create(built.spec, 'inline');
+          const receipt = await command.create(built.spec);
           if (!receipt) return;
           const saved = await savedArtifact(receipt.result);
           if (!saved) {

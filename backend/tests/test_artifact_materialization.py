@@ -40,6 +40,7 @@ from tests.artifact_fixtures import (
     _table_spec,
     _timeseries_spec,
     cancel_request,
+    complete_materialization,
     materialize,
 )
 from tests.artifact_fixtures import (
@@ -71,7 +72,7 @@ def _async_version(series_study, artifact_id, spec, *, key=None):
             "Idempotency-Key": key or str(uuid4()),
             "If-Match": series_study.etag(artifact_id),
         },
-        json={"spec": spec, "preparation": "async"},
+        json={"spec": spec},
     )
 
 
@@ -82,12 +83,10 @@ def _request(engine, request_id):
 
 def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study):
     spec = _timeseries_spec(series_study)
-    inline_id = _created_artifact(series_study, spec)
-    inline = _detail(series_study, inline_id)
     accepted = series_study.client.post(
         "/api/artifacts",
         headers={"Idempotency-Key": str(uuid4())},
-        json={"spec": spec, "preparation": "async"},
+        json={"spec": spec},
     )
     assert accepted.status_code == 202, accepted.text
     request_id = UUID(accepted.json()["result"]["id"])
@@ -102,9 +101,7 @@ def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study
         artifact = db.get(Artifact, pending.artifact_id)
         assert artifact.head_version_id == pending.target_version_id
         assert artifact.head_materialization_id is None
-        assert db.query(ArtifactMaterialization).count() == 1
-        queued = db.get(ArtifactVersion, pending.target_version_id)
-        assert queued.definition_hash == inline["head_version"]["definition_hash"]
+        assert db.query(ArtifactMaterialization).count() == 0
 
     claim = _claim(series_study.engine)
     assert claim is not None and claim.job_id == request_id
@@ -119,10 +116,13 @@ def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study
     assert detail["artifact"]["freshness"]["data_state"] == "fresh"
     assert detail["head_materialization"]["version_id"] == str(finished.target_version_id)
 
-    with Session(series_study.engine) as db:
-        published = db.get(ArtifactMaterialization, finished.materialization_id)
-        inline_head = db.get(ArtifactMaterialization, UUID(inline["head_materialization"]["id"]))
-        assert published.dedup_key == inline_head.dedup_key
+    assert {
+        item["run_id"]: item["values"]
+        for item in detail["head_materialization"]["payload"]["series"]
+    } == {
+        str(series_study.run_ids[0]): [1.0, 3.0, 5.0],
+        str(series_study.run_ids[1]): [2.0, 6.0, 10.0],
+    }
 
 
 def test_an_old_completion_cannot_replace_a_newer_head(series_study):
@@ -138,7 +138,7 @@ def test_an_old_completion_cannot_replace_a_newer_head(series_study):
         headers={"Idempotency-Key": str(uuid4()), "If-Match": series_study.etag(artifact_id)},
         json={"spec": _timeseries_spec(series_study, point_budget=4)},
     )
-    assert versioned.status_code == 200, versioned.text
+    complete_materialization(series_study, versioned)
     newer = _detail(series_study, artifact_id)["head_materialization"]["id"]
 
     assert materialize(claim, series_study.engine) == "head_advanced"
@@ -481,7 +481,7 @@ def test_the_request_listing_pages_newest_first_behind_its_own_cursor(series_stu
         series_study.client.post(
             "/api/artifacts",
             headers={"Idempotency-Key": str(uuid4())},
-            json={"spec": spec, "preparation": "async"},
+            json={"spec": spec},
         ).json()["result"]["id"]
         for _ in range(2)
     ]
@@ -626,7 +626,7 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
         blocker.execute(
             select(ArtifactVersion.id).where(ArtifactVersion.id == version_id).with_for_update()
         )
-        _queue(blocker, artifact_id, version_id)
+        winning_request_id = _queue(blocker, artifact_id, version_id)
         thread = Thread(target=contend)
         thread.start()
         wait_for_blocked_session(blocker)
@@ -638,10 +638,15 @@ def test_a_second_request_for_one_version_is_refused_not_a_server_error(series_s
     assert contended[0].status_code == 409, contended[0].text
     assert contended[0].json()["detail"]["code"] == "artifact_materialization_in_flight"
     with Session(series_study.engine) as db:
-        assert (
-            db.query(ArtifactMaterializationRequest).filter_by(target_version_id=version_id).count()
-            == 1
-        )
+        requests = db.scalars(
+            select(ArtifactMaterializationRequest)
+            .join(Job, Job.id == ArtifactMaterializationRequest.id)
+            .where(
+                ArtifactMaterializationRequest.target_version_id == version_id,
+                Job.state == "queued",
+            )
+        ).all()
+        assert [request.id for request in requests] == [winning_request_id]
 
 
 def _claimed_refresh(series_study):

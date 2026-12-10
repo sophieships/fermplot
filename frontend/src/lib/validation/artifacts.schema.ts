@@ -511,7 +511,6 @@ export const TerminalArtifactRequestStateSchema = ArtifactRequestStateSchema.ext
 ]);
 
 export type ArtifactKindName = z.infer<typeof ArtifactKindNameSchema>;
-export type PreparationMode = 'inline' | 'async';
 export type KpiStatistic = z.infer<typeof KpiStatisticSchema>;
 export type NarrativeInline = z.infer<typeof NarrativeInlineSchema>;
 export type NarrativeBlock = z.infer<typeof NarrativeBlockSchema>;

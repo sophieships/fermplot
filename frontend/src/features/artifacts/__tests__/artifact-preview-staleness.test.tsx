@@ -3,12 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import {
-  createReceipt,
-  ids,
-  kindsRead,
-  previewRead,
-} from '@/__tests__/fixtures/artifact-test-fixtures';
+import { createReceipt, ids, previewRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -26,7 +21,6 @@ vi.mock(
       artifactsAPI: {
         preview: vi.fn(),
         create: vi.fn(),
-        kinds: vi.fn(),
         list: vi.fn(),
         request: vi.fn(),
       },
@@ -73,7 +67,6 @@ const create = vi.mocked(artifactsAPI.create);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(artifactsAPI.kinds).mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({
     limit: 50,
     offset: 0,

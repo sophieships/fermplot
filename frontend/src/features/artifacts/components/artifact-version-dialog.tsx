@@ -10,15 +10,11 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type {
-  ArtifactKindName,
-  ArtifactSpec,
-  PreparationMode,
-} from '@/lib/validation/artifacts.schema';
-import { useArtifactCommand } from '../hooks/use-artifact-command';
+import type { ArtifactKindName, ArtifactSpec } from '@/lib/validation/artifacts.schema';
+import { type ArtifactCommandReceipt, useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
 import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
-import { ArtifactFormBody, PreparationSelect } from './artifact-authoring';
+import { ArtifactFormBody } from './artifact-authoring';
 
 /** A new definition of an existing artifact; the kind is fixed by the artifact that owns it. */
 export function ArtifactVersionDialog({
@@ -27,29 +23,32 @@ export function ArtifactVersionDialog({
   liveEtag,
   spec,
   disabled,
+  disabledReasonId,
+  onReceipt,
 }: {
   artifactId: string;
   kind: ArtifactKindName;
   liveEtag: string | null;
   spec: ArtifactSpec | null;
   disabled: boolean;
+  disabledReasonId?: string;
+  onReceipt?: (receipt: ArtifactCommandReceipt) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => (spec ? specToDraft(spec) : emptyDraft(kind)));
-  const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
-  const command = useArtifactCommand(artifactId);
+  const command = useArtifactCommand(artifactId, onReceipt);
   const revision = useReviewedRevision(liveEtag);
 
   async function save() {
-    if (revision.etag === null || revision.diverged) return;
+    if (disabled || revision.etag === null || revision.diverged) return;
     const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
       return;
     }
     setErrors([]);
-    const receipt = await command.addVersion(artifactId, built.spec, preparation, revision.etag);
+    const receipt = await command.addVersion(artifactId, built.spec, revision.etag);
     if (receipt) setOpen(false);
   }
 
@@ -65,7 +64,11 @@ export function ArtifactVersionDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" disabled={disabled || liveEtag === null}>
+        <Button
+          variant="outline"
+          aria-describedby={disabledReasonId}
+          disabled={disabled || liveEtag === null}
+        >
           New version
         </Button>
       </DialogTrigger>
@@ -85,7 +88,6 @@ export function ArtifactVersionDialog({
             />
           </label>
           <ArtifactFormBody draft={draft} onChange={setDraft} />
-          <PreparationSelect kind={kind} value={preparation} onChange={setPreparation} />
           {errors.length > 0 ? (
             <Alert variant="error">
               <AlertDescription>
@@ -120,7 +122,7 @@ export function ArtifactVersionDialog({
             <Button
               type="button"
               onClick={() => void save()}
-              disabled={command.busy || revision.diverged || revision.etag === null}
+              disabled={disabled || command.busy || revision.diverged || revision.etag === null}
             >
               {command.busy ? 'Saving…' : 'Save version'}
             </Button>

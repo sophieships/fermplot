@@ -236,7 +236,7 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
             "post", "/api/artifact-materialization-requests/{request_id}/cancel", "request_id", None
         ),
         pytest.param("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None),
-        pytest.param("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}),
+        pytest.param("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", None),
         pytest.param("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None),
         pytest.param(
             "post",
@@ -264,8 +264,7 @@ def test_pin_request_cursor(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/preview"])
-def test_pin_missing_series_run(path, artifact_study, authed_client):
+def test_pin_missing_series_run(artifact_study, authed_client):
     """A series definition referencing an absent run answers a declared 404."""
     spec = {
         "kind": "timeseries:v1",
@@ -276,7 +275,7 @@ def test_pin_missing_series_run(path, artifact_study, authed_client):
             "run_ids": [str(uuid4())],
         },
     }
-    case = schema[path]["post"].Case(
+    case = schema["/api/artifacts/preview"]["post"].Case(
         body={"spec": spec},
         media_type="application/json",
         headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())},
@@ -318,31 +317,15 @@ def test_pin_missing_kpi_experiment(artifact_study, authed_client):
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-def test_pin_refresh_nul(artifact_study, authed_client):
-    """A malformed JSON refresh body returns an object in the validation error detail."""
-    artifact_id = _created_artifact(artifact_study, _markdown_spec())
-    case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(
-        path_parameters={"artifact_id": str(artifact_id)},
-        body=b"\x00",
-        media_type="application/json",
-        headers={
-            **authorized_headers(artifact_study.actor),
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": artifact_study.etag(artifact_id),
-        },
-    )
-    check_case(case, authed_client(artifact_study), invalid_body=True)
-
-
 def test_pin_version_empty_factors(artifact_study, authed_client):
     """A schema-valid empty factor selection returns the artifact validation detail object."""
     case = validation_case(artifact_study, "version-empty-factors")
     check_case(case, authed_client(artifact_study))
 
 
-def test_pin_create_missing_table_experiment(artifact_study, authed_client):
-    """A table creation referencing an absent experiment answers a declared 404."""
-    case = validation_case(artifact_study, "create-table-missing-experiment")
+def test_pin_preview_missing_table_experiment(artifact_study, authed_client):
+    """A table preview referencing an absent experiment answers a declared 404."""
+    case = validation_case(artifact_study, "preview-table-missing-experiment")
     response = check_case(case, authed_client(artifact_study))
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
@@ -374,13 +357,6 @@ def test_pin_version_missing_citation(artifact_study, authed_client):
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
-def test_pin_create_missing_kpi_experiment(artifact_study, authed_client):
-    """A KPI creation referencing an absent experiment answers a declared 404."""
-    case = validation_case(artifact_study, "create-kpi-missing-experiment")
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
-
-
 def test_pin_preview_empty_factors(artifact_study, authed_client):
     """A table preview with empty factor selection returns object validation detail."""
     case = validation_case(artifact_study, "preview-empty-factors")
@@ -398,19 +374,15 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     [
         "create-kpi-condition",
         pytest.param("preview-missing-citation"),
-        "refresh-invalid-preparation",
         "version-factor-sort-without-condition",
         "create-kpi-recorded-condition",
         "preview-factor-sort-without-condition",
-        "refresh-empty-preparation",
         "version-nonempty-factors-without-condition",
         "create-table-treatment-without-condition",
         "preview-nonempty-factors-without-condition",
-        "refresh-zero-preparation",
         "version-block-sort-with-response",
         "create-kpi-treatment-without-condition",
         "preview-two-factors-without-condition",
-        "refresh-empty-field",
         "version-block-sort-with-legacy-direction",
         pytest.param("create-markdown-missing-citation"),
         "version-markdown-nul-title",
@@ -419,17 +391,7 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
     case = validation_case(artifact_study, example)
-    response = check_case(
-        case,
-        authed_client(artifact_study),
-        invalid_body=example
-        in {
-            "refresh-invalid-preparation",
-            "refresh-empty-preparation",
-            "refresh-zero-preparation",
-            "refresh-empty-field",
-        },
-    )
+    response = check_case(case, authed_client(artifact_study))
     if example == "version-markdown-nul-title":
         assert_nul_refused(response, "body", "spec", "title")
     if example.endswith("missing-citation"):

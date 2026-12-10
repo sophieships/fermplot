@@ -51,6 +51,7 @@ from app.services.initiating_authority import restore_initiating_authority
 from tests.database_synchronization import wait_for_blocked_session
 from tests.delegated_fixtures import (
     ADMIN,
+    DRAFT_SCOPES,
     FIRST_RUN,
     HUMAN,
     METRIC,
@@ -59,8 +60,10 @@ from tests.delegated_fixtures import (
     SANDBOX,
     SECOND_RUN,
     STUDY,
+    _artifact_body,
     _bearer,
     _mint,
+    _series_query,
     _sign_in,
     seed_credential,
 )
@@ -73,31 +76,6 @@ pytestmark = pytest.mark.integration
 
 BODY_MARKER = "probe-body-marker"
 MALFORMED_BODY = f'{{"name": "{BODY_MARKER}"'
-
-
-def _series_query() -> dict:
-    return {
-        "kind": "series",
-        "series_representation": "acquisition-v1",
-        "run_ids": [str(FIRST_RUN)],
-        "metric_ids": [str(METRIC)],
-    }
-
-
-def _markdown_spec() -> dict:
-    return {
-        "kind": "markdown:v1",
-        "title": "Interpretation",
-        "blocks": [{"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}],
-    }
-
-
-def _timeseries_spec() -> dict:
-    return {"kind": "timeseries:v1", "title": "Titre over time", "query": _series_query()}
-
-
-def _artifact_body() -> dict:
-    return {"spec": _markdown_spec()}
 
 
 def _template_body() -> dict:
@@ -163,13 +141,6 @@ def _response_body() -> dict:
 
 ABSENT = UUID("00000000-0000-0000-0000-00000000dead")
 TEMPLATE = "run-comparison:v2"
-DRAFT_SCOPES = [
-    "data:read",
-    "experiments:read",
-    "artifacts:read",
-    "artifacts:draft",
-    "templates:read",
-]
 EVERY_SCOPE = [*DRAFT_SCOPES, "experiments:draft"]
 
 
@@ -296,7 +267,6 @@ DELEGATED_REFUSALS = {
     "delegated_route_denied",
     "delegated_scope_denied",
     "delegated_resource_denied",
-    "delegated_deferred_preparation_denied",
     "delegated_study_not_planned",
 }
 
@@ -896,22 +866,6 @@ def test_a_malformed_credential_request_is_refused_privately_and_unstored(delega
     assert refused.headers["Cache-Control"] == "private, no-store"
 
 
-def test_a_draft_command_is_refused_to_a_credential_without_the_draft_scope(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, scopes=["artifacts:read"], role_ceiling="scientist")
-
-    read = client.get("/api/artifacts", headers=_bearer(secret))
-    drafted = client.post(
-        "/api/artifacts",
-        headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
-        json=_artifact_body(),
-    )
-
-    assert read.status_code == 200
-    assert drafted.status_code == 403
-    assert drafted.json()["detail"] == {"code": "delegated_scope_denied"}
-
-
 def test_a_fixed_run_credential_reaches_no_saved_evidence(delegated):
     client, _ = delegated
     secret, _ = _mint(
@@ -930,27 +884,6 @@ def test_a_fixed_run_credential_reaches_no_saved_evidence(delegated):
     assert boards.status_code == 403
     assert boards.json()["detail"] == {"code": "delegated_resource_denied"}
     assert templates.status_code == 200
-
-
-def test_deferred_preparation_is_refused_to_a_delegated_credential(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
-    body = {"spec": _timeseries_spec(), "preparation": "async"}
-
-    delegated_answer = client.post(
-        "/api/artifacts",
-        headers={**_bearer(secret), "Idempotency-Key": str(uuid4())},
-        json=body,
-    )
-    human_answer = client.post(
-        "/api/artifacts", headers={**HUMAN, "Idempotency-Key": str(uuid4())}, json=body
-    )
-
-    assert delegated_answer.status_code == 403
-    assert delegated_answer.json()["detail"] == {"code": "delegated_deferred_preparation_denied"}
-    assert delegated_answer.headers["Cache-Control"] == "private, no-store"
-    assert human_answer.status_code == 404
-    assert human_answer.json()["detail"]["code"] == "capability_unavailable"
 
 
 def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):

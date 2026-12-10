@@ -15,39 +15,33 @@ function refusal(failure: unknown): CommandRefusal | null {
   return error === null ? null : { error };
 }
 
+export type ArtifactCommandReceipt = ArtifactReceipt | JobCommandReceipt;
+
 /** Runs an artifact command with its revision precondition. */
-export function useArtifactCommand(artifactId: string | null) {
+export function useArtifactCommand(
+  artifactId: string | null,
+  onReceipt?: (receipt: ArtifactCommandReceipt) => void
+) {
   const { scopeKey } = useCurrentUser();
-  const { run, ...command } = useReceiptCommand<ArtifactReceipt | JobCommandReceipt>({
+  const { run, ...command } = useReceiptCommand<ArtifactCommandReceipt>({
     invalidate: [
       ['artifacts', scopeKey],
       ...(artifactId ? [['artifact', scopeKey, artifactId]] : []),
     ],
     refusal,
+    onReceipt,
   });
 
   return {
     ...command,
-    create: (
-      spec: Parameters<typeof artifactsAPI.create>[0],
-      preparation: Parameters<typeof artifactsAPI.create>[1]
-    ) =>
-      run(commandSignature('create', [spec, preparation]), (key) =>
-        artifactsAPI.create(spec, preparation, key)
+    create: (spec: Parameters<typeof artifactsAPI.create>[0]) =>
+      run(commandSignature('create', [spec]), (key) => artifactsAPI.create(spec, key)),
+    addVersion: (id: string, spec: Parameters<typeof artifactsAPI.addVersion>[1], etag: string) =>
+      run(commandSignature('addVersion', [id, etag, spec]), (key) =>
+        artifactsAPI.addVersion(id, spec, key, etag)
       ),
-    addVersion: (
-      id: string,
-      spec: Parameters<typeof artifactsAPI.addVersion>[1],
-      preparation: Parameters<typeof artifactsAPI.addVersion>[2],
-      etag: string
-    ) =>
-      run(commandSignature('addVersion', [id, etag, spec, preparation]), (key) =>
-        artifactsAPI.addVersion(id, spec, preparation, key, etag)
-      ),
-    refresh: (id: string, preparation: Parameters<typeof artifactsAPI.refresh>[1], etag: string) =>
-      run(commandSignature('refresh', [id, etag, preparation]), (key) =>
-        artifactsAPI.refresh(id, preparation, key, etag)
-      ),
+    refresh: (id: string, etag: string) =>
+      run(commandSignature('refresh', [id, etag]), (key) => artifactsAPI.refresh(id, key, etag)),
     archive: (id: string, etag: string) =>
       run(commandSignature('archive', [id, etag]), (key) => artifactsAPI.archive(id, key, etag)),
     cancelRequest: (id: string, etag: string) =>

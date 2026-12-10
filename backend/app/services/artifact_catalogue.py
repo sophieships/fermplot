@@ -85,22 +85,20 @@ class ArtifactKindEntry(TypedDict):
     title: str
     renderer_profile: str
     renderer_build: str
-    supports_async_preparation: bool
     spec_schema: dict[str, object]
     payload_schema: dict[str, object]
 
 
 def kind_catalogue() -> list[ArtifactKindEntry]:
-    """Describe every implemented kind, its schemas and its preparation options."""
+    """Describe every implemented kind, and its schemas."""
     return [
         {
             "kind": kind,
             "title": title,
             "renderer_profile": RENDERER_PROFILE,
             "renderer_build": PAYLOAD_SCHEMA_BUILD,
-            "supports_async_preparation": asynchronous,
             "spec_schema": model.model_json_schema(),
             "payload_schema": payload.model_json_schema(),
         }
-        for kind, model, payload, title, asynchronous in KIND_REGISTRY
+        for kind, model, payload, title, _ in KIND_REGISTRY
     ]

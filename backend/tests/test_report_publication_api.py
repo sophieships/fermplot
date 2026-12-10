@@ -33,6 +33,7 @@ from tests.artifact_fixtures import (
     _markdown_spec,
     _table_spec,
     _timeseries_spec,
+    complete_materialization,
 )
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
@@ -210,7 +211,7 @@ def test_later_changes_never_move_old_pins(study):
         headers={"Idempotency-Key": str(uuid4()), "If-Match": etag},
         json={"spec": _timeseries_spec(study, point_budget=4)},
     )
-    assert versioned.status_code == 200, versioned.text
+    complete_materialization(study, versioned)
     with Session(study.engine) as db:
         bump_run_data_revisions(db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]])
         db.commit()
@@ -389,7 +390,7 @@ def test_pins_must_be_current_correspond_and_be_visible(study):
         },
         json={"spec": _timeseries_spec(study, point_budget=4)},
     )
-    assert versioned.status_code == 200, versioned.text
+    complete_materialization(study, versioned)
 
     _place(study, [_pin("chart", chart, old_head)])
     older = _publish(study, [_pin("chart", chart, old_head)])
@@ -434,7 +435,7 @@ def test_a_citation_must_name_the_evidence_the_edition_pins(study):
         },
         json={"spec": _timeseries_spec(study, point_budget=4)},
     )
-    assert versioned.status_code == 200, versioned.text
+    complete_materialization(study, versioned)
     newer = study.client.get(f"/api/artifacts/{chart['id']}").json()
     _place(
         study,
@@ -553,7 +554,7 @@ def test_publication_uses_board_order_and_caption_with_exact_current_pins(study)
         },
         json={"spec": _timeseries_spec(study, point_budget=4)},
     )
-    assert changed.status_code == 200, changed.text
+    complete_materialization(study, changed)
     refused = _publish(study, items)
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "publication_definition_not_current"

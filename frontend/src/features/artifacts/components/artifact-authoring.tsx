@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -13,10 +13,9 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { ArtifactKindName, PreparationMode } from '@/lib/validation/artifacts.schema';
+import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
-import { useArtifactKinds } from '../hooks/use-artifacts';
 import { KIND_LABELS } from '../lib/artifact-display';
 import { type ArtifactDraft, buildArtifactSpec, emptyDraft } from '../lib/artifact-drafts';
 import { ArtifactEvidence } from './artifact-evidence';
@@ -28,54 +27,6 @@ import {
   TimeseriesFields,
 } from './artifact-form-fields';
 import { SaveLinkFailedAlert } from './save-view-form';
-
-/**
- * Preparation mode for one kind. Only a kind whose catalogue entry says so may be prepared
- * in a durable request, so the background option appears only where the server accepts it
- * rather than being offered and refused.
- */
-export function PreparationSelect({
-  kind,
-  value,
-  onChange,
-}: {
-  kind: ArtifactKindName;
-  value: PreparationMode;
-  onChange: (mode: PreparationMode) => void;
-}) {
-  const catalogue = useArtifactKinds();
-  const entry = catalogue.data?.kinds.find((candidate) => candidate.kind === kind);
-  const asynchronous = entry?.supports_async_preparation ?? false;
-
-  useEffect(() => {
-    if (!asynchronous && value === 'async') onChange('inline');
-  }, [asynchronous, onChange, value]);
-
-  if (kind === 'effects:v1') return null;
-
-  return (
-    <div>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Preparation</span>
-        <OptionSelect
-          value={asynchronous ? value : 'inline'}
-          onChange={onChange}
-          options={[
-            { value: 'inline', label: 'Prepare now' },
-            ...(asynchronous
-              ? [{ value: 'async' as const, label: 'Prepare in the background' }]
-              : []),
-          ]}
-        />
-      </label>
-      {entry && !asynchronous ? (
-        <p className="text-muted-foreground mt-1 text-xs">
-          {KIND_LABELS[kind]} artifacts cannot be prepared in the background.
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 export function ArtifactFormBody({
   draft,
@@ -108,7 +59,6 @@ export function ArtifactEditor({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<ArtifactDraft>(initial);
-  const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
   const built = useMemo(() => buildArtifactSpec(draft), [draft]);
   const current = built.valid ? built.spec : null;
@@ -130,9 +80,9 @@ export function ArtifactEditor({
       return;
     }
     setErrors([]);
-    const saved = await command.save(built.spec, preparation);
+    const saved = await command.save(built.spec);
     if (saved) onSaved(saved);
-  }, [built, command, onSaved, preparation]);
+  }, [built, command, onSaved]);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -161,8 +111,6 @@ export function ArtifactEditor({
       </div>
 
       <ArtifactFormBody draft={draft} onChange={setDraft} />
-
-      <PreparationSelect kind={draft.kind} value={preparation} onChange={setPreparation} />
 
       {refusals.length > 0 ? (
         <Alert variant="warning">

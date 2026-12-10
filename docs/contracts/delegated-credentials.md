@@ -26,7 +26,7 @@ Management routes (`POST /api/api-tokens`, `GET /api/api-tokens`, `POST /api/api
 - Invalid, malformed, expired, revoked, mismatched-header, or unclassified-route tokens return `401 invalid_token` (websockets close with code `1008`). Lock/statement timeouts return `503 delegated_authority_busy` with `Retry-After`.
 - Edge middleware authenticates under `FOR SHARE` in a short session and releases the lock before running the handler. The per-route dependency re-checks the matched operation so middleware/router drift cannot open an operation. A second lock-free liveness check runs before sending the response so any credential revoked mid-request has its response withheld (`401 invalid_token`).
 - `X-Workspace-ID` remains required when the bearer has multiple memberships (`409 workspace_context_required`); selecting a different workspace returns generic `404`.
-- Authenticated policy refusals are distinct: `403 delegated_route_denied`, `403 delegated_scope_denied`, `403 delegated_resource_denied`, `403 delegated_study_not_planned`, `403 delegated_study_owner_fixed`, and `403 delegated_deferred_preparation_denied`.
+- Authenticated policy refusals are distinct: `403 delegated_route_denied`, `403 delegated_scope_denied`, `403 delegated_resource_denied`, `403 delegated_study_not_planned`, and `403 delegated_study_owner_fixed`.
 
 ## Default-deny operation inventory
 
@@ -82,6 +82,6 @@ Management routes (`POST /api/api-tokens`, `GET /api/api-tokens`, `POST /api/api
 | `POST /api/templates/{key}/preview` | `templates:read` | workspace |
 
 - **Fixed-run query payloads:** On `POST /api/scientific-queries` and `POST /api/scientific-queries/estimate`, a `runs`-mode credential can execute `series` queries for its granted runs only; experiment-shaped `responses` and `table` payloads return `403 delegated_resource_denied` because their membership resolves through an experiment.
-- **Draft evidence (`artifacts:draft`, technician floor, workspace mode):** synchronous only (`preparation: "async"` returns `403 delegated_deferred_preparation_denied`). Archival and report publication remain human-session only.
+- **Draft evidence (`artifacts:draft`, technician floor, workspace mode):** the server prepares and publishes artifact evidence inline inside the request that presented the secret. Archival and report publication remain human-session only.
 - **Experiment drafting (`experiments:draft`, scientist floor, workspace mode):** can create `planned` experiments (owner fixed to credential holder) and edit factors, design units, conditions, responses, and analysis plans only while status is `planned`. Lifecycle transitions, run assignments, previews, recomputes, and refreshes are denied.
 - **Receipt attribution:** `command_receipts.delegated_credential_id` records the credential used (with `ON DELETE RESTRICT`), surfaced in experiment activity reads as `delegated_credential_name`.

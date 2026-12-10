@@ -44,6 +44,38 @@ STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
 METRIC = UUID("00000000-0000-0000-0000-0000000005c1")
 METRIC_CODE = "delegated_probe_metric"
 METRIC_UNIT = UUID("00000000-0000-0000-0000-0000000005c2")
+DRAFT_SCOPES = [
+    "data:read",
+    "experiments:read",
+    "artifacts:read",
+    "artifacts:draft",
+    "templates:read",
+]
+
+
+def _series_query() -> dict:
+    return {
+        "kind": "series",
+        "series_representation": "acquisition-v1",
+        "run_ids": [str(FIRST_RUN)],
+        "metric_ids": [str(METRIC)],
+    }
+
+
+def _markdown_spec() -> dict:
+    return {
+        "kind": "markdown:v1",
+        "title": "Interpretation",
+        "blocks": [{"type": "paragraph", "content": [{"type": "text", "value": "Higher titre."}]}],
+    }
+
+
+def _timeseries_spec() -> dict:
+    return {"kind": "timeseries:v1", "title": "Titre over time", "query": _series_query()}
+
+
+def _artifact_body() -> dict:
+    return {"spec": _markdown_spec()}
 
 
 def _sign_in(client, email: str) -> None:

@@ -30,6 +30,7 @@ from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobRefused, transact
 from tests.artifact_fixtures import (
     _async_refresh,
+    _create,
     _created_artifact,
     _database_url,
     _detail,
@@ -304,7 +305,7 @@ def test_a_claim_holds_its_preparation_slot_until_an_unconfirmed_backend_is_gone
 def test_a_request_command_that_rolls_back_leaves_neither_request_nor_job(
     series_study, monkeypatch
 ):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    spec = _timeseries_spec(series_study)
 
     def refuse(*_args, **_kwargs):
         raise RuntimeError("the command fails after it staged its job")
@@ -312,15 +313,15 @@ def test_a_request_command_that_rolls_back_leaves_neither_request_nor_job(
     with monkeypatch.context() as patch:
         patch.setattr(artifact_requests, "log_event", refuse)
         with pytest.raises(RuntimeError):
-            _async_refresh(series_study, artifact_id)
+            _create(series_study, spec)
 
     with Session(series_study.engine) as db:
         assert db.query(Job).count() == 0
         assert db.query(ArtifactMaterializationRequest).count() == 0
-    assert _async_refresh(series_study, artifact_id).status_code == 202
+    assert _create(series_study, spec).status_code == 202
     with Session(series_study.engine) as db:
         assert db.query(Job).count() == db.query(ArtifactMaterializationRequest).count() == 1
-        assert db.query(ArtifactMaterialization).count() == 1
+        assert db.query(ArtifactMaterialization).count() == 0
 
 
 def test_publication_starts_after_the_job_forgets_its_snapshot_backend(series_study, monkeypatch):

@@ -21,7 +21,6 @@ it('retries a keyed refresh with the same workspace and precondition and returns
 
   const result = artifactsAPI.refresh(
     ids.artifact,
-    'inline',
     'refresh-key',
     '"artifact:11111111-1111-4111-8111-111111111111:3"',
     { workspaceId: 'workspace-7', retry: { times: 2, delay: 0 } }
@@ -39,8 +38,7 @@ it('retries a keyed refresh with the same workspace and precondition and returns
       '/api/artifacts/11111111-1111-4111-8111-111111111111/refresh'
     );
     expect(init?.method).toBe('POST');
-    expect(init?.body).toBe('{"preparation":"inline"}');
-    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(init?.body).toBeUndefined();
     expect(headers.get('Idempotency-Key')).toBe('refresh-key');
     expect(headers.get('If-Match')).toBe('"artifact:11111111-1111-4111-8111-111111111111:3"');
     expect(headers.get('X-Workspace-ID')).toBe('workspace-7');

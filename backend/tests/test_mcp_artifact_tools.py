@@ -62,7 +62,6 @@ def test_a_lost_artifact_create_is_replayed_with_the_same_body_and_key():
     assert first.content == replay.content
     assert json.loads(first.content) == {
         "spec": {**NARRATIVE, "schema_version": 1},
-        "preparation": "inline",
     }
     assert {first.headers[IDEMPOTENCY_KEY_HEADER], replay.headers[IDEMPOTENCY_KEY_HEADER]} == {
         "draft-0001"

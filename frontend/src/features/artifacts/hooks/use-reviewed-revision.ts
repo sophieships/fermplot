@@ -14,12 +14,13 @@ export interface ReviewedRevision {
  * live `If-Match` can move between the render the reader acted on and the click, which
  * would commit a version against a definition nobody read.
  */
-export function useReviewedRevision(live: string | null): ReviewedRevision {
+export function useReviewedRevision(live: string | null, acceptLive = false): ReviewedRevision {
   const [reviewed, setReviewed] = useState(live);
-  if (reviewed === null && live !== null) setReviewed(live);
+  const etag = reviewed === null || acceptLive ? live : reviewed;
+  if (etag !== reviewed) setReviewed(etag);
   return {
-    etag: reviewed,
-    diverged: reviewed !== null && live !== null && live !== reviewed,
+    etag,
+    diverged: etag !== null && live !== null && live !== etag,
     review: useCallback(() => setReviewed(null), []),
   };
 }
