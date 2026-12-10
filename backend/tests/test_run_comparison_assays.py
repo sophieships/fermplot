@@ -100,6 +100,12 @@ def test_compare_returns_assay_points_with_sample_identity(client, assay_auth):
             (origin["kind"], origin["sample_id"]) for origin in item["observation_origins"]
         ] == [("assay_result", sample_id) for sample_id in ids]
         assert item["frame"] == "run_relative"
+    [metric] = payload["metrics"]
+    assert (metric["variable_name"], metric["units"], metric["run_ids"]) == (
+        "glucose",
+        ["g/L"],
+        [first, second],
+    )
     [readings] = payload["series"]
     assert readings["descriptor"]["acquisition"]["source_kind"] == "timeseries"
     assert readings["values"] == [10.0, 11.0, 12.0]
@@ -117,7 +123,7 @@ def test_assay_metric_remains_available_when_another_runs_assays_are_excluded(cl
 
     alone = _compare(client, assay_auth, [good], metrics=None)
     assert alone.status_code == 200, alone.text
-    assert [metric["variable_name"] for metric in alone.json()["assay_metrics"]] == ["glucose"]
+    assert [metric["variable_name"] for metric in alone.json()["metrics"]] == ["glucose"]
 
     cohort = _compare(client, assay_auth, [good, bad], metrics=None)
     assert cohort.status_code == 200, cohort.text
@@ -126,9 +132,9 @@ def test_assay_metric_remains_available_when_another_runs_assays_are_excluded(cl
         (item["run_id"], item["variable_name"], item["reason"])
         for item in payload["missing_series"]
     ] == [(bad, "glucose", "no_numeric_measurements")]
-    assert [
-        (metric["variable_name"], metric["run_ids"]) for metric in payload.get("assay_metrics", [])
-    ] == [("glucose", [good])]
+    assert [(metric["variable_name"], metric["run_ids"]) for metric in payload["metrics"]] == [
+        ("glucose", [good])
+    ]
 
 
 @pytest.mark.parametrize(("diagnostic", "values"), [(False, [2.0, 4.0]), (True, [2.0, 4.0, 8.0])])

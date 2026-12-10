@@ -43,7 +43,7 @@ export function CompareHeader({
       titleProps={{ className: 'text-[30px] leading-none font-semibold tracking-[-0.015em]' }}
       actions={
         runCount > 0 && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
             <Button variant="secondary" disabled={exportDisabled} onClick={onShare}>
               Copy link
             </Button>

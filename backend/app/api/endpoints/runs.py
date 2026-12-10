@@ -105,7 +105,7 @@ from app.services.audit_snapshots import (
 )
 from app.services.command_receipts import command_body
 from app.services.comparison_assays import with_comparison_assays
-from app.services.comparison_at_time import ComparisonAtTimes, comparison_assay_metrics
+from app.services.comparison_at_time import ComparisonAtTimes
 from app.services.event_anchors import comparison_anchor_origins
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
@@ -538,13 +538,6 @@ def compare_runs(
             growth_metric_codes=growth_metric_codes,
         )
         source_names = comparison_source_names(db, actor, prepared.series)
-        assay_metrics = []
-        if metric_codes is None:
-            channel_codes = {item.variable_name for item in prepared.series}
-            channel_codes.update(
-                item.variable_name for item in prepared.missing_series if item.descriptor
-            )
-            assay_metrics = comparison_assay_metrics(db, comparison.run_ids, channel_codes)
         prepared, assay_series = with_comparison_assays(db, prepared)
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
@@ -635,7 +628,6 @@ def compare_runs(
             quality_exclusions=list(prepared.quality_exclusions),
             eligibility_exclusions=list(prepared.eligibility_exclusions),
             at_time_results=at_times.results(comparison.run_ids) if at_times else [],
-            assay_metrics=assay_metrics,
         )
         phase.annotate(warning_count=len(response.warnings))
         return response

@@ -27,7 +27,11 @@ from app.services.run_companions import (
 )
 from app.services.run_frame_hours import sample_instant, sample_run_hours
 from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
-from app.services.series_queries import PreparedMissingSeries, PreparedSeriesRead
+from app.services.series_queries import (
+    PreparedMissingSeries,
+    PreparedSeriesMetric,
+    PreparedSeriesRead,
+)
 
 type _AssayKey = tuple[str, str, UUID, int | None, UUID | None, str | None]
 
@@ -264,6 +268,11 @@ def with_comparison_assays(
             groups[key] = _AssayGroup(descriptor, run_id, metric.code, metric.name)
         groups[key].add(result, sample)
 
+    metric_names = {
+        metric.variable_name: metric.variable_display_name for metric in prepared.metrics
+    }
+    metric_units = {metric.variable_name: set(metric.units) for metric in prepared.metrics}
+    metric_runs = {metric.variable_name: set(metric.run_ids) for metric in prepared.metrics}
     assay_series = []
     missing = []
     diagnostics = list(prepared.diagnostics)
@@ -272,6 +281,11 @@ def with_comparison_assays(
         groups.values(),
         key=lambda item: (run_index[item.run_id], item.code, item.descriptor.acquisition.id),
     ):
+        if group.points or group.missing_point_count:
+            metric_names.setdefault(group.code, group.name)
+            metric_runs.setdefault(group.code, set()).add(group.run_id)
+            if group.descriptor.unit_symbol is not None:
+                metric_units.setdefault(group.code, set()).add(group.descriptor.unit_symbol)
         missing_by_quality.pop(group.descriptor.series_id(), None)
         item = group.prepare(prepared, diagnostics)
         if isinstance(item, PreparedMissingSeries):
@@ -298,6 +312,15 @@ def with_comparison_assays(
     )
     return replace(
         prepared,
+        metrics=tuple(
+            PreparedSeriesMetric(
+                code,
+                name,
+                tuple(sorted(metric_units.get(code, set()))),
+                tuple(run_id for run_id in views if run_id in metric_runs[code]),
+            )
+            for code, name in sorted(metric_names.items())
+        ),
         missing_series=tuple(missing),
         diagnostics=tuple(diagnostics),
         quality_exclusions=tuple(quality),

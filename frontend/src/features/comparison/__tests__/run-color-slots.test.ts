@@ -131,7 +131,6 @@ function panelsFor(
     ]),
     units: 'strict',
     mode: 'relative',
-    offlineCodes: new Set(),
   });
 }
 

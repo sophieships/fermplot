@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -62,12 +62,15 @@ function SavedNotice({ saved }: { saved: SavedArtifact }) {
 export function SaveEvidenceDialog({
   build,
   disabled,
+  disabledReason,
   variant = 'secondary',
 }: {
   build: () => EvidenceHandoff | null;
   disabled?: boolean;
+  disabledReason?: string;
   variant?: 'default' | 'secondary';
 }) {
+  const disabledReasonId = useId();
   const [open, setOpen] = useState(false);
   const [handoff, setHandoff] = useState<EvidenceHandoff | null>(null);
   const [saved, setSaved] = useState<SavedArtifact | null>(null);
@@ -90,10 +93,20 @@ export function SaveEvidenceDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant={variant} disabled={disabled}>
+        <Button
+          variant={variant}
+          disabled={disabled}
+          aria-describedby={disabledReason ? disabledReasonId : undefined}
+        >
           Save as artifact
         </Button>
       </DialogTrigger>
+      {disabledReason && (
+        // eslint-disable-next-line fermplot/no-helper-text -- Explains why Save as artifact is disabled.
+        <DialogDescription id={disabledReasonId} className="basis-full sm:text-right">
+          {disabledReason}
+        </DialogDescription>
+      )}
       <DialogContent
         className={cn('max-h-[90svh] overflow-y-auto', wide ? 'sm:max-w-5xl' : 'sm:max-w-3xl')}
       >

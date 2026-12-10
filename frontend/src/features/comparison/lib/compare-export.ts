@@ -3,15 +3,21 @@ import { sanitizeCsvCell } from '@/lib/run-export';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
-import type { CohortPanel, CohortRunSeries, CohortSample } from './compare-cohort';
+import type { CohortSample } from './compare-assay-series';
+import type { CohortPanel, CohortRunSeries } from './compare-cohort';
 import type { LiveComparisonSnapshot } from './comparison-provenance';
 
 const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
+const SAMPLE_HEADERS = ['sample_id', 'sample_code', 'sample_name'];
 const CSV_BLOB_OPTIONS = { type: 'text/csv;charset=utf-8' };
 const CSV_URL_GRACE_MS = 1_000;
 
 function observationTimeCells(sample: CohortSample | undefined): string[] {
-  return sample ? [sample.timestampUtc ?? '', String(sample.sourceTimeHours)] : ['', ''];
+  return [sample?.timestampUtc ?? '', String(sample?.sourceTimeHours ?? '')];
+}
+
+function sampleCells(sample: CohortSample | undefined): string[] {
+  return [sample?.sampleId ?? '', sample?.sampleCode ?? '', sample?.sampleName ?? ''];
 }
 
 interface CsvTimeColumn {
@@ -45,6 +51,9 @@ interface CsvColumn {
 /** Values share a row only within one declared coordinate group. Repeated observations keep
  * separate occurrences and origin cells; an empty value is never replaced with zero. */
 function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
+  const assayColumns = columns.map(
+    (column) => column.series.descriptor.acquisition.source_kind === 'assay'
+  );
   const groups = new Map<string, Set<number>>();
   const cells = columns.map((column) => {
     const byHour = new Map<number, CohortSample[]>();
@@ -84,7 +93,10 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
                 ]
               : ['', '', '']
           ),
-          ...observations.flatMap(observationTimeCells),
+          ...observations.flatMap((sample, index) => [
+            ...observationTimeCells(sample),
+            ...(assayColumns[index] ? sampleCells(sample) : []),
+          ]),
         ]);
       }
     }
@@ -103,8 +115,10 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
       column.qualityHeader,
       `${column.series.seriesId} — observation origin`,
     ]),
-    ...columns.flatMap((column) =>
-      OBSERVATION_TIME_HEADERS.map((header) => `${column.series.seriesId} — ${header}`)
+    ...columns.flatMap((column, index) =>
+      [...OBSERVATION_TIME_HEADERS, ...(assayColumns[index] ? SAMPLE_HEADERS : [])].map(
+        (header) => `${column.series.seriesId} — ${header}`
+      )
     ),
   ];
   return `# fermplot_series,${sanitizeCsvCell(JSON.stringify(descriptors))}\n${[header, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n')}`;
@@ -173,6 +187,7 @@ export function cohortBundleLongCsv(
     'coordinate_group',
     'descriptor',
     'observation_origin',
+    ...SAMPLE_HEADERS,
   ];
   const rows = panels.flatMap((panel) =>
     panel.series.flatMap((series) =>
@@ -194,6 +209,7 @@ export function cohortBundleLongCsv(
         panel.coordinateKey,
         JSON.stringify(series.descriptor),
         JSON.stringify(sample.observationOrigin),
+        ...sampleCells(sample),
       ])
     )
   );

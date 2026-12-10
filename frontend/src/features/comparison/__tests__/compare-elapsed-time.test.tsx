@@ -73,6 +73,7 @@ import {
 } from '@/lib/api/endpoints/runs';
 import { fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import CompareView from '../compare-view';
+import { assaySeries } from './compare-assay-fixtures';
 import { comparison, RUN_A, RUN_B, renderView, runSummary, series } from './compare-view-fixtures';
 
 function elapsedOnly(runId: string) {
@@ -254,14 +255,19 @@ describe('runs with elapsed hours only', () => {
     );
   });
 
-  it('adds an assay-only at-time column and keeps its fractional hour in the URL', async () => {
+  it('adds an at-time column for a plotted assay and keeps its fractional hour in the URL', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const base = comparison([], [RUN_A, RUN_B]);
     vi.mocked(runsAPI.compare).mockImplementation(async (request) => ({
       ...base,
-      metrics: [],
-      assay_metrics: [
+      assay_series: [
+        assaySeries(RUN_A, {
+          variable_name: 'glucose',
+          variable_display_name: 'Glucose',
+        }),
+      ],
+      metrics: [
         {
           variable_name: 'glucose',
           variable_display_name: 'Glucose',
@@ -282,12 +288,15 @@ describe('runs with elapsed hours only', () => {
         tie_count: 1,
       })),
     }));
-    const view = await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&align=elapsed`);
+    const view = await renderView(
+      <CompareView />,
+      `runs=${RUN_A},${RUN_B}&align=elapsed&metrics=glucose`
+    );
     const summary = await screen.findByRole('region', { name: 'Cohort summary' });
     await user.click(within(summary).getByRole('button', { name: 'Add column' }));
     const picker = within(screen.getByRole('dialog'));
     await user.click(picker.getByRole('button', { name: /Glucose/ }));
-    expect(picker.queryByRole('button', { name: 'Final' })).toBeNull();
+    expect(picker.getByRole('button', { name: /^final$/i })).toBeVisible();
     const input = picker.getByRole('spinbutton', { name: 'Elapsed hours' });
     await user.clear(input);
     await user.type(input, '10.2');
@@ -295,7 +304,7 @@ describe('runs with elapsed hours only', () => {
 
     await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
     expect(new URLSearchParams(view.router.state.location.searchStr).get('cols')).toBe(
-      'glucose:at_t:10.2'
+      'glucose:last,glucose:at_t:10.2'
     );
     expect(screen.getByText('Nearest 14.20 h')).toBeVisible();
     expect(screen.getByRole('columnheader', { name: /Glucose at 10\.2 h/ })).toBeVisible();

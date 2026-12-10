@@ -658,7 +658,7 @@ class RunComparisonResponse(ResponseModel):
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_time_results", "assay_metrics", "assay_series", "anchor_origin", "occurrence_origin"
+            "at_time_results", "assay_series", "anchor_origin", "occurrence_origin"
         )
     )
 
@@ -688,9 +688,6 @@ class RunComparisonResponse(ResponseModel):
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
     eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
     at_time_results: list[RunComparisonTimeResult] = Field(
-        default_factory=list, exclude_if=lambda v: not v
-    )
-    assay_metrics: list[RunComparisonMetric] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
 

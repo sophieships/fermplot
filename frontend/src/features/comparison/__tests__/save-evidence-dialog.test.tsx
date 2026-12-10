@@ -86,7 +86,7 @@ function expectArtifactLink(dialog: HTMLElement) {
 }
 
 function compareHandoff(alignment: CompareAlignment, displayed = comparison) {
-  return compareEvidenceDraft({
+  const handoff = compareEvidenceDraft({
     runIds,
     comparison: displayed,
     alignment,
@@ -97,6 +97,8 @@ function compareHandoff(alignment: CompareAlignment, displayed = comparison) {
     units: 'strict',
     eventBands: [],
   });
+  if (!handoff) throw new Error('Expected a saveable comparison');
+  return handoff;
 }
 
 async function openDialog(alignment: CompareAlignment = 'inoculation', edited = false) {

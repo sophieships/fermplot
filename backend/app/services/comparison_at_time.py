@@ -12,7 +12,7 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours, exact_time_distance
@@ -25,11 +25,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
-from app.schemas.runs import (
-    RunComparisonMetric,
-    RunComparisonTimeRequest,
-    RunComparisonTimeResult,
-)
+from app.schemas.runs import RunComparisonTimeRequest, RunComparisonTimeResult
 from app.schemas.series import SeriesView
 from app.services.acquisitions import ChannelSeriesKey
 from app.services.assay_reads import assay_projection
@@ -283,35 +279,3 @@ def _eligible_assays(
             AssayResult.canonical_value_numeric < inf,
         )
     )
-
-
-def comparison_assay_metrics(
-    db: Session, run_ids: list[str], channel_codes: set[str]
-) -> list[RunComparisonMetric]:
-    """List the metrics with eligible timed assays and no channel series identity."""
-    rows = (
-        _eligible_assays(db, run_ids)
-        .with_only_columns(
-            MeasurementType.code, MeasurementType.name, Unit.symbol, AssayResult.run_id
-        )
-        .where(
-            MeasurementType.code.not_in(channel_codes),
-            AssayResult.quality.in_(("good", "suspect")),
-            or_(Sample.sample_time_hours.isnot(None), Sample.sample_ts_utc.isnot(None)),
-        )
-        .distinct()
-        .order_by(MeasurementType.code, Unit.symbol, AssayResult.run_id)
-    )
-    metrics = {}
-    for code, name, unit, run_id in db.execute(rows):
-        metric = metrics.setdefault(
-            code,
-            RunComparisonMetric(
-                variable_name=code, variable_display_name=name, units=[], run_ids=[]
-            ),
-        )
-        if unit not in metric.units:
-            metric.units.append(unit)
-        if str(run_id) not in metric.run_ids:
-            metric.run_ids.append(str(run_id))
-    return list(metrics.values())

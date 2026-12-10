@@ -14,7 +14,6 @@ import {
 vi.mock('../hooks/use-cohort-metrics', () => ({
   useCohortMetrics: () => ({
     metrics: [{ code: 'titer', name: 'Titer', unit: 'g/L', category: null }],
-    offlineCodes: new Set<string>(),
     loading: false,
   }),
 }));

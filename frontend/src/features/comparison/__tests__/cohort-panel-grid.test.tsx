@@ -55,7 +55,6 @@ it('shows decoded comparison origins in point order in the table', () => {
     runNames: new Map([[runId, 'Run A']]),
     units: 'strict',
     mode: 'relative',
-    offlineCodes: new Set(),
   });
   render(
     <CohortTableSheet panel={panel} xMode="relative" clockOriginMs={null} onOpenChange={vi.fn()} />

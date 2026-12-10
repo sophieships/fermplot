@@ -33734,13 +33734,6 @@
             ],
             "title": "Anchor Origin"
           },
-          "assay_metrics": {
-            "items": {
-              "$ref": "#/components/schemas/RunComparisonMetric"
-            },
-            "title": "Assay Metrics",
-            "type": "array"
-          },
           "assay_series": {
             "items": {
               "$ref": "#/components/schemas/RunComparisonAssaySeries"

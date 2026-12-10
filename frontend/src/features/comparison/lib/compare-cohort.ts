@@ -8,7 +8,6 @@ import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
 import type { RunStyle } from '@/lib/run-styles';
-import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import {
   acquisitionDetailLabel,
   frameAxisName,
@@ -16,23 +15,19 @@ import {
   seriesCanUseRunAnnotations,
   seriesCoordinateKey,
   seriesCoordinateLabel,
+  withSuffix,
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
-import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 
-export interface CohortSample {
-  observationOrigin: ObservationOrigin;
-  timestampUtc: string | null;
-  sourceTimeHours: number;
-  hours: number;
-  timeHours: number;
-  value: number | null;
-  quality: Quality;
-  gapAfter: boolean;
-}
+import {
+  type CohortSample,
+  cohortSampleLabel,
+  comparisonPlotSeries,
+  comparisonSeriesSamples,
+} from './compare-assay-series';
 
 export interface CohortRunSeries {
   seriesId: string;
@@ -94,7 +89,7 @@ type CohortPlotSeries = Pick<
   | 'toleranceHours'
 > & {
   descriptor?: SeriesDescriptor;
-  samples: readonly (Pick<CohortSample, 'hours' | 'value'> & {
+  samples: readonly (Pick<CohortSample, 'hours' | 'value' | 'sampleCode' | 'sampleName'> & {
     quality?: Quality;
     pointNote?: string;
   })[];
@@ -114,37 +109,6 @@ export type CohortPlot = Pick<
 > & { series: readonly CohortPlotSeries[] };
 
 export type CohortAxisMode = 'relative' | 'clock';
-
-/**
- * Hours since the Unix epoch. Clock mode keeps the hours value axis and moves the origin
- * to the epoch; a zero `clockOriginMs` lets the axis label those hours as dates.
- */
-function clockHours(timestamp: string | null | undefined): number | null {
-  if (!timestamp) return null;
-  const at = Date.parse(timestamp);
-  return Number.isFinite(at) ? at / MS_PER_HOUR : null;
-}
-
-function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): CohortSample[] {
-  const samples: CohortSample[] = [];
-  for (const [index, timeHours] of series.times.entries()) {
-    const timestamp = series.timestamps[index];
-    const hours = mode === 'clock' ? clockHours(timestamp) : timeHours;
-    // No timestamp: drop the point rather than plot it at hour zero; the alignment fallback counts the drops.
-    if (hours === null || !Number.isFinite(hours)) continue;
-    samples.push({
-      observationOrigin: series.observation_origins[index],
-      timestampUtc: timestamp,
-      sourceTimeHours: series.source_time_hours[index],
-      hours,
-      timeHours,
-      value: series.values[index],
-      quality: series.qualities[index],
-      gapAfter: series.gap_after[index],
-    });
-  }
-  return samples;
-}
 
 function flaggedSamples(samples: readonly CohortSample[]): MetricPanelFlaggedPoint[] {
   return samples.flatMap((sample) =>
@@ -186,7 +150,7 @@ function sameUnit(left: string | null, right: string | null): boolean {
  * which is the only case where two rows would otherwise read the same.
  */
 export function panelSeriesNames(
-  members: readonly RunComparisonSeries[],
+  members: readonly Pick<RunComparisonSeries, 'run_id' | 'descriptor'>[],
   runNames: ReadonlyMap<string, string>
 ): string[] {
   const byRun = new Map<string, number[]>();
@@ -220,18 +184,18 @@ export interface CohortPanelInput {
   runNames: ReadonlyMap<string, string>;
   units: UnitReconciliation;
   mode: CohortAxisMode;
-  offlineCodes: ReadonlySet<string>;
 }
 
 export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
   const { comparison, metricCodes, runIds, runStyles, runNames, units, mode } = input;
   const order = new Map(runIds.map((id, index) => [id, index]));
+  const plotted = comparisonPlotSeries(comparison);
   const panels = metricCodes.flatMap((code) => {
-    const entries = comparison.series
+    const entries = plotted
       .filter((entry) => entry.variable_name === code && order.has(entry.run_id))
       .sort((left, right) => (order.get(left.run_id) ?? 0) - (order.get(right.run_id) ?? 0));
     const majorityUnit = panelUnit(entries.map((entry) => entry.unit ?? null));
-    const groups = new Map<string, RunComparisonSeries[]>();
+    const groups = new Map<string, typeof entries>();
     for (const entry of entries) {
       if (units === 'strict' && !sameUnit(entry.unit ?? null, majorityUnit)) continue;
       const descriptor = entry.descriptor;
@@ -240,13 +204,16 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         descriptor.metric_version,
         descriptor.unit_id,
         descriptor.unit_symbol,
-        descriptor.method,
+        descriptor.acquisition.native_origin.kind === 'manual_entry' ? null : descriptor.method,
         descriptor.basis,
         descriptor.acquisition.source_kind,
         seriesCoordinateKey(descriptor),
       ]);
       groups.set(key, [...(groups.get(key) ?? []), entry]);
     }
+    const hasChannelPanel = [...groups.values()].some(
+      ([entry]) => entry.descriptor.acquisition.source_kind !== 'assay'
+    );
     return [...groups.entries()].map(([key, members], index) => {
       const descriptor = members[0].descriptor;
       const anchorLabel =
@@ -256,7 +223,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       const names = panelSeriesNames(members, runNames);
       const series: CohortRunSeries[] = members.map((entry, position) => {
         const runName = runNames.get(entry.run_id) ?? entry.run_id;
-        const samples = seriesSamples(entry, mode);
+        const samples = comparisonSeriesSamples(entry, mode);
         const chart = gapAwareSeries(
           samples.map((sample) => [sample.hours, sample.value]),
           samples.map((sample) => sample.gapAfter)
@@ -277,7 +244,14 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
             ? samples.flatMap((sample) =>
                 sample.value === null
                   ? []
-                  : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
+                  : [
+                      {
+                        hours: sample.hours,
+                        value: sample.value,
+                        quality: sample.quality,
+                        observation: cohortSampleLabel(sample),
+                      },
+                    ]
               )
             : [],
           flaggedPoints: offline ? [] : flaggedSamples(samples),
@@ -301,15 +275,20 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           runName: runNames.get(entry.run_id) ?? entry.run_id,
           unit: entry.unit ?? null,
         }));
+      const name = metricNameWithoutUnit(members[0].variable_display_name, unit);
+      const first = members[0];
       return {
         code: index === 0 ? code : JSON.stringify([code, key]),
         metricCode: code,
-        name: metricNameWithoutUnit(members[0].variable_display_name, unit),
+        name: offline && hasChannelPanel ? withSuffix(name, 'assay') : name,
         unit,
         coordinateKey: seriesCoordinateKey(descriptor),
         coordinateLabel: anchorLabel
           ? `Hours from ${anchorLabel}`
-          : seriesCoordinateLabel(descriptor, members[0].source_display_name),
+          : seriesCoordinateLabel(
+              descriptor,
+              'source_display_name' in first ? first.source_display_name : undefined
+            ),
         anchorLabel: anchorLabel ?? undefined,
         canUseRunAnnotations: members.every((entry) =>
           seriesCanUseRunAnnotations(entry.descriptor)
@@ -436,6 +415,7 @@ export function cohortHoverRows(
       slot: entry.slot,
       dash: entry.dash,
       group: entry.condition ?? undefined,
+      observation: match.withinTolerance && sample ? cohortSampleLabel(sample) : undefined,
       pointNote: match.withinTolerance ? sample?.pointNote : undefined,
       quality: match.withinTolerance ? sample?.quality : undefined,
     };

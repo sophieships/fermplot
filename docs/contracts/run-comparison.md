@@ -90,7 +90,8 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
 ## Response Shape
 
 The response echoes the normalized request, includes ordered run summaries, lists
-available metrics, and returns sparse `series` plus non-fatal `warnings`. One channel series,
+available metrics from channel and assay acquisitions, and returns sparse `series` and
+`assay_series` plus non-fatal `warnings`. One channel series,
 without its descriptor and identifiers:
 
 ```json
@@ -183,7 +184,8 @@ The warning vocabulary gains one code:
   (`measurement_channels`) hold **no** points at all, independent of the request's
   metric, quality, phase, or anchor filters. `detail` carries `run_id` and
   `unresolved_mapping_count`, the number of that run's `metric_mappings` rows with
-  a null `measurement_type_id`, so the reader is pointed at mapping review.
+  a null `measurement_type_id`, so the reader is pointed at mapping review. Compare
+  labels this warning “Run has no time-series measurements”.
 
 It is a diagnostic about the data a run holds, not a compatibility conflict between
 runs, so it is **not** part of the `compatibility_mode: strict` rejection set and is
@@ -452,8 +454,7 @@ distance, including outside tolerance. Compare never interpolates.
 `at_times` accepts up to 32 columns with finite requested hours from −1,000,000 to 1,000,000.
 Metric codes cannot contain control characters. `at_time_results` returns one cell
 per requested hour, metric, and run. The columns share the chart's input revisions, catalog,
-and alignment. They leave the chart fingerprint unchanged. Unfiltered requests also list
-eligible timed assay metrics without a channel series identity in `assay_metrics` for the picker.
+and alignment. They leave the chart fingerprint unchanged.
 
 ## Assay series
 
@@ -484,7 +485,8 @@ the plotted coordinate and then sample ID. Each assay series follows
 
 ## Cohort summary metric selection
 
-Add column offers metrics in the current plot selection. A metric available only from
-independent assays offers the "at t" aggregation. A configured chart column stays in the
+The metric picker and presets use `metrics`, which includes admitted numeric assay metrics
+and their canonical units and run IDs. Add column offers every aggregation for metrics in
+the current plot selection. A configured chart column stays in the
 table when its metric leaves the plot selection. Its cells read "not plotted" until the
 reader selects the metric again.

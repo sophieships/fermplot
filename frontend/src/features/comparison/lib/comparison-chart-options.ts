@@ -1,5 +1,6 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
+import { comparisonPlotSeries } from './compare-assay-series';
 
 /**
  * `absolute` answers with `timestamps` as x, and most runs carry no timestamps, so the chart
@@ -10,7 +11,7 @@ import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 export function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
   const needsTimestamp = comparison.alignment.x_field === 'timestamps';
   let total = 0;
-  for (const series of comparison.series) {
+  for (const series of comparisonPlotSeries(comparison)) {
     if (!needsTimestamp) {
       total += series.times.length;
       continue;
@@ -28,7 +29,9 @@ export function shouldFallbackToRelativeAlignment(comparison: RunComparisonRespo
     comparison.alignment.mode === 'absolute' &&
     comparison.alignment.x_field === 'timestamps' &&
     comparisonPlottedPointCount(comparison) === 0 &&
-    comparison.series.some((series) => series.times.some((hours) => Number.isFinite(hours)))
+    comparisonPlotSeries(comparison).some((series) =>
+      series.times.some((hours) => Number.isFinite(hours))
+    )
   );
 }
 
@@ -42,7 +45,7 @@ export const CLOCK_SPAN_MAX_RUN_MULTIPLE = 3;
 export function clockSpanFallbackNotice(comparison: RunComparisonResponse): string | null {
   if (comparison.alignment.x_field !== 'timestamps') return null;
   const runs = new Map<string, { first: number; last: number }>();
-  for (const series of comparison.series) {
+  for (const series of comparisonPlotSeries(comparison)) {
     for (const timestamp of series.timestamps) {
       const at = timestamp ? Date.parse(timestamp) : Number.NaN;
       if (!Number.isFinite(at)) continue;

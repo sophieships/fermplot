@@ -1,6 +1,7 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { SeriesDescriptor } from '@/lib/series-identity';
 import { formatUnitSymbol } from '@/lib/units';
+import { comparisonPlotSeries } from './compare-assay-series';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
@@ -100,7 +101,7 @@ export function comparisonSeriesCounts(
     );
     identities.set(key, set);
   }
-  for (const series of comparison.series)
+  for (const series of comparisonPlotSeries(comparison))
     add(series.run_id, series.variable_name, series.descriptor);
   for (const excluded of comparison.quality_exclusions)
     add(excluded.run_id, excluded.variable_name, excluded.descriptor);

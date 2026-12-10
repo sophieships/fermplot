@@ -31,9 +31,15 @@ function selection(overrides: Partial<CompareSelection> = {}): CompareSelection 
   };
 }
 
+function requireDraft(selection: CompareSelection) {
+  const handoff = compareEvidenceDraft(selection);
+  if (!handoff) throw new Error('Expected a saveable comparison');
+  return handoff;
+}
+
 describe('save evidence from Compare', () => {
   it('carries the exact runs, metric identities, acquisitions, frame and quality', () => {
-    const { draft, refusals } = compareEvidenceDraft(
+    const { draft, refusals } = requireDraft(
       selection({
         alignment: 'induction',
       })
@@ -59,7 +65,7 @@ describe('save evidence from Compare', () => {
 
   it('hands off the second temperature shift and the run that had no anchor', () => {
     const [anchored, missing] = payload.series.map((series) => series.run_id);
-    const { draft } = compareEvidenceDraft(
+    const { draft } = requireDraft(
       selection({
         alignment: 'event:temperature_shift',
         comparison: comparison({
@@ -123,7 +129,7 @@ describe('save evidence from Compare', () => {
     { id: 'induction', label: 'Align to induction', mode: 'relative', anchor: 'induction' },
     { id: 'clock', label: 'Clock time', mode: 'absolute', anchor: null },
   ] as const)('saves and shows the page alignment "$label"', ({ id, label, mode, anchor }) => {
-    const { draft, summary } = compareEvidenceDraft(selection({ alignment: id }));
+    const { draft, summary } = requireDraft(selection({ alignment: id }));
     expect(summary?.alignment).toBe(label);
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
@@ -132,7 +138,7 @@ describe('save evidence from Compare', () => {
   });
 
   it('summarises the selection by name and never by id', () => {
-    const { summary } = compareEvidenceDraft(selection());
+    const { summary } = requireDraft(selection());
     expect(summary).toEqual({
       runs: ['Run 1', 'Run 2'],
       metrics: ['Synthetic artifact titer'],
@@ -156,7 +162,7 @@ describe('save evidence from Compare', () => {
       })),
     } as unknown as Partial<RunComparisonResponse>);
 
-    const { draft } = compareEvidenceDraft(selection({ comparison: plotted }));
+    const { draft } = requireDraft(selection({ comparison: plotted }));
     const built = buildArtifactSpec(draft);
     if (!built.valid || built.spec.kind !== 'timeseries:v1') throw new Error('unreachable');
     expect(built.spec.query.metric_ids).toEqual([
@@ -167,7 +173,7 @@ describe('save evidence from Compare', () => {
 
   it('lists a run the library has not named by its place in the cohort', () => {
     const runIds = payload.series.map((series) => series.run_id);
-    const { draft, summary } = compareEvidenceDraft(
+    const { draft, summary } = requireDraft(
       selection({ runNames: new Map([[runIds[0], 'ECP101-U01']]) })
     );
     expect(summary?.runs).toEqual(['ECP101-U01', 'Run 2']);
@@ -182,7 +188,7 @@ describe('save evidence from Compare', () => {
   });
 
   it('carries the diagnostic quality set when invalidated readings are shown', () => {
-    const { draft } = compareEvidenceDraft(
+    const { draft } = requireDraft(
       selection({
         showInvalidated: true,
       })
@@ -193,7 +199,7 @@ describe('save evidence from Compare', () => {
   });
 
   it('refuses a mixed-units policy instead of dropping it', () => {
-    const { refusals } = compareEvidenceDraft(
+    const { refusals } = requireDraft(
       selection({
         units: 'warn',
       })
@@ -203,7 +209,7 @@ describe('save evidence from Compare', () => {
   });
 
   it('names a series whose metric identity could not be resolved', () => {
-    const { refusals } = compareEvidenceDraft(
+    const { refusals } = requireDraft(
       selection({
         runNames: new Map([[payload.series[0].run_id, 'ECP101-U01']]),
         comparison: comparison({
@@ -239,7 +245,7 @@ describe('save evidence from Compare', () => {
       metric_id: 'd0a6a4d1-5f4d-4a0e-9b62-1f5b02e02f21',
       acquisition: { ...source.acquisition, id: 'e2c9f0b6-2f2a-4c31-9a44-8f2b9a1c77d3' },
     };
-    const { draft, refusals } = compareEvidenceDraft(
+    const { draft, refusals } = requireDraft(
       selection({
         comparison: comparison({
           missing_series: [
@@ -264,7 +270,7 @@ describe('save evidence from Compare', () => {
   });
 
   it('carries the point budget and the event overlay the chart is drawn with', () => {
-    const { draft, refusals } = compareEvidenceDraft(
+    const { draft, refusals } = requireDraft(
       selection({
         eventBands: [{ label: 'Induction', from: 2, to: 4 }],
       })
@@ -277,7 +283,7 @@ describe('save evidence from Compare', () => {
   });
 
   it('refuses a display budget a saved selection cannot express', () => {
-    const { draft, refusals } = compareEvidenceDraft(
+    const { draft, refusals } = requireDraft(
       selection({
         comparison: comparison({
           request: {

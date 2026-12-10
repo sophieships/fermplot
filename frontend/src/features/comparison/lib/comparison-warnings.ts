@@ -33,7 +33,7 @@ export const COMPARISON_WARNING_LABELS: Record<RunComparisonWarningCode, string>
   metadata_incomplete: 'Incomplete measurement metadata',
   missing_relative_time: 'No relative time',
   non_numeric_skipped: 'Non-numeric values skipped',
-  no_curated_measurements: 'Run has no measurements',
+  no_curated_measurements: 'Run has no time-series measurements',
 };
 
 export function comparisonWarningLabel(code: string): string {

@@ -109,7 +109,6 @@ export default function CompareView() {
   });
   const {
     metrics,
-    assayMetrics,
     availableCodes,
     plottedCodes,
     plottedMetrics,
@@ -143,7 +142,6 @@ export default function CompareView() {
   );
   const showSummary =
     panels.length > 0 ||
-    assayMetrics.length > 0 ||
     (!loading &&
       !metricsLoading &&
       !error &&
@@ -237,6 +235,7 @@ export default function CompareView() {
     if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
   }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
+  const hasChannelPanel = panels.some((panel) => !panel.offline);
   const header = (
     <CompareHeader
       runCount={selectedRunIds.length}
@@ -251,9 +250,14 @@ export default function CompareView() {
       saveEvidence={
         <SaveEvidenceDialog
           variant="default"
-          disabled={!comparison || panels.length === 0}
+          disabled={!comparison || !hasChannelPanel}
+          disabledReason={
+            comparison && panels.length > 0 && !hasChannelPanel
+              ? 'Saved selections hold sensor channels only.'
+              : undefined
+          }
           build={() =>
-            comparison
+            comparison && hasChannelPanel
               ? compareEvidenceDraft({
                   runIds: selectedRunIds,
                   comparison,
@@ -439,9 +443,7 @@ export default function CompareView() {
           <div className="rounded-lg border border-dashed">
             {availableCodes.length === 0 ? (
               <p className="py-16 text-center text-sm text-muted-foreground">
-                {assayMetrics.length > 0
-                  ? 'These runs hold no measurements to plot.'
-                  : 'These runs hold no curated measurements, so there is nothing to compare.'}
+                These runs hold no curated measurements, so there is nothing to compare.
               </p>
             ) : plottedCodes.length === 0 ? (
               <p className="py-16 text-center text-sm text-muted-foreground">
@@ -519,9 +521,8 @@ export default function CompareView() {
             cohort={cohort}
             runsById={runsById}
             panels={panels}
-            metricOptions={[...metrics, ...assayMetrics]}
+            metricOptions={metrics}
             plottedMetrics={plottedMetrics}
-            assayMetrics={assayMetrics}
             atTimeResults={comparison?.at_time_results}
             loading={loading}
             columns={summaryColumns}
