@@ -40,9 +40,11 @@ ignore_imports =
     app.api.endpoints.upload -> app.workers.ingestion
 
 [importlinter:contract:core-services]
-name = core never imports services
+name = core and auth never import services
 type = forbidden
-source_modules = app.core
+source_modules =
+    app.core
+    app.auth
 forbidden_modules = app.services
 ignore_imports =
     app.core.commands -> app.services.command_receipts
