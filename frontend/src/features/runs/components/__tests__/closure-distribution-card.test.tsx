@@ -414,8 +414,8 @@ describe('Study response closure cards', () => {
     ]);
 
     expect(await screen.findByText('Closure by shared time')).toBeVisible();
-    const chart = within(screen.getByTestId('closure-chart'));
-    expect(chart.getByText('mol/mol')).toBeInTheDocument();
+    const chart = within(await screen.findByTestId('closure-chart'));
+    expect(await chart.findByText('mol/mol')).toBeInTheDocument();
     expect(chart.getByText('1.0')).toBeInTheDocument();
     expect(
       screen.getByTestId('closure-chart').querySelector('path[stroke-dasharray]')
