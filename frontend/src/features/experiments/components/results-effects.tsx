@@ -47,7 +47,7 @@ const FIGURE = 'px-3 py-2 font-mono tabular-nums';
 
 const ADJUSTMENT_LABELS = {
   dunnett: 'Dunnett-adjusted',
-  hsu: 'Hsu-adjusted',
+  hsu: 'Hsu-adjusted (comparisons with the best)',
   tukey_kramer: 'Tukey–Kramer-adjusted',
   pointwise: 'Pointwise',
 };
@@ -369,8 +369,8 @@ function ResponseOutcome({
         return (
           <>
             <h4 className="text-sm font-medium">
-              Each {fit.model === 'main_effects' ? 'factor' : 'term'} judged alone at{' '}
-              {percent(1 - fit.test_level)}
+              Type II ANOVA · Each {fit.model === 'main_effects' ? 'factor' : 'term'} judged alone
+              at {percent(1 - fit.test_level)}
             </h4>
             <TermsTable fit={fit} label={response.label} />
             <FitChecksDetail fit={fit} unit={unit} />
