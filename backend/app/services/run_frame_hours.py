@@ -32,6 +32,15 @@ class ElapsedHoursDisagree(Refusal):
         self.derived_hours = derived
 
 
+def sample_run_hours(
+    hours: float | None, instant: datetime | None, origin: datetime | None
+) -> float | None:
+    """Return the stored sample hours or place its instant on the run origin."""
+    if hours is None and instant is not None and origin is not None:
+        return elapsed_hours(instant, origin)
+    return hours
+
+
 def hours_on_origin(
     field: str,
     timestamp: datetime | None,
