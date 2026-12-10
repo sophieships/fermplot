@@ -33,7 +33,7 @@ import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
 import { ArtifactVersionDialog } from './components/artifact-version-dialog';
-import { useArtifactCommand } from './hooks/use-artifact-command';
+import { type ArtifactCommandReceipt, useArtifactCommand } from './hooks/use-artifact-command';
 import { isOpenRequest, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useReviewedRevision } from './hooks/use-reviewed-revision';
 import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
@@ -118,9 +118,12 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const command = useArtifactCommand(artifactId);
   const requests = useArtifactRequests(artifactId, true);
   const [tab, setTab] = useState('results');
-  const [queuedRefresh, setQueuedRefresh] = useState<{ id: string; baseRevision: number } | null>(
-    null
-  );
+  const [queuedCommand, setQueuedCommand] = useState<{
+    id: string;
+    reservedRevision?: number;
+    publicationRevision: number;
+  } | null>(null);
+  const [inlineVersionRevision, setInlineVersionRevision] = useState<string | null>(null);
 
   const { refetch: reload } = query;
   const refetch = useCallback(() => {
@@ -132,28 +135,30 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const jobs = requests.data?.items ?? [];
   const hasJobs = jobs.length > 0;
   const jobsOpen = jobs.some(isOpenRequest);
-  const publishedRefresh = jobs.find(
-    (job) => job.id === queuedRefresh?.id && job.state === 'succeeded'
+  const publishedRequest = jobs.find(
+    (job) => job.id === queuedCommand?.id && job.state === 'succeeded'
   );
-  const publishedRefreshId = publishedRefresh?.id;
+  const publishedRequestId = publishedRequest?.id;
+  const liveArtifact = detail?.artifact;
   const ownsLiveRevision =
-    queuedRefresh !== null &&
-    detail !== undefined &&
-    publishedRefresh?.materialization_id != null &&
-    detail.artifact.head_materialization_id === publishedRefresh.materialization_id &&
-    detail.artifact.record_revision === queuedRefresh.baseRevision + 1;
+    liveArtifact !== undefined &&
+    (String(liveArtifact.record_revision) === inlineVersionRevision ||
+      liveArtifact.record_revision === queuedCommand?.reservedRevision ||
+      (liveArtifact.record_revision === queuedCommand?.publicationRevision &&
+        publishedRequest?.materialization_id != null &&
+        liveArtifact.head_materialization_id === publishedRequest.materialization_id));
   const revision = useReviewedRevision(query.data?.etag ?? null, ownsLiveRevision);
   const etag = revision.etag;
   const jobsWereOpen = useRef(false);
-  const lastPublishedRefresh = useRef<string | undefined>(undefined);
+  const lastPublishedRequest = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    const refreshJustPublished =
-      publishedRefreshId !== undefined && publishedRefreshId !== lastPublishedRefresh.current;
-    if (refreshJustPublished || (jobsWereOpen.current && !jobsOpen)) refetch();
-    lastPublishedRefresh.current = publishedRefreshId;
+    const requestJustPublished =
+      publishedRequestId !== undefined && publishedRequestId !== lastPublishedRequest.current;
+    if (requestJustPublished || (jobsWereOpen.current && !jobsOpen)) refetch();
+    lastPublishedRequest.current = publishedRequestId;
     jobsWereOpen.current = jobsOpen;
-  }, [refetch, jobsOpen, publishedRefreshId]);
+  }, [refetch, jobsOpen, publishedRequestId]);
   usePublishBreadcrumbTitle(detail?.artifact.title);
 
   if (query.isPending) {
@@ -188,12 +193,28 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
     const receipt = await send();
     if (!receipt) return;
     if (receipt.result.kind === 'artifact_request') {
-      setQueuedRefresh({ id: receipt.result.id, baseRevision: artifact.record_revision });
+      setQueuedCommand({
+        id: receipt.result.id,
+        publicationRevision: artifact.record_revision + 1,
+      });
       toast.success('Data update queued');
       return;
     }
     revision.review();
     toast.success(done);
+  };
+
+  const reviewVersionReceipt = ({ result }: ArtifactCommandReceipt) => {
+    if (result.kind === 'artifact') {
+      setInlineVersionRevision(result.record_revision);
+    } else if (result.kind === 'artifact_request') {
+      const reservedRevision = artifact.record_revision + 1;
+      setQueuedCommand({
+        id: result.id,
+        reservedRevision,
+        publicationRevision: reservedRevision + 1,
+      });
+    }
   };
 
   return (
@@ -212,6 +233,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                     liveEtag={query.data?.etag ?? null}
                     disabled={readOnly}
                     spec={spec.data ?? null}
+                    onReceipt={reviewVersionReceipt}
                   />
                 )}
                 <Button

@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { ArtifactKindName, ArtifactSpec } from '@/lib/validation/artifacts.schema';
-import { useArtifactCommand } from '../hooks/use-artifact-command';
+import { type ArtifactCommandReceipt, useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
 import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
 import { ArtifactFormBody } from './artifact-authoring';
@@ -23,17 +23,19 @@ export function ArtifactVersionDialog({
   liveEtag,
   spec,
   disabled,
+  onReceipt,
 }: {
   artifactId: string;
   kind: ArtifactKindName;
   liveEtag: string | null;
   spec: ArtifactSpec | null;
   disabled: boolean;
+  onReceipt?: (receipt: ArtifactCommandReceipt) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(() => (spec ? specToDraft(spec) : emptyDraft(kind)));
   const [errors, setErrors] = useState<string[]>([]);
-  const command = useArtifactCommand(artifactId);
+  const command = useArtifactCommand(artifactId, onReceipt);
   const revision = useReviewedRevision(liveEtag);
 
   async function save() {

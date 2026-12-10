@@ -1,6 +1,6 @@
 import './artifact-detail-view-setup';
 
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -73,6 +73,120 @@ describe('committing against a reviewed revision', () => {
     expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
     expect(updateData).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled();
+  });
+
+  it('adopts the revision published by its queued new version', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const nextVersion = versionRead({
+      id: '77777777-7777-4777-8777-777777777777',
+      title: 'Revised titer',
+      version_number: 3,
+    });
+    const materialization = materializationRead({
+      id: '88888888-8888-4888-8888-888888888888',
+      version_id: nextVersion.id,
+    });
+    const running = requestRead({ target_version_id: nextVersion.id });
+    artifacts.addVersion.mockImplementationOnce(async () => {
+      read.mockResolvedValue(
+        versionedDetail({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) })
+      );
+      artifacts.requests.mockResolvedValue({
+        schema_version: 1,
+        items: [running],
+        next_cursor: null,
+      });
+      return {
+        ...receipt,
+        operation: 'artifacts.version',
+        status_code: 202,
+        result: { kind: 'artifact_request', id: ids.request, record_revision: '1' },
+      };
+    });
+    const user = userEvent.setup();
+    await render();
+    await user.click(await screen.findByRole('button', { name: 'New version' }));
+    const dialog = screen.getByRole('dialog', { name: 'New definition' });
+    const title = within(dialog).getByRole('textbox', { name: 'Title' });
+    await user.clear(title);
+    await user.type(title, 'Revised titer');
+    await user.click(within(dialog).getByRole('button', { name: 'Save version' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
+    await screen.findByText('Running');
+    expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled();
+
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({
+          title: 'Revised titer',
+          record_revision: 5,
+          version_count: 3,
+          head_version_id: nextVersion.id,
+          head_materialization_id: materialization.id,
+        }),
+        head_version: nextVersion,
+        head_materialization: materialization,
+      })
+    );
+    artifacts.requests.mockResolvedValue({
+      schema_version: 1,
+      items: [{ ...running, state: 'succeeded', materialization_id: materialization.id }],
+      next_cursor: null,
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Revised titer' })).toBeInTheDocument();
+    expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled();
+  });
+
+  it('adopts the revision published by its inline new version', async () => {
+    const nextVersion = versionRead({
+      id: '77777777-7777-4777-8777-777777777777',
+      title: 'Revised titer',
+      version_number: 3,
+    });
+    const materialization = materializationRead({
+      id: '88888888-8888-4888-8888-888888888888',
+      version_id: nextVersion.id,
+    });
+    artifacts.addVersion.mockImplementationOnce(async () => {
+      read.mockResolvedValue(
+        versionedDetail({
+          artifact: artifactRead({
+            title: 'Revised titer',
+            record_revision: 4,
+            version_count: 3,
+            head_version_id: nextVersion.id,
+            head_materialization_id: materialization.id,
+          }),
+          head_version: nextVersion,
+          head_materialization: materialization,
+        })
+      );
+      return {
+        ...receipt,
+        operation: 'artifacts.version',
+        result: { kind: 'artifact', id: ids.artifact, record_revision: '4' },
+      };
+    });
+    const user = userEvent.setup();
+    await render();
+    await user.click(await screen.findByRole('button', { name: 'New version' }));
+    const dialog = screen.getByRole('dialog', { name: 'New definition' });
+    const title = within(dialog).getByRole('textbox', { name: 'Title' });
+    await user.clear(title);
+    await user.type(title, 'Revised titer');
+    await user.click(within(dialog).getByRole('button', { name: 'Save version' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+
+    expect(await screen.findByRole('heading', { name: 'Revised titer' })).toBeInTheDocument();
+    expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled();
   });
 
   it('stops a command against a revision that moved while the page was open', async () => {

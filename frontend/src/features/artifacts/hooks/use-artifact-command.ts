@@ -15,15 +15,21 @@ function refusal(failure: unknown): CommandRefusal | null {
   return error === null ? null : { error };
 }
 
+export type ArtifactCommandReceipt = ArtifactReceipt | JobCommandReceipt;
+
 /** Runs an artifact command with its revision precondition. */
-export function useArtifactCommand(artifactId: string | null) {
+export function useArtifactCommand(
+  artifactId: string | null,
+  onReceipt?: (receipt: ArtifactCommandReceipt) => void
+) {
   const { scopeKey } = useCurrentUser();
-  const { run, ...command } = useReceiptCommand<ArtifactReceipt | JobCommandReceipt>({
+  const { run, ...command } = useReceiptCommand<ArtifactCommandReceipt>({
     invalidate: [
       ['artifacts', scopeKey],
       ...(artifactId ? [['artifact', scopeKey, artifactId]] : []),
     ],
     refusal,
+    onReceipt,
   });
 
   return {
