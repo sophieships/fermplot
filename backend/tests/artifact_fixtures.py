@@ -117,7 +117,7 @@ def build_study(client, engine, actor, catalogue, tmp_path, run_values=RUN_VALUE
 
     run_ids = []
     with Session(engine) as db:
-        metric = db.get(MeasurementType, catalogue["metric_id"])
+        metric = db.get_one(MeasurementType, catalogue["metric_id"])
         for index, values in enumerate(run_values):
             run = Run(
                 id=uuid4(),

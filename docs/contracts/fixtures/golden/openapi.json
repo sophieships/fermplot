@@ -103407,6 +103407,7 @@
                                       "ambr_required_member_missing",
                                       "ambr_station_mismatch",
                                       "ambr_timezone_required",
+                                      "ambr_zip_extension_unsupported",
                                       "ambr_zip_invalid",
                                       "ambr_zip_member_duplicate",
                                       "ambr_zip_member_encrypted",
@@ -103414,6 +103415,7 @@
                                       "ambr_zip_member_symlink",
                                       "ambr_zip_too_large",
                                       "ambr_zip_too_many_members",
+                                      "assay_reader_extension_unsupported",
                                       "assay_reader_invalid",
                                       "idempotency_key_invalid",
                                       "idempotency_key_required",
@@ -103423,6 +103425,7 @@
                                       "layout_profile_invalid",
                                       "layout_workbook_format_unsupported",
                                       "layout_workbook_profile_required",
+                                      "upload_csv_extension_unsupported",
                                       "upload_layout_conflict",
                                       "upload_source_invalid",
                                       "upload_timezone_invalid"
@@ -103734,6 +103737,30 @@
                     {
                       "properties": {
                         "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "upload_csv_extension_unsupported",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
                           "not": {
                             "anyOf": [
                               {
@@ -103865,6 +103892,30 @@
                         "detail": {
                           "properties": {
                             "code": {
+                              "const": "assay_reader_extension_unsupported",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
                               "const": "upload_timezone_invalid",
                               "type": "string"
                             },
@@ -103890,6 +103941,30 @@
                           "properties": {
                             "code": {
                               "const": "ambr_timezone_required",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "ambr_zip_extension_unsupported",
                               "type": "string"
                             },
                             "message": {

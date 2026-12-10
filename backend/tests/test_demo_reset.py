@@ -219,14 +219,14 @@ def test_reset_removes_a_split_uploads_original_and_no_other_workspaces_file(
         assert split.status_code == 202, split.text
         with Session(engine) as db:
             originals[principal.active_workspace.id] = (
-                tmp_path / db.get(UploadedFile, UUID(staged_id)).file_path
+                tmp_path / db.get_one(UploadedFile, UUID(staged_id)).file_path
             )
     other = originals[COMPANY_HISTORY_ID]
     other_bytes = other.read_bytes()
     assert originals[DEVELOPMENT_SANDBOX_ID].is_file()
 
     with Session(engine) as db:
-        workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+        workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
         inventory = reset_workspace(
             db, workspace=workspace, confirmation=f"RESET {workspace.slug}", storage_root=tmp_path
         )

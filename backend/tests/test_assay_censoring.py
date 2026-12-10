@@ -319,7 +319,7 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
 def _analyser_results(fixture, values, *, source=True) -> list:
     with Session(fixture.engine) as db:
         run = db.get_one(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
         imported = assay_source(db, run, fixture.root) if source else (None, None)
         written = []
         for hours, value in values:
@@ -383,13 +383,13 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
 ):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get(Unit, metric.default_unit_id)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get_one(Unit, metric.default_unit_id)
         measurement = db.scalar(
             select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
         )
-        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
         sample = Sample(id=uuid4(), run_id=run.id, sample_code="projection", sample_time_hours=0)
         db.add(sample)
         db.flush()

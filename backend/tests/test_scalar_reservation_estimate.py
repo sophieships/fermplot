@@ -41,7 +41,7 @@ def _reserved_and_stored(fixture) -> tuple[int, int]:
     prepared, _guard = prepare(fixture)
     assert "observations" in {chunk.kind for chunk in prepared.chunks}
     with Session(fixture.engine) as db:
-        reserved = db.get(ScientificStorageReservation, prepared.context.reservation_id)
+        reserved = db.get_one(ScientificStorageReservation, prepared.context.reservation_id)
     return reserved.byte_ceiling, sum(chunk.byte_length for chunk in prepared.chunks)
 
 
@@ -74,9 +74,9 @@ def test_a_channel_attempt_reserves_no_less_than_its_chunks_store(scalar_fixture
 def test_an_assay_attempt_reserves_no_less_than_its_chunks_store(scalar_fixture):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get(Unit, metric.default_unit_id)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get_one(Unit, metric.default_unit_id)
         sample = Sample(id=uuid4(), run_id=run.id, sample_code="escaped", sample_time_hours=0)
         db.add(sample)
         db.flush()
@@ -131,7 +131,7 @@ def test_five_concurrent_small_attempts_fit_one_workspace_allowance(scalar_fixtu
 
     with Session(fixture.engine) as db:
         assert db.scalars(states).all() == ["published"] * 5
-        assert db.get(ScientificStorageBudget, DEVELOPMENT_SANDBOX_ID).reserved_bytes == 0
+        assert db.get_one(ScientificStorageBudget, DEVELOPMENT_SANDBOX_ID).reserved_bytes == 0
 
 
 def _run(fixture, limit_bytes=8 * 1024**2):

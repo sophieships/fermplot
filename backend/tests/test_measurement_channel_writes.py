@@ -85,7 +85,7 @@ def _channels(source_id) -> list[MeasurementChannel]:
 
 def _assert_no_curation(source_id) -> None:
     with SessionLocal() as db:
-        source = db.get(DataSource, UUID(str(source_id)))
+        source = db.get_one(DataSource, UUID(str(source_id)))
         assert load_replay_actions(db, data_source=source) == []
 
 
@@ -207,7 +207,7 @@ def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, aut
     cell = SourceCell(UUID(source_id), "OD 600", 0)
     with SessionLocal() as db:
         assert read_points(db, INGEST_WORKSPACE_ID, [cell])[cell].quality == "bad"
-        assert db.get(IngestionJob, UUID(detail["id"])).status == "superseded"
+        assert db.get_one(IngestionJob, UUID(detail["id"])).status == "superseded"
 
 
 def _timestamp_csv(start: datetime, count: int) -> str:
@@ -259,7 +259,7 @@ def test_channel_times_follow_every_change_of_run_origin(client, auth):
         for channel in _channels(relative["data_source_id"])
     } == {("projected", None, (0.0, 0.37, 1.5))}
     with SessionLocal() as db:
-        assert db.get(DataSource, UUID(relative["data_source_id"])).origin_provenance == (
+        assert db.get_one(DataSource, UUID(relative["data_source_id"])).origin_provenance == (
             "relative_frame"
         )
 
@@ -292,7 +292,7 @@ def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, au
         0.7,
     )
     with SessionLocal() as db:
-        run = db.get(Run, UUID(run_id))
+        run = db.get_one(Run, UUID(run_id))
         assert (run.run_end_ts_utc, run.duration_hours) == (start + timedelta(hours=3), 13.0)
 
 
@@ -325,5 +325,5 @@ def test_a_value_no_conversion_is_defined_on_does_not_split_its_channel(client, 
     assert _points(stored) == _points(rows)
     (channel,) = _channels(detail["data_source_id"])
     with SessionLocal() as db:
-        assert db.get(Unit, channel.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, channel.unit_id).symbol == "g/L"
     assert channel.value[0] == 1.0

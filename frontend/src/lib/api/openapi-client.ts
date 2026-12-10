@@ -83,6 +83,7 @@ async function withClient<M extends Method, P extends Route<M>, T>(
   });
   const request = client.request<M, P, MaybeOptionalInit<paths[P], M>>;
   // The library's conditional tuple defers whether init is optional until the route is concrete.
+  // eslint-disable-next-line no-restricted-syntax
   await request(...([method, path, options] as unknown as Parameters<typeof request>));
   if (!result) throw new Error('OpenAPI operation did not use the transport');
   return result;

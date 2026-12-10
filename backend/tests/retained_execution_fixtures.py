@@ -228,9 +228,9 @@ def shifted_column(db, point, source_unit_id, original_value=None):
 
     The copy's source reported ``original_value`` in ``source_unit_id``.
     """
-    normalized = db.get(MeasurementNormalized, point.normalized_measurement_id)
-    raw = db.get(MeasurementRaw, normalized.raw_measurement_id)
-    acquisition = db.get(Acquisition, point.acquisition_id)
+    normalized = db.get_one(MeasurementNormalized, point.normalized_measurement_id)
+    raw = db.get_one(MeasurementRaw, normalized.raw_measurement_id)
+    acquisition = db.get_one(Acquisition, point.acquisition_id)
     segment = ensure_source_segment(
         db,
         db.get(DataSource, normalized.data_source_id),

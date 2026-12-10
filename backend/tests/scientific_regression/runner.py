@@ -216,7 +216,7 @@ def fixture_setup(engine, root, case, monkeypatch):
                 ).model_dump_json()
             )
             db.commit()
-        workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+        workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
         timeline = loader.corpus_timeline
         monkeypatch.setattr(
             loader, "corpus_timeline", lambda entries, anchor: timeline(entries, FIXED_CLOCK)
@@ -285,10 +285,10 @@ def fixture_setup(engine, root, case, monkeypatch):
         ]
         counts["quality_flags"] = [
             {
-                "metric": db.get(MeasurementType, row.measurement_type_id).code,
+                "metric": db.get_one(MeasurementType, row.measurement_type_id).code,
                 "origin": {
-                    "column_name": db.get(MeasurementRaw, row.raw_measurement_id).column_name,
-                    "row_index": db.get(MeasurementRaw, row.raw_measurement_id).row_index,
+                    "column_name": db.get_one(MeasurementRaw, row.raw_measurement_id).column_name,
+                    "row_index": db.get_one(MeasurementRaw, row.raw_measurement_id).row_index,
                 },
                 "time_hours": row.time_hours,
                 "quality": row.quality,

@@ -104,7 +104,7 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
     assert (summary.created, summary.failed) == (1, 0)
     session.expire_all()
     current = session.scalar(select(Workspace).where(Workspace.slug == "example-studies"))
-    retired = session.get(Workspace, old_id)
+    retired = session.get_one(Workspace, old_id)
     assert current.id != old_id
     assert (current.name, current.status) == ("Example experiments", "active")
     assert (retired.slug, retired.name, retired.status) == (
@@ -212,7 +212,7 @@ def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(
         )
 
     session.expire_all()
-    assert session.get(Workspace, old_id).status == "active"
+    assert session.get_one(Workspace, old_id).status == "active"
     assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
 
 
@@ -228,7 +228,7 @@ def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(
         _replace(session, tmp_path)
 
     session.expire_all()
-    workspace = session.get(Workspace, old_id)
+    workspace = session.get_one(Workspace, old_id)
     assert (workspace.slug, workspace.status) == ("example-studies", "active")
     assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
     assert session.get(Run, old_run_id) is not None
@@ -250,7 +250,7 @@ def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path, 
         _replace(session, tmp_path, selector=slug)
 
     session.expire_all()
-    assert session.get(Workspace, workspace.id).status == "active"
+    assert session.get_one(Workspace, workspace.id).status == "active"
     assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
 
 
@@ -274,7 +274,7 @@ def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(
     assert "retired as:    example-studies-retired-20261014" in out.getvalue()
     assert "members moved: 2" in out.getvalue()
     session.expire_all()
-    assert session.get(Workspace, old_id).status == "active"
+    assert session.get_one(Workspace, old_id).status == "active"
     assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
 
 
@@ -331,7 +331,7 @@ def test_replace_audits_workspace_retirement_as_system_and_content_as_author(
     monkeypatch.setattr("app.db.database.SessionLocal", lambda: session, raising=False)
     assert main(["--manifest", str(manifest), "--workspace", "example-studies", "--replace"]) == 0
 
-    revoked = session.get(DelegatedCredential, credential_id)
+    revoked = session.get_one(DelegatedCredential, credential_id)
     assert revoked.revoked_at is not None
     assert revoked.revoked_reason == "workspace_archived"
     audited = session.scalars(

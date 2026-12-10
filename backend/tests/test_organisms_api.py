@@ -362,7 +362,7 @@ def test_a_catalogue_change_changes_no_run_and_the_detail_shows_the_new_name(cli
     assert renamed.headers["ETag"] != first.headers["ETag"]
     assert deactivated.json()["organism"]["code"] == "escherichia_coli"
     with SessionLocal() as db:
-        stored = db.get(Run, run.id)
+        stored = db.get_one(Run, run.id)
         assert (stored.organism_code, stored.strain) == ("escherichia_coli", "K-12")
         assert (stored.data_revision, stored.updated_at) == (run.data_revision, run.updated_at)
 

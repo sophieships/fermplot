@@ -155,7 +155,7 @@ def test_the_demo_session_reads_no_other_members_address(demo):
         )
         db.add(membership)
         db.flush()
-        db.get(Experiment, DEMO_STUDY).owner_membership_id = membership.id
+        db.get_one(Experiment, DEMO_STUDY).owner_membership_id = membership.id
         db.commit()
     assert _start(client).status_code == 200
 

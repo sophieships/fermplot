@@ -112,7 +112,7 @@ def test_login_password_replacement_fence(
             assert outcome is None
             replacement.result(timeout=15)
     with Session(auth_engine) as db:
-        assert verify_password(NEW_PASSWORD, db.get(User, user_id).password_hash)
+        assert verify_password(NEW_PASSWORD, db.get_one(User, user_id).password_hash)
         families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
         assert len(families) == (0 if replacement_first else 1)
         assert all(
@@ -156,7 +156,7 @@ def test_recovery_link_has_one_winner(auth_engine, kind, refusal_code, http_requ
 
         def redeem(index):
             with Session(auth_engine) as contender:
-                cached_user = contender.get(User, user_id)
+                cached_user = contender.get_one(User, user_id)
                 pids.put(contender.connection().connection.driver_connection.info.backend_pid)
                 try:
                     endpoint(
@@ -183,11 +183,11 @@ def test_recovery_link_has_one_winner(auth_engine, kind, refusal_code, http_requ
     assert refusal.status_code == 400
     assert refusal.detail == {"code": refusal_code}
     with Session(auth_engine) as db:
-        assert verify_password(f"{NEW_PASSWORD}-{winner}", db.get(User, user_id).password_hash)
+        assert verify_password(f"{NEW_PASSWORD}-{winner}", db.get_one(User, user_id).password_hash)
         families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
         assert len(families) == 2
         assert (
-            db.get(UserSession, old_family_id).revoked_reason
+            db.get_one(UserSession, old_family_id).revoked_reason
             == SessionRevocationReason.PASSWORD_CHANGED
         )
         assert sum(family.revoked_at is None for family in families) == 1
@@ -209,7 +209,7 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
 
         def rotate():
             with Session(auth_engine) as contender:
-                cached_family = contender.get(UserSession, family_id)
+                cached_family = contender.get_one(UserSession, family_id)
                 pids.put(contender.connection().connection.driver_connection.info.backend_pid)
                 successor = sessions.rotate_session(contender, claims)
                 contender.commit()
@@ -225,7 +225,7 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
                 db.commit()
             successors = [attempt.result(timeout=15) for attempt in attempts]
     with Session(auth_engine) as db:
-        family = db.get(UserSession, family_id)
+        family = db.get_one(UserSession, family_id)
         assert {successor.token_id for successor in successors} == {family.current_token_id}
         assert (
             decode_token(sessions.rotate_session(db, claims), TokenType.REFRESH).token_id
@@ -247,7 +247,8 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
         db.commit()
     with Session(auth_engine) as db:
         assert (
-            db.get(UserSession, family_id).revoked_reason == SessionRevocationReason.REUSE_DETECTED
+            db.get_one(UserSession, family_id).revoked_reason
+            == SessionRevocationReason.REUSE_DETECTED
         )
 
 
@@ -301,7 +302,7 @@ def test_concurrent_admin_deactivation_preserves_a_password_capable_admin(auth_e
     assert len(deactivated) == 1
     with Session(auth_engine) as db:
         for user_id in user_ids:
-            user = db.get(User, user_id)
+            user = db.get_one(User, user_id)
             assert user.is_active is (user_id not in deactivated)
             family = db.query(UserSession).filter(UserSession.user_id == user_id).one()
             assert (family.revoked_reason == SessionRevocationReason.DEACTIVATED) is (

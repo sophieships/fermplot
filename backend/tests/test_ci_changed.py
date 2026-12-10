@@ -22,11 +22,11 @@ import ci_changed  # noqa: E402
         "docker/frontend/nginx.conf",
     ],
 )
-def test_frontend_only_selects_only_the_frontend_lane(path):
+def test_frontend_only_selects_the_frontend_and_doc_style_lanes(path):
     lanes, unknown = ci_changed.classify_paths([path])
 
     assert unknown == []
-    assert lanes.make_targets() == "ci-frontend"
+    assert lanes.make_targets() == "ci-doc-style ci-frontend"
 
 
 def test_database_change_selects_backend_and_style_lanes():
@@ -34,7 +34,7 @@ def test_database_change_selects_backend_and_style_lanes():
 
     assert unknown == []
     assert lanes.make_targets() == (
-        "ci-backend-unit ci-compose ci-backend-docstyle ci-integration ci-security"
+        "ci-doc-style ci-backend-unit ci-compose ci-backend-docstyle ci-integration ci-security"
     )
 
 
@@ -82,11 +82,11 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
     assert ("test-synth" in lanes.make_targets().split()) == synth
 
 
-def test_an_unchecked_document_selects_no_lane():
+def test_an_unchecked_document_selects_only_the_doc_style_lane():
     lanes, unknown = ci_changed.classify_paths(["docs/performance/README.md"])
 
     assert unknown == []
-    assert lanes.make_targets() == ""
+    assert lanes.make_targets() == "ci-doc-style"
 
 
 @pytest.mark.parametrize(
@@ -326,6 +326,29 @@ def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
 
     assert lanes.backend
     assert lanes.frontend
+
+
+def test_renaming_an_evidence_file_still_runs_the_doc_style_check(
+    github_diff, git_repo, tmp_path, monkeypatch
+):
+    _, base = github_diff("docs/evidence/2026-01-01-load.md")
+    git_repo(
+        "mv",
+        "docs/evidence/2026-01-01-load.md",
+        "docs/evidence/2026-01-01-load-renamed.md",
+    )
+    git_repo("commit", "-q", "-m", "rename evidence")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("GITHUB_REF_NAME", f"train/{base}")
+
+    paths = ci_changed.github_paths()
+    assert paths is not None
+    lanes, unknown = ci_changed.classify_paths(paths)
+
+    assert unknown == []
+    assert lanes.docs_prose
+    assert lanes.make_targets() == "ci-doc-style"
 
 
 @pytest.mark.parametrize(

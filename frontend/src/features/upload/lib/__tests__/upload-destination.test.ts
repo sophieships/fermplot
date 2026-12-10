@@ -158,9 +158,9 @@ describe('destination upload failure classification', () => {
     ).toMatchObject({ kind: 'rejected', message: expect.stringContaining('new command') });
     expect(
       classifyDestinationUploadFailure(
-        new APIError(400, 'Bad Request', { detail: 'Only CSV files' })
+        new APIError(400, 'Bad Request', { detail: 'There was an error parsing the body' })
       )
-    ).toEqual({ kind: 'rejected', message: 'Only CSV files' });
+    ).toEqual({ kind: 'rejected', message: 'There was an error parsing the body' });
   });
 
   it('shows the server message of a code it has no copy for', () => {

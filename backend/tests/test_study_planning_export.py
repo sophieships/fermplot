@@ -285,9 +285,9 @@ def test_historical_export_uses_only_frozen_names_units_and_execution_revisions(
     original = client.get(f"/api/experiments/{source}/export", params=params)
     assert original.status_code == 200, original.text
     with Session(engine) as db:
-        db.get(Experiment, source).name = "Changed live title"
-        db.get(Unit, unit_id).symbol = "later-symbol"
-        db.get(Run, run).name = "Changed run"
+        db.get_one(Experiment, source).name = "Changed live title"
+        db.get_one(Unit, unit_id).symbol = "later-symbol"
+        db.get_one(Run, run).name = "Changed run"
         db.commit()
     later = client.get(f"/api/experiments/{source}/export", params=params)
     assert later.json() == original.json()
@@ -398,9 +398,9 @@ def test_current_export_keeps_one_snapshot_during_catalogue_and_design_changes(
 
     def concurrent_edit(db, experiment, selected):
         with Session(engine) as writer:
-            writer.get(Unit, unit_id).symbol = "concurrent-symbol"
-            writer.get(ExperimentDesignUnit, units[0]["id"]).label = "Concurrent label"
-            parent = writer.get(Experiment, source)
+            writer.get_one(Unit, unit_id).symbol = "concurrent-symbol"
+            writer.get_one(ExperimentDesignUnit, units[0]["id"]).label = "Concurrent label"
+            parent = writer.get_one(Experiment, source)
             parent.name = "Concurrent title"
             parent.record_revision += 1
             parent.context_revision += 1
@@ -457,7 +457,7 @@ def test_export_catalogue_chain_enforces_one_cumulative_context_budget(planning,
     )
     assert edited.status_code == 200, edited.text
     with Session(engine) as db:
-        db.get(Unit, identifiers[-1]).base_unit_id = identifiers[-2]
+        db.get_one(Unit, identifiers[-1]).base_unit_id = identifiers[-2]
         db.commit()
     original = experiment_context._pages
     catalogue_reads = []

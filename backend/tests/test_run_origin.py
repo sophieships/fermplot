@@ -117,11 +117,11 @@ def test_timestamp_sources_share_origin_in_both_upload_orders(
         )
         jobs.append(_run_next_job())
         with SessionLocal() as db:
-            assert db.get(Run, run_id).data_revision == len(jobs)
-            assert db.get(IngestionJob, UUID(payload["job_id"])).status == "completed"
+            assert db.get_one(Run, run_id).data_revision == len(jobs)
+            assert db.get_one(IngestionJob, UUID(payload["job_id"])).status == "completed"
 
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         assert run.origin_ts_utc == T0
         assert run.origin_kind == "derived"
         assert _channel_points(db, run_id=run_id) == [
@@ -157,8 +157,8 @@ def test_relative_source_stays_unanchored_with_coded_provenance(
     _run_next_job()
 
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
-        source = db.get(DataSource, UUID(payload["data_source_id"]))
+        run = db.get_one(Run, run_id)
+        source = db.get_one(DataSource, UUID(payload["data_source_id"]))
         assert (run.origin_ts_utc, run.origin_kind) == (None, None)
         assert (run.run_start_ts_utc, run.run_end_ts_utc) == (None, None)
         assert source.origin_provenance == "relative_frame"
@@ -228,7 +228,7 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
         "data_revision": "2",
     }
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         assert run.data_revision == 2
         assert _channel_hours(db, run_id=run_id) == [32.0, 33.0]
 
@@ -241,7 +241,7 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
     )
     _run_next_job()
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         assert (run.origin_ts_utc, run.origin_kind) == (declared, "declared")
         assert run.data_revision == 3
 
@@ -278,7 +278,7 @@ def test_reprocess_reproduces_identical_time_hours(
     _run_next_job()
     with SessionLocal() as db:
         assert _channel_points(db, data_source_id=source_id) == before
-        assert db.get(Run, run_id).origin_ts_utc == T0.replace(day=2)
+        assert db.get_one(Run, run_id).origin_ts_utc == T0.replace(day=2)
 
 
 @pytest.mark.integration
@@ -301,7 +301,7 @@ def test_phase_and_sample_hours_follow_an_earlier_origin(
 
     january_2 = datetime(2025, 1, 2, 8, tzinfo=UTC)
     with SessionLocal() as db:
-        assert db.get(Run, run_id).origin_ts_utc == january_2
+        assert db.get_one(Run, run_id).origin_ts_utc == january_2
         db.add(
             ProcessPhase(
                 run_id=run_id,
@@ -344,7 +344,7 @@ def test_phase_and_sample_hours_follow_an_earlier_origin(
     _run_next_job()
 
     with SessionLocal() as db:
-        assert db.get(Run, run_id).origin_ts_utc == T0
+        assert db.get_one(Run, run_id).origin_ts_utc == T0
         phases = {
             phase.phase_type: phase
             for phase in db.query(ProcessPhase).filter(ProcessPhase.run_id == run_id)
@@ -395,7 +395,7 @@ def test_a_failed_generation_leaves_the_run_time_frame_untouched(
 
 
 def _run_time_frame(db, run_id: UUID) -> tuple:
-    run = db.get(Run, run_id)
+    run = db.get_one(Run, run_id)
     return (
         run.origin_ts_utc,
         run.origin_kind,
@@ -510,7 +510,7 @@ def test_publication_compares_the_locked_origin_not_the_one_its_session_holds(
     ingest_session()
     run_id = _create_run("origin held by the publishing session")
     with SessionLocal() as publisher:
-        held = publisher.get(Run, run_id)
+        held = publisher.get_one(Run, run_id)
         with SessionLocal() as declarer:
             declare_run_origin(declarer, declarer.get(Run, run_id), T0)
             declarer.commit()
@@ -556,7 +556,7 @@ def test_first_origin_projects_existing_timestamp_only_sample(
     with SessionLocal() as db:
         sample = db.query(Sample).filter(Sample.run_id == run_id).one()
         assert sample.sample_time_hours == 2.0
-        assert db.get(Run, run_id).data_revision == revision + 1
+        assert db.get_one(Run, run_id).data_revision == revision + 1
 
 
 PROJECTED_HOURS = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]
@@ -618,7 +618,7 @@ def test_relative_projection_matches_sql_before_and_after_origin_declaration(
     assert job.step_details["parse"]["relative_rows_projected"] == 0
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
-        assert db.get(DataSource, source_id).origin_provenance == "relative_frame"
+        assert db.get_one(DataSource, source_id).origin_provenance == "relative_frame"
         [channel] = db.query(MeasurementChannel).filter_by(data_source_id=source_id)
         assert (channel.time_source, channel.ts_utc, channel.timezone) == (
             "projected" if predeclared else "export",
@@ -734,13 +734,13 @@ def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
     _declare_origin(auth, client, run_id, T0)
     with SessionLocal() as db:
         assert _relative_duplicates(db, source_id) == _duplicates("projected")
-        assert db.get(Run, run_id).run_end_ts_utc == T0 + timedelta(minutes=30)
+        assert db.get_one(Run, run_id).run_end_ts_utc == T0 + timedelta(minutes=30)
 
     later = datetime(2025, 1, 2, 8, tzinfo=UTC)
     _declare_origin(auth, client, run_id, later)
     with SessionLocal() as db:
         assert _relative_duplicates(db, source_id) == _duplicates("projected")
-        assert db.get(Run, run_id).run_end_ts_utc == later + timedelta(minutes=30)
+        assert db.get_one(Run, run_id).run_end_ts_utc == later + timedelta(minutes=30)
 
 
 @pytest.mark.integration
@@ -799,7 +799,7 @@ def test_a_database_error_during_ingestion_is_recorded_as_itself(
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
     with SessionLocal() as db:
-        job = db.get(IngestionJob, UUID(payload["job_id"]))
+        job = db.get_one(IngestionJob, UUID(payload["job_id"]))
         assert (job.status, job.last_error_type) == ("pending", "DataError")
         assert job.error_detail["code"] == "ingestion_worker_failed"
         assert "division by zero" in job.last_error_message

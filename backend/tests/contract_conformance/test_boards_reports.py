@@ -18,7 +18,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.report_publication_fixtures import ACKNOWLEDGED, BOARD, _document, _place, _publish
-from tests.report_publication_fixtures import study as study  # noqa: F401
+from tests.report_publication_fixtures import study as study
 
 pytestmark = pytest.mark.integration
 OPERATIONS = [op for tag in ("boards", "reports") for op in operations(tag=tag)]

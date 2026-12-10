@@ -72,6 +72,7 @@ ASSAY_READER_REFUSALS = (
     refusals.coded_refusal("assay_reader_invalid", message=TEXT, file_kind=TEXT),
     refusals.coded_refusal("assay_reader_invalid", message=TEXT, limit=INTEGER),
     refusals.coded_refusal("assay_reader_invalid", message=TEXT, errors=_TEXTS),
+    refusals.coded_refusal("assay_reader_extension_unsupported", message=TEXT),
 )
 _REFUSED_CHANNELS: dict[str, object] = {
     "type": "array",
@@ -136,6 +137,7 @@ STATION_PACKAGE_REFUSALS = (
 STATION_REFUSALS = (
     refusals.coded_refusal("upload_timezone_invalid", message=TEXT),
     refusals.coded_refusal("ambr_timezone_required", message=TEXT),
+    refusals.coded_refusal("ambr_zip_extension_unsupported", message=TEXT),
     refusals.coded_refusal("ambr_options_invalid", message=TEXT),
     refusals.coded_refusal("ambr_options_invalid", message=TEXT, errors=_TEXTS),
     *(

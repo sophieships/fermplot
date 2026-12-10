@@ -78,8 +78,8 @@ def engine(guarded_database, request):
 
 def _state(engine):
     with Session(engine) as db:
-        registration = db.get(
-            PilotCatalogueRegistration, db.get(ActivePilotCataloguePlan, 1).registration_id
+        registration = db.get_one(
+            PilotCatalogueRegistration, db.get_one(ActivePilotCataloguePlan, 1).registration_id
         )
         return {
             "units": db.scalar(select(func.count()).select_from(Unit)),
@@ -255,8 +255,8 @@ def test_a_unit_whose_symbol_normalizes_to_1_per_hour_blocks_creation(engine):
 
 def test_an_active_plan_of_an_earlier_schema_counts_as_no_active_plan(engine):
     with Session(engine) as db:
-        control = db.get(ActivePilotCataloguePlan, 1)
-        current = db.get(PilotCatalogueRegistration, control.registration_id)
+        control = db.get_one(ActivePilotCataloguePlan, 1)
+        current = db.get_one(PilotCatalogueRegistration, control.registration_id)
         earlier = PilotCatalogueRegistration(
             plan={**current.plan, "schema_version": 1},
             plan_digest="0" * 64,

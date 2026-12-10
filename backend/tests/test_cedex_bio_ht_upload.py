@@ -470,5 +470,6 @@ def test_an_assay_reader_reads_only_a_txt_export(ingest_env, client):
         client, ingest_env, run_id, V6, upload_name="export.csv", assay_reader=_reader(V6_MAP)
     )
 
-    assert response.status_code == 400, response.text
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "assay_reader_extension_unsupported"
     assert _sources(run_id) == []

@@ -21,12 +21,10 @@ import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
 import { GAS_METRICS } from '@/lib/run-gas';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { AddRunsSheet } from './components/add-runs-sheet';
 import { CohortMobileSheet } from './components/cohort-mobile-sheet';
 import { CohortPanelGrid } from './components/cohort-panel-grid';
 import { CohortStrip } from './components/cohort-strip';
 import { CohortSummaryTable } from './components/cohort-summary-table';
-import { CohortTableSheet } from './components/cohort-table-sheet';
 import { CompareAxisNote } from './components/compare-axis-note';
 import { CompareControls } from './components/compare-controls';
 import { CompareHeader } from './components/compare-header';
@@ -63,6 +61,16 @@ const CompareGasSeries = dynamic(
   { loading: () => <CompareSkeleton panelCount={1} /> }
 );
 
+const AddRunsSheet = dynamic(
+  () => import('./components/add-runs-sheet').then((module) => module.AddRunsSheet),
+  { loading: () => <></> }
+);
+
+const CohortTableSheet = dynamic(
+  () => import('./components/cohort-table-sheet').then((module) => module.CohortTableSheet),
+  { loading: () => <></> }
+);
+
 export default function CompareView() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
@@ -80,10 +88,10 @@ export default function CompareView() {
     columns,
   } = params;
 
-  const [addRunsOpen, setAddRunsOpen] = useState(false);
+  const [addRunsOpen, setAddRunsOpen] = useState<boolean | null>(null);
   const [cohortSheetOpen, setCohortSheetOpen] = useState(false);
   const [gasMetric, setGasMetric] = useState('none');
-  const [tableCode, setTableCode] = useState<string | null>(null);
+  const [tableCode, setTableCode] = useState<string | null>();
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
   const library = useRunLibrary();
@@ -281,6 +289,16 @@ export default function CompareView() {
     if (metricsError) reloadMetrics();
   };
 
+  const addRunsSheet = addRunsOpen !== null && (
+    <AddRunsSheet
+      open={addRunsOpen}
+      onOpenChange={setAddRunsOpen}
+      cohort={cohort}
+      cap={MAX_COMPARISON_RUNS}
+      onApply={params.setRuns}
+    />
+  );
+
   if (selectedRunIds.length === 0) {
     return (
       <div className="px-4 py-5 lg:px-6 2xl:px-8">
@@ -291,13 +309,7 @@ export default function CompareView() {
           onRestore={restore}
           slotColor={slotColor}
         />
-        <AddRunsSheet
-          open={addRunsOpen}
-          onOpenChange={setAddRunsOpen}
-          cohort={cohort}
-          cap={MAX_COMPARISON_RUNS}
-          onApply={params.setRuns}
-        />
+        {addRunsSheet}
       </div>
     );
   }
@@ -534,19 +546,15 @@ export default function CompareView() {
         </div>
       )}
 
-      <AddRunsSheet
-        open={addRunsOpen}
-        onOpenChange={setAddRunsOpen}
-        cohort={cohort}
-        cap={MAX_COMPARISON_RUNS}
-        onApply={params.setRuns}
-      />
-      <CohortTableSheet
-        panel={tableCode === null ? null : (panels.find((p) => p.code === tableCode) ?? null)}
-        xMode={axisMode}
-        clockOriginMs={axisMode === 'clock' ? 0 : null}
-        onOpenChange={(open) => !open && setTableCode(null)}
-      />
+      {addRunsSheet}
+      {tableCode !== undefined && (
+        <CohortTableSheet
+          panel={panels.find((panel) => panel.code === tableCode) ?? null}
+          xMode={axisMode}
+          clockOriginMs={axisMode === 'clock' ? 0 : null}
+          onOpenChange={(open) => !open && setTableCode(null)}
+        />
+      )}
     </div>
   );
 }

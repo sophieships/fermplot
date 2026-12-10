@@ -29,7 +29,7 @@ INCOMPATIBLE = "native_time_frame_incompatible"
 def _mark(fixture, stated: str) -> None:
     """Add the capture phase or event over hours 0 to 1, stated in hours or as instants."""
     with Session(fixture.engine) as db:
-        origin = db.get(Run, fixture.run_id).origin_ts_utc
+        origin = db.get_one(Run, fixture.run_id).origin_ts_utc
         if stated == "phase-hours":
             edges = {"start_time_hours": 0, "end_time_hours": 1}
         else:

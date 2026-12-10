@@ -118,7 +118,7 @@ def create_manual_edges(db, run, metric):
         sample_code=definition["sample"]["code"],
         sample_time_hours=definition["sample"]["time_hours"],
     )
-    unit = db.get(Unit, metric.default_unit_id)
+    unit = db.get_one(Unit, metric.default_unit_id)
     fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
     resolver = load_unit_resolver(db)
     for result in definition["manual_results"]:
@@ -147,7 +147,7 @@ def create_manual_edges(db, run, metric):
         .where(Measurement.run_id == run.id, Measurement.measurement_type_id == metric.id)
         .order_by(Measurement.time_hours, Measurement.id)
     )
-    normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+    normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
     alias = AssayResult(
         id=uuid4(),
         run_id=run.id,

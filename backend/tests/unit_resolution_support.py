@@ -406,7 +406,7 @@ def seed_mapping(**fields) -> UUID:
     with SessionLocal() as db:
         source = DataSource(
             id=uuid4(),
-            workspace_id=db.get(Run, run_id).workspace_id,
+            workspace_id=db.get_one(Run, run_id).workspace_id,
             run_id=run_id,
             source_type="csv_upload",
             source_name="mapping.csv",

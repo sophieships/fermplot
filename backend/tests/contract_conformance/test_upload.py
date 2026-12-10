@@ -92,16 +92,6 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
 
-    def known_extension(case, response):
-        return (
-            operation.path == "/api/upload"
-            and response.status_code == 400
-            and response.json().get("detail") == "Only CSV files are supported"
-            and isinstance(case.body, dict)
-            and "file" in case.body
-            and case.body.get("file_kind", "timeseries") != "ambr250_station"
-        )
-
     def known_body(case, response):
         if response.status_code != 422:
             return False
@@ -115,7 +105,7 @@ def test_upload(operation, series_study, upload_environment, ids, request):
             and "destination" in case.body
         )
 
-    known = (("body-schema", known_extension), ("body-schema", known_body))
+    known = (("body-schema", known_body),)
 
     def prepare(case, client):
         case.headers = keyed(case.headers or {})
@@ -171,13 +161,6 @@ def test_pin_revision_sources(upload_environment, series_study, ids, missing, ex
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param(
-            {"file": b""},
-            id="extension",
-            marks=pytest.mark.xfail(
-                strict=True, reason="contract-conformance body-schema: upload extension; #1680"
-            ),
-        ),
         pytest.param({"file": b"", "destination": "0"}, id="destination"),
         pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
         pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
@@ -193,6 +176,39 @@ def test_pin_upload_refusals(upload_environment, body):
         operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})),
         upload_environment,
     )
+
+
+@pytest.mark.parametrize(
+    "fields,code",
+    [
+        pytest.param({}, "upload_csv_extension_unsupported", id="plain"),
+        pytest.param(
+            {"file_kind": "ambr250_station", "timezone": "UTC"},
+            "ambr_zip_extension_unsupported",
+            id="station",
+        ),
+        pytest.param(
+            {
+                "file_kind": "assay",
+                "assay_reader": json.dumps(
+                    {"reader": "cedex_bio_ht", "analytes": {"ODB": "od_600"}}
+                ),
+            },
+            "assay_reader_extension_unsupported",
+            id="assay-reader",
+        ),
+    ],
+)
+def test_pin_upload_extension_refusals(upload_environment, fields, code):
+    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
+    response = check_case(
+        operation.Case(
+            body={"file": b"", **fields}, media_type="multipart/form-data", headers=keyed({})
+        ),
+        upload_environment,
+    )
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, code)
 
 
 def test_pin_upload_station_channel_refusal(upload_environment, ambr_station_zip):
@@ -232,6 +248,24 @@ def test_pin_upload_layout_refusal(upload_environment):
     assert (response.status_code, response.json()["detail"]["code"]) == (
         422,
         "layout_profile_invalid",
+    )
+
+
+def test_pin_split_without_layout(upload_environment):
+    path = "/api/source-files/{source_file_id}/split"
+    operation = schema[path]["post"]
+    case = operation.Case(
+        path_parameters={"source_file_id": _staged_source(upload_environment)},
+        body={"rows": [{"series": "0", "destination": None, "new_run_name": ""}]},
+        media_type="application/json",
+        headers=keyed({}),
+    )
+
+    response = check_case(case, upload_environment)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (
+        422,
+        "invalid_source_file_split_request",
     )
 
 

@@ -65,9 +65,9 @@ def _direct(client, headers, filename, content, run_id, **form):
 
 def _ingested(job_id: str) -> dict:
     with Session(engine) as db:
-        job = db.get(IngestionJob, UUID(job_id))
-        source = db.get(DataSource, job.data_source_id)
-        uploaded = db.get(UploadedFile, source.uploaded_file_id)
+        job = db.get_one(IngestionJob, UUID(job_id))
+        source = db.get_one(DataSource, job.data_source_id)
+        uploaded = db.get_one(UploadedFile, source.uploaded_file_id)
         records = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id)
         return {
             "job": (job.status, job.error_message),
@@ -111,7 +111,7 @@ def test_a_promoted_staged_file_ingests_exactly_as_a_direct_upload_of_its_bytes(
     assert _staged_row(staged_id) is None
     assert client.get(f"/api/source-files/{staged_id}", headers=promoting).status_code == 404
     with Session(engine) as db:
-        stored = db.get(UploadedFile, UUID(staged_id)).file_path
+        stored = db.get_one(UploadedFile, UUID(staged_id)).file_path
     assert (tmp_path / stored).read_bytes() == content
     assert f"{staged_id}_staged" not in _stored_files(tmp_path)
     assert _staged_reservation(engine, staged_id) == ("published", 0, 0)
@@ -225,7 +225,7 @@ def _promoted_with_staged_copy_left(client, headers, tmp_path, fault, staged_unl
     durable = [staged_id, f"{staged_id}/export.csv"]
     assert _staged_row(staged_id) is None
     with Session(engine) as db:
-        assert db.get(UploadedFile, UUID(staged_id)).file_path == durable[1]
+        assert db.get_one(UploadedFile, UUID(staged_id)).file_path == durable[1]
     assert _stored_files(tmp_path) == sorted([*durable, f"{staged_id}_staged"])
     assert _staged_reservation(engine, staged_id) == ("active", len(PLAIN_CSV), len(PLAIN_CSV))
     return staged_id, durable

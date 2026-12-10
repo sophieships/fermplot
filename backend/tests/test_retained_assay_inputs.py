@@ -20,8 +20,8 @@ pytestmark = pytest.mark.integration
 
 
 def _imported_assay(db, fixture):
-    run = db.get(Run, fixture.run_id)
-    metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+    run = db.get_one(Run, fixture.run_id)
+    metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
     source = DataSource(
         id=uuid4(),
         workspace_id=run.workspace_id,

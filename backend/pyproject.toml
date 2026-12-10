@@ -146,7 +146,8 @@ exclude = ["alembic/versions/*.py"]
 [tool.ruff.lint]
 select = [
     "D", "E", "W", "F", "I", "BLE", "S110", "S112", "TRY203", "TID251",
-    "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012",
+    "B", "PLE", "PLW", "ASYNC", "DTZ", "LOG", "ISC004", "RUF006", "RUF012", "RUF100",
+    "PGH003", "PGH004",
     "S113", "S301", "S307", "S324", "S501", "S506", "S602", "S605", "S701",
     "PT011", "PT012", "PT017",
     "ANN001", "ANN201", "ANN202", "ANN204", "ANN206",
@@ -155,6 +156,10 @@ ignore = [
     "B008",  # FastAPI declares dependencies as call defaults
     "PLW2901",  # `connection = connection.execution_options(...)` under `with` is deliberate
     "PLW0108",  # a FastAPI dependency override needs the lambda to hide a constructor's parameters
+    "D100",  # Do not force module/class/function docstrings on obvious helpers (keep D2xx-D4xx format checks)
+    "D101",
+    "D102",
+    "D103",
     "D104",  # Missing docstring in public package (__init__.py files)
     "D107",  # Missing docstring in __init__ method
     "D203",  # 1 blank line before class docstring (conflicts with D211)
@@ -171,7 +176,7 @@ convention = "google"
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "E501", "TID251", "ANN"]
 # Merged revisions are never edited, so their existing long lines cannot be wrapped.
-"alembic/**" = ["D", "E501", "TID251", "ANN"]
+"alembic/**" = ["D", "E501", "TID251", "ANN", "PGH003", "PGH004", "RUF100"]
 # Import sorting would edit merged revisions too.
 "alembic/versions/*.py" = ["I"]
 "scripts/**" = ["ANN"]

@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/layout_skeleton"))
-import skeleton_cli  # noqa: E402
-import skeleton_rewrite  # noqa: E402
-from skeleton_reading import SkeletonRefused  # noqa: E402
+import skeleton_cli
+import skeleton_rewrite
+from skeleton_reading import SkeletonRefused
 
 SEEDS = (0, 1, 2, 3, 4)
 SLASHED = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4}) (\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)")

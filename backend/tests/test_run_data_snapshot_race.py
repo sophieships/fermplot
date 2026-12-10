@@ -181,7 +181,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                             run_id=run_id,
                             measurement_type_id=metric_id,
                             measurement_type_version=1,
-                            unit_id=writer.get(MeasurementType, metric_id).default_unit_id,
+                            unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
                             time_hours=1.0,
                             quality="good",
                             value_numeric=2.0,
@@ -277,7 +277,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(
                     run_id=second_id,
                     measurement_type_id=metric_id,
                     measurement_type_version=1,
-                    unit_id=writer.get(MeasurementType, metric_id).default_unit_id,
+                    unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
                     time_hours=0,
                     value_numeric=1,
                     quality="good",
@@ -303,7 +303,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(
                             run_id=run_id,
                             measurement_type_id=metric_id,
                             measurement_type_version=1,
-                            unit_id=writer.get(MeasurementType, metric_id).default_unit_id,
+                            unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
                             time_hours=1,
                             value_numeric=2,
                             quality="good",
@@ -367,8 +367,8 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
                 )
                 writer.add(sample)
                 writer.flush()
-                metric = writer.get(MeasurementType, metric_id)
-                unit = writer.get(Unit, metric.default_unit_id)
+                metric = writer.get_one(MeasurementType, metric_id)
+                unit = writer.get_one(Unit, metric.default_unit_id)
                 create_assay_result(
                     writer,
                     workspace_id=workspace_id,

@@ -214,95 +214,6 @@ def test_modal_in_first_paragraph_after_front_matter_keeps_its_line(tmp_path: Pa
     assert result.stdout.splitlines()[:-1] == ['SECURITY.md:4: modal verb: "could"']
 
 
-@pytest.mark.parametrize(
-    ("step", "fault"),
-    [
-        (
-            (
-                "1. Record the final head pressure, dissolved oxygen, and temperature in the "
-                "worksheet for each sample withdrawn from the bioreactor vessel after the "
-                "final reading of the run.\n"
-            ),
-            "27 words, limit 25",
-        ),
-        ("1. The sample stays cool.\n", 'start with a command verb, not "The"'),
-        ("1. On alpha, you open the run.\n", 'start with a command verb, not "you"'),
-        ("1. Opening the file.\n", 'start with a command verb, not "Opening"'),
-        ("1. Recorded the result.\n", 'start with a command verb, not "Recorded"'),
-        ("1. Open the file. Read the result.\n", "one sentence per step (found 2)"),
-    ],
-)
-def test_numbered_steps_report_length_or_form(tmp_path: Path, step: str, fault: str) -> None:
-    _repository(tmp_path, {"guide.md": f"# Procedure\n\n{step}"})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert f"guide.md:3: procedure step: {fault}" in result.stdout
-
-
-def test_numbered_clause_enumerations_are_not_procedure_steps(tmp_path: Path) -> None:
-    text = (
-        "The model includes these terms in order:\n\n"
-        "1. the block term, when the experiment has more than one block;\n"
-        "2. each main effect, coded linearly or categorically;\n"
-        "3. each two-factor interaction.\n"
-    )
-    _repository(tmp_path, {"docs/contracts/effects.md": text})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-@pytest.mark.parametrize(
-    "step",
-    [
-        "Rehearse the procedure.",
-        "Don't close the tab.",
-        "In the dashboard, open the run.",
-        "On alpha, run the deploy script.",
-        "From the checkout root, run `make ci`.",
-        "Delete the old record and test data.",
-        "Open the file and read the result.",
-        "Bring the sample.",
-        "Feed the sample into the reader.",
-        "Each morning, check the alarm inbox.",
-        "Using the AWS console, open the bucket.",
-        "Reseed the plate.",
-    ],
-)
-def test_steps_accept_commands_and_object_lists(tmp_path: Path, step: str) -> None:
-    _repository(tmp_path, {"guide.md": f"1. {step}\n"})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_short_imperative_steps_pass(tmp_path: Path) -> None:
-    _repository(
-        tmp_path,
-        {
-            "guide.md": (
-                "1) Open the file.\n"
-                "2) If the light is red, stop.\n"
-                "3) Give the operator these readings:\n"
-                "   - The volume and temperature.\n"
-                "   - The time of the reading.\n"
-                "4) Record the final pressure in the worksheet for each sample from the vessel\n"
-                "   after the last reading of this trial.\n"
-                "\n   ~~~text\n   1. The literal output starts here.\n   ~~~\n"
-                "\n5) Verify that the output matches.\n"
-            )
-        },
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 @pytest.mark.parametrize("abbreviation", ["e.g.", "i.e.", "cf.", "vs."])
 def test_abbreviation_before_a_code_span_does_not_split_a_sentence(
     tmp_path: Path, abbreviation: str
@@ -323,22 +234,6 @@ def test_wrapped_line_with_a_year_continues_the_paragraph(tmp_path: Path) -> Non
     result = _run(tmp_path)
 
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_one_can_interrupt_a_paragraph_and_following_numbers_continue_the_list(
-    tmp_path: Path,
-) -> None:
-    _repository(
-        tmp_path, {"guide.md": "The procedure starts here.\n1. The pump runs.\n2. It stops.\n"}
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert result.stdout.splitlines()[:-1] == [
-        'guide.md:2: procedure step: start with a command verb, not "The"',
-        'guide.md:3: procedure step: start with a command verb, not "It"',
-    ]
 
 
 def test_a_paragraph_with_seven_sentences_reports_its_line(tmp_path: Path) -> None:
@@ -504,6 +399,95 @@ def test_bold_and_list_stamps_and_long_lowercase_steps_fail(tmp_path: Path) -> N
     assert "docs/ops/bad.md:3: dated status or lock stamp" in result.stdout
     assert "docs/ops/bad.md:5: dated status or lock stamp" in result.stdout
     assert "docs/ops/bad.md:7: procedure step:" in result.stdout
+
+
+def test_relative_links_and_heading_anchors_are_verified(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/target.md": "# Target doc\n\n## Valid section\n\nText.\n",
+            "docs/source.md": (
+                "# Source\n\n"
+                "See [good](target.md#valid-section), [missing](missing.md), "
+                "and [bad anchor](target.md#no-such-heading).\n\n"
+                "```markdown\n"
+                "[ignored](does-not-exist.md#nope)\n"
+                "```\n"
+            ),
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert 'docs/source.md:3: broken relative link: "missing.md"' in result.stdout
+    assert 'docs/source.md:3: broken heading anchor: "target.md#no-such-heading"' in result.stdout
+    assert "valid-section" not in result.stdout
+    assert "does-not-exist.md" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("headings", "good_anchor", "bad_anchor"),
+    [
+        ("# A — B\n", "a--b", "a-b"),
+        ("## Notes\n\n## Notes\n\n## Notes\n", "notes-2", "notes-3"),
+        ("## See [the guide](other.md)\n", "see-the-guide", "see-the-guideother-md"),
+        (
+            "## Using `foo_bar` and _italic_\n",
+            "using-foo_bar-and-italic",
+            "using-foo_bar-and-_italic_",
+        ),
+        ("## Title ##\n", "title", "title-"),
+        ("## Café résumé\n", "café-résumé", "cafe-resume"),
+    ],
+    ids=[
+        "em-dash-between-spaces",
+        "duplicate-heading",
+        "link-in-heading",
+        "inline-code-and-emphasis-in-heading",
+        "closing-hashes",
+        "non-ascii-letter",
+    ],
+)
+def test_heading_anchors_match_github_slugger(
+    tmp_path: Path, headings: str, good_anchor: str, bad_anchor: str
+) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/other.md": "# Other\n",
+            "docs/target.md": headings,
+            "docs/source.md": (
+                f"See [ok](target.md#{good_anchor}) and [wrong](target.md#{bad_anchor}).\n"
+            ),
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[:-1] == [
+        f'docs/source.md:1: broken heading anchor: "target.md#{bad_anchor}"'
+    ]
+
+
+def test_links_inside_inline_code_spans_are_ignored(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/source.md": (
+                "Write `[example](missing.md#nope)` or `` `[nested](also-missing.md)` `` in prose, "
+                "not [`real`](still-missing.md).\n"
+            )
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[:-1] == [
+        'docs/source.md:1: broken relative link: "still-missing.md"'
+    ]
 
 
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:

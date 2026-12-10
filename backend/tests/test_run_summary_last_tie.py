@@ -16,8 +16,8 @@ from tests.scientific_read_fixtures import curated_measurement, establish_scient
 def _add_readings(fixture, readings):
     """Seed (time, value, quality) rows one per call, so each takes the next higher origin."""
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
         for time_hours, value, quality in readings:
             db.add(
                 curated_measurement(

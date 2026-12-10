@@ -25,6 +25,11 @@ const restrictedSyntax = [
       "CallExpression[callee.property.name='replaceAll'][arguments.0.value='_'][arguments.1.value=' ']",
     message: "Label a code with humanizeCode from '@/lib/status' (#1400).",
   },
+  {
+    selector: 'TSAsExpression > TSAsExpression',
+    message:
+      'Avoid double type assertions (as unknown as); narrow the type instead.',
+  },
   ...['JSXText[value=', 'Literal[value=', 'TemplateElement[value.raw='].map((attribute) => ({
     // A refusal fallback, an Error constructor and an unparseable response are not load failures.
     selector:

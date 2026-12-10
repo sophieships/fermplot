@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.core import delegated_policy
+from app.core.delegated_credentials import assert_credential_undisturbed
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -651,7 +651,6 @@ def test_a_draft_whose_credential_is_revoked_before_the_response_stays_unknown(
     revoked = workflow.mint()
     journal = CommandJournal()
     server = workflow.adapter(revoked["secret"], journal)
-    recheck = delegated_policy.assert_credential_undisturbed
 
     def revoke_then_recheck(credential_id):
         with workflow.engine.begin() as db:
@@ -662,9 +661,11 @@ def test_a_draft_whose_credential_is_revoked_before_the_response_stays_unknown(
                 ),
                 {"id": credential_id},
             )
-        recheck(credential_id)
+        assert_credential_undisturbed(credential_id)
 
-    monkeypatch.setattr(delegated_policy, "assert_credential_undisturbed", revoke_then_recheck)
+    monkeypatch.setattr(
+        "app.auth.delegated_policy.assert_credential_undisturbed", revoke_then_recheck
+    )
     arguments = {
         "template_key": COMPARISON,
         "bindings": workflow.bindings(),
@@ -672,7 +673,9 @@ def test_a_draft_whose_credential_is_revoked_before_the_response_stays_unknown(
     }
 
     withheld = refusal(call(server, "create_draft_evidence", arguments))
-    monkeypatch.setattr(delegated_policy, "assert_credential_undisturbed", recheck)
+    monkeypatch.setattr(
+        "app.auth.delegated_policy.assert_credential_undisturbed", assert_credential_undisturbed
+    )
 
     assert (withheld["code"], withheld["status"]) == ("invalid_token", 401)
     assert withheld["operation_id"] == "draft-revoked-1"

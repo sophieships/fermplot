@@ -199,7 +199,7 @@ def test_an_agent_drafts_a_whole_planned_study_through_mcp_alone(studio):
     assert [row["label"] for row in studio.design(renamed, "responses")["responses"]] == ["Titer"]
     holder = studio.holder()
     with Session(studio.engine) as db:
-        study = db.get(Experiment, UUID(study_id))
+        study = db.get_one(Experiment, UUID(study_id))
         assert (study.status, study.owner_membership_id) == ("planned", holder)
         assert study.record_revision == int(renamed["record_revision"])
     receipts = studio.receipts(created)
@@ -226,7 +226,7 @@ def test_a_lost_study_edit_is_recovered_with_no_second_change(studio):
     assert [op for op, _ in studio.receipts(created)].count("experiment.factors.edit") == 1
     assert len(studio.design(recovered, "factors")["factors"]) == 2
     with Session(studio.engine) as db:
-        current = db.get(Experiment, UUID(created["experiment_id"])).record_revision
+        current = db.get_one(Experiment, UUID(created["experiment_id"])).record_revision
     assert current == int(recovered["record_revision"])
 
 
@@ -237,7 +237,7 @@ def test_a_stale_revision_and_a_started_study_refuse_the_edit(studio):
     stale = refusal(studio.edit("edit_study_design_units", "units", created, UNITS))
     studio.start(factors)
     with Session(studio.engine) as db:
-        started = db.get(Experiment, UUID(created["experiment_id"])).record_revision
+        started = db.get_one(Experiment, UUID(created["experiment_id"])).record_revision
     current = {**factors, "record_revision": str(started)}
     after_start = refusal(studio.edit("edit_study_design_units", "units", current, UNITS))
 

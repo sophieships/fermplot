@@ -92,12 +92,12 @@ def test_refresh_deduplicates_sparse_pairs_and_charges_only_new_queue_work(respo
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == 2
         assert [
-            db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
+            db.get_one(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
             for result in (first, full, noop)
         ] == [1, 1, 0]
         for job in db.scalars(select(ResponseJob)):
             assert job.dependency_digest == before[job.run_id]["refresh"]["dependency_digest"]
-        db.get(Run, run_ids[0]).data_revision += 1
+        db.get_one(Run, run_ids[0]).data_revision += 1
         db.commit()
     changed = _matrix(client, experiment_id)
     assert changed[run_ids[0]]["refresh"]["status"] == "needed"
@@ -169,7 +169,7 @@ def test_recompute_with_a_new_key_skips_live_pairs_and_requeues_finished_ones(re
     assert third.status_code == 202, third.text
     with Session(engine) as db:
         assert [
-            db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
+            db.get_one(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
             for result in (first, second, third)
         ] == [2, 0, 1]
     jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]

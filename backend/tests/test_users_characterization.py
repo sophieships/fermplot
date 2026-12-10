@@ -71,7 +71,7 @@ def test_create_answers_the_account_and_records_it(operator_client):
     assert body["memberships"] == []
     assert "password_hash" not in response.text and "argon2" not in response.text
     with SessionLocal() as db:
-        created = db.get(User, body["id"])
+        created = db.get_one(User, body["id"])
         assert verify_password(MEMBER_PASSWORD, created.password_hash)
     [row] = _new_audit_rows(audited)
     assert (row.action, row.target_id, row.workspace_id) == ("create", body["id"], None)

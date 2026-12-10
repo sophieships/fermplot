@@ -129,7 +129,7 @@ def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff(gua
             self.db = db
 
         def reprocess(self, **kwargs):
-            claimed = self.db.get(Job, kwargs["job"].id)
+            claimed = self.db.get_one(Job, kwargs["job"].id)
             leases.append(claimed.lease_expires_at - claimed.claimed_at)
             raise KeyError("variables")
 

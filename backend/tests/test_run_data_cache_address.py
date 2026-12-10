@@ -58,7 +58,7 @@ def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(
             after, _ = read(first.catalog_fingerprint)
             assert after.model_dump_json() == before.model_dump_json()
         with Session(engine) as writer:
-            writer.get(MeasurementType, metric_id).name = "New catalog label"
+            writer.get_one(MeasurementType, metric_id).name = "New catalog label"
             writer.commit()
         with pytest.raises(HTTPException) as mismatch:
             read(first.catalog_fingerprint)

@@ -277,7 +277,7 @@ def test_legacy_mapping_restore_recovers_a_header_origin_from_its_generation(ing
     original = mapping_for(run_id, column)
 
     with SessionLocal() as db:
-        mapping = db.get(MetricMapping, original.id)
+        mapping = db.get_one(MetricMapping, original.id)
         before = mapping_state(db, mapping)
         del before["unit_origin"]
         remap = CurationAction(
@@ -291,4 +291,4 @@ def test_legacy_mapping_restore_recovers_a_header_origin_from_its_generation(ing
         restore_mapping_state(db, mapping, before, remap=remap)
 
         assert (mapping.unit_resolution, mapping.unit_origin) == ("resolved", "header")
-        assert db.get(Unit, mapping.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, mapping.unit_id).symbol == "g/L"

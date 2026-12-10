@@ -136,7 +136,7 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
     dry = adopt_canonical_units(db, plan, actor="rollout test")
     db.commit()
     assert dry["assays_changed"] == 2
-    assert db.get(MeasurementType, metric_id).default_unit_id is None
+    assert db.get_one(MeasurementType, metric_id).default_unit_id is None
     report = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.commit()
     assert report["changed_runs"] == 2
@@ -148,19 +148,19 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
         None,
     )
 
-    metric = db.get(MeasurementType, metric_id)
+    metric = db.get_one(MeasurementType, metric_id)
     db.refresh(metric)
     assert (metric.default_unit_id, metric.current_version) == (canonical_id, 2)
     assert db.scalar(select(func.count()).select_from(MetricRevision)) == 1
     for run_id, result_id, sample_id, workspace_id in ids:
-        result = db.get(AssayResult, result_id)
+        result = db.get_one(AssayResult, result_id)
         assert (result.sample_id, result.unit_id, result.value_numeric) == (
             sample_id,
             reported_id,
             1000,
         )
         assert (result.canonical_unit_id, result.canonical_value_numeric) == (canonical_id, 1)
-        assert db.get(Run, run_id).data_revision == 1
+        assert db.get_one(Run, run_id).data_revision == 1
         event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))
         assert event.workspace_id == workspace_id
         assert event.after_json["operation"] == "canonical_assay_backfill"
@@ -176,27 +176,27 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
 @pytest.mark.integration
 def test_adoption_refuses_to_hide_a_historical_numeric_result(rollout_database):
     db, plan, metric_id, _reported, _canonical, ids = rollout_database
-    result = db.get(AssayResult, ids[0][1])
+    result = db.get_one(AssayResult, ids[0][1])
     result.unit_id = None
     db.commit()
     with pytest.raises(ValueError, match="without a convertible reported unit"):
         adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.rollback()
-    assert db.get(MeasurementType, metric_id).default_unit_id is None
-    assert all(db.get(AssayResult, row[1]).canonical_value_numeric is None for row in ids)
+    assert db.get_one(MeasurementType, metric_id).default_unit_id is None
+    assert all(db.get_one(AssayResult, row[1]).canonical_value_numeric is None for row in ids)
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
 
 
 @pytest.mark.integration
 def test_backfill_refuses_a_stored_gas_reference_with_the_wrong_factor(rollout_database):
     db, _plan, metric_id, _reported, _canonical, ids = rollout_database
-    metric = db.get(MeasurementType, metric_id)
+    metric = db.get_one(MeasurementType, metric_id)
     metric.quantity_kind = "inlet_gas_flow"
     reference = db.scalars(select(Unit).filter_by(symbol="SL/min 20°C 1 atm")).one()
     reference.conversion_factor_numerator = 5
     reference.conversion_factor_denominator = 2
     for _, result_id, _, _ in ids:
-        result = db.get(AssayResult, result_id)
+        result = db.get_one(AssayResult, result_id)
         result.unit_id = reference.id
         result.value_numeric = 2
     db.commit()
@@ -208,15 +208,15 @@ def test_backfill_refuses_a_stored_gas_reference_with_the_wrong_factor(rollout_d
         adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.rollback()
 
-    assert db.get(MeasurementType, metric_id).default_unit_id is None
+    assert db.get_one(MeasurementType, metric_id).default_unit_id is None
     for run_id, result_id, _, _ in ids:
-        result = db.get(AssayResult, result_id)
+        result = db.get_one(AssayResult, result_id)
         assert (result.value_numeric, result.canonical_unit_id, result.canonical_value_numeric) == (
             2,
             None,
             None,
         )
-        assert db.get(Run, run_id).data_revision == 0
+        assert db.get_one(Run, run_id).data_revision == 0
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
 
 
@@ -235,10 +235,10 @@ def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(
     with pytest.raises(RuntimeError, match="injected failure"):
         adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.rollback()
-    assert db.get(MeasurementType, metric_id).default_unit_id is None
-    assert all(db.get(AssayResult, row[1]).canonical_value_numeric is None for row in ids)
-    assert all(db.get(Run, row[0]).data_revision == 0 for row in ids)
-    assert db.get(MeasurementType, metric_id).current_version == 1
+    assert db.get_one(MeasurementType, metric_id).default_unit_id is None
+    assert all(db.get_one(AssayResult, row[1]).canonical_value_numeric is None for row in ids)
+    assert all(db.get_one(Run, row[0]).data_revision == 0 for row in ids)
+    assert db.get_one(MeasurementType, metric_id).current_version == 1
     assert db.scalar(select(func.count()).select_from(MetricRevision)) == 0
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
 
@@ -276,7 +276,7 @@ def test_filled_airflow_plan_skips_while_an_assay_write_is_open(
     plan_path.write_text(plan.model_dump_json())
 
     with db.begin():
-        assay = db.get(AssayResult, ids[0][1])
+        assay = db.get_one(AssayResult, ids[0][1])
         assay.value_numeric = 2000
         db.flush()
         adopted = _apply_plan(plan_path, guarded_database.child_environment(), "--fill")
@@ -301,11 +301,11 @@ def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
     assert adopted.returncode != 0
     assert "forced audit failure" in adopted.stderr
     with Session(db.get_bind()) as committed:
-        assert committed.get(MeasurementType, metric_id).default_unit_id is None
+        assert committed.get_one(MeasurementType, metric_id).default_unit_id is None
         assert all(
-            committed.get(AssayResult, row[1]).canonical_value_numeric is None for row in ids
+            committed.get_one(AssayResult, row[1]).canonical_value_numeric is None for row in ids
         )
-        assert all(committed.get(Run, row[0]).data_revision == 0 for row in ids)
+        assert all(committed.get_one(Run, row[0]).data_revision == 0 for row in ids)
         assert committed.scalar(select(func.count()).select_from(MetricRevision)) == 0
         assert committed.scalar(select(func.count()).select_from(AuditLog)) == 0
 
@@ -380,10 +380,10 @@ def test_an_assay_whose_metric_has_no_species_refuses_the_plan(rollout_database)
         adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.rollback()
 
-    assert db.get(MeasurementType, metric.id).default_unit_id == units["g/L"].id
-    stored = db.get(AssayResult, result.id)
+    assert db.get_one(MeasurementType, metric.id).default_unit_id == units["g/L"].id
+    stored = db.get_one(AssayResult, result.id)
     assert (stored.canonical_unit_id, stored.result_metadata) == (None, None)
-    assert all(db.get(Run, row[0]).data_revision == 0 for row in ids)
+    assert all(db.get_one(Run, row[0]).data_revision == 0 for row in ids)
     assert db.scalar(select(func.count()).select_from(MetricRevision)) == 0
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
 
@@ -412,7 +412,7 @@ def test_legacy_corpus_unit_is_recovered_from_its_explicit_original_header(rollo
     )
     db.add(source)
     db.flush()
-    result = db.get(AssayResult, result_id)
+    result = db.get_one(AssayResult, result_id)
     result.unit_id = None
     result.data_source_id = source.id
     result.method = "synthetic_csv"

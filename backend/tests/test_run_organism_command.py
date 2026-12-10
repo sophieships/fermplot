@@ -22,7 +22,7 @@ def _patch(auth, client, run_id, body):
 
 def _stored(run_id) -> tuple[str | None, str | None, int]:
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         return run.organism_code, run.strain, run.data_revision
 
 
@@ -178,7 +178,7 @@ def test_a_refused_organism_answers_its_code_and_changes_nothing(
     assert _stored(run_id) == (*before, 0)
     assert _audits(run_id) == []
     with SessionLocal() as db:
-        assert db.get(Run, run_id).name == "Organism command"
+        assert db.get_one(Run, run_id).name == "Organism command"
 
 
 def test_a_strain_edit_keeps_a_current_organism_that_is_now_inactive(auth, client, run_id):
@@ -221,7 +221,7 @@ def test_an_archived_run_takes_the_command(auth, client, run_id):
     assert set_.status_code == 200, set_.text
     assert _stored(run_id) == ("cricetulus_griseus", "CHO-K1", 1)
     with SessionLocal() as db:
-        assert db.get(Run, run_id).status == "archived"
+        assert db.get_one(Run, run_id).status == "archived"
 
 
 @pytest.mark.parametrize("role", ["viewer", "technician"])

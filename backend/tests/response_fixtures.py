@@ -282,7 +282,7 @@ def retained_study(responses, guarded_database, tmp_path, request):
     with Session(engine) as db:
         metric_identity = getattr(request, "param", None)
         if metric_identity is None:
-            metric = db.get(MeasurementType, catalogue["metric_id"])
+            metric = db.get_one(MeasurementType, catalogue["metric_id"])
         else:
             metric_code, unit_symbol = metric_identity
             metric = db.scalars(select(MeasurementType).filter_by(code=metric_code)).one()

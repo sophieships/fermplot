@@ -163,6 +163,8 @@ function renderEventLabels(
     params: CustomSeriesRenderItemParams,
     api: CustomSeriesRenderItemAPI
   ): CustomSeriesRenderItemReturn => {
+    // ECharts types coordSys as a broad union; cartesian2d always supplies {x, y, width}.
+    // eslint-disable-next-line no-restricted-syntax
     const box = params.coordSys as unknown as { x: number; y: number; width: number };
     const toPx = (hours: number) => api.coord([hours, Number.NaN])[0];
     if (params.dataIndex >= labelled.length) {

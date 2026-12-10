@@ -365,7 +365,7 @@ def _staged_reservation(engine, staged_id):
                 ScientificStorageReservation.request_id == UUID(str(staged_id))
             )
         )
-        capacity = db.get(RetainedStorageCapacity, 1)
+        capacity = db.get_one(RetainedStorageCapacity, 1)
         return reservation.state, reservation.remaining_bytes, capacity.reserved_bytes
 
 

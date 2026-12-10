@@ -185,12 +185,12 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
     with Session(fixture.engine) as db:
         db.execute(delete(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id))
         db.execute(delete(Measurement).where(Measurement.run_id == fixture.run_id))
-        db.get(Run, fixture.run_id).data_revision += 1
-        db.get(MeasurementType, fixture.spec.input.metric_id).name = "Changed current catalogue"
+        db.get_one(Run, fixture.run_id).data_revision += 1
+        db.get_one(MeasurementType, fixture.spec.input.metric_id).name = "Changed current catalogue"
         db.commit()
         assert db.query(AnalysisRun).count() == 1
         assert db.query(AuditLog).filter(AuditLog.target_id == str(fixture.run_id)).count() == 1
-        reservation = db.get(ScientificStorageReservation, prepared.context.reservation_id)
+        reservation = db.get_one(ScientificStorageReservation, prepared.context.reservation_id)
         assert reservation.state == "published" and reservation.remaining_bytes == 0
     statements = []
 
@@ -237,20 +237,21 @@ def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkey
         monkeypatch.setattr(publishing, "log_event", reject_audit)
     elif failure == "authority":
         with Session(fixture.engine) as db:
-            db.get(User, fixture.actor.id).is_active = False
+            db.get_one(User, fixture.actor.id).is_active = False
             db.commit()
     elif failure == "catalogue":
         with Session(fixture.engine) as db:
-            db.get(MeasurementType, fixture.spec.input.metric_id).name = "changed"
+            db.get_one(MeasurementType, fixture.spec.input.metric_id).name = "changed"
             db.commit()
     with pytest.raises((RuntimeError, HTTPException, RetainedStorageError)):
         publish(fixture, prepared, guard)
     with Session(fixture.engine) as db:
         assert db.query(AnalysisRun).count() == 0
-        reservation = db.get(ScientificStorageReservation, prepared.context.reservation_id)
+        reservation = db.get_one(ScientificStorageReservation, prepared.context.reservation_id)
         assert reservation.state == "active"
         assert (
-            db.get(ScientificStorageBudget, fixture.actor.active_workspace.id).accounted_bytes > 0
+            db.get_one(ScientificStorageBudget, fixture.actor.active_workspace.id).accounted_bytes
+            > 0
         )
 
 
@@ -322,7 +323,7 @@ def test_replay_authenticates_all_files_even_for_an_unresolved_result(scalar_fix
 def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_fixture):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        origin = db.get(Run, fixture.run_id).origin_ts_utc
+        origin = db.get_one(Run, fixture.run_id).origin_ts_utc
         phase_id, event_id = uuid4(), uuid4()
         db.add_all(
             [
@@ -409,7 +410,7 @@ def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(s
         "evidence": {},
     }
     with Session(fixture.engine) as db:
-        stored = db.get(ScientificInputManifest, published.manifest_id)
+        stored = db.get_one(ScientificInputManifest, published.manifest_id)
         assert stored.context["window"] == expected
     for context in (previewed, prepared.context):
         assert context.window.model_dump(mode="json") == expected
@@ -433,9 +434,9 @@ def test_origin_the_python_adapter_rejects_aborts_the_snapshot(scalar_fixture, m
 def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scalar_fixture):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get(Unit, metric.default_unit_id)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get_one(Unit, metric.default_unit_id)
         fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
         sample = Sample(
             id=uuid4(), run_id=run.id, sample_code="synthetic-manual", sample_time_hours=0
@@ -468,7 +469,7 @@ def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scala
         measurement = db.scalar(
             select(Measurement).where(Measurement.run_id == run.id).order_by(Measurement.time_hours)
         )
-        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
         alias = AssayResult(
             id=uuid4(),
             run_id=run.id,
@@ -528,7 +529,9 @@ def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixtur
             measurement.measurement_metadata = metadata
             rewrite_run_channels(db, fixture.run_id)
         else:
-            db.get(MeasurementType, fixture.spec.input.metric_id).description = "x" * (6 * 1024**2)
+            db.get_one(MeasurementType, fixture.spec.input.metric_id).description = "x" * (
+                6 * 1024**2
+            )
         db.commit()
     with pytest.raises(RetainedStorageError, match=f"retained_{oversized}_limit"):
         prepare(fixture)
@@ -609,7 +612,7 @@ def completed_retained_matrix(retained_matrix):
     fixture = retained_matrix.fixture
     experiment_id = retained_matrix.experiment_id
     with Session(fixture.engine) as db:
-        study = db.get(Experiment, experiment_id)
+        study = db.get_one(Experiment, experiment_id)
         study.name = "Renamed context"
         study.record_revision += 1
         study.context_revision += 1
@@ -622,7 +625,7 @@ def completed_retained_matrix(retained_matrix):
             )
         )
         unit.sample_role = "blank"
-        study = db.get(Experiment, experiment_id)
+        study = db.get_one(Experiment, experiment_id)
         study.record_revision += 1
         study.context_revision += 1
         db.commit()
@@ -688,7 +691,7 @@ def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility
     first = read()
     cell = first.rows[0].cells[0]
     with Session(fixture.engine) as db:
-        study = db.get(Experiment, experiment_id)
+        study = db.get_one(Experiment, experiment_id)
         study.name = "Renamed context"
         study.record_revision += 1
         study.context_revision += 1
@@ -705,7 +708,7 @@ def test_prepared_context_changes_preserve_scalar_and_update_summary_eligibility
             )
         )
         unit.sample_role = "blank"
-        study = db.get(Experiment, experiment_id)
+        study = db.get_one(Experiment, experiment_id)
         study.record_revision += 1
         study.context_revision += 1
         db.commit()
@@ -881,7 +884,7 @@ def test_completion_scalar_pins_refuse_mutation_and_mixed_lineage(
         with pytest.raises(IntegrityError, match="publication transaction"):
             db.flush()
         db.rollback()
-        saved = db.get(ExperimentCompletionSnapshot, UUID(snapshot_id))
+        saved = db.get_one(ExperimentCompletionSnapshot, UUID(snapshot_id))
         snapshot_values = {
             column.name: getattr(saved, column.name)
             for column in ExperimentCompletionSnapshot.__table__.columns
@@ -1005,9 +1008,9 @@ def test_republished_and_stale_values_preserve_completion_history(
                     quality="good",
                 )
             )
-        db.get(Run, fixture.run_id).data_revision += 1
-        db.get(Run, fixture.run_id).name = "Renamed execution"
-        db.get(Experiment, experiment_id).name = "Renamed after completion"
+        db.get_one(Run, fixture.run_id).data_revision += 1
+        db.get_one(Run, fixture.run_id).name = "Renamed execution"
+        db.get_one(Experiment, experiment_id).name = "Renamed after completion"
         relabelled = db.scalar(
             select(ExperimentDesignUnit).where(
                 ExperimentDesignUnit.current_run_id == fixture.run_id,
@@ -1140,7 +1143,7 @@ def test_a_preview_and_a_retained_scalar_agree_on_every_parameterless_method(
 def test_a_preview_and_a_retained_scalar_agree_on_the_event_value_method(scalar_fixture):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
+        run = db.get_one(Run, fixture.run_id)
         db.add(
             RunEvent(
                 id=uuid4(),
@@ -1401,9 +1404,9 @@ def _refuse_after_one_chunk():
 def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fixture):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
-        metric = db.get(MeasurementType, fixture.spec.input.metric_id)
-        unit = db.get(Unit, metric.default_unit_id)
+        run = db.get_one(Run, fixture.run_id)
+        metric = db.get_one(MeasurementType, fixture.spec.input.metric_id)
+        unit = db.get_one(Unit, metric.default_unit_id)
         sample = create_sample(
             db,
             run_id=run.id,
@@ -1434,7 +1437,7 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
     before = retained(fixture)
     assert before.context.result.value == 7
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
+        run = db.get_one(Run, fixture.run_id)
         result = declare_run_origin(db, run, run.origin_ts_utc)
         assert not result.changed and result.rows_rebased == 0
         db.commit()
@@ -1542,7 +1545,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
             row.value_condition = "finite"
         rewrite_run_channels(db, fixture.run_id)
-        db.get(Run, fixture.run_id).data_revision += 1
+        db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
     rate = RateApproval(
         fit="linear",
@@ -1632,7 +1635,7 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
             row.measurement_metadata = metadata
         shifted_column(db, rows[-1], shifted.id)
         rewrite_run_channels(db, fixture.run_id)
-        db.get(Run, fixture.run_id).data_revision += 1
+        db.get_one(Run, fixture.run_id).data_revision += 1
         db.flush()
         digest = catalogue_snapshot(*load_bounded_catalogue(db))["catalogue_digest"]
         shifted_id, inverse_id = shifted.id, inverse.id

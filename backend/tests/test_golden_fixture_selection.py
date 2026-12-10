@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import test_changed  # noqa: E402
+import test_changed
 
 GOLDEN = "docs/contracts/fixtures/golden/"
 

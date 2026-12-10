@@ -94,7 +94,7 @@ class _AttemptAtBarrier:
                     # Stands in for the attempt's process dying. Reassignment is
                     # unreachable while the attempt's transaction is open, because
                     # it key-shares the job row the reaper needs FOR UPDATE.
-                    pipeline._db.rollback()  # noqa: SLF001 - no public equivalent
+                    pipeline._db.rollback()
                 self.reached.set()
                 if not self._release.wait(_DEADLINE_SECONDS):
                     # A flag, not an assert: the attempt thread records every
@@ -205,7 +205,7 @@ def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
         claimed = _queue_row(engine, job_id)
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
 
         deadline = time.monotonic() + _DEADLINE_SECONDS
         while True:
@@ -234,7 +234,7 @@ def test_progress_and_heartbeat_commit_while_the_science_transaction_is_open(
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
             )
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
 
@@ -281,7 +281,7 @@ def test_a_live_attempt_is_not_reaped_before_its_first_measurement_row(
         assert "error" in attempt.outcome, attempt.outcome
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
     finally:
         engine.dispose()
 
@@ -331,7 +331,7 @@ def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
             )
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
         assert _job_row(engine, job_id).job_attempt == 2
         settled = _queue_row(engine, job_id)
         assert (settled.state, settled.attempt_count) == ("succeeded", 2)
@@ -390,7 +390,7 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
             )
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
         settled = _job_row(engine, job_id)
         assert (settled.status, settled.job_attempt) == ("completed", 2)
         assert _queue_row(engine, job_id).state == "succeeded"
@@ -418,8 +418,8 @@ def test_an_attempt_with_an_expired_lease_can_record_a_terminal_upload_failure(
         finally:
             attempt.release()
 
-        source = db.get(DataSource, source_id)
-        upload = db.get(UploadedFile, source.uploaded_file_id)
+        source = db.get_one(DataSource, source_id)
+        upload = db.get_one(UploadedFile, source.uploaded_file_id)
         assert upload.status == "failed"
         assert upload.upload_metadata["ingestion_error_code"] == "layout_block_absent"
         assert upload.upload_metadata["ingestion_error"] == (
@@ -463,7 +463,7 @@ def test_publication_fails_fast_when_another_session_holds_the_job_row(
 
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
         fenced = _job_row(engine, job_id)
         assert (fenced.live_status, fenced.completed_at) == ("running", None)
         assert _queue_row(engine, job_id).state == "running"
@@ -508,7 +508,7 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
 
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
         fenced = _job_row(engine, job_id)
         assert (fenced.live_status, fenced.completed_at) == ("running", None)
         held = _queue_row(engine, job_id)
@@ -631,7 +631,7 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
 
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
         requeued = _job_row(engine, job_id)
         assert (requeued.status, requeued.failure_kind) == ("pending", "expired_lease")
         assert requeued.completed_at is None
@@ -718,7 +718,7 @@ def test_an_attached_inline_generation_completes_under_the_terminal_completion_r
         assert persisted.status == "completed"
         assert persisted.completed_at is not None
         with Session(engine) as db:
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
             assert db.get(Job, job_id) is None
     finally:
         engine.dispose()

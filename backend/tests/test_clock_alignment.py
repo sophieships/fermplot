@@ -93,7 +93,7 @@ def _alignment(source_id: UUID) -> SourceClockAlignment | None:
 
 def _revision(source_id: UUID) -> int:
     with SessionLocal() as db:
-        return db.get(Run, db.get(DataSource, source_id).run_id).data_revision
+        return db.get_one(Run, db.get_one(DataSource, source_id).run_id).data_revision
 
 
 def _audits(source_id: UUID) -> list[AuditLog]:
@@ -319,7 +319,7 @@ def test_a_withdrawal_without_an_idempotency_key_is_refused(client, headers):
 
 def _run_of(source_id: UUID) -> UUID:
     with SessionLocal() as db:
-        return db.get(DataSource, source_id).run_id
+        return db.get_one(DataSource, source_id).run_id
 
 
 def _listed(client, headers, run_id: UUID) -> dict[str, dict]:
@@ -484,7 +484,7 @@ def test_a_run_the_caller_cannot_see_lists_no_sources(client, headers, hidden):
 
 def _insert_alignment(source_id: UUID, **overrides) -> None:
     with SessionLocal() as db:
-        source = db.get(DataSource, source_id)
+        source = db.get_one(DataSource, source_id)
         db.execute(
             INSERT_ALIGNMENT,
             {

@@ -29,7 +29,7 @@ pytestmark = pytest.mark.integration
 def test_metrics_units(operation, series_study, catalogue_admin, authed_client, ids):
     client = authed_client(series_study, catalogue_admin)
     with Session(series_study.engine) as db:
-        code = db.get(MeasurementType, series_study.catalogue["metric_id"]).code
+        code = db.get_one(MeasurementType, series_study.catalogue["metric_id"]).code
     identifiers = ids(series_study)
     identifiers["code"] = (code, "contract_nonexistent_metric")
     headers = authorized_headers(catalogue_admin)

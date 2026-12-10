@@ -23,7 +23,7 @@ def _run(name: str, origin: datetime | None, kind: str = "declared") -> str:
     run_id = create_run(name)
     if origin is not None:
         with SessionLocal() as db:
-            run = db.get(Run, run_id)
+            run = db.get_one(Run, run_id)
             run.origin_ts_utc = origin
             run.origin_kind = kind
             db.commit()
@@ -62,7 +62,7 @@ def test_a_row_whose_hours_and_timestamp_disagree_refuses_the_file(ingest_env, c
         "Row 3, column 'sample_time_hours': 2.0 h, but its timestamp is 5.0 h after the run origin."
     )
     with SessionLocal() as db:
-        job = db.get(IngestionJob, job_id)
+        job = db.get_one(IngestionJob, job_id)
         assert {
             key: job.error_detail[key]
             for key in ("row", "sample_code", "value", "sample_timestamp", "timestamp_hours")

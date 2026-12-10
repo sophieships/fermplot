@@ -66,7 +66,7 @@ def _review_run(run_id: UUID, rows: set[int] | None = None) -> int:
     """
     with SessionLocal() as db:
         plan = glucose_plan(db)
-        workspace_id = db.get(Run, run_id).workspace_id
+        workspace_id = db.get_one(Run, run_id).workspace_id
         points = (
             db.scalar(
                 select(func.sum(MeasurementChannel.point_count)).where(
@@ -90,7 +90,7 @@ def _review_run(run_id: UUID, rows: set[int] | None = None) -> int:
                 schema_version=2,
                 workspace_id=workspace_id,
                 run_id=run_id,
-                expected_data_revision=str(db.get(Run, run_id).data_revision),
+                expected_data_revision=str(db.get_one(Run, run_id).data_revision),
                 catalogue_fingerprint=inventory.catalogue_fingerprint,
                 plan_digest=inventory.plan_digest,
                 observations=[
@@ -232,7 +232,7 @@ def test_a_later_review_moves_its_point_to_the_new_decision(api_key, client):
     with SessionLocal() as db:
         _unconverted(db, run_id)
         source = db.scalars(select(DataSource).where(DataSource.run_id == run_id)).one()
-        resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path).unlink()
+        resolve_upload_path(db.get_one(UploadedFile, source.uploaded_file_id).file_path).unlink()
     _review_run(run_id, {2})
     with SessionLocal() as db:
         assert _reasons_by_row(db, run_id) == [None, None, "evidence_unresolved", None]
