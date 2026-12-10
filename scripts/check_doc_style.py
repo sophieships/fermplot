@@ -190,7 +190,7 @@ def _link_faults(
         if marker:
             fence = marker[1]
             continue
-        for match in MARKDOWN_LINK.finditer(raw):
+        for match in MARKDOWN_LINK.finditer(CODE_SPAN.sub("CODE", raw)):
             target = match.group(1).strip().split()[0]
             if target.startswith(("http://", "https://", "mailto:")):
                 continue

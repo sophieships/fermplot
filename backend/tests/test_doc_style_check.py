@@ -471,6 +471,25 @@ def test_heading_anchors_match_github_slugger(
     ]
 
 
+def test_links_inside_inline_code_spans_are_ignored(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/source.md": (
+                "Write `[example](missing.md#nope)` or `` `[nested](also-missing.md)` `` in prose, "
+                "not [`real`](still-missing.md).\n"
+            )
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[:-1] == [
+        'docs/source.md:1: broken relative link: "still-missing.md"'
+    ]
+
+
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:
     _repository(tmp_path, {"docs/old.md": SLOP, EXEMPT: "docs/old.md\n"})
     skipped = _run(tmp_path)
