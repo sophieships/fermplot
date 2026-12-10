@@ -65,7 +65,7 @@ experiment takes priority over experiments that contain the cohort only as refer
 
 Treatment mode caps a request at 4,320,000 readings, the count from a measured
 12-run comparison with one channel recording once per second for 100 hours per run.
-Compare counts stored channel points and independent assay rows for the selected runs and
+Treatment mode counts stored channel points and independent assay rows for the selected runs and
 metrics before loading any readings. The count includes readings before quality, eligibility,
 and phase filters apply. Requested “at t” cells add their channel metrics and count their
 separate assay reads. Over-limit requests return `422 comparison_treatment_readings` with
