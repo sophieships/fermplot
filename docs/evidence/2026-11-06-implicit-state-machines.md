@@ -264,7 +264,7 @@ off), expired, revoked. The stored row moves only to revoked.
   writer of `revoked_at`; suspension ends when membership, user or workspace is turned
   back on; `docs/contracts/delegated-credentials.md:8-11` defines authority as the
   intersection with live membership and says nothing about revival.
-- Read: liveness is decided at `core/delegated_policy.py:319-348`,
+- Read: liveness is decided at `auth/delegated_policy.py::_assert_live_workspace`,
   `core/authorization.py:160-178, :260-274` and `services/delegated_credentials.py:49-54,
   :98-124`; `assert_command_credential_current` uses the application clock.
 

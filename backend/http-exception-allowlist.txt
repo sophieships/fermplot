@@ -73,6 +73,9 @@ backend/app/api/upload_files.py::validate_zip_upload
 backend/app/api/upload_sources.py::get_run_or_404
 backend/app/api/upload_sources.py::queue_ingestion
 backend/app/api/upload_sources.py::refuse_reinterpreted_source
+backend/app/auth/delegated_policy.py::enforce_delegated_policy
+backend/app/auth/delegated_policy.py::presented_delegated_secret
+backend/app/auth/delegated_policy.py::resolve_delegated_request
 backend/app/core/auth.py::_delegated_workspace
 backend/app/core/auth.py::_resolve_dev_persona
 backend/app/core/auth.py::require_auth
@@ -90,9 +93,6 @@ backend/app/core/capabilities.py::require_capability_enabled
 backend/app/core/delegated_credentials.py::assert_credential_undisturbed
 backend/app/core/delegated_credentials.py::assert_workspace_resource_mode
 backend/app/core/delegated_credentials.py::restrict_delegated_resources
-backend/app/core/delegated_policy.py::enforce_delegated_policy
-backend/app/core/delegated_policy.py::presented_delegated_secret
-backend/app/core/delegated_policy.py::resolve_delegated_request
 backend/app/core/identity_reads.py::identity_read
 backend/app/services/artifact_errors.py::ArtifactPreparationError
 backend/app/services/artifact_markdown.py::prepare_markdown

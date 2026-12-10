@@ -184,8 +184,9 @@ names as `_chunk_install_started`. Read: an entry left by a failure blocks the i
 abandon; `reconcile_scalar_reservations` settles the reservation if the sweep thread lives.
 
 **Delegated request phases** (`middleware/delegated_policy.py:53-74`,
-`core/delegated_policy.py:432-458`). Read: a write can commit and then answer 401; the MCP
-adapter then discards its credential, and its `submitted` draft has no exit but a restart.
+`auth/delegated_policy.py::enforce_delegated_policy`). Read: a write can commit and then
+answer 401; the MCP adapter then discards its credential, and its `submitted` draft has no
+exit but a restart.
 
 **MCP drafts** (placed). Read: `commit` and `refuse` do not check the current state
 (`mcp/journal.py:56-76`, `mcp/tools.py:264-277`). Suspected: a retry refused with 403 or 404
