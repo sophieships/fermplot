@@ -5,7 +5,6 @@ import type {
   ArtifactDependencyRead,
   ArtifactDetail,
   ArtifactFreshness,
-  ArtifactKindsRead,
   ArtifactMaterializationRead,
   ArtifactPage,
   ArtifactPreviewRead,
@@ -198,31 +197,6 @@ export function requestRead(overrides: Partial<ArtifactRequestRead> = {}): Artif
     created_at: '2026-09-02T00:00:00Z',
     finished_at: null,
     ...overrides,
-  };
-}
-
-/** The kind catalogue as `GET /api/artifact-kinds` publishes it. */
-export function kindsRead(): ArtifactKindsRead {
-  return {
-    schema_version: 1,
-    kinds: (
-      [
-        ['timeseries:v1', 'Time series'],
-        ['response_table:v1', 'Response table'],
-        ['kpi:v1', 'Key performance indicator'],
-        ['markdown:v1', 'Narrative'],
-        ['effects:v1', 'Effects'],
-      ] as const
-    ).map(([kind, title]) => ({
-      kind,
-      title,
-      spec_schema_version: 1 as const,
-      payload_schema_version: 1 as const,
-      renderer_profile: 'interactive-v1',
-      renderer_build: 'artifact-payload-1',
-      spec_schema: {},
-      payload_schema: {},
-    })),
   };
 }
 

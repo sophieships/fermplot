@@ -24,7 +24,6 @@ export type ArtifactDetail = Omit<Schemas['ArtifactDetail'], 'head_materializati
   head_materialization: ArtifactMaterializationRead | null;
 };
 export type ArtifactFreshness = Schemas['ArtifactFreshness'];
-export type ArtifactKindsRead = Schemas['ArtifactKindsRead'];
 export type ArtifactMaterializationRead = Omit<
   Schemas['ArtifactMaterializationRead'],
   'warnings'
@@ -84,14 +83,6 @@ const DetailChecks = z.looseObject({ head_materialization: MaterializationChecks
 const PreviewChecks = z.looseObject({ warnings: StoredWarningsSchema });
 
 export const artifactsAPI = {
-  kinds: (config: RequestConfig = {}) =>
-    openapiRequest(
-      'get',
-      '/api/artifact-kinds',
-      { cache: 'no-store' },
-      { ...config, schema: undefined }
-    ),
-
   list: (params: ArtifactListParams = {}, config: RequestConfig = {}) =>
     openapiRequest(
       'get',

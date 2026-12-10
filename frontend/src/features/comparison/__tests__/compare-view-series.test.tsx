@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createReceipt, kindsRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { createReceipt } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
@@ -30,7 +30,7 @@ vi.mock(
   '@/lib/api/endpoints/artifacts',
   () =>
     ({
-      artifactsAPI: { kinds: vi.fn(), create: vi.fn() },
+      artifactsAPI: { create: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
 vi.mock('@/features/boards/components/add-to-board', () => ({ AddToBoard: () => null }));
@@ -252,7 +252,6 @@ describe('Compare assay series', () => {
       metrics: [...channel.metrics, methanolMetric],
       assay_series: [methanolForSave],
     });
-    vi.mocked(artifactsAPI.kinds).mockResolvedValue(kindsRead());
     vi.mocked(artifactsAPI.create).mockResolvedValue(createReceipt('artifact'));
 
     await renderView(

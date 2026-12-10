@@ -71,15 +71,6 @@ export function useArtifactVersions(artifactId: string, enabled: boolean) {
   });
 }
 
-export function useArtifactKinds() {
-  const { scopeKey } = useCurrentUser();
-  return useQuery({
-    queryKey: ['artifact-kinds', scopeKey],
-    queryFn: ({ signal }) => artifactsAPI.kinds({ signal }),
-    staleTime: 5 * 60 * 1000,
-  });
-}
-
 const JOB_POLL_MS = 4000;
 
 /**

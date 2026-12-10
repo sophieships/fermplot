@@ -7,7 +7,6 @@ import {
   artifactRead,
   createReceipt,
   ids,
-  kindsRead,
   page,
   previewRead,
   requestRead,
@@ -36,7 +35,6 @@ vi.mock(
       artifactsAPI: {
         preview: vi.fn(),
         create: vi.fn(),
-        kinds: vi.fn(),
         list: vi.fn(),
         request: vi.fn(),
       },
@@ -124,11 +122,9 @@ async function titleRun(user: ReturnType<typeof userEvent.setup>, scope = docume
 const preview = vi.mocked(artifactsAPI.preview);
 const create = vi.mocked(artifactsAPI.create);
 const request = vi.mocked(artifactsAPI.request);
-const kinds = vi.mocked(artifactsAPI.kinds);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  kinds.mockResolvedValue(kindsRead());
   vi.mocked(runsAPI.list).mockResolvedValue({
     limit: 50,
     offset: 0,

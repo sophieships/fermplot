@@ -19,7 +19,6 @@ vi.mock(
         cancelRequest: vi.fn(),
         preview: vi.fn(),
         create: vi.fn(),
-        kinds: vi.fn(),
         list: vi.fn(),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>

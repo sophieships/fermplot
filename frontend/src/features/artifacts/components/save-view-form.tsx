@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
-import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,7 +8,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { dynamic } from '@/lib/dynamic';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
 import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
-import { useArtifactKinds } from '../hooks/use-artifacts';
 import { type ArtifactDraft, buildArtifactSpec } from '../lib/artifact-drafts';
 import type { EvidenceSummary } from '../lib/save-evidence';
 import { EvidenceNotices } from './artifact-evidence';
@@ -72,8 +70,6 @@ export function SaveViewForm({
   const current = built.valid ? built.spec : null;
   const { preview, error: previewError, busy: previewing, run } = useArtifactPreview(current);
   const command = useArtifactSave();
-  const kinds = useArtifactKinds();
-  const entry = kinds.data?.kinds.find((candidate) => candidate.kind === initial.kind);
 
   const titled = title.trim().length > 0;
 
@@ -89,7 +85,7 @@ export function SaveViewForm({
 
   const save = async () => {
     const spec = build();
-    if (!spec || !entry) return;
+    if (!spec) return;
     const saved = await command.save(spec);
     if (saved) onSaved(saved);
   };
@@ -131,18 +127,7 @@ export function SaveViewForm({
 
         {command.linkFailed ? <SaveLinkFailedAlert /> : null}
 
-        {kinds.isError ? (
-          <LoadError error={kinds.error} onRetry={() => void kinds.refetch()} />
-        ) : null}
-
-        {[
-          ...errors,
-          previewError,
-          command.error,
-          kinds.data && !entry
-            ? 'This view cannot be saved: the server does not list this kind of artifact. Reload the page.'
-            : null,
-        ]
+        {[...errors, previewError, command.error]
           .filter((message) => message !== null)
           .map((message) => (
             <Alert key={message} variant="error">
@@ -196,7 +181,7 @@ export function SaveViewForm({
         <Button
           type="button"
           onClick={() => void save()}
-          disabled={command.busy || command.committed || entry === undefined || !titled}
+          disabled={command.busy || command.committed || !titled}
         >
           {command.busy ? 'Saving…' : 'Save'}
         </Button>

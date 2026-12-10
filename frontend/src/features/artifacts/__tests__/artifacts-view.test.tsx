@@ -17,7 +17,6 @@ vi.mock(
         list: vi.fn(),
         get: vi.fn(),
         versions: vi.fn(),
-        kinds: vi.fn(),
         preview: vi.fn(),
         create: vi.fn(),
         requests: vi.fn(),
