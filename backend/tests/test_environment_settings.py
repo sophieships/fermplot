@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.auth import configured_capabilities
-from app.core import delegated_credentials, demo_access, performance, tokens
+from app.auth import configured_capabilities, delegated_credentials
+from app.core import demo_access, performance, tokens
 from app.mcp.settings import AdapterConfigurationError, AdapterSettings
 from app.services import audit_context, command_transactions, retained_storage_operations
 from app.workers import __main__ as workers

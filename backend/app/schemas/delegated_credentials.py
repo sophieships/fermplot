@@ -8,10 +8,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.delegated_credentials import (
-    DEFAULT_TTL_DAYS,
-    MAXIMUM_TTL_DAYS,
-)
 from app.models.delegation import DelegatedRoleCeilingName, DelegatedScopeName
 from app.models.domain import (
     DELEGATED_FIXED_RUN_MAX,
@@ -21,6 +17,9 @@ from app.schemas.common import JsonInteger
 
 DelegatedResourceModeName = Literal["workspace", "runs"]
 DelegatedStatus = Literal["active", "expired", "revoked"]
+
+DEFAULT_TTL_DAYS = 30
+MAXIMUM_TTL_DAYS = 90
 
 
 class DelegatedCredentialCreate(BaseModel):

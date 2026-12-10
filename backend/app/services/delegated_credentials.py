@@ -9,15 +9,16 @@ from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.auth import session_is_live, workspace_not_found
-from app.core.clock import transaction_now
-from app.core.delegated_credentials import (
+from app.auth import (
     CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     delegated_credential_is_live,
     delegated_credential_live,
     issue_secret,
+    session_is_live,
+    workspace_not_found,
 )
+from app.core.clock import transaction_now
 from app.core.digests import sha256_hex, short_fingerprint
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.roles import role_at_least

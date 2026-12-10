@@ -17,7 +17,7 @@ from app.auth.authentication import (
     _resolve_user_principal,
     charge_to_principal,
 )
-from app.core.delegated_credentials import (
+from app.auth.delegated_credentials import (
     InvalidDelegatedCredential,
     assert_credential_undisturbed,
     authority_busy_error,

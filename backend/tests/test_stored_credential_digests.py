@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.core.delegated_credentials import InvalidDelegatedCredential, load_live_credential
+from app.auth import InvalidDelegatedCredential, load_live_credential
 from app.core.tokens import TokenType, decode_token
 from app.services import delegated_credentials as credential_service
 from app.services.access_requests import InvalidInviteError, _validate_invite, issue_invite
