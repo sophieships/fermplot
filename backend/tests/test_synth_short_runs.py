@@ -33,6 +33,7 @@ def test_ecoli_harvest_before_induction_writes_batch_only_report(
     assert signatures["soluble_product_fraction"] is None
     assert signatures["min_do_percent"] is None
     recorded = truth["recorded_conditions"]
+    assert recorded["do_setpoint_percent"] is None
     assert recorded["induction_h"] is None
     assert recorded["production_start_h"] is None
     assert recorded["inducer_mm"] is None
@@ -53,6 +54,7 @@ def test_ecoli_harvest_after_planned_but_before_actual_induction(tmp_path: Path)
         "harvest",
     ]
     assert truth["signatures"]["acetate_at_induction_g_per_L"] is None
+    assert truth["recorded_conditions"]["do_setpoint_percent"] is None
     observations = list(csv.DictReader(artifact.csv_path.read_text().splitlines()))
     assert all(row["Product (kg)"] == "" for row in observations)
 
@@ -73,7 +75,7 @@ def test_harvest_before_do_reporting_window_writes_report(tmp_path: Path, model_
     assert artifact.csv_path.is_file()
     truth = json.loads(artifact.truth_path.read_text())
     assert truth["signatures"]["min_do_percent"] is None
-    assert truth["recorded_conditions"].get("do_setpoint_percent") is None
+    assert truth["recorded_conditions"]["do_setpoint_percent"] is None
 
 
 def test_cho_harvest_before_feeding_reports_no_fed_glucose_range(tmp_path: Path) -> None:
