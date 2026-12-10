@@ -20,9 +20,9 @@ interface CohortTableRow {
   seriesId: string;
   seriesName: string;
   value: number | null;
-  quality: Quality;
+  quality?: Quality;
   sampleLabel?: string;
-  observationOrigin: ObservationOrigin;
+  observationOrigin?: ObservationOrigin;
 }
 
 const helper = createColumnHelper<typeof panelTableFeatures, CohortTableRow>();
@@ -84,7 +84,10 @@ export function CohortTableSheet({
         helper.accessor('observationOrigin', {
           id: 'origin',
           header: 'Observation origin',
-          cell: ({ getValue }) => observationOriginLabel(getValue()),
+          cell: ({ getValue }) => {
+            const origin = getValue();
+            return origin ? observationOriginLabel(origin) : null;
+          },
         }),
       ]),
     [xMode, clockOriginMs, offline]

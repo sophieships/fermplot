@@ -165,6 +165,9 @@ export const mockCompareChart = {
         getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
         dispatchAction: () => undefined,
         resize: () => undefined,
+        containPixel: () => true,
+        convertFromPixel: (_axis: unknown, x: number) => (x - 60) / 10,
+        convertToPixel: (_axis: unknown, hours: number) => hours * 10 + 60,
       });
     }, [onChartReady]);
     return <div data-testid="echarts" />;

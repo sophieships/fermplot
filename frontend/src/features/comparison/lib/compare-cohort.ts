@@ -19,7 +19,6 @@ import {
 } from '@/lib/series-identity';
 import { nearestTemporalObservation, temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
-import type { Quality } from '@/lib/validation/common.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
 
 import {
@@ -29,17 +28,20 @@ import {
   comparisonSeriesSamples,
 } from './compare-assay-series';
 
+type CohortPanelSample = Omit<CohortSample, 'observationOrigin' | 'quality'> &
+  Partial<Pick<CohortSample, 'observationOrigin' | 'quality'>> & { pointNote?: string };
+
 export interface CohortRunSeries {
   seriesId: string;
-  acquisitionId: string;
-  descriptor: SeriesDescriptor;
+  acquisitionId?: string;
+  descriptor?: SeriesDescriptor;
   seriesName: string;
   runId: string;
   runName: string;
   slot: number;
   dash: number;
   condition: string | null;
-  samples: CohortSample[];
+  samples: CohortPanelSample[];
   points: [number, number | null][];
   gapSpans: ChartGapSpan[];
   assayPoints: MetricPanelAssayPoint[];
@@ -62,6 +64,7 @@ export interface CohortPanel {
   metricCode: string;
   coordinateKey: string;
   coordinateLabel: string;
+  alignmentOrigin?: number;
   anchorLabel?: string;
   canUseRunAnnotations: boolean;
   code: string;
@@ -89,10 +92,10 @@ type CohortPlotSeries = Pick<
   | 'toleranceHours'
 > & {
   descriptor?: SeriesDescriptor;
-  samples: readonly (Pick<CohortSample, 'hours' | 'value' | 'sampleCode' | 'sampleName'> & {
-    quality?: Quality;
-    pointNote?: string;
-  })[];
+  samples: readonly Pick<
+    CohortPanelSample,
+    'hours' | 'value' | 'sampleCode' | 'sampleName' | 'quality' | 'pointNote'
+  >[];
 };
 
 export type CohortPlot = Pick<
@@ -102,6 +105,7 @@ export type CohortPlot = Pick<
   | 'unit'
   | 'coordinateKey'
   | 'coordinateLabel'
+  | 'alignmentOrigin'
   | 'anchorLabel'
   | 'canUseRunAnnotations'
   | 'offline'
@@ -350,21 +354,25 @@ export function cohortCoordinateDomain(
 
 /** The x span every panel shares: the cohort's longest run. */
 export function cohortXDomain(panels: readonly CohortPlot[]): [number, number] | null {
-  const hours = panels.flatMap((panel) =>
-    panel.series.flatMap((entry) => entry.samples.map((sample) => sample.hours))
-  );
+  const hours = panels.flatMap((panel) => [
+    ...panel.series.flatMap((entry) => entry.samples.map((sample) => sample.hours)),
+    ...(panel.alignmentOrigin === undefined ? [] : [panel.alignmentOrigin]),
+  ]);
   return numericExtent(hours);
 }
 
 /** The panel's hours count from an event Compare aligned the runs to, which its axis title names. */
 export function cohortPanelAlignedToEvent(panel: CohortPlot | undefined): boolean {
-  return panel?.series[0]?.descriptor?.view.frame === 'anchor_relative';
+  return (
+    panel?.anchorLabel !== undefined ||
+    panel?.series[0]?.descriptor?.view.frame === 'anchor_relative'
+  );
 }
 
 export function cohortPanelXAxisName(panel: CohortPlot | undefined): string | undefined {
   if (panel?.anchorLabel) return `Hours from ${panel.anchorLabel}`;
   const view = panel?.series[0]?.descriptor?.view;
-  return view ? frameAxisName(view.frame, view.anchor_event_type) : undefined;
+  return view ? frameAxisName(view.frame, view.anchor_event_type) : panel?.coordinateLabel;
 }
 
 /** How many points the chart kept when the server thinned the panel; null when every point is drawn. */

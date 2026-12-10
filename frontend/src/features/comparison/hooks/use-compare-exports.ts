@@ -53,7 +53,9 @@ export function useCompareExports({
             input_revisions: provenance.input_revisions,
             catalog_fingerprint: provenance.catalog_fingerprint,
             fingerprint: provenance.fingerprint,
-            series_descriptors: panel.series.map((entry) => entry.descriptor),
+            series_descriptors: panel.series.flatMap(({ descriptor }) =>
+              descriptor ? [descriptor] : []
+            ),
           };
           exportMetricPanelChart({
             // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.

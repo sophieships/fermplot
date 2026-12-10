@@ -15,7 +15,7 @@ export interface RunHighlight {
  * highlight of the chip that still has keyboard focus. A run that leaves the cohort loses
  * its pin, so adding it back does not bring the old pin with it.
  */
-export function useRunHighlight(selectedRunIds: readonly string[]): RunHighlight {
+export function useRunHighlight(selectedRunIds: readonly string[] | null): RunHighlight {
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [pinned, setPinned] = useState<string | null>(null);
@@ -25,10 +25,10 @@ export function useRunHighlight(selectedRunIds: readonly string[]): RunHighlight
   }, []);
 
   const member = (runId: string | null) =>
-    runId !== null && selectedRunIds.includes(runId) ? runId : null;
-  const selectionKey = selectedRunIds.join(',');
+    runId !== null && selectedRunIds?.includes(runId) ? runId : null;
+  const selectionKey = selectedRunIds?.join(',') ?? null;
   const [previousSelectionKey, setPreviousSelectionKey] = useState(selectionKey);
-  if (previousSelectionKey !== selectionKey) {
+  if (selectionKey !== null && previousSelectionKey !== selectionKey) {
     setPreviousSelectionKey(selectionKey);
     setHovered(member(hovered));
     setFocused(member(focused));

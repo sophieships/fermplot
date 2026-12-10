@@ -20,6 +20,7 @@ import {
   parseMetricPreset,
   SHOW_ALL_PARAM,
 } from '@/lib/metric-presets';
+import type { ComparisonGroup } from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
 
@@ -31,6 +32,7 @@ export type UnitReconciliation = 'strict' | 'warn';
 
 export interface ComparisonParams {
   selectedRunIds: string[];
+  group: ComparisonGroup;
   selectedMetrics: string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
@@ -44,6 +46,7 @@ export interface ComparisonParams {
 }
 
 const RUNS_PARAM = 'runs';
+const GROUP_PARAM = 'group';
 const INVALIDATED_PARAM = 'invalidated';
 const ALIGN_PARAM = 'align';
 const OCCURRENCE_PARAM = 'occurrence';
@@ -53,6 +56,7 @@ const COLUMNS_PARAM = 'cols';
 
 const SNAPSHOT_BOUND_PARAMS = [
   RUNS_PARAM,
+  GROUP_PARAM,
   METRICS_PARAM,
   PRESET_PARAM,
   SHOW_ALL_PARAM,
@@ -83,6 +87,7 @@ function parseUnits(value: string | undefined): UnitReconciliation {
 
 export interface ComparisonParamsApi extends ComparisonParams {
   setRuns: (runIds: readonly string[]) => void;
+  setGroup: (group: ComparisonGroup) => void;
   removeRun: (runId: string) => void;
   setMetrics: (codes: readonly string[]) => void;
   setPreset: (preset: MetricPresetId) => void;
@@ -125,14 +130,16 @@ export function useComparisonParams(): ComparisonParamsApi {
     [writeQuery]
   );
 
+  const alignment = parseCompareAlignment(search[ALIGN_PARAM] ?? null);
   const params: ComparisonParams = {
     selectedRunIds,
+    group: search[GROUP_PARAM] === 'treatment' && alignment !== 'clock' ? 'treatment' : 'run',
     selectedMetrics,
     snapshot,
     preset: parseMetricPreset(search[PRESET_PARAM] ?? null),
     showAll: search[SHOW_ALL_PARAM] === '1',
     showInvalidated: search[INVALIDATED_PARAM] === '1',
-    alignment: parseCompareAlignment(search[ALIGN_PARAM] ?? null),
+    alignment,
     occurrence: parseEventOccurrence(search[OCCURRENCE_PARAM]),
     viewMode: parseViewMode(search[VIEW_PARAM]),
     units: parseUnits(search[UNITS_PARAM]),
@@ -147,6 +154,7 @@ export function useComparisonParams(): ComparisonParamsApi {
   return {
     ...params,
     setRuns,
+    setGroup: (group) => write({ [GROUP_PARAM]: group === 'treatment' ? group : null }),
     removeRun: (runId) => setRuns(selectedRunIds.filter((id) => id !== runId)),
     setMetrics: (codes) =>
       write({
@@ -168,6 +176,7 @@ export function useComparisonParams(): ComparisonParamsApi {
     setAlignment: (alignment, occurrence) =>
       write({
         [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment,
+        ...(alignment === 'clock' ? { [GROUP_PARAM]: null } : {}),
         [OCCURRENCE_PARAM]: occurrence === undefined ? null : String(occurrence),
       }),
     setViewMode: (mode) => write({ [VIEW_PARAM]: mode === 'grid' ? null : mode }),
@@ -178,6 +187,7 @@ export function useComparisonParams(): ComparisonParamsApi {
         ...(next.selectedRunIds ? { [RUNS_PARAM]: next.selectedRunIds.join(',') || null } : {}),
         [METRICS_PARAM]: next.selectedMetrics ? next.selectedMetrics.join(',') || null : null,
         [PRESET_PARAM]: next.preset && next.preset !== DEFAULT_METRIC_PRESET ? next.preset : null,
+        [GROUP_PARAM]: next.group === 'treatment' ? next.group : null,
         [ALIGN_PARAM]:
           next.alignment && next.alignment !== DEFAULT_COMPARE_ALIGNMENT ? next.alignment : null,
         [OCCURRENCE_PARAM]: next.occurrence === undefined ? null : String(next.occurrence),

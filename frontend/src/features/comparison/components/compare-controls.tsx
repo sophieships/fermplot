@@ -1,4 +1,5 @@
 import { IconChartLine, IconClock, IconLayoutGrid } from '@tabler/icons-react';
+import { useId } from 'react';
 import { MetricPresetControl } from '@/components/charts/metric-preset-control';
 import {
   Select,
@@ -25,6 +26,7 @@ import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { MetricPresetId } from '@/lib/metric-presets';
 import { humanizeCode } from '@/lib/status';
+import type { ComparisonGroup } from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 
 interface CompareControlsProps {
@@ -42,6 +44,9 @@ interface CompareControlsProps {
   onUnitsChange: (units: UnitReconciliation) => void;
   viewMode: ComparisonViewMode;
   onViewModeChange: (mode: ComparisonViewMode) => void;
+  group: ComparisonGroup;
+  multipleHomeExperiments: boolean;
+  onGroupChange: (group: ComparisonGroup) => void;
 }
 
 export function CompareControls({
@@ -59,7 +64,17 @@ export function CompareControls({
   onUnitsChange,
   viewMode,
   onViewModeChange,
+  group,
+  multipleHomeExperiments,
+  onGroupChange,
 }: CompareControlsProps) {
+  const groupReasonId = useId();
+  const groupReason =
+    alignment === 'clock'
+      ? 'By treatment requires elapsed time or event alignment.'
+      : multipleHomeExperiments
+        ? 'By treatment requires runs from one experiment.'
+        : null;
   const activeKind =
     alignment === 'auto' ? appliedKind : compareAlignmentOption(alignment).eventAnchor;
   const { data: kinds = [] } = useRunFactCatalog('eventKinds', Object.keys(events).length > 0);
@@ -112,6 +127,28 @@ export function CompareControls({
           </SelectContent>
         </Select>
       )}
+
+      <span className="flex shrink-0 items-center gap-1.5 max-sm:order-first">
+        <span className="text-xs text-muted-foreground">Lines</span>
+        <ToggleGroup
+          type="single"
+          value={group}
+          onValueChange={(value) => value && onGroupChange(value as ComparisonGroup)}
+          variant="segmented"
+          aria-label="Lines"
+          aria-describedby={groupReason ? groupReasonId : undefined}
+        >
+          <ToggleGroupItem value="run">Per run</ToggleGroupItem>
+          <ToggleGroupItem value="treatment" disabled={groupReason !== null}>
+            By treatment
+          </ToggleGroupItem>
+        </ToggleGroup>
+        {groupReason && (
+          <span id={groupReasonId} className="text-xs text-muted-foreground">
+            {groupReason}
+          </span>
+        )}
+      </span>
 
       <span className="flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground">Mixed units</span>

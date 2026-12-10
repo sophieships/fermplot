@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { countLabel } from '@/lib/count-label';
 import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { CountSchema } from '@/lib/validation/common.schema';
+import { ComparisonGroupSchema } from '@/lib/validation/runs.schema';
 import { EventOccurrenceSchema } from '@/lib/validation/series.schema';
 import { CompareAlignmentSchema } from './compare-alignment';
 
@@ -12,6 +13,7 @@ const RecentCohortSchema = z.object({
   metrics: z.array(z.string().min(1)).nullable(),
   preset: z.string().min(1),
   alignment: CompareAlignmentSchema,
+  group: ComparisonGroupSchema.optional(),
   occurrence: EventOccurrenceSchema.optional(),
   openedAt: CountSchema,
   label: z.string().min(1),

@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { seriesOf } from '@/__tests__/chart-series';
 import { createReceipt } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
@@ -9,7 +10,7 @@ import { chooseOption } from '@/__tests__/select-option';
 import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { decodeComparison } from '@/lib/api/endpoints/run-series';
-import { runsAPI } from '@/lib/api/endpoints/runs';
+import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
 import { cohortHoverRows, cohortPanels } from '../lib/compare-cohort';
 import { assaySeries } from './compare-assay-fixtures';
@@ -134,6 +135,165 @@ describe('Compare derived gas series', () => {
       )
     ).toBeVisible();
     expect(within(gas).getByText('1/h')).toBeVisible();
+  });
+});
+
+describe('Compare treatment mean lines', () => {
+  type Grid = NonNullable<RunComparisonResponse['treatment_grids']>[number];
+  const grid: Grid = {
+    panel_id: 'titer',
+    panel: {
+      metric_id: RUN_A,
+      metric_code: 'product_concentration',
+      metric_version: 1,
+      unit_id: null,
+      unit_symbol: 'g/L',
+      method: null,
+      basis: null,
+      frame: 'run_relative',
+      source_kind: 'timeseries',
+    },
+    times: [0, 12],
+  };
+
+  function mockTreatments(sizes: readonly number[], withAssay = false) {
+    let nextId = 0;
+    const treatments = sizes.map((size, index) => ({
+      id: `setpoint-${index + 1}`,
+      label: `Setpoint ${index + 1}`,
+      kind: 'planned' as const,
+      factor_values: [],
+      run_ids: Array.from(
+        { length: size },
+        () => `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}`
+      ),
+    }));
+    const ids = treatments.flatMap(({ run_ids }) => run_ids);
+    const raw = comparison([], ids);
+    const grids: Grid[] = withAssay
+      ? [
+          grid,
+          {
+            ...grid,
+            panel_id: 'glucose',
+            panel: {
+              ...grid.panel,
+              metric_id: RUN_B,
+              metric_code: 'glucose',
+              source_kind: 'assay',
+            },
+          },
+        ]
+      : [grid];
+    const metrics = withAssay
+      ? [
+          ...raw.metrics,
+          { ...raw.metrics[0], variable_name: 'glucose', variable_display_name: 'Glucose' },
+        ]
+      : raw.metrics;
+    const grouped: RunComparisonResponse = {
+      ...raw,
+      metrics,
+      request: { ...raw.request, group_by: 'treatment' },
+      alignment: { ...raw.alignment, interpolation: 'linear_bracketed' },
+      treatments,
+      treatment_grids: grids,
+      treatment_series: grids.flatMap(({ panel_id }) =>
+        treatments.map(({ id, run_ids }, index) => {
+          const members = panel_id === 'glucose' ? run_ids.slice(0, -1) : run_ids;
+          return {
+            panel_id,
+            treatment_id: id,
+            run_ids: members,
+            excluded_runs: run_ids
+              .slice(members.length)
+              .map((run_id) => ({ run_id, reason: 'no_readings' })),
+            n: [members.length, members.length],
+            mean: [4.1 + index, 5 + index],
+            sd: [null, null],
+            min: [null, null],
+            max: [null, null],
+          };
+        })
+      ),
+    };
+    mockCompareRuns.runsAPI.compare.mockImplementation(async (request) =>
+      request.group_by === 'treatment' ? grouped : { ...raw, metrics }
+    );
+    return {
+      grouped,
+      search: `runs=${ids.join(',')}&align=elapsed&group=treatment&metrics=${metrics.map(({ variable_name }) => variable_name).join(',')}`,
+    };
+  }
+
+  it('draws four mean lines for FP-510, each with three runs', async () => {
+    const { search } = mockTreatments([3, 3, 3, 3]);
+    await renderView(<CompareView />, search);
+    const strip = await screen.findByTestId('treatment-strip');
+    expect(within(strip).getAllByText('n = 3')).toHaveLength(4);
+    expect(
+      charted.options
+        .map((option) => option as { series?: unknown })
+        .some(
+          (option) =>
+            seriesOf(option, { internal: false }).filter(
+              ({ type, name }) => type === 'line' && String(name).startsWith('Setpoint ')
+            ).length === 4
+        )
+    ).toBe(true);
+    expect(runsAPI.compare).toHaveBeenCalledWith(
+      expect.objectContaining({ group_by: 'treatment', max_points_per_series: 300 }),
+      expect.anything()
+    );
+  });
+
+  it('discovers metrics in batches for 28 runs and compares the whole cohort as nine treatments', async () => {
+    const { search } = mockTreatments([4, 4, 4, 4, 4, 2, 2, 2, 2]);
+    await renderView(<CompareView />, search);
+    expect(
+      within(await screen.findByTestId('treatment-strip')).getAllByTestId('cohort-chip')
+    ).toHaveLength(9);
+    const requests = mockCompareRuns.runsAPI.compare.mock.calls.map(([request]) => request);
+    expect(
+      requests
+        .filter(({ group_by }) => group_by !== 'treatment')
+        .map(({ run_ids }) => run_ids.length)
+    ).toEqual([12, 12, 4]);
+    expect(requests.at(-1)).toMatchObject({ group_by: 'treatment' });
+    expect(requests.at(-1)?.run_ids).toHaveLength(28);
+  });
+
+  it('disables By treatment under clock alignment and gives the reason', async () => {
+    const { search } = mockTreatments([1]);
+    await renderView(<CompareView />, search.replace('align=elapsed', 'align=clock'));
+    expect(
+      await screen.findByText('By treatment requires elapsed time or event alignment.')
+    ).toBeVisible();
+    expect(screen.getByRole('radio', { name: 'By treatment' })).toBeDisabled();
+  });
+
+  it('labels a one-run treatment and refuses a shortened mean column', async () => {
+    const { grouped, search } = mockTreatments([1]);
+    const [line] = grouped.treatment_series ?? [];
+    expect(() =>
+      decodeComparison({ ...grouped, treatment_series: [{ ...line, mean: [4.1] }] })
+    ).toThrow('mean must contain 2 points');
+    await renderView(<CompareView />, search);
+    expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
+  });
+
+  it('shows two contributors for the missing assay and three for the channel in overlay', async () => {
+    const { search } = mockTreatments([3], true);
+    await renderView(<CompareView />, `${search}&view=overlay`);
+    const overlay = await screen.findByTestId('compare-overlay');
+    vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 320 })
+    );
+    fireEvent.mouseMove(overlay, { clientX: 60, clientY: 120 });
+    const card = within(await screen.findByTestId('metric-hover-card'));
+    expect(card.getByText('4.10 · mean of 2 runs')).toBeVisible();
+    expect(card.getByText('4.10 · mean of 3 runs')).toBeVisible();
+    expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
   });
 });
 

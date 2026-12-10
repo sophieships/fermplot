@@ -248,9 +248,45 @@ export function decodeComparison(data: WireComparison): RunComparisonResponse {
   const { assay_series, series, ...comparison } = data;
   if (assay_series !== undefined && !Array.isArray(assay_series))
     malformed('assay_series must be an array');
+  if (
+    comparison.request?.group_by === 'treatment' ||
+    comparison.treatment_grids !== undefined ||
+    comparison.treatment_series !== undefined ||
+    comparison.treatments !== undefined
+  ) {
+    checkTreatmentColumns(comparison);
+  }
   return {
     ...comparison,
     series: series.map(decodeComparisonSeries),
     ...(assay_series && { assay_series: assay_series.map(decodeComparisonAssaySeries) }),
   };
+}
+
+function checkTreatmentColumns({
+  treatments,
+  treatment_grids,
+  treatment_series,
+}: Omit<WireComparison, 'series'>) {
+  if (
+    !Array.isArray(treatments) ||
+    !Array.isArray(treatment_grids) ||
+    !Array.isArray(treatment_series)
+  ) {
+    malformed('treatments, treatment_grids and treatment_series must be arrays');
+  }
+  const treatmentIds = new Set(treatments.map(({ id }) => id));
+  const sizes = new Map<string, number>();
+  for (const grid of treatment_grids) {
+    if (!Array.isArray(grid?.times)) malformed('treatment grid times must be a point column');
+    if (sizes.has(grid.panel_id)) malformed('treatment grids must have distinct panel IDs');
+    sizes.set(grid.panel_id, grid.times.length);
+  }
+  for (const line of treatment_series) {
+    const count = sizes.get(line?.panel_id);
+    if (count === undefined || !treatmentIds.has(line.treatment_id)) {
+      malformed('each treatment line must reference a treatment and a panel grid');
+    }
+    checkColumns(count, { n: line.n, mean: line.mean, sd: line.sd, min: line.min, max: line.max });
+  }
 }
