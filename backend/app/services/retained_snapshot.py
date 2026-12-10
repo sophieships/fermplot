@@ -55,7 +55,7 @@ from app.schemas.scientific_specs import (
 )
 from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.balance_clock import balance_hours
-from app.services.catalogue_readiness import _chain_identity
+from app.services.catalogue_validation import chain_identity
 from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
@@ -366,7 +366,7 @@ def output_reason(
     }:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     try:
-        compatible = _chain_identity(canonical.id, units)[0] == _chain_identity(target.id, units)[0]
+        compatible = chain_identity(canonical.id, units)[0] == chain_identity(target.id, units)[0]
     except ValueError:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     return None if compatible else ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
