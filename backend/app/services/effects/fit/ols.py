@@ -85,7 +85,8 @@ class EffectsOLS:
     def prediction_leverage(self, row: np.ndarray) -> float:
         """Return the leverage of a prediction row."""
         weights = row @ self.r_inv
-        return float(weights @ weights)
+        # BLAS dot products can overflow without triggering NumPy's error handling.
+        return float(np.sum(np.square(weights)))
 
     def interval(self, row: np.ndarray) -> tuple[float, float, float]:
         """Return the point estimate and pointwise interval on the reported scale."""
