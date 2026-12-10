@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.release import running_release
 from app.models.domain import Run
+from app.models.run_gas import RunGasSource
 from app.schemas.auth import Principal
 from app.schemas.runs import OrganismRef, RunDetail
 from app.services.run_scale_descriptors import read_scale_descriptors
@@ -16,6 +17,7 @@ def run_detail_read(
 ) -> RunDetail:
     """Project one run's detail record, the shape the API and the export bundle both serve."""
     workspace = actor.active_workspace
+    gas_source = db.get(RunGasSource, run.id)
     return RunDetail(
         catalog_fingerprint=catalog_fingerprint or run_data_catalog_fingerprint(db),
         server_release=running_release(),
@@ -25,9 +27,10 @@ def run_detail_read(
         description=run.description,
         status=run.status,
         has_curated_generation=has_curated_generation(db, run.id),
+        has_gas_source=gas_source is not None,
         data_revision=run.data_revision,
         vessel_id=run.vessel_id,
-        scale_descriptors=read_scale_descriptors(db, actor, run),
+        scale_descriptors=read_scale_descriptors(db, actor, run, gas_source=gas_source),
         timezone=run.timezone,
         origin_ts_utc=run.origin_ts_utc,
         origin_kind=run.origin_kind,

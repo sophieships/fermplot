@@ -16,6 +16,7 @@ from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType
 from app.schemas.series import AcquisitionRead
 from app.services import run_export
 from app.services.run_export import iter_run_bundle
+from tests.db_doubles import FakeLookupDB
 
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
@@ -107,7 +108,7 @@ class FakeQuery:
         return iter(self._rows)
 
 
-class FakeExportDB:
+class FakeExportDB(FakeLookupDB):
     """DB double that dispatches export queries by their selected entities."""
 
     DISPATCH: ClassVar[dict[tuple[str, ...], str]] = {
@@ -124,6 +125,7 @@ class FakeExportDB:
     }
 
     def __init__(self, **rows):
+        super().__init__()
         self.rows = rows
 
     def query(self, *entities):

@@ -46,6 +46,7 @@ function renderTab() {
       catalogFingerprint={'a'.repeat(64)}
       runId={RUN_ID}
       dataRevision="0"
+      hasGasSource={false}
     />,
     {
       wrapper: ({ children }) => (

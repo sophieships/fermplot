@@ -1,10 +1,12 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
+import { runDataWireFixture, runDetailFixture } from '@/__tests__/fixtures/run';
+import { derivedGas } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type { MetricPanelAssayPoint } from '@/components/charts/metric-panel-option';
+import { renderPage } from '@/features/runs/__tests__/run-detail-page';
 import type { GasSeries } from '@/lib/api/endpoints/run-gas';
 import type { RunDataVariable } from '@/lib/api/endpoints/runs';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
@@ -405,23 +407,62 @@ it('marks a reported mass-basis point and gives its flag in the controller’s h
   expect(within(card).getByText('consistent with a mass basis')).toBeVisible();
 });
 
-it('renders no gas panels when the run has no declaration', async () => {
-  const client = createTestQueryClient();
-  const fetchMock = vi
-    .fn<typeof fetch>()
-    .mockResolvedValue(jsonResponse(GAS_SOURCE_MISSING, { status: 422 }));
-  vi.stubGlobal('fetch', fetchMock);
-  render(
-    <QueryClientProvider client={client}>
-      <RunGasPanels runId={runId} dataRevision="0" variables={[]} slotColor={() => 'red'} />
-    </QueryClientProvider>
-  );
+const runEndpoint = `/api/runs/${runId}`;
+const seriesEndpoint = `${runEndpoint}/gas-series`;
 
-  await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(fetchMock).toHaveBeenCalledWith(
-    expect.stringContaining(`/runs/${runId}/gas-series`),
+function mockRun(hasGasSource: boolean) {
+  const responses: Record<string, unknown> = {
+    [runEndpoint]: runDetailFixture({
+      id: runId,
+      data_revision: '7',
+      has_gas_source: hasGasSource,
+    }),
+    [`${runEndpoint}/data`]: runDataWireFixture({ run_id: runId }),
+    [`${runEndpoint}/assay-results`]: { assay_results: [], total: 0 },
+    [`${runEndpoint}/events`]: { run_id: runId, events: [], total: 0 },
+    [`${runEndpoint}/ingestions`]: { run_id: runId, jobs: [] },
+    [`${runEndpoint}/metric-mappings`]: { total: 0 },
+    [seriesEndpoint]: {
+      series: [derivedGas('our', 'mol/h', 0.06), derivedGas('cer', 'mol/h', 0.05)],
+    },
+  };
+  const fetchMock = vi.fn<typeof fetch>(async (url) => {
+    const path = new URL(String(url)).pathname;
+    if (!(path in responses)) throw new Error(`Unexpected request to ${path}`);
+    return jsonResponse(responses[path]);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+it('does not request gas series on the Data tab without a gas source declaration', async () => {
+  const fetchMock = mockRun(false);
+  await renderPage(`/runs/${runId}?tab=data`);
+  expect(await screen.findByRole('heading', { name: 'No measurements yet' })).toBeVisible();
+  await act(async () => {
+    await import('../run-gas-panels');
+  });
+
+  expect(fetchMock).not.toHaveBeenCalledWith(
+    expect.stringContaining(seriesEndpoint),
     expect.anything()
   );
   expect(screen.queryByRole('heading', { name: 'Off-gas rates' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('img')).not.toBeInTheDocument();
+});
+
+it('shows gas panels on the Data tab with a gas source declaration', async () => {
+  const fetchMock = mockRun(true);
+  await renderPage(`/runs/${runId}?tab=data`);
+
+  const gas = await screen.findByRole('region', { name: 'Off-gas rates' });
+  expect(
+    await within(gas).findByRole('img', { name: 'OUR · Derived (mol/h) against elapsed hours' })
+  ).toBeVisible();
+  expect(
+    await within(gas).findByRole('img', { name: 'CER · Derived (mol/h) against elapsed hours' })
+  ).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining(seriesEndpoint),
+    expect.anything()
+  );
 });

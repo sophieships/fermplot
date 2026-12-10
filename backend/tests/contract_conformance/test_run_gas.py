@@ -141,6 +141,20 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
     )
 
 
+def test_run_detail_reports_gas_source_declaration(client, gas_run):
+    run, headers, body, _ = gas_run
+    path = f"/api/runs/{run}"
+    before = client.get(path, headers=headers)
+    assert before.status_code == 200, before.text
+    assert before.json()["has_gas_source"] is False
+
+    put = client.put(_url(SOURCE, run), headers=keyed(headers), json={**body, "volume_l": None})
+    assert put.status_code == 200, put.text
+    after = client.get(path, headers={**headers, "If-None-Match": before.headers["ETag"]})
+    assert after.status_code == 200, after.text
+    assert after.json()["has_gas_source"] is True
+
+
 @pytest.mark.parametrize("operation", [registered(schema[SOURCE]["get"])])
 def test_pin_gas_source_read(operation, client, gas_run):
     run, headers, body, _ = gas_run

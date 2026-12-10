@@ -1,10 +1,4 @@
-import {
-  test as base,
-  type ConsoleMessage,
-  expect,
-  type Request,
-  type Response,
-} from '@playwright/test';
+import { test as base, type ConsoleMessage, expect, type Request } from '@playwright/test';
 
 type ExpectedResponse = { url: string; status: number };
 type ExpectResponseDuring = <T>(
@@ -15,25 +9,12 @@ type ExpectResponseDuring = <T>(
   times?: number
 ) => Promise<T>;
 
-async function isMissingGasSource(response: Response): Promise<boolean> {
-  if (
-    response.status() !== 422 ||
-    response.request().method() !== 'GET' ||
-    !/^\/api\/runs\/[^/]+\/gas-series$/.test(new URL(response.url()).pathname)
-  ) {
-    return false;
-  }
-  const body: { detail?: { code?: string } } | null = await response.json().catch(() => null);
-  return body?.detail?.code === 'gas_source_missing';
-}
-
 export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>({
   expectResponseDuring: [
     async ({ page, baseURL }, use) => {
       const consoleErrors: ConsoleMessage[] = [];
       const pageErrors: Error[] = [];
       const failedResponses: string[] = [];
-      const responseChecks: Promise<void>[] = [];
       const expectedRequests = new Map<Request, number>();
       const expectedResponses: ExpectedResponse[] = [];
       let expected: (ExpectedResponse & { remaining: number }) | undefined;
@@ -62,15 +43,7 @@ export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>(
           expectedResponses.push({ url: response.url(), status });
           return;
         }
-        responseChecks.push(
-          isMissingGasSource(response).then((missing) => {
-            if (missing) expectedResponses.push({ url: response.url(), status });
-            else
-              failedResponses.push(
-                `${response.request().method()} ${response.url()} returned ${status}`
-              );
-          })
-        );
+        failedResponses.push(`${response.request().method()} ${response.url()} returned ${status}`);
       });
 
       await use((step, path, status, action, times = 1) =>
@@ -84,7 +57,6 @@ export const test = base.extend<{ expectResponseDuring: ExpectResponseDuring }>(
         })
       );
 
-      await Promise.all(responseChecks);
       const unexpectedConsole = [];
       for (const message of consoleErrors) {
         const { url } = message.location();
