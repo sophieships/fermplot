@@ -9,12 +9,12 @@ from app.api.admission import PreparationSlot, deferred_preparation_slot
 from app.api.command_routes import BodyLimit, no_store_route, run_prepared_command
 from app.api.experiment_commands import experiment_read_headers, experiment_receipt_response
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
+from app.auth import require_idempotency_key
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.study_limits import PLANNING_LIMITS

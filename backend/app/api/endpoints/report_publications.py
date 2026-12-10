@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
+from app.auth import require_idempotency_key
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import versioned_etag

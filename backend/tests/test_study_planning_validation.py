@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.core.commands import require_idempotency_key
+from app.auth import require_idempotency_key
 from app.core.digests import canonical_request_hash
 from app.kernel.refusals import Refusal
 from app.schemas.experiments import ExperimentCreate, ExperimentPatch

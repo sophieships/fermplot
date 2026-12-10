@@ -6,6 +6,12 @@ from app.auth.capabilities import (
     require_capability_enabled,
     session_capabilities,
 )
+from app.auth.commands import (
+    apply_receipt_headers,
+    assert_record_revision,
+    optional_idempotency_key,
+    require_idempotency_key,
+)
 from app.auth.delegated_policy import (
     enforce_delegated_policy,
     presented_delegated_secret,
@@ -15,10 +21,14 @@ from app.auth.delegated_policy import (
 
 __all__ = [
     "PLANNING_LIMITS",
+    "apply_receipt_headers",
+    "assert_record_revision",
     "configured_capabilities",
     "enforce_delegated_policy",
+    "optional_idempotency_key",
     "presented_delegated_secret",
     "require_capability_enabled",
+    "require_idempotency_key",
     "resolve_delegated_request",
     "selects_delegated_authentication",
     "session_capabilities",

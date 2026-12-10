@@ -10,16 +10,16 @@ from fastapi.testclient import TestClient
 
 from app.api import command_routes
 from app.api.refusals import refusal_handler
-from app.core.commands import apply_receipt_headers
-from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import CommandReceipt
-from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
-from app.services.command_receipts import (
-    CommandOutcome,
-    IdempotencyKeyMismatchError,
+from app.auth import apply_receipt_headers
+from app.kernel.refusals import (
     PreconditionFailedError,
     PreconditionRequiredError,
+    Refusal,
+    RefusalKind,
 )
+from app.models.domain import CommandReceipt
+from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
+from app.services.command_receipts import CommandOutcome, IdempotencyKeyMismatchError
 from app.services.command_transactions import CommandBusyError, InputsChanged
 from app.services.scientific_catalog import CatalogueEpochChanged
 

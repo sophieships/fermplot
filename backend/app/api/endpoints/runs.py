@@ -25,6 +25,7 @@ from app.api.refusals import (
     validation_responses,
 )
 from app.api.run_discovery import run_discovery_filters
+from app.auth import optional_idempotency_key, require_idempotency_key
 from app.core.authorization import (
     active_workspace,
     parse_id_or_not_found,
@@ -35,7 +36,6 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import INVALID_RUN_FILTER, validate_hour_window
 from app.core.listing import Offset

@@ -7,9 +7,9 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.auth import assert_record_revision
 from app.core.authorization import workspace_not_found
 from app.core.clock import utc_now
-from app.core.commands import assert_record_revision
 from app.core.run_event_limits import TRIGGER_EVENT_KINDS
 from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
 from app.core.state_machine import MoveRefused

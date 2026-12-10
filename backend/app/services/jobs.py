@@ -10,9 +10,9 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.auth import assert_record_revision
 from app.core.authorization import active_workspace
 from app.core.clock import statement_time
-from app.core.commands import assert_record_revision
 from app.core.job_status import JOB, JOB_LIVE, JOB_TERMINAL, JobActor, JobState
 from app.core.request_logging import current_request_id
 from app.core.state_machine import move_locked

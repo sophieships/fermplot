@@ -7,7 +7,12 @@ from uuid import UUID
 
 from fastapi import Header, Response
 
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import (
+    PreconditionFailedError,
+    PreconditionRequiredError,
+    Refusal,
+    RefusalKind,
+)
 from app.kernel.wire import (
     IDEMPOTENCY_KEY_HEADER,
     IDEMPOTENCY_KEY_PATTERN,
@@ -17,10 +22,6 @@ from app.kernel.wire import (
     versioned_etag,
 )
 from app.models.domain import CommandReceipt
-from app.services.command_receipts import (
-    PreconditionFailedError,
-    PreconditionRequiredError,
-)
 
 
 def require_idempotency_key(

@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
 from app.api.refusals import coded_validation_responses
+from app.auth import require_idempotency_key
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db

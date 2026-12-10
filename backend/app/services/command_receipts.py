@@ -124,24 +124,6 @@ class IdempotencyKeyMismatchError(Refusal):
         super().__init__(RefusalKind.CONFLICT, "idempotency_key_mismatch", text=message)
 
 
-class PreconditionRequiredError(Refusal):
-    def __init__(self) -> None:
-        super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
-
-
-class PreconditionFailedError(Refusal):
-    def __init__(self, *, current_record_revision: int, etag: str) -> None:
-        super().__init__(
-            RefusalKind.PRECONDITION_FAILED,
-            "precondition_failed",
-            text="stale precondition",
-            current_record_revision=str(current_record_revision),
-            etag=etag,
-        )
-        self.current_record_revision = current_record_revision
-        self.etag = etag
-
-
 def command_body(body: BaseModel, *, partial: bool = False) -> dict[str, Any]:
     """Return a validated body in the form its receipt hashes, so equal requests hash equally.
 

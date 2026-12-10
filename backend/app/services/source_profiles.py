@@ -9,8 +9,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.auth import assert_record_revision
 from app.core.clock import transaction_time
-from app.core.commands import assert_record_revision
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile import LayoutProfile, fingerprint_layout, parse_profile
 from app.core.sample_order import SampleOrder

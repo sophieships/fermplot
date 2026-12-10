@@ -6,12 +6,12 @@ from sqlalchemy.orm import Session
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import no_store_route, run_prepared_command, versioned_command_response
 from app.api.refusals import coded_refusal, refusal_responses
+from app.auth import require_idempotency_key
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.artifact_templates import (

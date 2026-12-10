@@ -47,7 +47,6 @@ source_modules =
     app.auth
 forbidden_modules = app.services
 ignore_imports =
-    app.core.commands -> app.services.command_receipts
     app.core.mail -> app.services.audit
     app.core.mail -> app.services.audit_context
 
@@ -74,7 +73,6 @@ ignore_imports =
     app.core.ambr.history -> app.models.domain
     app.core.auth -> app.models.domain
     app.core.authorization -> app.models.domain
-    app.core.commands -> app.models.domain
     app.core.csv_processor -> app.models.domain
     app.core.delegated_credentials -> app.models.domain
     app.core.demo_access -> app.models.domain

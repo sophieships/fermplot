@@ -13,6 +13,7 @@ from app.core.authorization import (
 )
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.study_limits import PLANNING_LIMITS
+from app.kernel.refusals import PreconditionFailedError
 from app.kernel.wire import versioned_etag
 from app.models.domain import (
     DataSource,
@@ -26,11 +27,7 @@ from app.models.domain import (
 )
 from app.schemas.upload_destination import BoundUploadDestination, UploadDestination
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import (
-    CommandContext,
-    CommandRequest,
-    PreconditionFailedError,
-)
+from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.curation_errors import CodedCurationError
 from app.services.experiment_membership import bind_executions
 from app.services.experiments import assert_experiment_editable, visible_experiment

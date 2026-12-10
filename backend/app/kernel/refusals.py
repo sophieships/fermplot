@@ -90,6 +90,24 @@ class Refusal(Exception):
         return _STATUS[self.kind]
 
 
+class PreconditionRequiredError(Refusal):
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
+
+
+class PreconditionFailedError(Refusal):
+    def __init__(self, *, current_record_revision: int, etag: str) -> None:
+        super().__init__(
+            RefusalKind.PRECONDITION_FAILED,
+            "precondition_failed",
+            text="stale precondition",
+            current_record_revision=str(current_record_revision),
+            etag=etag,
+        )
+        self.current_record_revision = current_record_revision
+        self.etag = etag
+
+
 class NotVisible(Refusal):
     """The object does not exist for this caller, so its existence is not revealed."""
 
