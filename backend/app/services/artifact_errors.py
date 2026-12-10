@@ -9,7 +9,7 @@ from app.kernel.wire import NO_STORE
 class ArtifactPreparationError(HTTPException):
     """One preparation refused for a reason the caller can act on."""
 
-    def __init__(self, code: str, status: int = 422) -> None:
+    def __init__(self, code: str, status: int) -> None:
         super().__init__(status, detail={"code": code}, headers=NO_STORE)
 
 

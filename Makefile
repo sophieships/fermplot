@@ -94,7 +94,7 @@ help:
 	@echo "  make lint-review-rules     Check backend test assertions against the constant-assert allowlist"
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
-	@echo "  make lint-http-exceptions  Fail on an HTTPException raise outside the migration allowlist"
+	@echo "  make lint-http-exceptions  Fail on unlisted HTTPException raises and subclass declarations"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
 	@echo "  make hooks                 Enable .githooks (file-size cap, type check, plain language, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"

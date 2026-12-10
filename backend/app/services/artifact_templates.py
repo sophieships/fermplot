@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES
 from app.schemas.artifact_templates import TemplateBindings
@@ -43,11 +44,11 @@ AGGREGATE_PAYLOAD_BYTES = ARTIFACT_PAYLOAD_BYTES
 AGGREGATE_SECONDS = SCIENTIFIC_READ_TIMEOUT_MS / 1000
 
 
-class TemplateRefused(HTTPException):
+class TemplateRefused(Refusal):
     """One template binding, slot or aggregate ceiling refused the whole operation."""
 
     def __init__(self, code: str, **detail: object) -> None:
-        super().__init__(422, detail={"code": code, **detail}, headers=NO_STORE)
+        super().__init__(RefusalKind.INVALID, code, headers=NO_STORE, detail_fields=detail)
 
 
 class TemplateUnavailable(HTTPException):

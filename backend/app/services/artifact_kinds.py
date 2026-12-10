@@ -21,6 +21,8 @@ from app.core.digests import (
     payload_digest,
     presentation_digest,
 )
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ArtifactEdgeKind,
     Run,
@@ -51,7 +53,6 @@ from app.services.artifact_effects import (
     load_effects_artifact,
     render_effects_artifact,
 )
-from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_markdown import prepare_markdown
 from app.services.artifact_preparation import (
     ArtifactEvidence,
@@ -194,7 +195,7 @@ def _summary_for(
     for entry in summary.responses:
         if entry.response.id == response_id:
             return entry, entry.response
-    raise ArtifactPreparationError("artifact_response_not_selected")
+    raise Refusal(RefusalKind.INVALID, "artifact_response_not_selected", headers=NO_STORE)
 
 
 def _kpi_contributor(row: PreparedRun, cell: PreparedCell) -> KpiContributor:

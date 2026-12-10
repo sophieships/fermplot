@@ -11,6 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
 from app.core.digests import ARTIFACT_V1, canonical_digest, decimal_identity
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AcquisitionSourceSegment,
     ArtifactEdgeKind,
@@ -30,7 +32,6 @@ from app.schemas.artifacts import (
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedCondition
 from app.schemas.scientific_queries import SERIES_RUN_LIMIT, CompareCapture
-from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_input_pins import CatalogueUnits
 from app.services.artifact_preparation import ArtifactEvidence
 from app.services.artifact_response_evidence import ArtifactManifestFields
@@ -56,7 +57,7 @@ def _series_edges(
     no source and carry their own entry identity in the payload instead.
 
     Raises:
-        ArtifactPreparationError: A consumed source has no retained checksum.
+        Refusal: A consumed source has no retained checksum.
     """
     metric_units: dict[UUID, set[UUID]] = defaultdict(set)
     metrics_by_run: dict[UUID, set[UUID]] = defaultdict(set)
@@ -123,7 +124,7 @@ def _series_edges(
     source_evidence: list[_SourceEvidenceFields] = []
     for source_id, checksum in sources:
         if checksum is None:
-            raise ArtifactPreparationError("artifact_source_unverified")
+            raise Refusal(RefusalKind.INVALID, "artifact_source_unverified", headers=NO_STORE)
         edges.append(
             {
                 "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,

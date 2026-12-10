@@ -10,10 +10,10 @@ BACKEND = Path(__file__).resolve().parents[1] / "backend"
 TRACKED_ROOTS = ("app", "scripts")
 
 
-def module_name(path: Path) -> str | None:
+def module_name(path: Path, *, backend: Path | None = None) -> str | None:
     """Return the dotted module name for a backend source path, or None."""
     try:
-        relative = path.resolve().relative_to(BACKEND.resolve())
+        relative = path.resolve().relative_to((backend or BACKEND).resolve())
     except ValueError:
         return None
     if relative.suffix != ".py" or relative.parts[0] not in TRACKED_ROOTS + ("tests",):
