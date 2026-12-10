@@ -184,6 +184,7 @@ from app.services.series_queries import (
     prepare_series,
     resolve_series_scope,
 )
+from app.services.treatment_summaries import treatment_time_results
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -598,6 +599,11 @@ def compare_runs(
         )
 
     with performance_phase("response_model_validation") as phase:
+        treatment_times = (
+            treatment_time_results(treatments.treatments, at_times, comparison.run_ids)
+            if treatments and at_times
+            else []
+        )
         response = RunComparisonResponse(
             series_representation=comparison.series_representation,
             request=comparison,
@@ -624,10 +630,10 @@ def compare_runs(
                 )
                 for metric in prepared.metrics
             ],
-            series=[RunComparisonSeries.model_validate(item) for item in series],
-            assay_series=[]
-            if treatments
-            else [pack_comparison_assay_series(item) for item in assay_series],
+            series=MISSING
+            if treatments and not treatments.include_members
+            else [RunComparisonSeries.model_validate(item) for item in series],
+            assay_series=[pack_comparison_assay_series(item) for item in assay_series],
             missing_series=[
                 RunComparisonMissingSeries(
                     run_id=item.run_id,
@@ -641,8 +647,14 @@ def compare_runs(
             quality_filter=list(prepared.selection.qualities),
             quality_exclusions=list(prepared.quality_exclusions),
             eligibility_exclusions=list(prepared.eligibility_exclusions),
-            at_time_results=at_times.results(comparison.run_ids) if at_times else [],
-            **(treatments.results(comparison.max_points_per_series) if treatments else {}),
+            at_time_results=[*treatment_times]
+            if treatments
+            else ([*at_times.results(comparison.run_ids)] if at_times else []),
+            **(
+                treatments.results(comparison.max_points_per_series, {c.n for c in treatment_times})
+                if treatments
+                else {}
+            ),
         )
         phase.annotate(warning_count=len(response.warnings))
         return response

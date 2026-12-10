@@ -75,10 +75,49 @@ class TreatmentSeries(ResponseModel):
     max: list[FiniteFloat | None]
 
 
+class TreatmentStatistics(ResponseModel):
+    """Distribution of the available member values for a scalar cell."""
+
+    n: int
+    mean: FiniteFloat | None
+    sd: FiniteFloat | None
+    min: FiniteFloat | None
+    max: FiniteFloat | None
+
+
+class TreatmentSummary(ResponseModel):
+    """Statistics across the native run summaries of a treatment and panel."""
+
+    panel_id: str
+    treatment_id: str
+    last: TreatmentStatistics
+    min: TreatmentStatistics
+    max: TreatmentStatistics
+    mean: TreatmentStatistics
+
+
+class TreatmentTimeExclusion(ResponseModel):
+    """One member whose nearest observation cannot contribute to a treatment cell."""
+
+    run_id: str
+    reason: Literal["multiple_series", "tie", "out_of_tolerance", "no_value", "incompatible_series"]
+
+
+class TreatmentTimeResult(TreatmentStatistics):
+    """Statistics across a treatment's per-run nearest observations at a requested hour."""
+
+    treatment_id: str
+    metric_code: str
+    requested_hours: FiniteFloat
+    unit: str | None
+    excluded_runs: list[TreatmentTimeExclusion]
+
+
 class TreatmentLines(TypedDict):
-    """Response fields computed only for treatment comparisons."""
+    """Panel results computed only for treatment comparisons."""
 
     treatments: list[TreatmentRead]
     treatment_grids: list[TreatmentGrid]
     treatment_series: list[TreatmentSeries]
+    treatment_summaries: list[TreatmentSummary]
     t_quantiles: dict[int, float]

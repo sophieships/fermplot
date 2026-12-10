@@ -79,6 +79,7 @@ class _AssayGroup:
     non_numeric_count: int = 0
     missing_point_count: int = 0
     treatment_readings: AssayReadings | None = None
+    retain_points: bool = True
     placed_count: int = 0
 
     def add(self, result: AssayResult, sample: Sample, *, available: bool) -> None:
@@ -107,7 +108,7 @@ class _AssayGroup:
         if not numeric or value is None:
             return
         self.placed_count += 1
-        if self.treatment_readings is not None:
+        if not self.retain_points:
             return
         origin = result.observation_origin
         assert origin is not None
@@ -201,7 +202,7 @@ class _AssayGroup:
                 )
             )
             return PreparedMissingSeries(self.run_id, self.code, self.descriptor, code.value)
-        if self.treatment_readings is not None:
+        if not self.retain_points:
             return None
         series = self._reduce(prepared.selection.point_budget)
         if len(series.points) < series.original_point_count:
@@ -286,7 +287,12 @@ def with_comparison_assays(
                 None if treatments is None else treatments.assay_readings(metric.code, descriptor)
             )
             groups[key] = _AssayGroup(
-                descriptor, run_id, metric.code, metric.name, treatment_readings=readings
+                descriptor,
+                run_id,
+                metric.code,
+                metric.name,
+                treatment_readings=readings,
+                retain_points=treatments is None or treatments.include_members,
             )
         groups[key].add(
             result,

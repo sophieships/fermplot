@@ -114,6 +114,10 @@ def test_default_and_explicit_run_mode_have_the_same_sparse_wire_response(planni
     by_run = compare_treatment_cohort(client, [run_id], group_by="run")
     body = comparison_body(default)
     assert default.content == by_run.content
+    assert (
+        compare_treatment_cohort(client, [run_id], group_by="run", include_members=True).content
+        == default.content
+    )
     assert body["alignment"] == {
         "mode": "relative",
         "x_field": "times",
@@ -121,7 +125,10 @@ def test_default_and_explicit_run_mode_have_the_same_sparse_wire_response(planni
         "interpolation": "none",
     }
     assert "group_by" not in body["request"]
-    assert not {"treatments", "treatment_grids", "treatment_series", "t_quantiles"} & body.keys()
+    assert (
+        not {"treatments", "treatment_summaries", "treatment_series", "t_quantiles"} & body.keys()
+    )
+    assert "treatment_grids" not in body
     [series] = body["series"]
     assert (series["times"], series["values"]) == ([0.0, 2.0], [2.0, 6.0])
 
@@ -130,7 +137,7 @@ def test_default_and_explicit_run_mode_have_the_same_sparse_wire_response(planni
     [grid], [line] = treatment["treatment_grids"], treatment["treatment_series"]
     assert _point(grid, line, 0) == (1, 2, None, None, None)
     assert treatment["t_quantiles"] == {}
-    assert treatment["series"] == []
+    assert "series" not in treatment
     changed = _design_edit(
         client,
         experiment,
@@ -152,6 +159,54 @@ def test_default_and_explicit_run_mode_have_the_same_sparse_wire_response(planni
         != treatment["fingerprint"]
     )
     assert compare_cohort(client, [run_id], event_anchor_kind=None).content == default.content
+
+
+def test_summaries_pool_run_maxima_and_at_time_withholds_a_tied_member(planning):
+    client, engine, _ = planning
+    first, second = _execution_rows(engine, statuses=("completed",) * 2)
+    plan_treatment_cohort(client, [first, second], ["1", "1"])
+    _channel(engine, first, [(20, 10, "good"), (40, 6, "good")])
+    _channel(engine, second, [(20, 6, "good"), (30, 8, "good"), (40, 10, "good")])
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [first, second],
+            at_times=[
+                *({"metric_code": METRIC_CODE, "requested_hours": h} for h in (20, 30, 41, 42)),
+                {"metric_code": "unmeasured", "requested_hours": 20},
+            ],
+        )
+    )
+
+    [line], [summary] = body["treatment_series"], body["treatment_summaries"]
+    assert summary["treatment_id"] == line["treatment_id"]
+    assert summary["panel_id"] == line["panel_id"]
+    assert max(value for value in line["mean"] if value is not None) == 8
+    assert summary["max"] == {"n": 2, "mean": 10, "sd": 0, "min": 10, "max": 10}
+    assert summary["min"]["mean"] == 6
+    assert summary["mean"]["mean"] == 8
+    assert summary["last"]["sd"] == pytest.approx(sqrt(8))
+
+    exact, tied, boundary, outside, missing = body["at_time_results"]
+    assert exact["treatment_id"] == line["treatment_id"]
+    assert (exact["n"], exact["mean"], exact["excluded_runs"]) == (2, 8, [])
+    assert boundary["n"] == 2
+    assert (tied["n"], tied["mean"], tied["sd"], tied["min"], tied["max"]) == (
+        1,
+        8,
+        None,
+        None,
+        None,
+    )
+    assert tied["excluded_runs"] == [{"run_id": first, "reason": "tie"}]
+    assert (outside["n"], outside["mean"]) == (0, None)
+    assert outside["excluded_runs"] == [
+        {"run_id": run_id, "reason": "out_of_tolerance"} for run_id in (first, second)
+    ]
+    assert (missing["n"], missing["mean"]) == (0, None)
+    assert missing["excluded_runs"] == [
+        {"run_id": run_id, "reason": "no_value"} for run_id in (first, second)
+    ]
 
 
 def test_cohort_size_drops_only_after_a_run_ends_or_on_its_missing_panel(planning):
@@ -210,7 +265,9 @@ def test_panel_grid_is_shared_and_uses_full_resolution_channel_readings(planning
     )
     assert 3 not in run_body["series"][0]["times"]
     body = comparison_body(
-        compare_treatment_cohort(client, [first, second], max_points_per_series=10)
+        compare_treatment_cohort(
+            client, [first, second], max_points_per_series=10, include_members=True
+        )
     )
     [grid] = body["treatment_grids"]
     a, b = body["treatment_series"]
@@ -218,6 +275,12 @@ def test_panel_grid_is_shared_and_uses_full_resolution_channel_readings(planning
     assert grid["times"] == [0, 3, 6, 9, 12, 15, 18]
     assert _point(grid, a, 3) == (1, 2, None, None, None)
     assert _point(grid, b, 3) == (1, 20, None, None, None)
+    [member] = [series for series in body["series"] if series["run_id"] == first]
+    assert member["times"] == run_body["series"][0]["times"]
+    summary = next(
+        item for item in body["treatment_summaries"] if item["treatment_id"] == a["treatment_id"]
+    )
+    assert summary["mean"] == {"n": 1, "mean": 0.1, "sd": None, "min": None, "max": None}
 
 
 def test_all_bad_channel_acquisition_does_not_exclude_its_run(planning):
@@ -233,13 +296,22 @@ def test_all_bad_channel_acquisition_does_not_exclude_its_run(planning):
         first: [10, 12],
         second: [20, 22],
     }
-    body = comparison_body(compare_treatment_cohort(client, [first, second]))
+    body = comparison_body(
+        compare_treatment_cohort(
+            client,
+            [first, second],
+            at_times=[{"metric_code": METRIC_CODE, "requested_hours": 0}],
+        )
+    )
     [grid], [line] = body["treatment_grids"], body["treatment_series"]
     assert grid["times"] == [0, 1]
     assert line["run_ids"] == [first, second]
     assert line["excluded_runs"] == []
     assert line["n"] == [2, 2]
     assert line["mean"] == [15, 17]
+    [at_time] = body["at_time_results"]
+    assert (at_time["n"], at_time["mean"]) == (1, 20)
+    assert at_time["excluded_runs"] == [{"run_id": first, "reason": "multiple_series"}]
 
 
 def test_event_alignment_keeps_pre_anchor_times_and_reports_left_out_runs(planning):
@@ -290,6 +362,20 @@ def test_assays_use_the_sample_union_and_remain_separate_from_channels(client, a
     assert _point(assay, line, 6) == pytest.approx((2, 3.4547, 0.1904, 3.3201, 3.5893), abs=0.0001)
     assert channel["times"] == [0, 6, 12]
     assert _point(channel, lines[channel["panel_id"]], 6) == (2, 20, 0, 20, 20)
+    assert "series" not in body and "assay_series" not in body
+    with_members = comparison_body(
+        compare_treatment_cohort(client, run_ids, metrics=["glucose"], include_members=True)
+    )
+    assert with_members["treatment_summaries"] == body["treatment_summaries"]
+    assert with_members["treatment_series"] == body["treatment_series"]
+    assert with_members["fingerprint"] != body["fingerprint"]
+    assert {item["run_id"]: item["times"] for item in with_members["series"]} == {
+        run_id: [0, 6, 12] for run_id in run_ids
+    }
+    assert {item["run_id"]: item["times"] for item in with_members["assay_series"]} == {
+        run_ids[0]: [0, 4, 8, 12],
+        run_ids[1]: [0, 6, 12],
+    }
 
 
 def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):

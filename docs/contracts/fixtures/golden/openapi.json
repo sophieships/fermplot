@@ -33383,6 +33383,11 @@
             "title": "Group By",
             "type": "string"
           },
+          "include_members": {
+            "default": false,
+            "title": "Include Members",
+            "type": "boolean"
+          },
           "max_points_per_series": {
             "default": 1000,
             "maximum": 10000.0,
@@ -33573,6 +33578,11 @@
             "title": "Group By",
             "type": "string"
           },
+          "include_members": {
+            "default": false,
+            "title": "Include Members",
+            "type": "boolean"
+          },
           "max_points_per_series": {
             "default": 1000,
             "maximum": 10000.0,
@@ -33724,7 +33734,14 @@
           },
           "at_time_results": {
             "items": {
-              "$ref": "#/components/schemas/RunComparisonTimeResult"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RunComparisonTimeResult"
+                },
+                {
+                  "$ref": "#/components/schemas/TreatmentTimeResult"
+                }
+              ]
             },
             "title": "At Time Results",
             "type": "array"
@@ -33861,6 +33878,13 @@
             "title": "Treatment Series",
             "type": "array"
           },
+          "treatment_summaries": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentSummary"
+            },
+            "title": "Treatment Summaries",
+            "type": "array"
+          },
           "treatments": {
             "items": {
               "$ref": "#/components/schemas/TreatmentRead"
@@ -33887,7 +33911,6 @@
           "alignment",
           "runs",
           "metrics",
-          "series",
           "missing_series",
           "warnings",
           "quality_filter",
@@ -47572,6 +47595,226 @@
           "max"
         ],
         "title": "TreatmentSeries",
+        "type": "object"
+      },
+      "TreatmentStatistics": {
+        "description": "Distribution of the available member values for a scalar cell.",
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "sd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sd"
+          }
+        },
+        "required": [
+          "n",
+          "mean",
+          "sd",
+          "min",
+          "max"
+        ],
+        "title": "TreatmentStatistics",
+        "type": "object"
+      },
+      "TreatmentSummary": {
+        "description": "Statistics across the native run summaries of a treatment and panel.",
+        "properties": {
+          "last": {
+            "$ref": "#/components/schemas/TreatmentStatistics"
+          },
+          "max": {
+            "$ref": "#/components/schemas/TreatmentStatistics"
+          },
+          "mean": {
+            "$ref": "#/components/schemas/TreatmentStatistics"
+          },
+          "min": {
+            "$ref": "#/components/schemas/TreatmentStatistics"
+          },
+          "panel_id": {
+            "title": "Panel Id",
+            "type": "string"
+          },
+          "treatment_id": {
+            "title": "Treatment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "panel_id",
+          "treatment_id",
+          "last",
+          "min",
+          "max",
+          "mean"
+        ],
+        "title": "TreatmentSummary",
+        "type": "object"
+      },
+      "TreatmentTimeExclusion": {
+        "description": "One member whose nearest observation cannot contribute to a treatment cell.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "multiple_series",
+              "tie",
+              "out_of_tolerance",
+              "no_value",
+              "incompatible_series"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "reason"
+        ],
+        "title": "TreatmentTimeExclusion",
+        "type": "object"
+      },
+      "TreatmentTimeResult": {
+        "description": "Statistics across a treatment's per-run nearest observations at a requested hour.",
+        "properties": {
+          "excluded_runs": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentTimeExclusion"
+            },
+            "title": "Excluded Runs",
+            "type": "array"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "metric_code": {
+            "title": "Metric Code",
+            "type": "string"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "requested_hours": {
+            "title": "Requested Hours",
+            "type": "number"
+          },
+          "sd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sd"
+          },
+          "treatment_id": {
+            "title": "Treatment Id",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "n",
+          "mean",
+          "sd",
+          "min",
+          "max",
+          "treatment_id",
+          "metric_code",
+          "requested_hours",
+          "unit",
+          "excluded_runs"
+        ],
+        "title": "TreatmentTimeResult",
         "type": "object"
       },
       "UniqueEligibleAcquisition-Input": {

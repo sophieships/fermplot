@@ -57,6 +57,27 @@ is `mean ± t(0.975, n − 1) × sd / √n` for `n ≥ 2`. The server supplies t
 by `n`. See
 [NIST confidence limits for the mean](https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm).
 
+Each `treatment_summaries` row identifies a treatment and panel. For each contributing run,
+compute its last, minimum, maximum, and mean from its eligible full-resolution readings
+before interpolation or reduction. Aggregate each statistic across the runs with a value
+for that statistic. Tied latest observations withhold a run's `last` value. Each cell
+reports its own `n`, mean, sample standard deviation, minimum, and maximum, using the
+same spread and t quantiles as the lines.
+
+Treatment mode returns one `at_time_results` cell per requested column and treatment. It
+aggregates the nearest eligible observations selected independently for each run, within
+one hour for channels or four hours for assays. `excluded_runs` reports members with a
+nearest-observation tie (`tie`), multiple series (`multiple_series`), a nearest observation
+outside its tolerance (`out_of_tolerance`), or no usable observation (`no_value`). When the
+remaining values differ in series kind, metric version, unit, method, or basis, the cell
+withholds those values with `incompatible_series`. Each cell uses the same statistics and
+t quantiles as the summaries.
+
+Set `include_members` to `true` to return the reduced per-run `series` and `assay_series`
+alongside the treatment lines. By default the response omits both member collections.
+Member series reuse the readings already fetched for the comparison. Run mode always
+returns its sparse series and ignores `include_members`.
+
 Treatment mode accepts elapsed or event alignment. Absolute clock alignment returns
 `422 comparison_treatment_alignment`. More than 48 runs or 12 treatments returns
 `422 comparison_treatment_cap` with both limits. Runs outside a single experiment's home
@@ -80,6 +101,8 @@ separate assay reads. Over-limit requests return `422 comparison_treatment_readi
 - When a run ends at 96 h, values 4.0, 4.4, and 3.0 give mean 3.8 and SD 0.7211.
   At 120 h, values 5.0 and 5.4 give mean 5.2 and SD 0.2828. The 95% confidence interval
   at 120 h is about 2.659 to 7.741. A missing metric lowers `n` only in its own panel.
+- Two runs with readings of 10 and 6, and 6 and 10, at 20 h and 40 h yield a mean
+  per-run maximum of 10. The treatment mean line peaks at 8.
 
 ## Data revision and revision-addressed cache
 

@@ -35,8 +35,14 @@ def test_treatment_reading_limit_counts_channels_and_assays_before_hydrating(
     assert job["status"] == "completed", job
 
     monkeypatch.setattr("app.services.comparison_treatments.MAX_TREATMENT_READINGS", 4)
-    body = comparison_body(compare_treatment_cohort(client, [run_id], metrics=["glucose"]))
-    assert {line["mean"][0] for line in body["treatment_series"]} == {10, 20}
+    for include_members in (False, True):
+        body = comparison_body(
+            compare_treatment_cohort(
+                client, [run_id], metrics=["glucose"], include_members=include_members
+            )
+        )
+        assert {line["mean"][0] for line in body["treatment_series"]} == {10, 20}
+        assert ("series" in body) == ("assay_series" in body) == include_members
 
     def reject_hydration(*args, **kwargs):
         pytest.fail("The over-limit request fetched channel arrays")
@@ -45,6 +51,7 @@ def test_treatment_reading_limit_counts_channels_and_assays_before_hydrating(
     for options in (
         {"metrics": None},
         {"metrics": ["glucose"], "at_times": [{"metric_code": "glucose", "requested_hours": 0}]},
+        {"metrics": None, "include_members": True},
     ):
         response = compare_treatment_cohort(client, [run_id], **options)
         assert response.status_code == 422, response.text

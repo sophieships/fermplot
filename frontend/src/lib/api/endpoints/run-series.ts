@@ -244,13 +244,15 @@ export function decodeRunData(data: WireRunData): RunDataResponse {
 }
 
 export function decodeComparison(data: WireComparison): RunComparisonResponse {
-  if (!Array.isArray(data?.series)) malformed('series must be an array');
+  const omitsMembers = data?.request?.group_by === 'treatment' && !data.request.include_members;
+  if (!Array.isArray(data?.series) && !(omitsMembers && data.series === undefined))
+    malformed('series must be an array');
   const { assay_series, series, ...comparison } = data;
   if (assay_series !== undefined && !Array.isArray(assay_series))
     malformed('assay_series must be an array');
   return {
     ...comparison,
-    series: series.map(decodeComparisonSeries),
+    series: (series ?? []).map(decodeComparisonSeries),
     ...(assay_series && { assay_series: assay_series.map(decodeComparisonAssaySeries) }),
   };
 }

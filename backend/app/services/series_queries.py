@@ -622,7 +622,7 @@ def prepare_series(
                 )
             )
             continue
-        if treatment_mode:
+        if collector and collector.treatments and not collector.treatments.include_members:
             continue
         summary = summarize_channel_points(points) if include_summary else None
         decimated = decimate_series(
