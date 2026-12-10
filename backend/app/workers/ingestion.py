@@ -428,8 +428,8 @@ class IngestionWorker:
     ) -> IngestionJob | CurationAction | None:
         """Claim and run one due ingestion job on this session without lease renewal (for tests).
 
-        Production workers use ``ingestion_loop``, which renews leases. Returns ``None`` when
-        no job is due, or a detached ``IngestionJob`` carrying the published state.
+        Production workers use ``ingestion_loop``, which renews leases. Returns None if no
+        job is due, a CurationAction for a remap or reversal, or the detached IngestionJob.
 
         Raises:
             LeaseLostError: Claim was lost before publication; nothing is committed.

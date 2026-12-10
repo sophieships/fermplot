@@ -9,17 +9,26 @@ from typing import Mapping
 
 from app.core.env import env_float
 
+# Fallback when neither the step nor the attempt error supplies a failure code.
 UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
+# Public ingestion code for a claim ended by queue lease expiry.
 LEASE_EXPIRED_CODE = "attempt_lease_expired"
 
 
 @dataclass(frozen=True)
 class FamilyPolicy:
-    """Attempt, lease, deadline, and backoff policy for one job family.
+    """Set claim, deadline, and retry limits for one job family.
 
-    ``None`` disables a lease or deadline, except ``heartbeat_seconds=None`` derives
-    the renewal interval from ``lease_seconds``. ``wall_deadline_seconds`` runs from
-    claim and is never renewed.
+    Attributes:
+        max_attempts: Attempt ceiling, including the first claim.
+        lease_seconds: Claim lifetime without renewal, or None for a family without a lease.
+        heartbeat_seconds: Renewal interval, or None to use one third of the lease when present.
+        sql_deadline_seconds: SQL deadline measured from claim, or None to omit it.
+        wall_deadline_seconds: Whole-attempt deadline from claim, or None. Renewal never extends it.
+        backoff_base_seconds: Delay after the first failure, subject to the cap.
+        backoff_factor: Multiplier for each subsequent failure.
+        backoff_cap_seconds: Maximum retry delay.
+        retry_wall_deadline: Whether a wall timeout may retry while attempts remain.
     """
 
     max_attempts: int
@@ -86,7 +95,11 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """Worker auto-retry and operator retry (``POST /ingestions/{job_id}/retry``) flags."""
+    """Control worker and operator retries for a failure code.
+
+    Allow the worker to requeue while attempts remain, or let an operator resume the same
+    ingestion generation through POST /ingestions/{job_id}/retry.
+    """
 
     automatic_retry: bool
     operator_retry: bool

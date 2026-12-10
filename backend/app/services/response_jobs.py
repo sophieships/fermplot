@@ -363,7 +363,10 @@ def _prepare_admission(
 
 
 def system_job_eligible(job: MatchingResponseJob | None) -> bool:
-    """Return True when no matching job exists or a system retry is within the attempt limit."""
+    """Allow a missing job, prior success, or retryable system failure.
+
+    Existing jobs must remain below the system attempt limit.
+    """
     return job is None or (
         job.system_attempts < _MAX_SYSTEM_ATTEMPTS
         and (

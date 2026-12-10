@@ -305,8 +305,9 @@ def replay_command(
     """Return a committed outcome for this scoped key before preparation, or ``None`` if unused.
 
     Runs the same authority, visibility, and capability gates as ``_execute_command`` under
-    the command budget and always rolls back. ``capability=None`` is valid only for
-    ``UNGATED_OPERATIONS``.
+    the command budget and always rolls back. After a miss, the command must recheck
+    authority, visibility, capability, and the receipt under the scoped transaction lock
+    before writing. ``capability=None`` is valid only for ``UNGATED_OPERATIONS``.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.

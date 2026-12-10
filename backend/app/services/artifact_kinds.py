@@ -305,8 +305,9 @@ def prepare_artifact(
 ) -> PreparedArtifact | LoadedEffectsArtifact:
     """Prepare artifact evidence in the caller's snapshot, deferring Effects fitting.
 
-    Returns ``LoadedEffectsArtifact`` for Effects specs so ``render_artifact`` can fit
-    and enforce the payload byte ceiling after the snapshot closes.
+    Enforce the typed scientific query payload byte ceiling before publication. For Effects,
+    return detached inputs so ``render_artifact`` can fit them and enforce the ceiling after
+    the snapshot closes.
 
     Raises:
         HTTPException: Selection or payload exceeded a ceiling, target was hidden, or

@@ -276,11 +276,13 @@ class Unit(Base):
 
     @property
     def conversion_factor(self) -> float | None:
+        """Return the binary64 factor for display and API responses."""
         ratio = self.conversion_factor_ratio
         return None if ratio is None else float(ratio)
 
     @property
     def conversion_offset(self) -> float | None:
+        """Return the binary64 offset for display and API responses."""
         ratio = self.conversion_offset_ratio
         return None if ratio is None else float(ratio)
 
@@ -1264,8 +1266,8 @@ class DataSource(Base):
         channel_rules_revision_id: Approved revision of the same profile and layout whose
             channel rules normalization applies.
         origin_provenance: Coded provenance when source time stays in a relative frame.
-        layout_signature: Decode facts and header rows read by a layout profile; NULL for
-            other parsers.
+        layout_signature: Decode facts, header cells, and optional units and group rows recorded
+            at ingestion for layout-profile parsers.
         layout_fingerprint: Versioned hash of ``layout_signature``.
     """
 
@@ -1672,7 +1674,8 @@ class MetricMapping(Base):
         unit_id: Resolved unit, if any.
         unit_origin: Decision that supplied ``unit_id``.
         unit_resolution: Persisted ``UnitResolutionState`` of the mapping's unit.
-        unit_symbol_raw: Unmodified unit text from the column header.
+        unit_symbol_raw: Source unit text trimmed and capped at UNIT_RAW_LIMIT. Text at the cap
+            may be incomplete.
         resolution_method: How the mapping was resolved.
         confidence: Resolution confidence score (0-100).
         candidates_json: Alternative candidates considered during resolution.
@@ -2151,7 +2154,8 @@ class AssayResult(Base):
         canonical_unit_id: Analyte's canonical unit, set iff ``canonical_value_numeric`` is set.
         measurement_id: Curated measurement materialization, if any.
         value_numeric: Reported numeric assay value.
-        censoring: ``left`` or ``right`` limit direction, or NULL for uncensored values.
+        censoring: left for a true value below value_numeric, right for one above it, or NULL
+            for a measured value or curated projection.
         canonical_value_numeric: Value in the analyte's canonical unit, or NULL if unmapped.
         method: Analytical method or instrument family.
         aliquot: Label for the portion prepared from the sample.

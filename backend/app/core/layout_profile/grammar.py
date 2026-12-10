@@ -179,11 +179,11 @@ class LayoutProfile(GrammarModel):
         return Selection() if self.series is None else self.outside_series({self.series.select})
 
     def outside_series(self, series: Collection[str]) -> Selection:
-        """Return cells unread by any series in ``series`` (empty when profile has no series).
+        """Return unread cells for the supplied series names.
 
-        For labelled value columns, excludes other series' value columns and unused time
-        columns. For a series key, excludes non-matching rows' cells except key, identifier,
-        and ``unread_rows`` columns.
+        With value labels, keep each requested value column and its time column readable,
+        including shared time columns. With a series key, still check the key, identifier,
+        and unread-row cells of other rows.
         """
         key = next(iter(self.positions("series_key")), None)
         if key is not None:

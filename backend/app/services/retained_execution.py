@@ -389,7 +389,11 @@ def prepare_scalar_preview(
     storage_root: Path,
     deadline_monotonic: float,
 ) -> tuple[ScalarSnapshotContext, tuple[ScalarSourceEvidence, ...]]:
-    """Evaluate an unsaved spec under the preview budget without persisting any rows or files."""
+    """Evaluate an unsaved spec in a bounded snapshot registered to the preparation guard.
+
+    Registering the snapshot lets the reaper stop the read. Returns the result in memory
+    without creating retained evidence.
+    """
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
         assert_live_workspace_authority(authority_db, actor, "scientist")

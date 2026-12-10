@@ -88,7 +88,9 @@ def harvest_titer_metric() -> ColumnElement[bool]:
 
 
 def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
-    """Lock the metric row (key share) and refuse if harvest titer responses use it.
+    """Take FOR NO KEY UPDATE on the metric before counting harvest-titer responses.
+
+    Ensures concurrent authoring finishes before product-role removal is checked.
 
     Raises:
         Refusal: ``metric_role_in_use`` (409) when stored harvest titer responses use it.
@@ -122,7 +124,10 @@ def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
 
 
 def gas_fraction_factor(source: Unit, target: Unit) -> Fraction | None:
-    """Return the conversion factor from ``%`` or ``1`` to ``mol/mol``, or None."""
+    """Return the factor from the source unit's % or 1 root to mol/mol.
+
+    Returns None if no bridge applies.
+    """
     if target.symbol != "mol/mol":
         return None
     return {"%": Fraction(1, 100), "1": Fraction(1)}.get(conversion_root(source).symbol)

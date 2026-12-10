@@ -165,8 +165,9 @@ def read_input_vector(
 ) -> InputVector:
     """Read current identities for every pinned input.
 
-    When ``lock=True``, acquires share locks in deadlock-safe order: experiments
-    (including current homes of chart runs), runs, response specs, then catalog epoch.
+    With lock=True, lock studies before runs to match condition and membership writers.
+    Include the current homes of runs with condition pins, then lock response definitions
+    and versions. Take the catalog epoch lock last.
 
     Raises:
         InputsChanged: When ``lock=True`` and the catalog epoch changed during the read.
@@ -724,7 +725,9 @@ def read_materialization(
 def prepare(
     actor: Principal, spec: ArtifactSpec, *, expected_capture: CompareCapture | None = None
 ) -> PreparedArtifact:
-    """Prepare and render artifact evidence in a read-only snapshot without publication locks.
+    """Read artifact inputs in a short read-only snapshot.
+
+    Renders deferred Effects after the snapshot closes.
 
     Raises:
         HTTPException: Snapshot unavailable or the artifact kind refused the selection.
@@ -738,9 +741,9 @@ def prepare(
 def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]) -> None:
     """Acquire share locks across all prepared inputs and reject drift before publication.
 
-    Locks all artifacts in one canonical-order pass. ``citation_removed`` is exempt
-    because cited materializations are immutable; response cells are fenced on matching
-    their prepared staleness reasons rather than being fresh.
+    Lock shared inputs for the whole batch in canonical order. Publication accepts archived
+    citations because their materializations are immutable. A stale cell may be published
+    when its pinned result and staleness reasons still match.
 
     Raises:
         InputsChanged: Any non-exempt input or cell judgement changed since preparation.

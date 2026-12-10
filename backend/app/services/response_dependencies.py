@@ -439,7 +439,7 @@ def stale_reasons(
 
 
 def system_result_is_stale(consumed: ConsumedDependencies, current: CurrentCellInputs) -> bool:
-    """Return True if a result is stale for reasons other than a spec definition change."""
+    """Return whether the result is stale and the response specification is unchanged."""
     reasons = stale_reasons(consumed, current)
     return bool(reasons) and "spec_changed" not in reasons
 

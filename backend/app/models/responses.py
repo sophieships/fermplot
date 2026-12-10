@@ -282,9 +282,9 @@ class ScientificWorkspaceControl(Base):
 class PreviewJob(Base):
     """Subject row of one preview job evaluating an unsaved response spec for one run.
 
-    ``jobs`` holds state, claim, backend, and initiating credential.
-    ``fermplot_guard_response_preview`` keeps every column fixed except ``payload`` and
-    ``payload_bytes``, which are written while running and cleared once released.
+    ``jobs`` holds state, claim, backend, and initiating credential. The trigger fixes the
+    request fields and allows a payload to be stored once while the job is running. Reading
+    the outcome consumes any stored payload, including when delivery is refused.
 
     Attributes:
         id: Identity shared with the ``jobs`` row.

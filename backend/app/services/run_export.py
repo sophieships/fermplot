@@ -589,7 +589,10 @@ def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
 
 
 def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Yield timeseries rows one metric at a time to bound peak memory to one metric."""
+    """Export full native series with source-cell origins and eligibility reasons.
+
+    Fetch channels one metric at a time to limit memory use.
+    """
     catalog = scientific_catalog_fingerprint(db)
     unit_fingerprints = unit_evidence_fingerprints(db)
     workspace_id = active_workspace(actor).id

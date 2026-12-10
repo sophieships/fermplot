@@ -815,6 +815,10 @@ def read_study_matrix(
     experiment_id: UUID,
     selection: PreparedSelection,
 ) -> PreparedStudy:
-    """Return a paged study matrix; falls back to an unprojected page when over capacity."""
+    """Return a bounded matrix page with scope totals.
+
+    Over capacity, return an incomplete page for an untransformed selection or raise
+    ``prepared_cohort_over_capacity`` when transforms are requested.
+    """
     cohort = prepare_cohort(db, workspace_id, experiment_id, selection, require_complete=False)
     return page_matrix(project_matrix(cohort))

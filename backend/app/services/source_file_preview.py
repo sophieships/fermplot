@@ -420,9 +420,9 @@ def read_staged_file(
 ) -> Previewed:
     """Parse a staged file in full under ``profile`` and bind channels without writing.
 
-    Returns raw readings as stated in the file plus any ingestion refusal. Opens one
-    read-only catalog snapshot after parsing so the preview and its digest hash the
-    same catalog state.
+    A failed parse or stale rule pin returns a refusal with no series. A successful parse
+    lists every channel with readings before conversion and flags any withheld binding.
+    Read the catalog once after parsing so the preview and digest describe the same state.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` if bytes or ``PREVIEW_RECORDS`` are exceeded.
@@ -474,7 +474,8 @@ def staged_series(
 ) -> list[tuple[str, int]]:
     """List ``(series_name, count)`` pairs in file order for an unselected profile.
 
-    Workbook cells are validated only for series named in ``read``.
+    Check file structure, row identifiers, and series keys across the file. For workbooks,
+    read controls which series-specific time and value cells are checked.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` when ``size`` exceeds the container byte bound.
