@@ -295,6 +295,30 @@ def _constant_assert(node: ast.expr, scope: Scope, declarations: Declarations) -
     )
 
 
+def _tombstone_assert(node: ast.expr, scope: Scope) -> bool:
+    """Detect ``assert not hasattr(<imported_symbol>, "<literal>")`` deletion tombstones."""
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        return any(_tombstone_assert(value, scope) for value in node.values)
+    if not (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)):
+        return False
+    call = node.operand
+    if not (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "hasattr"
+        and len(call.args) == 2
+        and not call.keywords
+        and isinstance(call.args[1], ast.Constant)
+        and isinstance(call.args[1].value, str)
+    ):
+        return False
+    target = _dotted(call.args[0])
+    if not target:
+        return False
+    binding = scope.binding(target[0])
+    return binding is not None and binding[1].is_imported()
+
+
 @dataclass(frozen=True)
 class Finding:
     """Locate an assertion and identify its allowlist entry."""
@@ -302,11 +326,12 @@ class Finding:
     path: str
     scope: str
     line: int
+    rule: str = "constant-assert"
 
     @property
     def key(self) -> str:
         """Return the line-independent allowlist key."""
-        return f"constant-assert {self.path}::{self.scope}"
+        return f"{self.rule} {self.path}::{self.scope}"
 
 
 def constant_asserts(root: Path) -> Iterator[Finding]:
@@ -317,6 +342,22 @@ def constant_asserts(root: Path) -> Iterator[Finding]:
         for node in scope.assertions:
             if _constant_assert(node.test, scope, declarations):
                 yield Finding(path, ".".join(names) or "<module>", node.lineno)
+        for child in scope.children:
+            yield from scan(scope.child(child), path, (*names, child.name))
+
+    for path in sorted((root / TESTS).rglob("*.py")):
+        relative = path.relative_to(root).as_posix()
+        package = ".".join(path.parent.relative_to(root / "backend").parts)
+        yield from sorted(scan(_parse(path, package), relative), key=lambda finding: finding.line)
+
+
+def tombstone_asserts(root: Path) -> Iterator[Finding]:
+    """Yield ``assert not hasattr(<imported>, "<name>")`` deletion-tombstone assertions."""
+
+    def scan(scope: Scope, path: str, names: tuple[str, ...] = ()) -> Iterator[Finding]:
+        for node in scope.assertions:
+            if _tombstone_assert(node.test, scope):
+                yield Finding(path, ".".join(names) or "<module>", node.lineno, "tombstone-assert")
         for child in scope.children:
             yield from scan(scope.child(child), path, (*names, child.name))
 
@@ -350,12 +391,18 @@ def problems(root: Path, listed: Counter[str]) -> list[str]:
     for key in sorted(found.keys() | listed.keys()):
         if found[key] > listed[key]:
             messages.append(
-                f"{key}: {found[key]} finding(s), {listed[key]} listed; assert behavior that uses the value"
+                f"{key}: {found[key]} finding(s), {listed[key]} listed; "
+                "assert behavior that uses the value"
             )
         elif found[key] < listed[key]:
             messages.append(
                 f"{key}: {listed[key]} listed, {found[key]} found; delete the stale line(s)"
             )
+    for finding in tombstone_asserts(root):
+        messages.append(
+            f"{finding.path}:{finding.line}: {finding.key}; "
+            "delete tombstone assertions for removed symbols"
+        )
     return messages
 
 

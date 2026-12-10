@@ -89,7 +89,7 @@ class Swapper:
         compiled = self._compile(mutant)
         try:
             module = importlib.import_module(compiled.module)
-        except Exception as exc:  # noqa: BLE001 - any import failure leaves nothing to mutate
+        except Exception as exc:  # any import failure leaves nothing to mutate
             raise MutantError(f"cannot import {compiled.module}: {exc}") from exc
         filename = getattr(module, "__file__", None) or ""
         if Path(filename).resolve() != compiled.path.resolve():

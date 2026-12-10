@@ -14,8 +14,10 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import unicodedata
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -97,6 +99,114 @@ WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
 _SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
 _RULE_TARGET = rf"`[\w./-]+`(?:, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?)?"
 ADR_RULE = re.compile(rf"Rule: {_RULE_TARGET}(?:,? and {_RULE_TARGET})?\.")
+MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+
+
+def _heading_slug(title: str) -> str:
+    """Match github-slugger on CommonMark ATX heading text."""
+    title = re.sub(r"[ \t]+#+[ \t]*$", "", title.strip())
+    if re.fullmatch(r"#+", title):
+        return ""
+    spans: list[str] = []
+
+    def _save_code_span(match: re.Match[str]) -> str:
+        inner = match.group(2)
+        if len(inner) >= 2 and inner[0] == " " and inner[-1] == " " and inner.strip(" "):
+            inner = inner[1:-1]
+        spans.append(inner)
+        return f"\x00{len(spans) - 1}\x00"
+
+    plain = CODE_SPAN.sub(_save_code_span, title)
+    plain = re.sub(r"!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", plain)
+    plain = re.sub(r"!?\[([^\]]*)\]\[[^\]]*\]", r"\1", plain)
+    plain = re.sub(r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])", r"\1", plain)
+    plain = re.sub(r"(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)", r"\2", plain)
+    plain = re.sub(r"(\*{1,3}|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", plain)
+    plain = re.sub(r"\x00(\d+)\x00", lambda match: spans[int(match.group(1))], plain)
+    out: list[str] = []
+    for ch in plain.strip().lower():
+        if ch in ("-", "_"):
+            out.append(ch)
+        elif ch == " ":
+            out.append("-")
+        elif unicodedata.category(ch)[0] in ("L", "M", "N"):
+            out.append(ch)
+    return "".join(out)
+
+
+def _markdown_anchors(text: str) -> set[str]:
+    anchors: set[str] = set()
+    occurrences: dict[str, int] = {}
+    fence = ""
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        marker = FENCE.fullmatch(stripped)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2]:
+                fence = ""
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        if re.match(r"^#{1,6}\s+", stripped):
+            base = _heading_slug(re.sub(r"^#{1,6}\s+", "", stripped))
+            if not base:
+                continue
+            if base in occurrences:
+                count = occurrences[base] + 1
+                candidate = f"{base}-{count}"
+                while candidate in occurrences:
+                    count += 1
+                    candidate = f"{base}-{count}"
+                occurrences[base] = count
+                occurrences[candidate] = 0
+                anchors.add(candidate)
+            else:
+                occurrences[base] = 0
+                anchors.add(base)
+    return anchors
+
+
+def _link_faults(
+    root: Path,
+    name: str,
+    text: str,
+    anchor_cache: dict[Path, set[str]],
+) -> list[tuple[int, str]]:
+    """Verify relative Markdown file links and ``#anchor`` fragments resolve inside ``root``."""
+    source = (root / name).resolve()
+    if not source.is_relative_to(root):
+        return []
+    faults: list[tuple[int, str]] = []
+    fence = ""
+    for number, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        marker = FENCE.fullmatch(stripped)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2]:
+                fence = ""
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        for match in MARKDOWN_LINK.finditer(CODE_SPAN.sub("CODE", raw)):
+            target = match.group(1).strip().split()[0]
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            file_part, fragment = target.split("#", 1) if "#" in target else (target, None)
+            dest = (source.parent / file_part).resolve() if file_part else source
+            if not dest.exists():
+                faults.append((number, f'broken relative link: "{target}"'))
+                continue
+            if fragment and dest.suffix == ".md":
+                anchors = anchor_cache.get(dest)
+                if anchors is None:
+                    anchors = _markdown_anchors(_read(dest))
+                    anchor_cache[dest] = anchors
+                if fragment not in anchors and unquote(fragment) not in anchors:
+                    faults.append((number, f'broken heading anchor: "{target}"'))
+    return faults
 
 
 def _blocks(text: str, *, include_tables: bool = False) -> list[tuple[int, str, int | None]]:
@@ -300,10 +410,13 @@ def _read_exempt(text: str | None) -> set[str]:
     return {line for line in (text or "").splitlines() if line and not line.startswith("#")}
 
 
-def _report(documents: dict[str, str], exempt: set[str]) -> int:
+def _report(documents: dict[str, str], exempt: set[str], *, root: Path | None = None) -> int:
     total = 0
+    anchor_cache: dict[Path, set[str]] = {}
     for name, text in sorted(documents.items()):
         faults = check(name, text)
+        if root is not None:
+            faults = sorted(faults + _link_faults(root, name, text, anchor_cache))
         if name not in exempt:
             for line, message in faults:
                 print(f"{name}:{line}: {message}")
@@ -367,9 +480,9 @@ def main(argv: list[str]) -> int:
     mode = argv.pop(0) if argv[:1] in (["--staged"], ["--prune"]) else None
     exempt_path = root / EXEMPT
     if argv:
-        total = _report(_named(root, argv), set())
+        total = _report(_named(root, argv), set(), root=root)
     elif mode == "--staged":
-        total = _report(_staged(root), _read_exempt(_git(root, "show", f":{EXEMPT}")))
+        total = _report(_staged(root), _read_exempt(_git(root, "show", f":{EXEMPT}")), root=root)
     else:
         documents = _tree(root)
         if documents is None:
@@ -378,7 +491,7 @@ def main(argv: list[str]) -> int:
         exempt = _read_exempt(_read(exempt_path) if exempt_path.is_file() else None)
         if mode == "--prune":
             return _prune(exempt_path, documents, exempt)
-        total = _report(documents, exempt)
+        total = _report(documents, exempt, root=root)
         for name in sorted(exempt - documents.keys()):
             print(f"{name}: {EXEMPT} lists it, but the check skips it; run `make doc-style-prune`")
             total += 1

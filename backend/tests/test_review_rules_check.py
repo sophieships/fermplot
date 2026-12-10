@@ -217,3 +217,12 @@ def test_a_malformed_allowlist_entry_reports_its_line(tmp_path, capsys, line, ar
     assert (
         "scripts/review-rules-allowlist.txt:2: invalid allowlist entry" in capsys.readouterr().err
     )
+
+
+def test_tombstone_hasattr_on_imported_symbol_fails_while_local_instance_passes(tmp_path, capsys):
+    bad = "from app import limits\n\ndef test_removed():\n    assert not hasattr(limits, 'OLD')\n"
+    assert _check(tmp_path, bad) == 1
+    assert "tombstone-assert backend/tests/test_things.py::test_removed" in capsys.readouterr().err
+
+    good = "def test_instance():\n    obj = object()\n    assert not hasattr(obj, 'metrics')\n"
+    assert _check(tmp_path, good) == 0

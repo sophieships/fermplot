@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import test_changed  # noqa: E402
+import test_changed
 
 CHANGED_BACKEND_TESTS = [
     "backend/tests/test_profiled_table_upload.py",

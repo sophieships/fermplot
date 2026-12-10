@@ -223,7 +223,7 @@ def cell_time(
     if isinstance(value, datetime):
         stamp = value
     elif isinstance(value, date):
-        stamp = datetime.combine(value, time())  # noqa: DTZ001 - placed in the zone below
+        stamp = datetime.combine(value, time())
     else:
         raise _mismatch(value, "a date and time")
     try:

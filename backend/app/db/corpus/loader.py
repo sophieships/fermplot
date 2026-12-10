@@ -748,7 +748,7 @@ def _settle_source_write(
             retained_paths=write.paths,
             storage_root=storage_root,
         )
-    except Exception as exc:  # noqa: BLE001 - accounting runs after the commit and must not fail it
+    except Exception as exc:  # accounting runs after the commit and must not fail it
         logger.warning(
             "Committed corpus reservation %s requires reconciliation",
             write.reservation_id,
@@ -773,7 +773,7 @@ def _release_failed_write(
             cleaned_paths=cleaned_paths,
             storage_root=storage_root,
         )
-    except Exception as exc:  # noqa: BLE001 - accounting runs after the commit and must not fail it
+    except Exception as exc:  # cleanup runs on failure and must not replace the original error
         logger.warning(
             "Unpublished corpus reservation %s requires reconciliation",
             write.reservation_id,

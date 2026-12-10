@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import test_changed  # noqa: E402
+import test_changed
 
 GRAPH = {
     "app.core.units": set(),
