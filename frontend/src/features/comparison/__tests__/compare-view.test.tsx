@@ -55,7 +55,7 @@ describe('CompareView', () => {
     session.role = 'technician';
     await renderView(<CompareView />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
-    expect(await screen.findByRole('button', { name: 'Save as artifact' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Save as artifact' })).toBeEnabled();
   });
 
   it('shows a metrics failure and retries the catalog request', async () => {

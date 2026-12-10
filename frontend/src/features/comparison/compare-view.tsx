@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
@@ -67,14 +68,6 @@ const AddRunsSheet = dynamic(
 
 const CohortTableSheet = dynamic(
   () => import('./components/cohort-table-sheet').then((module) => module.CohortTableSheet),
-  { loading: () => <></> }
-);
-
-const SaveEvidenceDialog = dynamic(
-  () =>
-    import('@/features/boards/components/save-evidence-dialog').then(
-      (module) => module.SaveEvidenceDialog
-    ),
   { loading: () => <></> }
 );
 
