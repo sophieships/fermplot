@@ -102,7 +102,11 @@ def _split_layout(
     revision_id = body.source_profile_revision_id
     if revision_id is None:
         if body.layout_profile is None:
-            raise Refusal(RefusalKind.INVALID, INVALID_REQUEST)
+            raise Refusal(
+                RefusalKind.INVALID,
+                INVALID_REQUEST,
+                message="Provide a layout_profile or source_profile_revision_id.",
+            )
         return upload_options.parse_layout_document(body.layout_profile), None
     if body.layout_profile is not None:
         raise Refusal(RefusalKind.INVALID, upload_options.LAYOUT_CONFLICT)
@@ -164,7 +168,6 @@ def _interpretations(
             428, "A row's study has no ETag", coded_refusal("precondition_required")
         ),
         **validation_responses(
-            coded_refusal(INVALID_REQUEST),
             coded_refusal(upload_options.LAYOUT_CONFLICT),
             coded_refusal(LAYOUT_NOT_MATCHED),
             *upload_options.LAYOUT_DOCUMENT_REFUSALS,

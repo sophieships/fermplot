@@ -251,6 +251,24 @@ def test_pin_upload_layout_refusal(upload_environment):
     )
 
 
+def test_pin_split_without_layout(upload_environment):
+    path = "/api/source-files/{source_file_id}/split"
+    operation = schema[path]["post"]
+    case = operation.Case(
+        path_parameters={"source_file_id": _staged_source(upload_environment)},
+        body={"rows": [{"series": "0", "destination": None, "new_run_name": ""}]},
+        media_type="application/json",
+        headers=keyed({}),
+    )
+
+    response = check_case(case, upload_environment)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (
+        422,
+        "invalid_source_file_split_request",
+    )
+
+
 STAGED_PINS = {
     "stage-type": (
         "POST",
