@@ -23,9 +23,6 @@ if str(PROJECT_ROOT) not in sys.path:
 for _credential in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
     os.environ.pop(_credential, None)
 
-# The app selects its middleware at import time, before test fixtures run.
-os.environ["ENV"] = "production"
-
 from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
 )
@@ -72,6 +69,10 @@ else:
 # before any application module can observe them.
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
 os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
+
+# The app selects its middleware at import time, before fixtures change ENV.
+os.environ["ENV"] = "production"
+from app.main import app  # noqa: E402
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -290,7 +291,6 @@ def client():
         import magic  # noqa: F401
     except ImportError as exc:
         pytest.skip(f"libmagic not available: {exc}")
-    from app.main import app
 
     return TestClient(app)
 
@@ -382,7 +382,6 @@ def api_client():
     from app.core.auth import require_auth
     from app.core.authorization import get_authorization_context
     from app.db.database import get_db, get_scientific_db
-    from app.main import app
 
     restore = dict(app.dependency_overrides)
     stack = ExitStack()
