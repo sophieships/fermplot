@@ -7,6 +7,7 @@ import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality
 import { humanizeCode } from '@/lib/status';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import {
+  SERIES_DEFAULT_POINT_BUDGET,
   SERIES_MAX_POINT_BUDGET,
   SERIES_MIN_POINT_BUDGET,
 } from '@/lib/validation/scientific-queries.schema';
@@ -105,8 +106,9 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const acquisitionIds = [...new Set(resolved.map((descriptor) => descriptor.acquisition.id))];
   const quality = selection.showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER;
 
+  const byTreatment = comparison.request.group_by === 'treatment';
   const refusals: string[] = [];
-  if (comparison.request.group_by === 'treatment') {
+  if (byTreatment) {
     refusals.push('The saved selection contains individual runs. Treatment grouping is not saved.');
   }
   const assays = named.filter(({ descriptor }) => descriptor.acquisition.source_kind === 'assay');
@@ -140,14 +142,16 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
       );
     }
   }
-  if (comparison.series.some((series) => series.downsampled)) {
+  if (!byTreatment && comparison.series.some((series) => series.downsampled)) {
     refusals.push(
       'Some series on screen are downsampled for display. The artifact records the point budget it is saved with, and the scientific values are computed before any reduction.'
     );
   }
 
   const empty = emptyDraft('timeseries:v1') as TimeseriesDraft;
-  const budget = comparison.request.max_points_per_series;
+  const budget = byTreatment
+    ? SERIES_DEFAULT_POINT_BUDGET
+    : comparison.request.max_points_per_series;
   const expressible = budget >= SERIES_MIN_POINT_BUDGET && budget <= SERIES_MAX_POINT_BUDGET;
   if (!expressible) {
     refusals.push(

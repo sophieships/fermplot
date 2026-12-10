@@ -258,10 +258,16 @@ describe('Experiment page', () => {
     );
   });
 
-  it('opens Compare by treatment with all 28 home runs across the Runs pages', async () => {
+  it.each([
+    { name: 'nine treatments', sizes: [4, 4, 4, 4, 4, 2, 2, 2, 2] },
+    {
+      name: 'twelve occupied treatments',
+      sizes: [0, ...Array.from({ length: 8 }, () => 2), ...Array.from({ length: 4 }, () => 3)],
+    },
+  ])('opens Compare by treatment with all 28 home runs in $name', async ({ sizes }) => {
     const runs = Array.from({ length: 28 }, (_, index) => run(index + 1));
     serveRuns(runs);
-    serveTreatments(experimentId, [4, 4, 4, 4, 4, 2, 2, 2, 2]);
+    serveTreatments(experimentId, sizes);
     const { router } = await renderWithProviders(
       <ExperimentDetailView experimentId={experimentId} />
     );
@@ -274,14 +280,23 @@ describe('Experiment page', () => {
     expect(search.get('group')).toBe('treatment');
   });
 
-  it('disables Compare by treatment when more than 48 home runs would be selected', async () => {
-    serveRuns(Array.from({ length: 49 }, (_, index) => run(index + 1)));
-    serveTreatments(experimentId, [49]);
+  it.each([
+    { name: '49 home runs', runCount: 49, sizes: [49] },
+    {
+      name: '32 home runs in 16 treatments',
+      runCount: 32,
+      sizes: Array.from({ length: 16 }, () => 2),
+    },
+  ])('disables Compare by treatment for $name', async ({ runCount, sizes }) => {
+    serveRuns(Array.from({ length: runCount }, (_, index) => run(index + 1)));
+    serveTreatments(experimentId, sizes);
     await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
     await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
     const action = await screen.findByRole('button', { name: 'Compare by treatment' });
     expect(action).toBeDisabled();
-    expect(action).toHaveAccessibleDescription('Compare by treatment accepts up to 48 runs.');
+    expect(action).toHaveAccessibleDescription(
+      'Treatment comparisons accept up to 48 runs and 12 treatments.'
+    );
   });
 
   it('never hands Compare a subset when the experiment has more runs than it takes', async () => {

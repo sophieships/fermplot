@@ -38,19 +38,23 @@ function requireDraft(selection: CompareSelection) {
 }
 
 describe('save evidence from Compare', () => {
-  it('keeps individual run and acquisition identities in a treatment selection', () => {
+  it('builds the same draft for treatment and per-run comparisons of the same runs', () => {
     const base = comparison();
-    const grouped = comparison({ request: { ...base.request, group_by: 'treatment' } });
+    const series = base.series.map((entry) => ({ ...entry, original_point_count: 600 }));
+    const perRun = comparison({
+      request: { ...base.request, group_by: 'run', max_points_per_series: 1000 },
+      series,
+    });
+    const grouped = comparison({
+      request: { ...base.request, group_by: 'treatment', max_points_per_series: 300 },
+      series: series.map((entry) => ({ ...entry, downsampled: true })),
+    });
+
     const saved = requireDraft(selection({ comparison: grouped }));
-    const result = buildArtifactSpec(saved.draft);
-    if (!result.valid || result.spec.kind !== 'timeseries:v1') throw new Error('Invalid draft');
-    expect(result.spec.query.run_ids).toEqual(payload.series.map(({ run_id }) => run_id));
-    expect(result.spec.query.acquisition_ids).toEqual(
-      payload.series.map(({ descriptor }) => descriptor.acquisition.id)
-    );
-    expect(saved.refusals).toContain(
-      'The saved selection contains individual runs. Treatment grouping is not saved.'
-    );
+    expect(saved.draft).toEqual(requireDraft(selection({ comparison: perRun })).draft);
+    expect(saved.refusals).toEqual([
+      'The saved selection contains individual runs. Treatment grouping is not saved.',
+    ]);
   });
 
   it('refuses a treatment selection with more than twelve runs', () => {

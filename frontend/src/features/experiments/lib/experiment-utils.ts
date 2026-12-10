@@ -20,10 +20,14 @@ export function compareLink(runIds: readonly string[], group?: 'treatment') {
   return linkOptions({ to: '/analytics/compare', search: { runs: runIds.join(','), group } });
 }
 
-export function homeTreatmentRunIds(treatments: readonly components['schemas']['TreatmentRead'][]) {
-  return [
-    ...new Set(
-      treatments.flatMap(({ kind, run_ids }) => (kind === 'reference_run' ? [] : run_ids))
-    ),
-  ];
+export function homeTreatmentSelection(
+  treatments: readonly components['schemas']['TreatmentRead'][]
+) {
+  const home = treatments.filter(
+    ({ kind, run_ids }) => kind !== 'reference_run' && run_ids.length > 0
+  );
+  return {
+    runIds: [...new Set(home.flatMap(({ run_ids }) => run_ids))],
+    treatmentCount: home.length,
+  };
 }

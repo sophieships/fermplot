@@ -305,7 +305,6 @@ describe('Compare treatment controls', () => {
     expect(menu.getByRole('menuitem', { name: 'Export CSV, 1 treatment' })).toBeEnabled();
     await user.click(menu.getByRole('menuitem', { name: 'View as table' }));
     const table = await screen.findByRole('dialog');
-    expect(table).toHaveAccessibleDescription(/interpolated linearly.*4 × their median interval/);
     expect(
       within(table).getByRole('row', { name: /Setpoint 1.*3.*4.1.*3.70 to 4.50 · range/ })
     ).toBeVisible();

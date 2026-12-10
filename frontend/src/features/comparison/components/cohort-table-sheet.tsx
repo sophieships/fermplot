@@ -113,7 +113,11 @@ function TreatmentTableSheet({
       onOpenChange={onOpenChange}
       testId="cohort-table-sheet"
       title={<PanelTableTitle panel={panel} />}
-      description={`Each run is interpolated linearly between its two nearest readings and never extrapolated. Measurement readings break at gaps longer than 4 × their median interval. Mean and SD (n − 1) over the runs with a value at each time.${all.length > rows.length ? ` First ${formatCount(rows.length)} of ${formatCount(all.length)} rows. Export the panel as CSV for all of them.` : ''}`}
+      description={
+        all.length > rows.length
+          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} rows. Export the panel as CSV for all of them.`
+          : ''
+      }
       columns={columns}
       data={rows}
     />

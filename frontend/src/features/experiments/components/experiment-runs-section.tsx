@@ -12,11 +12,16 @@ import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
-import { MAX_COMPARISON_RUNS, MAX_TREATMENT_RUNS } from '@/lib/validation/runs.schema';
+import {
+  MAX_COMPARISON_RUNS,
+  MAX_TREATMENT_RUNS,
+  MAX_TREATMENTS,
+  TREATMENT_COMPARISON_LIMIT_MESSAGE,
+} from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from '../hooks/use-experiment-runs';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { compareLink, experimentRunsLink, homeTreatmentRunIds } from '../lib/experiment-utils';
+import { compareLink, experimentRunsLink, homeTreatmentSelection } from '../lib/experiment-utils';
 import { ExperimentRunBinding } from './experiment-run-binding';
 import { ExperimentRunUnassign } from './experiment-run-unassign';
 import { ExperimentRunsTable } from './experiment-runs-table';
@@ -96,7 +101,11 @@ function RunsSection({
     ...experimentTreatmentsQueryOptions(scopeKey, experiment.id),
     enabled: total > 0,
   });
-  const homeIds = homeTreatmentRunIds(treatments.isError ? [] : (treatments.data ?? []));
+  const { runIds: homeIds, treatmentCount } = homeTreatmentSelection(
+    treatments.isError ? [] : (treatments.data ?? [])
+  );
+  const treatmentLimitExceeded =
+    homeIds.length > MAX_TREATMENT_RUNS || treatmentCount > MAX_TREATMENTS;
   const treatmentLimitId = useId();
   const navigate = useNavigate();
 
@@ -167,13 +176,13 @@ function RunsSection({
             </Link>
           </p>
         ) : null}
-        {homeIds.length > MAX_TREATMENT_RUNS ? (
+        {treatmentLimitExceeded ? (
           <>
             <Button size="sm" disabled aria-describedby={treatmentLimitId}>
               Compare by treatment
             </Button>
             <span id={treatmentLimitId} className="text-xs text-muted-foreground">
-              Compare by treatment accepts up to {MAX_TREATMENT_RUNS} runs.
+              {TREATMENT_COMPARISON_LIMIT_MESSAGE}
             </span>
           </>
         ) : homeIds.length > 0 ? (
