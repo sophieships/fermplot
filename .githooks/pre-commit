@@ -25,10 +25,30 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
     fi
     if [ -x "$ROOT/backend/.venv/bin/ruff" ]; then
         staged_backend_py=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR \
-            | grep -E '^backend/(app|tests|scripts)/.*\.py$' | sed 's|^backend/||' || true)
+            | grep -E '^backend/(app|tests|scripts)/.*\.py$' || true)
         if [ -n "$staged_backend_py" ]; then
-            # shellcheck disable=SC2086 # backend paths contain no spaces
-            (cd "$ROOT/backend" && .venv/bin/ruff check $staged_backend_py) || exit 1
+            ruff_bin="$ROOT/backend/.venv/bin/ruff"
+            # Lint each staged blob, not the working copy, with the same configs CI runs.
+            (
+                cd "$ROOT/backend" || exit 1
+                rc=0
+                while IFS= read -r path; do
+                    rel="${path#backend/}"
+                    git -C "$ROOT" show ":$path" \
+                        | "$ruff_bin" check -q --config pyproject.toml --stdin-filename "$rel" - || rc=1
+                    case "$rel" in
+                        app/*)
+                            git -C "$ROOT" show ":$path" \
+                                | "$ruff_bin" check -q --config ruff-clock.toml --stdin-filename "$rel" - || rc=1
+                            ;;
+                    esac
+                    git -C "$ROOT" show ":$path" \
+                        | "$ruff_bin" check -q --config ruff-engines.toml --stdin-filename "$rel" - || rc=1
+                done <<EOF
+$staged_backend_py
+EOF
+                exit "$rc"
+            ) || exit 1
         fi
     fi
 fi
