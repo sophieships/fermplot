@@ -54,6 +54,8 @@ def _integer_branches(schema, field, config, wrappers=()):
             yield from _integer_branches(schema["values_schema"], f"{field}[]", config)
     elif kind == "json-or-python":
         yield from _integer_branches(schema["python_schema"], field, config, wrappers)
+    elif kind == "missing-sentinel" and "schema" in schema:
+        yield from _integer_branches(schema["schema"], field, config, (*wrappers, schema))
     elif kind in {"function-before", "function-after", "function-wrap", "default", "nullable"}:
         if schema.get("json_schema_input_schema", {}).get("type") == "str":
             for _ in range(_int_nodes(schema["schema"])):
