@@ -630,7 +630,7 @@ describe('CompareView', () => {
     expect(
       document.getElementById(sheet.getAttribute('aria-describedby') as string)
     ).not.toBeEmptyDOMElement();
-    const rows = within(sheet).getAllByTestId('run-result-row');
+    const rows = await within(sheet).findAllByTestId('run-result-row');
     await user.click(rows[1]);
     await user.click(within(sheet).getByTestId('apply-cohort'));
 

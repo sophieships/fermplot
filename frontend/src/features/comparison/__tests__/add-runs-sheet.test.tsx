@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
+import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 
 vi.mock(
@@ -29,6 +30,7 @@ vi.mock('@/providers/auth-provider', () => ({
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 import type { CohortRun } from '../components/cohort-strip';
 
@@ -57,6 +59,25 @@ function run(index: number, experimentId: string | null = SCALE_UP): RunListItem
 }
 
 const LIBRARY = [run(1), run(2), run(3, DOE), run(4, DOE)];
+const fetchTreatments = vi.fn<typeof fetch>();
+const methanol: components['schemas']['TreatmentFactorValue'] = {
+  factor_id: 'methanol-factor',
+  factor_version_id: 'methanol-version',
+  factor_name: 'Methanol setpoint',
+  value_numeric: '1.5',
+  value_categorical: null,
+  unit_id: 'grams-per-litre',
+  unit_symbol: 'g/L',
+  dimensionless: false,
+};
+
+function treatmentPage(
+  treatments: components['schemas']['TreatmentRead'][],
+  offset = 0,
+  total = treatments.length
+) {
+  return jsonResponse({ treatments, offset, total, limit: 1 });
+}
 
 function cohortOf(count: number): CohortRun[] {
   return LIBRARY.slice(0, count).map((entry, index) => ({
@@ -92,6 +113,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal('fetch', fetchTreatments);
+  fetchTreatments.mockImplementation(async () => treatmentPage([]));
   vi.mocked(runsAPI.list).mockResolvedValue({
     runs: LIBRARY,
     total: LIBRARY.length,
@@ -118,6 +141,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -128,6 +152,74 @@ async function rows() {
 function checkboxFor(name: string) {
   return screen.getByRole('checkbox', { name });
 }
+
+describe('factor values', () => {
+  it('shows numeric values with units and categorical values for runs across treatment pages', async () => {
+    fetchTreatments.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      if (!url.pathname.endsWith(`/${SCALE_UP}/treatments`)) return treatmentPage([]);
+      const offset = Number(url.searchParams.get('offset'));
+      return treatmentPage(
+        [
+          {
+            id: `treatment-${offset}`,
+            kind: 'planned',
+            label: 'Treatment',
+            run_ids: [LIBRARY[offset].id],
+            factor_values: [
+              { ...methanol, value_numeric: offset === 0 ? '0.5' : '1.5' },
+              {
+                factor_id: 'strain-factor',
+                factor_version_id: 'strain-version',
+                factor_name: 'Strain',
+                value_numeric: null,
+                value_categorical: 'A',
+                unit_id: null,
+                unit_symbol: null,
+                dimensionless: true,
+              },
+            ],
+          },
+        ],
+        offset,
+        2
+      );
+    });
+    renderSheet([]);
+
+    const [first, second, otherExperiment] = await rows();
+    expect(await within(first).findByText('Methanol setpoint 0.5 g/L · Strain A')).toBeVisible();
+    expect(await within(second).findByText('Methanol setpoint 1.5 g/L · Strain A')).toBeVisible();
+    expect(within(otherExperiment).queryByText(/Methanol setpoint/)).not.toBeInTheDocument();
+  });
+
+  it('shows no factor values for a run outside an experiment', async () => {
+    const ungrouped = run(2, null);
+    vi.mocked(runsAPI.list).mockResolvedValue({
+      runs: [LIBRARY[0], ungrouped],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+    fetchTreatments.mockImplementation(async () =>
+      treatmentPage([
+        {
+          id: 'treatment-0',
+          kind: 'planned',
+          label: 'Treatment',
+          run_ids: [LIBRARY[0].id],
+          factor_values: [methanol],
+        },
+      ])
+    );
+    renderSheet([]);
+
+    const [bound, outside] = await rows();
+    expect(await within(bound).findByText('Methanol setpoint 1.5 g/L')).toBeVisible();
+    expect(within(outside).getByRole('checkbox', { name: ungrouped.name })).toBeVisible();
+    expect(within(outside).queryByText(/Methanol setpoint/)).not.toBeInTheDocument();
+  });
+});
 
 describe('the cohort cap', () => {
   it('says nothing about a cap below it', async () => {
