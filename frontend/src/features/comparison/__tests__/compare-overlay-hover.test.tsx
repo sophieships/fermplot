@@ -1,11 +1,15 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { seriesOf } from '@/__tests__/chart-series';
+import { gapAwareSeries } from '@/lib/chart-rules';
 import type { CohortPanel } from '../lib/compare-cohort';
+import type { CompareOverlayOption } from '../lib/compare-overlay-option';
 import { cohortSample, runAPanel } from './cohort-panel-fixtures';
 
 const chart = {
   dispatched: [] as unknown[],
   handlers: {} as Record<string, () => void>,
+  option: {} as CompareOverlayOption,
 };
 
 // happy-dom cannot paint a canvas. The chart maps 10 px to an hour from the 44 px y gutter
@@ -16,11 +20,14 @@ vi.mock('echarts-for-react/lib/core', async () => {
     default: function Chart({
       onChartReady,
       onEvents,
+      option,
     }: {
       onChartReady: (instance: unknown) => void;
       onEvents: Record<string, () => void>;
+      option: CompareOverlayOption;
     }) {
       chart.handlers = onEvents;
+      chart.option = option;
       useLayoutEffect(() => {
         onChartReady({
           isDisposed: () => false,
@@ -54,14 +61,28 @@ afterEach(() => {
 });
 
 function titerPanel(): CohortPanel {
-  return runAPanel(
+  const panel = runAPanel(
     { code: 'titer', name: 'Titer', unit: 'g/L' },
     [
-      cohortSample({ hours: 2, timeHours: 2, value: 1 }),
+      cohortSample({ hours: 1, timeHours: 1, value: 0.5 }),
+      cohortSample({ hours: 2, timeHours: 2, value: 1, gapAfter: true }),
       cohortSample({ hours: 8, timeHours: 8, value: 4 }),
     ],
     [0, 5]
   );
+  const [run] = panel.series;
+  return {
+    ...panel,
+    series: [
+      {
+        ...run,
+        ...gapAwareSeries(
+          run.points,
+          run.samples.map((sample) => sample.gapAfter)
+        ),
+      },
+    ],
+  };
 }
 
 function lastCursorHours(): number | null {
@@ -114,4 +135,22 @@ it('clears the card when a zoom moves the time under the pointer', () => {
 
   expect(screen.queryByTestId('metric-hover-card')).not.toBeInTheDocument();
   expect(lastCursorHours()).toBeNull();
+});
+
+it('snaps to the isolated reading after a gap and shows it once in the card', () => {
+  const overlay = renderOverlay();
+  expect(seriesOf(chart.option).filter((entry) => entry.type === 'scatter')).toMatchObject([
+    {
+      name: 'run_a — Titer',
+      data: [[8, 4]],
+      symbol: 'circle',
+      tooltip: { show: false },
+    },
+  ]);
+  fireEvent.mouseMove(overlay, { clientX: 124, clientY: 100 });
+
+  const card = within(screen.getByTestId('metric-hover-card'));
+  expect(lastCursorHours()).toBe(8);
+  expect(card.getAllByText('run_a · Titer')).toHaveLength(1);
+  expect(card.getByTestId('hover-row-value-titer')).toHaveTextContent('4 g/L');
 });

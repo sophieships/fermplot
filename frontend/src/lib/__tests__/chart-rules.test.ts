@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baseSeries, baseValueAxis, gapAwareSeries } from '../chart-rules';
+import { baseSeries, baseValueAxis, gapAwareSeries, isolatedPoints } from '../chart-rules';
 
 describe('chart rules', () => {
   it('hands out a new object each call', () => {
@@ -42,5 +42,26 @@ describe('chart rules', () => {
       points,
       gapSpans: [],
     });
+  });
+
+  it('finds only readings bounded by gaps or the ends of the series', () => {
+    expect(
+      isolatedPoints([
+        [0, 1],
+        [1, null],
+        [2, 2],
+        [3, 3],
+        [4, null],
+        [5, 4],
+        [6, null],
+        [7, 0],
+      ])
+    ).toEqual([
+      [0, 1],
+      [5, 4],
+      [7, 0],
+    ]);
+    expect(isolatedPoints([[0, 2]])).toEqual([[0, 2]]);
+    expect(isolatedPoints([])).toEqual([]);
   });
 });

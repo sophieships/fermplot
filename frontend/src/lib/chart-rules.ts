@@ -42,6 +42,15 @@ export function gapAwareSeries(
   return { points: chartPoints, gapSpans };
 }
 
+/** Retained readings with no line segment on either side. */
+export function isolatedPoints(points: readonly [number, number | null][]): [number, number][] {
+  return points.flatMap(([hours, value], index) =>
+    value != null && points[index - 1]?.[1] == null && points[index + 1]?.[1] == null
+      ? [[hours, value]]
+      : []
+  );
+}
+
 export function baseSeries(): { smooth: false; connectNulls: false } {
   return { smooth: false, connectNulls: false };
 }

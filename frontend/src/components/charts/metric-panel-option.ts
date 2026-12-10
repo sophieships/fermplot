@@ -42,6 +42,7 @@ import {
   flaggedAssaySeries,
   flaggedPointSeries,
 } from './flagged-markers';
+import { isolatedPointSeries, LINE_SYMBOL_SIZE_PX } from './isolated-point-markers';
 import {
   type EventAnnotationSeries,
   eventAnnotationSeries,
@@ -467,11 +468,10 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
     name: entry.name,
     type: 'line',
     data: entry.points.map(([hours, value]) => [hours, value]),
-    // With showSymbol false ECharts still draws the point under the axis pointer, so
-    // symbolSize is the cursor dot.
+    // ECharts uses the line symbol for the cursor dot even with showSymbol false.
     showSymbol: false,
     symbol: 'circle',
-    symbolSize: 6,
+    symbolSize: LINE_SYMBOL_SIZE_PX,
     lineStyle: dash
       ? { width: SERIES_LINE_WIDTH_PX, type: dash, cap: 'round' }
       : { width: SERIES_LINE_WIDTH_PX },
@@ -653,6 +653,13 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     },
     series: [
       ...plotted.map((entry) => dimSeries(lineSeries(entry, theme), entry.dimmed)),
+      ...plotted.flatMap((entry) =>
+        isolatedPointSeries(
+          entry.points,
+          { name: entry.name, color: panelSlotColor(entry.slot, theme) },
+          entry.flaggedPoints
+        ).map((series) => dimSeries(series, entry.dimmed))
+      ),
       ...plotted.flatMap((entry) =>
         assaySeries(entry, theme).map((series) => dimSeries(series, entry.dimmed))
       ),

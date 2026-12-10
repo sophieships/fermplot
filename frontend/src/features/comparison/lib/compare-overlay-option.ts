@@ -15,6 +15,10 @@ import {
 } from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import {
+  isolatedPointSeries,
+  LINE_SYMBOL_SIZE_PX,
+} from '@/components/charts/isolated-point-markers';
+import {
   AXIS_NAME_SIZE_PX,
   assaySeries,
   axisOriginCandidates,
@@ -108,14 +112,6 @@ export function nearestOverlayHours(
 
 /** The second plotted metric's line; the legend draws the same pattern. */
 export const SECOND_METRIC_DASH: [number, number] = [3, 2.5];
-
-function plottablePointCount(points: readonly [number, number | null][]): number {
-  let count = 0;
-  for (const [, value] of points) {
-    if (value !== null && Number.isFinite(value)) count += 1;
-  }
-  return count;
-}
 
 export interface CompareOverlayInput {
   panels: readonly CohortPlot[];
@@ -355,11 +351,9 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
               type: 'line',
               yAxisIndex: axisIndex,
               data: entry.points.map(([hours, value]) => [hours, value]),
-              // A line needs two points. With symbols off, a run with one reading drew nothing at all
-              // and was missing from the chart while present in the strip and the table.
-              showSymbol: plottablePointCount(entry.points) === 1,
+              showSymbol: false,
               symbol: 'circle',
-              symbolSize: 6,
+              symbolSize: LINE_SYMBOL_SIZE_PX,
               lineStyle: dash ? { width, type: dash } : { width },
               itemStyle: { color },
               emphasis: {
@@ -380,9 +374,13 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
     group.flatMap((panel) =>
       panel.series.flatMap((entry) => {
         const name = `${entry.seriesName} — ${panel.name}`;
+        const color = panelSlotColor(entry.slot, theme);
         const points = panel.offline
           ? assaySeries({ ...entry, name }, theme)
-          : flaggedPointSeries(name, entry.flaggedPoints, panelSlotColor(entry.slot, theme));
+          : [
+              ...isolatedPointSeries(entry.points, { name, color }, entry.flaggedPoints),
+              ...flaggedPointSeries(name, entry.flaggedPoints, color),
+            ];
         return points.map((series) =>
           dimSeries({ ...series, yAxisIndex: axisIndex }, dimmed(entry.runId))
         );
