@@ -21,7 +21,12 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
 import { NO_VALUE } from '@/lib/format-measurement';
-import { formatTimestamp, formatTimestampIn, timestampTitle } from '@/lib/format-timestamp';
+import {
+  formatTimestamp,
+  formatTimestampIn,
+  resolveTimeZone,
+  timestampTitle,
+} from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
 
@@ -91,8 +96,8 @@ export function OverviewTab({ run }: { run: RunDetail }) {
   const detailLabelClassName = 'min-w-0 max-w-full break-words text-muted-foreground';
   const detailValueClassName =
     'mt-0.5 min-w-0 max-w-full break-words [overflow-wrap:anywhere] font-medium';
-  const showViewerTime =
-    run.timezone && run.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const runTimeZone = resolveTimeZone(run.timezone);
+  const showViewerTime = runTimeZone !== null && !runTimeZone.isLocal;
   const runTimes = [
     ['Start time', run.run_start_ts_utc],
     ['End time', run.run_end_ts_utc],
@@ -150,10 +155,10 @@ export function OverviewTab({ run }: { run: RunDetail }) {
                 <dt className={detailLabelClassName}>{label}</dt>
                 <dd
                   className={detailValueClassName}
-                  title={run.timezone ? undefined : timestampTitle(timestamp)}
+                  title={showViewerTime ? undefined : timestampTitle(timestamp)}
                 >
-                  {run.timezone
-                    ? formatTimestampIn(timestamp, run.timezone)
+                  {runTimeZone
+                    ? formatTimestampIn(timestamp, runTimeZone.timeZone)
                     : formatTimestamp(timestamp)}
                   {showViewerTime && timestamp && (
                     <span

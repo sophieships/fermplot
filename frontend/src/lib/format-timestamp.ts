@@ -38,6 +38,34 @@ function formatIn(date: Date, style: TimestampStyle, timeZone?: string): string 
 
 const ZONE_NAME_FORMAT = new Intl.DateTimeFormat('en-GB', ZONE);
 
+interface ZonedDateTime {
+  equals(other: ZonedDateTime): boolean;
+}
+
+declare const Temporal: { ZonedDateTime: new (epoch: bigint, timeZone: string) => ZonedDateTime };
+
+export function resolveTimeZone(
+  timeZone: string | null | undefined
+): { timeZone: string; isLocal: boolean } | null {
+  if (!timeZone) return null;
+  try {
+    const resolved = new Intl.DateTimeFormat('en-GB', { timeZone }).resolvedOptions().timeZone;
+    const local = new Intl.DateTimeFormat('en-GB').resolvedOptions().timeZone;
+    return { timeZone: resolved, isLocal: sameTimeZone(resolved, local) };
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return null;
+  }
+}
+
+function sameTimeZone(first: string, second: string): boolean {
+  if (first === second) return true;
+  // Temporal canonicalizes aliases that some browsers preserve in resolvedOptions().
+  if (typeof Temporal === 'undefined') return false;
+  const epoch = BigInt(0);
+  return new Temporal.ZonedDateTime(epoch, first).equals(new Temporal.ZonedDateTime(epoch, second));
+}
+
 function toDate(value: string | Date | null | undefined): Date | null {
   if (value === null || value === undefined || value === '') return null;
   const date = value instanceof Date ? value : new Date(value);
