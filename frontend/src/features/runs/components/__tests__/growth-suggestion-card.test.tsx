@@ -67,7 +67,7 @@ describe('GrowthSuggestionCard', () => {
     read.mockResolvedValue(fixtureSuggestedGrowth());
   });
 
-  it('shows the exploratory rate and fit diagnostics without uncertainty', async () => {
+  it('shows the exploratory rate and fit diagnostics', async () => {
     renderCard();
 
     const result = await screen.findByTestId('growth-suggestion-result');
@@ -76,10 +76,11 @@ describe('GrowthSuggestionCard', () => {
     expect(result).toHaveTextContent('Exploratory log-linear rate of Dry Cell Weight0.4167 1/h');
     expect(result).toHaveTextContent('Doubling time of Dry Cell Weight1.664 h');
     expect(result).toHaveTextContent('R²0.9988');
+    expect(result).toHaveTextContent('Standard error0.004 1/h');
     expect(result).toHaveTextContent('n6');
-    expect(screen.getByTestId('growth-suggestion-card')).not.toHaveTextContent(
-      /standard error|interval|±|\b0\.004\b/i
-    );
+    expect(
+      screen.queryByText('Window starts at the first reading and may include lag.')
+    ).toBeNull();
     expect(
       screen.getByText(
         'Feed dilution makes a concentration rate read low, and evaporation makes it read high.'
@@ -87,6 +88,18 @@ describe('GrowthSuggestionCard', () => {
     ).toBeVisible();
     expect(screen.getByText('Suggested from the data. Not declared and not saved.')).toBeVisible();
     expect(screen.getByRole('combobox', { name: 'Metric' })).toHaveTextContent('Dry Cell Weight');
+  });
+
+  it('flags a window that starts at the first reading', async () => {
+    renderCardWith(
+      fixtureSuggestedGrowth({
+        window: { start_hours: 0, end_hours: 6.5, starts_at_first_reading: true },
+      })
+    );
+
+    expect(
+      await screen.findByText('Window starts at the first reading and may include lag.')
+    ).toBeVisible();
   });
 
   it('says why a chosen window has no rate', async () => {
@@ -98,6 +111,7 @@ describe('GrowthSuggestionCard', () => {
         value: null,
         doubling_time_hours: null,
         r_squared: null,
+        standard_error: null,
         outcome: 'missing',
         reason: 'insufficient_points',
       },
@@ -109,6 +123,7 @@ describe('GrowthSuggestionCard', () => {
       'Log-linear rate of Dry Cell WeightNo rate: insufficient_points'
     );
     expect(result).toHaveTextContent('Doubling time of Dry Cell Weight--');
+    expect(result).toHaveTextContent('Standard error--');
   });
 
   it('shows no number when the search finds no window', async () => {

@@ -45533,11 +45533,16 @@
           "start_hours": {
             "title": "Start Hours",
             "type": "number"
+          },
+          "starts_at_first_reading": {
+            "title": "Starts At First Reading",
+            "type": "boolean"
           }
         },
         "required": [
           "start_hours",
-          "end_hours"
+          "end_hours",
+          "starts_at_first_reading"
         ],
         "title": "SuggestionWindow",
         "type": "object"

@@ -58,7 +58,7 @@ export function fixtureSuggestedGrowth(
     metric: DCW_METRIC,
     acquisition: fixtureSuggestionAcquisition('123e4567-e89b-42d3-a456-426614174020'),
     unit: 'g/L',
-    window: { start_hours: 2, end_hours: 6.5 },
+    window: { start_hours: 2, end_hours: 6.5, starts_at_first_reading: false },
     rate: {
       value: 0.416666,
       unit: '1/h',

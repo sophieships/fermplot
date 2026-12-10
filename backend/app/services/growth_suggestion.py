@@ -53,6 +53,10 @@ class GrowthSuggestion:
         return self.window.nonpositive_excluded
 
     @property
+    def starts_at_first_reading(self) -> bool:
+        return self.window.starts_at_first_reading
+
+    @property
     def doubling_time_hours(self) -> float | None:
         """Hours in which the fitted biomass doubles, None without a positive rate."""
         if self.rate is None or self.rate.value is None or self.rate.value <= 0:

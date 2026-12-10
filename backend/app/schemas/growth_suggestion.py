@@ -31,6 +31,7 @@ class SuggestionWindow(Closed):
 
     start_hours: float
     end_hours: float
+    starts_at_first_reading: bool
 
 
 class SuggestionRate(Closed, ResponseModel):

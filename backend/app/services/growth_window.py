@@ -28,6 +28,7 @@ class GrowthWindow:
     end_hours: float | None
     nonpositive_excluded: int
     budget_exceeded: bool = False
+    starts_at_first_reading: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +127,13 @@ def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
     starts, ends = starts[qualifies], ends[qualifies]
     slopes = sxy[qualifies] / sxx[qualifies]
     chosen = np.flatnonzero(slopes >= slopes.max() * (1 - SLOPE_TIE_TOLERANCE))[0]
-    return GrowthWindow(float(distinct[starts[chosen]]), float(distinct[ends[chosen]]), nonpositive)
+    start_hours = float(distinct[starts[chosen]])
+    return GrowthWindow(
+        start_hours,
+        float(distinct[ends[chosen]]),
+        nonpositive,
+        starts_at_first_reading=start_hours <= points[0][0],
+    )
 
 
 def _shortest_doubling_windows(

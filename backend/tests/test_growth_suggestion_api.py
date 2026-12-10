@@ -69,7 +69,11 @@ def test_one_biomass_series_gets_a_window_and_the_evaluators_rate(client, auth):
     assert body["metric"]["code"] == "dry_cell_weight"
     assert body["unit"] == "g/L"
     assert body["acquisition"]["run_id"] == run_id
-    assert body["window"] == {"start_hours": 0.0, "end_hours": 4.0}
+    assert body["window"] == {
+        "start_hours": 0.0,
+        "end_hours": 4.0,
+        "starts_at_first_reading": True,
+    }
     assert body["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
     assert body["rate"]["doubling_time_hours"] == pytest.approx(1.7328679513998633, rel=1e-9)
     assert body["rate"]["r_squared"] == pytest.approx(1.0, rel=1e-9)
@@ -223,10 +227,18 @@ def test_assay_only_dry_cell_weight_gets_a_window(client, auth):
     assert body["metric"]["code"] == "dry_cell_weight"
     assert body["available_metrics"] == [body["metric"]]
     assert body["unit"] == "g/L"
-    assert body["window"] == {"start_hours": 1.0, "end_hours": 5.0}
+    assert body["window"] == {
+        "start_hours": 1.0,
+        "end_hours": 5.0,
+        "starts_at_first_reading": True,
+    }
     assert body["rate"]["value"] == pytest.approx(0.4)
     assert body["accounting"]["quality_excluded"] == 1
-    assert with_suspect["window"] == {"start_hours": 0.0, "end_hours": 4.0}
+    assert with_suspect["window"] == {
+        "start_hours": 0.0,
+        "end_hours": 4.0,
+        "starts_at_first_reading": True,
+    }
 
 
 def test_corpus_run_offers_assay_dry_weight_and_channel_optical_density(client, auth, tmp_path):
@@ -332,9 +344,17 @@ def test_a_point_override_changes_the_suggestion(client, auth):
     _curate(client, auth, "mark-invalid", points=[_point(source, DCW, 3)])
     marked = _suggested(client, auth, run_id)
 
-    assert edited["window"] == {"start_hours": 1.0, "end_hours": 5.0}
+    assert edited["window"] == {
+        "start_hours": 1.0,
+        "end_hours": 5.0,
+        "starts_at_first_reading": True,
+    }
     assert edited["search_nonpositive_excluded"] == 1
-    assert marked["window"] == {"start_hours": 1.0, "end_hours": 6.0}
+    assert marked["window"] == {
+        "start_hours": 1.0,
+        "end_hours": 6.0,
+        "starts_at_first_reading": True,
+    }
     assert marked["accounting"]["quality_excluded"] == 1
     assert marked["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
 
@@ -347,10 +367,18 @@ def test_suspect_points_enter_only_when_asked_for(client, auth):
     good = _suggested(client, auth, run_id)
     with_suspect = _suggested(client, auth, run_id, quality="good,suspect")
 
-    assert good["window"] == {"start_hours": 1.0, "end_hours": 5.0}
+    assert good["window"] == {
+        "start_hours": 1.0,
+        "end_hours": 5.0,
+        "starts_at_first_reading": True,
+    }
     assert good["accounting"]["quality_excluded"] == 1
     assert with_suspect["quality"] == ["good", "suspect"]
-    assert with_suspect["window"] == {"start_hours": 0.0, "end_hours": 4.0}
+    assert with_suspect["window"] == {
+        "start_hours": 0.0,
+        "end_hours": 4.0,
+        "starts_at_first_reading": True,
+    }
     assert with_suspect["accounting"]["quality_excluded"] == 0
 
 
