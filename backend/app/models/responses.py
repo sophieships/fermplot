@@ -1,4 +1,4 @@
-"""Response definitions, prepared results and fenced scientific execution control models."""
+"""Response spec versions, prepared results, and fenced scientific execution models."""
 
 import uuid
 from datetime import datetime
@@ -44,10 +44,10 @@ INITIATING_AUTHORITY_CHECK = (
 
 
 class PilotCatalogueRegistration(Base):
-    """One operator-registered reviewed pilot catalogue plan, pinned to the inspected catalogue.
+    """Operator-registered pilot catalogue plan, pinned to the inspected catalogue.
 
-    Registration is a trusted host operation; the plan's reviewer field is a recorded
-    human-review assertion and grants nothing. Rows are immutable.
+    Registration is a trusted host operation; ``reviewer`` is a recorded human-review
+    assertion and grants nothing. Rows are immutable.
 
     Attributes:
         id: Registration identity pinned by jobs and current result pointers.
@@ -56,11 +56,8 @@ class PilotCatalogueRegistration(Base):
         catalogue_digest: Digest of the catalogue content the plan was validated against.
         catalogue_epoch: Shared catalogue epoch read last during validation.
         approved_catalogue: Digest and row hashes of the plan's approved catalogue scope.
-        reviewer: Reviewer named in the plan.
-        reviewed_at: Review instant named in the plan.
         operator_actor: Operator identity that registered the plan.
         audit_log_id: Strict global audit row committed with the registration.
-        registered_at: Database registration time.
     """
 
     __tablename__ = "pilot_catalogue_registrations"
@@ -99,15 +96,14 @@ class PilotCatalogueRegistration(Base):
 class ActivePilotCataloguePlan(Base):
     """Singleton control row naming the registration that admits new scalar work.
 
-    The migration installs the row with no registration; there is no seeded or implicit
-    active plan. ``control_revision`` advances by exactly one per change and is read under
-    a shared lock by admission and final publication.
+    Starts with no registration; there is no seeded or implicit active plan.
+    ``control_revision`` advances by one per change and is read under a shared lock by
+    admission and final publication.
 
     Attributes:
-        id: Retained singleton identity, always one.
-        registration_id: Active registration, or null while nothing is activated.
+        id: Singleton identity, always 1.
+        registration_id: Active registration, or NULL while nothing is activated.
         control_revision: Monotonic activation counter.
-        changed_at: Time of the last activation change.
     """
 
     __tablename__ = "active_pilot_catalogue_plan"
@@ -167,20 +163,18 @@ class ExperimentResponseSpecVersion(Base):
     refuses updates; the experiment cascade is the only deletion path.
 
     Attributes:
-        id: Primary key UUID.
         workspace_id: Workspace of the experiment.
         experiment_id: Owning experiment.
         response_id: Stable response identity.
-        version: Version number within the response, from 1.
+        version: Version number within the response, starting at 1.
         spec: Canonical effective specification JSON.
         choices: Origins of the effective specification choices, when recorded.
         spec_digest: SHA-256 of the canonical spec JSON.
         method: Method name copied from the spec calculation.
-        metric_id: The scalar specification's metric. Balance specs pin inputs separately.
+        metric_id: Scalar specification's metric; NULL for balance specs.
         output_unit_id: Catalog unit for the output identity, when available.
         output_dimensionless: Whether the output identity is explicitly dimensionless.
         change_id: Authored change that created this version.
-        created_at: Timestamp of creation.
     """
 
     __tablename__ = "experiment_response_spec_versions"
@@ -286,25 +280,24 @@ class ScientificWorkspaceControl(Base):
 
 
 class PreviewJob(Base):
-    """The subject row of one preview job: an unsaved response spec evaluated for one run.
+    """Subject row of one preview job evaluating an unsaved response spec for one run.
 
-    The job row holds the state, the claim, the registered backend and the initiating
-    credential. This row holds the request and the bounded ephemeral output, which the
-    route releases once and then clears. ``fermplot_guard_response_preview`` keeps every
-    other column fixed and lets the payload be stored only while the job is running.
+    ``jobs`` holds state, claim, backend, and initiating credential.
+    ``fermplot_guard_response_preview`` keeps every column fixed except ``payload`` and
+    ``payload_bytes``, which are written while running and cleared once released.
 
     Attributes:
-        id: Identity of the preview and of its job.
+        id: Identity shared with the ``jobs`` row.
         workspace_id: Workspace whose data the evaluation may read.
-        experiment_id: Study the request named.
-        run_id: The single explicitly selected run.
-        request: The accepted request body, read once by the job's body.
-        request_digest: Canonical digest of the accepted request body.
+        experiment_id: Target study.
+        run_id: Explicitly selected run.
+        request: Accepted request body, read once by the job.
+        request_digest: Canonical digest of ``request``.
         spec_digest: Canonical digest of the effective specification.
         plan_registration_id: Trusted catalogue plan pinned at admission.
-        deadline_at: The caller's absolute deadline, from admission; never renewed.
+        deadline_at: Caller's absolute deadline from admission; never renewed.
         payload: Bounded ephemeral preview output, cleared once released to its caller.
-        payload_bytes: Serialised length of that payload.
+        payload_bytes: Serialized length of ``payload``.
     """
 
     __tablename__ = "response_previews"
@@ -375,11 +368,9 @@ class ResponseJobBatch(Base):
         spec_version_ids: Ordered unique selected active spec version identities.
         job_count: Number of newly admitted jobs.
         admission_kind: Explicit recompute, human refresh, or system refresh.
-        expected_record_revision: Experiment record revision the requester named.
+        expected_record_revision: Experiment record revision named by the requester.
         expected_context_revision: Experiment context revision at admission.
         principal_id: Requesting principal.
-        actor_name: Requesting display name.
-        created_at: Admission time.
     """
 
     __tablename__ = "response_job_batches"
@@ -452,15 +443,14 @@ class ResponseJobBatch(Base):
 
 
 class ResponseJob(Base):
-    """What one response job computes: one response version for one run.
+    """Subject row for one response job computing one response version for one run.
 
-    The row is the subject of the ``jobs`` row with the same id, which holds the job's
-    state, attempts, outcome, cancellation and initiating authority. A database trigger
-    keeps the row immutable except for its result, which is written once, in the
-    transaction that ends the job ``succeeded``.
+    Shares ``id`` with its ``jobs`` row (state, attempts, outcome, cancellation, and
+    initiating authority). A database trigger keeps the row immutable except for its
+    result, written once in the transaction that ends the job ``succeeded``.
 
     Attributes:
-        id: Job identity, shared with its ``jobs`` row.
+        id: Job identity, shared with ``jobs``.
         workspace_id: Workspace of the experiment.
         experiment_id: Study whose response is computed.
         batch_id: Admission batch the job belongs to.
@@ -470,15 +460,14 @@ class ResponseJob(Base):
         request_hash: SHA-256 of the canonical run/version/plan/method request.
         method: Method name pinned at admission.
         implementation_digest: Evaluator implementation identity pinned at admission.
-        resolver_implementation_digest: Resolver implementation, absent on legacy jobs.
-        run_data_revision: Run revision pinned at admission, absent on legacy jobs.
-        catalogue_epoch: Catalogue generation pinned at admission, absent on legacy jobs.
-        dependency_digest: Complete numerical dependency identity, absent on legacy jobs.
+        resolver_implementation_digest: Resolver implementation, NULL on legacy jobs.
+        run_data_revision: Run revision pinned at admission, NULL on legacy jobs.
+        catalogue_epoch: Catalogue generation pinned at admission, NULL on legacy jobs.
+        dependency_digest: Complete numerical dependency identity, NULL on legacy jobs.
         plan_registration_id: Active pilot plan registration at admission.
         plan_digest: Digest of that plan.
         analysis_run_id: Immutable scientific execution on success.
         analysis_result_id: Its single result on success.
-        created_at: Admission time.
     """
 
     __tablename__ = "response_jobs"
@@ -605,17 +594,16 @@ class ResponseJob(Base):
 class ExperimentResponseResult(Base):
     """Current prepared pointer for one response and run; never the only copy of history.
 
-    The pointer names immutable execution, result and manifest rows and freezes the
-    identities freshness is compared against. A database trigger lets it advance only to
-    a newer or equal spec version, run revision and catalogue epoch.
+    Names immutable execution, result, and manifest rows and freezes the identities
+    freshness is compared against. A database trigger lets it advance only to a newer
+    or equal spec version, run revision, and catalogue epoch.
 
     Attributes:
-        id: Pointer identity.
         workspace_id: Workspace of the experiment.
-        experiment_id: Study the response belongs to.
+        experiment_id: Owning study.
         response_id: Stable response identity.
         run_id: Run the scalar describes; kept after a move as old evidence.
-        spec_version_id: Spec version the execution used.
+        spec_version_id: Spec version used by the execution.
         spec_version: Version number frozen for monotone comparison.
         analysis_run_id: Immutable scientific execution.
         analysis_result_id: Its single result.
@@ -627,7 +615,6 @@ class ExperimentResponseResult(Base):
         catalogue_epoch: Catalogue epoch frozen at publication.
         plan_registration_id: Active plan registration at publication.
         plan_digest: Digest of that plan.
-        published_at: Publication time.
     """
 
     __tablename__ = "experiment_response_results"
@@ -730,10 +717,6 @@ class ExperimentResponseValueChange(Base):
 
     Attributes:
         id: Insertion order of the change.
-        workspace_id: Workspace that owns the experiment.
-        experiment_id: Experiment that owns the cell.
-        response_id: Response that defines the cell.
-        run_id: Run the cell describes.
         previous_job_id: Job that published the previous value.
         previous_result_id: Retained result of that job.
         new_job_id: Job that published the new value.
@@ -746,7 +729,6 @@ class ExperimentResponseValueChange(Base):
         new_reason: Reason for the new non-value outcome.
         causes: Changed categories of input pins.
         release: Image tag that published the change, when available.
-        created_at: Publication transaction timestamp.
     """
 
     __tablename__ = "experiment_response_value_changes"

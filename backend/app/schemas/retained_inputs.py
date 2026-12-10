@@ -1,5 +1,3 @@
-"""Closed portable records and manifests for retained scalar computation and replay."""
-
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -76,8 +74,6 @@ ResolverReason = Literal[
 
 
 class _RetainedModel(ClosedStrict):
-    """Require integer schema versions in immutable retained evidence."""
-
     @field_validator("schema_version", mode="before", check_fields=False)
     @classmethod
     def _integer_version(cls, value: object) -> int:
@@ -87,10 +83,9 @@ class _RetainedModel(ClosedStrict):
 
 
 class RetainedObservation(_RetainedModel):
-    """One complete selected-domain observation, including primary exclusion evidence.
+    """Selected-domain observation with primary exclusion evidence.
 
-    A measured observation is identified by its ingestion job and its source-cell origin;
-    an assay observation also by its assay result.
+    Identified by ``ingestion_job_id`` and ``origin`` (plus ``assay_result_id`` for assays).
     """
 
     schema_version: Literal[2] = 2
@@ -136,8 +131,6 @@ class RetainedObservation(_RetainedModel):
 
 
 class RetainedProvenance(_RetainedModel):
-    """A bounded captured source, curation or manual evidence record."""
-
     schema_version: Literal[1] = 1
     kind: Literal["provenance"] = "provenance"
     category: Literal["source", "curation", "acquisition", "normalization_mapping"]
@@ -158,8 +151,6 @@ class RetainedChunkReference(_RetainedModel):
 
 
 class RetainedSourceReference(_RetainedModel):
-    """A verified original upload or synthetic truth artifact in the private root."""
-
     data_source_id: UUID
     uploaded_file_id: UUID
     role: Literal["original_upload", "synthetic_truth"]
@@ -370,7 +361,6 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
 
     @classmethod
     def from_result(cls, result: ScalarResult) -> RetainedScalarResult:
-        """Freeze the evaluator's complete outcome without dropping accounting or origins."""
         return cls.model_validate(asdict(result))
 
 
@@ -440,8 +430,6 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
 
 
 class RetainedManifestContext(ScalarSnapshotContext):
-    """Everything needed to reconstruct one retained scalar without current product data."""
-
     reservation_id: UUID
 
 

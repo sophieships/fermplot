@@ -1,5 +1,3 @@
-"""Shared private-response policies, bounded batch validation and command transport."""
-
 import inspect
 from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator
 from contextlib import contextmanager
@@ -90,12 +88,9 @@ def _route_class(
     wrap: Callable[[RouteHandler], RouteHandler], *, validation_code: str | None = None
 ) -> type[APIRoute]:
     class PolicyRoute(APIRoute):
-        """Apply the router's response policy around FastAPI request handling."""
-
         invalid_request_code = validation_code
 
         def get_route_handler(self) -> RouteHandler:
-            """Wrap parsing, dependencies and endpoint execution in their shared policy."""
             return wrap(super().get_route_handler())
 
     return PolicyRoute
@@ -103,7 +98,7 @@ def _route_class(
 
 @contextmanager
 def private_refusals() -> Generator[None]:
-    """Keep every refusal raised inside the block out of shared caches."""
+    """Attach no-store cache headers to any HTTPException or Refusal raised in the block."""
     try:
         yield
     except (HTTPException, Refusal) as exc:
@@ -124,10 +119,10 @@ def no_store_route(
     *,
     max_body: BodyLimit | None = None,
 ) -> type[APIRoute]:
-    """Keep responses and refusals private with the family's validation policy.
+    """Wrap routes with no-store headers, optional body limits, and coded validation refusals.
 
-    A body limit runs before parsing and dependencies; errors raised by streaming itself
-    remain outside the endpoint's refusal policy.
+    ``max_body`` runs before parsing and dependencies; streaming errors (413/400) bypass the
+    endpoint's refusal policy.
     """
 
     def wrap(handler: RouteHandler) -> RouteHandler:
@@ -338,7 +333,6 @@ def run_command(
 def command_receipt[ReceiptT: CommandReceiptRead[Any]](
     receipt: CommandReceipt, model: type[ReceiptT], *, result: BaseModel
 ) -> ReceiptT:
-    """Build the named wire receipt around the lane's typed result projection."""
     return model(
         receipt_id=receipt.id,
         operation=receipt.operation,

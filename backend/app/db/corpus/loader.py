@@ -1,9 +1,3 @@
-"""Load a generated synthetic corpus into one FermPlot workspace.
-
-The shipped loading half of the synthetic-data toolchain; generation stays under
-``backend/scripts``.
-"""
-
 from __future__ import annotations
 
 import json
@@ -115,8 +109,6 @@ __all__ = [
 
 @dataclass
 class CorpusLoadSummary:
-    """Operator-facing result for one resumable load invocation."""
-
     corpus_name: str
     corpus_fingerprint: str
     generator_revision: str
@@ -142,12 +134,10 @@ class CorpusTimeline:
     epoch: datetime
 
     def run_start(self, entry: dict[str, Any]) -> datetime:
-        """Return the absolute t=0 of one manifest entry."""
         return self.epoch + timedelta(days=entry.get("run_start_day") or 0)
 
 
 def _entry_span_hours(entry: dict[str, Any]) -> float:
-    """Return how many hours of process one manifest entry describes."""
     ends = [float(phase["end_time_hours"]) for phase in entry.get("phases", [])]
     ends += [
         float(event["time_hours"])
@@ -168,8 +158,6 @@ def corpus_timeline(entries: list[dict[str, Any]], anchor: datetime) -> CorpusTi
 
 
 class MetricCatalogNotReadyError(RuntimeError):
-    """Raised when the global metric catalog cannot resolve a corpus metric; seed the catalog."""
-
     def __init__(self, unresolved: set[str]) -> None:
         self.unresolved = frozenset(unresolved)
         super().__init__(
@@ -339,9 +327,6 @@ def load_corpus(
     Artifact paths in the manifest resolve relative to its directory.
     ``fault_hook`` is a test seam invoked at named points inside each entry.
 
-    Returns:
-        A summary of what was created, adopted, skipped, and failed.
-
     Raises:
         ValueError: If the actor label is blank, the limit is negative, the
             manifest is invalid, a gas metric lacks a canonical unit, or the
@@ -376,10 +361,12 @@ def refresh_development_preview(
     dry_run: bool = False,
     storage_root: Path | None = None,
 ) -> CorpusLoadSummary:
-    """Ensure the preview in its seeded development workspace.
+    """Refresh the preview corpus in its seeded development workspace.
 
-    Raises PreviewRefreshBlocked if existing dependencies require keeping the old load.
     A dry run validates the manifest and target without writing data.
+
+    Raises:
+        PreviewRefreshBlocked: If existing dependencies require keeping the prior load.
     """
     return _load_corpus(
         db,
@@ -823,11 +810,10 @@ def _adopted_assay_source(
     entry: dict[str, Any],
     summary: CorpusLoadSummary,
 ) -> DataSource | None:
-    """Validate an adopted run and return the assay source it was loaded with.
+    """Validate an adopted run and return its stored assay source, or None.
 
-    The stored source is trusted rather than derived again, so a later catalogue or parser
-    change does not refuse a loaded run. A run without one is warned about when its entry
-    has assays: it was loaded before they were an upload of their own.
+    Trusts the stored source instead of re-deriving it so catalogue or parser changes
+    do not refuse an already-loaded run; appends a warning if assays exist without one.
     """
     assay_source = validate_adopted_run(db, run, entry)
     if assay_source is None and derive_assay_csv(db, entry, *_entry_artifacts(base_dir, entry)):
@@ -932,8 +918,7 @@ def _load_entry(
         ingested_at=utc_now(),
         source_metadata={"synthetic": True, "manifest": entry},
     )
-    # The composite workspace foreign keys are not ORM relationships, so the
-    # parents must be flushed before their child.
+    # Flush parents before source: composite workspace FKs are not ORM relationships.
     db.add_all([run, uploaded])
     db.flush()
     db.add(source)

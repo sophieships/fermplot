@@ -1,11 +1,4 @@
-"""How many times each job family may run, how long it holds a claim, and when it retries.
-
-`FAMILY_POLICIES` holds one row per worker family: its attempt ceiling, lease,
-heartbeat, deadlines and backoff. `FAILURE_POLICIES` turns one stable ingestion
-failure code into a decision: whether the worker retries it on its own and whether an
-operator may retry it through the API.
-Nothing classifies a failure by exception class (#661).
-"""
+"""Job family attempt policies; failures classify by stable code, never exception class (#661)."""
 
 from __future__ import annotations
 
@@ -16,31 +9,17 @@ from typing import Mapping
 
 from app.core.env import env_float
 
-# The code an attempt carries when nothing named its failure.
 UNCLASSIFIED_FAILURE_CODE = "ingestion_worker_failed"
-
-# The reaper's own cause: no attempt reported it, so no step names it.
 LEASE_EXPIRED_CODE = "attempt_lease_expired"
 
 
 @dataclass(frozen=True)
 class FamilyPolicy:
-    """The attempt, lease, deadline and backoff numbers of one job family.
+    """Attempt, lease, deadline, and backoff policy for one job family.
 
-    Attributes:
-        max_attempts: Attempts before the job fails as exhausted.
-        lease_seconds: How long a claim stays valid without a renewal, or None when
-            the family holds no lease.
-        heartbeat_seconds: How often the owner renews its lease, or None when the
-            family has no lease or derives the interval from it.
-        sql_deadline_seconds: Statement deadline of the attempt's science, from the
-            claim, or None when the family sets none.
-        wall_deadline_seconds: Deadline of the whole attempt, from the claim and
-            never renewed, or None when the family sets none.
-        backoff_base_seconds: Delay after the first failed attempt.
-        backoff_factor: What each later failed attempt multiplies the delay by.
-        backoff_cap_seconds: The longest delay.
-        retry_wall_deadline: Whether a passed wall deadline can start another attempt.
+    ``None`` disables a lease or deadline, except ``heartbeat_seconds=None`` derives
+    the renewal interval from ``lease_seconds``. ``wall_deadline_seconds`` runs from
+    claim and is never renewed.
     """
 
     max_attempts: int
@@ -56,18 +35,15 @@ class FamilyPolicy:
 
 @dataclass(frozen=True, kw_only=True)
 class PreviewPolicy(FamilyPolicy):
-    """Attempt policy with a required wall deadline for preview admission."""
-
     wall_deadline_seconds: int = field()
 
 
 def capped_backoff(attempt: int, *, base: int, factor: int, cap: int) -> int:
-    """Return the delay before the attempt after ``attempt``."""
     return min(base * factor ** max(attempt - 1, 0), cap)
 
 
-# The lease is renewed every third of its length, so ingestion has no heartbeat of
-# its own. A preview's heartbeat is short because it is also how its cancellation is seen.
+# Preview heartbeat stays at 0.5s because cancellation is observed on heartbeat;
+# omitting heartbeat_seconds renews every third of lease_seconds.
 PREVIEW_POLICY = PreviewPolicy(
     max_attempts=1, lease_seconds=5, heartbeat_seconds=0.5, wall_deadline_seconds=10
 )
@@ -110,56 +86,37 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    """What one stable failure code allows the worker and an operator to do.
-
-    Attributes:
-        automatic_retry: Whether the worker returns the job to the queue itself, while
-            the job has attempts left.
-        operator_retry: Whether `POST /ingestions/{job_id}/retry` may resume the
-            same generation, which is only useful when something outside the file
-            can change: a catalog row, a restored file, a deployed parser.
-    """
+    """Worker auto-retry and operator retry (``POST /ingestions/{job_id}/retry``) flags."""
 
     automatic_retry: bool
     operator_retry: bool
 
 
-# Infrastructure, or a bug: the same file may work on the next attempt.
 TRANSIENT = RetryPolicy(automatic_retry=True, operator_retry=True)
-
-# The file itself is wrong. Retrying reads the same bytes and fails the same way,
-# and no operator action short of a new upload changes that.
 MALFORMED_INPUT = RetryPolicy(automatic_retry=False, operator_retry=False)
 
-# The file is fine; the catalog, the stored file, or the deployed parser is not.
-# Automatic retry would burn the attempt ceiling before a human can act, so the
-# operator retry is the one that resumes the same generation.
+# Automatic retry would exhaust max_attempts before an operator can fix external state.
 NEEDS_OPERATOR_ACTION = RetryPolicy(automatic_retry=False, operator_retry=True)
 
-# An unclassified failure is a bug, and a bug is as likely to be a restart or a
-# connection fault as a deterministic defect; the ceiling bounds the rest (#661).
+# Default to TRANSIENT because unclassified failures include restarts and connection
+# faults; max_attempts bounds deterministic defects (#661).
 DEFAULT_POLICY = TRANSIENT
 
 FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
     {
-        # A file the worker cannot read now may be readable later; a file that is not
-        # there, or is not the uploaded file, needs an operator to restore it.
         "source_read_failed": TRANSIENT,
         "source_file_missing": NEEDS_OPERATOR_ACTION,
         "source_checksum_mismatch": NEEDS_OPERATOR_ACTION,
         "attempt_lease_expired": TRANSIENT,
         "scientific_catalogue_changed": TRANSIENT,
         "run_origin_changed": TRANSIENT,
-        # Seeding a metric, analyte or unit lets the same file ingest, so the
-        # generation is worth resuming.
         "no_columns_matched_metric_catalog": NEEDS_OPERATOR_ACTION,
         "unknown_analyte": NEEDS_OPERATOR_ACTION,
         "unknown_unit": NEEDS_OPERATOR_ACTION,
         "authority_revoked": NEEDS_OPERATOR_ACTION,
-        # A deployment carrying the stored parser profile lets the same job succeed.
         "source_interpretation_unsupported": NEEDS_OPERATOR_ACTION,
         "source_profile_rules_stale": NEEDS_OPERATOR_ACTION,
-        # Declaring the run's correct origin lets the same assay file ingest.
+        # Operator can fix the declared run origin so the same assay file ingests.
         "time_inconsistent": NEEDS_OPERATOR_ACTION,
         "ambr_catalog_format_unsupported": MALFORMED_INPUT,
         "ambr_catalog_invalid": MALFORMED_INPUT,
@@ -261,7 +218,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "report_value_unexpected": MALFORMED_INPUT,
         # A failed remap must never apply later, even if its cause was transient.
         "remap_metric_reprocess_failed": MALFORMED_INPUT,
-        # Every attempt reads the same immutable payload, so a refusal refuses again.
+        # Retries read the same immutable payload, so these refusals never self-resolve.
         "curation_failed": MALFORMED_INPUT,
         "invalid_worker_payload": MALFORMED_INPUT,
         "upload_destination_unavailable": MALFORMED_INPUT,
@@ -271,7 +228,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
 
 
 def policy_for(code: str | None) -> RetryPolicy:
-    """Return the declared policy for one stable failure code."""
+    """Return the retry policy for ``code``, defaulting to ``DEFAULT_POLICY`` if unknown/None."""
     return FAILURE_POLICIES.get(code or "", DEFAULT_POLICY)
 
 
@@ -280,10 +237,9 @@ TERMINATE_WAIT_SECONDS = 1.0
 
 
 def reaper_interval() -> float:
-    """Read the seconds between reaper passes from the environment."""
     return env_float("JOB_REAPER_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default")
 
 
 def reaper_pass() -> timedelta:
-    """Return the longest one reaper pass takes to reach and end one job."""
+    """Return the worst-case duration for one reaper pass to reach and terminate a job."""
     return timedelta(seconds=reaper_interval() + TERMINATE_GRACE_SECONDS + TERMINATE_WAIT_SECONDS)

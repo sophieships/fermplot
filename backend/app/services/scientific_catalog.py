@@ -81,7 +81,6 @@ class _MetricDefinition(TypedDict):
 
 
 def harvest_titer_metric() -> ColumnElement[bool]:
-    """Match product metrics whose quantity kind is a titer basis."""
     return (
         (MeasurementType.analysis_role == "product")
         & MeasurementType.quantity_kind.in_(get_args(TiterBasis))
@@ -89,7 +88,11 @@ def harvest_titer_metric() -> ColumnElement[bool]:
 
 
 def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
-    """Fence harvest titer authoring before checking whether the product role can be removed."""
+    """Lock the metric row (key share) and refuse if harvest titer responses use it.
+
+    Raises:
+        Refusal: ``metric_role_in_use`` (409) when stored harvest titer responses use it.
+    """
     db.execute(
         select(MeasurementType.id)
         .where(MeasurementType.id == metric_id)
@@ -108,7 +111,6 @@ def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
 
 
 def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
-    """Read a metric's role, species and canonical unit for balance input checks."""
     unit = db.get(Unit, metric.default_unit_id) if metric.default_unit_id else None
     root = conversion_root(unit).symbol if unit is not None else None
     return MetricIdentity(
@@ -120,14 +122,13 @@ def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
 
 
 def gas_fraction_factor(source: Unit, target: Unit) -> Fraction | None:
-    """Bridge the catalog's percent and unitless roots to a mole fraction."""
+    """Return the conversion factor from ``%`` or ``1`` to ``mol/mol``, or None."""
     if target.symbol != "mol/mol":
         return None
     return {"%": Fraction(1, 100), "1": Fraction(1)}.get(conversion_root(source).symbol)
 
 
 def balance_unit_check(db: Session, metrics: Mapping[UUID, MeasurementType]) -> UnitCheck:
-    """Check whether an authored input's canonical unit can reach its calculation unit."""
     units = load_unit_resolver(db)
 
     def convertible(metric_id: UUID, target_symbol: str) -> bool:
@@ -146,8 +147,6 @@ def balance_unit_check(db: Session, metrics: Mapping[UUID, MeasurementType]) -> 
 
 
 class CatalogueEpochChanged(Refusal, RuntimeError):
-    """The catalogue changed while scientific publication inputs were assembled."""
-
     def __init__(self, message: str | None = None) -> None:
         super().__init__(
             RefusalKind.BUSY,
@@ -158,7 +157,7 @@ class CatalogueEpochChanged(Refusal, RuntimeError):
 
 
 def read_catalog_epoch(db: Session) -> int:
-    """Read before resolving any catalogue inputs, without taking a catalogue lock."""
+    """Read the catalog epoch without locking; call before resolving catalog inputs."""
     with db.no_autoflush:
         return db.execute(
             select(ScientificCatalogEpoch.revision).where(ScientificCatalogEpoch.id == 1)
@@ -166,10 +165,10 @@ def read_catalog_epoch(db: Session) -> int:
 
 
 def locked_catalog_epoch(db: Session) -> int:
-    """Read the epoch under a share lock held until the caller commits or rolls back.
+    """Read the catalog epoch under ``FOR SHARE`` held until transaction end.
 
-    Take this after every domain lock and catalogue read, the way ``fence_catalog_epoch``
-    is taken: it is the final fence, and no catalogue-record lock may follow it.
+    Must be called after all domain locks and catalog reads; acquire no catalog-record
+    locks after this fence.
     """
     with db.no_autoflush:
         return db.execute(
@@ -180,11 +179,10 @@ def locked_catalog_epoch(db: Session) -> int:
 
 
 def fence_catalog_epoch(db: Session, expected: int) -> None:
-    """Lock the epoch after all domain/catalogue reads and reject a changed catalogue.
+    """Take ``FOR SHARE`` on the catalog epoch and raise ``CatalogueEpochChanged`` on drift.
 
-    The shared lock remains until the caller commits or rolls back. Callers must acquire
-    domain locks and read every catalogue definition before this final fence, then retain
-    it through publication. No catalogue-record locks may be acquired after the fence.
+    Must be the final fence after all domain locks and catalog reads; acquire no
+    catalog-record locks after it.
     """
     with db.no_autoflush:
         current = db.execute(
@@ -197,7 +195,7 @@ def fence_catalog_epoch(db: Session, expected: int) -> None:
 
 
 def scientific_catalog_fingerprint(db: Session) -> str:
-    """Hash catalog rows from the caller's scientific read snapshot."""
+    """Hash all MeasurementType, Unit, and Species rows in the caller's snapshot."""
     catalog = {}
     for model in (MeasurementType, Unit, Species):
         table = model.__table__
@@ -209,7 +207,7 @@ def scientific_catalog_fingerprint(db: Session) -> str:
 def run_data_catalog_fingerprint(
     db: Session, *, catalog_rows_fingerprint: str | None = None
 ) -> str:
-    """Pin the catalog and active plan for Run Data and comparison requests."""
+    """Hash catalog rows plus the active plan registration ID when one is active."""
     catalogue = catalog_rows_fingerprint or scientific_catalog_fingerprint(db)
     plan = active_plan(db)
     if plan is None:
@@ -232,7 +230,6 @@ def _adopting_metrics(db: Session) -> dict[str, str]:
 
 
 def _conversion_trees(db: Session) -> dict[UUID, list[_UnitTreeRow]]:
-    """Map each unit's id to the rows of every unit that shares its conversion root."""
     rows = [
         _UnitTreeRow(
             id=row["id"],
@@ -265,7 +262,6 @@ def _root_symbol(tree: list[_UnitTreeRow]) -> str:
 
 
 def unit_tree_fingerprints(db: Session) -> dict[str, str]:
-    """Hash each unit's conversion tree: every unit it converts to or from, as stored."""
     return {
         str(unit_id): canonical_digest({"units": tree}, ASCII_COMPACT_STR)
         for unit_id, tree in _conversion_trees(db).items()
@@ -273,7 +269,6 @@ def unit_tree_fingerprints(db: Session) -> dict[str, str]:
 
 
 def metric_row_fingerprints(db: Session) -> dict[str, str]:
-    """Hash each metric's row as stored, every column of it."""
     table = MeasurementType.__table__
     rows = db.execute(select(table).order_by(table.c.id)).mappings()
     return {str(row["id"]): canonical_digest(dict(row), ASCII_COMPACT_STR) for row in rows}
@@ -325,17 +320,14 @@ def _species_formulas(
 
 
 def metric_species_formulas(db: Session, metrics: Iterable[MeasurementType]) -> Formulas:
-    """Read the formulas of the species and reported-as species the metrics name."""
     return _species_formulas(db, [(metric.species, metric.reported_as) for metric in metrics])[1]
 
 
 def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
-    """Hash value and unit semantics for each metric and its default conversion tree.
+    """Compute unit-evidence fingerprints for every metric and its conversion tree.
 
-    The result also carries current gas-flow roles, active-plan canonical-unit
-    adoptions, and a fingerprint for each metric whose assays convert through its
-    species. That fingerprint includes the paired root's tree, the species definitions,
-    and the molar mass used to convert.
+    Includes gas-flow roles, active-plan canonical-unit adoptions, and species-conversion
+    fingerprints covering paired unit trees, species definitions, and molar masses.
     """
     metric_rows = (
         db.execute(
@@ -384,12 +376,11 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
 
 
 def stale_evidence_condition(unit_fingerprints: dict[str, str]) -> ColumnElement[bool]:
-    """Match channel rows whose unit evidence records a fingerprint no metric has now."""
     return _FINGERPRINT.is_not(None) & _FINGERPRINT.not_in(sorted(set(unit_fingerprints.values())))
 
 
 def stale_observation_count(db: Session) -> int:
-    """Count stored points with stale unit evidence in workspaces that are not archived."""
+    """Count stored points with stale unit evidence across non-archived workspaces."""
     return db.execute(
         select(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
         .join(Workspace, Workspace.id == MeasurementChannel.workspace_id)
@@ -401,7 +392,6 @@ def stale_observation_count(db: Session) -> int:
 
 
 def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
-    """Report whether a workspace stores a channel with stale unit evidence."""
     return db.execute(
         select(
             select(MeasurementChannel.id)
@@ -415,7 +405,6 @@ def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
 
 
 def scientific_metric_definitions(db: Session) -> list[_MetricDefinition]:
-    """Read the catalog classification that controls scientific chart rendering."""
     rows = (
         db.execute(
             select(

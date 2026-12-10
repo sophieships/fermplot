@@ -1,5 +1,3 @@
-"""Effects model outcomes fitted on read or retained as evidence."""
-
 from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -386,7 +384,6 @@ class EffectsRefusal(ClosedStrict, ResponseModel):
 
     @model_validator(mode="after")
     def named_unit(self) -> Self:
-        """Name the unit whenever one decided the refusal."""
         if (self.unit_id is None) != (self.unit_name is None):
             raise ValueError("a refusal names the unit it identifies")
         return self
@@ -426,7 +423,6 @@ class ResponseEffects(ClosedStrict, ResponseModel):
 
     @model_validator(mode="after")
     def one_outcome(self) -> Self:
-        """Carry exactly the detail the outcome names."""
         details = {"fitted": self.fit, "refused": self.refusal, "withheld": self.withheld}
         if [name for name, detail in details.items() if detail is not None] != [self.outcome]:
             raise ValueError("an outcome carries its own detail and no other")

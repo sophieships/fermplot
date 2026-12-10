@@ -1,5 +1,3 @@
-"""Staged ingestion pipeline: raw -> normalized -> curated."""
-
 import logging
 import time
 from collections import Counter
@@ -159,10 +157,10 @@ KEPT_MAPPING = or_(
 
 
 def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
-    """Every raw row one ingestion job parsed, read back by the normalize step.
+    """Return the raw rows parsed by one ingestion job.
 
-    Module level so `scripts/performance/compile_statements.py` can compile the
-    exact statement without a session.
+    Kept at module level so `backend/scripts/performance/compile_statements.py`
+    can compile the exact statement without a session.
     """
     return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
 
@@ -170,7 +168,6 @@ def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRa
 def _naming_source(
     code: str | None, context: dict[str, Any] | None, data_source_id: str
 ) -> dict[str, Any] | None:
-    """Return a failure's context, naming the data source when its retained file changed."""
     if code != SOURCE_CHECKSUM_MISMATCH:
         return context
     return {"data_source_id": str(data_source_id), **(context or {})}
@@ -194,8 +191,6 @@ class AssayRowResolutionError(CodedIngestionInputError):
 
 
 class IngestionPipeline:
-    """Orchestrates the 5-step staged ingestion pipeline."""
-
     def __init__(self, db: Session, *, progress: AttemptProgress | None = None) -> None:
         self._db = db
         self._progress = progress
@@ -203,25 +198,22 @@ class IngestionPipeline:
         self._column_labels: dict[str, str] = {}
 
     def _publish_progress(self, job: IngestionJob) -> None:
-        """Commit the attempt's step state outside the scientific transaction.
+        """Commit attempt step state outside the scientific transaction.
 
-        The pipeline never writes the job row from the scientific transaction for
-        a lease-fenced attempt; that row is the worker's to write (#639).
+        Lease-fenced attempts never write the job row inside the scientific
+        transaction; the worker owns that row (#639).
         """
         if self._progress is not None:
             self._progress.record(job)
 
     def _enter_step(self, job: IngestionJob, step: str) -> None:
-        """Mark the attempt as working on one step and publish that."""
         job.current_step = step
         self._publish_progress(job)
 
     def _job_audit_snapshot(self, job: IngestionJob) -> JobSnapshot:
-        """Build the audit payload for one ingestion job state."""
         return job_snapshot(job)
 
     def _job_workspace_id(self, job: IngestionJob) -> UUID | None:
-        """Read the immutable workspace snapshot carried by an ingestion job."""
         step_details = job.step_details or {}
         value = step_details.get("workspace_id")
         worker_details = step_details.get("worker")
@@ -240,7 +232,6 @@ class IngestionPipeline:
         job: IngestionJob | None = None,
         workspace_id: str | UUID | None = None,
     ) -> IngestionJob:
-        """Execute the full pipeline for a data source and return the completed or failed job."""
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
@@ -302,7 +293,6 @@ class IngestionPipeline:
         workspace_id: str | UUID | None = None,
         replace: bool = False,
     ) -> IngestionJob:
-        """Ingest an assay-shaped CSV into Sample and AssayResult rows; return the finished job."""
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
@@ -362,7 +352,6 @@ class IngestionPipeline:
         ctx: AuditContext,
         actor: str,
     ) -> IngestionJob | None:
-        """Return a deduplicated job when a matching completed job already exists."""
         existing_job = self._find_completed_job(data_source)
         if existing_job is None:
             return None
@@ -402,7 +391,6 @@ class IngestionPipeline:
         ctx: AuditContext,
         workspace_id: UUID | None = None,
     ) -> tuple[IngestionJob, JobSnapshot]:
-        """Create or claim a job row, mark it running, and audit the transition."""
         before_snapshot = None
         if job is None:
             job = IngestionJob(
@@ -447,7 +435,6 @@ class IngestionPipeline:
         run_id: str | UUID,
         workspace_id: str | UUID | None,
     ) -> UUID:
-        """Validate the immutable source/run workspace snapshot."""
         if workspace_id is None:
             raise ValueError("Workspace snapshot is required for ingestion")
         resolved_workspace_id = UUID(str(workspace_id))
@@ -471,11 +458,10 @@ class IngestionPipeline:
         ctx: AuditContext,
         running_snapshot: JobSnapshot,
     ) -> None:
-        """Finalise a job as completed, or failed when it produced no data."""
+        """Finalize a job as completed, or failed when it produced no data."""
         failure = self._empty_ingestion_failure(job)
-        # Before the status: chk_ingestion_jobs_terminal_completed_at rejects a
-        # terminal row with no completion time, and anything between here and the
-        # flush may autoflush one.
+        # Set completed_at before status: chk_ingestion_jobs_terminal_completed_at rejects
+        # a terminal row without it, and intermediate queries may autoflush.
         job.completed_at = database_now(self._db)
         if failure is None:
             job.status = "completed"
@@ -505,7 +491,6 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
     ) -> tuple[str, dict[str, Any]] | None:
-        """Return a coded failure when parsing or normalization produced no rows."""
         details = job.step_details or {}
         parse = details.get("parse")
         normalize = details.get("normalize")
@@ -542,11 +527,10 @@ class IngestionPipeline:
         running_snapshot: JobSnapshot,
         error: Exception,
     ) -> None:
-        """Mark the job failed, flush it and write the matching audit event.
+        """Mark the job failed, skipping DB writes if a SQLAlchemyError aborted the transaction.
 
-        A database error has already aborted the transaction, so any further
-        statement would replace it with ``InFailedSqlTransaction``. The caller
-        owns the rollback and records the original failure after it.
+        Further SQL on an aborted transaction raises ``InFailedSqlTransaction`` and masks
+        the original error; the caller rolls back and records the failure.
         """
         aborted = isinstance(error, SQLAlchemyError)
         if not aborted:
@@ -581,7 +565,6 @@ class IngestionPipeline:
 
     @staticmethod
     def _worker_event_key(job: IngestionJob, event: str) -> str:
-        """Return the deterministic identity for one logical attempt event."""
         prefix = f"{job.id}:{job.job_attempt or 0}:"
         key = f"{prefix}{event}"
         if len(key) <= 160:
@@ -636,11 +619,10 @@ class IngestionPipeline:
         mapping: MetricMapping,
         measurement_type: MeasurementType,
     ) -> MeasurementNormalized:
-        """Build the normalized row for a column whose supplied unit symbol did not resolve.
+        """Build a suspect normalized row with no unit when the supplied symbol did not resolve.
 
-        The row keeps its original value and symbol and carries no unit at all: adopting
-        the metric default here is the silent mutation #634 records, and the curate step
-        keeps such a row out of the canonical measurements.
+        Never adopt the metric's default unit here (#634); the curate step excludes
+        ``EXPLICIT_UNRESOLVED`` rows from canonical measurements.
         """
         supplied = mapping.unit_symbol_raw or raw.unit_raw
         return MeasurementNormalized(
@@ -682,11 +664,10 @@ class IngestionPipeline:
         source_unit: Unit,
         target_unit: Unit,
     ) -> MeasurementNormalized:
-        """Build the normalized row for a resolved unit outside the metric's dimension.
+        """Build a suspect normalized row for a unit outside the metric's dimension.
 
-        The value stays in the unit the source reported, because there is no conversion
-        into the metric's canonical unit to make. The curate step keeps the row out of
-        the canonical measurements: a reading on another dimension is not the metric.
+        Keeps the source value and unit unconverted; the curate step excludes
+        ``INCOMPATIBLE`` rows from canonical measurements.
         """
         return MeasurementNormalized(
             id=uuid4(),
@@ -731,7 +712,6 @@ class IngestionPipeline:
         timezone: str | None,
         resolver: UnitResolver,
     ) -> MeasurementNormalized:
-        """Build one normalized row from the unit state its column mapping persisted."""
         state = UnitResolutionState(mapping.unit_resolution)
         if state is UnitResolutionState.EXPLICIT_UNRESOLVED:
             return self._unresolved_normalized_row(raw, mapping, measurement_type)
@@ -740,8 +720,8 @@ class IngestionPipeline:
         if state is UnitResolutionState.RESOLVED:
             source_unit = resolver.by_id(mapping.unit_id)
             if source_unit is None:
-                # Falling through would adopt the metric default as the source unit,
-                # which is the substitution #634 removes.
+                # Do not fall through: that would silently adopt the metric default as the
+                # source unit (#634).
                 logger.error(
                     "Mapping %s is resolved to unit %s, which the catalog no longer holds",
                     mapping.id,
@@ -754,8 +734,8 @@ class IngestionPipeline:
             source_unit,
             resolver,
         )
-        # Before any conversion, never converted and then flagged: a unit of another
-        # dimension is not this metric's reading at all.
+        # Check dimension compatibility before converting: an off-dimension reading must be
+        # flagged as incompatible rather than converted.
         if (
             source_unit is not None
             and target_unit is not None
@@ -768,8 +748,7 @@ class IngestionPipeline:
         normalized_value = raw.value_numeric
         normalized_unit_id = target_unit.id if target_unit is not None else None
         norm_metadata: dict[str, Any] | None = resolve_error
-        # Every adoption of the metric default is recorded, whichever absent state the
-        # mapping holds: a row in a unit the source never named must say so.
+        # Record every metric-default adoption so rows without a source unit remain traceable.
         if norm_metadata is None and source_unit is None and target_unit is not None:
             norm_metadata = {"unit_assumption": "metric_default"}
 
@@ -824,16 +803,13 @@ class IngestionPipeline:
         source_unit: Unit,
         target_unit: Unit,
     ) -> tuple[float | None, dict[str, Any]]:
-        """Convert one raw value into the target unit, which shares its dimension.
+        """Convert a raw value into a same-dimension target unit.
 
-        The caller has already refused an incompatible pair, so the only failure left
-        that belongs to one row is a value no conversion is defined on. A structural
-        fault in the catalog — a cyclic chain, an unloaded base unit, a unit with no
-        usable factor — is nobody's row and is left to fail the job.
+        Caller must reject incompatible dimensions first. Only ``NonFiniteValueError`` is
+        caught per row; catalog faults (cycles, missing base/factor) propagate to fail the job.
 
         Returns:
-            The converted value and its provenance, or ``None`` and the refusal metadata
-            when the value is not finite.
+            ``(converted_value, provenance)``, or ``(None, error_metadata)`` when non-finite.
         """
         try:
             converted = normalize_value(raw.value_numeric, source_unit, target_unit)
@@ -866,7 +842,6 @@ class IngestionPipeline:
         file_path: str,
         data_source: DataSource,
     ) -> None:
-        """Validate the file exists and record intake metadata."""
         step = "intake"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -893,10 +868,10 @@ class IngestionPipeline:
         data_source_id: str,
         interpretation: SourceInterpretation | None = None,
     ) -> tuple[datetime | None, str | None]:
-        """Parse the source into MeasurementRaw rows and return the run origin it read.
+        """Parse the source into raw rows and return the run's pre-parse origin.
 
         Returns:
-            The run's origin instant and kind as they were before parsing.
+            ``(origin_ts_utc, origin_kind)`` as read from the run before parsing.
         """
         step = "parse"
         t0 = time.monotonic()
@@ -1009,7 +984,6 @@ class IngestionPipeline:
         return parsed_origin
 
     def _source_and_run(self, data_source_id: str) -> tuple[DataSource, Run]:
-        """Return a data source and the run it belongs to."""
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
@@ -1025,7 +999,6 @@ class IngestionPipeline:
         timezone: str | None,
         interpretation: SourceInterpretation,
     ) -> None:
-        """Bind channels and write normalized rows."""
         step = "normalize"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -1254,8 +1227,7 @@ class IngestionPipeline:
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
                 "resolution_status": resolution_status,
-                # Read back by GET /runs/{id}/data and GET /ingestions/{job_id}: a unit
-                # the pipeline could not use is a failure the scientist has to see.
+                # Schema contract: read back by GET /runs/{id}/data and GET /ingestions/{job_id}.
                 "unresolved_units": {
                     "row_count": sum(unusable_unit_rows.values()),
                     "columns": [
@@ -1290,7 +1262,6 @@ class IngestionPipeline:
         second: MeasurementRaw,
         measurement_type: MeasurementType,
     ) -> NoReturn:
-        """Reject duplicate metric instants within one explicitly identified acquisition."""
         timestamp, acquisition_id = second.ts_utc, first.acquisition_id
         if timestamp is None or acquisition_id is None:
             raise ValueError("Duplicate metric instants require ts_utc and acquisition_id")
@@ -1311,7 +1282,6 @@ class IngestionPipeline:
         )
 
     def _step_validate(self, job: IngestionJob) -> None:
-        """Run configured quality rules and set validation_flags on normalized rows."""
         step = "validate"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -1399,8 +1369,8 @@ class IngestionPipeline:
             {
                 "rows_validated": len(norm_rows),
                 "rows_flagged": flagged,
-                # Read back by GET /runs/{id}/data, so the response never has to
-                # aggregate over curated measurements to find duplicates.
+                # Schema contract: read back by GET /runs/{id}/data to avoid scanning
+                # curated measurements for duplicates.
                 "duplicate_time": {
                     "row_count": sum(len(group["row_indexes"]) for group in duplicate_time_groups),
                     "groups": duplicate_time_groups[:DUPLICATE_TIME_DETAIL_LIMIT],
@@ -1413,11 +1383,6 @@ class IngestionPipeline:
         job: IngestionJob,
         duplicate_groups: Sequence[tuple[str, list[MeasurementNormalized]]],
     ) -> list[dict[str, Any]]:
-        """Describe each flagged duplicate by metric, time, and source row indexes.
-
-        The source row index lives on the raw row, which the validate step otherwise has
-        no reason to load, so nothing is read when a job flagged no duplicates.
-        """
         if not duplicate_groups:
             return []
         raw_coordinates = self._raw_coordinates(job.id)
@@ -1452,7 +1417,6 @@ class IngestionPipeline:
         data_source_id: str,
         workspace_id: UUID | None = None,
     ) -> None:
-        """Promote normalized rows into the curated measurements table."""
         step = "curate"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -1546,7 +1510,6 @@ class IngestionPipeline:
         interpretation: SourceInterpretation | None = None,
         expected_checksum: str | None = None,
     ) -> None:
-        """Parse an assay CSV into run-linked Sample and AssayResult rows."""
         step = "assay_ingest"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -1788,7 +1751,6 @@ class IngestionPipeline:
         origin: datetime | None,
         origin_declared: bool,
     ) -> None:
-        """Fill sample metadata and audit the change."""
         before = sample_metadata_snapshot(sample)
         reconcile_assay_sample(
             self._db,
@@ -1826,7 +1788,6 @@ class IngestionPipeline:
         self,
         rows: Sequence[ParsedAssayRow],
     ) -> tuple[dict[str, MeasurementType], UnitResolver]:
-        """Return the metrics the parsed rows name, with a resolver over the catalog."""
         analyte_codes = {row.analyte for row in rows}
         metrics = (
             self._db.query(MeasurementType).filter(MeasurementType.code.in_(analyte_codes)).all()
@@ -1836,7 +1797,6 @@ class IngestionPipeline:
         return {metric.code: metric for metric in metrics}, load_unit_resolver(self._db)
 
     def _resolve_file_path_for_data_source(self, data_source: DataSource) -> str:
-        """Resolve the durable source-file path for reprocessing."""
         if data_source.uploaded_file_id is not None:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
             path = uploaded_file.file_path if uploaded_file is not None else None
@@ -1912,9 +1872,8 @@ class IngestionPipeline:
                 data_source_id,
                 resolved_workspace_id,
             )
-            # Replacement only for a non-empty generation: an empty one would delete
-            # the prior rows, their corrections and their revision before the job
-            # fails (#706).
+            # Gate replacement on curated rows: replacing with an empty generation would
+            # delete prior rows and corrections before the job fails (#706).
             self._require_curated_generation(job)
             self._lock_data_source_for_curation_replay(data_source.id)
             replay_actions = load_replay_actions(
@@ -1937,12 +1896,10 @@ class IngestionPipeline:
         return job
 
     def _require_curated_generation(self, job: IngestionJob) -> None:
-        """Abort a reprocess whose staged generation curated nothing.
+        """Abort a reprocess whose staged generation curated no rows.
 
-        Raising here, before the replay lock and the canonical replacement, is what
-        keeps the whole attempt atomic: the worker rolls the staged rows, the mapping
-        delete and the step writes back, so the prior generation, its corrections, its
-        mappings and its revision are exactly as they were (#706).
+        Must run before the replay lock and canonical replacement so rollback leaves
+        the prior generation, mappings, corrections, and revision intact (#706).
 
         Raises:
             CodedIngestionInputError: When the generation holds no curated rows.
@@ -1962,7 +1919,6 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
     ) -> tuple[str, dict[str, Any]]:
-        """Return ``(error_message, error_detail)`` for a file that yielded no rows at all."""
         details = job.step_details or {}
         parse = details.get("parse")
         if not isinstance(parse, dict):
@@ -1989,7 +1945,6 @@ class IngestionPipeline:
         actions: Sequence[CurationAction],
         ctx: AuditContext,
     ) -> None:
-        """Replay stable corrections and record their action-level outcome."""
         summary = replay_curation_actions(
             self._db,
             job=job,
@@ -2008,7 +1963,7 @@ class IngestionPipeline:
         data_source: DataSource,
         ctx: AuditContext,
     ) -> None:
-        """Replace older source generations only after the new one is complete."""
+        """Supersede older source generations; call only after the new generation is complete."""
         if data_source.source_kind == "assay":
             replace_assay_generation(self._db, data_source, job.id, ctx)
         self._db.query(Measurement).filter(
@@ -2086,7 +2041,7 @@ class IngestionPipeline:
             raise
 
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:
-        """Return existing completed job if checksum matches."""
+        """Return an existing completed job for ``data_source``, or None if it has no checksum."""
         if data_source.checksum is None or data_source.checksum == "":
             return None
         return (
@@ -2105,7 +2060,6 @@ class IngestionPipeline:
         t0: float,
         details: dict[str, Any],
     ) -> None:
-        """Record step timing and details in the job."""
         elapsed = time.monotonic() - t0
         step_info = {
             **details,
@@ -2123,7 +2077,6 @@ class IngestionPipeline:
     def _refuse_unconvertible(
         self, job: IngestionJob, step: str, exc: ConversionOverflowError, **cell: object
     ) -> NoReturn:
-        """Fail the job at a cell whose value is too large to hold in its canonical unit."""
         context = {
             **cell,
             "field": "value",
@@ -2142,7 +2095,6 @@ class IngestionPipeline:
         code: str | None = None,
         context: dict[str, Any] | None = None,
     ) -> None:
-        """Record a step failure on the job."""
         job.error_message = f"Step '{step}' failed: {message}"
         error_detail: dict[str, Any] = {"step": step, "message": message}
         if code is not None:

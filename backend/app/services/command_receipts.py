@@ -1,5 +1,3 @@
-"""Atomic scoped commands with live authority, retained receipts and bounded contention."""
-
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -122,22 +120,16 @@ UNGATED_OPERATIONS = frozenset(
 
 
 class IdempotencyKeyMismatchError(Refusal):
-    """The scoped key was already committed for a different request."""
-
     def __init__(self, message: str | None = None) -> None:
         super().__init__(RefusalKind.CONFLICT, "idempotency_key_mismatch", text=message)
 
 
 class PreconditionRequiredError(Refusal):
-    """A versioned edit arrived without ``If-Match``."""
-
     def __init__(self) -> None:
         super().__init__(RefusalKind.PRECONDITION_REQUIRED, "precondition_required")
 
 
 class PreconditionFailedError(Refusal):
-    """``If-Match`` did not name the current record revision."""
-
     def __init__(self, *, current_record_revision: int, etag: str) -> None:
         super().__init__(
             RefusalKind.PRECONDITION_FAILED,
@@ -178,8 +170,6 @@ def advisory_lock_key(*parts: object) -> int:
 
 @dataclass(frozen=True)
 class CommandRequest:
-    """Identity and canonical content of one command as the client sent it."""
-
     operation: str
     idempotency_key: str | None
     path: Mapping[str, Any]
@@ -188,7 +178,6 @@ class CommandRequest:
 
     @property
     def request_hash(self) -> str:
-        """Return the canonical request hash the receipt is compared against."""
         return canonical_request_hash(
             path=self.path, body=self.body, precondition=self.precondition
         )
@@ -196,8 +185,6 @@ class CommandRequest:
 
 @dataclass(frozen=True)
 class CommandContext:
-    """What a handler needs to write its domain, history and audit rows."""
-
     receipt_id: UUID
     workspace_id: UUID
     actor: Principal
@@ -209,8 +196,6 @@ class CommandContext:
 
 @dataclass(frozen=True)
 class ExperimentResultReference:
-    """One parent's original result revisions within a multi-experiment command."""
-
     experiment_id: UUID
     record_revision: int
     context_revision: int
@@ -218,8 +203,6 @@ class ExperimentResultReference:
 
 @dataclass(frozen=True)
 class CommandResult:
-    """Reference to the committed result, as the receipt will retain it."""
-
     status_code: int
     result_kind: str
     result_id: UUID
@@ -231,8 +214,6 @@ class CommandResult:
 
 @dataclass(frozen=True)
 class CommandOutcome:
-    """Original reference-only receipt and whether it was replayed."""
-
     receipt: CommandReceipt
     replayed: bool
     experiments: tuple[ExperimentResultReference, ...] = ()
@@ -245,7 +226,11 @@ type SystemCommandPreparation = Callable[[], tuple[str, CommandHandler]]
 def receipt_experiment_references(
     db: Session, receipt: CommandReceipt
 ) -> tuple[ExperimentResultReference, ...]:
-    """Freeze multi-parent result references before the transaction is released."""
+    """Load multi-experiment result references before the transaction closes.
+
+    Returns an empty tuple unless ``receipt.result_kind == "experiment_move"``; raises
+    not-found if the stored rows do not match ``receipt.result_experiment_ids``.
+    """
     if receipt.result_kind != "experiment_move":
         return ()
     references = tuple(
@@ -317,19 +302,15 @@ def replay_command(
     request: CommandRequest,
     check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
-    """Return an already-committed outcome for this scoped key, before any preparation.
+    """Return a committed outcome for this scoped key before preparation, or ``None`` if unused.
 
-    A command whose preparation costs a scientific read resolves its capability gate and
-    its retained receipt first, so a disabled capability or a repeated key never pays for
-    work the command would discard. Its gates are the command's, in the command's order
-    and under the command's budget, so a replay answers what the command would. Nothing is
-    committed here and every gate is taken again inside the command transaction, which is
-    what serializes two live callers. A null capability is only for
+    Runs the same authority, visibility, and capability gates as ``_execute_command`` under
+    the command budget and always rolls back. ``capability=None`` is valid only for
     ``UNGATED_OPERATIONS``.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
-        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+        CommandBusyError: A lock or statement timeout or deadlock ended the transaction.
         HTTPException: The workspace role is insufficient, the target is hidden, or
             the capability is disabled.
     """
@@ -363,14 +344,13 @@ def replay_retry(
     request: Callable[[], CommandRequest],
     check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
-    """Return the committed outcome of a retry before a preparation its request depends on.
+    """Return the committed outcome of a retry without building ``request`` for new keys.
 
-    ``request`` is built only once the scoped key is taken, so a new key never pays for
-    it. A key that is unused, or was committed for another request, returns None and goes
-    through the preparation to the command, which answers it.
+    Calls ``request()`` only when the scoped key already exists. Returns ``None`` if the key
+    is unused or hashes differently, leaving the full command to handle mismatches.
 
     Raises:
-        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+        CommandBusyError: A lock or statement timeout or deadlock ended the transaction.
         HTTPException: The workspace role is insufficient, the target is hidden, or
             the capability is disabled.
     """
@@ -437,22 +417,17 @@ def _execute_command(
     handler: CommandHandler | None = None,
     prepare: SystemCommandPreparation | None = None,
 ) -> CommandOutcome:
-    """Run ``handler`` exactly once per scoped key and commit it with its receipt.
+    """Run ``handler`` once per scoped key and commit its domain, audit, and receipt rows.
 
-    ``handler`` stages every domain, history and audit row for the command and returns
-    the result reference. Any failure, including an unstaged audit, aborts publication.
-    The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``, which includes ``delegated_credential.admin_revoke`` so
-    an admin can revoke credentials even while ``agent_access`` is off.
-    A request's authority comes from admission. Internal system commands check the
-    current workspace and system identity.
-
-    A request sent without a key runs under one the runner mints.
+    Mints a fresh key when ``request.idempotency_key`` is ``None``. ``capability=None`` is
+    valid only for ``UNGATED_OPERATIONS`` (including ``delegated_credential.admin_revoke``
+    so admins can revoke credentials while ``agent_access`` is off).
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
-        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
-        HTTPException: The workspace role is insufficient or the target is hidden.
+        CommandBusyError: A lock or statement timeout or deadlock ended the transaction.
+        HTTPException: The workspace role is insufficient, the target is hidden, or
+            the capability is disabled.
     """
     if request.idempotency_key is None:
         request = replace(request, idempotency_key=str(uuid4()))

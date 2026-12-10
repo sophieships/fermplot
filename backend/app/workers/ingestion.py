@@ -1,5 +1,3 @@
-"""Ingestion as a kind on the shared job loop: its queue entry, its claim hooks and one attempt."""
-
 from __future__ import annotations
 
 import logging
@@ -90,14 +88,11 @@ from app.workers.job_wake import wake_on_commit
 
 logger = logging.getLogger(__name__)
 
-# One sentence per reason a normalized row was left uncurated, keyed by the `reason` the
-# normalize step records (`UNIT_NOTICE_REASONS`).
 _UNIT_NOTICE_SENTENCES = {
     "unresolved": "their unit symbol matched no unit",
     "incompatible": "their unit is not on the metric's dimension",
 }
-# A reason with no sentence here is counted on the run data and silently absent from the
-# job warnings, so a third one must fail at import rather than at the reader.
+# Fail at import if a new UNIT_NOTICE_REASONS value lacks a warning sentence.
 assert set(_UNIT_NOTICE_SENTENCES) == set(UNIT_NOTICE_REASONS.values())
 
 INGESTION_JOB_KIND = "ingestion"
@@ -132,7 +127,6 @@ class AttemptRollbackError(RuntimeError):
 
 
 def single_attempt_job(job: IngestionJob) -> bool:
-    """Return whether the job is a remap or its reversal, which runs once and is never retried."""
     worker = (job.step_details or {}).get("worker")
     return isinstance(worker, dict) and worker.get("kind") in SINGLE_ATTEMPT_KINDS
 
@@ -144,7 +138,6 @@ def _queued_workspace(queued_by: QueuedBy) -> UUID:
 
 
 def _stage_job(db: Session, queued_by: QueuedBy, job: IngestionJob, max_attempts: int) -> None:
-    """Stage the queue entry of a flushed generation on the caller's transaction."""
     entry = NewJob(kind=INGESTION_JOB_KIND, max_attempts=max_attempts, id=job.id)
     if isinstance(queued_by, CommandContext):
         enqueue(db, queued_by, entry)
@@ -162,7 +155,6 @@ def _queue(
     payload: WorkerJobPayload,
     max_attempts: int = _POLICY.max_attempts,
 ) -> IngestionJob:
-    """Flush a pending generation and stage its job; nothing is committed."""
     job = IngestionJob(
         id=uuid4(),
         data_source_id=data_source_id,
@@ -179,7 +171,6 @@ def _queue(
 
 
 def _job_workspace_id(db: Session, data_source_id: str | UUID, queued_by: QueuedBy) -> str:
-    """Snapshot the source's workspace, refusing a source outside the queuing workspace."""
     data_source = db.get(DataSource, data_source_id)
     if data_source is None or data_source.workspace_id is None:
         raise CurationValidationError(f"DataSource {data_source_id} has no workspace owner")
@@ -201,7 +192,6 @@ def enqueue_ingestion_job(
     actor: str,
     destination_intent_id: UUID | None = None,
 ) -> IngestionJob:
-    """Queue a generation that ingests one stored file."""
     return _queue(
         db,
         queued_by,
@@ -229,7 +219,6 @@ def enqueue_assay_ingestion_job(
     actor: str,
     destination_intent_id: UUID | None = None,
 ) -> IngestionJob:
-    """Queue a generation that ingests one stored assay file."""
     return _queue(
         db,
         queued_by,
@@ -253,7 +242,6 @@ def enqueue_reprocess_job(
     data_source_id: str,
     actor: str,
 ) -> IngestionJob:
-    """Queue a generation that reprocesses one source from its stored file."""
     return _queue(
         db,
         queued_by,
@@ -269,7 +257,6 @@ def enqueue_reprocess_job(
 def enqueue_audited_reprocess_job(
     db: Session, context: CommandContext, source: DataSource
 ) -> IngestionJob:
-    """Create a pending reprocess job for a command and stage its audit row."""
     job = enqueue_reprocess_job(
         db,
         context,
@@ -353,10 +340,10 @@ def enqueue_reverse_remap_job(
 
 
 def operator_retry(db: Session, job_id: UUID, queued_by: QueuedBy) -> IngestionJob:
-    """Stage an operator's retry of one terminal generation under a fresh job of its id.
+    """Retry a terminal failed generation under a fresh ``Job`` row of the same id.
 
-    The ended job goes: a terminal job never runs again, and the generation's history
-    stays on the generation.
+    Deletes the ended ``Job`` row because terminal queue jobs never run again. Refuses
+    non-failed jobs and single-attempt remap jobs with ``CurationConflictError``.
     """
     job = db.get(IngestionJob, job_id)
     if job is None:
@@ -403,14 +390,11 @@ def processed_row_count(step_details: Mapping[str, object] | None) -> int | None
 
 
 def _step(details: Mapping[str, object], name: str) -> dict[str, Any]:
-    """Return one pipeline step's recorded details, or an empty mapping when it has none."""
     step = details.get(name)
     return step if isinstance(step, dict) else {}
 
 
 class IngestionWorker:
-    """Run claims of ingestion jobs on one session."""
-
     def __init__(
         self,
         db: Session,
@@ -425,9 +409,8 @@ class IngestionWorker:
         self._heartbeat_session_factory = heartbeat_session_factory
         if self._heartbeat_session_factory is None:
             bind = db.get_bind()
-            # An Engine only: a factory derived from a Connection would share this
-            # session's transaction, so a progress commit would end the scientific
-            # one mid-attempt.
+            # Engine only: a Connection-bound factory shares this session's transaction,
+            # so a progress commit would commit the scientific transaction mid-attempt.
             if isinstance(bind, Engine):
                 self._heartbeat_session_factory = sessionmaker(bind=bind)
         if self._heartbeat_session_factory is None:
@@ -443,16 +426,13 @@ class IngestionWorker:
         actor: str | None = None,
         ctx: AuditContext | None = None,
     ) -> IngestionJob | CurationAction | None:
-        """Claim and run one due ingestion job on this session, for tests.
+        """Claim and run one due ingestion job on this session without lease renewal (for tests).
 
-        Nothing renews the claim, so an attempt that outlasts the lease is refused
-        publication; the worker process and its scripts run claims through
-        ``ingestion_loop``, whose watch renews them. The returned job is detached from
-        this session and carries the state the attempt published.
+        Production workers use ``ingestion_loop``, which renews leases. Returns ``None`` when
+        no job is due, or a detached ``IngestionJob`` carrying the published state.
 
         Raises:
-            LeaseLostError: When the claim was lost before this attempt could write
-                its result, so nothing this attempt produced is committed.
+            LeaseLostError: Claim was lost before publication; nothing is committed.
         """
         claim = job_queue.claim(self._db, INGESTION_KIND, owner=self._worker_id)
         if claim is None:
@@ -785,11 +765,10 @@ class IngestionWorker:
         return {name: getattr(job, name) for name in _ATTEMPT_COLUMNS}
 
     def _replaces_completed(self, job: IngestionJob, payload: WorkerJobPayload) -> bool:
-        """Return whether an operator retry must replace the source's completed generation.
+        """Return whether an operator retry must replace an existing completed generation.
 
-        Run as a first ingestion, the retry would publish a second generation beside the
-        canonical one, and the deduplication that skips an automatic duplicate would mark
-        the operator's retry superseded without running it.
+        Running as a first ingestion would otherwise deduplicate and supersede the retry
+        instead of replacing the canonical generation.
         """
         if not payload.operator_retry:
             return False
@@ -806,7 +785,7 @@ class IngestionWorker:
         )
 
     def _publish_terminal_result(self, job: IngestionJob, ctx: AuditContext) -> None:
-        """Publish result metadata and the run revision in the science transaction."""
+        """Bump run data revision and stage terminal result metadata in the science transaction."""
         get = self._db.get
         data_source = get(DataSource, job.data_source_id)
         if data_source is None:
@@ -901,7 +880,6 @@ class IngestionWorker:
         )
 
     def _commit(self) -> None:
-        """Commit the worker session."""
         self._db.commit()
 
     def _rollback(self) -> None:
@@ -921,7 +899,6 @@ class IngestionWorker:
         job: IngestionJob,
         payload: WorkerJobPayload,
     ) -> None:
-        """Reject jobs whose immutable workspace snapshot drifted from the source."""
         if payload.workspace_id is None:
             raise WorkerPayloadError(f"Ingestion job {job.id} has no workspace snapshot")
         source = self._db.get(DataSource, job.data_source_id)
@@ -1011,7 +988,7 @@ class IngestionWorker:
 
 
 def _uploaded_file(db: Session, job: IngestionJob) -> UploadedFile | None:
-    """Return the processing upload a generation reads, or None when there is none."""
+    """Return the job's upload if it is still ``processing``, else ``None``."""
     get = db.get
     data_source = get(DataSource, job.data_source_id)
     if data_source is None or data_source.uploaded_file_id is None:
@@ -1034,13 +1011,10 @@ def _uploaded_file(db: Session, job: IngestionJob) -> UploadedFile | None:
 def _note_upload_failure(
     db: Session, job: IngestionJob, *, code: str, context: Mapping[str, object]
 ) -> None:
-    """Record on the upload why an attempt failed, while the upload stays `processing`.
+    """Record a safe failure summary on a ``processing`` upload.
 
-    The cause comes from the failure code, never from the exception: a duplicate upload
-    of a failed file returns it as a warning, and exception text carries server paths,
-    SQL and bound parameters (#650). A later attempt that curates rows clears it and
-    restores a demoted upload, through `restore_demoted_ingestion_artifacts` and
-    `_publish_terminal_result`.
+    Derive the message from ``code`` rather than exception text, which can leak server
+    paths, SQL, or bound parameters into duplicate-upload warnings (#650).
     """
     uploaded_file = _uploaded_file(db, job)
     if uploaded_file is not None:
@@ -1052,7 +1026,6 @@ def _note_upload_failure(
 
 
 def _claimed(db: Session, job: Job) -> None:
-    """Stamp the claimed job's generation and clear its last attempt's failure."""
     db.execute(
         update(IngestionJob)
         .where(IngestionJob.id == job.id)
@@ -1134,8 +1107,6 @@ def _settled(db: Session, job: Job, code: str) -> None:
 
 
 class _AutomaticRetry:
-    """The failure codes whose declared policy retries automatically."""
-
     def __contains__(self, code: object) -> bool:
         return isinstance(code, str) and policy_for(code).automatic_retry
 
@@ -1173,7 +1144,6 @@ def _run(
 
 
 def _configure(kind: JobKind) -> JobKind:
-    """Return the kind with the lease the environment sets."""
     lease_seconds = env_int(
         "INGESTION_WORKER_LEASE_SECONDS",
         default=kind.lease_seconds,

@@ -1,5 +1,3 @@
-"""All-or-nothing admission for response recompute and refresh."""
-
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -119,7 +117,7 @@ def _spec_versions(
 def check_recompute_visibility(
     db: Session, workspace_id: UUID, experiment_id: UUID, body: Mapping[str, Any]
 ) -> None:
-    """Hide unknown or foreign runs and versions before permission checks and replay."""
+    """Raise 404 for foreign/unknown experiment, runs, or versions before role checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
     run_ids = body["run_ids"]
     visible = (
@@ -141,7 +139,6 @@ def job_request_hash(
     implementation_digest: str,
     plan_digest: str,
 ) -> str:
-    """Return the immutable identity of one run/version computation request."""
     return canonical_digest(
         {
             "run_id": str(run_id),
@@ -161,14 +158,14 @@ def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -
 
 
 def admit_refresh(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
-    """Admit only needed dependencies, preserving matching current, live and failed work."""
+    """Queue jobs only for non-current pairs, skipping live jobs and (by default) failed jobs."""
     return _admit_jobs(db, context, experiment_id, mode="refresh")
 
 
 def prepare_system_refresh(
     db: Session, workspace_id: UUID, experiment_id: UUID, request: CommandRequest
 ) -> tuple[str, CommandHandler]:
-    """Freeze the system selection and its receipt key under the admission locks."""
+    """Acquire admission locks and return (receipt_key, handler) for eligible stale system pairs."""
     admission = _prepare_admission(db, workspace_id, experiment_id, request, mode="system")
     live_person_jobs = {
         digest: str(job.id)
@@ -366,7 +363,7 @@ def _prepare_admission(
 
 
 def system_job_eligible(job: MatchingResponseJob | None) -> bool:
-    """Apply the system retry policy to a matching job."""
+    """Return True when no matching job exists or a system retry is within the attempt limit."""
     return job is None or (
         job.system_attempts < _MAX_SYSTEM_ATTEMPTS
         and (

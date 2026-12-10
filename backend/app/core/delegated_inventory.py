@@ -1,5 +1,3 @@
-"""Delegated route inventory: what each operation demands of a delegated credential."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,8 +8,6 @@ EITHER_MODE = frozenset({"workspace", "runs"})
 
 @dataclass(frozen=True)
 class DelegatedAllowance:
-    """What one operation demands of a delegated credential before it may run."""
-
     scopes: frozenset[str]
     resource_modes: frozenset[str]
 
@@ -338,7 +334,6 @@ def allowance_for(operation: str) -> DelegatedAllowance | None:
 
 
 def granted_operations(scopes: frozenset[str], resource_mode: str) -> list[str]:
-    """List the operations a credential's scopes and resource mode currently reach."""
     return sorted(
         operation
         for operation, allowance in ALLOWED_OPERATIONS.items()

@@ -1,5 +1,3 @@
-"""Canonical numerical dependency identities for response admission and freshness."""
-
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -51,8 +49,6 @@ from app.services.response_input_digests import (
 
 @dataclass(frozen=True)
 class MatchingResponseJob:
-    """Latest matching operational state, with live jobs preferred over terminal history."""
-
     id: UUID
     state: JobStateName
     dependency_digest: str
@@ -72,7 +68,11 @@ def matching_response_jobs(
     for_system: bool = False,
     system_only: bool = False,
 ) -> dict[str, MatchingResponseJob]:
-    """Resolve one bounded matching job per dependency identity without exposing authority."""
+    """Return one job per dependency digest, preferring live jobs then newest enqueue_order.
+
+    Populates failure details, ``system_attempts``, and ``last_failed_job_id`` only when
+    ``for_system`` is True.
+    """
     subject = ResponseJob
     query = (
         select(subject.id, Job.state, subject.dependency_digest, Job.credential_kind)
@@ -127,8 +127,6 @@ def matching_response_jobs(
 
 
 class ResponseDependencies(ClosedStrict):
-    """All current inputs that can change a response execution's scientific result."""
-
     workspace_id: UUID
     experiment_id: UUID
     run_id: UUID
@@ -145,11 +143,9 @@ class ResponseDependencies(ClosedStrict):
 
     @property
     def digest(self) -> str:
-        """Return the canonical identity shared by admission and prepared reads."""
         return canonical_digest(self.model_dump(mode="json"), ASCII_COMPACT_FINITE)
 
     def job_fields(self) -> dict[str, str | int]:
-        """Return immutable admission pins stored on a new response job."""
         return {
             "implementation_digest": self.evaluator_implementation_digest,
             "run_data_revision": int(self.run_data_revision),
@@ -173,7 +169,6 @@ def current_response_dependencies(
     plan_registration_id: UUID,
     plan_digest: str,
 ) -> ResponseDependencies:
-    """Pin current numerical generations and both executing implementations."""
     evaluator, resolver = response_implementation_digests(method)
     return ResponseDependencies(
         workspace_id=workspace_id,
@@ -193,7 +188,7 @@ def current_response_dependencies(
 
 
 def prepared_refresh_plan(db: Session) -> PilotCatalogueRegistration | None:
-    """Load the active plan identity and the document needed for response admission."""
+    """Return the active plan registration, or None if inactive or on an older schema."""
     plan = active_plan_registration(db)
     if plan is not None and not current_schema(plan.plan):
         plan = None
@@ -211,7 +206,7 @@ def prepared_refresh_dependencies(
     plan: PilotCatalogueRegistration | None,
     references: dict[UUID, Row[UUID, str, datetime | None]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
-    """Identify the refresh jobs a prepared cohort can admit for the active plan."""
+    """Return eligible (run_id, response_id) dependencies for system refresh, or empty dict."""
     if (
         not experiment_allows_system_refresh(experiment.status)
         or plan is None
@@ -248,8 +243,6 @@ def prepared_refresh_dependencies(
 
 @dataclass(frozen=True)
 class ConsumedDependencies:
-    """The numerical identities one retained result was computed against."""
-
     spec_version_id: UUID
     workspace_id: UUID
     run_id: UUID
@@ -265,8 +258,6 @@ class ConsumedDependencies:
 
 @dataclass(frozen=True)
 class CurrentCellInputs:
-    """What one response cell would be computed against now."""
-
     spec_version_id: UUID | None
     spec_version: int | None
     method: str | None
@@ -285,7 +276,6 @@ def consumed_dependencies(
     resolver_implementation_digest: str | None,
     input_digests: ResponseInputDigests,
 ) -> ConsumedDependencies:
-    """Return what a published pointer and its retained manifest say the result consumed."""
     return ConsumedDependencies(
         spec_version_id=pointer.spec_version_id,
         workspace_id=pointer.workspace_id,
@@ -302,7 +292,7 @@ def consumed_dependencies(
 
 
 class CurrentResponseDigests:
-    """Recheck consumed inputs with caches scoped to one catalogue and plan read."""
+    """Compute current input digests with caches scoped to one (epoch, plan) read."""
 
     def __init__(
         self, db: Session, epoch: int, plan_id: UUID | None, plan: dict[str, Any] | None
@@ -319,12 +309,10 @@ class CurrentResponseDigests:
 
     @cached_property
     def catalogue(self) -> ResponseCatalogue:
-        """Load unit definitions at most once per read, only across an epoch change."""
         return ResponseCatalogue.load(self.db)
 
     @cached_property
     def active(self) -> PilotCataloguePlan | None:
-        """Load the current-schema approval document, even if its epoch is older."""
         return (
             PilotCataloguePlan.model_validate_json(canonical_bytes(self.plan, ASCII_COMPACT_FINITE))
             if self.plan is not None
@@ -332,7 +320,7 @@ class CurrentResponseDigests:
         )
 
     def inputs(self, consumed: ConsumedDependencies) -> ResponseInputDigests:
-        """Compute current content using the spec and catalogue scope the result consumed."""
+        """Recompute current input digests, reusing stored digests when epoch and plan match."""
         digests = consumed.input_digests
         if digests.catalogue is None:
             return ResponseInputDigests(None, None)
@@ -425,11 +413,7 @@ class CurrentResponseDigests:
 def stale_reasons(
     consumed: ConsumedDependencies, current: CurrentCellInputs
 ) -> list[FreshnessReason]:
-    """Decide whether a response cell's result is fresh; no reason means it is.
-
-    The study matrix, the response history and every saved table or KPI judge a cell
-    here, so a cell is never stale in one place and current in the other.
-    """
+    """Return freshness reasons making a cell stale; an empty list means the cell is current."""
     reasons: list[FreshnessReason] = []
     if (
         consumed.spec_version_id != current.spec_version_id
@@ -455,15 +439,13 @@ def stale_reasons(
 
 
 def system_result_is_stale(consumed: ConsumedDependencies, current: CurrentCellInputs) -> bool:
-    """Select stale existing results whose response definition has not changed."""
+    """Return True if a result is stale for reasons other than a spec definition change."""
     reasons = stale_reasons(consumed, current)
     return bool(reasons) and "spec_changed" not in reasons
 
 
 @dataclass(frozen=True)
 class PublishedResult:
-    """The result a cell's pointer names now, and what that result consumed."""
-
     analysis_result_id: UUID
     consumed: ConsumedDependencies
 
@@ -471,7 +453,6 @@ class PublishedResult:
 def published_response_dependencies() -> Select[
     ExperimentResponseResult, str | None, str | None, str | None
 ]:
-    """Select pointers with the resolver and content identities of their result."""
     pointer, manifest = ExperimentResponseResult, ScientificInputManifest
     return (
         select(
@@ -501,7 +482,7 @@ def published_response_dependencies() -> Select[
 def published_results(
     db: Session, workspace_id: UUID, response_ids: Collection[UUID], run_ids: Collection[UUID]
 ) -> dict[tuple[UUID, UUID], PublishedResult]:
-    """Read the current pointer of every named response and run, keyed by that pair."""
+    """Return current published results keyed by ``(response_id, run_id)``."""
     pointer = ExperimentResponseResult
     rows = db.execute(
         published_response_dependencies().where(

@@ -1,4 +1,4 @@
-"""Catalogue, identity, observation and ingestion models sharing the FermPlot metadata registry."""
+"""Catalogue, identity, observation, and ingestion ORM models."""
 
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
@@ -51,7 +51,7 @@ from app.models.source_profiles import (
 
 
 def no_infinity_check(column: str, *, nullable: bool) -> str:
-    """Build the CHECK expression that keeps an infinity out of a float8 measurement column (#649).
+    """Build a CHECK rejecting ±Infinity on a float8 column while allowing NaN (#649).
 
     NaN must stay admissible: ``docs/contracts/fixtures/run-data-bounded-selection.json``
     locks it as a stored "no reading" marker, and ``NaN <> 'Infinity'`` is true in PostgreSQL.
@@ -61,7 +61,6 @@ def no_infinity_check(column: str, *, nullable: bool) -> str:
 
 
 def vocabulary_check(column: str, values: Iterable[str]) -> str:
-    """Build the CHECK expression restricting ``column`` to a closed set of strings."""
     return "%s IN (%s)" % (column, ", ".join(f"'{value}'" for value in values))
 
 
@@ -102,7 +101,6 @@ class ValueCondition(StrEnum):
 
 
 def value_condition_checks(table: str) -> tuple[CheckConstraint, CheckConstraint]:
-    """Restrict ``value_condition`` and pair ``finite`` with a stored numeric value."""
     return (
         CheckConstraint(
             vocabulary_check("value_condition", ValueCondition),
@@ -150,12 +148,10 @@ _IGNORE_REASONS = ", ".join(f"'{reason}'" for reason in CHANNEL_IGNORE_REASONS)
 
 
 def mapping_unit_state_fits(unit_resolution: str, unit_id: object | None) -> bool:
-    """Say whether a mapping's unit state agrees with whether it carries a unit."""
     return (unit_resolution in MAPPING_UNIT_BEARING_STATES) == (unit_id is not None)
 
 
 def unit_resolution_check(column: str, states: tuple[str, ...] = UNIT_RESOLUTION_STATES) -> str:
-    """Build the CHECK expression restricting a column to the given resolution states."""
     allowed = ",".join(f"'{state}'" for state in states)
     return f"{column} IN ({allowed})"
 
@@ -202,25 +198,21 @@ class ScientificRateUnit(Base):
 
 
 class Unit(Base):
-    """Measurement units with conversion factors and base-unit relationships.
+    """Measurement units with exact rational conversion factors and base-unit links.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
-        symbol: Short unit symbol (e.g., '°C', '%', 'g/L'). Must be unique.
-        name: Full unit name (e.g., 'degrees Celsius', 'percent', 'grams per liter').
-        unit_type: Category of unit (e.g., 'temperature', 'concentration', 'time').
-        conversion_factor_numerator: Positive numerator of the exact multiplier applied
-            before converting to the base unit; set together with its denominator.
-        conversion_factor_denominator: Positive denominator of the multiplier; the pair
-            is stored in lowest terms.
+        symbol: Unique short unit symbol (e.g. ``°C``, ``%``, ``g/L``).
+        name: Full unit name.
+        unit_type: Unit category (e.g. ``temperature``, ``concentration``, ``time``).
+        conversion_factor_numerator: Positive numerator of the exact multiplier toward
+            the base unit; set together with its denominator in lowest terms.
+        conversion_factor_denominator: Positive denominator of the multiplier.
         conversion_offset_numerator: Numerator of the exact additive offset applied after
-            the multiplier; no offset pair means an offset of zero.
+            the multiplier; absent pair means zero offset.
         conversion_offset_denominator: Positive denominator of the offset, in lowest terms.
-        base_unit_id: Reference to base unit for conversion (optional, self-referential).
+        base_unit_id: Self-referential canonical conversion target.
         base_unit: Parent unit used as the canonical conversion target.
         derived_units: Child units that normalize through this unit.
-        created_at: Timestamp of unit creation.
-        updated_at: Timestamp of last unit modification.
     """
 
     __tablename__ = "units"
@@ -272,50 +264,42 @@ class Unit(Base):
 
     @property
     def conversion_factor_ratio(self) -> Fraction | None:
-        """Exact multiplier toward the base unit, or None when not configured."""
         return ratio_from_columns(
             self.conversion_factor_numerator, self.conversion_factor_denominator
         )
 
     @property
     def conversion_offset_ratio(self) -> Fraction | None:
-        """Exact additive offset toward the base unit, or None when not configured."""
         return ratio_from_columns(
             self.conversion_offset_numerator, self.conversion_offset_denominator
         )
 
     @property
     def conversion_factor(self) -> float | None:
-        """Binary64 approximation of the factor for display and API responses."""
         ratio = self.conversion_factor_ratio
         return None if ratio is None else float(ratio)
 
     @property
     def conversion_offset(self) -> float | None:
-        """Binary64 approximation of the offset for display and API responses."""
         ratio = self.conversion_offset_ratio
         return None if ratio is None else float(ratio)
 
     @property
     def conversion_factor_exact(self) -> str | None:
-        """The factor as ratio text, e.g. ``5/9``."""
         ratio = self.conversion_factor_ratio
         return None if ratio is None else str(ratio)
 
     @property
     def conversion_offset_exact(self) -> str | None:
-        """The offset as ratio text, e.g. ``-160/9``."""
         ratio = self.conversion_offset_ratio
         return None if ratio is None else str(ratio)
 
     def set_conversion_factor(self, ratio: Fraction | None) -> None:
-        """Store an exact factor in its two columns; None clears it."""
         self.conversion_factor_numerator, self.conversion_factor_denominator = ratio_to_columns(
             ratio
         )
 
     def set_conversion_offset(self, ratio: Fraction | None) -> None:
-        """Store an exact offset in its two columns; None clears it."""
         self.conversion_offset_numerator, self.conversion_offset_denominator = ratio_to_columns(
             ratio
         )
@@ -324,16 +308,12 @@ class Unit(Base):
 class UnitAlias(Base):
     """Controlled spelling that resolves to one catalog unit.
 
-    The resolution service matches a supplied symbol against ``Unit.symbol`` and these
-    aliases case-sensitively, so an alias is how a second spelling of a unit is admitted
+    Matched case-sensitively alongside ``Unit.symbol`` during unit resolution
     (``docs/contracts/metric-identity.md``, "Unit resolution").
 
     Attributes:
-        id: Primary key UUID, auto-generated.
-        unit_id: The unit this spelling resolves to.
-        alias: The alternative symbol text; unique across the catalog.
-        unit: The resolved unit.
-        created_at: Timestamp of alias creation.
+        unit_id: Target catalog unit.
+        alias: Unique alternative symbol text.
     """
 
     __tablename__ = "unit_aliases"
@@ -360,13 +340,10 @@ class Workspace(Base):
     """Authorization and data-ownership boundary for private product records.
 
     Attributes:
-        id: Stable UUID used by ownership and membership references.
         slug: Stable URL-safe workspace identifier.
         name: Human-readable workspace name.
-        status: Lifecycle state (active, archived, or quarantined).
+        status: Lifecycle state (``active``, ``archived``, or ``quarantined``).
         dataset_citation: Attribution for the public dataset this workspace holds.
-        created_at: Timestamp of record creation.
-        updated_at: Timestamp of last modification.
     """
 
     __tablename__ = "workspaces"
@@ -402,18 +379,12 @@ class User(Base):
     """Human user account for interactive access and audit attribution.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
         email: Unique email address used for identity lookup.
         display_name: Human-readable name shown in UI and audit views.
-        password_hash: Argon2 hash of the sign-in password; NULL for accounts
-            that have never been given one.
+        password_hash: Argon2 hash of the sign-in password, or NULL if unset.
         is_active: Whether the user can authenticate and act in the system.
-        link_generation: The generation every live invite link carries; raising it
-            retires every earlier invite.
-        reset_generation: The generation every live reset link carries; raising it
-            retires every earlier reset link.
-        created_at: Timestamp of record creation.
-        updated_at: Timestamp of last modification.
+        link_generation: Generation carried by live invite links; raising it retires earlier ones.
+        reset_generation: Generation carried by live reset links; raising it retires earlier ones.
     """
 
     __tablename__ = "users"
@@ -445,11 +416,10 @@ class User(Base):
 
 
 class Role(Base):
-    """Named RBAC role assigned to users.
+    """Named RBAC role assigned to users and service principals.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
-        name: Unique role name (admin, scientist, technician, viewer).
+        name: Unique role name (``admin``, ``scientist``, ``technician``, ``viewer``).
         description: Human-readable description of the role's purpose.
     """
 
@@ -497,14 +467,12 @@ class UserRole(Base):
 
 
 class ServicePrincipal(Base):
-    """Non-human actor for an integration or internal response work.
+    """Non-human actor for an integration or the reserved system identity.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
         name: Human-readable identifier for the service or integration.
-        kind: Integration or the reserved system identity.
+        kind: ``integration`` or the reserved ``system`` identity.
         is_active: Whether the principal can still act.
-        created_at: Timestamp of record creation.
     """
 
     __tablename__ = "service_principals"
@@ -576,14 +544,11 @@ class WorkspaceMembership(Base):
     """Workspace role assigned to exactly one human or service principal.
 
     Attributes:
-        id: Primary key UUID.
         workspace_id: Workspace receiving the membership.
         role_id: Workspace role vocabulary entry.
         user_id: Human principal when this is a user membership.
         service_principal_id: Service principal for automation membership.
         is_active: Whether this membership currently grants access.
-        created_at: Timestamp of membership creation.
-        updated_at: Timestamp of last modification.
     """
 
     __tablename__ = "workspace_memberships"
@@ -660,22 +625,17 @@ AccessRequestStatus = Literal["pending", "approved", "declined"]
 
 
 class AccessRequest(Base):
-    """A sign-up request and its decision; decided rows are kept so a person may apply again.
+    """Sign-up request and its decision; decided rows are kept so a person may apply again.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
         email: Normalized address the requester signed up with.
-        display_name: Name the requester gave.
-        organization: Optional lab or company name.
-        reason: Optional free-text note from the requester.
         status: ``pending``, ``approved``, or ``declined``.
-        created_at: When the request was submitted.
-        decided_at: When it was approved or declined; NULL while pending.
-        decided_by_user_id: The administrator who decided; NULL while pending.
-        user_id: The account approval created; NULL unless approved.
-        approval_idempotency_key: Client key the approval was sent with, if any.
+        decided_at: Decision timestamp, or NULL while pending.
+        decided_by_user_id: Administrator who decided, or NULL while pending.
+        user_id: Account created by approval, or NULL unless approved.
+        approval_idempotency_key: Client key sent with the approval, if any.
         approval_request_hash: Canonical hash of the keyed approval request.
-        invite_expires_at: When the approval's invite stops being accepted.
+        invite_expires_at: Expiration time for the approval's invite link.
     """
 
     __tablename__ = "access_requests"
@@ -732,7 +692,7 @@ class AccessRequest(Base):
 
 
 class SessionRevocationReason(StrEnum):
-    """Why a session family was revoked; ``unrecorded`` was written only by a migration."""
+    """Reason a session family was revoked; ``unrecorded`` is reserved for backfilled rows."""
 
     LOGOUT = "logout"
     REUSE_DETECTED = "reuse_detected"
@@ -744,22 +704,17 @@ class SessionRevocationReason(StrEnum):
 
 
 class UserSession(Base):
-    """One browser session's refresh-token family; a retired ``jti`` presented again revokes it.
+    """Browser session refresh-token family; presenting a retired ``jti`` revokes the family.
 
     Attributes:
-        id: Primary key UUID, generated by the application so it can be signed
-            into the first refresh token before the row is flushed.
-        user_id: The account the session belongs to; cascades on delete.
+        id: App-generated UUID so it can be signed into the first refresh token before flush.
+        user_id: Owning user; cascades on delete.
         current_token_id: ``jti`` of the refresh token most recently issued.
-        previous_token_id: ``jti`` most recently rotated away from; honoured
-            for a short grace after ``last_rotated_at``. NULL before the first rotation.
-        created_at: When the session started.
+        previous_token_id: ``jti`` rotated away from, honoured for a short grace after
+            ``last_rotated_at``, or NULL before the first rotation.
         last_rotated_at: When the refresh token was last rotated.
-        revoked_at: When the family was revoked; NULL while live.
-        revoked_reason: One of ``SessionRevocationReason``; NULL exactly while
-            ``revoked_at`` is.
-        user_agent: The browser that started the session.
-        ip_address: The address that started the session, as the proxy reported it.
+        revoked_at: When the family was revoked, or NULL while live.
+        revoked_reason: ``SessionRevocationReason`` member; NULL iff ``revoked_at`` is NULL.
     """
 
     __tablename__ = "user_sessions"
@@ -800,17 +755,15 @@ class UserSession(Base):
 
 
 class UploadedFile(Base):
-    """Uploaded CSV file record: on-disk path, processing status, and processing metadata.
+    """Uploaded CSV file record: on-disk path, processing status, and metadata.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
-        workspace_id: Required direct workspace owner.
-        filename: Original filename of uploaded CSV.
+        workspace_id: Direct workspace owner.
+        filename: Original filename of the uploaded CSV.
         file_path: Durable on-disk path for the stored source file.
-        file_size: Size of uploaded file in bytes.
-        status: Processing status ('processing', 'completed', 'failed').
-        upload_metadata: JSONB containing processing and context metadata.
-        created_at: Timestamp of initial file upload.
+        file_size: Size of the uploaded file in bytes.
+        status: Processing status (``processing``, ``completed``, ``failed``).
+        upload_metadata: Processing and context metadata.
     """
 
     __tablename__ = "uploaded_files"
@@ -850,28 +803,22 @@ class Measurement(Base):
     The quality vocabulary is locked by ``docs/contracts/measurement-rw.md``.
 
     Attributes:
-        id: Primary key UUID, auto-generated.
-        workspace_id: Required direct workspace owner.
-        file_id: Reference to source uploaded file (optional for manual entries).
-        run_id: Reference to parent run (nullable for legacy data).
-        measurement_type_id: Reference to measurement type definition.
+        workspace_id: Direct workspace owner.
+        file_id: Source uploaded file, or NULL for manual entries.
+        run_id: Parent run, nullable for legacy rows.
+        measurement_type_id: Canonical metric definition.
         measurement_type_version: Metric definition version used to create the row.
         acquisition_id: Recorded observation stream, or NULL for unresolved legacy lineage.
         acquisition_source_segment_id: Source channel that supplied the observation.
         observation_origin: Stable source coordinates or manual-entry identity.
         time_hours: Time point in hours since experiment start.
-        ts_utc: Absolute timestamp in UTC (nullable for hours-only data).
-        ts_raw: Original timestamp string from source.
-        time_source: Source of time data (controller, historian, export, manual,
-            projected from the run origin, unknown).
-        timezone: IANA timezone for this measurement.
-        unit_id: Reference to measurement unit (optional if specified in metadata).
-        quality: Locked quality indicator (`good`, `suspect`, `bad`) per
-            ``docs/contracts/measurement-rw.md``.
-        measurement_metadata: JSONB containing variable names, units, processing info.
-        value_numeric: Numeric measurement value (most common).
-        value_text: Text-based measurement value.
-        value_json: JSON/structured measurement value.
+        ts_utc: Absolute UTC timestamp, or NULL for hours-only data.
+        time_source: Time origin (controller, historian, export, manual, projected, unknown).
+        unit_id: Measurement unit, if resolved.
+        quality: Locked quality indicator (``good``, ``suspect``, ``bad``).
+        value_numeric: Numeric measurement value (exactly one value column is set).
+        value_text: Text measurement value.
+        value_json: Structured measurement value.
         binary_data: Binary measurement data.
     """
 
@@ -1039,22 +986,19 @@ class CurationAction(Base):
     """Ledger entry for one curated measurement correction made through ``CorrectionService``.
 
     Attributes:
-        id: Primary key UUID.
-        workspace_id: Required direct workspace owner.
-        action_type: Correction action such as ``mark_invalid`` or ``edit_value``.
-        status: Action lifecycle status (applied or reversed).
+        workspace_id: Direct workspace owner.
+        action_type: Correction kind such as ``mark_invalid`` or ``edit_value``.
+        status: Action lifecycle status (``applied``, ``reversed``, or ``failed``).
         actor: Human or service actor responsible for the action.
         reason: Required correction reason for executable actions.
         note: Optional deviation note or supporting context.
         target_identity: Stable JSON identities for replaying affected rows.
         selection_query: Optional structured selector used to choose rows.
-        before_state: JSON snapshot before the correction.
-        after_state: JSON snapshot after the correction.
+        before_state: Snapshot before the correction.
+        after_state: Snapshot after the correction.
         audit_target_metadata: Structured metadata copied into audit context.
         reversed_action_id: Original action reversed by this action.
         reversed_by_action_id: Reversal action that superseded this action.
-        created_at: Timestamp of record creation.
-        updated_at: Timestamp of last modification.
     """
 
     __tablename__ = "curation_actions"
@@ -1149,22 +1093,18 @@ class AuditLog(Base):
     """Append-only audit log; the application role holds no UPDATE or DELETE on it.
 
     Attributes:
-        id: Auto-incrementing BigInteger primary key.
-        event_time: Timestamp of the event (server default).
         actor: Identifier of who performed the action.
-        action: Type of action, documented by the AuditAction string enum.
-        target_type: Type of entity affected (e.g., 'measurement', 'run').
-        target_id: ID of the affected entity.
-        before_json: State before the change (for updates/deletes).
-        after_json: State after the change (for creates/updates).
-        request_id: Request correlation ID for tracing.
-        ip_address: Client IP address.
-        user_agent: Client user agent string.
-        workspace_id: Nullable workspace owner; null identifies a global event.
+        action: ``AuditAction`` value.
+        target_type: Affected entity kind (``TargetType`` value).
+        target_id: Identifier of the affected entity.
+        before_json: State before the change.
+        after_json: State after the change.
+        request_id: Request correlation ID.
+        workspace_id: Workspace owner, or NULL for a global event.
         idempotency_key: Deterministic identity for a replayable worker event.
-        principal_id: Authenticated identity the write ran for; null when none did.
-        receipt_id: Command receipt the write committed with or whose job wrote it. No
-            foreign key: the row is staged before its receipt and outlives it.
+        principal_id: Authenticated principal the write ran for, or NULL when none did.
+        receipt_id: Command receipt committed with the write or whose job wrote it; no
+            foreign key because the row is staged before its receipt and outlives it.
     """
 
     __tablename__ = "audit_logs"
@@ -1227,19 +1167,15 @@ class ProcessPhase(Base):
     """User-defined run interval (batch, feed, induction, production, harvest).
 
     Attributes:
-        id: Primary key UUID.
-        run_id: Reference to the run the phase belongs to.
+        run_id: Owning run.
         phase_type: Phase category or label.
-        start_event_id: Optional run event that anchors the phase start.
-        end_event_id: Optional run event that anchors the phase end.
+        start_event_id: Optional run event anchoring the phase start.
+        end_event_id: Optional run event anchoring the phase end.
         start_ts_utc: Optional absolute start timestamp in UTC.
         end_ts_utc: Optional absolute end timestamp in UTC.
-        start_time_hours: Optional relative phase start time in hours.
-        end_time_hours: Optional relative phase end time in hours.
-        description: Optional phase notes.
-        phase_metadata: JSONB for method/source-specific phase details.
-        created_at: Record creation timestamp.
-        updated_at: Record last-modified timestamp.
+        start_time_hours: Optional relative start time in hours.
+        end_time_hours: Optional relative end time in hours.
+        phase_metadata: Method- or source-specific phase details.
     """
 
     __tablename__ = "process_phases"
@@ -1311,32 +1247,26 @@ class DataSourceOriginProvenance(StrEnum):
 
 
 class DataSource(Base):
-    """Tracks data origins for a run (CSV uploads, API imports, historian, LIMS).
+    """Data origin for a run (CSV uploads, API imports, historian, LIMS).
 
     Attributes:
-        id: Primary key UUID, auto-generated.
-        workspace_id: Required direct workspace owner.
-        run_id: Reference to parent run.
-        uploaded_file_id: Optional reference to uploaded file.
-        source_type: Type of source (csv_upload, api_import, historian, lims).
-        source_kind: Which pipeline owns the rows (timeseries, assay).
+        workspace_id: Direct workspace owner.
+        run_id: Parent run.
+        uploaded_file_id: Uploaded file backing this source, if any.
+        source_type: Source transport kind (csv_upload, api_import, historian, lims).
+        source_kind: Owning pipeline (``timeseries`` or ``assay``).
         interpretation_timezone: Declared IANA zone used for naive timestamps.
         timestamp_policy: Enumerated timestamp grammar and DST policy identifier.
         parser_version: Parser implementation identifier.
         interpretation_options: Canonical JSON of a parser family's decoding options.
         interpretation_fingerprint: Database-generated hash of the interpretation.
-        source_profile_revision_id: Approved source profile revision the layout came from.
-        channel_rules_revision_id: Approved revision of the same profile, with the same
-            layout, whose channel rules normalisation applies.
+        source_profile_revision_id: Approved source profile revision supplying the layout.
+        channel_rules_revision_id: Approved revision of the same profile and layout whose
+            channel rules normalization applies.
         origin_provenance: Coded provenance when source time stays in a relative frame.
-        layout_signature: The decode facts, header cells, units row and group row a layout
-            profile read, set at ingestion; absent for every other parser.
-        layout_fingerprint: The versioned hash of ``layout_signature``.
-        source_name: Name/identifier of the source.
-        checksum: SHA256 checksum of source data.
-        ingested_at: Timestamp when data was ingested.
-        source_metadata: JSONB for flexible metadata.
-        created_at: Timestamp of record creation.
+        layout_signature: Decode facts and header rows read by a layout profile; NULL for
+            other parsers.
+        layout_fingerprint: Versioned hash of ``layout_signature``.
     """
 
     __tablename__ = "data_sources"
@@ -1466,21 +1396,16 @@ class DataSource(Base):
 
 
 class Acquisition(Base):
-    """A recorded observation stream with immutable native coordinates and ownership.
+    """Recorded observation stream with immutable native coordinates and ownership.
 
-    Identity evidence does not approve a metric, unit conversion or scientific method.
+    Identity evidence does not approve a metric, unit conversion, or scientific method.
 
     Attributes:
-        id: Stable stream UUID.
-        workspace_id: Required direct workspace owner.
-        run_id: Run that owns the stream.
-        source_kind: Native source pipeline, timeseries or assay.
+        workspace_id: Direct workspace owner.
+        run_id: Owning run.
+        source_kind: Native source pipeline (``timeseries`` or ``assay``).
         native_origin: Versioned description of the original coordinate frame.
-        identity_status: Recorded or proved historical stream identity.
-        instrument_label: Explicit instrument label, when supplied.
-        channel_label: Explicit scientific channel label, when supplied.
-        technical_replicate_label: Explicit technical replicate label, when supplied.
-        created_at: Timestamp at which the identity was recorded.
+        identity_status: ``recorded`` or ``legacy_proven`` stream identity.
     """
 
     __tablename__ = "acquisitions"
@@ -1535,21 +1460,19 @@ class Acquisition(Base):
 
 
 class AcquisitionSourceSegment(Base):
-    """An immutable assignment of a complete parsed source channel to one acquisition.
+    """Immutable assignment of a complete parsed source channel to one acquisition.
 
     Multiple segments share an acquisition only through an explicit declared mapping.
 
     Attributes:
-        id: Stable source-segment UUID.
-        workspace_id: Required direct workspace owner.
+        workspace_id: Direct workspace owner.
         run_id: Run shared by the source and acquisition.
-        acquisition_id: Acquisition to which the channel belongs.
+        acquisition_id: Target acquisition.
         data_source_id: Source whose interpretation produced the channel.
         channel_key: Persisted parser column token or the long-assay result channel.
-        channel_kind: Parser column or long-format assay results.
-        mapping_policy: New channel identity or explicitly declared segment association.
+        channel_kind: ``parser_column`` or ``assay_results``.
+        mapping_policy: ``new_channel`` or ``explicit_segment``.
         segment_metadata: Versioned whole-channel parser provenance.
-        created_at: Timestamp at which the assignment was recorded.
     """
 
     __tablename__ = "acquisition_source_segments"
@@ -1630,34 +1553,20 @@ _JOBS = bare_table(
 
 
 class IngestionJob(Base):
-    """Tracks a single ingestion pipeline execution for a data source.
+    """Single ingestion pipeline execution for a data source.
 
     Attributes:
-        id: Primary key UUID.
-        data_source_id: Reference to the data source being ingested.
-        status: Stored status (pending, running, completed, failed, superseded,
-            dead_letter). A queued generation stays ``pending`` until its job ends.
-        current_step: Current pipeline step (intake, parse, normalize, validate, curate).
+        data_source_id: Data source being ingested.
+        status: Stored status (``pending``, ``running``, ``completed``, ``failed``,
+            ``superseded``, ``dead_letter``); a queued generation stays ``pending`` until
+            its job ends.
+        current_step: Pipeline step (intake, parse, normalize, validate, curate).
         step_details: Per-step status, timing, and row counts.
-        error_message: Human-readable error summary on failure.
-        error_detail: Structured error detail on failure.
         failure_kind: Permanent, transient, expired-lease, or exhausted category.
-        last_error_at: Most recent worker failure timestamp.
-        last_error_type: Exception class name from the latest failure.
-        last_error_message: Human-readable latest failure message.
-        actor: Display name of the actor that triggered the job.
-        release: Image tag of the release that ran the latest attempt; null outside a
-            container or before the first attempt.
-        started_at: When the job began execution.
-        completed_at: When the job finished (success or failure).
-        created_at: Record creation timestamp.
-        updated_at: Record last-modified timestamp.
-        job_attempt: Claims the generation's job has made, read from ``jobs``; 0 for a
-            generation run inline, which has no job.
-        job_state: State of the generation's job, read from ``jobs``; null for a
-            generation run inline.
-        live_status: ``status``, with ``running`` for a pending generation whose job an
-            attempt holds.
+        release: Container image tag of the latest attempt, or NULL before the first attempt.
+        job_attempt: Claims made by the generation's job, read from ``jobs`` (0 when inline).
+        job_state: State read from ``jobs``, or NULL for an inline generation.
+        live_status: ``status``, reporting ``running`` while a pending generation's job runs.
     """
 
     __tablename__ = "ingestion_jobs"
@@ -1730,7 +1639,6 @@ class IngestionJob(Base):
 
     @hybrid_property
     def live_status(self) -> str:
-        """Return the status a reader sees, with a running attempt read from the job."""
         if self.status == IngestionJobStatus.PENDING and self.job_state == JobState.RUNNING:
             return IngestionJobStatus.RUNNING
         return self.status
@@ -1758,22 +1666,18 @@ class MetricMapping(Base):
     """Persisted column-to-metric resolution for a data source.
 
     Attributes:
-        id: Primary key UUID.
-        data_source_id: Reference to the data source.
+        data_source_id: Source owning the column.
         column_name: Original CSV column header.
         measurement_type_id: Resolved metric type.
-        unit_id: Resolved unit (nullable).
-        unit_origin: The decision that supplied the mapping's unit.
-        unit_resolution: Persisted resolution state of the unit this mapping carries.
-        unit_symbol_raw: Unit text the column header supplied, as supplied.
+        unit_id: Resolved unit, if any.
+        unit_origin: Decision that supplied ``unit_id``.
+        unit_resolution: Persisted ``UnitResolutionState`` of the mapping's unit.
+        unit_symbol_raw: Unmodified unit text from the column header.
         resolution_method: How the mapping was resolved.
         confidence: Resolution confidence score (0-100).
         candidates_json: Alternative candidates considered during resolution.
         is_confirmed: Whether a user has confirmed this mapping.
-        ignore_reason: Why a source profile's channel rule ignores the column, on a
-            ``profile`` mapping that names no metric and no unit.
-        created_at: Record creation timestamp.
-        updated_at: Record last-modified timestamp.
+        ignore_reason: Channel rule ignore reason on a ``profile`` mapping without metric/unit.
     """
 
     __tablename__ = "metric_mappings"
@@ -1854,22 +1758,17 @@ class MeasurementRaw(Base):
     """Raw parsed measurement data before metric resolution.
 
     Attributes:
-        id: Primary key UUID.
-        job_id: Reference to the ingestion job.
-        data_source_id: Reference to the data source.
+        job_id: Ingestion job that parsed the row.
+        data_source_id: Owning data source.
         acquisition_id: Recorded stream, or NULL for unresolved legacy lineage.
         acquisition_source_segment_id: Source channel supplying this row.
         row_index: Row position in the source CSV.
         column_name: Persisted parser column token, including parser duplicate suffixes.
-        time_raw: Original time string from CSV.
-        time_hours: Parsed time in hours.
+        time_hours: Parsed relative time in hours.
         ts_utc: Parsed absolute timestamp in UTC.
-        value_raw: Original value string from CSV.
-        value_numeric: Parsed numeric value, present exactly when value_condition is finite.
-        value_condition: What the source reported for the value (``ValueCondition``).
-        unit_raw: Unit string extracted from column header.
-        raw_metadata: Additional raw parsing metadata.
-        created_at: Record creation timestamp.
+        value_numeric: Parsed numeric value, present iff ``value_condition`` is ``finite``.
+        value_condition: Source value condition (``ValueCondition``).
+        unit_raw: Unit string extracted from the column header.
     """
 
     __tablename__ = "measurements_raw"
@@ -1951,37 +1850,25 @@ class MeasurementRaw(Base):
 class MeasurementNormalized(Base):
     """Normalized measurement data with resolved metrics and validation.
 
-    The locked quality vocabulary is defined in
-    ``docs/contracts/measurement-rw.md`` and must stay aligned with the
-    ingestion pipeline and database constraints.
+    The quality vocabulary is locked by ``docs/contracts/measurement-rw.md``.
 
     Attributes:
-        id: Primary key UUID.
-        raw_measurement_id: Reference to the raw measurement.
-        job_id: Reference to the ingestion job.
-        data_source_id: Reference to the data source.
+        raw_measurement_id: Source raw measurement.
+        job_id: Ingestion job.
+        data_source_id: Owning data source.
         acquisition_id: Recorded stream inherited from the raw row.
         acquisition_source_segment_id: Source channel inherited from the raw row.
         measurement_type_id: Resolved measurement type.
         measurement_type_version: Metric definition version used to normalize the row.
-        metric_mapping_id: Reference to the metric mapping used.
-        time_hours: Time in hours (from raw).
-        ts_utc: Absolute timestamp in UTC.
-        ts_raw: Original timestamp string.
-        time_source: Source of time data.
-        timezone: IANA timezone.
+        metric_mapping_id: Metric mapping applied.
         unit_id: Resolved unit.
-        unit_resolution: Persisted unit-resolution state behind this row's units.
-        original_unit_id: Source unit captured before normalization, never a substituted default.
-        value_numeric: Numeric value.
+        unit_resolution: Persisted ``UnitResolutionState`` behind this row's units.
+        original_unit_id: Source unit captured before normalization, never a default.
+        value_numeric: Normalized numeric value.
         original_value: Numeric value captured before normalization.
-        value_text: Text value for non-numeric data.
         value_condition: Source value condition inherited from the raw row.
-        quality: Locked quality indicator (`good`, `suspect`, `bad`) per
-            ``docs/contracts/measurement-rw.md``.
+        quality: Locked quality indicator (``good``, ``suspect``, ``bad``).
         validation_flags: Validation results from the validate step.
-        norm_metadata: Additional normalization metadata.
-        created_at: Record creation timestamp.
     """
 
     __tablename__ = "measurements_normalized"
@@ -2134,28 +2021,21 @@ class Sample(Base):
     """Offline or at-line sample collected during a run, before assay results are produced.
 
     Attributes:
-        id: Primary key UUID.
-        run_id: Reference to the run the sample belongs to.
-        data_source_id: Optional source import or file that supplied the sample.
-        sample_code: Stable sample identifier within a run.
-        sample_name: Optional display name.
+        run_id: Owning run.
+        data_source_id: Source import or file that supplied the sample, if any.
+        ingestion_job_id: First-import provenance; ``SampleImport`` owns generation lineage.
+        sample_code: Stable sample identifier within the run.
         sample_time_hours: Relative sample time in hours.
         sample_ts_utc: Absolute sample timestamp in UTC.
-        sample_ts_raw: Raw timestamp string from the source.
-        timezone: IANA timezone used to interpret the raw timestamp.
-        time_source: Source of time data (manual, export, lims, unknown).
-        source_type: Origin of the sample record (manual, lims, csv_upload).
+        time_source: Time origin (manual, export, lims, unknown).
+        source_type: Record origin (manual, lims, csv_upload).
         run_event_id: Optional event anchor associated with this sample.
-        phase_label: Optional phase name until ProcessPhase lands.
-        volume_ml: Broth the sample removed from the vessel, in mL.
+        phase_label: Optional free-text phase label.
+        volume_ml: Broth removed from the vessel, in mL.
         withdrawal_kind: Purpose of the withdrawal.
-        kind_origin: The rule or person that supplied the purpose.
+        kind_origin: Rule or person that supplied ``withdrawal_kind``.
         storage_condition: Label or Celsius temperature with provenance.
-        sample_metadata: JSONB for method/source-specific sample details.
         correction_history: Correction evidence kept with the sample.
-        ingestion_job_id: Historical first-import provenance; associations own generation lineage.
-        created_at: Record creation timestamp.
-        updated_at: Record last-modified timestamp.
     """
 
     __tablename__ = "samples"
@@ -2255,41 +2135,32 @@ class SampleImport(Base):
 
 
 class AssayResult(Base):
-    """One measured output for a sample, linked to its ``MeasurementType`` and metric version.
+    """Measured output for a sample, linked to its ``MeasurementType`` and metric version.
 
     Attributes:
-        id: Primary key UUID.
-        sample_id: Reference to the source sample.
-        run_id: Denormalized run reference for efficient run-scoped reads.
-        data_source_id: Optional source import or file that supplied the result.
+        sample_id: Source sample.
+        run_id: Denormalized run reference for run-scoped reads.
+        data_source_id: Source import or file that supplied the result, if any.
+        ingestion_job_id: Direct ingestion generation lineage for replay cleanup.
         acquisition_id: Recorded stream, or NULL for unresolved legacy lineage.
         acquisition_source_segment_id: Source channel, absent for a manual result.
         observation_origin: Stable source/sample/analyte/repeat or manual-entry identity.
         measurement_type_id: Canonical metric identity.
         measurement_type_version: Metric definition version used for the result.
-        unit_id: Optional unit identity, as reported.
-        canonical_unit_id: The analyte's canonical unit, set whenever a canonical value is.
-        measurement_id: Optional curated measurement materialization.
-        value_numeric: Numeric assay value, as reported.
-        censoring: ``left`` when the true value is below ``value_numeric``, ``right`` when
-            above it, NULL for a measured value or a curated measurement's projection.
-        canonical_value_numeric: The value in the analyte's canonical unit, or NULL when
-            no conversion is defined.
-        value_text: Text assay value.
-        value_json: Structured assay value.
+        unit_id: Reported unit identity, if any.
+        canonical_unit_id: Analyte's canonical unit, set iff ``canonical_value_numeric`` is set.
+        measurement_id: Curated measurement materialization, if any.
+        value_numeric: Reported numeric assay value.
+        censoring: ``left`` or ``right`` limit direction, or NULL for uncensored values.
+        canonical_value_numeric: Value in the analyte's canonical unit, or NULL if unmapped.
         method: Analytical method or instrument family.
         aliquot: Label for the portion prepared from the sample.
         injection: Label for the instrument reading within an aliquot.
         repeat_ordinal: Positive repeat number, when recorded.
-        preparation: Sample preparation notes.
         dilution_factor: Dilution factor applied before reporting.
-        quality: Locked quality indicator (`good`, `suspect`, `bad`).
+        quality: Locked quality indicator (``good``, ``suspect``, ``bad``).
         validation_flags: Validation results for the reported value.
-        result_metadata: JSONB for assay-specific metadata.
-        correction_history: Assay values before and after each correction, with their evidence.
-        ingestion_job_id: Direct ingestion generation lineage for replay cleanup.
-        created_at: Record creation timestamp.
-        updated_at: Record last-modified timestamp.
+        correction_history: Before/after assay values and evidence for each correction.
     """
 
     __tablename__ = "assay_results"

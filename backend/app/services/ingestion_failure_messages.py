@@ -1,9 +1,8 @@
-"""Safe user-facing causes for the stable ingestion failure codes.
+"""User-facing failure messages for stable ingestion failure codes.
 
-Everything a client is shown about a failed ingestion is built here. Exception
-text is not: it carries server paths, SQL statements and bound parameters, and it
-reaches clients through both `GET /ingestions/{job_id}` and the warning a duplicate
-upload of a failed file returns.
+Never surface raw exception text here: messages reach clients through
+``GET /ingestions/{job_id}`` and duplicate-upload warnings, where exception strings
+would leak server paths, SQL, and bound parameters.
 """
 
 from __future__ import annotations
@@ -158,12 +157,10 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# A cell's text comes from the uploaded file, so a message quotes at most this much of it.
 QUOTED_TEXT_LIMIT = 60
 
 
 def _quoted(text: object) -> str:
-    """Quote a cell or header from the file, cut to ``QUOTED_TEXT_LIMIT`` characters."""
     value = str(text)
     if len(value) > QUOTED_TEXT_LIMIT:
         value = value[:QUOTED_TEXT_LIMIT] + "…"
@@ -171,7 +168,6 @@ def _quoted(text: object) -> str:
 
 
 def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
-    """Name the row, column and text a parse refusal came from, when it recorded them."""
     headers = detail.get("headers")
     if code == "csv_time_column_missing" and isinstance(headers, list):
         named = ", ".join(_quoted(header) for header in headers)
@@ -234,10 +230,10 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
 
 
 def _unconvertible_message(detail: Mapping[str, object]) -> str:
-    """Name the cell, or the channel and time, whose value its canonical unit cannot hold.
+    """Format an overflow message for a value that cannot convert to its canonical unit.
 
-    A time-series reading has no row to name: its stored row index counts rows differently
-    for each reader, and a long table's channel is a tag, not a column.
+    Time-series readings omit row numbers because stored row indices count differently per
+    reader and long-table channels are tags rather than columns.
     """
     if detail.get("row") is not None:
         where = f"Row {detail['row']}, column {_quoted(detail.get('column'))}"
@@ -252,7 +248,6 @@ def _unconvertible_message(detail: Mapping[str, object]) -> str:
 
 
 def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
-    """Name the header, line or bound a layout profile read refused the file at."""
     row = detail.get("row")
     failure = detail.get("failure")
     if code == "csv_parse_invalid" and failure == "decode":
@@ -313,7 +308,6 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
 
 
 def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) -> str | None:
-    """Name the cell, and the earlier row it disagrees with, of a layout profile refusal."""
     value, first_value = _quoted(detail.get("value", "")), _quoted(detail.get("first_value", ""))
     first_row = detail.get("first_row")
     if code == "duplicate_timestamp" and detail.get("previous_row") is not None:
@@ -371,7 +365,7 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
 
 
 def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:
-    """Return the public cause for one stable failure code and its safe context."""
+    """Return a client-safe failure message, falling back to ``GENERIC_FAILURE_MESSAGE``."""
     if code is not None:
         named = _named_refusal_message(code, detail)
         if named is not None:

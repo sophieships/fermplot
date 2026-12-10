@@ -1,5 +1,3 @@
-"""Streamed run export bundle: one ZIP carrying a run's data and provenance."""
-
 from __future__ import annotations
 
 import io
@@ -66,7 +64,7 @@ BUNDLE_FORMAT_VERSION = 3
 BUNDLE_MAX_BYTES = 64 * 1024 * 1024
 BUNDLE_PREPARATION_SECONDS = 10
 
-# Dict order is the manifest key order; archive write order is `iter_run_bundle`'s.
+# Dict order sets manifest keys and DEFAULT_COMPONENTS; _iter_members sets ZIP member order.
 COMPONENT_MEMBERS: dict[str, tuple[str, ...]] = {
     "metadata": ("run.json", "curation_actions.json"),
     "timeseries": ("timeseries.csv",),
@@ -173,10 +171,10 @@ CURATION_ACTION_FIELDS = (
 
 
 class _ChunkedBuffer(io.RawIOBase):
-    """Unseekable sink that hands finished archive bytes to the caller.
+    """Unseekable byte sink for streaming ZIP output.
 
-    Never add a working ``seek``/``tell`` pair: ``zipfile`` would then patch
-    headers whose bytes have already left for the client, producing a corrupt archive.
+    Never implement ``seek``/``tell``: ``zipfile`` would back-patch headers already
+    drained to the caller and corrupt the archive.
     """
 
     def __init__(self) -> None:
@@ -196,7 +194,6 @@ class _ChunkedBuffer(io.RawIOBase):
             raise BundleTooLarge()
 
     def write(self, data: Any) -> int:
-        """Buffer archive bytes until the caller drains them."""
         self.check()
         self.compressed_bytes += len(data)
         if self.compressed_bytes > BUNDLE_MAX_BYTES:
@@ -206,22 +203,20 @@ class _ChunkedBuffer(io.RawIOBase):
 
     @property
     def pending(self) -> int:
-        """Return how many bytes are waiting to be streamed."""
         return len(self._buffer)
 
     def take(self) -> bytes:
-        """Return and clear the buffered bytes."""
         chunk = bytes(self._buffer)
         del self._buffer[:]
         return chunk
 
 
 class BundleTooLarge(Exception):
-    """Prepared scientific export exceeds its bounded artifact allowance."""
+    """Raised when an export bundle exceeds BUNDLE_MAX_BYTES."""
 
 
 class SourceChecksumMismatch(Exception):
-    """Retained source bytes disagree with their persisted content identity."""
+    """Raised when retained source bytes do not match their stored SHA-256."""
 
 
 class _BudgetedMember(io.RawIOBase):
@@ -277,7 +272,7 @@ class _BudgetedArchive(zipfile.ZipFile):
 
 
 def prepare_run_bundle(db: Session, actor: Principal, run: Run, include: frozenset[str]) -> Path:
-    """Finish a private bounded artifact before the snapshot transaction is released."""
+    """Write a bounded run export ZIP to a temp file inside the snapshot; caller unlinks it."""
     stored = tempfile.NamedTemporaryFile(prefix="fermplot-run-", suffix=".zip", delete=False)
     path = Path(stored.name)
     try:
@@ -307,7 +302,6 @@ def parse_bundle_components(include: str) -> frozenset[str]:
 
 
 def bundle_filename(run: Run) -> str:
-    """Build the attachment filename for one run bundle."""
     slug = re.sub(r"[^a-z0-9]+", "-", (run.name or "").lower()).strip("-") or "run"
     return f"{slug[:60]}-{str(run.id)[:8]}.zip"
 
@@ -318,7 +312,13 @@ def iter_run_bundle(
     run: Run,
     include: frozenset[str],
 ) -> Iterator[bytes]:
-    """Prepare archive chunks inside the caller's scientific read snapshot."""
+    """Stream run export ZIP chunks inside the caller's scientific read snapshot.
+
+    Raises:
+        BundleTooLarge: Compressed or uncompressed member bytes exceed ``BUNDLE_MAX_BYTES``.
+        ScientificReadUnavailable: Preparation exceeded ``BUNDLE_PREPARATION_SECONDS``.
+        SourceChecksumMismatch: A retained source file's bytes disagree with its checksum.
+    """
     buffer = _ChunkedBuffer()
     audit_included = "audit" in include and _is_workspace_admin(actor)
     sources = (
@@ -356,7 +356,6 @@ def _iter_members(
     sources: SourceSelection,
     audit_included: bool,
 ) -> Iterator[bytes]:
-    """Write every requested member into one streamed archive."""
     with _BudgetedArchive(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         _write_json(
             archive,
@@ -403,26 +402,21 @@ def _iter_members(
 
 
 def _is_workspace_admin(actor: Principal) -> bool:
-    """Report whether the actor holds at least admin in the resolved workspace context."""
     workspace = actor.active_workspace
     return workspace is not None and role_at_least(workspace.role, "admin")
 
 
 def _drain(buffer: _ChunkedBuffer) -> Iterator[bytes]:
-    """Yield buffered archive bytes once a full chunk has accumulated."""
     if buffer.pending >= CHUNK_SIZE:
         yield buffer.take()
 
 
 def _write_json(archive: zipfile.ZipFile, member: str, payload: Any) -> None:
-    """Write one small JSON member whose payload is already in memory."""
     archive.writestr(member, json.dumps(payload, indent=2, default=str))
 
 
 def _open_text(archive: zipfile.ZipFile, member: str) -> io.TextIOWrapper:
-    """Open a text-mode writer for one archive member."""
-    # force_zip64: the sink is unseekable, so without it a member over 2 GiB
-    # aborts after gigabytes have shipped.
+    # Unseekable sink requires force_zip64=True; otherwise members over 2 GiB fail mid-stream.
     return io.TextIOWrapper(
         archive.open(member, "w", force_zip64=True),
         encoding="utf-8",
@@ -438,7 +432,6 @@ def _write_csv(
     header: Sequence[str],
     rows: Iterable[Sequence[Any]],
 ) -> Iterator[bytes]:
-    """Write one CSV member row by row, yielding archive chunks as they fill."""
     with _open_text(archive, member) as stream:
         writer = SafeCsvWriter(stream)
         writer.writerow(header)
@@ -454,7 +447,6 @@ def _write_json_array(
     member: str,
     payloads: Iterable[Any],
 ) -> Iterator[bytes]:
-    """Write a JSON array member incrementally, one element at a time."""
     with _open_text(archive, member) as stream:
         stream.write("[")
         for index, payload in enumerate(payloads):
@@ -471,7 +463,6 @@ def _write_json_lines(
     member: str,
     payloads: Iterable[Any],
 ) -> Iterator[bytes]:
-    """Write one JSON object per line, yielding archive chunks as they fill."""
     with _open_text(archive, member) as stream:
         for payload in payloads:
             stream.write(f"{json.dumps(payload, default=str)}\n")
@@ -484,7 +475,6 @@ def _write_source(
     buffer: _ChunkedBuffer,
     source: Source,
 ) -> Iterator[bytes]:
-    """Copy one durable upload into the archive without reading it whole."""
     digest = Sha256Stream()
     with (
         archive.open(source.member, "w", force_zip64=True) as member,
@@ -507,7 +497,6 @@ def _manifest(
     sources: SourceSelection,
     audit_included: bool,
 ) -> dict[str, Any]:
-    """Describe what the bundle carries and why anything is missing."""
     components: dict[str, Any] = {}
     for component, members in COMPONENT_MEMBERS.items():
         if component not in include:
@@ -577,7 +566,6 @@ def _manifest(
 
 
 def _channel_metrics(db: Session, run: Run) -> list[tuple[str, int | None]]:
-    """List the metric codes and versions of the run's channel rows, ordered by code."""
     return [
         (code, version)
         for code, version in db.query(
@@ -592,7 +580,6 @@ def _channel_metrics(db: Session, run: Run) -> list[tuple[str, int | None]]:
 
 
 def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
-    """List the metric definition versions the run's measurements were written with."""
     return [
         {"metric_code": code, "metric_version": version}
         for code, version in sorted(
@@ -602,10 +589,7 @@ def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
 
 
 def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Export full native series with origin identity and explicit eligibility.
-
-    Channel rows are fetched one metric at a time, so memory holds one metric's points.
-    """
+    """Yield timeseries rows one metric at a time to bound peak memory to one metric."""
     catalog = scientific_catalog_fingerprint(db)
     unit_fingerprints = unit_evidence_fingerprints(db)
     workspace_id = active_workspace(actor).id
@@ -689,7 +673,6 @@ def _metric_rows(
 
 
 def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> tuple[str, str, str]:
-    """Return the display name, series id and descriptor every point of a channel shares."""
     channel = stored.channel
     descriptor = SeriesDescriptor(
         acquisition=AcquisitionRead.model_validate(stored.acquisition),
@@ -761,7 +744,6 @@ def _assay_projection() -> ColumnElement[bool]:
 
 
 def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Export each standalone assay once, retaining reported values beside admitted science."""
     catalog = scientific_catalog_fingerprint(db)
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -834,7 +816,6 @@ def _assay_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 
 def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Stream the run's events in chronological order."""
     query = db.query(RunEvent).filter(RunEvent.run_id == run.id)
     for event in _keyset_rows(
         query,
@@ -859,7 +840,6 @@ def _event_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 
 def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Stream the run's process phases with their interval anchors."""
     query = db.query(ProcessPhase).filter(ProcessPhase.run_id == run.id)
     for phase in _keyset_rows(
         query,
@@ -882,7 +862,6 @@ def _phase_rows(db: Session, run: Run) -> Iterator[tuple[Any, ...]]:
 
 
 def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
-    """Stream the curation ledger entries that touched this run."""
     query = db.query(CurationAction).filter(
         CurationAction.workspace_id == run.workspace_id,
         CurationAction.audit_target_metadata.contains({"run_ids": [str(run.id)]}),
@@ -892,7 +871,6 @@ def _curation_actions(db: Session, run: Run) -> Iterator[dict[str, Any]]:
 
 
 def _audit_rows(db: Session, run: Run) -> Iterator[dict[str, Any]]:
-    """Stream workspace audit rows that name this run as target or subject."""
     run_id = str(run.id)
     query = db.query(AuditLog).filter(
         AuditLog.workspace_id == run.workspace_id,

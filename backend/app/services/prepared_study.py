@@ -204,7 +204,6 @@ def read_unit_conditions(
     workspace_id: UUID,
     unit_ids: Sequence[UUID],
 ) -> dict[UUID, list[PreparedCondition]]:
-    """Read active assignments and pinned factor versions for visible planned units."""
     if not unit_ids:
         return {}
     assignment, version = ConditionAssignment, FactorDefinitionVersion
@@ -574,7 +573,7 @@ def project_matrix(
 
 
 def page_matrix(study: PreparedStudy) -> PreparedStudy:
-    """Slice actual runs and carry treatment continuation metadata into the page."""
+    """Slice a complete cohort to one page and update treatment continuation metadata."""
     if not study.cohort_complete:
         return study
     start = study.selection.offset
@@ -608,7 +607,7 @@ def prepare_study(
     *,
     editable: bool | None = None,
 ) -> PreparedStudy:
-    """Read a complete supported cohort, filtered, sorted and grouped."""
+    """Load a complete cohort and apply matrix filtering, sorting, and grouping."""
     return project_matrix(
         prepare_cohort(db, workspace_id, experiment_id, selection, editable=editable)
     )
@@ -667,11 +666,11 @@ def prepare_cohort(
     require_complete: bool = True,
     editable: bool | None = None,
 ) -> PreparedStudy:
-    """Read every candidate run before any filter, sort or grouping.
+    """Read candidate runs before matrix filtering, sorting, or grouping.
 
-    The cohort is complete, or an explicitly incomplete bounded legacy page. The caller
-    owns a scientific read-only snapshot, or the completion command's fenced
-    transaction. Complete operations never silently accept a truncated cohort.
+    Requires a caller-owned scientific read-only snapshot or fenced transaction.
+    Raises ``ExperimentRefused`` (``prepared_cohort_over_capacity``) instead of
+    truncating when ``require_complete`` is true or matrix transforms are requested.
     """
     experiment = visible_experiment(db, workspace_id, experiment_id)
     total_responses, responses, active_specs = _responses(
@@ -816,6 +815,6 @@ def read_study_matrix(
     experiment_id: UUID,
     selection: PreparedSelection,
 ) -> PreparedStudy:
-    """Return a bounded matrix page with complete scope identities and totals."""
+    """Return a paged study matrix; falls back to an unprojected page when over capacity."""
     cohort = prepare_cohort(db, workspace_id, experiment_id, selection, require_complete=False)
     return page_matrix(project_matrix(cohort))

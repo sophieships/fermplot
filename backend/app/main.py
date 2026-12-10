@@ -1,5 +1,3 @@
-"""FastAPI application entrypoint configuring routers and CORS."""
-
 import logging
 import math
 import os
@@ -128,17 +126,12 @@ install_access_log_redaction()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    """Warm slow first uses, and refuse an auth or mail configuration that would fail later.
+    """Warm slow first uses and fail startup on invalid auth or mail configuration.
 
     Raises:
-        RuntimeError: If ``AUTH_MODE`` names no known mode, or is ``disabled`` outside
-            ``ENV=development``. Every authenticated request would otherwise fail
-            while the health check passes.
-        RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first send runs
-            as a background task after a 202, where a typo would lose the notification
-            silently.
-        RuntimeError: If ``PRIVACY_NOTICE_URL`` is not an absolute http or https URL.
-            The sign-in pages would otherwise fail to load.
+        RuntimeError: If ``AUTH_MODE`` is unknown or ``disabled`` outside
+            ``ENV=development``, ``EMAIL_BACKEND`` is unknown (background sends after 202
+            would fail silently), or ``PRIVACY_NOTICE_URL`` is not an absolute http(s) URL.
     """
     if get_auth_mode() == AuthMode.JWT:
         validate_token_config()
@@ -179,10 +172,9 @@ MULTIPART_PARSE_ERRORS = (
 
 
 def _declare_body_parse_refusal(document: dict[str, Any]) -> None:
-    """Declare the 400 for a request body that does not parse on every operation with one.
+    """Declare 400 parse errors on operations with a request body.
 
-    FastAPI answers one fixed detail. Starlette's form parser refuses a multipart body it
-    cannot split with a detail of its own, which a multipart operation also declares.
+    Multipart operations also include Starlette's form-parser failure messages.
     """
     schemas = document["components"]["schemas"]
     multipart_pattern = "|".join([re.escape(BODY_PARSE_ERROR), *MULTIPART_PARSE_ERRORS])
@@ -211,7 +203,6 @@ def _declare_body_parse_refusal(document: dict[str, Any]) -> None:
 
 
 def _openapi() -> dict[str, Any]:
-    """Declare the body-parse refusal any route with a body can answer beside FastAPI's own."""
     document = app.openapi_schema
     if document is None:
         document = FastAPI.openapi(app)
@@ -226,7 +217,6 @@ app.openapi = _openapi
 
 
 def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
-    """Handle rate limit exceeded with JSON response and logging."""
     logger.warning(
         "Rate limit exceeded",
         extra={
@@ -241,14 +231,12 @@ def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSON
     return refusal_response(refusal, limit=exc.detail)
 
 
-# Pydantic echoes the rejected value to the sender, so a password in a 422 body would
-# leave the server. Matched as substrings: a client that posts `confirm_password` beside
-# `password` gets a 422 quoting the confirmation field, whose value is the password.
+# Substring match so fields like confirm_password are redacted: Pydantic echoes rejected
+# input values in 422 responses, which would otherwise leak submitted credentials.
 SECRET_FIELD_NEEDLES = ("password", "passwd", "pwd", "secret", "credential")
 
 
 def _is_secret_field(name: object) -> bool:
-    """Return whether a request field name looks like it carries a credential."""
     folded = str(name).lower()
     return any(needle in folded for needle in SECRET_FIELD_NEEDLES)
 
@@ -279,7 +267,6 @@ def _redacted_input(value: object, *, whole_body: bool) -> object:
 
 
 def _validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    """Return FastAPI's validation detail with any secret value removed."""
     errors = []
     for error in exc.errors():
         redacted = dict(error)

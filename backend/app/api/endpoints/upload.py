@@ -1,5 +1,3 @@
-"""Endpoint for CSV uploads and ingestion into the database."""
-
 import logging
 import uuid
 from collections.abc import Iterator
