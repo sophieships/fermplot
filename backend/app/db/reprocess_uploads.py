@@ -193,7 +193,7 @@ def reprocess_workspace_uploads(
                     run_ids=[run_id],
                 )
             db.commit()
-        except Exception as exc:  # noqa: BLE001 - one bad source must not stop the sweep
+        except Exception as exc:
             db.rollback()
             logger.exception("Reprocess failed for data source %s", data_source_id)
             outcomes.append(

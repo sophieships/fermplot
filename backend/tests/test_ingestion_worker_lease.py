@@ -94,7 +94,7 @@ class _AttemptAtBarrier:
                     # Stands in for the attempt's process dying. Reassignment is
                     # unreachable while the attempt's transaction is open, because
                     # it key-shares the job row the reaper needs FOR UPDATE.
-                    pipeline._db.rollback()  # noqa: SLF001 - no public equivalent
+                    pipeline._db.rollback()
                 self.reached.set()
                 if not self._release.wait(_DEADLINE_SECONDS):
                     # A flag, not an assert: the attempt thread records every

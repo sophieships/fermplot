@@ -117,7 +117,8 @@ the same PR that changes behavior.
   `backend/session-commit-allowlist.txt`.
 - **Comments and docstrings:** Follow `.claude/skills/code-comments/SKILL.md`. Omit comments
   that describe what code does; explain only non-obvious constraints a reader would otherwise
-  break. Keep Google-style Python docstrings where Ruff requires them.
+  break. Write Google-style Python docstrings for non-obvious public APIs and scientific
+  functions; omit restatement docstrings on obvious helpers.
 - **UI copy:** Show a heading and controls. Omit subtitles, helper text, and descriptions
   unless they prevent a destructive mistake, a format/bound error, or confusion over a disabled
   control (marking exceptions with `eslint-disable-next-line` naming which of the three). Use

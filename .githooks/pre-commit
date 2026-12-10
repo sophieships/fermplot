@@ -23,6 +23,14 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
     else
         echo "pre-commit: no type check, because backend/.venv has no ty. Run 'make backend-env'." >&2
     fi
+    if [ -x "$ROOT/backend/.venv/bin/ruff" ]; then
+        staged_backend_py=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR \
+            | grep -E '^backend/(app|tests|scripts)/.*\.py$' | sed 's|^backend/||' || true)
+        if [ -n "$staged_backend_py" ]; then
+            # shellcheck disable=SC2086 # backend paths contain no spaces
+            (cd "$ROOT/backend" && .venv/bin/ruff check $staged_backend_py) || exit 1
+        fi
+    fi
 fi
 # shellcheck source=.githooks/repo-gates-python.sh
 . "$ROOT/.githooks/repo-gates-python.sh"

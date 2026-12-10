@@ -65,7 +65,7 @@ class JobWake:
             while not stopping.is_set():
                 try:
                     self._listen(stopping)
-                except Exception:  # noqa: BLE001 - a lost listener leaves the loops polling
+                except Exception:
                     logger.warning(
                         "Job wake listener lost; loops poll until it reconnects", exc_info=True
                     )

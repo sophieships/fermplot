@@ -321,7 +321,7 @@ def stage_source_file(
                         cleaned_paths=tuple(created),
                         storage_root=root,
                     )
-                except Exception:  # noqa: BLE001 - accounting runs after the refusal and must not replace it
+                except Exception:
                     logger.warning(
                         "Unstaged source file reservation %s requires reconciliation",
                         reservation_id,

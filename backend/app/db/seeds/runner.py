@@ -35,7 +35,7 @@ def metrics(dry_run: bool) -> None:
     db = SessionLocal()
     try:
         seed_metrics(db, dry_run)
-    except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
+    except Exception as e:
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
         raise SystemExit(1) from e
@@ -65,7 +65,7 @@ def development(dry_run: bool) -> None:
     db = SessionLocal()
     try:
         seed_development(db, dry_run)
-    except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
+    except Exception as e:
         db.rollback()
         click.echo(f"Error seeding development data: {e}", err=True)
         raise SystemExit(1) from e

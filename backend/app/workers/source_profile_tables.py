@@ -144,7 +144,7 @@ def _run(control: Engine, claim: JobClaim, stop: Event, deadline: float | None) 
             pass
         except (SQLAlchemyError, CommandBusyError, JobRefused):
             raise
-        except Exception as exc:  # noqa: BLE001 - an unreadable file does not stop the scan
+        except Exception as exc:
             logger.exception(
                 "Skipping staged file %s in job %s after %s",
                 file_id,
@@ -182,7 +182,7 @@ def run_attempt(
         _run(control, claim, stop, wall_deadline_monotonic)
     except JobRefused:
         raise
-    except Exception as exc:  # noqa: BLE001 - the queue retries failed attempts by code
+    except Exception as exc:
         logger.exception("Could not match staged files for job %s", claim.job_id)
         raise JobRefused("internal_error") from exc
     finally:

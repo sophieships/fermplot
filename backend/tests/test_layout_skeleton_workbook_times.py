@@ -10,9 +10,9 @@ import pytest
 from tests.workbook_fixtures import SKELETON_MIDNIGHTS, grid_cells, one_sheet
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/layout_skeleton"))
-from skeleton_reading import SkeletonRefused  # noqa: E402
-from skeleton_sheet import as_span  # noqa: E402
-from skeleton_workbook import skeletonize_workbook  # noqa: E402
+from skeleton_reading import SkeletonRefused
+from skeleton_sheet import as_span
+from skeleton_workbook import skeletonize_workbook
 
 
 @pytest.mark.parametrize("seed", range(400, 440))

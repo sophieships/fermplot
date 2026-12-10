@@ -506,6 +506,31 @@ def test_bold_and_list_stamps_and_long_lowercase_steps_fail(tmp_path: Path) -> N
     assert "docs/ops/bad.md:7: procedure step:" in result.stdout
 
 
+def test_relative_links_and_heading_anchors_are_verified(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/target.md": "# Target doc\n\n## Valid section\n\nText.\n",
+            "docs/source.md": (
+                "# Source\n\n"
+                "See [good](target.md#valid-section), [missing](missing.md), "
+                "and [bad anchor](target.md#no-such-heading).\n\n"
+                "```markdown\n"
+                "[ignored](does-not-exist.md#nope)\n"
+                "```\n"
+            ),
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert 'docs/source.md:3: broken relative link: "missing.md"' in result.stdout
+    assert 'docs/source.md:3: broken heading anchor: "target.md#no-such-heading"' in result.stdout
+    assert "valid-section" not in result.stdout
+    assert "does-not-exist.md" not in result.stdout
+
+
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:
     _repository(tmp_path, {"docs/old.md": SLOP, EXEMPT: "docs/old.md\n"})
     skipped = _run(tmp_path)

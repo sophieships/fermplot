@@ -12,10 +12,10 @@ import pytest
 from tests.test_layout_skeleton import _unlisted_survivors
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/layout_skeleton"))
-import skeleton_cli  # noqa: E402
-import skeleton_reading  # noqa: E402
-import skeleton_rewrite  # noqa: E402
-import skeleton_values  # noqa: E402
+import skeleton_cli
+import skeleton_reading
+import skeleton_rewrite
+import skeleton_values
 
 SEEDS = (0, 1, 2, 3, 4)
 
