@@ -13,7 +13,64 @@ Run data, comparison, and series queries share one detached preparation service 
 - **Cadence and gaps:** cadence and gap break indices are computed on all selected plottable points *before* reduction so reduction cannot hide logging gaps. A gap break follows any interval strictly greater than `4 × median_interval_hours`, where the median uses linear interpolation (`percentile_cont`). Hover cards match stored points within the request tolerance without interpolating.
 - **Companions:** samples, eligible assay results (with censored results separated for open-marker rendering), events (carrying `event_kind` via `event_kind_from_label:v1` and source label `event_type`), and phases read from the same snapshot.
 - **Series ordering:** `POST /api/scientific-queries` preserves caller-requested `metric_ids` order (presentation order only); `GET /api/runs/{run_id}/data` treats `metrics` as an unordered filter.
-- **Comparison alignment, assays, and treatments:** comparison returns sparse `series`, `assay_series`, and non-fatal `warnings`, aligning series to elapsed start, absolute clock time, or an anchor event (`event_anchor_kind` + `occurrence`, defaulting to inoculation for growth metrics via `growth_anchor_inoculation:v1`). Each aligned series carries a single coordinate frame (`frame`, `anchor_event_type`). `GET /api/experiments/{experiment_id}/treatments` paginates comparison groups (`planned`, `incomplete_planned_values`, `retired_unit`, `no_binding`, `reference_run`) over the experiment's home and current reference runs, pooling `planned` home runs with open bindings and exact decimal factor equality across blocks and replicate groups (out-of-cohort selections return `422 comparison_treatment_experiments`).
+- **Comparison alignment, assays, and treatments:** run mode returns sparse `series`, `assay_series`, and non-fatal `warnings`, aligning series to elapsed start, absolute clock time, or an anchor event (`event_anchor_kind` + `occurrence`, defaulting to inoculation for growth metrics via `growth_anchor_inoculation:v1`). Each aligned series carries a single coordinate frame (`frame`, `anchor_event_type`). `GET /api/experiments/{experiment_id}/treatments` paginates comparison groups (`planned`, `incomplete_planned_values`, `retired_unit`, `no_binding`, `reference_run`) over the experiment's home and current reference runs, pooling `planned` home runs with open bindings and exact decimal factor equality across blocks and replicate groups (out-of-cohort selections return `422 comparison_treatment_experiments`). See [Treatment lines](#treatment-lines) for pooled comparisons.
+
+## Treatment lines
+
+Set `group_by` to `treatment` to average runs in the treatments of one experiment. The
+default, `run`, compares up to 12 runs on sparse series. Treatment mode reports
+`alignment.interpolation = "linear_bracketed"` and carries a shared grid and one line
+per treatment in each panel. The treatment fingerprint includes the grouping, experiment
+ID, and experiment context revision. The “at t” cells use nearest observations without
+interpolation.
+
+A panel holds one metric, version, unit, method, basis, source kind, and coordinate frame.
+Channels and assays use separate panels. Each line lists its contributing runs and the
+reason for each excluded run. A run without the selected event has reason `no_anchor`.
+A run with more than one native series in the panel has reason `multiple_series`.
+A run without usable readings in the panel has reason `no_readings`.
+
+For each member, use its full-resolution readings. Between neighboring readings, apply
+[two-point Lagrange interpolation](https://dlmf.nist.gov/3.3.E14),
+`(1 − s)y₀ + sy₁` with `s = (t − t₀) / (t₁ − t₀)`. A member contributes only within its
+observed times. Different values at the same time make that time unavailable. An unavailable
+or quality-excluded reading breaks interpolation on both sides. A censored assay result is
+unavailable.
+
+- **Channels.** A gap longer than four times the series' median positive interval breaks
+  interpolation. Use the smallest grid step of 1, 2, 5, 10, 15, or 30 minutes or 1, 2, 3, 4,
+  6, 12, or 24 hours that meets both bounds. The bounds are the largest member median
+  interval and the span divided by `B − 1`, where `B` is `max_points_per_series`. For larger
+  steps, round up to a whole number of days. The grid and span include zero in the panel's
+  frame, and the grid uses the same step for negative times.
+- **Assays.** Assays have no gap cap. Use the sorted union of member sample times when it
+  fits in `B` points. For a larger union, use the regular grid.
+
+At each grid time, `n` counts the available member values. The line reports their mean,
+sample standard deviation with denominator `n − 1`, minimum, and maximum. Spread is null
+for `n = 1`. The mean and spread are null for `n = 0`. See
+[NIST measures of scale](https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm).
+
+The default band is mean ± one sample standard deviation. The 95% confidence interval
+is `mean ± t(0.975, n − 1) × sd / √n` for `n ≥ 2`. The server supplies the t quantiles keyed
+by `n`. See
+[NIST confidence limits for the mean](https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm).
+
+Treatment mode accepts elapsed or event alignment. Absolute clock alignment returns
+`422 comparison_treatment_alignment`. More than 48 runs or 12 treatments returns
+`422 comparison_treatment_cap` with both limits. Runs outside a single experiment's home
+and current references return `422 comparison_treatment_experiments`. A common home
+experiment takes priority over experiments that contain the cohort only as references.
+
+### Reference cases
+
+- For assays on `exp(0.2t)` sampled every 4 h and 6 h, both members contribute at 4 h and 6 h.
+  At 4 h, the mean is 2.3861 and SD is 0.2271. At 6 h, the mean is 3.4547 and SD is 0.1904.
+- For values 4.1, 4.5, and 3.7, the mean is 4.1, SD is 0.4, and the range is 3.7 to 4.5.
+  The 95% confidence interval is about 3.106 to 5.094.
+- When a run ends at 96 h, values 4.0, 4.4, and 3.0 give mean 3.8 and SD 0.7211.
+  At 120 h, values 5.0 and 5.4 give mean 5.2 and SD 0.2828. The 95% confidence interval
+  at 120 h is about 2.659 to 7.741. A missing metric lowers `n` only in its own panel.
 
 ## Data revision and revision-addressed cache
 

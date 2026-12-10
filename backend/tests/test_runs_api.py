@@ -33,12 +33,11 @@ from app.schemas.runs import (
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.channel_fetch import NO_INSTANT
+from app.services.channel_points import ChannelPoints, ChannelSource
 from app.services.channel_series import (
-    ChannelPoints,
     ChannelSeries,
     ChannelSeriesIdentity,
     ChannelSeriesRead,
-    ChannelSource,
 )
 from tests.db_doubles import FakeQuery, metric_identity
 
@@ -489,7 +488,8 @@ class TestRunEndpointsWithMocks:
             "app.api.endpoints.runs.read_cohort_events", lambda db, run_ids, project: {}
         )
         monkeypatch.setattr(
-            "app.api.endpoints.runs.with_comparison_assays", lambda db, prepared: (prepared, ())
+            "app.api.endpoints.runs.with_comparison_assays",
+            lambda db, prepared, treatments: (prepared, ()),
         )
         for module in ("app.api.endpoints.runs", "app.services.series_queries"):
             monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)

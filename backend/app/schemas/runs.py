@@ -16,6 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticKnownError
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
@@ -44,7 +45,14 @@ from app.schemas.common import (
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.dataset_citation import DatasetCitation
+from app.schemas.experiment_design import TreatmentRead
 from app.schemas.organisms import OrganismCode
+from app.schemas.run_comparison_treatments import (
+    MAX_TREATMENT_RUNS,
+    TreatmentGrid,
+    TreatmentSeries,
+    treatment_cap_refusal,
+)
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
@@ -323,14 +331,17 @@ class RunComparisonRequest(ResponseModel):
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_times", "event_anchor_kind", "occurrence"
+            "at_times", "event_anchor_kind", "occurrence", "group_by"
         )
     )
 
     series_representation: Annotated[
         LiveSeriesRepresentation, NotAChoice("Identifies the series wire format.")
     ]
-    run_ids: list[str] = Field(..., min_length=1, max_length=12)
+    group_by: Annotated[
+        Literal["run", "treatment"], NotAChoice("Selects the response grouping.")
+    ] = Field(default="run", exclude_if=lambda value: value == "run")
+    run_ids: list[str] = Field(min_length=1, json_schema_extra={"maxItems": MAX_TREATMENT_RUNS})
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
     expected_catalog_fingerprint: Annotated[
         Optional[Digest], NotAChoice("Checks catalog freshness.")
@@ -364,6 +375,20 @@ class RunComparisonRequest(ResponseModel):
         if self.occurrence is not None and type(self.event_anchor_kind) is not str:
             raise ValueError("occurrence requires event_anchor_kind")
         return self
+
+    @field_validator("run_ids", mode="before")
+    @classmethod
+    def _validate_run_cap(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, list):
+            if info.data.get("group_by") == "treatment":
+                if len(value) > MAX_TREATMENT_RUNS:
+                    raise treatment_cap_refusal()
+            elif len(value) > 12:
+                raise PydanticKnownError(
+                    "too_long",
+                    {"field_type": "List", "max_length": 12, "actual_length": len(value)},
+                )
+        return value
 
     @field_validator("run_ids")
     @classmethod
@@ -597,7 +622,7 @@ class RunComparisonAlignment(ResponseModel):
     mode: RunComparisonAlignmentMode
     x_field: Literal["times", "timestamps"]
     sparse: Literal[True] = True
-    interpolation: Literal["none"] = "none"
+    interpolation: Literal["none", "linear_bracketed"] = "none"
 
     @model_validator(mode="after")
     def _validate_x_field(self) -> "RunComparisonAlignment":
@@ -658,7 +683,14 @@ class RunComparisonResponse(ResponseModel):
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_time_results", "assay_series", "anchor_origin", "occurrence_origin"
+            "at_time_results",
+            "assay_series",
+            "anchor_origin",
+            "occurrence_origin",
+            "treatments",
+            "treatment_grids",
+            "treatment_series",
+            "t_quantiles",
         )
     )
 
@@ -690,6 +722,11 @@ class RunComparisonResponse(ResponseModel):
     at_time_results: list[RunComparisonTimeResult] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
+
+    treatments: list[TreatmentRead] | MISSING = MISSING
+    treatment_grids: list[TreatmentGrid] | MISSING = MISSING
+    treatment_series: list[TreatmentSeries] | MISSING = MISSING
+    t_quantiles: dict[int, FiniteFloat] | MISSING = MISSING
 
     @model_validator(mode="after")
     def _validate_quality_filter(self) -> "RunComparisonResponse":

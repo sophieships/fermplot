@@ -1,0 +1,206 @@
+"""Resolve and compute comparison lines for the treatments of one experiment."""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from datetime import datetime
+from operator import itemgetter
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import Experiment, ExperimentReferenceRun, Run
+from app.schemas.experiment_design import TreatmentRead
+from app.schemas.run_comparison_treatments import (
+    MAX_TREATMENTS,
+    TreatmentExclusion,
+    TreatmentExclusionReason,
+    TreatmentGrid,
+    TreatmentLines,
+    TreatmentPanel,
+    treatment_cap_refusal,
+)
+from app.schemas.runs import RunComparisonRequest
+from app.schemas.series import SeriesDescriptor
+from app.services.bracketed_linear import BracketedLinear
+from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT
+from app.services.channel_series import ChannelSeriesIdentity, ChannelSeriesRead
+from app.services.experiment_treatments import resolve_treatments
+from app.services.treatment_statistics import t_quantile, treatment_grid, treatment_series
+
+
+def compare_treatments(
+    db: Session, request: RunComparisonRequest, runs: Sequence[Run], workspace_id: UUID
+) -> "ComparisonTreatments":
+    """Resolve a single experiment and its current treatments before reading any series."""
+    if request.alignment == "absolute":
+        raise Refusal(
+            RefusalKind.INVALID,
+            "comparison_treatment_alignment",
+            message="Treatment comparisons require elapsed time or event alignment.",
+        )
+    homes = {run.experiment_id for run in runs} - {None}
+    memberships: dict[UUID, set[UUID]] = defaultdict(set)
+    for run in runs:
+        if run.experiment_id is not None:
+            memberships[run.id].add(run.experiment_id)
+    reference = ExperimentReferenceRun
+    for run_id, experiment_id in db.execute(
+        select(reference.run_id, reference.experiment_id).where(
+            reference.workspace_id == workspace_id,
+            reference.removed_at.is_(None),
+            reference.run_id.in_([run.id for run in runs]),
+        )
+    ):
+        memberships[run_id].add(experiment_id)
+    common = set.intersection(*(memberships[run.id] for run in runs))
+    candidates = common & homes or common
+    if len(candidates) != 1:
+        raise Refusal(
+            RefusalKind.INVALID,
+            "comparison_treatment_experiments",
+            message="Each run must be a home or current reference run of one experiment.",
+        )
+    experiment_id = next(iter(candidates))
+    treatments = resolve_treatments(
+        db, experiment_id, [run.id for run in runs], workspace_id=workspace_id
+    )
+    if len(treatments) > MAX_TREATMENTS:
+        raise treatment_cap_refusal()
+    revision = db.execute(
+        select(Experiment.context_revision).where(
+            Experiment.workspace_id == workspace_id, Experiment.id == experiment_id
+        )
+    ).scalar_one()
+    return ComparisonTreatments(treatments, (str(experiment_id), revision), request.metrics)
+
+
+type _Readings = list[tuple[float, float | None]]
+
+
+class ComparisonTreatments:
+    """Collect full-resolution native series before reducing any plots."""
+
+    def __init__(
+        self, treatments: list[TreatmentRead], design: tuple[str, int], metrics: list[str] | None
+    ) -> None:
+        self.treatments = treatments
+        self.design = design
+        self._metrics = None if metrics is None else set(metrics)
+        self._anchors: frozenset[str] | None = None
+        self._panels: dict[TreatmentPanel, dict[UUID, dict[UUID, _Readings]]] = defaultdict(
+            lambda: defaultdict(lambda: defaultdict(list))
+        )
+
+    def _channel(self, identity: ChannelSeriesIdentity, anchored: bool) -> _Readings:
+        panel = TreatmentPanel(
+            metric_code=identity.variable_name,
+            metric_id=identity.measurement_type_id,
+            metric_version=identity.measurement_type_version,
+            unit_id=identity.unit_id,
+            unit_symbol=identity.unit,
+            method=identity.method,
+            basis=identity.basis,
+            source_kind="timeseries",
+            frame="anchor_relative" if anchored else "run_relative",
+        )
+        return self._panels[panel][UUID(identity.run_id)][identity.acquisition.id]
+
+    def read_channels(
+        self, result: ChannelSeriesRead, anchors: dict[str, datetime], *, anchored: bool
+    ) -> None:
+        """Place channel readings, keeping unavailable readings as breaks."""
+        self._anchors = frozenset(anchors) if anchored else None
+        for series in result.series:
+            identity, points = series.identity, series.points
+            if self._metrics is not None and identity.variable_name not in self._metrics:
+                continue
+            readings = self._channel(identity, anchored)
+            if anchored:
+                anchor = anchors.get(identity.run_id)
+                if anchor is None or points.missing_instant_count:
+                    continue
+                placed = points.instants != NO_INSTANT
+                hours = (
+                    (points.instants[placed] - (anchor - EPOCH) // MICROSECOND) / 1_000_000
+                ) / 3600
+                values, usable = points.value[placed], points.plottable[placed]
+            else:
+                hours, values, usable = points.time_hours, points.value, points.plottable
+            readings.extend(
+                zip(
+                    hours.tolist(),
+                    [
+                        v if ok else None
+                        for v, ok in zip(values.tolist(), usable.tolist(), strict=True)
+                    ],
+                    strict=True,
+                )
+            )
+
+    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> _Readings:
+        """Register one native assay series and return its full-resolution readings."""
+        acquisition = descriptor.acquisition
+        panel = TreatmentPanel(
+            metric_code=code,
+            metric_id=descriptor.metric_id,
+            metric_version=descriptor.metric_version,
+            unit_id=descriptor.unit_id,
+            unit_symbol=descriptor.unit_symbol,
+            method=descriptor.method,
+            basis=descriptor.basis,
+            source_kind="assay",
+            frame="anchor_relative" if self._anchors is not None else "run_relative",
+        )
+        return self._panels[panel][acquisition.run_id][acquisition.id]
+
+    def _trace(
+        self, run_id: UUID, series: dict[UUID, _Readings], *, assay: bool
+    ) -> BracketedLinear | TreatmentExclusionReason:
+        if self._anchors is not None and str(run_id) not in self._anchors:
+            return "no_anchor"
+        if len(series) > 1:
+            return "multiple_series"
+        readings = next(iter(series.values()), [])
+        if not readings:
+            return "no_readings"
+        readings.sort(key=itemgetter(0))
+        times, values = map(list, zip(*readings, strict=True))
+        trace = BracketedLinear.build(times, values, capped=not assay)
+        return trace if any(value is not None for value in trace.values) else "no_readings"
+
+    def results(self, budget: int) -> TreatmentLines:
+        """Return one line per panel and treatment, indexed by its shared grid."""
+        grids, lines = [], []
+        for panel, runs in self._panels.items():
+            assay = panel.source_kind == "assay"
+            traces = {
+                run_id: self._trace(run_id, series, assay=assay) for run_id, series in runs.items()
+            }
+            times = treatment_grid(
+                [trace for trace in traces.values() if isinstance(trace, BracketedLinear)],
+                budget,
+                assay=assay,
+            )
+            panel_id = canonical_digest(panel.model_dump(mode="json"), ASCII_COMPACT)
+            grids.append(TreatmentGrid(panel_id=panel_id, panel=panel, times=times))
+            for treatment in self.treatments:
+                members, excluded = {}, []
+                for run_id in treatment.run_ids:
+                    trace = traces.get(run_id)
+                    if trace is None:
+                        trace = self._trace(run_id, {}, assay=assay)
+                    if isinstance(trace, BracketedLinear):
+                        members[run_id] = trace
+                    else:
+                        excluded.append(TreatmentExclusion(run_id=run_id, reason=trace))
+                lines.append(treatment_series(panel_id, treatment.id, times, members, excluded))
+        counts = {n for line in lines for n in line.n if n > 1}
+        return TreatmentLines(
+            treatments=self.treatments,
+            treatment_grids=grids,
+            treatment_series=lines,
+            t_quantiles={n: t_quantile(n) for n in sorted(counts)},
+        )
