@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import AnalysisResult, MeasurementChannel, MeasurementType, Run
 from app.services.balance.evaluator import retain_balance_result
+from app.services.balance.retained import resolve as balance_resolve
 from tests.balance_response_fixtures import (
     _assays,
     _author_version,
@@ -408,8 +409,9 @@ def test_cohort_gas_default_requires_declarations_even_on_current_references(job
     assert lab.client.get(path).json()["cohort_has_gas_sources"] is False
 
 
-def test_nitrogen_closure_ignores_the_runs_gas_source(gas_run):
-    lab = gas_run
+def test_nitrogen_closure_stales_on_balance_resolver_upgrade(jobs_lab, gas_rig, monkeypatch):
+    lab = jobs_lab
+    _declare_gas(lab, gas_rig)
     _probe(lab)
     _upload(
         lab,
@@ -420,8 +422,20 @@ def test_nitrogen_closure_ignores_the_runs_gas_source(gas_run):
     spec = _closure_spec(lab, "ammonia_conc", element="nitrogen") | {
         "absent_gases": ["carbon_dioxide"]
     }
-    result = _prepared(lab, spec, _activate(lab)).result
-    assert (result.outcome, result.value, result.gas) == ("value", 0.0, None)
+    _activate(lab)
+    definitions = _define(lab, Nitrogen=spec)
+    with monkeypatch.context() as previous_release:
+        previous_release.setattr(balance_resolve, "BALANCE_RESOLVER_VERSION", 4)
+        _compute(lab, definitions)
+        previous = _cells(lab, definitions)["Nitrogen"]
+        assert previous["freshness"] == "current"
+        result = previous["scalar"]
+        assert (result["outcome"], result["value"], result["gas"]) == ("value", 0.0, None)
+
+    stale = _cells(lab, definitions)["Nitrogen"]
+    assert stale["freshness"] == "stale"
+    assert stale["freshness_reasons"] == ["resolver_changed"]
+    assert stale["scalar"] == previous["scalar"]
 
 
 def test_nitrogen_closure_with_explicit_run_gas_ignores_missing_and_invalid_sources(
@@ -444,22 +458,24 @@ def test_nitrogen_closure_with_explicit_run_gas_ignores_missing_and_invalid_sour
     for key in ("outcome", "reason", "value", "closure", "gas"):
         assert evaluated[key] == expected[key]
 
-    _declare_gas(lab, gas_rig)
-    _remove_oxygen_channel(lab)
     definitions = _define(lab, Baseline=spec, Declared=declared)
-    _compute(lab, definitions)
-    cells = _cells(lab, definitions)
-    assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
-    with Session(lab.fixture.engine) as db:
-        baseline, result = (
-            db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
-            for label in ("Baseline", "Declared")
-        )
-        assert baseline.catalogue_digest and baseline.plan_approval_digest
-        assert (result.catalogue_digest, result.plan_approval_digest) == (
-            baseline.catalogue_digest,
-            baseline.plan_approval_digest,
-        )
+    for declaration in (None, gas_rig):
+        if declaration is not None:
+            _declare_gas(lab, declaration)
+            _remove_oxygen_channel(lab)
+        _compute(lab, definitions)
+        cells = _cells(lab, definitions)
+        assert cells["Declared"]["scalar"] == cells["Baseline"]["scalar"] == evaluated
+        with Session(lab.fixture.engine) as db:
+            baseline, result = (
+                db.get_one(AnalysisResult, UUID(cells[label]["analysis_result_id"]))
+                for label in ("Baseline", "Declared")
+            )
+            assert baseline.catalogue_digest and baseline.plan_approval_digest
+            assert (result.catalogue_digest, result.plan_approval_digest) == (
+                baseline.catalogue_digest,
+                baseline.plan_approval_digest,
+            )
 
 
 @pytest.mark.parametrize(
