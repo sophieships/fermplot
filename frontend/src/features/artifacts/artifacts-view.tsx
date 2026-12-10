@@ -80,6 +80,7 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
   const kind = Object.hasOwn(KIND_LABELS, artifact.kind)
     ? KIND_LABELS[artifact.kind]
     : 'Unknown artifact kind';
+  const badges = artifact.freshness ? freshnessBadges(artifact.freshness) : null;
   return (
     <TableRow>
       <TableCell className="min-w-32 align-top break-words whitespace-normal">
@@ -103,13 +104,15 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
               {artifact.state === 'archived' ? 'Archived' : 'Unknown status'}
             </Badge>
           )}
-          {artifact.freshness ? (
-            freshnessBadges(artifact.freshness).map((badge) => (
-              <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />
-            ))
-          ) : (
-            <Badge variant="outline">{NOT_PREPARED_LABEL}</Badge>
+          {badges === null && <Badge variant="outline">{NOT_PREPARED_LABEL}</Badge>}
+          {badges?.length === 0 && artifact.state === 'active' && (
+            <Badge variant="status" tone="success">
+              {DATA_STATE_LABELS.fresh}
+            </Badge>
           )}
+          {badges?.map((badge) => (
+            <StatusMetaBadge key={badge.meta.label} meta={badge.meta} title={badge.title} />
+          ))}
         </span>
       </TableCell>
       <TableCell className="align-top whitespace-nowrap">
