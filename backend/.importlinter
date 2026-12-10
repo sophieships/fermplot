@@ -40,9 +40,11 @@ ignore_imports =
     app.api.endpoints.upload -> app.workers.ingestion
 
 [importlinter:contract:core-services]
-name = core never imports services
+name = core and auth never import services
 type = forbidden
-source_modules = app.core
+source_modules =
+    app.core
+    app.auth
 forbidden_modules = app.services
 ignore_imports =
     app.core.commands -> app.services.command_receipts
@@ -60,7 +62,6 @@ ignore_imports =
     app.core.auth -> app.db.seeds.workspaces
     app.core.authorization -> app.db.database
     app.core.delegated_credentials -> app.db.database
-    app.core.delegated_policy -> app.db.database
     app.core.mail -> app.db.database
 
 [importlinter:contract:core-models]
@@ -77,9 +78,14 @@ ignore_imports =
     app.core.commands -> app.models.domain
     app.core.csv_processor -> app.models.domain
     app.core.delegated_credentials -> app.models.domain
-    app.core.delegated_policy -> app.models.domain
     app.core.demo_access -> app.models.domain
     app.core.mail -> app.models.domain
+
+[importlinter:contract:auth-public]
+name = only app.auth imports its submodules
+type = protected
+protected_modules = app.auth.*
+allowed_importers = app.auth
 
 [importlinter:contract:layout-profile-pure]
 name = layout_profile never imports api, models, db or services

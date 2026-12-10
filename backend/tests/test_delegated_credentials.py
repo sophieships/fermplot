@@ -16,7 +16,11 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.core import delegated_policy
+from app.auth import (
+    presented_delegated_secret,
+    resolve_delegated_request,
+    selects_delegated_authentication,
+)
 from app.core.delegated_credentials import (
     issue_secret,
     looks_delegated,
@@ -24,11 +28,6 @@ from app.core.delegated_credentials import (
     restrict_delegated_resources,
 )
 from app.core.delegated_inventory import ALLOWED_OPERATIONS, allowance_for, granted_operations
-from app.core.delegated_policy import (
-    presented_delegated_secret,
-    resolve_delegated_request,
-    selects_delegated_authentication,
-)
 from app.core.rate_limit import _request_budget_key
 from app.main import app
 from app.middleware.delegated_policy import DelegatedPolicyMiddleware
@@ -131,7 +130,7 @@ def test_a_presented_secret_is_refused_before_the_credential_table_while_agent_a
     def no_lookup():
         raise AssertionError("the credential table was consulted")
 
-    agent_access_off.setattr(delegated_policy, "SessionLocal", no_lookup)
+    agent_access_off.setattr("app.auth.delegated_policy.SessionLocal", no_lookup)
     request = Request(
         {
             "type": "http",
