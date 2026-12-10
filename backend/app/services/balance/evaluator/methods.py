@@ -78,7 +78,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_covers="scatter_about_fit",
     ),
     "specific_rate:v1": BalanceMethodDefinition(
-        2,
+        3,
         evaluate_amount,
         partial(reduce_specific_rate, fitted=True),
         opening_role="species",
@@ -86,7 +86,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "mean_specific_rate:v1": BalanceMethodDefinition(
-        2,
+        3,
         evaluate_amount,
         partial(reduce_specific_rate, fitted=False),
         opening_role="species",
