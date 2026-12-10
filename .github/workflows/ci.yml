@@ -824,25 +824,35 @@ jobs:
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
 
-      # A matrix leg cancelled before a runner took it can leave its job's needs result
-      # `success`, so each job of this attempt is checked by name.
+      # A matrix leg cancelled before runner pickup can leave its needs result at `success`.
+      # The jobs API can still report running jobs after needs has settled.
       - name: Fail if any matrix job did not succeed
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          retries: 3
           script: |
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              run_id: context.runId,
-              attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
-              per_page: 100,
-            });
             const matrixPrefixes = [
               'Backend integration (', 'Pull-request gate integration (', 'Synthetic-data generator tests (',
             ];
+            const listMatrixJobs = async () => {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: context.runId,
+                attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT),
+                per_page: 100,
+              });
+              return jobs.filter((job) => matrixPrefixes.some((prefix) => job.name.startsWith(prefix)));
+            };
+            const pollInterval = 5_000;
+            const deadline = performance.now() + 60_000;
+            let jobs = await listMatrixJobs();
+            while (jobs.some((job) => job.status !== 'completed') && performance.now() + pollInterval <= deadline) {
+              await new Promise((resolve) => setTimeout(resolve, pollInterval));
+              jobs = await listMatrixJobs();
+            }
             const bad = jobs.filter((job) =>
-              matrixPrefixes.some((prefix) => job.name.startsWith(prefix)) &&
-              !['success', 'skipped'].includes(job.conclusion),
+              job.status !== 'completed' || !['success', 'skipped'].includes(job.conclusion),
             );
             for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
             if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
