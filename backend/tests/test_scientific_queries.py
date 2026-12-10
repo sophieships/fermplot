@@ -342,7 +342,12 @@ def test_prepared_query_offset_above_the_listing_bound_is_refused(queries, kind)
 
     refused = queries.client.post("/api/scientific-queries", json={**query, "offset": 2**63})
     assert refused.status_code == 422
-    assert refused.json() == {"detail": {"code": "invalid_scientific_query"}}
+    assert refused.json() == {
+        "detail": {
+            "code": "invalid_scientific_query",
+            "message": "Check the request fields and try again.",
+        }
+    }
 
 
 def test_payload_byte_boundary_refuses_the_whole_operation(queries, monkeypatch):

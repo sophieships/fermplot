@@ -77,6 +77,14 @@ def coded_refusal(code: str, **fields: dict[str, object]) -> dict[str, object]:
     }
 
 
+UNKNOWN_ROLE = coded_refusal("unknown_role", message=TEXT)
+OWNER_MEMBERSHIP_UNAVAILABLE = coded_refusal("owner_membership_unavailable", message=TEXT)
+MATRIX_SORT_REFUSALS = (
+    coded_refusal("matrix_sort_response_not_selected"),
+    coded_refusal("matrix_sort_response_not_selected", message=TEXT),
+)
+
+
 def refusal_body(detail: dict[str, object]) -> dict[str, object]:
     """Describe the response body that carries this refusal detail."""
     return {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
@@ -196,6 +204,30 @@ def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[st
             "description": "Validation Error",
             "content": {"application/json": {"schema": schema}},
         }
+    }
+
+
+def declare_validation_bodies(
+    operation: dict[str, Any], named: Mapping[str, Mapping[str, object]]
+) -> None:
+    """Declare shared 422 bodies beside the operation's validation details."""
+    response = operation["responses"]["422"]
+    media = response["content"]["application/json"]
+    schema = media["schema"]
+    branches = schema.get("anyOf", [schema])
+    generic = _component(UnprocessableContent.__name__)
+    fallback, *declared = branches
+    codes = set(named)
+    if fallback != generic:
+        codes.update(
+            fallback["allOf"][1]["properties"]["detail"]["properties"]["code"]["not"]["enum"]
+        )
+    media["schema"] = {
+        "anyOf": [
+            _excluding(UnprocessableContent.__name__, sorted(codes)),
+            *(branch for branch in declared if _body_code(branch) not in named),
+            *named.values(),
+        ]
     }
 
 

@@ -131,7 +131,12 @@ def test_a_header_row_below_one_is_an_invalid_request(previewing, client):
     response = _inspect(client, previewing, staged_id, header_row=0)
 
     assert response.status_code == 422, response.text
-    assert response.json() == {"detail": {"code": "invalid_source_file_request"}}
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_source_file_request",
+            "message": "Check the request fields and try again.",
+        }
+    }
 
 
 @pytest.mark.parametrize("name", ["S" * 32, ""], ids=["too_long", "empty"])

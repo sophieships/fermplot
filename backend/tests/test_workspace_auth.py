@@ -28,6 +28,7 @@ from app.db.seeds.workspaces import (
     WORKSPACE_ADMIN_USER_ID,
     membership_id,
 )
+from app.kernel.refusals import Refusal
 from app.models.domain import (
     Role,
     User,
@@ -200,15 +201,18 @@ def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(Refusal) as exc_info:
         require_auth(
             request=_request("not-a-persona"),
             authorization=None,
             db=MagicMock(),
         )
 
-    assert exc_info.value.status_code == 422
-    assert exc_info.value.detail == {"code": "invalid_dev_persona"}
+    assert exc_info.value.status == 422
+    assert exc_info.value.detail == {
+        "code": "invalid_dev_persona",
+        "message": "Select a known development persona.",
+    }
 
 
 def test_disabled_auth_mode_is_refused_outside_development(monkeypatch: pytest.MonkeyPatch):
@@ -281,15 +285,18 @@ def test_explicit_active_membership_selects_context(principal_factory):
 @pytest.mark.acceptance
 @pytest.mark.parametrize("raw_workspace_id", ["not-a-uuid", "", "1234"])
 def test_malformed_workspace_selector_returns_422(raw_workspace_id: str, principal_factory):
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(Refusal) as exc_info:
         resolve_workspace_context(
             _context_db([]),
             principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
             raw_workspace_id,
         )
 
-    assert exc_info.value.status_code == 422
-    assert exc_info.value.detail == {"code": "invalid_workspace_id"}
+    assert exc_info.value.status == 422
+    assert exc_info.value.detail == {
+        "code": "invalid_workspace_id",
+        "message": "X-Workspace-ID must be a valid UUID.",
+    }
 
 
 @pytest.mark.acceptance

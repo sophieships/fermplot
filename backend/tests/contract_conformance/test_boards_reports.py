@@ -78,7 +78,8 @@ def test_boards_reports(operation, report_world, ids):
             operation.definition.raw["operationId"]
             in {"create_board", "update_board", "publish_board"}
             and response.status_code == 422
-            and response.json() == {"detail": {"code": code}}
+            and response.json()
+            == {"detail": {"code": code, "message": "Check the request fields and try again."}}
         )
 
     known = (

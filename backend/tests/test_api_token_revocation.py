@@ -142,7 +142,10 @@ def test_a_malformed_token_id_is_refused_privately(delegated):
     refused = _revoke(client, "not-a-uuid")
 
     assert refused.status_code == 422
-    assert refused.json()["detail"] == {"code": "invalid_credential_request"}
+    assert refused.json()["detail"] == {
+        "code": "invalid_credential_request",
+        "message": "Check the request fields and try again.",
+    }
     assert refused.headers["Cache-Control"] == "private, no-store"
 
 

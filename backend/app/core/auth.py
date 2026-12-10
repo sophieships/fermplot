@@ -20,6 +20,7 @@ from app.core.rate_limit import budget_identity, client_rate_key
 from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl, session_ttl
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.models.domain import (
     Role,
@@ -109,9 +110,10 @@ def _resolve_dev_persona(db: Session, request: Request) -> Principal:
     )
     persona = PERSONAS_BY_KEY.get(persona_key)
     if persona is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "invalid_dev_persona"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_dev_persona",
+            message="Select a known development persona.",
         )
     try:
         user = db.query(User).filter(User.id == persona.id, User.is_active.is_(True)).first()
@@ -190,9 +192,10 @@ def _parse_workspace_id(raw_workspace_id: str | None) -> UUID | None:
     try:
         return UUID(raw_workspace_id)
     except (TypeError, ValueError, AttributeError):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "invalid_workspace_id"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_workspace_id",
+            message="X-Workspace-ID must be a valid UUID.",
         ) from None
 
 

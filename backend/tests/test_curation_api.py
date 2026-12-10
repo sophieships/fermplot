@@ -260,7 +260,10 @@ def test_remap_and_reverse_require_an_idempotency_key(curation_client, path):
     response = client.post(path, json={"reason": "Undo", "measurement_type_code": "glucose"})
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert response.json()["detail"] == {
+        "code": "idempotency_key_required",
+        "message": "Send an Idempotency-Key header with this request.",
+    }
     assert FakeCorrectionService.instances == []
     db.commit.assert_not_called()
 
@@ -360,7 +363,10 @@ def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
     reused = client.post(route, json={**body, "reason": "Other"}, headers=keyed(headers, key))
 
     assert unkeyed.status_code == 422, unkeyed.text
-    assert unkeyed.json()["detail"] == {"code": "idempotency_key_required"}
+    assert unkeyed.json()["detail"] == {
+        "code": "idempotency_key_required",
+        "message": "Send an Idempotency-Key header with this request.",
+    }
     assert first.status_code == 200, first.text
     assert REPLAYED_HEADER not in first.headers
     assert replay.status_code == 200, replay.text

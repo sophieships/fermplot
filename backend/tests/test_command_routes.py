@@ -78,7 +78,9 @@ def test_route_family_preserves_validation_and_cache_policy(family, code, privat
     invalid = client.post("/probe", json={"value": 1, "password": "secret"})
     assert invalid.status_code == 422
     if private:
-        assert invalid.json() == {"detail": {"code": code}}
+        assert invalid.json() == {
+            "detail": {"code": code, "message": "Check the request fields and try again."}
+        }
         assert invalid.headers["cache-control"] == "private, no-store"
     else:
         assert invalid.json() == {
@@ -264,7 +266,12 @@ async def test_query_body_limit_remains_a_content_length_dependency_after_parsin
     ]
     assert calls == []
     status, body, _, _ = await _stream_request(app, [b"invalid"], declared_length=limit + 1)
-    assert status == 422 and body == {"detail": {"code": "invalid_scientific_query"}}
+    assert status == 422 and body == {
+        "detail": {
+            "code": "invalid_scientific_query",
+            "message": "Check the request fields and try again.",
+        }
+    }
 
 
 @pytest.mark.parametrize("family", [response_preview, experiment_design])

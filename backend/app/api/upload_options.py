@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import IO, Annotated, Any, NamedTuple, get_args
 from uuid import UUID
 
-from fastapi import Depends, Form, HTTPException, status
+from fastapi import Depends, Form
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -210,19 +210,16 @@ AmbrOptionsField = Annotated[str, JsonText(AmbrUploadOptions)] | None
 AssayReaderField = Annotated[str, JsonText(AssayReader)] | None
 
 
-def coded_refusal(exc: CodedError) -> HTTPException:
+def coded_refusal(exc: CodedError) -> Refusal:
     """Return the 422 that carries a coded refusal's code, message and context."""
-    return HTTPException(
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail={**exc.context, "code": exc.code, "message": str(exc)},
-    )
+    return Refusal(RefusalKind.INVALID, exc.code, message=str(exc), detail_fields=exc.context)
 
 
 def parse_ambr_options(raw: str | None) -> AmbrUploadOptions:
     """Return the ``ambr_options`` field, or the defaults when it is absent.
 
     Raises:
-        HTTPException: ``422 ambr_options_invalid`` when it is too long or does not validate.
+        Refusal: ``422 ambr_options_invalid`` when it is too long or does not validate.
     """
     if raw is None:
         return AmbrUploadOptions()
@@ -250,7 +247,7 @@ def parse_layout_profile(raw: str) -> LayoutProfile:
     """Return the profile the ``layout_profile`` field declares.
 
     Raises:
-        HTTPException: ``422 layout_profile_invalid`` when it is too long or not grammar 1.
+        Refusal: ``422 layout_profile_invalid`` when it is too long or not grammar 1.
     """
     if len(raw.encode("utf-8")) > LAYOUT_PROFILE_MAX_BYTES:
         raise coded_refusal(
@@ -270,7 +267,7 @@ def parse_layout_document(document: dict[str, Any]) -> LayoutProfile:
     """Return the profile a JSON body's ``layout_profile`` object declares.
 
     Raises:
-        HTTPException: ``422 layout_profile_invalid`` when it holds a lone surrogate, is
+        Refusal: ``422 layout_profile_invalid`` when it holds a lone surrogate, is
             too long or is not grammar 1.
     """
     try:
@@ -306,7 +303,7 @@ def upload_layout(
 
     Raises:
         Refusal: ``422 upload_layout_conflict`` when the upload names both.
-        HTTPException: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
+        Refusal: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
         NotVisible: No revision in the active workspace has this id.
     """
     if source_profile_revision_id is None:
@@ -321,40 +318,41 @@ def upload_layout(
     )
 
 
-def _assay_reader_invalid(message: str, **context: object) -> HTTPException:
-    return HTTPException(
-        status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail={**context, "code": "assay_reader_invalid", "message": message},
-    )
-
-
 def parse_assay_reader(
     raw: str | None, file_kind: str, profile: LayoutProfile | None
 ) -> ReaderOptions | None:
     """Return the analyser reader the ``assay_reader`` field names, or None when it is absent.
 
     Raises:
-        HTTPException: ``422 assay_reader_invalid`` when the field comes with another file
+        Refusal: ``422 assay_reader_invalid`` when the field comes with another file
             kind or a layout profile, is too long, or does not validate.
     """
     if raw is None:
         return None
     if file_kind != "assay" or profile is not None:
-        raise _assay_reader_invalid(
-            "assay_reader applies only to file_kind 'assay' without a layout_profile",
+        raise Refusal(
+            RefusalKind.INVALID,
+            "assay_reader_invalid",
+            message="assay_reader applies only to file_kind 'assay' without a layout_profile",
             file_kind=file_kind,
         )
     if len(raw.encode("utf-8")) > ASSAY_READER_MAX_BYTES:
-        raise _assay_reader_invalid(
-            f"assay_reader is longer than {ASSAY_READER_MAX_BYTES} bytes",
+        raise Refusal(
+            RefusalKind.INVALID,
+            "assay_reader_invalid",
+            message=f"assay_reader is longer than {ASSAY_READER_MAX_BYTES} bytes",
             limit=ASSAY_READER_MAX_BYTES,
         )
     try:
         return _ASSAY_READERS.validate_json(raw)
     except ValidationError as exc:
-        raise _assay_reader_invalid(
-            'assay_reader must be {"reader": "cedex_bio_ht", "vi_cell_xr" or "nucleoview", '
-            '"analytes": {test code or result key: metric code or null}}',
+        raise Refusal(
+            RefusalKind.INVALID,
+            "assay_reader_invalid",
+            message=(
+                'assay_reader must be {"reader": "cedex_bio_ht", "vi_cell_xr" or "nucleoview", '
+                '"analytes": {test code or result key: metric code or null}}'
+            ),
             errors=[error["msg"] for error in exc.errors()[:20]],
         ) from exc
 
@@ -365,7 +363,7 @@ def ambr_interpretation(
     """Return the interpretation of a station ZIP under the requested channels and interval.
 
     Raises:
-        HTTPException: ``422`` with the ``ambr_*`` code of a refused package or option.
+        Refusal: ``422`` with the ``ambr_*`` code of a refused package or option.
     """
     try:
         return plan_interpretation(

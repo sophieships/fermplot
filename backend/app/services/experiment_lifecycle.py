@@ -20,7 +20,7 @@ from app.core.experiment_status import (
 from app.core.state_machine import MoveRefused, transition
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.db.database import scientific_read_session
-from app.kernel.refusals import Refusal
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Experiment, ExperimentCompletionSnapshot
 from app.schemas.auth import Principal
 from app.services.analysis_plans import ensure_analysis_plan
@@ -73,9 +73,17 @@ def _target(experiment: Experiment, action: str, body: Mapping[str, object]) -> 
     if target is None:
         target = body.get("restore_as")
         if target is None:
-            raise HTTPException(422, detail={"code": "restore_state_required"})
+            raise Refusal(
+                RefusalKind.INVALID,
+                "restore_state_required",
+                message="Select a state to restore this experiment to.",
+            )
     elif body.get("restore_as") is not None and body["restore_as"] != target:
-        raise HTTPException(422, detail={"code": "restore_state_conflict"})
+        raise Refusal(
+            RefusalKind.INVALID,
+            "restore_state_conflict",
+            message="The requested state does not match the experiment's state before archiving.",
+        )
     return str(target)
 
 

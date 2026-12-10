@@ -34,7 +34,7 @@ RUNNERS = frozenset({
 
 def _savepoint_names(scope: ast.AST) -> set[str]:
     names: set[str] = set()
-    for node in _own_nodes(scope):
+    for node in own_nodes(scope):
         if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if _is_begin_nested(node.value):
@@ -53,7 +53,8 @@ def _is_begin_nested(value: ast.expr) -> bool:
     )
 
 
-def _own_nodes(scope: ast.AST) -> list[ast.AST]:
+def own_nodes(scope: ast.AST) -> list[ast.AST]:
+    """Return the nodes in a scope without descending into nested scopes."""
     found: list[ast.AST] = []
     pending = list(ast.iter_child_nodes(scope))
     while pending:
@@ -90,12 +91,13 @@ def _commits(scope: ast.AST) -> int:
     savepoints = _savepoint_names(scope)
     return sum(
         1
-        for node in _own_nodes(scope)
+        for node in own_nodes(scope)
         if _is_commit_call(node, savepoints) or _is_begin_block(node)
     )
 
 
-def _scopes(tree: ast.Module) -> list[tuple[str, ast.AST]]:
+def scopes(tree: ast.Module) -> list[tuple[str, ast.AST]]:
+    """Return the module and its named scopes, with each parent before its children."""
     scopes: list[tuple[str, ast.AST]] = [("<module>", tree)]
 
     def visit(node: ast.AST, prefix: str) -> None:
@@ -117,7 +119,7 @@ def find_sites(root: Path) -> Counter[str]:
     for path in sorted((root / PACKAGE).rglob("*.py")):
         relative = path.relative_to(root).as_posix()
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
-        for qualname, scope in _scopes(tree):
+        for qualname, scope in scopes(tree):
             key = f"{relative}::{qualname}"
             count = _commits(scope)
             if count and key not in RUNNERS:

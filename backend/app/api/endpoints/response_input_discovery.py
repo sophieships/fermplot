@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_event_limits import EVENT_TYPE_MAX
 from app.db.database import get_scientific_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.schemas.auth import Principal
 from app.schemas.response_input_discovery import (
     DiscoverySelection,
@@ -47,7 +48,11 @@ def _selection(
     try:
         return DiscoverySelection(ids=ids, limit=limit, offset=offset)
     except ValidationError as exc:
-        raise HTTPException(422, detail={"code": "invalid_response_input_selection"}) from exc
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_response_input_selection",
+            message="Check the request fields and try again.",
+        ) from exc
 
 
 @router.get(

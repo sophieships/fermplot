@@ -86,10 +86,9 @@ Every `422` body is `UnprocessableContent` from `backend/app/api/refusals.py`. I
 - a coded refusal (`CodedRefusal`): a snake_case `code`, the sentence a person reads as
   `message`, and any context fields beside them.
 
-A `422` never answers a plain-string `detail`. A `Refusal` of kind `invalid` and an
-`HTTPException(422)` carry a code, and a message when they have a sentence to show. A
-curation error raised without a code answers its class's `code`, or
-`invalid_curation_request`, with its message.
+A `422` never answers a plain-string `detail`. A `Refusal` of kind `invalid` carries
+a code, and a message when it has a sentence to show. A curation error raised without
+a code answers its class's `code`, or `invalid_curation_request`, with its message.
 
 The app declares `UnprocessableContent` as every operation's `422` (`responses=` on
 `FastAPI(...)` in `backend/app/main.py`), so FastAPI adds no `HTTPValidationError`. A
@@ -98,6 +97,9 @@ schema is one of the details it lists, or `UnprocessableContent` with a code non
 names. A code the route lists therefore validates only with the fields its details
 require. A code whose context fields differ by cause is listed once per set of fields,
 as `layout_profile_invalid` is in `backend/app/api/upload_options.py`.
+
+The OpenAPI builder adds named `422` bodies for idempotency keys, development personas,
+workspace selectors, and the invalid request codes of routes using `no_store_route`.
 
 ## Shared refusals (2026-11-26)
 

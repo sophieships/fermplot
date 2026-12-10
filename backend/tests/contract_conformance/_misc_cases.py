@@ -57,7 +57,10 @@ def _template_slots(case, response):
     ):
         return False
     detail = response.json().get("detail")
-    if detail == {"code": "invalid_template_request"}:
+    if detail == {
+        "code": "invalid_template_request",
+        "message": "Check the request fields and try again.",
+    }:
         return True
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
         run_ids = case.body["bindings"].get("run_ids")
@@ -84,7 +87,13 @@ def _query_validation(case, response):
     return (
         case.operation.path in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
         and response.status_code == 422
-        and response.json() == {"detail": {"code": "invalid_scientific_query"}}
+        and response.json()
+        == {
+            "detail": {
+                "code": "invalid_scientific_query",
+                "message": "Check the request fields and try again.",
+            }
+        }
     )
 
 

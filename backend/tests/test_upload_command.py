@@ -201,17 +201,32 @@ def test_upload_at_the_size_ceiling_commits_within_the_default_budget(uploads):
 
 
 @pytest.mark.parametrize(
-    ("headers", "code"),
-    [({}, "idempotency_key_required"), ({"Idempotency-Key": "short"}, "idempotency_key_invalid")],
+    ("headers", "detail"),
+    [
+        (
+            {},
+            {
+                "code": "idempotency_key_required",
+                "message": "Send an Idempotency-Key header with this request.",
+            },
+        ),
+        (
+            {"Idempotency-Key": "short"},
+            {
+                "code": "idempotency_key_invalid",
+                "message": "The Idempotency-Key header has an invalid format.",
+            },
+        ),
+    ],
 )
-def test_upload_without_a_valid_key_writes_nothing(uploads, tmp_path, headers, code):
+def test_upload_without_a_valid_key_writes_nothing(uploads, tmp_path, headers, detail):
     client, engine, _ = uploads
     before = _committed(engine)
 
     refused = _plain_upload(client, headers=headers)
 
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == {"code": code}
+    assert refused.json()["detail"] == detail
     assert _committed(engine) == before
     assert _stored_files(tmp_path) == []
     assert _reservation_states(engine) == []

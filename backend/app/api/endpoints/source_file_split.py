@@ -96,7 +96,7 @@ def _split_layout(
             layout_not_matched`` when the staged file held no table the revision reads, or
             the ``409`` of a revision that is not approved, whose profile is retired or
             whose rules are stale.
-        HTTPException: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
+        Refusal: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
         NotVisible: No revision in the active workspace has this id.
     """
     revision_id = body.source_profile_revision_id

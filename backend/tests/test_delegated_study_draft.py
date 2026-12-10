@@ -438,7 +438,10 @@ def test_the_draft_scope_is_not_minted_below_a_scientist_ceiling(drafting):
     )
 
     assert refused.status_code == 422
-    assert refused.json()["detail"] == {"code": "invalid_credential_request"}
+    assert refused.json()["detail"] == {
+        "code": "invalid_credential_request",
+        "message": "Check the request fields and try again.",
+    }
 
 
 def test_a_study_in_another_workspace_is_not_found(drafting):

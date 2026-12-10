@@ -100,7 +100,12 @@ def test_invalid_report_is_rejected_without_echoing_or_logging(
     response = client.post(REPORTS, json={**report, **invalid_fields})
 
     assert response.status_code == 422
-    assert response.json() == {"detail": {"code": "invalid_browser_error_report"}}
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_browser_error_report",
+            "message": "Check the request fields and try again.",
+        }
+    }
     assert not caplog.records
 
 

@@ -4,16 +4,18 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
 from app.api.command_routes import private_refusals
+from app.api.refusals import MATRIX_SORT_REFUSALS, TEXT, coded_refusal, validation_responses
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.experiment_export import ExperimentExportManifest, ExperimentMatrixExport
@@ -33,7 +35,13 @@ router = APIRouter()
     response_model=ExperimentExportManifest | ExperimentMatrixExport,
     operation_id="export_experiment_design",
     dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
-    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+    responses={
+        200: {"content": {"text/csv": {"schema": {"type": "string"}}}},
+        **validation_responses(
+            coded_refusal("invalid_export_selection", message=TEXT),
+            *MATRIX_SORT_REFUSALS,
+        ),
+    },
 )
 @limiter.limit(DATA_LIMIT)
 def get_export(
@@ -63,7 +71,11 @@ def get_export(
     with private_refusals():
         if representation == "matrix":
             if unit_ids is not None or include_retired:
-                raise HTTPException(422, detail={"code": "invalid_export_selection"})
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    "invalid_export_selection",
+                    message="The selection is invalid for this export representation.",
+                )
             try:
                 selection = PreparedSelection(
                     run_ids=run_ids,
@@ -82,7 +94,11 @@ def get_export(
                     ),
                 )
             except ValidationError as exc:
-                raise HTTPException(422, detail={"code": "invalid_export_selection"}) from exc
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    "invalid_export_selection",
+                    message="The selection is invalid for this export representation.",
+                ) from exc
             manifest = export_response_matrix(
                 db,
                 active_workspace(actor).id,
@@ -104,7 +120,11 @@ def get_export(
                 or group_by is not None
                 or value_filter is not None
             ):
-                raise HTTPException(422, detail={"code": "invalid_export_selection"})
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    "invalid_export_selection",
+                    message="The selection is invalid for this export representation.",
+                )
             manifest = export_experiment(
                 db,
                 active_workspace(actor).id,

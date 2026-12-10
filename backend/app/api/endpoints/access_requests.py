@@ -24,12 +24,13 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
-from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import UNKNOWN_ROLE, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import require_platform_admin
 from app.core.commands import optional_idempotency_key
 from app.core.digests import canonical_request_hash
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import AccessRequest, User
 from app.schemas.access_requests import (
@@ -124,10 +125,7 @@ def access_request_errors(request_id: UUID) -> Generator[None]:
     try:
         yield
     except UnknownRoleError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "unknown_role", "message": str(exc)},
-        ) from None
+        raise Refusal(RefusalKind.INVALID, "unknown_role", message=str(exc)) from None
     except tuple(_REFUSALS) as exc:
         if isinstance(exc, AccessRequestConflictError):
             logger.warning("Approval of access request %s lost a concurrent write", request_id)
@@ -154,7 +152,7 @@ def list_requests(
     "/access-requests/{request_id}/approve",
     response_model=AccessRequestApproved,
     responses={
-        **validation_responses(coded_refusal("unknown_role", message=TEXT)),
+        **validation_responses(UNKNOWN_ROLE),
         **_REQUEST_MISSING,
     },
 )
@@ -180,8 +178,9 @@ def approve_request(
             when live authority is gone or the decider is not a user; 404
             ``access_request_not_found``; 409 ``access_request_not_pending``,
             ``email_already_exists``, ``access_request_conflict`` or
-            ``idempotency_key_mismatch``; 422 ``unknown_role`` when the role
-            vocabulary is missing a row, ``idempotency_key_invalid`` for a malformed key.
+            ``idempotency_key_mismatch``.
+        Refusal: 422 ``unknown_role`` when the role vocabulary is missing a row or
+            ``idempotency_key_invalid`` for a malformed key.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     options = payload or AccessRequestApprove()

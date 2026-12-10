@@ -31,7 +31,9 @@ class CurationError(Refusal):
         if code is None and self.refusal_kind is RefusalKind.INVALID:
             code = self.code if isinstance(self, CodedError) else INVALID_CURATION_REQUEST
             fields = {"message": message, **fields}
-        super().__init__(self.refusal_kind, code, text=message, headers=headers, **fields)
+        super().__init__(
+            self.refusal_kind, code, text=message, headers=headers, detail_fields=fields
+        )
 
 
 class CurationNotFoundError(CurationError):

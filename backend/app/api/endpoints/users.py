@@ -12,11 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.invites import InviteEmail, invite_email, invite_response
-from app.api.refusals import coded_refusal, refusal_responses
+from app.api.refusals import UNKNOWN_ROLE, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import require_platform_admin
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import CredentialRevocationReason, SessionRevocationReason, User
 from app.schemas.access_requests import InviteIssued
@@ -73,13 +74,11 @@ router = APIRouter(dependencies=[Depends(require_platform_admin)])
 
 _REFUSALS: dict[type[UserServiceError], tuple[int, str]] = {
     DuplicateEmailError: (status.HTTP_409_CONFLICT, "email_already_exists"),
-    UnknownRoleError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown_role"),
     UserNotFoundError: (status.HTTP_404_NOT_FOUND, "user_not_found"),
     LastPlatformAdminError: (status.HTTP_409_CONFLICT, "last_platform_admin"),
     WorkspaceNotFoundError: (status.HTTP_404_NOT_FOUND, "workspace_not_found"),
     MembershipNotFoundError: (status.HTTP_404_NOT_FOUND, "membership_not_found"),
 }
-_EXPLAINED = (UnknownRoleError, LastPlatformAdminError)
 
 
 def _missing(description: str, *codes: str) -> dict[int | str, dict[str, object]]:
@@ -94,10 +93,12 @@ def user_admin_errors() -> Generator[None]:
     """Translate a users write's domain refusals after the command rolled back."""
     try:
         yield
+    except UnknownRoleError as exc:
+        raise Refusal(RefusalKind.INVALID, "unknown_role", message=str(exc)) from None
     except tuple(_REFUSALS) as exc:
         status_code, code = _REFUSALS[type(exc)]
         detail = {"code": code}
-        if isinstance(exc, _EXPLAINED):
+        if isinstance(exc, LastPlatformAdminError):
             detail["message"] = str(exc)
         raise HTTPException(status_code=status_code, detail=detail) from None
 
@@ -156,7 +157,12 @@ def list_users(
     return UserListResponse(users=users, total=len(users))
 
 
-@router.post("/users", response_model=UserRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/users",
+    response_model=UserRead,
+    status_code=status.HTTP_201_CREATED,
+    responses=validation_responses(UNKNOWN_ROLE),
+)
 @limiter.limit(WRITE_LIMIT)
 def create_user_account(
     request: Request,
@@ -169,7 +175,8 @@ def create_user_account(
     Raises:
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone; 409 ``email_already_exists`` when the address
-            is taken; 422 ``unknown_role`` when a requested role has no vocabulary row.
+            is taken.
+        Refusal: 422 ``unknown_role`` when a requested role has no vocabulary row.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)
@@ -299,7 +306,10 @@ def invite_user(
 @router.post(
     "/users/{user_id}/memberships",
     response_model=UserRead,
-    responses=_missing("No such account or workspace", "user_not_found", "workspace_not_found"),
+    responses={
+        **_missing("No such account or workspace", "user_not_found", "workspace_not_found"),
+        **validation_responses(UNKNOWN_ROLE),
+    },
 )
 @limiter.limit(WRITE_LIMIT)
 def assign_user_membership(
@@ -315,7 +325,8 @@ def assign_user_membership(
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone; 404 ``user_not_found`` or
             ``workspace_not_found``; 409 ``demo_account`` for the demo account, which
-            holds only its one viewer membership; 422 ``unknown_role``.
+            holds only its one viewer membership.
+        Refusal: 422 ``unknown_role`` when the role has no vocabulary row.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)

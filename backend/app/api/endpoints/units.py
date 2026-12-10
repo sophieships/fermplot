@@ -71,13 +71,19 @@ def _serialize_unit_detail(unit: Unit) -> UnitDetailResponse:
     )
 
 
-def _rate_refusal(exc: ValueError) -> dict[str, str]:
+def _rate_refusal(exc: ValueError) -> Refusal:
     if isinstance(exc, CatalogueTooLarge):
-        return {"code": "rate_catalogue_too_large"}
+        return Refusal(RefusalKind.INVALID, "rate_catalogue_too_large", message=str(exc))
     if isinstance(exc, _InvalidChain):
         issue = exc.issue
-        return {"code": "unit_chain_invalid", "reason": issue.code, "unit_id": issue.reference}
-    return {"code": "rate_unit_invalid", "message": str(exc)}
+        return Refusal(
+            RefusalKind.INVALID,
+            "unit_chain_invalid",
+            message=issue.detail,
+            reason=issue.code,
+            unit_id=issue.reference,
+        )
+    return Refusal(RefusalKind.INVALID, "rate_unit_invalid", message=str(exc))
 
 
 def _conversion_snapshot(unit: Unit) -> dict[str, str | None]:
@@ -103,38 +109,42 @@ def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
     if base_unit is None:
         return
     if base_unit.id == unit.id:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "unit_base_is_self"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "unit_base_is_self",
+            message="A unit cannot use itself as its base unit.",
         )
     if base_unit.unit_type != unit.unit_type:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={
-                "code": "unit_type_mismatch",
-                "unit_type": unit.unit_type,
-                "base_unit_type": base_unit.unit_type,
-            },
+        raise Refusal(
+            RefusalKind.INVALID,
+            "unit_type_mismatch",
+            message="A unit and its base unit must have the same type.",
+            unit_type=unit.unit_type,
+            base_unit_type=base_unit.unit_type,
         )
 
     current = base_unit
     seen: set[UUID] = set()
     while current is not None:
         if current.id in seen:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail={"code": "unit_base_chain_cycle"},
+            raise Refusal(
+                RefusalKind.INVALID,
+                "unit_base_chain_cycle",
+                message="The selected base unit already belongs to a cycle.",
             )
         if current.id == unit.id:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail={"code": "unit_base_cycle"},
+            raise Refusal(
+                RefusalKind.INVALID,
+                "unit_base_cycle",
+                message="The selected base unit would create a cycle.",
             )
         seen.add(current.id)
         if current.base_unit_id is not None and current.base_unit is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail={"code": "unit_base_orphaned", "symbol": current.symbol},
+            raise Refusal(
+                RefusalKind.INVALID,
+                "unit_base_orphaned",
+                message="A unit in the selected base chain has a missing base unit.",
+                symbol=current.symbol,
             )
         current = current.base_unit
 
@@ -177,9 +187,10 @@ def _persistence_errors(unit_id: UUID) -> Generator[None]:
         ) from exc
     except DataError as exc:
         logger.warning("Data error updating unit %s: %s", unit_id, exc)
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "unit_update_invalid"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "unit_update_invalid",
+            message="The unit update contains values the catalog cannot store.",
         ) from exc
     except SQLAlchemyError as exc:
         logger.error("Unexpected DB error updating unit %s", unit_id, exc_info=True)
@@ -224,16 +235,17 @@ def _stage_unit_update(
         if "base_unit_id" in payload:
             _validate_new_base_unit(unit, unit.base_unit)
         if unit.base_unit_id is not None and unit.conversion_factor_ratio is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail={"code": "conversion_factor_required"},
+            raise Refusal(
+                RefusalKind.INVALID,
+                "conversion_factor_required",
+                message="A unit with a base unit requires a conversion factor.",
             )
         if catalog is None:
             return _serialize_unit_detail(unit)
         try:
             validate_rate_units(load_rate_units(db), catalog, deadline=deadline)
         except ValueError as exc:
-            raise HTTPException(status_code=422, detail=_rate_refusal(exc)) from exc
+            raise _rate_refusal(exc) from exc
     db.flush()
     log_event(
         db,
@@ -258,6 +270,16 @@ def _stage_unit_update(
                 _FACTOR_NOT_POSITIVE, field={"type": "string", "const": "conversion_factor"}
             ),
             coded_refusal(_GAS_CATALOG_INVALID, units={"type": "array", "items": TEXT}),
+            coded_refusal("unit_base_is_self", message=TEXT),
+            coded_refusal("unit_type_mismatch", message=TEXT, unit_type=TEXT, base_unit_type=TEXT),
+            coded_refusal("unit_base_chain_cycle", message=TEXT),
+            coded_refusal("unit_base_cycle", message=TEXT),
+            coded_refusal("unit_base_orphaned", message=TEXT, symbol=TEXT),
+            coded_refusal("unit_update_invalid", message=TEXT),
+            coded_refusal("conversion_factor_required", message=TEXT),
+            coded_refusal("rate_catalogue_too_large", message=TEXT),
+            coded_refusal("unit_chain_invalid", message=TEXT, reason=TEXT, unit_id=TEXT),
+            coded_refusal("rate_unit_invalid", message=TEXT),
         ),
         **refusal_responses(
             404,

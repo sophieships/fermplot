@@ -13,7 +13,7 @@ from app.api.experiment_commands import (
     experiment_read_headers,
     experiment_receipt_response,
 )
-from app.api.refusals import coded_refusal, refusal_responses
+from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -74,11 +74,17 @@ def _transition_authority(
     response_model=CommandReceiptRead,
     operation_id="transition_experiment",
     dependencies=[Depends(_transition_visibility), Depends(_transition_authority)],
-    responses=refusal_responses(
-        409,
-        "Lifecycle conflict, busy command, or changed Effects inputs",
-        coded_refusal("inputs_changed"),
-    ),
+    responses={
+        **validation_responses(
+            coded_refusal("restore_state_required", message=TEXT),
+            coded_refusal("restore_state_conflict", message=TEXT),
+        ),
+        **refusal_responses(
+            409,
+            "Lifecycle conflict, busy command, or changed Effects inputs",
+            coded_refusal("inputs_changed"),
+        ),
+    },
 )
 @limiter.limit(DATA_LIMIT)
 def post_transition(

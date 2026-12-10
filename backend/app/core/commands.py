@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Header, HTTPException, Response, status
+from fastapi import Header, Response
 
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import (
     IDEMPOTENCY_KEY_HEADER,
     IDEMPOTENCY_KEY_PATTERN,
@@ -32,18 +33,20 @@ def require_idempotency_key(
     object a second time or apply a second change.
 
     Raises:
-        HTTPException: 422 ``idempotency_key_required`` when absent,
+        Refusal: 422 ``idempotency_key_required`` when absent,
             ``idempotency_key_invalid`` when outside the accepted pattern.
     """
     if idempotency_key is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "idempotency_key_required"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "idempotency_key_required",
+            message="Send an Idempotency-Key header with this request.",
         )
     if not IDEMPOTENCY_KEY_PATTERN.fullmatch(idempotency_key):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "idempotency_key_invalid"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "idempotency_key_invalid",
+            message="The Idempotency-Key header has an invalid format.",
         )
     return idempotency_key
 
@@ -59,7 +62,7 @@ def optional_idempotency_key(
     sent without one.
 
     Raises:
-        HTTPException: 422 ``idempotency_key_invalid`` when outside the accepted pattern.
+        Refusal: 422 ``idempotency_key_invalid`` when outside the accepted pattern.
     """
     return None if idempotency_key is None else require_idempotency_key(idempotency_key)
 

@@ -190,7 +190,7 @@ def admit_preview(
     issue = event_window_authoring_issue(db, workspace_id, request.spec, "/spec")
     if issue is not None:
         code = issue.pop("code")
-        raise Refusal(RefusalKind.INVALID, code, headers=NO_STORE, **issue)
+        raise Refusal(RefusalKind.INVALID, code, headers=NO_STORE, detail_fields=issue)
     try:
         admission = admit_preparation(
             db,

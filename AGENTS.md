@@ -141,6 +141,10 @@ the API client in `frontend/src/lib/api/`. After removing a site, run
 migration. Use the generated OpenAPI response type and keep checks for request data and
 stored documents.
 
+For #128, `make lint-http-exceptions` rejects new HTTP exception raises and subclass
+declarations in `backend/app` and requires removing a scope's line from
+`backend/http-exception-allowlist.txt` when its last site converts.
+
 ## Invariants
 
 `docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on

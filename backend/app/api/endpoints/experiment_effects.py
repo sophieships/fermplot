@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from app.api.refusals import (
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, scientific_read_session
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
@@ -64,7 +65,7 @@ def _load_effects_snapshot(
             "The effects are over the prepared-payload bound",
             coded_refusal("prepared_payload_too_large"),
         ),
-        **coded_validation_responses("invalid_effects_selection"),
+        **coded_validation_responses("invalid_effects_selection", message=TEXT),
     },
 )
 @limiter.limit(DATA_LIMIT)
@@ -81,9 +82,10 @@ def get_experiment_effects(
     try:
         selection = PreparedSelection(response_ids=response_ids)
     except ValidationError as exc:
-        raise HTTPException(
-            422,
-            detail={"code": "invalid_effects_selection"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_effects_selection",
+            message="The selection is invalid for this effects read.",
             headers=NO_STORE,
         ) from exc
     with private_refusals():

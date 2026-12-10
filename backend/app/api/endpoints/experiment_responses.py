@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -16,6 +16,13 @@ from app.api.command_routes import (
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.api.experiment_response_payloads import job_read, response_read
 from app.api.job_commands import JOB_CANCEL_RESPONSES, job_receipt
+from app.api.refusals import (
+    MATRIX_SORT_REFUSALS,
+    TEXT,
+    coded_refusal,
+    coded_validation_responses,
+    validation_responses,
+)
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -30,6 +37,7 @@ from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.response_job_status import ResponseJobState
 from app.db.database import get_db, get_scientific_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ExperimentResponseDefinition,
@@ -446,6 +454,10 @@ def post_cancel(
     "/experiments/{experiment_id}/matrix",
     response_model=PreparedStudy,
     operation_id="get_experiment_matrix",
+    responses=validation_responses(
+        coded_refusal("invalid_matrix_selection", message=TEXT),
+        *MATRIX_SORT_REFUSALS,
+    ),
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -488,9 +500,10 @@ def get_experiment_matrix(
             ),
         )
     except ValidationError as exc:
-        raise HTTPException(
-            422,
-            detail={"code": "invalid_matrix_selection"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_matrix_selection",
+            message="The selection is invalid for this matrix.",
             headers=NO_STORE,
         ) from exc
     with private_refusals():
@@ -501,6 +514,7 @@ def get_experiment_matrix(
     "/experiments/{experiment_id}/summary",
     response_model=PreparedSummary,
     operation_id="get_experiment_summary",
+    responses=coded_validation_responses("invalid_summary_selection", message=TEXT),
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -535,9 +549,10 @@ def get_experiment_summary(
             second_factor_id=second_factor_id,
         )
     except ValidationError as exc:
-        raise HTTPException(
-            422,
-            detail={"code": "invalid_summary_selection"},
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_summary_selection",
+            message="The selection is invalid for this summary.",
             headers=NO_STORE,
         ) from exc
     with private_refusals():

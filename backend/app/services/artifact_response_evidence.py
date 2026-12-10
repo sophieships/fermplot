@@ -7,6 +7,8 @@ from typing import Any, TypedDict
 from uuid import UUID
 
 from app.core.study_levels import study_level_label
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import ArtifactEdgeKind, ArtifactManifestKind
 from app.schemas.artifact_kpi import KpiStatistic, KpiTreatment, KpiTreatmentLevel
 from app.schemas.artifacts import KpiSpec
@@ -18,7 +20,6 @@ from app.schemas.prepared_study import (
     PreparedStudy,
 )
 from app.schemas.study_summary import RangeCounts, ResponseSummary, RunStatistics
-from app.services.artifact_errors import ArtifactPreparationError
 from app.services.prepared_matrix_values import (
     TreatmentLevel,
     current_value,
@@ -224,7 +225,7 @@ def _statistic_value(
 ) -> float | None:
     if statistic in _RANGE_FIELDS:
         if ranges is None:
-            raise ArtifactPreparationError("artifact_kpi_range_unavailable")
+            raise Refusal(RefusalKind.INVALID, "artifact_kpi_range_unavailable", headers=NO_STORE)
         return float(getattr(ranges, _RANGE_FIELDS[statistic]))
     value = getattr(statistics, statistic) if statistics is not None else None
     return None if value is None else float(value)
@@ -234,7 +235,7 @@ def kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: KpiScope) -> float
     """Read the named statistic out of the summary, or count the scope it is declared over.
 
     Raises:
-        ArtifactPreparationError: The declared block is not one this study reports, or
+        Refusal: The declared block is not one this study reports, or
             the named range accounting is unavailable for it.
     """
     if (count := _scope_count(spec.statistic, scope)) is not None:
@@ -245,7 +246,7 @@ def kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: KpiScope) -> float
         else next((item for item in summary.blocks if item.block_label == spec.block_label), None)
     )
     if cohort is None:
-        raise ArtifactPreparationError("artifact_kpi_block_not_present")
+        raise Refusal(RefusalKind.INVALID, "artifact_kpi_block_not_present", headers=NO_STORE)
     statistics = cohort.statistics
     if spec.sample_role is not None:
         roles = [item for item in cohort.roles if item.sample_role == spec.sample_role]

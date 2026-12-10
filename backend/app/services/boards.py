@@ -25,6 +25,7 @@ from app.core.board_limits import BoardItemOrigin
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.core.listing import keyset_page, search_keyset
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -58,11 +59,11 @@ _NARRATIVE_KIND = "markdown:v1"
 _MARKDOWN = TypeAdapter(MarkdownPayload)
 
 
-class BoardRefused(HTTPException):
+class BoardRefused(Refusal):
     """One board edit named an item, binding or citation the board cannot hold."""
 
     def __init__(self, code: str) -> None:
-        super().__init__(422, detail={"code": code}, headers=NO_STORE)
+        super().__init__(RefusalKind.INVALID, code, headers=NO_STORE)
 
 
 @dataclass(frozen=True)

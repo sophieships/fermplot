@@ -226,6 +226,12 @@ file = "backend/session-commit-allowlist.txt"
 pattern = '^backend/app/\S+\.py::\S+$'
 removals_tighten = true
 
+[metrics.ignore_list.http_exception_allowlist]
+kind = "pattern"
+file = "backend/http-exception-allowlist.txt"
+pattern = '^backend/app/\S+\.py::\S+$'
+removals_tighten = true
+
 [metrics.ignore_list.review_rules_allowlist]
 kind = "pattern"
 file = "scripts/review-rules-allowlist.txt"
