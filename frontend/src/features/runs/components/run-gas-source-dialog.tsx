@@ -206,7 +206,10 @@ export function RunGasSourceDialog({ run, onClose }: { run: RunDetail; onClose: 
       }
     },
   });
-  const series = useQuery(gasSeriesQuery(scopeKey, run.id, run.data_revision));
+  const series = useQuery({
+    ...gasSeriesQuery(scopeKey, run.id, run.data_revision),
+    enabled: run.has_gas_source,
+  });
   const metrics = useQuery({
     queryKey: runKeys.volumeMetrics(scopeKey),
     queryFn: ({ signal }) => listAllMetrics(signal),
