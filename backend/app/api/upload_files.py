@@ -291,7 +291,7 @@ def finish_upload_accounting(
             retained_paths=(path,),
             storage_root=storage_root,
         )
-    except Exception:
+    except Exception:  # accounting runs after the commit and must not fail it
         logger.warning(
             "Committed upload reservation %s requires reconciliation", reservation_id, exc_info=True
         )
@@ -396,7 +396,7 @@ def promote_upload[Payload](
                         cleaned_paths=tuple(created_paths),
                         storage_root=storage_root,
                     )
-                except Exception:
+                except Exception:  # accounting runs after the commit and must not fail it
                     logger.warning(
                         "Unpublished upload reservation %s requires reconciliation",
                         reservation_id,

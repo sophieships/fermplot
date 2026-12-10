@@ -66,7 +66,7 @@ def audit_system_refusal(
                     execute_bounded_command(db, record)
                 except CommandBusyError:
                     execute_bounded_command(db, record)
-            except Exception as audit_error:
+            except Exception as audit_error:  # preserve the caller's refusal
                 logger.exception("Failed to audit refused system command %s", operation)
                 exc.add_note(
                     f"Refusal audit failed for {operation} ({type(audit_error).__name__})."

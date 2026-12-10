@@ -123,8 +123,9 @@ the same PR that changes behavior.
   unless they prevent a destructive mistake, a format/bound error, or confusion over a disabled
   control (marking exceptions with `eslint-disable-next-line` naming which of the three). Use
   `sr-only` for Radix dialog descriptions.
-- **Exceptions:** Catch exceptions only to recover or translate for the caller (blind `except`
-  requires `# noqa: BLE001 - <reason>`). Record which value failed and why in parsers.
+- **Exceptions:** Catch exceptions only to recover or translate for the caller; comment a blind
+  `except` with its reason (`# noqa: BLE001` only where Ruff reports BLE001). Record which value
+  failed and why in parsers.
 - **Deletions:** Leave no compatibility shims, tombstone comments, docs describing removed code,
   or tests asserting deleted symbols are absent.
 - **TypeScript:** Never use `any`. Match neighboring file naming conventions.

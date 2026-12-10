@@ -1165,7 +1165,7 @@ def _run(
                 logger.warning("Ingestion job %s lost its claim: %s", claim.job_id, exc)
             except AttemptRollbackError:
                 raise
-            except Exception as exc:
+            except Exception as exc:  # any attempt failure ends the claim, not the loop
                 logger.exception("Ingestion job %s attempt failed", claim.job_id)
                 raise JobRefused(UNCLASSIFIED_FAILURE_CODE) from exc
     finally:

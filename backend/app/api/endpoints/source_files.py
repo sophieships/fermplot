@@ -321,7 +321,7 @@ def stage_source_file(
                         cleaned_paths=tuple(created),
                         storage_root=root,
                     )
-                except Exception:
+                except Exception:  # accounting runs after the refusal and must not replace it
                     logger.warning(
                         "Unstaged source file reservation %s requires reconciliation",
                         reservation_id,

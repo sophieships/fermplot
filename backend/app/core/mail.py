@@ -146,7 +146,7 @@ def send_email(
     try:
         backend = email_backend()
         return _SENDERS[backend](to=to, subject=subject, text=text)
-    except Exception as exc:
+    except Exception as exc:  # every backend failure is reported the same way
         logger.exception("Email delivery failed (backend=%s)", backend)
         audit_db = SessionLocal()
         try:
