@@ -253,6 +253,24 @@ def test_pin_experiments_core_summary_selection(series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
+@pytest.mark.parametrize("path", ["/api/experiments/owners", "/api/experiments/facets"])
+def test_pin_blank_experiment_search(path, series_study, authed_client):
+    operation = next(op for op in OPERATIONS if op.path == path and op.method == "get")
+    response = check_case(
+        operation.Case(query={"search": " "}, headers=authorized_headers(series_study.actor)),
+        authed_client(series_study),
+    )
+    assert (response.status_code, response.json()) == (
+        422,
+        {
+            "detail": {
+                "code": "search_invalid",
+                "message": "Enter a search term that contains a non-whitespace character.",
+            }
+        },
+    )
+
+
 @pytest.mark.parametrize("suffix,body,status,detail", COMMAND_STATUS_PINS)
 def test_pin_experiments_core_command_status(
     suffix, body, status, detail, series_study, authed_client

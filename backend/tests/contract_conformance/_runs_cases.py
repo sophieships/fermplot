@@ -145,7 +145,12 @@ PINS = [
         "query": [["ids", "e3e70682-c209-1cac-a29f-6fbed82c07cd"], ["offset", 2]],
         "body": None,
         "status": 422,
-        "response": {"detail": {"code": "invalid_response_input_selection"}},
+        "response": {
+            "detail": {
+                "code": "invalid_response_input_selection",
+                "message": "Check the request fields and try again.",
+            }
+        },
         "missing": False,
     },
     {

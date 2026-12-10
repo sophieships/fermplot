@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response
+from app.api.refusals import OWNER_MEMBERSHIP_UNAVAILABLE, validation_responses
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -39,6 +40,7 @@ def _duplicate_visibility(
     "/experiments/{experiment_id}/duplicate",
     response_model=CommandReceiptRead,
     operation_id="duplicate_experiment",
+    responses=validation_responses(OWNER_MEMBERSHIP_UNAVAILABLE),
     status_code=201,
     dependencies=[Depends(_duplicate_visibility), Depends(require_workspace_scientist)],
 )

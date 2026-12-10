@@ -746,8 +746,7 @@ def test_frozen_matrix_selection_preserves_evidence_and_scope_before_paging():
 
 
 def test_frozen_matrix_defaults_and_sort_scope_match_the_live_matrix_rules():
-    from fastapi import HTTPException
-
+    from app.kernel.refusals import Refusal
     from app.schemas.prepared_study import PreparedSelection
     from app.services.experiment_export import select_frozen_matrix
 
@@ -771,13 +770,16 @@ def test_frozen_matrix_defaults_and_sort_scope_match_the_live_matrix_rules():
         definitions[3].id,
         definitions[1].id,
     ]
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(Refusal) as refused:
         select_frozen_matrix(
             frozen,
             PreparedSelection(response_ids=[definitions[0].id], sort_response_id=definitions[1].id),
         )
-    assert refused.value.status_code == 422
-    assert refused.value.detail == {"code": "matrix_sort_response_not_selected"}
+    assert refused.value.status == 422
+    assert refused.value.detail == {
+        "code": "matrix_sort_response_not_selected",
+        "message": "Select the response you want to sort by.",
+    }
 
 
 def test_matrix_csv_preserves_numbers_frozen_labels_and_explicit_selection(monkeypatch):

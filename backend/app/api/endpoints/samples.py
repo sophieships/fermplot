@@ -4,7 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query as OrmQuery
 from sqlalchemy.orm import Session
@@ -54,7 +54,11 @@ from app.services.sample_commands import (
 from app.services.sample_commands import (
     create_sample as create_sample_command,
 )
-from app.services.unit_resolution import AssayUnitIncompatibleError, RejectedCanonicalUnitError
+from app.services.unit_resolution import (
+    ASSAY_UNIT_INCOMPATIBLE_CODE,
+    AssayUnitIncompatibleError,
+    RejectedCanonicalUnitError,
+)
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 _NUMBER: dict[str, object] = {"type": "number"}
@@ -328,17 +332,34 @@ def list_sample_assay_results(
     return _assay_results_response(query, limit=limit, offset=offset)
 
 
+_ASSAY_UNIT_REFUSALS = validation_responses(
+    coded_refusal(
+        "unknown_unit", message=TEXT, unit=TEXT, accepted_units={"type": "array", "items": TEXT}
+    ),
+    coded_refusal(
+        ASSAY_UNIT_INCOMPATIBLE_CODE,
+        message=TEXT,
+        analyte=TEXT,
+        unit=TEXT,
+        canonical_unit={"type": ["string", "null"]},
+    ),
+)
+
+
 @router.post(
     "/samples/{sample_id}/assay-results",
     response_model=RunCommandReceiptRead,
     status_code=201,
-    responses=refusal_responses(
-        409,
-        "A manual result already exists for the sample, analyte, and method",
-        coded_refusal(
-            ASSAY_RESULT_EXISTS, message=TEXT, existing_result_id={**TEXT, "format": "uuid"}
+    responses={
+        **_ASSAY_UNIT_REFUSALS,
+        **refusal_responses(
+            409,
+            "A manual result already exists for the sample, analyte, and method",
+            coded_refusal(
+                ASSAY_RESULT_EXISTS, message=TEXT, existing_result_id={**TEXT, "format": "uuid"}
+            ),
         ),
-    ),
+    },
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -383,9 +404,8 @@ def _assay_unit_refusals() -> Generator[None]:
             accepted_units=[],
         ) from exc
     except AssayUnitIncompatibleError as exc:
-        raise HTTPException(
-            status_code=422,
-            detail={"code": exc.code, "message": str(exc), **exc.context},
+        raise Refusal(
+            RefusalKind.INVALID, exc.code, message=str(exc), detail_fields=exc.context
         ) from exc
 
 
@@ -432,6 +452,7 @@ def record_sample_correction(
 @router.post(
     "/assay-results/{result_id}/corrections",
     response_model=RunCommandReceiptRead,
+    responses=_ASSAY_UNIT_REFUSALS,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)

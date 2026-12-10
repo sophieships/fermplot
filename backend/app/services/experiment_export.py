@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.study_limits import MANIFEST_BYTES
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     Experiment,
     ExperimentCompletionSnapshot,
@@ -139,7 +140,11 @@ def export_experiment(
     experiment = visible_experiment(db, workspace_id, experiment_id)
     requested = [str(value) for value in unit_ids] if unit_ids is not None else None
     if requested is not None and (len(requested) != len(set(requested)) or offset != 0):
-        raise HTTPException(422, detail={"code": "invalid_export_selection"})
+        raise Refusal(
+            RefusalKind.INVALID,
+            "invalid_export_selection",
+            message="The selection is invalid for this export representation.",
+        )
     if completion_snapshot_id is not None:
         snapshot = (
             db.query(ExperimentCompletionSnapshot)
@@ -418,7 +423,11 @@ def select_frozen_matrix(matrix: PreparedStudy, selection: PreparedSelection) ->
     if not set(response_ids) <= definitions.keys():
         raise workspace_not_found()
     if selection.sort_response_id is not None and selection.sort_response_id not in response_ids:
-        raise HTTPException(422, detail={"code": "matrix_sort_response_not_selected"})
+        raise Refusal(
+            RefusalKind.INVALID,
+            "matrix_sort_response_not_selected",
+            message="Select the response you want to sort by.",
+        )
     references = {run.id for run in matrix.rows if run.membership == "reference"}
     if not set(selection.reference_run_ids) <= references:
         raise workspace_not_found()

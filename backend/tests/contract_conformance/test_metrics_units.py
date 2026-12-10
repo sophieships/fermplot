@@ -243,6 +243,29 @@ def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
     )
 
 
+def test_pin_self_base_unit(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
+    name, value = _disposable_target(series_study, operation)
+    response = check_case(
+        operation.Case(
+            path_parameters={name: value},
+            body={"base_unit_id": value, "conversion_factor": 1},
+            media_type="application/json",
+            headers=authorized_headers(catalogue_admin),
+        ),
+        authed_client(series_study, catalogue_admin),
+    )
+    assert (response.status_code, response.json()) == (
+        422,
+        {
+            "detail": {
+                "code": "unit_base_is_self",
+                "message": "A unit cannot use itself as its base unit.",
+            }
+        },
+    )
+
+
 def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)

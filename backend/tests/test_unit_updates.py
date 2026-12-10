@@ -141,7 +141,12 @@ def test_update_unit_requires_factor_when_base_unit_set(admin):
     response = admin.put(f"/api/units/{unit}", json={"conversion_offset": 1.0})
 
     assert response.status_code == 422
-    assert response.json() == {"detail": {"code": "conversion_factor_required"}}
+    assert response.json() == {
+        "detail": {
+            "code": "conversion_factor_required",
+            "message": "A unit with a base unit requires a conversion factor.",
+        }
+    }
     assert unit_state(unit) == before
 
 
@@ -154,7 +159,12 @@ def test_update_unit_rate_unit_refusal(admin):
 
     assert response.status_code == 422
     assert response.json() == {
-        "detail": {"code": "unit_chain_invalid", "reason": "root_transform", "unit_id": str(output)}
+        "detail": {
+            "code": "unit_chain_invalid",
+            "reason": "root_transform",
+            "unit_id": str(output),
+            "message": "A root unit must describe the identity transform",
+        }
     }
     assert unit_state(output) == before
 

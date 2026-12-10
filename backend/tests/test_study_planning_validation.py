@@ -3,11 +3,11 @@
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.commands import require_idempotency_key
 from app.core.digests import canonical_request_hash
+from app.kernel.refusals import Refusal
 from app.schemas.experiments import ExperimentCreate, ExperimentPatch
 
 
@@ -42,9 +42,9 @@ def test_optional_blanks_clear_and_omitted_patch_fields_stay_omitted():
 
 @pytest.mark.parametrize("key", [None, "short", "no spaces allowed", "a" * 129])
 def test_idempotency_keys_are_bounded_and_required(key):
-    with pytest.raises(HTTPException) as caught:
+    with pytest.raises(Refusal) as caught:
         require_idempotency_key(key)
-    assert caught.value.status_code == 422
+    assert caught.value.status == 422
 
 
 def test_command_identity_canonicalizes_body_order_but_includes_path_and_precondition():

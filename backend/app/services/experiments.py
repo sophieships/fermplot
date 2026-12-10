@@ -93,8 +93,10 @@ def check_references(
                 or not user.is_active
                 or membership.user_id != user.id
             ):
-                raise HTTPException(
-                    status_code=422, detail={"code": "owner_membership_unavailable"}
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    "owner_membership_unavailable",
+                    message="The owner must have an active membership in this workspace.",
                 )
 
 
@@ -283,7 +285,11 @@ def update_experiment(db: Session, context: CommandContext, experiment_id: UUID)
         check_references(db, context.workspace_id, after, assigning=True)
         if after.get("predecessor_id") is not None:
             if predecessor == str(experiment_id):
-                raise HTTPException(status_code=422, detail={"code": "predecessor_invalid"})
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    "predecessor_invalid",
+                    message="An experiment cannot be its own predecessor.",
+                )
             cyclic = db.execute(
                 text("""
                 WITH RECURSIVE ancestors AS (

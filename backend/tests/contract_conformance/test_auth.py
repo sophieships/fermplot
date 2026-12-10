@@ -55,7 +55,11 @@ def _workspace_error(case, response):
     try:
         UUID(raw)
     except ValueError:
-        return _detail(response, 422, {"code": "invalid_workspace_id"})
+        return _detail(
+            response,
+            422,
+            {"code": "invalid_workspace_id", "message": "X-Workspace-ID must be a valid UUID."},
+        )
     return False
 
 
@@ -232,4 +236,23 @@ def test_pin_workspace_selector(mode, auth_world, api_client, monkeypatch):
     operation = next(op for op in OPERATIONS if op.path == "/api/auth/me")
     check_case(
         operation.Case(headers=headers, cookies=cookies), api_client(raise_server_exceptions=False)
+    )
+
+
+def test_pin_invalid_dev_persona(auth_world, api_client, monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("ENV", "development")
+    operation = next(op for op in OPERATIONS if op.path == "/api/auth/me")
+    response = check_case(
+        operation.Case(headers={"X-Dev-Persona": "not-a-persona"}),
+        api_client(raise_server_exceptions=False),
+    )
+    assert (response.status_code, response.json()) == (
+        422,
+        {
+            "detail": {
+                "code": "invalid_dev_persona",
+                "message": "Select a known development persona.",
+            }
+        },
     )

@@ -2,13 +2,20 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Label
 from sqlalchemy.sql.selectable import ScalarSelect
 
 from app.api.experiment_commands import experiment_command_response
+from app.api.refusals import (
+    OWNER_MEMBERSHIP_UNAVAILABLE,
+    TEXT,
+    coded_refusal,
+    coded_validation_responses,
+    validation_responses,
+)
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -23,6 +30,7 @@ from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import (
@@ -186,7 +194,11 @@ def _trimmed_discovery_search(search: str | None) -> str | None:
         return None
     normalized = search.strip()
     if not normalized:
-        raise HTTPException(status_code=422, detail={"code": "search_invalid"})
+        raise Refusal(
+            RefusalKind.INVALID,
+            "search_invalid",
+            message="Enter a search term that contains a non-whitespace character.",
+        )
     return normalized
 
 
@@ -194,6 +206,7 @@ def _trimmed_discovery_search(search: str | None) -> str | None:
     "/experiments/owners",
     response_model=ExperimentOwnersResponse,
     operation_id="list_experiment_owners",
+    responses=coded_validation_responses("search_invalid", message=TEXT),
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -242,6 +255,7 @@ def list_experiment_owners(
     "/experiments/facets",
     response_model=ExperimentFacetsResponse,
     operation_id="list_experiment_facets",
+    responses=coded_validation_responses("search_invalid", message=TEXT),
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -359,6 +373,7 @@ def _patch_visibility(
     "/experiments",
     response_model=CommandReceiptRead,
     operation_id="create_experiment",
+    responses=validation_responses(OWNER_MEMBERSHIP_UNAVAILABLE),
     status_code=201,
     dependencies=[Depends(_create_visibility), Depends(require_workspace_scientist)],
 )
@@ -390,6 +405,10 @@ def post_experiment(
     "/experiments/{experiment_id}",
     response_model=CommandReceiptRead,
     operation_id="update_experiment",
+    responses=validation_responses(
+        OWNER_MEMBERSHIP_UNAVAILABLE,
+        coded_refusal("predecessor_invalid", message=TEXT),
+    ),
     dependencies=[Depends(_patch_visibility), Depends(require_workspace_scientist)],
 )
 @limiter.limit(DATA_LIMIT)

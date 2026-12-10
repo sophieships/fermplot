@@ -245,7 +245,10 @@ def test_a_reprocess_without_a_key_is_refused_and_queues_nothing(client, technic
     response = _post(client, technician, "reprocess", target)
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert response.json()["detail"] == {
+        "code": "idempotency_key_required",
+        "message": "Send an Idempotency-Key header with this request.",
+    }
     assert _jobs(source_id) == before
     assert _receipts() == []
 

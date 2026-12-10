@@ -245,7 +245,12 @@ def test_a_rule_pinning_a_unit_tree_it_does_not_name_is_an_invalid_request(previ
 
     assert (response.status_code, response.json()) == (
         422,
-        {"detail": {"code": "invalid_source_file_request"}},
+        {
+            "detail": {
+                "code": "invalid_source_file_request",
+                "message": "Check the request fields and try again.",
+            }
+        },
     )
 
 

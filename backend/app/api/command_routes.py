@@ -21,11 +21,13 @@ from app.api.refusals import (
     BODY_PARSE_ERROR,
     REFUSED,
     RETRY_AFTER,
+    TEXT,
     coded_refusal,
-    declare_bodies,
     declare_refusal,
+    declare_validation_bodies,
     refusal_body,
 )
+from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -39,7 +41,8 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.kernel.refusals import BatchRefusal, Refusal
+from app.core.delegated_inventory import allowance_for
+from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal
@@ -83,9 +86,13 @@ async def _read_bounded_body(
     request._body = b"".join(chunks)
 
 
-def _route_class(wrap: Callable[[RouteHandler], RouteHandler]) -> type[APIRoute]:
+def _route_class(
+    wrap: Callable[[RouteHandler], RouteHandler], *, validation_code: str | None = None
+) -> type[APIRoute]:
     class PolicyRoute(APIRoute):
         """Apply the router's response policy around FastAPI request handling."""
+
+        invalid_request_code = validation_code
 
         def get_route_handler(self) -> RouteHandler:
             """Wrap parsing, dependencies and endpoint execution in their shared policy."""
@@ -133,15 +140,18 @@ def no_store_route(
                 except RequestValidationError as exc:
                     if _pagination_out_of_bounds(exc):
                         raise
-                    raise HTTPException(
-                        422, detail={"code": invalid_request_code}, headers=NO_STORE
+                    raise Refusal(
+                        RefusalKind.INVALID,
+                        invalid_request_code,
+                        message="Check the request fields and try again.",
+                        headers=NO_STORE,
                     ) from exc
             response.headers.update(NO_STORE)
             return response
 
         return no_store
 
-    return _route_class(wrap)
+    return _route_class(wrap, validation_code=invalid_request_code)
 
 
 def _batch_refusal(
@@ -379,8 +389,12 @@ def declare_idempotency_keys(routes: Iterable[RouteContext], document: dict[str,
     names the refusals that dependency answers.
     """
     schemas = document["components"]["schemas"]
-    schemas["IdempotencyKeyInvalid"] = refusal_body(coded_refusal("idempotency_key_invalid"))
-    schemas["IdempotencyKeyRequired"] = refusal_body(coded_refusal("idempotency_key_required"))
+    schemas["IdempotencyKeyInvalid"] = refusal_body(
+        coded_refusal("idempotency_key_invalid", message=TEXT)
+    )
+    schemas["IdempotencyKeyRequired"] = refusal_body(
+        coded_refusal("idempotency_key_required", message=TEXT)
+    )
     invalid = {"$ref": "#/components/schemas/IdempotencyKeyInvalid"}
     missing = {"$ref": "#/components/schemas/IdempotencyKeyRequired"}
     for route in routes:
@@ -395,9 +409,10 @@ def declare_idempotency_keys(routes: Iterable[RouteContext], document: dict[str,
             for parameter in operation["parameters"]:
                 if parameter["in"] == "header" and parameter["name"] == IDEMPOTENCY_KEY_HEADER:
                     parameter["required"] = required
-            declare_bodies(
-                operation, 422, "Validation Error", *([missing] if required else []), invalid
-            )
+            bodies = {"idempotency_key_invalid": invalid}
+            if required:
+                bodies["idempotency_key_required"] = missing
+            declare_validation_bodies(operation, bodies)
 
 
 _RUNNERS: tuple[Callable[..., object], ...] = (
@@ -468,16 +483,20 @@ _SHARED_REFUSALS: tuple[tuple[Callable[..., object], int, str], ...] = (
 
 
 def declare_shared_refusals(routes: Iterable[RouteContext], document: dict[str, Any]) -> None:
-    """Declare the 403, 404 and 409 that each route's authorization dependency or command answers.
+    """Declare the refusals shared by the route's authorization, validation, and command policies.
 
-    Each is the coded ``Refused`` body beside the details the route names itself. A route
-    that calls the workspace or platform command runner also names ``command_busy`` and
-    the ``Retry-After`` it sets in its 409.
+    Statuses 403, 404 and 409 include the coded ``Refused`` body beside the route's own
+    details. A route that calls the workspace or platform command runner names
+    ``command_busy`` and its ``Retry-After`` header in the 409 response.
     """
     schemas = document["components"]["schemas"]
     schemas[REFUSED] = refusal_body({"$ref": "#/components/schemas/CodedRefusal"})
     schemas["CommandBusy"] = refusal_body(coded_refusal("command_busy"))
     busy = {"command_busy": {"$ref": "#/components/schemas/CommandBusy"}}
+    schemas["InvalidDevPersona"] = refusal_body(coded_refusal("invalid_dev_persona", message=TEXT))
+    schemas["InvalidWorkspaceId"] = refusal_body(
+        coded_refusal("invalid_workspace_id", message=TEXT)
+    )
     for route in routes:
         if not isinstance(route.original_route, APIRoute) or not route.include_in_schema:
             continue
@@ -493,9 +512,27 @@ def declare_shared_refusals(routes: Iterable[RouteContext], document: dict[str, 
         command = _runs_command(route.dependant, set(), runners)
         if command:
             declared[409] = f"{declared.get(409, _CONFLICT)}, or was busy"
+        authenticates = _takes(route.dependant, require_auth)
+        selects_workspace = _takes(route.dependant, get_authorization_context)
+        validation_code = getattr(route.original_route, "invalid_request_code", None)
         assert route.methods is not None
         for method in route.methods:
             operation = document["paths"][route.path_format][method.lower()]
+            validation = {}
+            if authenticates:
+                validation["invalid_dev_persona"] = {
+                    "$ref": "#/components/schemas/InvalidDevPersona"
+                }
+            if selects_workspace or allowance_for(f"{method} {route.path_format}") is not None:
+                validation["invalid_workspace_id"] = {
+                    "$ref": "#/components/schemas/InvalidWorkspaceId"
+                }
+            if validation_code is not None:
+                validation[validation_code] = refusal_body(
+                    coded_refusal(validation_code, message=TEXT)
+                )
+            if validation:
+                declare_validation_bodies(operation, validation)
             for status_code, description in declared.items():
                 runner = command and status_code == 409
                 declare_refusal(

@@ -17,6 +17,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
+from app.api.refusals import TEXT, coded_validation_responses
 from app.api.session_cookies import (
     INVALID_INVITE_DETAIL,
     INVALID_PASSWORD_RESET_DETAIL,
@@ -38,6 +39,7 @@ from app.core.rate_limit import (
     limiter,
 )
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import SessionRevocationReason, TargetType, User
 from app.schemas.access_requests import (
     AcceptInviteRequest,
@@ -144,15 +146,12 @@ def _replace_password(
     """Stage a new password, end every older session and open one under the new password.
 
     Raises:
-        HTTPException: 422 ``password_policy`` when the password is below the floor.
+        Refusal: 422 ``password_policy`` when the password is below the floor.
     """
     try:
         user.password_hash = hash_password(password)
     except PasswordPolicyError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "password_policy", "message": str(exc)},
-        ) from None
+        raise Refusal(RefusalKind.INVALID, "password_policy", message=str(exc)) from None
     # A new password ends every session opened under the old one, including one a leaked
     # earlier link started.
     retire_links(db, user)
@@ -191,7 +190,10 @@ def preview_invite(
 @router.post(
     "/auth/accept-invite",
     response_model=Principal,
-    responses=SESSION_MODE_RESPONSES,
+    responses={
+        **SESSION_MODE_RESPONSES,
+        **coded_validation_responses("password_policy", message=TEXT),
+    },
 )
 @limiter.limit(LOGIN_LIMIT)
 def accept_invite(
@@ -204,9 +206,8 @@ def accept_invite(
 
     Raises:
         HTTPException: 400 ``invalid_invite`` for a token the account can no
-            longer honour; 422 ``password_policy`` when the chosen password is
-            below the floor; 503 when session sign-in is not configured or the
-            identity store fails.
+            longer honor; 503 when session sign-in is not configured or the identity store fails.
+        Refusal: 422 ``password_policy`` when the chosen password is below the floor.
         AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
     require_session_mode()
@@ -326,7 +327,10 @@ def preview_password_reset(
 @router.post(
     "/auth/password-reset",
     response_model=Principal,
-    responses=SESSION_MODE_RESPONSES,
+    responses={
+        **SESSION_MODE_RESPONSES,
+        **coded_validation_responses("password_policy", message=TEXT),
+    },
 )
 @limiter.limit(LOGIN_LIMIT)
 def reset_password(
@@ -341,8 +345,8 @@ def reset_password(
 
     Raises:
         HTTPException: 400 ``invalid_password_reset`` for a token the account can no
-            longer honour; 422 ``password_policy`` when the chosen password is below the
-            floor; 503 when session sign-in is not configured or the identity store fails.
+            longer honor; 503 when session sign-in is not configured or the identity store fails.
+        Refusal: 422 ``password_policy`` when the chosen password is below the floor.
         AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
     require_session_mode()

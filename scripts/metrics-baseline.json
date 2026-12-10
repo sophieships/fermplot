@@ -1,5 +1,5 @@
 {
- "commit": "6c7b3def9e60af857059ca050f0c94753054668d",
+ "commit": "9708fd3e1f1cb532c6436e7fbc2c8ab535a25287",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 1,
@@ -25,7 +25,7 @@
   "knip_ignores": 1,
   "importlinter_ignores": 31,
   "session_commit_allowlist": 40,
-  "http_exception_allowlist": 112,
+  "http_exception_allowlist": 96,
   "review_rules_allowlist": 3,
   "doc_style_exempt": 40,
   "depcruise_ignores": 8,

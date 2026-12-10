@@ -292,7 +292,10 @@ def test_a_declaration_without_an_idempotency_key_is_refused(client, headers):
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert response.json()["detail"] == {
+        "code": "idempotency_key_required",
+        "message": "Send an Idempotency-Key header with this request.",
+    }
     assert _untouched(source_id, DECLARE)
 
 
@@ -304,7 +307,10 @@ def test_a_withdrawal_without_an_idempotency_key_is_refused(client, headers):
     response = client.delete(f"/api/data-sources/{source_id}/clock-alignment", headers=headers)
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert response.json()["detail"] == {
+        "code": "idempotency_key_required",
+        "message": "Send an Idempotency-Key header with this request.",
+    }
     assert _alignment(source_id).id == declared.id
     assert _revision(source_id) == 1
     assert len(_audits(source_id)) == 1

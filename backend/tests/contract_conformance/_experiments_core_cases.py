@@ -174,7 +174,13 @@ def _summary_validation(case, response):
     return (
         case.operation.path == "/api/experiments/{experiment_id}/summary"
         and response.status_code == 422
-        and response.json() == {"detail": {"code": "invalid_summary_selection"}}
+        and response.json()
+        == {
+            "detail": {
+                "code": "invalid_summary_selection",
+                "message": "The selection is invalid for this summary.",
+            }
+        }
     )
 
 
@@ -182,7 +188,13 @@ def _export_validation(case, response):
     return (
         case.operation.path == "/api/experiments/{experiment_id}/export"
         and response.status_code == 422
-        and response.json() == {"detail": {"code": "invalid_export_selection"}}
+        and response.json()
+        == {
+            "detail": {
+                "code": "invalid_export_selection",
+                "message": "The selection is invalid for this export representation.",
+            }
+        }
     )
 
 

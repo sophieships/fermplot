@@ -98,7 +98,12 @@ def known_artifact_defect(case, response):
         return False
     key = operation_key(case.operation)
     body = response.json()
-    if body == {"detail": {"code": "invalid_artifact_request"}}:
+    if body == {
+        "detail": {
+            "code": "invalid_artifact_request",
+            "message": "Check the request fields and try again.",
+        }
+    }:
         return key in {
             "POST /api/artifacts",
             "POST /api/artifacts/preview",

@@ -123,7 +123,13 @@ def _known_token_validation(case, response):
     return (
         case.operation.path == "/api/api-tokens"
         and response.status_code == 422
-        and response.json() == {"detail": {"code": "invalid_credential_request"}}
+        and response.json()
+        == {
+            "detail": {
+                "code": "invalid_credential_request",
+                "message": "Check the request fields and try again.",
+            }
+        }
     )
 
 
@@ -378,5 +384,10 @@ def test_pin_approve_invalid_key(access_world):
     )
     assert (response.status_code, response.json()) == (
         422,
-        {"detail": {"code": "idempotency_key_invalid"}},
+        {
+            "detail": {
+                "code": "idempotency_key_invalid",
+                "message": "The Idempotency-Key header has an invalid format.",
+            }
+        },
     )

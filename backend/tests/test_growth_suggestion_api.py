@@ -361,4 +361,9 @@ def test_a_quality_the_evaluator_does_not_select_is_refused(client, auth, qualit
     response = suggestion(client, auth, run_id, quality=quality)
 
     assert response.status_code == 422
-    assert response.json() == {"detail": {"code": "invalid_growth_suggestion_request"}}
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_growth_suggestion_request",
+            "message": "Check the request fields and try again.",
+        }
+    }

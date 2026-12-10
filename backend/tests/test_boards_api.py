@@ -628,7 +628,10 @@ def test_a_malformed_board_request_is_refused_privately_and_unstored(series_stud
         "/api/boards", headers={"Idempotency-Key": str(uuid4())}, json={"title": ""}
     )
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"] == {"code": "invalid_board_request"}
+    assert refused.json()["detail"] == {
+        "code": "invalid_board_request",
+        "message": "Check the request fields and try again.",
+    }
     assert refused.headers["Cache-Control"] == "private, no-store"
 
 

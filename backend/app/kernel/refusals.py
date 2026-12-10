@@ -61,6 +61,8 @@ class Refusal(Exception):
     A refusal with a code answers ``{"code": code, **fields}``; one without answers its
     ``text`` as a plain string. The exception's message is ``text``, else the ``message``
     field, the sentence a person reads beside the code, else the code.
+
+    ``detail_fields`` carries context whose keys can include constructor argument names.
     """
 
     def __init__(
@@ -70,12 +72,15 @@ class Refusal(Exception):
         *,
         text: str | None = None,
         headers: Mapping[str, str] | None = None,
+        detail_fields: Mapping[str, object] | None = None,
         **fields: object,
     ) -> None:
+        if detail_fields is not None:
+            fields = {**detail_fields, **fields}
         said = text if text is not None else fields.get("message", code)
         super().__init__(said)
         self.kind = kind
-        self.detail: object = text if code is None else {"code": code, **fields}
+        self.detail: object = text if code is None else {**fields, "code": code}
         self.headers = dict(headers or {})
 
     @property

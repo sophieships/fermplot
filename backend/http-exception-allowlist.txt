@@ -2,7 +2,6 @@
 # Delete the key when the function has no HTTPException raises left.
 backend/app/api/admission.py::PreparationSlot.acquire
 backend/app/api/command_routes.py::_read_bounded_body
-backend/app/api/command_routes.py::no_store_route.wrap.no_store
 backend/app/api/endpoints/access_requests.py::_decider_id
 backend/app/api/endpoints/access_requests.py::access_request_errors
 backend/app/api/endpoints/api_tokens.py::_human_agent_access
@@ -12,7 +11,6 @@ backend/app/api/endpoints/artifacts.py::post_artifact_refresh
 backend/app/api/endpoints/artifacts.py::post_artifact_version
 backend/app/api/endpoints/auth.py::start_demo_session
 backend/app/api/endpoints/auth.py::start_demo_session.start
-backend/app/api/endpoints/auth_recovery.py::_replace_password
 backend/app/api/endpoints/auth_recovery.py::accept_invite.accept
 backend/app/api/endpoints/auth_recovery.py::preview_invite
 backend/app/api/endpoints/auth_recovery.py::preview_password_reset
@@ -21,20 +19,12 @@ backend/app/api/endpoints/boards.py::_editable
 backend/app/api/endpoints/boards.py::_guarded
 backend/app/api/endpoints/docs.py::get_database_schema
 backend/app/api/endpoints/docs.py::get_table_summary
-backend/app/api/endpoints/experiment_design.py::get_units
-backend/app/api/endpoints/experiment_effects.py::get_experiment_effects
-backend/app/api/endpoints/experiment_export.py::get_export
-backend/app/api/endpoints/experiment_responses.py::get_experiment_matrix
-backend/app/api/endpoints/experiment_responses.py::get_experiment_summary
-backend/app/api/endpoints/experiments.py::_trimmed_discovery_search
 backend/app/api/endpoints/ingestion.py::_stage_retry
 backend/app/api/endpoints/metric_reads.py::build_metric_response
 backend/app/api/endpoints/metric_reads.py::fetch_sub_metrics
-backend/app/api/endpoints/response_input_discovery.py::_selection
 backend/app/api/endpoints/runs.py::compare_runs
 backend/app/api/endpoints/runs.py::export_run_bundle
 backend/app/api/endpoints/runs.py::get_run_data
-backend/app/api/endpoints/samples.py::_assay_unit_refusals
 backend/app/api/endpoints/scientific_queries.py::require_bounded_request
 backend/app/api/endpoints/settings.py::get_setting
 backend/app/api/endpoints/settings.py::update_setting.handler
@@ -44,7 +34,6 @@ backend/app/api/endpoints/units.py::_build_base_unit_chain
 backend/app/api/endpoints/units.py::_get_unit_or_404
 backend/app/api/endpoints/units.py::_persistence_errors
 backend/app/api/endpoints/units.py::_stage_unit_update
-backend/app/api/endpoints/units.py::_validate_new_base_unit
 backend/app/api/endpoints/upload.py::_parse_upload_destination
 backend/app/api/endpoints/upload.py::upload_file
 backend/app/api/endpoints/users.py::_refuse_demo_account
@@ -61,7 +50,6 @@ backend/app/api/upload_files.py::validate_zip_upload
 backend/app/api/upload_sources.py::queue_ingestion
 backend/app/api/upload_sources.py::refuse_reinterpreted_source
 backend/app/core/auth.py::_delegated_workspace
-backend/app/core/auth.py::_parse_workspace_id
 backend/app/core/auth.py::_resolve_dev_persona
 backend/app/core/auth.py::require_auth
 backend/app/core/auth.py::resolve_workspace_context
@@ -71,7 +59,6 @@ backend/app/core/authorization.py::assert_admitted_workspace_role
 backend/app/core/authorization.py::assert_live_system_authority
 backend/app/core/authorization.py::assert_live_workspace_authority
 backend/app/core/capabilities.py::require_capability_enabled
-backend/app/core/commands.py::require_idempotency_key
 backend/app/core/delegated_credentials.py::assert_inline_preparation
 backend/app/services/artifact_requests.py::enqueue_request
 backend/app/services/artifacts.py::archive_artifact
@@ -91,13 +78,10 @@ backend/app/services/experiment_export.py::design_csv
 backend/app/services/experiment_export.py::export_experiment
 backend/app/services/experiment_export.py::export_response_matrix
 backend/app/services/experiment_export.py::matrix_csv
-backend/app/services/experiment_export.py::select_frozen_matrix
 backend/app/services/experiment_lifecycle.py::_assert_transition_allowed
-backend/app/services/experiment_lifecycle.py::_target
 backend/app/services/experiment_lifecycle.py::apply_transition
 backend/app/services/experiment_references.py::edit_reference
 backend/app/services/experiments.py::assert_experiment_state_editable
-backend/app/services/experiments.py::check_references
 backend/app/services/experiments.py::record_experiment_change
 backend/app/services/experiments.py::update_experiment
 backend/app/services/global_commands.py::run_global_command

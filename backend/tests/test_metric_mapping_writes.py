@@ -449,7 +449,10 @@ def test_an_invalid_idempotency_key_is_refused(client, headers):
     response = _confirm(client, headers, mapping_id, key="short")
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_invalid"}
+    assert response.json()["detail"] == {
+        "code": "idempotency_key_invalid",
+        "message": "The Idempotency-Key header has an invalid format.",
+    }
     assert _row(mapping_id)["is_confirmed"] is False
 
 
@@ -464,7 +467,10 @@ def test_an_update_without_an_idempotency_key_is_refused(client, headers):
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert response.json()["detail"] == {
+        "code": "idempotency_key_required",
+        "message": "Send an Idempotency-Key header with this request.",
+    }
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
     assert _receipts("metric_mapping.update") == []
