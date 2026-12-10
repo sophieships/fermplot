@@ -4,142 +4,139 @@ import { comparisonRequestFixture, comparisonResponseFixture } from '@/__tests__
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
-  fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import {
   alignmentRequestFields,
   parseCompareAlignment,
   parseEventOccurrence,
 } from '../lib/compare-alignment';
 import type { CohortPanel } from '../lib/compare-cohort';
-import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
+import {
+  cohortBundleCsv,
+  cohortBundleLongCsv,
+  cohortPanelCsv,
+  treatmentSeriesCsv,
+  treatmentSummaryCsv,
+} from '../lib/compare-export';
 import { comparisonShareUrl, parseComparisonSnapshot } from '../lib/comparison-provenance';
+import { treatmentSummaryColumns } from '../lib/treatment-summary';
+import {
+  ACIDITY_A_ID,
+  ACQUISITION_B_ID,
+  acidityOrigin0,
+  acidityOrigin1,
+  anchorView,
+  originA0,
+  originA1,
+  originB0,
+  originCell,
+  RUN_A_ID,
+  RUN_B_ID,
+  TITER_A_ID,
+  TITER_B_ID,
+  TITER_PANEL,
+  titerA,
+  titerB,
+} from './compare-export-fixtures';
 
-const RUN_A_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const RUN_B_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const ACQUISITION_B_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc';
-const SOURCE_B_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbd';
-const TITER_A_ID = `acquisition-v1:${'1'.repeat(64)}`;
-const TITER_B_ID = `acquisition-v1:${'2'.repeat(64)}`;
-const ACIDITY_A_ID = `acquisition-v1:${'3'.repeat(64)}`;
-const EVENT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+describe('treatment CSVs', () => {
+  const statistics = { n: 4, mean: 5, sd: 1, min: 4, max: 6 };
+  const treatments = [
+    {
+      id: 'a',
+      label: '=Setpoint, A',
+      kind: 'planned' as const,
+      factor_values: [],
+      run_ids: ['1', '2', '3', '4'],
+    },
+  ];
 
-const anchorView: SeriesDescriptor['view'] = {
-  frame: 'anchor_relative',
-  run_origin_ts_utc: '2026-08-24T00:00:00Z',
-  run_origin_kind: 'derived',
-  anchor_event_id: EVENT_ID,
-  anchor_event_type: 'inoculation',
-  anchor_ts_utc: '2026-08-24T00:00:00Z',
-};
-const titerA = fixtureDescriptor(RUN_A_ID, { unit_symbol: 'g/L', view: anchorView });
-const titerB = fixtureDescriptor(RUN_B_ID, {
-  unit_symbol: 'g/L',
-  acquisition: {
-    ...fixtureDescriptor(RUN_B_ID).acquisition,
-    id: ACQUISITION_B_ID,
-  },
-  view: { ...anchorView, anchor_event_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeef' },
+  it('writes one row per treatment and time, with null spread empty and no run columns', () => {
+    const [metadata, header, full, singleton] = treatmentSeriesCsv(
+      [
+        {
+          ...TITER_PANEL,
+          treatment: {
+            grid: {
+              panel_id: 'titer-panel',
+              panel: {
+                metric_code: 'titer',
+                metric_id: 'titer-id',
+                metric_version: 1,
+                unit_id: null,
+                unit_symbol: 'g/L',
+                method: null,
+                basis: null,
+                source_kind: 'timeseries',
+                frame: 'anchor_relative',
+              },
+              times: [-1, 0],
+            },
+            lines: [
+              {
+                panel_id: 'titer-panel',
+                treatment_id: 'a',
+                run_ids: treatments[0].run_ids,
+                excluded_runs: [],
+                n: [4, 1],
+                mean: [5, 9],
+                sd: [1, null],
+                min: [4, null],
+                max: [6, null],
+              },
+            ],
+            labels: new Map([['a', treatments[0].label]]),
+            quantiles: { 4: 3.18244630528 },
+          },
+        },
+      ],
+      'ci'
+    ).split('\n');
+    expect(metadata).toBe('# fermplot_spread,ci');
+    expect(header).toBe(
+      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,coordinate_group'
+    );
+    expect(full).toBe(
+      '-1,"\'=Setpoint, A",4,5,1,3.40877684736,6.59122315264,4,6,titer-panel,titer,g/L,anchor_relative'
+    );
+    expect(singleton).toBe('0,"\'=Setpoint, A",1,9,,,,,,titer-panel,titer,g/L,anchor_relative');
+  });
+
+  it('writes at-t cells with requested time and both sample counts', () => {
+    const comparison = comparisonResponseFixture({
+      treatments,
+      at_time_results: [
+        {
+          ...statistics,
+          n: 2,
+          treatment_id: 'a',
+          metric_code: 'titer',
+          requested_hours: 8,
+          unit: 'g/L',
+          excluded_runs: [],
+        },
+      ],
+      t_quantiles: { 2: 12.7062047364 },
+    });
+    const columns = treatmentSummaryColumns(
+      comparison,
+      [],
+      [{ metricCode: 'titer', aggregation: 'at_t', atHours: 8 }],
+      []
+    );
+    const [metadata, header, row] = treatmentSummaryCsv(
+      treatments,
+      columns,
+      'range',
+      comparison.t_quantiles
+    ).split('\n');
+    expect(metadata).toBe('# fermplot_spread,range');
+    expect(header).toBe(
+      'time,treatment,n,mean,sd,ci_low,ci_high,min,max,panel_id,metric,unit,aggregation,treatment_n'
+    );
+    expect(row).toMatch(/^8,"'=Setpoint, A",2,5,1,-3\.98\d+,13\.98\d+,4,6,,titer,g\/L,at_t,4$/);
+  });
 });
-const originA0 = { ...fixtureOrigin(0), column_name: 'titer' };
-const originA1 = { ...fixtureOrigin(1), column_name: 'titer' };
-const originB0 = { ...fixtureOrigin(0), data_source_id: SOURCE_B_ID, column_name: 'titer' };
-const acidityOrigin0 = { ...fixtureOrigin(0), column_name: 'pH' };
-const acidityOrigin1 = { ...fixtureOrigin(1), column_name: 'pH' };
-const originCell = (origin: typeof originA0) => `"${JSON.stringify(origin).replaceAll('"', '""')}"`;
-
-const TITER_PANEL = {
-  metricCode: 'titer',
-  coordinateKey: 'anchor_relative:inoculation',
-  coordinateLabel: 'Hours from inoculation',
-  canUseRunAnnotations: true,
-  code: 'titer',
-  name: 'Titer',
-  unit: 'g/L',
-  series: [
-    {
-      seriesId: TITER_A_ID,
-      acquisitionId: FIXTURE_ACQUISITION_ID,
-      descriptor: titerA,
-      seriesName: 'run_a, first',
-      runId: RUN_A_ID,
-      runName: 'run_a, first',
-      slot: 0,
-      dash: 0,
-      condition: null,
-      unit: 'g/L',
-      pointCount: 2,
-      originalPointCount: 2,
-      downsampled: false,
-      summary: null,
-      toleranceHours: 6,
-      points: [],
-      gapSpans: [],
-      assayPoints: [],
-      flaggedPoints: [],
-      samples: [
-        {
-          observationOrigin: originA0,
-          timestampUtc: '2026-08-24T00:00:00Z',
-          hours: 0,
-          timeHours: 0,
-          sourceTimeHours: 0,
-          value: 1,
-          quality: 'good' as const,
-          gapAfter: false,
-        },
-        {
-          observationOrigin: originA1,
-          timestampUtc: '2026-08-24T12:00:00Z',
-          hours: 12,
-          timeHours: 12,
-          sourceTimeHours: 12,
-          value: 2,
-          quality: 'good' as const,
-          gapAfter: false,
-        },
-      ],
-    },
-    {
-      seriesId: TITER_B_ID,
-      acquisitionId: ACQUISITION_B_ID,
-      descriptor: titerB,
-      seriesName: 'run_b',
-      runId: RUN_B_ID,
-      runName: 'run_b',
-      slot: 1,
-      dash: 0,
-      condition: null,
-      unit: 'g/L',
-      pointCount: 1,
-      originalPointCount: 1,
-      downsampled: false,
-      summary: null,
-      toleranceHours: 0,
-      points: [],
-      gapSpans: [],
-      assayPoints: [],
-      flaggedPoints: [],
-      samples: [
-        {
-          observationOrigin: originB0,
-          timestampUtc: '2026-08-24T00:00:00Z',
-          hours: 0,
-          timeHours: 0,
-          sourceTimeHours: 0,
-          value: 3,
-          quality: 'good' as const,
-          gapAfter: false,
-        },
-      ],
-    },
-  ],
-  excluded: [],
-  converted: [],
-  yDomain: [0, 4] as [number, number],
-  offline: false,
-} satisfies CohortPanel;
 
 describe('cohortPanelCsv', () => {
   it('identifies each series, unit, quality and observation origin with its frozen descriptor', () => {

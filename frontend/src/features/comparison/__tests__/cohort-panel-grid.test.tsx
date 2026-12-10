@@ -171,7 +171,7 @@ const PANEL: CohortPanel = {
   offline: false,
 };
 
-it('reports table truncation without offering an unavailable CSV export', () => {
+it('reports table truncation and points to the complete panel CSV', () => {
   const [series] = PANEL.series;
   const samples = Array.from({ length: 501 }, (_, hours) => ({ ...series.samples[0], hours }));
   render(
@@ -179,12 +179,11 @@ it('reports table truncation without offering an unavailable CSV export', () => 
       panel={{ ...PANEL, series: [{ ...series, samples }] }}
       xMode="relative"
       clockOriginMs={null}
-      csvAvailable={false}
       onOpenChange={vi.fn()}
     />
   );
   expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
-    'First 500 of 501 observations, across 1 independent series.'
+    'First 500 of 501 observations, across 1 independent series. Export the panel as CSV for all of them.'
   );
 });
 

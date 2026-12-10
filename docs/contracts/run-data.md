@@ -74,6 +74,14 @@ remaining values differ in series kind, metric version, unit, method, or basis, 
 withholds those values with `incompatible_series`. Each cell uses the same statistics and
 t quantiles as the summaries.
 
+Compare defaults to SD and offers 95% CI and range for tooltip notes and table cells.
+Treatment CSVs include the selected spread in their metadata and report all available
+statistics. Series exports use elapsed or anchor-relative hours in the `time` column.
+Summary exports use `time` for the requested hour of an “at t” cell and leave it blank
+for other aggregations. A saved selection from a treatment comparison of up to 12 runs
+records the individual runs and their sensor channels with the default per-run point budget.
+Treatment grouping is a view setting.
+
 Set `include_members` to `true` to return the reduced per-run `series` and `assay_series`
 alongside the treatment lines. By default the response omits both member collections.
 Member series reuse the readings already fetched for the comparison. Run mode always

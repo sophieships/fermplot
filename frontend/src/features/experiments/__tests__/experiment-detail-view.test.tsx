@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/__tests__/test-utils';
@@ -12,6 +12,7 @@ import { type RunListItem, type RunsListParams, runsAPI } from '@/lib/api/endpoi
 import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 import ExperimentDetailView from '../experiment-detail-view';
+import { serveTreatments } from './experiment-treatment-fixtures';
 
 const auth = vi.hoisted(() => ({
   principal: null as { active_workspace: { role: string } } | null,
@@ -158,7 +159,10 @@ beforeEach(() => {
     etag: `"experiment:${experimentId}:0"`,
   });
   serveRuns([run(1), run(2), run(3)]);
+  serveTreatments(experimentId, []);
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('Experiment page', () => {
   it.each(['__proto__', 'paused'])(
@@ -251,6 +255,47 @@ describe('Experiment page', () => {
 
     await waitFor(() =>
       expect(router.state.location.href).toBe('/analytics/compare?runs=run-1%2Crun-2%2Crun-3')
+    );
+  });
+
+  it.each([
+    { name: 'nine treatments', sizes: [4, 4, 4, 4, 4, 2, 2, 2, 2] },
+    {
+      name: 'twelve occupied treatments',
+      sizes: [0, ...Array.from({ length: 8 }, () => 2), ...Array.from({ length: 4 }, () => 3)],
+    },
+  ])('opens Compare by treatment with all 28 home runs in $name', async ({ sizes }) => {
+    const runs = Array.from({ length: 28 }, (_, index) => run(index + 1));
+    serveRuns(runs);
+    serveTreatments(experimentId, sizes);
+    const { router } = await renderWithProviders(
+      <ExperimentDetailView experimentId={experimentId} />
+    );
+    await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
+    expect(runRows()).toHaveLength(25);
+    await userEvent.click(await screen.findByRole('link', { name: 'Compare by treatment' }));
+    expect(router.state.location.pathname).toBe('/analytics/compare');
+    const search = new URLSearchParams(router.state.location.searchStr);
+    expect(search.get('runs')?.split(',')).toEqual(runs.map(({ id }) => id));
+    expect(search.get('group')).toBe('treatment');
+  });
+
+  it.each([
+    { name: '49 home runs', runCount: 49, sizes: [49] },
+    {
+      name: '32 home runs in 16 treatments',
+      runCount: 32,
+      sizes: Array.from({ length: 16 }, () => 2),
+    },
+  ])('disables Compare by treatment for $name', async ({ runCount, sizes }) => {
+    serveRuns(Array.from({ length: runCount }, (_, index) => run(index + 1)));
+    serveTreatments(experimentId, sizes);
+    await renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Runs' }));
+    const action = await screen.findByRole('button', { name: 'Compare by treatment' });
+    expect(action).toBeDisabled();
+    expect(action).toHaveAccessibleDescription(
+      'Treatment comparisons accept up to 48 runs and 12 treatments.'
     );
   });
 

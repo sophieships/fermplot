@@ -1,20 +1,27 @@
 import { IconArrowsLeftRight } from '@tabler/icons-react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import { experimentTreatmentsQueryOptions } from '@/lib/api/endpoints/experiment-treatments';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
-import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import {
+  MAX_COMPARISON_RUNS,
+  MAX_TREATMENT_RUNS,
+  MAX_TREATMENTS,
+  TREATMENT_COMPARISON_LIMIT_MESSAGE,
+} from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { EXPERIMENT_RUNS_PAGE_SIZE, useExperimentRuns } from '../hooks/use-experiment-runs';
 import { designReadOnlyReason } from '../lib/design-utils';
-import { compareLink, experimentRunsLink } from '../lib/experiment-utils';
+import { compareLink, experimentRunsLink, homeTreatmentSelection } from '../lib/experiment-utils';
 import { ExperimentRunBinding } from './experiment-run-binding';
 import { ExperimentRunUnassign } from './experiment-run-unassign';
 import { ExperimentRunsTable } from './experiment-runs-table';
@@ -55,7 +62,7 @@ function RunsSection({
   experiment: Experiment;
   bindingRequest: number;
 }) {
-  const { principal } = useCurrentUser();
+  const { principal, scopeKey } = useCurrentUser();
   const capabilities = useSessionCapabilities();
   const readOnlyReason = designReadOnlyReason(experiment, principal?.active_workspace?.role);
   const bindingReason =
@@ -90,6 +97,16 @@ function RunsSection({
   const total = response?.total ?? 0;
   const page = Math.floor(offset / EXPERIMENT_RUNS_PAGE_SIZE) + 1;
   const compareIds = response ? comparableRunIds(runs, response.offset, total) : null;
+  const treatments = useQuery({
+    ...experimentTreatmentsQueryOptions(scopeKey, experiment.id),
+    enabled: total > 0,
+  });
+  const { runIds: homeIds, treatmentCount } = homeTreatmentSelection(
+    treatments.isError ? [] : (treatments.data ?? [])
+  );
+  const treatmentLimitExceeded =
+    homeIds.length > MAX_TREATMENT_RUNS || treatmentCount > MAX_TREATMENTS;
+  const treatmentLimitId = useId();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -158,6 +175,20 @@ function RunsSection({
               Choose a set in Runs
             </Link>
           </p>
+        ) : null}
+        {treatmentLimitExceeded ? (
+          <>
+            <Button size="sm" disabled aria-describedby={treatmentLimitId}>
+              Compare by treatment
+            </Button>
+            <span id={treatmentLimitId} className="text-xs text-muted-foreground">
+              {TREATMENT_COMPARISON_LIMIT_MESSAGE}
+            </span>
+          </>
+        ) : homeIds.length > 0 ? (
+          <Button size="sm" variant="outline" asChild>
+            <Link {...compareLink(homeIds, 'treatment')}>Compare by treatment</Link>
+          </Button>
         ) : null}
       </div>
 

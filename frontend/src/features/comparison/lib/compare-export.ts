@@ -1,3 +1,4 @@
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { downloadFile } from '@/lib/download';
 import { sanitizeCsvCell } from '@/lib/run-export';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
@@ -5,6 +6,14 @@ import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries } from './compare-cohort';
 import type { LiveComparisonSnapshot } from './comparison-provenance';
+import {
+  type TreatmentQuantiles,
+  type TreatmentSpread,
+  type TreatmentStatistics,
+  treatmentConfidenceInterval,
+  treatmentPointRows,
+} from './treatment-statistics';
+import type { TreatmentSummaryColumn } from './treatment-summary';
 
 const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
 const SAMPLE_HEADERS = ['sample_id', 'sample_code', 'sample_name'];
@@ -237,6 +246,101 @@ function withProvenance(content: string, provenance?: LiveComparisonSnapshot): s
   return provenance
     ? `# fermplot_provenance,${sanitizeCsvCell(JSON.stringify(provenance))}\n${content}`
     : content;
+}
+
+function treatmentCsv(
+  columns: string[],
+  rows: (string | number | null)[][],
+  spread: TreatmentSpread,
+  provenance?: LiveComparisonSnapshot
+): string {
+  const header = [
+    'time',
+    'treatment',
+    'n',
+    'mean',
+    'sd',
+    'ci_low',
+    'ci_high',
+    'min',
+    'max',
+    ...columns,
+  ];
+  const body = [header, ...rows]
+    .map((row) => row.map((cell) => sanitizeCsvCell(String(cell ?? ''))).join(','))
+    .join('\n');
+  return withProvenance(`# fermplot_spread,${spread}\n${body}`, provenance);
+}
+
+function statisticCells(
+  statistics: TreatmentStatistics | undefined,
+  quantiles: TreatmentQuantiles
+) {
+  const interval = statistics && treatmentConfidenceInterval(statistics, quantiles);
+  return [
+    statistics?.n ?? 0,
+    statistics?.mean ?? null,
+    statistics?.sd ?? null,
+    interval?.low ?? null,
+    interval?.high ?? null,
+    statistics?.min ?? null,
+    statistics?.max ?? null,
+  ];
+}
+
+export function treatmentSeriesCsv(
+  panels: readonly CohortPanel[],
+  spread: TreatmentSpread,
+  provenance?: LiveComparisonSnapshot
+): string {
+  const rows = panels.flatMap(({ treatment }) =>
+    treatment
+      ? treatmentPointRows(treatment).map(({ time, treatment: label, statistics }) => [
+          time,
+          label,
+          ...statisticCells(statistics, treatment.quantiles),
+          treatment.grid.panel_id,
+          treatment.grid.panel.metric_code,
+          treatment.grid.panel.unit_symbol,
+          treatment.grid.panel.frame,
+        ])
+      : []
+  );
+  return treatmentCsv(['panel_id', 'metric', 'unit', 'coordinate_group'], rows, spread, provenance);
+}
+
+export function treatmentSummaryCsv(
+  treatments: Readonly<NonNullable<RunComparisonResponse['treatments']>>,
+  columns: readonly TreatmentSummaryColumn[],
+  spread: TreatmentSpread,
+  quantiles: TreatmentQuantiles,
+  provenance?: LiveComparisonSnapshot
+): string {
+  const rows = treatments.flatMap(({ id, label, run_ids }) =>
+    columns.map(({ column, panelId, cells }) => {
+      const cell = cells.get(id);
+      return [
+        column.aggregation === 'at_t' ? (column.atHours ?? 0) : null,
+        label,
+        ...statisticCells(cell?.statistics, quantiles),
+        panelId ?? null,
+        column.metricCode,
+        cell?.unit ?? null,
+        column.aggregation,
+        run_ids.length,
+      ];
+    })
+  );
+  return treatmentCsv(
+    ['panel_id', 'metric', 'unit', 'aggregation', 'treatment_n'],
+    rows,
+    spread,
+    provenance
+  );
+}
+
+export function downloadTreatmentCsv(content: string, label: string): void {
+  downloadFile(new Blob([content], CSV_BLOB_OPTIONS), csvFilename(label), CSV_URL_GRACE_MS);
 }
 
 export function downloadCohortPanelCsv(

@@ -38,6 +38,44 @@ function requireDraft(selection: CompareSelection) {
 }
 
 describe('save evidence from Compare', () => {
+  it.each([
+    { pointCount: 600, downsampled: false },
+    { pointCount: 1000, downsampled: false },
+    { pointCount: 1500, downsampled: true },
+  ])('matches per-run evidence with $pointCount original points', ({ pointCount, downsampled }) => {
+    const base = comparison();
+    const [first, ...rest] = base.series;
+    const series = [{ ...first, original_point_count: pointCount, downsampled }, ...rest];
+    const perRun = comparison({
+      request: { ...base.request, group_by: 'run', max_points_per_series: 1000 },
+      series,
+    });
+    const grouped = comparison({
+      request: { ...base.request, group_by: 'treatment', max_points_per_series: 300 },
+      series: [{ ...series[0], downsampled: true }, ...rest],
+    });
+
+    const savedPerRun = requireDraft(selection({ comparison: perRun }));
+    const saved = requireDraft(selection({ comparison: grouped }));
+    expect(savedPerRun.refusals).toEqual(
+      downsampled ? [expect.stringContaining('downsampled for display')] : []
+    );
+    expect(saved.draft).toEqual(savedPerRun.draft);
+    expect(saved.refusals).toEqual([
+      'The saved selection contains individual runs. Treatment grouping is not saved.',
+      ...savedPerRun.refusals,
+    ]);
+  });
+
+  it('refuses a treatment selection with more than twelve runs', () => {
+    const base = comparison();
+    const runIds = Array.from({ length: 13 }, (_, index) => `run-${index + 1}`);
+    const grouped = comparison({
+      request: { ...base.request, group_by: 'treatment', run_ids: runIds },
+    });
+    expect(compareEvidenceDraft(selection({ comparison: grouped, runIds }))).toBeNull();
+  });
+
   it('carries the exact runs, metric identities, acquisitions, frame and quality', () => {
     const { draft, refusals } = requireDraft(
       selection({

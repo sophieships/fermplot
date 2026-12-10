@@ -22,7 +22,6 @@ src/features/boards/templates-view.tsx -> src/features/artifacts/components/arti
 src/features/boards/templates-view.tsx -> src/features/artifacts/lib/artifact-display.ts
 src/features/comparison/__tests__/compare-evidence.test.ts -> src/features/artifacts/lib/artifact-drafts.ts
 src/features/comparison/__tests__/save-evidence-dialog.test.tsx -> src/features/boards/components/save-evidence-dialog.tsx
-src/features/comparison/compare-view.tsx -> src/features/boards/components/save-evidence-dialog.tsx
 src/features/comparison/hooks/use-run-conditions.ts -> src/features/experiments/hooks/use-study-unit-selection.ts
 src/features/comparison/lib/compare-evidence.ts -> src/features/artifacts/lib/artifact-drafts.ts
 src/features/comparison/lib/compare-evidence.ts -> src/features/artifacts/lib/save-evidence.ts

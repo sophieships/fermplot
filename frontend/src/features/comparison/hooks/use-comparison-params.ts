@@ -23,6 +23,7 @@ import {
 import type { ComparisonGroup } from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
+import { parseTreatmentSpread, type TreatmentSpread } from '../lib/treatment-statistics';
 
 const compareRoute = getRouteApi('/_dashboard/analytics/compare');
 
@@ -33,6 +34,7 @@ export type UnitReconciliation = 'strict' | 'warn';
 export interface ComparisonParams {
   selectedRunIds: string[];
   group: ComparisonGroup;
+  spread: TreatmentSpread;
   selectedMetrics: string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
@@ -88,6 +90,7 @@ function parseUnits(value: string | undefined): UnitReconciliation {
 export interface ComparisonParamsApi extends ComparisonParams {
   setRuns: (runIds: readonly string[]) => void;
   setGroup: (group: ComparisonGroup) => void;
+  setSpread: (spread: TreatmentSpread) => void;
   removeRun: (runId: string) => void;
   setMetrics: (codes: readonly string[]) => void;
   setPreset: (preset: MetricPresetId) => void;
@@ -134,6 +137,7 @@ export function useComparisonParams(): ComparisonParamsApi {
   const params: ComparisonParams = {
     selectedRunIds,
     group: search[GROUP_PARAM] === 'treatment' && alignment !== 'clock' ? 'treatment' : 'run',
+    spread: parseTreatmentSpread(search.band),
     selectedMetrics,
     snapshot,
     preset: parseMetricPreset(search[PRESET_PARAM] ?? null),
@@ -155,6 +159,7 @@ export function useComparisonParams(): ComparisonParamsApi {
     ...params,
     setRuns,
     setGroup: (group) => write({ [GROUP_PARAM]: group === 'treatment' ? group : null }),
+    setSpread: (spread) => write({ band: spread === 'sd' ? null : spread }),
     removeRun: (runId) => setRuns(selectedRunIds.filter((id) => id !== runId)),
     setMetrics: (codes) =>
       write({

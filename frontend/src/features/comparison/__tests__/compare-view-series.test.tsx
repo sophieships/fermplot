@@ -165,6 +165,7 @@ describe('Compare treatment mean lines', () => {
   });
 
   it('discovers metrics in batches for 28 runs and compares the whole cohort as nine treatments', async () => {
+    session.role = 'technician';
     const { search } = mockTreatments([4, 4, 4, 4, 4, 2, 2, 2, 2]);
     await renderView(<CompareView />, search);
     expect(
@@ -181,6 +182,9 @@ describe('Compare treatment mean lines', () => {
     const perRun = screen.getByRole('radio', { name: 'Per run' });
     expect(perRun).toBeDisabled();
     expect(perRun).toHaveAccessibleDescription('Per run and Clock time accept up to 12 runs.');
+    const save = screen.getByRole('button', { name: 'Save as artifact' });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Saved selections accept up to 12 runs.');
     await userEvent.click(screen.getByRole('combobox', { name: 'Time alignment' }));
     expect(screen.getByRole('option', { name: 'Clock time' })).toHaveAttribute(
       'aria-disabled',
@@ -188,13 +192,18 @@ describe('Compare treatment mean lines', () => {
     );
   });
 
-  it('disables By treatment under clock alignment and gives the reason', async () => {
-    const { search } = mockTreatments([1]);
-    await renderView(<CompareView />, search.replace('align=elapsed', 'align=clock'));
-    expect(
-      await screen.findByText('By treatment requires elapsed time or event alignment.')
-    ).toBeVisible();
-    expect(screen.getByRole('radio', { name: 'By treatment' })).toBeDisabled();
+  it('saves a small treatment cohort as per-run evidence', async () => {
+    session.role = 'technician';
+    const { grouped, search } = mockTreatments([3]);
+    grouped.series = grouped.runs.map(({ id }) => series(id));
+    await renderView(<CompareView />, search);
+    await screen.findByTestId('treatment-strip');
+    expect(runsAPI.compare).toHaveBeenCalledWith(
+      expect.objectContaining({ group_by: 'treatment', include_members: true }),
+      expect.anything()
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Save as artifact' }));
+    expect(await screen.findByText(/Treatment grouping is not saved/)).toBeVisible();
   });
 
   it('labels a one-run treatment and refuses a shortened mean column', async () => {
@@ -205,18 +214,6 @@ describe('Compare treatment mean lines', () => {
     ).toThrow('mean must contain 2 points');
     await renderView(<CompareView />, search);
     expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
-  });
-
-  it('disables cohort CSV and leaves only the PNG export on a treatment panel', async () => {
-    const { search } = mockTreatments([3]);
-    await renderView(<CompareView />, search);
-    await screen.findByTestId('cohort-panel-grid');
-    expect(screen.getByRole('button', { name: /^Export$/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
-    const menu = within(await screen.findByRole('menu'));
-    expect(menu.getByRole('menuitem', { name: 'Export PNG' })).toBeEnabled();
-    expect(menu.queryByRole('menuitem', { name: /Export CSV/ })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -288,8 +285,8 @@ describe('Compare treatment mean lines', () => {
     );
     fireEvent.mouseMove(overlay, { clientX: 60, clientY: 120 });
     const card = within(await screen.findByTestId('metric-hover-card'));
-    expect(card.getByText('4.10 · mean of 2 runs')).toBeVisible();
-    expect(card.getByText('4.10 · mean of 3 runs')).toBeVisible();
+    expect(card.getByText('n = 2')).toBeVisible();
+    expect(card.getByText('n = 3')).toBeVisible();
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
   });
 });
