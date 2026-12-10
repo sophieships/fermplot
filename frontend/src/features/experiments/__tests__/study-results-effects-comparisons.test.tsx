@@ -34,7 +34,7 @@ describe('Effects comparisons', () => {
     const [, first] = within(table).getAllByRole('row');
 
     expect(first).toHaveTextContent('37 °C vs best of others');
-    expect(first).toHaveTextContent('Hsu-adjusted');
+    expect(within(first).getByText('Hsu-adjusted (comparisons with the best)')).toBeVisible();
     expect(first).toHaveTextContent('Primary');
     expect(within(first).getByRole('cell', { name: 'The best' })).toBeVisible();
   });

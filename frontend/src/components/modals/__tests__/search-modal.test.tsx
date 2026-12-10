@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   closeModal: vi.fn(),
   enabled: vi.fn(),
   listExperiments: vi.fn(),
+  listIngestions: vi.fn(),
   listMetrics: vi.fn(),
   listBoards: vi.fn(),
   listArtifacts: vi.fn(),
@@ -31,6 +32,9 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
   experimentsAPI: { list: mocks.listExperiments },
 }));
 vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: mocks.listMetrics } }));
+vi.mock('@/lib/api/endpoints/ingestions', () => ({
+  ingestionsAPI: { list: mocks.listIngestions },
+}));
 vi.mock('@/lib/api/endpoints/boards', () => ({ boardsAPI: { list: mocks.listBoards } }));
 vi.mock('@/lib/api/endpoints/artifacts', () => ({ artifactsAPI: { list: mocks.listArtifacts } }));
 vi.mock('@/lib/api/endpoints/reports', () => ({ reportsAPI: { list: mocks.listReports } }));
@@ -140,6 +144,7 @@ beforeEach(() => {
   listRuns.mockResolvedValue(runList([]));
   mocks.enabled.mockReturnValue(true);
   mocks.listExperiments.mockResolvedValue({ experiments: [] });
+  mocks.listIngestions.mockResolvedValue({ jobs: [] });
   mocks.listMetrics.mockResolvedValue({ metrics: [] });
   mocks.listBoards.mockResolvedValue({ items: [] });
   mocks.listArtifacts.mockResolvedValue({ items: [] });
@@ -170,6 +175,9 @@ describe('SearchModal command palette', () => {
     mocks.listExperiments.mockResolvedValue({
       experiments: [{ id: 'experiment-1', name: study }],
     });
+    mocks.listIngestions.mockResolvedValue({
+      jobs: [{ id: 'job-1', filename: 'methanol.csv', run_id: 'run-2', run_name: 'Feed trial' }],
+    });
     mocks.listMetrics.mockResolvedValue({
       metrics: [
         { code: 'methanol_conc', display_name: 'Methanol concentration' },
@@ -186,11 +194,12 @@ describe('SearchModal command palette', () => {
     type(input, ' methanol ');
     await waitFor(() =>
       expect(screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(
-        ['Runs', 'Experiments', 'Metrics', 'Boards', 'Artifacts', 'Reports']
+        ['Runs', 'Experiments', 'Ingestions', 'Metrics', 'Boards', 'Artifacts', 'Reports']
       )
     );
     for (const list of [
       mocks.listExperiments,
+      mocks.listIngestions,
       mocks.listMetrics,
       mocks.listBoards,
       mocks.listArtifacts,
@@ -204,6 +213,8 @@ describe('SearchModal command palette', () => {
     for (const [group, label, href] of [
       ['Runs', 'Methanol trial completed', '/runs/run-1'],
       ['Experiments', study, '/experiments/experiment-1'],
+      ['Ingestions', 'methanol.csv', '/data-library?ingestion=job-1'],
+      ['Ingestions', 'Run: Feed trial', '/runs/run-2'],
       ['Metrics', 'Methanol concentration', '/data-library/metrics?metric=methanol_conc'],
       ['Metrics', 'Methanol delivered', '/data-library/metrics?metric=methanol_delivered'],
       ['Boards', review, '/boards/board-1'],

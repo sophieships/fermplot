@@ -28,7 +28,8 @@ from app.schemas.growth_suggestion import (
     SuggestionWindow,
 )
 from app.schemas.series import AcquisitionRead
-from app.services.channel_series import ChannelPoints, read_channel_series
+from app.services.channel_points import ChannelPoints
+from app.services.channel_series import read_channel_series
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.run_companions import RunAssayObservation, read_run_assay_observations
 from app.services.scientific_methods import EVALUATOR_VERSION, RateScalarResult

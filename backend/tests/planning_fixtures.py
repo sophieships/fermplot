@@ -304,3 +304,61 @@ def _destination_fixture(planning, monkeypatch, tmp_path):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     experiment_id, _, units = _design_seed(client)
     return client, engine, actor, experiment_id, units[0]["id"]
+
+
+def plan_treatment_cohort(client, run_ids, levels):
+    response = _create(client)
+    assert response.status_code == 201, response.text
+    experiment = response.json()["result"]["id"]
+    edits = {
+        "factors": {
+            "factors": [
+                {"name": "Setpoint", "kind": "numeric", "position": 1, "dimensionless": True}
+            ]
+        },
+        "design-units": {
+            "units": [
+                {
+                    "label": f"Unit {i}",
+                    "position": i,
+                    "block_label": f"Week {i}",
+                    "sample_role": "treatment",
+                }
+                for i in range(1, len(run_ids) + 1)
+            ]
+        },
+    }
+    for path, body in edits.items():
+        response = _design_edit(client, experiment, path, body)
+        assert response.status_code == 200, response.text
+    [factor] = client.get(f"/api/experiments/{experiment}/factors").json()["factors"]
+    units = client.get(f"/api/experiments/{experiment}/design-units").json()["units"]
+    response = _design_edit(
+        client,
+        experiment,
+        "conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": factor["id"],
+                    "kind": "planned",
+                    "value_numeric": level,
+                }
+                for unit, level in zip(units, levels, strict=True)
+            ]
+        },
+    )
+    assert response.status_code == 200, response.text
+    response = _binding_command(
+        client,
+        experiment,
+        {
+            "bindings": [
+                {"unit_id": unit["id"], "run_id": run_id}
+                for unit, run_id in zip(units, run_ids, strict=True)
+            ]
+        },
+    )
+    assert response.status_code == 200, response.text
+    return experiment, factor, units

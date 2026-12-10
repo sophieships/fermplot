@@ -57,7 +57,8 @@ interface SummaryCell {
   atTime?: AtTimeResult;
 }
 
-type AtTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
+type ComparisonTimeResult = NonNullable<RunComparisonResponse['at_time_results']>[number];
+type AtTimeResult = Extract<ComparisonTimeResult, { run_id: string }>;
 
 interface SummaryRow {
   run: CohortRun;
@@ -97,7 +98,7 @@ interface CohortSummaryTableProps {
   panels: readonly CohortPanel[];
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
   plottedMetrics: CohortSummaryTableProps['metricOptions'];
-  atTimeResults?: readonly AtTimeResult[];
+  atTimeResults?: readonly ComparisonTimeResult[];
   loading?: boolean;
   columns: readonly CompareColumn[];
   onColumnsChange: (columns: readonly CompareColumn[]) => void;
@@ -129,10 +130,12 @@ export function CohortSummaryTable({
   const atTimeByCell = useMemo(
     () =>
       new Map(
-        atTimeResults?.map((result) => [
-          JSON.stringify([result.run_id, result.metric_code, result.requested_hours]),
-          result,
-        ])
+        atTimeResults
+          ?.filter((result) => 'run_id' in result)
+          .map((result) => [
+            JSON.stringify([result.run_id, result.metric_code, result.requested_hours]),
+            result,
+          ])
       ),
     [atTimeResults]
   );

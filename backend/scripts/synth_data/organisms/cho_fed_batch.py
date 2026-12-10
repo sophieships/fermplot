@@ -522,9 +522,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     # The core averages DO from 2 h; a cell culture only loads the cascade once it has grown,
     # so the achieved DO setpoint is the mean over the fed phase.
     controlled_do = [r["DO (%)"] for r in rows if r["Time (h)"] >= feed_start]
+    fed_glucose = [r["Glucose (g/L)"] for r in rows if r["Time (h)"] >= feed_start]
     recorded = {
         **result.recorded,
-        "do_setpoint_percent": round(float(np.mean(controlled_do)), 1),
+        "do_setpoint_percent": round(float(np.mean(controlled_do)), 1) if controlled_do else None,
         "feed_bolus_percent_per_day": round(
             rows[-1]["Bolus Percent Total"] / max(family.bolus_count, 1), 3
         ),
@@ -556,16 +557,12 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "rq_mean_production": _rq_mean(rq, start_h=shift),
         "max_osmolality_mOsm_per_kg": round(max(r["Osmolality (mOsm/kg)"] for r in rows), 1),
         "peak_our_mmol_per_l_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 3),
-        "min_do_percent": round(min(r["DO (%)"] for r in rows if r["Time (h)"] > 4.0), 2),
+        "min_do_percent": result.minimum_do_percent(after_h=4.0),
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "max_ammonia_mM": round(max(r["Ammonia (mM)"] for r in rows), 3),
         "final_vcd": round(final["Viable Cell Density (10^6 cells/mL)"], 3),
-        "glucose_min_after_feed_start": round(
-            min(r["Glucose (g/L)"] for r in rows if r["Time (h)"] >= feed_start), 3
-        ),
-        "glucose_max_after_feed_start": round(
-            max(r["Glucose (g/L)"] for r in rows if r["Time (h)"] >= feed_start), 3
-        ),
+        "glucose_min_after_feed_start": round(min(fed_glucose), 3) if fed_glucose else None,
+        "glucose_max_after_feed_start": round(max(fed_glucose), 3) if fed_glucose else None,
         "bolus_count": family.bolus_count,
         "sample_count": len(result.sample_times_h),
     }

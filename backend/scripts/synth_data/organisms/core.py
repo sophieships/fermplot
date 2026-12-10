@@ -202,8 +202,15 @@ class CoreResult:
     sample_times_h: list[float]
     balance: dict[str, Any]
     calibration: dict[str, float]
-    recorded: dict[str, float]
+    recorded: dict[str, float | None]
     state: State
+
+    def minimum_do_percent(self, *, after_h: float = 2.0) -> float | None:
+        """Return the minimum dissolved oxygen after the startup window, if sampled."""
+        minimum = min(
+            (row["DO (%)"] for row in self.rows if row["Time (h)"] > after_h), default=None
+        )
+        return round(minimum, 2) if minimum is not None else None
 
 
 def ratkowsky_factor(
@@ -715,16 +722,15 @@ def _apply_cascade(config: ReactorConfig, state: State) -> None:
     state.o2_fraction = round(enrichment / 0.002) * 0.002
 
 
-def _recorded_core(rows, temp_trace, config, planned, recipe) -> dict[str, float]:
+def _recorded_core(rows, temp_trace, config, planned, recipe) -> dict[str, float | None]:
     shift_h = planned.get("temperature_shift_h")
     growth_window = [temp for t, temp in temp_trace if shift_h is None or t < shift_h]
     production_window = [temp for t, temp in temp_trace if shift_h is not None and t >= shift_h]
-    recorded: dict[str, float] = {
+    controlled_do = [row["DO (%)"] for row in rows if row["Time (h)"] > 2.0]
+    recorded: dict[str, float | None] = {
         "temperature_c": round(float(np.mean(growth_window)), 2),
         "ph_setpoint": round(float(np.mean([row["pH"] for row in rows])), 3),
-        "do_setpoint_percent": round(
-            float(np.mean([row["DO (%)"] for row in rows if row["Time (h)"] > 2.0])), 1
-        ),
+        "do_setpoint_percent": round(float(np.mean(controlled_do)), 1) if controlled_do else None,
     }
     if production_window:
         recorded["production_temperature_c"] = round(float(np.mean(production_window)), 2)

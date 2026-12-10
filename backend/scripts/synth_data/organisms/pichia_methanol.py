@@ -611,7 +611,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         ),
         "rq_mean_methanol": round(float(np.mean(rq_methanol)), 3) if rq_methanol else None,
         "peak_our_mmol_per_l_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 2),
-        "min_do_percent": round(min(r["DO (%)"] for r in rows if r["Time (h)"] > 2.0), 2),
+        "min_do_percent": result.minimum_do_percent(),
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "max_dcw_g_per_L": round(max(r["Dry Cell Weight (g/L)"] for r in rows), 2),
         "antifoam_shots": family.antifoam_shots,

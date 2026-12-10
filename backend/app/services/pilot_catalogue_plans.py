@@ -27,11 +27,8 @@ from app.schemas.catalogue_status import PilotPlanState
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import (
-    CatalogueTooLarge,
-    load_bounded_catalogue,
-    validate_pilot_catalogue,
-)
+from app.services.catalogue_readiness import load_bounded_catalogue, validate_pilot_catalogue
+from app.services.catalogue_validation import CatalogueTooLarge
 from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch

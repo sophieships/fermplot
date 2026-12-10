@@ -21,6 +21,7 @@ from app.core import performance
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
 from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
+from app.models.run_gas import RunGasSource
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.data_revision import parse_data_revision_wire
 from app.schemas.run_series import RunComparisonSeries, RunDataVariable
@@ -33,14 +34,13 @@ from app.schemas.runs import (
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.channel_fetch import NO_INSTANT
+from app.services.channel_points import ChannelPoints, ChannelSource
 from app.services.channel_series import (
-    ChannelPoints,
     ChannelSeries,
     ChannelSeriesIdentity,
     ChannelSeriesRead,
-    ChannelSource,
 )
-from tests.db_doubles import FakeQuery, metric_identity
+from tests.db_doubles import FakeLookupDB, metric_identity
 
 
 def _test_acquisition(run_id):
@@ -489,7 +489,8 @@ class TestRunEndpointsWithMocks:
             "app.api.endpoints.runs.read_cohort_events", lambda db, run_ids, project: {}
         )
         monkeypatch.setattr(
-            "app.api.endpoints.runs.with_comparison_assays", lambda db, prepared: (prepared, ())
+            "app.api.endpoints.runs.with_comparison_assays",
+            lambda db, prepared, treatments: (prepared, ()),
         )
         for module in ("app.api.endpoints.runs", "app.services.series_queries"):
             monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
@@ -1921,22 +1922,23 @@ class TestRunEndpointsWithMocks:
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
 
-class FakeRunMutationDB:
+class FakeRunMutationDB(FakeLookupDB):
     """DB double recording staged audit rows, flushes, commits, and refreshes."""
 
     no_autoflush = nullcontext()
 
     def __init__(self, run=None):
-        self.run = run
+        super().__init__(query_rows=[] if run is None else [run], gets={RunGasSource: ()})
         self.query_object = None
         self.audit_rows = []
         self.flushes = 0
         self.committed = False
         self.refreshed = []
 
-    def query(self, model):
+    def query(self, *entities):
+        (model,) = entities
         assert model is Run
-        self.query_object = FakeQuery([self.run] if self.run is not None else [])
+        self.query_object = super().query(*entities)
         return self.query_object
 
     def execute(self, statement):

@@ -1,5 +1,6 @@
 """Prepare independent assay results in the comparison's per-run coordinate views."""
 
+from array import array
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from math import isfinite
@@ -7,6 +8,7 @@ from typing import cast
 from uuid import UUID
 
 import numpy as np
+from numpy.typing import NDArray
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -17,6 +19,7 @@ from app.schemas.series import SeriesDescriptor, SeriesSummary
 from app.services.audit_snapshots import AnalysisWarningCode
 from app.services.channel_decimation import decimate_series
 from app.services.channel_summaries import summarize_readings
+from app.services.comparison_treatments import ComparisonTreatments, TreatmentAssayReadings
 from app.services.run_companions import (
     AssayDescriptors,
     admitted_assays,
@@ -26,6 +29,7 @@ from app.services.run_companions import (
     sample_in_phase,
 )
 from app.services.run_frame_hours import sample_instant, sample_run_hours
+from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
 from app.services.series_queries import (
     PreparedMissingSeries,
@@ -66,6 +70,16 @@ class PreparedAssaySeries:
     original_point_count: int
 
 
+def _assay_summary(
+    times: NDArray[np.float64],
+    values: NDArray[np.float64],
+    run_hours: NDArray[np.float64],
+    usable: NDArray[np.bool_],
+) -> SeriesSummary | None:
+    summary_hours = times if (np.isnan(run_hours) & np.isfinite(values)).any() else run_hours
+    return summarize_readings(summary_hours[usable], values[usable])
+
+
 @dataclass(slots=True)
 class _AssayGroup:
     descriptor: SeriesDescriptor
@@ -75,12 +89,19 @@ class _AssayGroup:
     points: list[AssayPoint] = field(default_factory=list)
     non_numeric_count: int = 0
     missing_point_count: int = 0
+    treatment_readings: TreatmentAssayReadings | None = None
+    retain_points: bool = True
+    placed_count: int = 0
+    summary_run_hours: array[float] = field(default_factory=lambda: array("d"))
+    summary_usable: bytearray = field(default_factory=bytearray)
 
-    def add(self, result: AssayResult, sample: Sample) -> None:
-        value = result.canonical_value_numeric
-        if value is None or not isfinite(value):
-            self.non_numeric_count += 1
-            return
+    def add(self, result: AssayResult, sample: Sample, *, available: bool) -> None:
+        value = result.canonical_value_numeric if available else None
+        numeric = value is not None and isfinite(value)
+        if not numeric:
+            self.non_numeric_count += int(available)
+            if self.treatment_readings is None:
+                return
         view = self.descriptor.view
         source_hours = sample.sample_time_hours
         if source_hours is not None and not isfinite(source_hours):
@@ -88,13 +109,23 @@ class _AssayGroup:
         instant = sample_instant(source_hours, sample.sample_ts_utc, view.run_origin_ts_utc)
         hours = sample_run_hours(source_hours, sample.sample_ts_utc, view.run_origin_ts_utc)
         if (instant if view.frame != "run_relative" else hours) is None:
-            self.missing_point_count += 1
+            self.missing_point_count += int(numeric)
             return
         time = (
             elapsed_hours(cast(datetime, instant), view.anchor_ts_utc)
             if view.anchor_ts_utc is not None
             else hours
         )
+        if self.treatment_readings is not None and time is not None and isfinite(time):
+            self.treatment_readings.append(time, value if numeric else None)
+            if not self.retain_points:
+                self.summary_run_hours.append(hours if hours is not None else np.nan)
+                self.summary_usable.append(numeric and result.quality in DEFAULT_QUALITY_FILTER)
+        if not numeric or value is None:
+            return
+        self.placed_count += 1
+        if not self.retain_points:
+            return
         origin = result.observation_origin
         assert origin is not None
         self.points.append(
@@ -123,10 +154,8 @@ class _AssayGroup:
             x = np.array([point.time for point in points], dtype=np.float64)
         values = np.array([point.value for point in points])
         usable = np.array([point.quality in DEFAULT_QUALITY_FILTER for point in points])
-        native_hours = x
-        if all(point.run_hours is not None for point in points):
-            native_hours = np.array([point.run_hours for point in points], dtype=np.float64)
-        summary = summarize_readings(native_hours[usable], values[usable])
+        native_hours = np.array([point.run_hours for point in points], dtype=np.float64)
+        summary = _assay_summary(x, values, native_hours, usable)
         reduction = decimate_series(x, values, budget)
         return PreparedAssaySeries(
             self.descriptor,
@@ -143,7 +172,7 @@ class _AssayGroup:
         self,
         prepared: PreparedSeriesRead,
         diagnostics: list[SeriesDiagnostic],
-    ) -> PreparedAssaySeries | PreparedMissingSeries:
+    ) -> PreparedAssaySeries | PreparedMissingSeries | None:
         detail = dict(
             run_id=self.run_id,
             variable_name=self.code,
@@ -159,7 +188,7 @@ class _AssayGroup:
                     **detail,
                 )
             )
-        if not self.points and not self.missing_point_count:
+        if not self.placed_count and not self.missing_point_count:
             return PreparedMissingSeries(
                 self.run_id, self.code, self.descriptor, "no_numeric_measurements"
             )
@@ -187,7 +216,19 @@ class _AssayGroup:
                 )
             )
             return PreparedMissingSeries(self.run_id, self.code, self.descriptor, code.value)
+        if not self.retain_points:
+            assert self.treatment_readings is not None
+            times, values = self.treatment_readings.columns()
+            self.treatment_readings.summary = _assay_summary(
+                times,
+                values,
+                np.frombuffer(self.summary_run_hours, dtype=np.float64),
+                np.frombuffer(self.summary_usable, dtype=np.bool_),
+            )
+            return None
         series = self._reduce(prepared.selection.point_budget)
+        if self.treatment_readings is not None:
+            self.treatment_readings.summary = series.summary
         if len(series.points) < series.original_point_count:
             diagnostics.append(
                 series_diagnostic(
@@ -203,7 +244,7 @@ class _AssayGroup:
 
 
 def with_comparison_assays(
-    db: Session, prepared: PreparedSeriesRead
+    db: Session, prepared: PreparedSeriesRead, treatments: ComparisonTreatments | None = None
 ) -> tuple[PreparedSeriesRead, tuple[PreparedAssaySeries, ...]]:
     """Read assay series from the comparison's workspace-checked runs and snapshot."""
     selection = prepared.selection
@@ -248,12 +289,13 @@ def with_comparison_assays(
             str(run_id), metric.code, descriptor, "no_numeric_measurements"
         )
 
-    rows = (
-        admitted_assays(independent, reason, selection.qualities)
-        .add_columns(Acquisition, Sample)
-        .order_by(AssayResult.id)
-        .yield_per(1000)
+    selected = admitted_assays(independent, reason, selection.qualities)
+    source = (
+        selected
+        if treatments is None
+        else independent.filter(or_(reason.is_(None), reason == RESULT_CENSORED))
     )
+    rows = source.add_columns(Acquisition, Sample).order_by(AssayResult.id).yield_per(1000)
     groups: dict[_AssayKey, _AssayGroup] = {}
     for result, metric, _, _, acquisition, sample in rows:
         unit_id = result.canonical_unit_id or metric.default_unit_id
@@ -265,8 +307,22 @@ def with_comparison_assays(
             descriptor = descriptors.descriptor(
                 result.run_id, acquisition, metric, version, unit_id, method
             )
-            groups[key] = _AssayGroup(descriptor, run_id, metric.code, metric.name)
-        groups[key].add(result, sample)
+            readings = (
+                None if treatments is None else treatments.assay_readings(metric.code, descriptor)
+            )
+            groups[key] = _AssayGroup(
+                descriptor,
+                run_id,
+                metric.code,
+                metric.name,
+                treatment_readings=readings,
+                retain_points=treatments is None or treatments.include_members,
+            )
+        groups[key].add(
+            result,
+            sample,
+            available=result.quality in selection.qualities and result.censoring is None,
+        )
 
     metric_names = {
         metric.variable_name: metric.variable_display_name for metric in prepared.metrics
@@ -281,7 +337,7 @@ def with_comparison_assays(
         groups.values(),
         key=lambda item: (run_index[item.run_id], item.code, item.descriptor.acquisition.id),
     ):
-        if group.points or group.missing_point_count:
+        if group.placed_count or group.missing_point_count:
             metric_names.setdefault(group.code, group.name)
             metric_runs.setdefault(group.code, set()).add(group.run_id)
             if group.descriptor.unit_symbol is not None:
@@ -290,10 +346,11 @@ def with_comparison_assays(
         item = group.prepare(prepared, diagnostics)
         if isinstance(item, PreparedMissingSeries):
             missing.append(item)
-        else:
+        elif item is not None:
             assay_series.append(item)
     missing.extend(missing_by_quality.values())
-    discovered = {(item.run_id, item.variable_name) for item in [*missing, *assay_series]}
+    discovered = {(group.run_id, group.code) for group in groups.values()}
+    discovered.update((item.run_id, item.variable_name) for item in missing)
     ineligible = {(str(row.run_id), row.variable_name) for row in eligibility_rows}
     for item in prepared.missing_series:
         pair = item.run_id, item.variable_name

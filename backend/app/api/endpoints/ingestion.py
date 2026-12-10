@@ -1,6 +1,7 @@
 """Ingestion pipeline status and reprocessing endpoints."""
 
 from datetime import datetime
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -28,7 +29,7 @@ from app.core.ingestion_status import (
     IngestionJobStatus,
     WorkerJobKind,
 )
-from app.core.listing import Offset
+from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.roles import role_at_least
@@ -245,6 +246,12 @@ def list_ingestions(
     status: list[IngestionJobStatus] | None = Query(None),
     origin: IngestionJobOrigin | None = Query(None),
     started_by_me: bool = Query(False),
+    search: Annotated[
+        str | None,
+        Query(
+            min_length=1, max_length=255, description="Case-insensitive literal filename substring."
+        ),
+    ] = None,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ) -> IngestionJobListResponse:
@@ -273,6 +280,8 @@ def list_ingestions(
         query = query.filter(curation if origin == IngestionJobOrigin.CURATION else ~curation)
     if started_by_me:
         query = query.filter(_started_by(principal))
+    if search is not None:
+        query = query.filter(UploadedFile.filename.ilike(f"%{escape_like(search)}%", escape="\\"))
 
     total = query.count()
     rows = (

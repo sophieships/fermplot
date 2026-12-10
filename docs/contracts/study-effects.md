@@ -54,7 +54,7 @@ When active factors declare `whole_plot` and `sub_plot` strata in the analysis p
 
 ## Inference, diagnostics, and multiple comparisons
 
-- **Type II ANOVA:** each term's `F` test compares the model containing all terms not divisible by that term with and without the term, following [Langsrud (2003)](https://doi.org/10.1023/A:1023260610025).
+- **Type II ANOVA:** each term's sum of squares is the reduction in residual sum of squares when the term is added to a model that excludes that term and its higher-order multiples, following [Langsrud (2003)](https://doi.org/10.1023/A:1023260610025).
 - **Fit checks:**
   - **Pure error (`SS_PE`, `df_PE`):** residual sum of squares from additive blocks plus one mean per distinct fitted design point.
   - **Lack of fit:** `SS_LOF = RSS − SS_PE` tested by `F = MS_LOF / MS_PE` (`lack_of_fit_resolved` warning if `p < α`).
@@ -66,12 +66,13 @@ When active factors declare `whole_plot` and `sub_plot` strata in the analysis p
 
 ### Multiple-comparison families and power
 
-Each factor's comparison family follows the experimental question:
+Two-level factors and block contrasts use pointwise Student's `t` intervals. For factors with more than two levels, the comparison family follows the experimental question:
 
-- **Declared control → Dunnett** ([Dunnett 1955](https://doi.org/10.1080/01621459.1955.10501294)): two-sided maximum `|t|` quantile via fixed quadrature (product-form correlations), seeded multivariate `t` integration (`≤ 7` contrasts), or `2¹⁸` scrambled Sobol draws (`seed = 0`) on eigen-directions above `10⁻¹² λ_max` ([Edwards and Berry 1987](https://doi.org/10.2307/2531545)).
-- **Optimizing without control or response limits → Hsu's MCB** ([Hsu 1984](https://doi.org/10.1214/aos/1176346732); [Edwards and Hsu 1983](https://doi.org/10.1080/01621459.1983.10477047)): constrained simultaneous intervals using candidate-specific one-sided Dunnett critical values. Each level `μ_i` compares against `max_{j≠i} μ_j` when maximizing and against `min_{j≠i} μ_j` when minimizing. Endpoints classify each level as `best` (strictly positive lower bound for maximizing; strictly negative upper bound for minimizing), `not_best` (zero-bounded on the unfavorable side), or `could_be_best`; detection threshold and detectable effect remain `null`.
-- **All other multi-level factors (or optimizing with response limits) → Tukey–Kramer** ([Kramer 1956](https://doi.org/10.2307/3001469)): studentized range quantile divided by `√2`.
-- **Single-contrast families and block contrasts → pointwise Student's `t`.**
+- **Declared control → Dunnett comparisons with the control** ([Dunnett 1955](https://doi.org/10.1080/01621459.1955.10501294)): two-sided maximum `|t|` quantile via fixed quadrature (product-form correlations), seeded multivariate `t` integration (`≤ 7` contrasts), or `2¹⁸` scrambled Sobol draws (`seed = 0`) on eigen-directions above `10⁻¹² λ_max` ([Edwards and Berry 1987](https://doi.org/10.2307/2531545)). For a maximizing or minimizing objective, Effects adds a Tukey–Kramer best-against-runner-up comparison if neither the best nor the runner-up is the control. When both comparisons are present, the control comparison leads if the primary question is `difference_from_control`. Otherwise (`best_condition` or unset), the best-against-runner-up comparison leads.
+- **Optimizing without control or response limits → Hsu's comparisons with the best (MCB)** ([Hsu 1984](https://doi.org/10.1214/aos/1176346732), [Edwards and Hsu 1983](https://doi.org/10.1080/01621459.1983.10477047)): constrained simultaneous intervals using candidate-specific one-sided Dunnett critical values. Each level `μ_i` compares against `max_{j≠i} μ_j` when maximizing and against `min_{j≠i} μ_j` when minimizing. Endpoints classify each level as `best` (strictly positive lower bound for maximizing or strictly negative upper bound for minimizing), `not_best` (zero-bounded on the unfavorable side), or `could_be_best`. Detection threshold and detectable effect remain `null`.
+- **All other cases → Tukey–Kramer comparisons for all pairs** ([Kramer 1956](https://doi.org/10.2307/3001469)): studentized range quantile divided by `√2`. For maximizing or minimizing with response limits and no control, Effects computes the intervals for all pairs over every level before limits apply.
+
+When the residual standard deviation is zero, pointwise intervals replace Dunnett and Tukey–Kramer intervals. Hsu's MCB uses zero critical values in that case.
 
 Detection threshold is `c · SE`; an effect is **Detected** when `|estimate| > c · SE`. Detectable effect is `δ · SE` solving for the pinned power under the noncentral `t` distribution at the observed residual noise `s` (labeled as retrospective, not a planning power guarantee). Per-response comparison compute is bounded to `3,600` work units (`comparison_family_too_large` if exceeded).
 

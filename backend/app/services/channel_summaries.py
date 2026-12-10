@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.series import SeriesSummary
-from app.services.channel_series import ChannelPoints
+from app.services.channel_points import ChannelPoints
 
 _SUMMARY_QUALITY_CODES = [CHANNEL_QUALITY_CODES.index(name) for name in DEFAULT_QUALITY_FILTER]
 

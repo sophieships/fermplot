@@ -77,8 +77,6 @@ vi.mock('@/features/runs/components/run-overlay-chart', () => ({
   ),
 }));
 
-vi.mock('../run-gas-panels', () => ({ RunGasPanels: () => null }));
-
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -369,6 +367,7 @@ function renderTab({
       catalogFingerprint={'a'.repeat(64)}
       runId={RUN_ID}
       dataRevision="0"
+      hasGasSource={false}
       {...props}
     />,
     {
@@ -758,6 +757,7 @@ describe('DataTab controls', () => {
         runName="Test Run"
         catalogFingerprint={'a'.repeat(64)}
         dataRevision="1"
+        hasGasSource={false}
       />
     );
     await waitFor(() => expect(resolveFiltered).toBeDefined());
@@ -793,6 +793,7 @@ describe('DataTab controls', () => {
         runName="Test Run"
         catalogFingerprint={'a'.repeat(64)}
         dataRevision="1"
+        hasGasSource={false}
       />
     );
     await waitFor(() =>
@@ -1115,6 +1116,7 @@ describe('DataTab assay overlay reads', () => {
           catalogFingerprint={'a'.repeat(64)}
           runId={RUN_ID}
           dataRevision="1"
+          hasGasSource={false}
         />
       </QueryClientProvider>
     );

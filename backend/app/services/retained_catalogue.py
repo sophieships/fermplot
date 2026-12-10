@@ -9,11 +9,11 @@ from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
 from app.schemas.retained_inputs import RetainedUnit
 from app.services.catalogue_readiness import (
-    CatalogueTooLarge,
     catalogue_snapshot,
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
+from app.services.catalogue_validation import CatalogueTooLarge
 from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.retained_storage import RetainedStorageError

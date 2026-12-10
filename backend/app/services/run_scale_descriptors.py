@@ -178,13 +178,18 @@ def _geometry(vessel: Vessel) -> VesselGeometry:
     )
 
 
-def read_scale_descriptors(db: Session, actor: Principal, run: Run) -> RunScaleDescriptors:
+def read_scale_descriptors(
+    db: Session, actor: Principal, run: Run, *, gas_source: RunGasSource | None
+) -> RunScaleDescriptors:
     """Read one bounded set of descriptor values in the run detail snapshot."""
     if run.vessel_id is None:
         return derive_scale_descriptors(None)
     codes = {_AGITATION, _AIRFLOW, _TEMPERATURE}
-    gas = db.get(RunGasSource, run.id)
-    fixed = None if gas is None else RunGasSourceDeclare.model_validate(gas.declaration).volume_l
+    fixed = (
+        None
+        if gas_source is None
+        else RunGasSourceDeclare.model_validate(gas_source.declaration).volume_l
+    )
     source = None
     if fixed is None:
         source = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run.id))

@@ -16,6 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticKnownError
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
@@ -44,7 +45,16 @@ from app.schemas.common import (
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.dataset_citation import DatasetCitation
+from app.schemas.experiment_design import TreatmentRead
 from app.schemas.organisms import OrganismCode
+from app.schemas.run_comparison_treatments import (
+    MAX_TREATMENT_RUNS,
+    TreatmentGrid,
+    TreatmentSeries,
+    TreatmentSummary,
+    TreatmentTimeResult,
+    treatment_cap_refusal,
+)
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import (
     LiveSeriesRepresentation,
@@ -139,7 +149,7 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v6"
+RUN_DETAIL_REPRESENTATION = "run-detail-v7"
 
 
 class OrganismRef(BaseModel):
@@ -163,6 +173,7 @@ class RunDetail(ResponseModel):
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool
+    has_gas_source: bool
     vessel_id: UUID | None
     scale_descriptors: RunScaleDescriptors
     catalog_fingerprint: str
@@ -323,14 +334,20 @@ class RunComparisonRequest(ResponseModel):
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_times", "event_anchor_kind", "occurrence"
+            "at_times", "event_anchor_kind", "occurrence", "group_by", "include_members"
         )
     )
 
     series_representation: Annotated[
         LiveSeriesRepresentation, NotAChoice("Identifies the series wire format.")
     ]
-    run_ids: list[str] = Field(..., min_length=1, max_length=12)
+    group_by: Annotated[
+        Literal["run", "treatment"], NotAChoice("Selects the response grouping.")
+    ] = Field(default="run", exclude_if=lambda value: value == "run")
+    include_members: Annotated[
+        bool, NotAChoice("Includes reduced member series in treatment comparisons.")
+    ] = Field(default=False, exclude_if=lambda value: not value)
+    run_ids: list[str] = Field(min_length=1, json_schema_extra={"maxItems": MAX_TREATMENT_RUNS})
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
     expected_catalog_fingerprint: Annotated[
         Optional[Digest], NotAChoice("Checks catalog freshness.")
@@ -363,7 +380,23 @@ class RunComparisonRequest(ResponseModel):
             raise ValueError("expected_revisions must match run_ids in order")
         if self.occurrence is not None and type(self.event_anchor_kind) is not str:
             raise ValueError("occurrence requires event_anchor_kind")
+        if self.group_by == "run":
+            self.include_members = False
         return self
+
+    @field_validator("run_ids", mode="before")
+    @classmethod
+    def _validate_run_cap(cls, value: object, info: ValidationInfo) -> object:
+        if isinstance(value, list):
+            if info.data.get("group_by") == "treatment":
+                if len(value) > MAX_TREATMENT_RUNS:
+                    raise treatment_cap_refusal()
+            elif len(value) > 12:
+                raise PydanticKnownError(
+                    "too_long",
+                    {"field_type": "List", "max_length": 12, "actual_length": len(value)},
+                )
+        return value
 
     @field_validator("run_ids")
     @classmethod
@@ -597,7 +630,7 @@ class RunComparisonAlignment(ResponseModel):
     mode: RunComparisonAlignmentMode
     x_field: Literal["times", "timestamps"]
     sparse: Literal[True] = True
-    interpolation: Literal["none"] = "none"
+    interpolation: Literal["none", "linear_bracketed"] = "none"
 
     @model_validator(mode="after")
     def _validate_x_field(self) -> "RunComparisonAlignment":
@@ -658,7 +691,16 @@ class RunComparisonResponse(ResponseModel):
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_time_results", "assay_series", "anchor_origin", "occurrence_origin"
+            "at_time_results",
+            "series",
+            "assay_series",
+            "anchor_origin",
+            "occurrence_origin",
+            "treatments",
+            "treatment_grids",
+            "treatment_series",
+            "treatment_summaries",
+            "t_quantiles",
         )
     )
 
@@ -678,7 +720,7 @@ class RunComparisonResponse(ResponseModel):
     alignment: RunComparisonAlignment
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
-    series: list[RunComparisonSeries]
+    series: list[RunComparisonSeries] | MISSING = MISSING
     assay_series: list[RunComparisonAssaySeries] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
@@ -687,16 +729,23 @@ class RunComparisonResponse(ResponseModel):
     quality_filter: list[MeasurementQuality]
     quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
     eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
-    at_time_results: list[RunComparisonTimeResult] = Field(
+    at_time_results: list[RunComparisonTimeResult | TreatmentTimeResult] = Field(
         default_factory=list, exclude_if=lambda v: not v
     )
+
+    treatments: list[TreatmentRead] | MISSING = MISSING
+    treatment_grids: list[TreatmentGrid] | MISSING = MISSING
+    treatment_series: list[TreatmentSeries] | MISSING = MISSING
+    treatment_summaries: list[TreatmentSummary] | MISSING = MISSING
+    t_quantiles: dict[int, FiniteFloat] | MISSING = MISSING
 
     @model_validator(mode="after")
     def _validate_quality_filter(self) -> "RunComparisonResponse":
         if not self.quality_filter:
             raise ValueError("quality_filter must name at least one quality value")
         allowed = set(self.quality_filter)
-        for entry in (*self.series, *self.assay_series):
+        series = self.series if isinstance(self.series, list) else []
+        for entry in (*series, *self.assay_series):
             excluded = set(entry.qualities) - allowed
             if excluded:
                 raise ValueError(

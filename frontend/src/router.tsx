@@ -26,11 +26,11 @@ import type { SwitchableCapability } from '@/lib/validation/capabilities.schema'
 import {
   BatchSearchSchema,
   CompareSearchSchema,
+  DataLibrarySearchSchema,
   ExperimentSearchSchema,
   ExperimentsSearchSchema,
   LoginSearchSchema,
   MetricLibrarySearchSchema,
-  PageSearchSchema,
   ProfileRepairSearchSchema,
   RunSearchSchema,
   RunsSearchSchema,
@@ -341,7 +341,7 @@ const dashboardPages = [
   createRoute(page(dashboard, '/boards/$id', gated('artifacts', BoardEditorRoute))),
   createRoute({
     ...page(dashboard, '/data-library', DataLibraryView),
-    validateSearch: PageSearchSchema,
+    validateSearch: DataLibrarySearchSchema,
   }),
   createRoute({
     ...page(dashboard, '/data-library/metrics', MetricsPage),

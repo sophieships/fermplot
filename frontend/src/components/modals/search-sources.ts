@@ -1,6 +1,7 @@
 import {
   type Icon,
   IconChartHistogram,
+  IconFile,
   IconFlask,
   IconLayoutBoard,
   IconReport,
@@ -19,6 +20,7 @@ interface SearchHit {
   label: string;
   href: string;
   hint?: string;
+  icon?: Icon;
 }
 
 interface SearchSource {
@@ -54,6 +56,32 @@ export const SEARCH_SOURCES: readonly SearchSource[] = [
         { signal }
       );
       return experiments.map(({ id, name }) => ({ id, label: name, href: `/experiments/${id}` }));
+    },
+  },
+  {
+    id: 'ingestions',
+    title: 'Ingestions',
+    icon: IconFile,
+    list: async (search, signal) => {
+      const { jobs } = await (await requests()).ingestions(
+        { search, limit: RECORD_RESULT_LIMIT },
+        { signal }
+      );
+      return jobs.flatMap(({ id, filename, run_id, run_name }): SearchHit[] => {
+        if (!filename) return [];
+        const hits: SearchHit[] = [
+          { id, label: filename, href: `/data-library?ingestion=${encodeURIComponent(id)}` },
+        ];
+        if (run_id) {
+          hits.push({
+            id: `${id}:run`,
+            label: `Run: ${run_name}`,
+            href: `/runs/${run_id}`,
+            icon: IconRoute2,
+          });
+        }
+        return hits;
+      });
     },
   },
   {

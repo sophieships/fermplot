@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
 from math import inf, isfinite
-from operator import itemgetter
 from typing import Literal
 from uuid import UUID
 
@@ -28,7 +27,7 @@ from app.models.domain import (
 from app.schemas.runs import RunComparisonTimeRequest, RunComparisonTimeResult
 from app.schemas.series import SeriesView
 from app.services.acquisitions import ChannelSeriesKey
-from app.services.assay_reads import assay_projection
+from app.services.assay_reads import AssayReadings, assay_projection
 from app.services.channel_fetch import EPOCH, MICROSECOND
 from app.services.channel_series import (
     ChannelSeries,
@@ -68,20 +67,24 @@ class _Readings:
         return candidates
 
 
+type TimeSeriesIdentity = tuple[str, int | None, UUID | None, str | None, str | None]
+
+
 @dataclass
 class _TimedSeries:
     acquisition_id: UUID | None
     unit: str | None
     tolerance_hours: int
-    assay_readings: list[tuple[float, float]] = field(default_factory=list)
+    identity: TimeSeriesIdentity
+    assay_readings: AssayReadings = field(default_factory=AssayReadings)
     readings: _Readings | None = None
 
     def order_assays(self) -> None:
-        if self.assay_readings:
-            self.assay_readings.sort(key=itemgetter(0))
-            hours, values = np.asarray(self.assay_readings).T
-            self.readings = _Readings(hours, values)
-            self.assay_readings.clear()
+        if self.assay_readings.hours:
+            hours, values = self.assay_readings.columns()
+            order = hours.argsort(kind="stable")
+            self.readings = _Readings(hours[order], values[order])
+            self.assay_readings = AssayReadings()
 
     def fill_nearest(self, result: RunComparisonTimeResult) -> None:
         result.acquisition_id = self.acquisition_id
@@ -126,8 +129,24 @@ class ComparisonAtTimes:
     def _register_channel(self, identity: ChannelSeriesIdentity) -> _TimedSeries:
         series = self._series[identity.run_id, identity.variable_name]
         return series.setdefault(
-            ("measurements", identity.key), _TimedSeries(identity.acquisition.id, identity.unit, 1)
+            ("measurements", identity.key),
+            _TimedSeries(
+                identity.acquisition.id,
+                identity.unit,
+                1,
+                (
+                    "timeseries",
+                    identity.measurement_type_version,
+                    identity.unit_id,
+                    identity.method,
+                    identity.basis,
+                ),
+            ),
         )
+
+    def identity(self, result: RunComparisonTimeResult) -> TimeSeriesIdentity:
+        """Return the compatibility identity of a cell with a value."""
+        return next(iter(self._series[result.run_id, result.metric_code].values())).identity
 
     def read_channels(
         self,
@@ -202,9 +221,20 @@ class ComparisonAtTimes:
                 row.canonical_unit_id,
                 row.effective_method,
             )
-            series = self._series[run_id, row.code].setdefault(
-                key, _TimedSeries(row.acquisition_id, row.symbol, 4)
-            )
+            series = self._series[run_id, row.code]
+            if key not in series:
+                series[key] = _TimedSeries(
+                    row.acquisition_id,
+                    row.symbol,
+                    4,
+                    (
+                        "assay",
+                        row.measurement_type_version,
+                        row.canonical_unit_id,
+                        row.effective_method,
+                        row.basis,
+                    ),
+                )
             if row.quality == "bad" or row.quality not in qualities:
                 continue
             hours, instant = row.sample_time_hours, row.sample_ts_utc
@@ -215,7 +245,7 @@ class ComparisonAtTimes:
             elif view.frame == "absolute" and instant is None:
                 continue
             if hours is not None and isfinite(hours):
-                series.assay_readings.append((hours, row.canonical_value_numeric))
+                series[key].assay_readings.append(hours, row.canonical_value_numeric)
 
     def results(self, run_ids: list[str]) -> list[RunComparisonTimeResult]:
         """Return one cell per run and request, withholding cells with multiple series."""
@@ -245,9 +275,9 @@ def _eligible_assays(
     float | None,
     str,
     str,
+    str | None,
     str,
     str,
-    float | None,
     *tuple[object, ...],
 ]:
     return (
@@ -259,6 +289,7 @@ def _eligible_assays(
             AssayResult.canonical_value_numeric,
             AssayResult.quality,
             func.coalesce(AssayResult.method, MeasurementType.method).label("effective_method"),
+            MeasurementType.basis,
             MeasurementType.code,
             Unit.symbol,
             Sample.sample_time_hours,

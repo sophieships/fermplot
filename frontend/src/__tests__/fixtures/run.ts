@@ -55,6 +55,7 @@ export function runDetailFixture(overrides: Partial<RunDetail> = {}): RunDetail 
     description: 'The first run',
     status: RunStatus.COMPLETED,
     has_curated_generation: true,
+    has_gas_source: false,
     vessel_id: null,
     scale_descriptors: {
       power: missingScaleDescriptor('W'),

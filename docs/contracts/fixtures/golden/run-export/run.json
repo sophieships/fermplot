@@ -4,6 +4,7 @@
   "description": null,
   "status": "completed",
   "has_curated_generation": true,
+  "has_gas_source": false,
   "vessel_id": null,
   "scale_descriptors": {
     "power": {

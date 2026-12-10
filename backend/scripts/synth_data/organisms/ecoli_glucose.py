@@ -603,13 +603,14 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
     feed_phase_rq = [v for t, v in rq if feed_start <= t < induction]
     production_rq = [v for t, v in rq if t >= induction]
     batch_rq = [v for t, v in rq if 2.0 <= t < min(depletion, feed_start)]
+    induction_row = next((r for r in rows if r["Time (h)"] >= induction), None)
     inducer_actual = planned["inducer_mm"] * result.calibration["inducer_factor"]
     # The planned feed rate is the pump ceiling before induction (the pump is deliberately cut
     # back afterwards), so the achieved value is the highest sustained rate the pump reached.
     peak_feed_g_l_h = _peak_feed_rate_g_l_h(rows, feed_start, induction)
     recorded = {
         **result.recorded,
-        "inducer_mm": round(inducer_actual, 4),
+        "inducer_mm": round(inducer_actual, 4) if induction_row is not None else None,
         "feed_rate_g_l_h": round(peak_feed_g_l_h, 3),
         "inoculum_density": round(rows[0]["Dry Cell Weight (g/L)"], 4),
         "clone": planned["clone"],
@@ -628,14 +629,16 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         "rq_mean_production": round(float(np.mean(production_rq)), 3) if production_rq else None,
         "rq_max_production": round(float(np.max(production_rq)), 3) if production_rq else None,
         "max_acetate_g_per_L": round(max(r["Acetate (g/L)"] for r in rows), 3),
-        "acetate_at_induction_g_per_L": round(
-            next(r["Acetate (g/L)"] for r in rows if r["Time (h)"] >= induction), 3
+        "acetate_at_induction_g_per_L": (
+            round(induction_row["Acetate (g/L)"], 3) if induction_row is not None else None
         ),
-        "soluble_product_fraction": round(
-            final["Product Concentration (g/L)"] / max(total_product, 1e-9), 3
+        "soluble_product_fraction": (
+            round(final["Product Concentration (g/L)"] / max(total_product, 1e-9), 3)
+            if total_product > 0.0
+            else None
         ),
         "peak_our_mmol_per_l_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 2),
-        "min_do_percent": round(min(r["DO (%)"] for r in rows if r["Time (h)"] > 2.0), 2),
+        "min_do_percent": result.minimum_do_percent(),
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "sample_count": len(result.sample_times_h),
     }
@@ -662,6 +665,8 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         "total_product_g_per_L": round(total_product, 3),
         **biomass_yields(result.balance["species_ledger"], ("glucose",)),
     }
+    recorded_induction_h = round(induction, 3) if induction_row is not None else None
+    assay_start_h = recipe.induction_h if induction_row is not None else induction
     return CleanSimulation(
         rows=round_rows(rows),
         parameters={
@@ -700,13 +705,13 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         recorded_conditions={
             **recorded,
             "feed_start_h": round(feed_start, 3),
-            "production_start_h": round(induction, 3),
-            "induction_h": round(induction, 3),
+            "production_start_h": recorded_induction_h,
+            "induction_h": recorded_induction_h,
         },
         signatures=signatures,
         assay_plan={
-            "Product Concentration (g/L)": {"from_h": recipe.induction_h},
-            "Product (kg)": {"from_h": recipe.induction_h},
+            "Product Concentration (g/L)": {"from_h": assay_start_h},
+            "Product (kg)": {"from_h": assay_start_h},
         },
     )
 

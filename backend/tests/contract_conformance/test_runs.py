@@ -334,6 +334,28 @@ def _known(identifiers, acquisition_ids, study):
 
 
 @pytest.mark.parametrize(
+    "group_by,include_members", [("run", False), ("treatment", False), ("treatment", True)]
+)
+def test_compare_response_conforms(group_by, include_members, series_study, authed_client):
+    actor = series_study.actor
+    client = authed_client(series_study)
+    case = schema["/api/runs/compare"]["post"].Case(
+        headers=authorized_headers(actor),
+        body={
+            "series_representation": "acquisition-v2",
+            "run_ids": list(map(str, series_study.run_ids)),
+            "group_by": group_by,
+            "include_members": include_members,
+            "event_anchor_kind": None,
+            "at_times": [{"metric_code": "glucose", "requested_hours": 0}],
+        },
+        media_type="application/json",
+    )
+    response = check_case(case, client)
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize(
     "pin",
     [
         pytest.param(
