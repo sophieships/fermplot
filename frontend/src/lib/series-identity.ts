@@ -61,20 +61,15 @@ export function seriesCoordinateKey(descriptor: SeriesDescriptor): string {
 
 export function seriesCoordinateLabel(
   descriptor: SeriesDescriptor,
-  sourceRunName?: string
+  sourceDisplayName?: string | null
 ): string {
   const { view, acquisition } = descriptor;
   if (view.frame === 'absolute') return 'Clock time';
   if (view.frame === 'anchor_relative') return `Hours from ${view.anchor_event_type}`;
   if (view.run_origin_ts_utc != null) return 'Hours from the persisted run origin';
   const origin = acquisition.native_origin;
-  if (origin.kind === 'source_relative') {
-    const source =
-      sourceRunName === undefined
-        ? 'uploaded file'
-        : `source ${origin.data_source_id} for ${sourceRunName}`;
-    return `Source-relative hours (${source})`;
-  }
+  if (origin.kind === 'source_relative')
+    return `Source-relative hours (${sourceDisplayName ?? 'uploaded file'})`;
   if (origin.kind === 'sample_collection') return 'Sample-relative hours';
   if (origin.kind === 'manual_entry') return 'Manual-entry hours';
   return 'Native hours · no persisted run origin';

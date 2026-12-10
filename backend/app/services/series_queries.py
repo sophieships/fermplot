@@ -8,13 +8,15 @@ from datetime import datetime
 from typing import Literal, Sequence
 from uuid import UUID
 
+from sqlalchemy import cast
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import MeasurementQuality
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import ProcessPhase, Run
+from app.models.domain import DataSource, ProcessPhase, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.data_revision import RunDataRevision
 from app.schemas.ph_calibration import ReadingNotes
@@ -242,6 +244,32 @@ def resolve_series_scope(
         catalog_rows_fingerprint=catalog_rows_fingerprint,
         catalogue_epoch=read_catalog_epoch(db),
     )
+
+
+def comparison_source_names(
+    db: Session, actor: Principal, series: Sequence[PreparedSeries]
+) -> dict[UUID, str]:
+    """Name the uploaded sources whose clocks the comparison carries."""
+    source_ids = {
+        origin.data_source_id
+        for item in series
+        if (origin := item.descriptor.acquisition.native_origin).kind == "source_relative"
+    }
+    if not source_ids:
+        return {}
+    sheet = cast(DataSource.interpretation_options, JSONB)[("container", "sheet")].astext
+    files = db.query(DataSource.id, UploadedFile.filename, sheet).join(
+        UploadedFile,
+        (UploadedFile.id == DataSource.uploaded_file_id)
+        & (UploadedFile.workspace_id == DataSource.workspace_id),
+    )
+    rows = scope_workspace_query(files, DataSource.workspace_id, actor).filter(
+        DataSource.id.in_(source_ids)
+    )
+    return {
+        source_id: f"{filename} · {sheet_name}" if sheet_name is not None else filename
+        for source_id, filename, sheet_name in rows
+    }
 
 
 def _quality_exclusion_payload(

@@ -176,6 +176,7 @@ from app.services.series_diagnostics import no_curated_measurement_diagnostics
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
+    comparison_source_names,
     prepare_series,
     resolve_series_scope,
 )
@@ -533,6 +534,7 @@ def compare_runs(
             at_times=at_times,
             growth_metric_codes=growth_metric_codes,
         )
+        source_names = comparison_source_names(db, actor, prepared.series)
         assay_metrics = []
         if metric_codes is None:
             channel_codes = {item.variable_name for item in prepared.series}
@@ -559,7 +561,7 @@ def compare_runs(
         output_series_count=len(prepared.series),
         output_point_count=prepared.retained_point_count,
     )
-    series = [pack_comparison_series(item) for item in prepared.series]
+    series = [pack_comparison_series(item, source_names) for item in prepared.series]
     transformation.finish()
 
     if comparison.compatibility_mode == "strict":

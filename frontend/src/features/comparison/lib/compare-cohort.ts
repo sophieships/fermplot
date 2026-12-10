@@ -309,7 +309,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         coordinateKey: seriesCoordinateKey(descriptor),
         coordinateLabel: anchorLabel
           ? `Hours from ${anchorLabel}`
-          : seriesCoordinateLabel(descriptor, series[0].runName),
+          : seriesCoordinateLabel(descriptor, members[0].source_display_name),
         anchorLabel: anchorLabel ?? undefined,
         canUseRunAnnotations: members.every((entry) =>
           seriesCanUseRunAnnotations(entry.descriptor)

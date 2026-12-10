@@ -162,12 +162,14 @@ describe('runs with elapsed hours only', () => {
       '11111111-1111-4111-8111-111111111111',
       '22222222-2222-4222-8222-222222222222',
     ];
+    const sourceNames = ['ambr.xlsx · D-161646 pH 4 (1)', 'ambr.xlsx · D-161646 pH 4 (2)'];
     const entries = [RUN_A, RUN_B].map((runId, index): RunComparisonSeries => {
       const entry = elapsedOnly(runId);
       const sourceId = sourceIds[index];
       const id = `33333333-3333-4333-8333-33333333333${index}`;
       return {
         ...entry,
+        source_display_name: sourceNames[index],
         series_id: `product_concentration-${index}`,
         acquisition_id: id,
         descriptor: {
@@ -192,7 +194,7 @@ describe('runs with elapsed hours only', () => {
     const overlay = await screen.findByTestId('compare-overlay');
     const picker = within(overlay).getByRole('toolbar', { name: 'Overlay 2 metrics at most' });
     expect(picker).toHaveAccessibleDescription(
-      'Product Concentration (g/L) is plotted against Source-relative hours (source 22222222-2222-4222-8222-222222222222 for run_b), not Source-relative hours (source 11111111-1111-4111-8111-111111111111 for run_a), so it stays in Grid view.'
+      'Product Concentration (g/L) is plotted against Source-relative hours (ambr.xlsx · D-161646 pH 4 (2)), not Source-relative hours (ambr.xlsx · D-161646 pH 4 (1)), so it stays in Grid view.'
     );
   });
 

@@ -78,7 +78,7 @@ def _sheet(first_ph: float, glucose: float) -> Sheet:
     return Sheet([header, first, second])
 
 
-def test_public_example_is_idempotent_and_the_demo_reads_its_citation(
+def test_public_example_is_idempotent_and_the_demo_reads_its_citation_and_clock_names(
     guarded_database, jwt_session_mode, pinned_example, monkeypatch
 ):
     monkeypatch.setenv("DEMO_USER_EMAIL", DEMO_EMAIL)
@@ -174,6 +174,25 @@ def test_public_example_is_idempotent_and_the_demo_reads_its_citation(
             assert values["glucose"] == [glucose]
             assert values["temperature"] == [30, 31]
             assert client.patch(path, headers=headers, json={"name": "Edited"}).status_code == 403
+
+        comparison = client.post(
+            "/api/runs/compare",
+            headers=headers,
+            json={
+                "series_representation": "acquisition-v2",
+                "run_ids": [str(runs[FIRST]), str(runs[SECOND])],
+                "metrics": ["ph"],
+                "event_anchor_kind": None,
+            },
+        )
+        assert comparison.status_code == 200, comparison.text
+        assert [
+            (series["run_id"], series["source_display_name"])
+            for series in comparison.json()["series"]
+        ] == [
+            (str(runs[FIRST]), "Tamminen2022_ambr_online_offline_data.xlsx · D-161646 pH 4 (1)"),
+            (str(runs[SECOND]), "Tamminen2022_ambr_online_offline_data.xlsx · D-161646 pH 4 (2)"),
+        ]
 
 
 def test_a_digest_mismatch_stops_before_the_workspace_is_created(guarded_database, pinned_example):

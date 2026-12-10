@@ -336,6 +336,11 @@ run remain separately placeable; exclusion of one cannot remove another whose
 coordinates are complete. Negative aligned times are valid. Native acquisition
 origin remains unchanged by either display transform.
 
+A series with a source-relative native origin can carry `source_display_name` beside
+its descriptor. Compare reads the uploaded filename and appends the saved worksheet
+name for a workbook source. The display name is optional and independent of the
+series ID and comparison fingerprint.
+
 ## Amendment — 2026-10-11: the demo account takes a preparation slot
 
 `POST /api/runs/compare` called by the demo account holds one slot of the shared

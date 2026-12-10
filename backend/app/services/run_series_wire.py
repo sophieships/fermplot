@@ -1,5 +1,7 @@
 """Pack retained points for the live run readers."""
 
+from uuid import UUID
+
 from app.core.quality import validate_quality_value
 from app.services.run_companions import RunAssayPlotRecord
 from app.services.series_queries import PreparedSeries
@@ -61,11 +63,17 @@ def pack_run_data_variable(item: PreparedSeries) -> dict[str, object]:
     )
 
 
-def pack_comparison_series(item: PreparedSeries) -> dict[str, object]:
+def pack_comparison_series(
+    item: PreparedSeries, source_names: dict[UUID, str]
+) -> dict[str, object]:
     """Pack one comparison series while keeping its alignment columns."""
+    origin = item.descriptor.acquisition.native_origin
     return dict(
         _point_columns(item),
         run_id=item.run_id,
+        source_display_name=(
+            source_names.get(origin.data_source_id) if origin.kind == "source_relative" else None
+        ),
         source_time_hours=item.source_time_hours,
         timestamps=item.timestamps,
         qualities=item.qualities,
