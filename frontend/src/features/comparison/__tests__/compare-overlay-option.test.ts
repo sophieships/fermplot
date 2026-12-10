@@ -1,4 +1,4 @@
-import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
 import { seriesOf } from '@/__tests__/chart-series';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
@@ -16,6 +16,7 @@ import {
   overlayAxisGroup,
   overlayChoiceLabels,
   overlayChosenPanels,
+  overlayEventMarkers,
   overlayMetricChoices,
   overlayPickerNote,
 } from '../lib/compare-overlay-option';
@@ -90,7 +91,6 @@ function optionFor(
     clockOriginMs: null,
     eventBands,
     theme,
-    plotWidthPx: 900,
     highlightRunId,
   });
 }
@@ -98,7 +98,7 @@ function optionFor(
 function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
   const series = Array.isArray(option.series) ? option.series : [];
   const events = series.find((entry) => entry.id === '__fermplot_compare_events__');
-  return (events as LineSeriesOption | undefined)?.markLine?.data ?? [];
+  return (events as CustomSeriesOption | undefined)?.markLine?.data ?? [];
 }
 
 function runSeriesOf(option: ReturnType<typeof optionFor>) {
@@ -258,7 +258,6 @@ describe('buildCompareOverlayOption', () => {
       clockOriginMs: null,
       eventBands: [],
       theme: TEST_CHART_THEME,
-      plotWidthPx: 900,
     });
 
     expect(option.xAxis).toMatchObject({ min: -40, max: 80, axisLine: { onZero: false } });
@@ -527,6 +526,20 @@ describe('buildCompareOverlayOption', () => {
     expect(option.xAxis).toMatchObject({ name: 'Elapsed hours' });
     expect(axes.map((axis) => axis?.name)).toEqual(['g/L', undefined]);
   });
+
+  it('keeps the aligned event in the x axis title when another event shares its hour 0', () => {
+    const { view, ...descriptor } = fixtureDescriptor('a');
+    const aligned = runSeries({
+      descriptor: { ...descriptor, view: { ...view, frame: 'anchor_relative' } },
+    });
+    const option = optionFor(
+      [panel({ series: [aligned], anchorLabel: 'Unassigned' })],
+      TEST_CHART_THEME,
+      [{ label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true }]
+    );
+
+    expect(option.xAxis).toMatchObject({ name: 'Hours from Unassigned' });
+  });
 });
 
 describe('overlay event bands', () => {
@@ -539,8 +552,27 @@ describe('overlay event bands', () => {
       induction
     );
 
-    expect(eventMarkLinesOf(option)).toMatchObject([
-      { xAxis: 10, name: 'Induction', label: { position: 'end' } },
+    expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
+  });
+
+  it('marks an incident without a rule and lists it among the events the card can name', () => {
+    const bands: MetricPanelEventBand[] = [
+      ...induction,
+      { label: 'Foam-out', from: 20, to: 20, kind: 'foam_out' },
+    ];
+    const option = optionFor([panel()], TEST_CHART_THEME, bands);
+    const series = Array.isArray(option.series) ? option.series : [];
+    const events = series.find((entry) => entry.id === '__fermplot_compare_events__') as
+      | CustomSeriesOption
+      | undefined;
+
+    expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
+    expect(events?.data).toEqual([[10], [20]]);
+    expect(
+      overlayEventMarkers({ xMode: 'relative', eventBands: bands, xDomain: [0, 48] }, [panel()])
+    ).toEqual([
+      { hours: 10, label: 'Induction' },
+      { hours: 20, label: 'Foam-out', kind: 'foam_out' },
     ]);
   });
 
@@ -562,7 +594,6 @@ describe('overlay event bands', () => {
         { label: 'Induction', from: 5, to: 6 },
       ],
       theme: TEST_CHART_THEME,
-      plotWidthPx: 900,
     });
 
     expect(eventMarkLinesOf(option)).toMatchObject([{ xAxis: 5, name: 'Induction' }]);

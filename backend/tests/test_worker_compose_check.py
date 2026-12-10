@@ -49,11 +49,14 @@ def rendered() -> dict[str, Any]:
     backend = _service(["python", "-m", "uvicorn", "app.main:app"])
     backend["entrypoint"] = ["/app/docker-entrypoint.sh"]
     backend["environment"]["JWT_SECRET"] = "fixture-session-key"
+    backend["networks"] = {"fermplot_network": None}
+    worker["networks"] = {"worker_network": None}
     services: dict[str, dict[str, Any]] = {
         "backend": backend,
         "worker": worker,
         "db": {
             "environment": {"POSTGRES_PASSWORD": "fixture-owner-password"},
+            "networks": {"fermplot_network": None, "worker_network": None},
             "restart": "unless-stopped",
         },
         "frontend": {
@@ -72,6 +75,7 @@ def rendered() -> dict[str, Any]:
         "networks": {
             "fermplot_network": {"name": "fermplot_fermplot_network"},
             "frontend_network": {"name": "fermplot_frontend_network", "internal": True},
+            "worker_network": {"name": "fermplot_worker_network", "internal": True},
         },
     }
 
@@ -180,6 +184,24 @@ def test_a_production_service_without_a_restart_policy_is_refused(rendered):
 def test_a_frontend_on_a_routed_network_is_refused(rendered):
     rendered["services"]["frontend"]["networks"]["fermplot_network"] = None
     with pytest.raises(AssertionError, match=r"instance metadata via \['fermplot_network'\]"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_worker_sharing_a_network_with_the_backend_is_refused(rendered):
+    rendered["services"]["worker"]["networks"]["fermplot_network"] = None
+    with pytest.raises(AssertionError, match=r"shares \['fermplot_network'\] with the backend"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_worker_without_a_network_path_to_postgres_is_refused(rendered):
+    del rendered["services"]["db"]["networks"]["worker_network"]
+    with pytest.raises(AssertionError, match="no network in common with Postgres"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_worker_on_a_routed_network_is_refused(rendered):
+    del rendered["networks"]["worker_network"]["internal"]
+    with pytest.raises(AssertionError, match=r"worker reaches .* via \['worker_network'\]"):
         check_worker_compose.verify(rendered)
 
 

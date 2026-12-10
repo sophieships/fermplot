@@ -46,6 +46,7 @@ export type RunComparisonWarningCode = RunComparisonWarning['code'];
 export type RunQualityExclusion = Schemas['RunQualityExclusion'];
 export type RunEligibilityExclusion = Schemas['RunEligibilityExclusion'];
 export type RunEventSummary = Schemas['RunEventSummary'];
+export type KindedRunEventSummary = Schemas['KindedRunEventSummary'];
 export type ClassifiedRunEvent = Schemas['ClassifiedRunEventRead'];
 export type RunEventUpdate = Schemas['RunEventUpdate'];
 export type RunOperationModeUpdate = Schemas['RunOperationModeUpdate'];

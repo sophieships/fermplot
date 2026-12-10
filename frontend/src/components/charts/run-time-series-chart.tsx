@@ -1,4 +1,4 @@
-import { LineChart, ScatterChart } from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -11,7 +11,11 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef, useState } from 'react';
-import type { RunAssayResult, RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type {
+  KindedRunEventSummary,
+  RunAssayResult,
+  RunDataResponse,
+} from '@/lib/api/endpoints/runs';
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -31,6 +35,7 @@ echarts.use([
   DataZoomComponent,
   MarkAreaComponent,
   MarkLineComponent,
+  CustomChart,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -45,7 +50,7 @@ interface RunTimeSeriesChartProps {
   layout: PlotLayout;
   assayResults?: RunAssayResult[];
   samples?: SampleRead[];
-  events?: readonly RunEventSummary[];
+  events?: readonly KindedRunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
   axisScales?: ReadonlyMap<AxisId, YAxisScale>;
@@ -84,10 +89,9 @@ export function RunTimeSeriesChart({
     datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
   });
 
-  // A single axis without events is never measured: a rebuilt option resets the zoom, and
-  // its margins do not depend on the width; event labels are placed against it. Counted as
-  // drawn, since `hidden` can leave one axis.
-  const needsWidth = drawnAxes(layout).length > 1 || (events?.length ?? 0) > 0;
+  // A single axis is never measured: a rebuilt option resets the zoom, and its margins do not
+  // depend on the width. Counted as drawn, since `hidden` can leave one axis.
+  const needsWidth = drawnAxes(layout).length > 1;
 
   useEffect(() => {
     const element = containerRef.current;

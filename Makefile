@@ -91,6 +91,7 @@ help:
 	@echo "                             Python 3.9 or later (LAYOUT_SKELETON_OUT=PATH)"
 	@echo "  make metrics-ratchet       Fail if an architecture metric regressed against scripts/metrics-baseline.json"
 	@echo "  make metrics-baseline      Tighten the baseline to every metric that improved"
+	@echo "  make lint-review-rules     Check backend test assertions against the constant-assert allowlist"
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
