@@ -1,5 +1,3 @@
-"""CSV parsing utilities for multi-frequency bioprocess measurements."""
-
 import io
 import json
 import logging
@@ -68,7 +66,6 @@ def _cell_refusal(
     text: str,
     **extra: object,
 ) -> CsvRefusal:
-    """Name the cell that refuses the file by its row, column and source text."""
     return CsvRefusal(
         f"Row {_row(row_index)}, column {column_name!r}: {field} {text!r} {rule}",
         code=code,
@@ -84,12 +81,11 @@ def _cell_refusal(
 
 
 def _row(row_index: int) -> int:
-    """Number a data row as a spreadsheet does, the header being row 1."""
+    """Convert 0-based DataFrame row index to 1-based spreadsheet row (header is row 1)."""
     return row_index + 2
 
 
 def _refusal(code: str, error: Exception, context: dict[str, Any] | None) -> ParseResult:
-    """Return the failed parse result for one refusal of the whole file."""
     result: ParseResult = {
         "success": False,
         "error": str(error),
@@ -179,7 +175,6 @@ def _read_elapsed_hours(texts: Sequence[str], column_name: str) -> list[float | 
 
 
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
-    """Track per-column time bounds while parsing raw records."""
     if summary["time_range"] is None:
         summary["time_range"] = [time_hours, time_hours]
     else:
@@ -189,7 +184,6 @@ def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
 
 
 def _time_kind(header: str) -> str | None:
-    """Return the kind of time a header names, or None for a measurement column."""
     if TIME_HOURS_HEADER.search(header):
         return "hours"
     if TIMESTAMP_HEADER.search(header):
@@ -223,7 +217,6 @@ class CSVProcessor:
         origin_ts_utc: datetime | None,
         origin_kind: OriginKind | None,
     ) -> "CSVProcessor":
-        """Build a parser for one stored CSV interpretation and run origin."""
         return cls(
             interpretation=interpretation,
             origin_ts_utc=origin_ts_utc,
@@ -281,8 +274,8 @@ class CSVProcessor:
             TimestampParseError: If a timestamp cell breaks the strict policy.
             DuplicateTimestampError: If one column repeats a source instant.
         """
-        # pandas turns the first column into the index when data rows carry one more
-        # field than the header, so the row positions below would be index labels.
+        # pandas shifts column 0 into the index when rows have extra fields, breaking
+        # positional indexing and hiding the malformed row width.
         if not isinstance(texts.index, pd.RangeIndex):
             raise CsvRefusal(
                 "CSV data rows have more fields than the header",
@@ -491,20 +484,16 @@ class CSVProcessor:
 
     @staticmethod
     def _origin_provenance(time_groups: dict[int, dict[str, Any]]) -> str | None:
-        """Identify a source whose usable time columns are all relative-only."""
         kinds = {group["kind"] for group in time_groups.values()}
         return "relative_frame" if kinds == {"hours"} else None
 
     def column_label(self, column_name: str) -> str:
-        """Return the CSV header, which is already the column's own name."""
         return column_name
 
     def extract_unit(self, column_name: str) -> Optional[str]:
-        """Extract the unit symbol from the first parenthetical or bracket in a column header.
+        """Extract the unit from the first ``(...)`` or ``[...]`` in ``column_name``.
 
-        The text is kept as every reader keeps it (``stated_unit``): trimmed, and cut to the
-        width of both columns that store it (``measurements_raw.unit_raw`` and
-        ``metric_mappings.unit_symbol_raw``).
+        Normalized via ``stated_unit`` (trimmed and truncated to DB column width), or None.
         """
         match = HEADER_UNIT.search(column_name)
         return stated_unit(match.group(1) or match.group(2)) if match else None
@@ -512,5 +501,4 @@ class CSVProcessor:
     def resolve_variable(
         self, column_name: str, resolve_header: HeaderResolver
     ) -> HeaderResolution:
-        """Resolve the CSV header against the current metric catalog."""
         return resolve_header(column_name)

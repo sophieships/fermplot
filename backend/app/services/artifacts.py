@@ -1,8 +1,7 @@
-"""Artifact reads, three-axis freshness and the commands that publish saved evidence.
+"""Artifact reads, freshness checks, and fenced evidence publication.
 
-Evidence reads use a scientific snapshot before publication. The command re-reads the
-frozen input vector under row locks in canonical order and refuses changes with
-``inputs_changed`` before inserting evidence and advancing the heads.
+Publication prepares evidence in a scientific snapshot, then re-reads frozen inputs
+under canonical-order row locks and raises ``InputsChanged`` on drift before writing.
 """
 
 from __future__ import annotations
@@ -94,8 +93,7 @@ from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
-# A freshness filter is computed, not indexed, so one request examines a bounded
-# number of artifacts and hands back a cursor rather than scanning the workspace.
+# Freshness is computed, not indexed: bound scanned rows per request to avoid full-workspace scans.
 FRESHNESS_SCAN_LIMIT = 500
 FRESHNESS_WINDOW = 100
 
@@ -103,16 +101,13 @@ FRESHNESS_WINDOW = 100
 def visible_artifact(
     db: Session, workspace_id: UUID, artifact_id: UUID, *, lock: bool = False
 ) -> Artifact:
-    """Return one artifact this workspace owns, or a generic not-found.
+    """Return a workspace-owned artifact or raise 404.
 
-    ``lock`` takes the row exclusively and overwrites whatever the session already holds,
-    which a command needs before it reads the revision its ``If-Match`` is asserted
-    against: two commands carrying the same precondition would otherwise both see the
-    revision the route read before the lock, both pass, and the loser would advance the
-    revision to a value the identity guard refuses.
+    With ``lock=True``, takes ``FOR UPDATE`` with ``populate_existing=True`` so callers
+    checking ``If-Match`` see the committed revision rather than a pre-lock session copy.
 
     Raises:
-        HTTPException: The artifact is hidden, foreign or absent (404).
+        HTTPException: 404 when the artifact is absent, hidden, or foreign.
     """
     statement = select(Artifact).where(
         Artifact.id == artifact_id, Artifact.workspace_id == workspace_id
@@ -127,8 +122,6 @@ def visible_artifact(
 
 @dataclass(frozen=True)
 class ActiveSpec:
-    """The newest spec version of one response."""
-
     id: UUID
     version: int
     method: str
@@ -136,10 +129,10 @@ class ActiveSpec:
 
 @dataclass(frozen=True)
 class InputVector:
-    """Current bounded identity of everything one materialization consumed.
+    """Current identities of inputs consumed by one or more materializations.
 
-    ``results`` and ``uncomputed`` are keyed by response and run: the result each pinned
-    cell's pointer names now, and, per stored manifest, the cells that had none.
+    ``results`` maps ``(response_id, run_id)`` to the currently published result;
+    ``uncomputed`` maps ``manifest_id`` to cells that had no result when pinned.
     """
 
     run_revisions: dict[UUID, int]
@@ -170,10 +163,14 @@ def _pinned(edges: Edges, attribute: str, also: Sequence[UUID] = ()) -> list[UUI
 def read_input_vector(
     db: Session, workspace_id: UUID, edges: Edges, *, lock: bool = False
 ) -> InputVector:
-    """Read the current identity of every pinned input with bounded indexed lookups.
+    """Read current identities for every pinned input.
 
-    Lock studies before runs, including the current homes of chart runs, to match
-    condition and membership writers. Response specs and the catalog epoch follow.
+    With lock=True, lock studies before runs to match condition and membership writers.
+    Include the current homes of runs with condition pins, then lock response definitions
+    and versions. Take the catalog epoch lock last.
+
+    Raises:
+        InputsChanged: When ``lock=True`` and the catalog epoch changed during the read.
     """
     uncomputed, condition_pins, catalogue_units = read_manifest_pins(
         db, workspace_id, _pinned(edges, "manifest_id")
@@ -304,11 +301,10 @@ def read_input_vector(
 def cell_reasons(
     current: InputVector, response_id: UUID, run_id: UUID, analysis_result_id: UUID | None
 ) -> set[DataStateReason]:
-    """Judge one pinned response cell, computed or empty, as the study matrix would now.
+    """Return staleness reasons for one pinned response cell.
 
-    A cell whose pointer names another result than the pinned one, or any result where
-    none was pinned, is ``result_changed``. Otherwise the pinned result is the published
-    one and is stale for exactly the reasons the matrix reports.
+    Pass ``analysis_result_id=None`` for a cell that had no result when pinned; any
+    different or newly published result returns ``{"result_changed"}``.
     """
     if response_id in current.retired_responses:
         return {"source_removed"}
@@ -335,7 +331,6 @@ def cell_reasons(
 def compare_input_vector(
     edges: Edges, current: InputVector
 ) -> tuple[DataState, list[DataStateReason]]:
-    """Report data freshness by comparing frozen edges with current inputs."""
     reasons: set[DataStateReason] = set()
     unavailable = False
     for edge in edges:
@@ -410,7 +405,6 @@ def _supported_payload(materialization: ArtifactMaterialization) -> ArtifactPayl
 
 
 def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
-    """Validate the stored payload against the supported renderer and payload schemas."""
     return _supported_payload(materialization) is not None
 
 
@@ -460,7 +454,6 @@ def _artifact_read(
 
 
 def _head_specs(db: Session, artifacts: Sequence[Artifact]) -> dict[UUID, dict[str, object]]:
-    """Read every listed artifact's head definition in one statement, keyed by artifact."""
     heads = [row.head_version_id for row in artifacts if row.head_version_id is not None]
     if not heads:
         return {}
@@ -479,11 +472,9 @@ def freshness_of_many(
     workspace_id: UUID,
     pairs: Sequence[tuple[Artifact, ArtifactMaterialization]],
 ) -> dict[UUID, ArtifactFreshness]:
-    """Report many materializations' freshness in three reads, not three reads per row.
+    """Compute freshness for multiple materializations in one batched input-vector read.
 
-    Every named materialization's edges are loaded together and compared against one
-    combined current input vector, so a hundred-item page or board costs the same
-    bounded lookups a single artifact does. The result is keyed by materialization.
+    Returns a mapping keyed by materialization ID.
     """
     if not pairs:
         return {}
@@ -515,7 +506,7 @@ def freshness_of_many(
 def page_freshness(
     db: Session, workspace_id: UUID, artifacts: list[Artifact]
 ) -> dict[UUID, ArtifactFreshness]:
-    """Report the freshness of a page of artifacts, keyed by artifact."""
+    """Compute head freshness keyed by artifact ID, omitting artifacts without a head."""
     heads = {
         artifact.head_materialization_id: artifact
         for artifact in artifacts
@@ -598,14 +589,10 @@ def read_artifacts(
     kind: str | None = None,
     data_state: str | None = None,
 ) -> ArtifactPage:
-    """List this workspace's artifacts newest first, behind a stable scoped cursor.
+    """List workspace artifacts newest first with filter-scoped keyset pagination.
 
-    State, kind, and title filters narrow the statement itself. Freshness
-    is computed rather than stored, so ``data_state`` narrows scanned windows instead: at
-    most ``FRESHNESS_SCAN_LIMIT`` artifacts are examined per request and the cursor names
-    the last artifact examined, which is the last returned only when the page filled. The
-    cursor's scope carries every filter, so a cursor minted under one selection is refused
-    under another.
+    When ``data_state`` is set, scans at most ``FRESHNESS_SCAN_LIMIT`` rows per call
+    and returns a cursor at the last examined row so callers can continue scanning.
     """
     workspace_id = active_workspace(actor).id
     scope = f"artifacts:{workspace_id}:{state or 'all'}:{kind or 'all'}:{data_state or 'all'}"
@@ -645,7 +632,6 @@ def _matching_freshness(
     limit: int,
     data_state: str,
 ) -> tuple[list[Artifact], dict[UUID, ArtifactFreshness], Artifact | None]:
-    """Scan bounded windows for artifacts whose head evidence reports ``data_state``."""
     page: list[Artifact] = []
     reported: dict[UUID, ArtifactFreshness] = {}
     rows: list[Artifact] = []
@@ -671,7 +657,6 @@ def _matching_freshness(
 
 
 def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactDetail:
-    """Read one artifact with its head definition and head evidence resolved."""
     workspace_id = active_workspace(actor).id
     artifact = visible_artifact(db, workspace_id, artifact_id)
     version = (
@@ -701,7 +686,7 @@ def read_artifact(db: Session, actor: Principal, artifact_id: UUID) -> ArtifactD
 def read_versions(
     db: Session, actor: Principal, artifact_id: UUID, *, limit: int, cursor: str | None
 ) -> ArtifactVersionPage:
-    """List one artifact's definitions newest first, behind a stable scoped cursor."""
+    """List an artifact's versions newest first with keyset pagination."""
     workspace_id = active_workspace(actor).id
     visible_artifact(db, workspace_id, artifact_id)
     scope = f"artifact-versions:{workspace_id}:{artifact_id}"
@@ -724,7 +709,6 @@ def read_versions(
 def read_materialization(
     db: Session, actor: Principal, materialization_id: UUID
 ) -> ArtifactMaterializationRead:
-    """Read one saved materialization after checking its complete owning chain."""
     workspace_id = active_workspace(actor).id
     row = db.scalar(
         select(ArtifactMaterialization).where(
@@ -741,10 +725,12 @@ def read_materialization(
 def prepare(
     actor: Principal, spec: ArtifactSpec, *, expected_capture: CompareCapture | None = None
 ) -> PreparedArtifact:
-    """Render evidence from a short read-only snapshot, holding no publication lock.
+    """Read artifact inputs in a short read-only snapshot.
+
+    Renders deferred Effects after the snapshot closes.
 
     Raises:
-        HTTPException: The snapshot was unavailable, or the kind refused the selection.
+        HTTPException: Snapshot unavailable or the artifact kind refused the selection.
         ExperimentRefused: The prepared study refused the selection.
     """
     with scientific_read_session(engine) as snapshot:
@@ -753,24 +739,14 @@ def prepare(
 
 
 def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]) -> None:
-    """Refuse publication when any prepared input vector is no longer current.
+    """Acquire share locks across all prepared inputs and reject drift before publication.
 
-    Every prepared definition is fenced under one pass of share locks, so a command
-    publishing several artifacts together takes its locks once, in canonical identity
-    order, and either publishes a mutually coherent set or publishes nothing.
-
-    A cited materialization is exempt: it is an immutable row pinned by its payload
-    digest, so archiving the artifact that owns it removes no evidence and cannot make
-    this publication wrong. Readers still see that archival on the freshness axis as
-    ``citation_removed``.
-
-    A response cell is fenced on its judgement, not on being fresh: evidence may be
-    published over a cell the matrix already shows as stale, and is then stale itself.
-    What refuses is a cell whose result or whose reasons differ from the prepared ones.
+    Lock shared inputs for the whole batch in canonical order. Publication accepts archived
+    citations because their materializations are immutable. A stale cell may be published
+    when its pinned result and staleness reasons still match.
 
     Raises:
-        InputsChanged: A pinned run, study, response cell or catalogue scope changed
-            between preparation and this transaction. Nothing is published.
+        InputsChanged: Any non-exempt input or cell judgement changed since preparation.
     """
     cells = [cell for item in prepared for cell in item.cells]
     frozen = [
@@ -800,7 +776,6 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
 
 
 def fence_input_vector(db: Session, workspace_id: UUID, prepared: PreparedArtifact) -> None:
-    """Refuse publication when the prepared input vector is no longer current."""
     fence_prepared(db, workspace_id, [prepared])
 
 
@@ -812,7 +787,7 @@ def insert_materialization(
     prepared: PreparedArtifact,
     identity: UUID | None = None,
 ) -> ArtifactMaterialization:
-    """Reuse the semantically identical evidence of this version, or insert new evidence."""
+    """Insert a materialization for ``version``, or return the existing row if deduplicated."""
     if prepared.effects is not None:
         prepared = bind_effects_capture(db, prepared)
     key = dedup_key(
@@ -846,8 +821,7 @@ def insert_materialization(
         reduction_version=prepared.reduction_version,
     )
     db.add(manifest)
-    # The manifest must exist before its edges: the dependency insert is a composite
-    # foreign key, and unit-of-work table ordering does not order these two on its own.
+    # Flush manifest before edges: SQLAlchemy UoW does not order this composite FK automatically.
     db.flush()
     db.add_all(
         ArtifactDependency(
@@ -907,11 +881,10 @@ def _new_version(
 def insert_artifact(
     db: Session, context: CommandContext, spec: ArtifactSpec, prepared: PreparedArtifact
 ) -> tuple[Artifact, UUID]:
-    """Insert and audit a new artifact, returning it and its first materialization ID.
+    """Insert and audit a new artifact with its initial version and materialization.
 
-    The heads are set on the artifact row itself: both pointers are deferrable, so the
-    identity, its definition and its evidence are all published or none of them are. The
-    caller has already fenced the prepared input vector inside this transaction.
+    Assumes the caller already fenced ``prepared`` in this transaction; head pointers
+    rely on deferrable foreign keys.
     """
     artifact_id, version_id, materialization_id = uuid4(), uuid4(), uuid4()
     artifact = Artifact(
@@ -958,7 +931,10 @@ def create_artifact(
     *,
     pinned_compare: bool = False,
 ) -> CommandResult:
-    """Fence the prepared inputs, then publish one new artifact and its first evidence."""
+    """Fence inputs and publish a new artifact.
+
+    Translates ``InputsChanged`` to ``CompareCaptureChanged`` when ``pinned_compare`` is true.
+    """
     try:
         fence_input_vector(db, context.workspace_id, prepared)
     except InputsChanged as exc:
@@ -1001,7 +977,6 @@ def add_version(
     spec: ArtifactSpec,
     prepared: PreparedArtifact,
 ) -> CommandResult:
-    """Publish a new definition and its evidence, leaving every earlier payload untouched."""
     fence_input_vector(db, context.workspace_id, prepared)
     version = _new_version(db, context, artifact.id, spec, prepared, artifact.version_count + 1)
     materialization = insert_materialization(db, context, artifact.id, version, prepared)
@@ -1040,7 +1015,7 @@ def refresh_artifact(
     version: ArtifactVersion,
     prepared: PreparedArtifact,
 ) -> CommandResult:
-    """Re-materialize the head definition; a semantically identical result is reused."""
+    """Fence inputs and update the head materialization, reusing an identical existing row."""
     fence_input_vector(db, context.workspace_id, prepared)
     materialization = insert_materialization(db, context, artifact.id, version, prepared)
     db.flush()
@@ -1068,7 +1043,11 @@ def refresh_artifact(
 
 
 def archive_artifact(db: Session, context: CommandContext, artifact: Artifact) -> CommandResult:
-    """Archive the identity; every version, payload and pin is preserved exactly."""
+    """Archive an artifact while preserving its versions and materializations.
+
+    Raises:
+        HTTPException: 409 (``artifact_already_archived``) if already archived.
+    """
     if artifact.state == "archived":
         raise HTTPException(409, detail={"code": "artifact_already_archived"}, headers=NO_STORE)
     artifact.state = "archived"

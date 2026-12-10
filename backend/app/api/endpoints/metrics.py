@@ -1,5 +1,3 @@
-"""Endpoints that create and edit metric catalog definitions."""
-
 import logging
 import re
 from collections.abc import Callable, Generator
@@ -60,7 +58,6 @@ _CONCURRENT_UPDATE = (_CATALOG_CONFLICT, "Concurrent metric update detected; ple
 
 
 def _slugify_code_part(value: str) -> str:
-    """Normalize one code fragment."""
     code = re.sub(r"[^a-z0-9_]+", "_", value.strip().lower())
     return re.sub(r"_+", "_", code).strip("_")
 
@@ -76,7 +73,6 @@ def _generate_code(
     wavelength: Optional[float] = None,
     assay_type: Optional[str] = None,
 ) -> str:
-    """Generate a stable metric code from display_name and qualifier fields."""
     code_parts = [_slugify_code_part(display_name)]
 
     if method not in (None, ""):

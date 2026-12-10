@@ -1,11 +1,3 @@
-"""Scalar response computation as a job kind: its body and its audit.
-
-The body rechecks the initiating credential and the pinned method, plan, version and
-dependencies, reserves retained storage, and prepares the execution in a read-only
-scientific snapshot whose backend it registers on the job so the reaper can end it. It
-publishes through the fence in ``response_publication``.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -107,7 +99,6 @@ def _resolve(
     UUID,
     tuple[int | None, int | None, str | None] | None,
 ]:
-    """Recheck the live credential, method, dependencies, plan and version."""
     with Session(control) as db:
         bound_control_session(db)
         job = db.get(Job, claim.job_id)

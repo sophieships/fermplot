@@ -1,9 +1,7 @@
-"""Preparation of the artifact kinds over the shared scientific query services.
+"""Prepare artifact evidence through the bounded scientific query services.
 
-Every kind reads through the same bounded services the interactive queries use, so a
-saved artifact can never see more than a query may. Table and KPI evidence comes from
-the prepared study reader and pins its existing immutable executions; neither kind
-reaches an observation table, and neither recomputes a scalar.
+Table and KPI kinds read only retained executions via the prepared study reader;
+they never query observation tables or recompute scalars.
 """
 
 from __future__ import annotations
@@ -106,10 +104,10 @@ def _presentation(spec: ArtifactSpec) -> dict[str, object]:
 
 
 def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> dict[UUID, int]:
-    """Read candidate revisions, including off-page and currently filtered-out runs.
+    """Read data revisions for all candidate runs, including off-page and filtered-out rows.
 
-    A candidate whose scalar changes can enter the filtered page. Its revision must
-    remain in the freshness fence even when no matching row is currently displayed.
+    Filtered-out candidates must remain in the freshness fence because a later scalar
+    change can bring them onto the page.
     """
     if study.selection.value_filter is not None:
         query, _ = resolve_cohort(db, workspace_id, study.experiment_id, study.selection)
@@ -141,12 +139,10 @@ def _prepared_edges(
     study: PreparedStudy,
     pinned: list[tuple[PreparedRun, PreparedCell]],
 ) -> list[dict[str, Any]]:
-    """Pin the study context, every resolved run and every immutable scalar execution.
+    """Build dependency edges for study context, all candidate runs, and retained scalars.
 
-    A run is pinned whether or not it carried a retained scalar, because a cohort row
-    whose cells were all missing is still part of what the evidence displays: without its
-    own edge nothing would ever report that run's data moving on. A cell with no result
-    has no execution to pin; the manifest's selection names it instead.
+    Runs without retained scalars still need run edges so data changes are detected;
+    uncomputed cells have no execution to pin and are recorded in the manifest selection.
     """
     edges: list[dict[str, Any]] = [
         {
@@ -307,17 +303,15 @@ def prepare_artifact(
     *,
     expected_capture: CompareCapture | None = None,
 ) -> PreparedArtifact | LoadedEffectsArtifact:
-    """Prepare evidence in the caller's snapshot, deferring the Effects fit.
+    """Prepare artifact evidence in the caller's snapshot, deferring Effects fitting.
 
-    The evidence is refused above the same byte ceiling a typed query refuses at, so a
-    preview never returns a body the equivalent query would refuse and a command never
-    reaches the column check with an oversized payload. Effects evidence is checked when
-    ``render_artifact`` fits it.
+    Enforce the typed scientific query payload byte ceiling before publication. For Effects,
+    return detached inputs so ``render_artifact`` can fit them and enforce the ceiling after
+    the snapshot closes.
 
     Raises:
-        HTTPException: The selection exceeded a shared ceiling, produced evidence past
-            the payload ceiling (413), named a hidden object, or the kind's own
-            preconditions were not met.
+        HTTPException: Selection or payload exceeded a ceiling, target was hidden, or
+            kind preconditions failed.
         ExperimentRefused: The prepared study refused the selection.
     """
     match spec:
@@ -335,11 +329,11 @@ def prepare_artifact(
 
 
 def render_artifact(loaded: PreparedArtifact | LoadedEffectsArtifact) -> PreparedArtifact:
-    """Finish rendering any detached Effects evidence after the snapshot closes.
+    """Finish rendering detached Effects evidence after the snapshot closes.
 
     Raises:
-        HTTPException: The Effects evidence passed the payload ceiling (413), or the
-            response's results are not current.
+        HTTPException: Effects payload exceeded the ceiling (413) or response results
+            are not current.
     """
     if isinstance(loaded, LoadedEffectsArtifact):
         return _assemble_artifact(loaded.spec, render_effects_artifact(loaded))
