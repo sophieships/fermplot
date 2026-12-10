@@ -24,31 +24,50 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
         echo "pre-commit: no type check, because backend/.venv has no ty. Run 'make backend-env'." >&2
     fi
     if [ -x "$ROOT/backend/.venv/bin/ruff" ]; then
-        staged_backend_py=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR \
-            | grep -E '^backend/(app|tests|scripts)/.*\.py$' || true)
-        if [ -n "$staged_backend_py" ]; then
+        if git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -z -- \
+            'backend/app/*.py' 'backend/tests/*.py' 'backend/scripts/*.py' \
+            | LC_ALL=C tr '\0' '\n' | grep -q .; then
+            ruff_snapshot=$(mktemp -d) || exit 1
+            trap 'rm -rf "${ruff_snapshot:?}"; exit 130' INT TERM
             ruff_bin="$ROOT/backend/.venv/bin/ruff"
-            # Lint each staged blob, not the working copy, with the same configs CI runs.
-            (
-                cd "$ROOT/backend" || exit 1
-                rc=0
-                while IFS= read -r path; do
-                    rel="${path#backend/}"
-                    git -C "$ROOT" show ":$path" \
-                        | "$ruff_bin" check -q --config pyproject.toml --stdin-filename "$rel" - || rc=1
-                    case "$rel" in
-                        app/*)
-                            git -C "$ROOT" show ":$path" \
-                                | "$ruff_bin" check -q --config ruff-clock.toml --stdin-filename "$rel" - || rc=1
-                            ;;
-                    esac
-                    git -C "$ROOT" show ":$path" \
-                        | "$ruff_bin" check -q --config ruff-engines.toml --stdin-filename "$rel" - || rc=1
-                done <<EOF
-$staged_backend_py
-EOF
-                exit "$rc"
-            ) || exit 1
+            # Export staged Python files and Ruff configs once so Ruff batches per config
+            # without reading unstaged working-tree edits.
+            mkdir -p "$ruff_snapshot/backend/alembic" \
+                && git checkout-index --ignore-skip-worktree-bits --prefix="$ruff_snapshot/" -- \
+                    backend/pyproject.toml backend/ruff-clock.toml backend/ruff-engines.toml \
+                && git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -z -- \
+                    'backend/app/*.py' 'backend/tests/*.py' 'backend/scripts/*.py' \
+                    | xargs -0 git checkout-index --ignore-skip-worktree-bits --prefix="$ruff_snapshot/" --
+            rc=$?
+            if [ "$rc" -eq 0 ]; then
+                (
+                    cd "$ruff_snapshot/backend" || exit 1
+                    lint_rc=0
+                    git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
+                        --diff-filter=ACMR --relative -z -- \
+                        'app/*.py' 'tests/*.py' 'scripts/*.py' \
+                        | xargs -0 "$ruff_bin" check -q --config pyproject.toml \
+                            --config 'lint.isort.known-first-party=["app","tests","scripts"]' -- \
+                        || lint_rc=1
+                    if git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
+                        --diff-filter=ACMR --relative -z -- 'app/*.py' \
+                        | LC_ALL=C tr '\0' '\n' | grep -q .; then
+                        git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
+                            --diff-filter=ACMR --relative -z -- 'app/*.py' \
+                            | xargs -0 "$ruff_bin" check -q --config ruff-clock.toml -- \
+                            || lint_rc=1
+                    fi
+                    git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
+                        --diff-filter=ACMR --relative -z -- \
+                        'app/*.py' 'tests/*.py' 'scripts/*.py' \
+                        | xargs -0 "$ruff_bin" check -q --config ruff-engines.toml -- \
+                        || lint_rc=1
+                    exit "$lint_rc"
+                ) || rc=1
+            fi
+            rm -rf "${ruff_snapshot:?}"
+            trap - INT TERM
+            [ "$rc" -eq 0 ] || exit 1
         fi
     fi
 fi
