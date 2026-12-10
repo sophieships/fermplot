@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command
+from app.auth import require_capability_enabled
 from app.core.authorization import (
     active_workspace,
     require_workspace_admin,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.commands import (
     apply_receipt_headers,
     require_idempotency_key,

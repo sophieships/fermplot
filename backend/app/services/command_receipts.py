@@ -13,6 +13,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.auth import require_capability_enabled
 from app.core.authorization import (
     active_workspace,
     assert_admitted_workspace_role,
@@ -20,7 +21,6 @@ from app.core.authorization import (
     system_scope_refused,
     workspace_not_found,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.digests import canonical_request_hash, signed_lock_key
 from app.core.system_identity import is_system_principal, system_principal
 from app.kernel.refusals import Refusal, RefusalKind

@@ -27,6 +27,7 @@ from app.api.refusals import (
     declare_validation_bodies,
     refusal_body,
 )
+from app.auth import PLANNING_LIMITS
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -34,7 +35,6 @@ from app.core.authorization import (
     parse_id_or_not_found,
     require_platform_admin,
 )
-from app.core.capabilities import PLANNING_LIMITS
 from app.core.commands import (
     IDEMPOTENCY_KEY_HEADER,
     apply_receipt_headers,
