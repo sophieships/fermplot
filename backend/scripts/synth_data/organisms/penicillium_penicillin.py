@@ -605,7 +605,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "rq_mean_feed_phase": round(float(np.mean(feed_rq)), 3) if feed_rq else None,
         "rq_mean_production": round(float(np.mean(production_rq)), 3) if production_rq else None,
         "peak_our_mmol_per_l_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 2),
-        "min_do_percent": round(min(r["DO (%)"] for r in rows if r["Time (h)"] > 2.0), 2),
+        "min_do_percent": result.minimum_do_percent(),
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "sample_count": len(result.sample_times_h),
     }
