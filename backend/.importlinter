@@ -68,7 +68,6 @@ allow_indirect_imports = True
 ignore_imports =
     app.core.ambr.history -> app.models.domain
     app.core.csv_processor -> app.models.domain
-    app.core.demo_access -> app.models.domain
     app.core.mail -> app.models.domain
 
 [importlinter:contract:auth-public]
