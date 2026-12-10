@@ -239,8 +239,9 @@ path-scoped lanes to run only the named files in its tree
 
 Each job specifies a GitHub-hosted runner: `ubuntu-24.04`, `ubuntu-latest`, or
 `ubuntu-24.04-arm` for the arm64 image builds in `publish-images.yml`.
-Every job in `ci.yml` uses `ubuntu-24.04`. The two bounded pull-request gate jobs
-run on separate `ubuntu-24.04` runners so integration tests have their own CPU capacity.
+Every job in `ci.yml` uses `ubuntu-24.04`. The bounded pull-request gate runs the
+static and unit checks on one runner and splits the integration files across two
+runners using the committed integration durations.
 Merge-train runs use the full-mode jobs. The backend jobs use `ubuntu-24.04`
 for compiler compatibility with `pygraphviz` 1.14.
 

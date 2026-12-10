@@ -278,6 +278,8 @@ include_hosted = true
 "Metrics ratchet" = 55
 "Pull-request gate (static, selected tests, core set)" = 380
 "Pull-request gate integration (core and selected)" = 450
+"Pull-request gate integration (core and selected) (1)" = 450
+"Pull-request gate integration (core and selected) (2)" = 450
 "Synthetic-data generator tests" = 380
 
 [ci_budget.slot_wait_p95]

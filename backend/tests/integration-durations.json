@@ -186,6 +186,7 @@
 "test_operator_membership_audit": 0.30,
 "test_organisms_api": 0.15,
 "test_ph_au_canonical_plan": 0.58,
+"test_pilot_fedbatch": 32.0,
 "test_platform_commands": 0.22,
 "test_point_override_writes": 0.61,
 "test_prepared_study_refusals": 1.32,
