@@ -140,12 +140,25 @@ describe('artifacts list', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows no status for an artifact whose data, version and display are all current', async () => {
-    list.mockResolvedValue(page([artifactRead()]));
+  it('shows Up to date for a fresh artifact and Data changed for a stale artifact', async () => {
+    list.mockResolvedValue(
+      page([
+        artifactRead(),
+        artifactRead({
+          id: ids.version,
+          title: 'Stale titer',
+          freshness: freshness({ data_state: 'stale', reasons: ['run_changed'] }),
+        }),
+      ])
+    );
     await renderWithProviders(<ArtifactsView />);
-    const row = await screen.findByRole('row', { name: /Synthetic titer/ });
-    const status = within(row).getAllByRole('cell')[3];
-    expect(status).toHaveTextContent(/^$/);
+
+    const freshRow = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
+    expect(freshRow.getByRole('cell', { name: 'Up to date' })).toBeInTheDocument();
+
+    const staleRow = within(screen.getByRole('row', { name: /Stale titer/ }));
+    expect(staleRow.getByRole('cell', { name: 'Data changed' })).toBeInTheDocument();
+    expect(staleRow.queryByText('Up to date')).not.toBeInTheDocument();
   });
 
   it('says what each artifact covers, when it was created and by whom', async () => {
