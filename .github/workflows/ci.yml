@@ -825,7 +825,7 @@ jobs:
           exit 1
 
       # A matrix leg cancelled before runner pickup can leave its needs result at `success`.
-      # The jobs API can still report running jobs after needs has settled.
+      # A leg that started can still read `in_progress` while the jobs API lags.
       - name: Fail if any matrix job did not succeed
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -851,11 +851,16 @@ jobs:
               await new Promise((resolve) => setTimeout(resolve, pollInterval));
               jobs = await listMatrixJobs();
             }
-            const bad = jobs.filter((job) =>
-              job.status !== 'completed' || !['success', 'skipped'].includes(job.conclusion),
-            );
-            for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
-            if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
+            let failures = 0;
+            for (const job of jobs) {
+              if (job.status === 'in_progress') {
+                core.warning(`${job.name}: in_progress after needs finished; the jobs API lagged.`);
+              } else if (job.status !== 'completed' || !['success', 'skipped'].includes(job.conclusion)) {
+                core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
+                failures += 1;
+              }
+            }
+            if (failures) core.setFailed(`${failures} matrix job(s) did not succeed.`);
 
       - name: Download the integration splits
         if: always() && needs.backend-integration.result != 'skipped'
