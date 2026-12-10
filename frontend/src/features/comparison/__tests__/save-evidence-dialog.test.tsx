@@ -176,7 +176,10 @@ describe('saving a Compare view as an artifact', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
-    expect(api.create.mock.calls[0][1]).toBe('async');
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'timeseries:v1' }),
+      expect.stringMatching(/^ui-/)
+    );
     expectArtifactLink(dialog);
   });
 
@@ -230,7 +233,6 @@ describe('saving a Compare view as an artifact', () => {
     );
     expect(api.create).toHaveBeenCalledWith(
       expect.objectContaining({ compare_capture: expect.any(Object) }),
-      'async',
       expect.any(String)
     );
     expect(save).toBeEnabled();
@@ -365,6 +367,9 @@ describe('saving a Compare view as an artifact', () => {
     expectArtifactLink(dialog);
     expect(within(dialog).queryByRole('button', { name: 'Save artifact' })).not.toBeInTheDocument();
     expect(api.create).toHaveBeenCalledTimes(1);
-    expect(api.create.mock.calls[0][1]).toBe('async');
+    expect(api.create).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'timeseries:v1' }),
+      expect.stringMatching(/^ui-/)
+    );
   });
 });
