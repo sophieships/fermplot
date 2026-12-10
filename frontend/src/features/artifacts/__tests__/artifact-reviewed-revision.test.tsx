@@ -78,7 +78,7 @@ describe('committing against a reviewed revision', () => {
     expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled();
   });
 
-  it('adopts the revision published by its queued new version', async () => {
+  it.each(['in place', 'after return'])('adopts its queued version %s', async (visit) => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const nextVersion = versionRead({
       id: '77777777-7777-4777-8777-777777777777',
@@ -107,7 +107,7 @@ describe('committing against a reviewed revision', () => {
       };
     });
     const user = userEvent.setup();
-    await render();
+    const view = await render();
     await user.click(await screen.findByRole('button', { name: 'New version' }));
     const dialog = screen.getByRole('dialog', { name: 'New definition' });
     const title = within(dialog).getByRole('textbox', { name: 'Title' });
@@ -117,6 +117,12 @@ describe('committing against a reviewed revision', () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
+    if (visit === 'after return') {
+      view.unmount();
+      await render();
+      await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
+      await screen.findByText('Running');
+    }
     expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update data' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();

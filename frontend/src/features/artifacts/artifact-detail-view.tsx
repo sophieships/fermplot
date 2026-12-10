@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { z } from 'zod';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -22,11 +23,13 @@ import {
 } from '@/lib/render/artifact-rendering';
 import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { humanizeCode } from '@/lib/status';
+import * as storage from '@/lib/storage';
 import {
   ArtifactKindNameSchema,
   ArtifactSpecSchema,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
+import { CountSchema, UuidSchema } from '@/lib/validation/common.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactEvidence } from './components/artifact-evidence';
@@ -111,18 +114,22 @@ function SavedEvidence({
   );
 }
 
+const QueuedCommandSchema = z.object({
+  id: UuidSchema,
+  reservedRevision: CountSchema.optional(),
+  publicationRevision: CountSchema,
+});
+
 export default function ArtifactDetailView({ artifactId }: { artifactId: string }) {
-  const { principal } = useCurrentUser();
+  const { principal, scopeKey } = useCurrentUser();
   const canEdit = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const query = useArtifact(artifactId);
-  const command = useArtifactCommand(artifactId);
   const requests = useArtifactRequests(artifactId, true);
   const [tab, setTab] = useState('results');
-  const [queuedCommand, setQueuedCommand] = useState<{
-    id: string;
-    reservedRevision?: number;
-    publicationRevision: number;
-  } | null>(null);
+  const queuedKey = storage.signedInStorageKey(scopeKey, `artifact.${artifactId}.queued-command`);
+  const [queuedCommand, setQueuedCommandState] = useState(
+    () => QueuedCommandSchema.safeParse(storage.readSessionJson(queuedKey)).data ?? null
+  );
   const [inlineVersionRevision, setInlineVersionRevision] = useState<string | null>(null);
 
   const { refetch: reload } = query;
@@ -136,11 +143,15 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const hasJobs = jobs.length > 0;
   const jobsOpen = jobs.some(isOpenRequest);
   const preparationReasonId = useId();
-  const publishedRequest = jobs.find(
-    (job) => job.id === queuedCommand?.id && job.state === 'succeeded'
-  );
+  const queuedRequest = jobs.find((job) => job.id === queuedCommand?.id);
+  const publishedRequest = queuedRequest?.state === 'succeeded' ? queuedRequest : undefined;
   const publishedRequestId = publishedRequest?.id;
   const liveArtifact = detail?.artifact;
+  const command = useArtifactCommand(artifactId, ({ result }) => {
+    if (result.kind === 'artifact_request' && liveArtifact) {
+      setQueuedCommand({ id: result.id, publicationRevision: liveArtifact.record_revision + 1 });
+    }
+  });
   const ownsLiveRevision =
     liveArtifact !== undefined &&
     (String(liveArtifact.record_revision) === inlineVersionRevision ||
@@ -159,7 +170,8 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
     if (requestJustPublished || (jobsWereOpen.current && !jobsOpen)) refetch();
     lastPublishedRequest.current = publishedRequestId;
     jobsWereOpen.current = jobsOpen;
-  }, [refetch, jobsOpen, publishedRequestId]);
+    if (queuedRequest && !isOpenRequest(queuedRequest)) storage.removeSession(queuedKey);
+  }, [refetch, jobsOpen, publishedRequestId, queuedRequest, queuedKey]);
   usePublishBreadcrumbTitle(detail?.artifact.title);
 
   if (query.isPending) {
@@ -190,14 +202,15 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const spec = ArtifactSpecSchema.safeParse(detail.head_version?.spec);
   const readOnly = artifact.state !== 'active';
 
+  function setQueuedCommand(queued: z.infer<typeof QueuedCommandSchema>) {
+    storage.writeSessionJson(queuedKey, queued);
+    setQueuedCommandState(queued);
+  }
+
   const run = async (send: () => ReturnType<typeof command.refresh>, done: string) => {
     const receipt = await send();
     if (!receipt) return;
     if (receipt.result.kind === 'artifact_request') {
-      setQueuedCommand({
-        id: receipt.result.id,
-        publicationRevision: artifact.record_revision + 1,
-      });
       toast.success('Data update queued');
       return;
     }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { ids, versionedDetail, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { sessionStore } from '@/__tests__/session-storage';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import ArtifactDetailView from '../artifact-detail-view';
@@ -47,6 +48,7 @@ export const read = artifacts.get;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStore();
   session.role = 'technician';
   read.mockResolvedValue(versionedDetail());
   artifacts.versions.mockResolvedValue({
