@@ -147,7 +147,7 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v6"
+RUN_DETAIL_REPRESENTATION = "run-detail-v7"
 
 
 class OrganismRef(BaseModel):
@@ -171,6 +171,7 @@ class RunDetail(ResponseModel):
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool
+    has_gas_source: bool
     vessel_id: UUID | None
     scale_descriptors: RunScaleDescriptors
     catalog_fingerprint: str

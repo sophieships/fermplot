@@ -37,6 +37,7 @@ import {
   runPanelGroups,
 } from '@/features/runs/lib/run-panel-data';
 import { useMetricNamesByCode } from '@/hooks/use-metric-search';
+import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { useSlotColor } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
@@ -71,6 +72,7 @@ const RunGasPanels = dynamic(
 interface DataTabProps {
   runId: string;
   dataRevision: DataRevision;
+  hasGasSource: RunDetail['has_gas_source'];
   runName: string;
   catalogFingerprint: string;
   serverRelease?: string | null;
@@ -80,6 +82,7 @@ interface DataTabProps {
 export function DataTab({
   runId,
   dataRevision,
+  hasGasSource,
   runName,
   catalogFingerprint,
   serverRelease,
@@ -554,12 +557,14 @@ export function DataTab({
           </div>
         )}
 
-        <RunGasPanels
-          runId={runId}
-          dataRevision={dataRevision}
-          variables={availableVariables}
-          slotColor={slotColor}
-        />
+        {hasGasSource && (
+          <RunGasPanels
+            runId={runId}
+            dataRevision={dataRevision}
+            variables={availableVariables}
+            slotColor={slotColor}
+          />
+        )}
 
         {(gridNotes || flagNote || censoredNote || cappedOut > 0) && (
           <p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">

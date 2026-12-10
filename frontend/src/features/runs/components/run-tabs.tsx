@@ -87,6 +87,7 @@ export function RunTabs({
         <DataTab
           runId={run.id}
           dataRevision={run.data_revision}
+          hasGasSource={run.has_gas_source}
           runName={run.name}
           catalogFingerprint={run.catalog_fingerprint}
           serverRelease={run.server_release}

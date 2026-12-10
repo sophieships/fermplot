@@ -21,6 +21,7 @@ from app.core import performance
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
 from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
+from app.models.run_gas import RunGasSource
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.data_revision import parse_data_revision_wire
 from app.schemas.run_series import RunComparisonSeries, RunDataVariable
@@ -39,7 +40,7 @@ from app.services.channel_series import (
     ChannelSeriesIdentity,
     ChannelSeriesRead,
 )
-from tests.db_doubles import FakeQuery, metric_identity
+from tests.db_doubles import FakeLookupDB, metric_identity
 
 
 def _test_acquisition(run_id):
@@ -1921,22 +1922,23 @@ class TestRunEndpointsWithMocks:
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
 
-class FakeRunMutationDB:
+class FakeRunMutationDB(FakeLookupDB):
     """DB double recording staged audit rows, flushes, commits, and refreshes."""
 
     no_autoflush = nullcontext()
 
     def __init__(self, run=None):
-        self.run = run
+        super().__init__(query_rows=[] if run is None else [run], gets={RunGasSource: ()})
         self.query_object = None
         self.audit_rows = []
         self.flushes = 0
         self.committed = False
         self.refreshed = []
 
-    def query(self, model):
+    def query(self, *entities):
+        (model,) = entities
         assert model is Run
-        self.query_object = FakeQuery([self.run] if self.run is not None else [])
+        self.query_object = super().query(*entities)
         return self.query_object
 
     def execute(self, statement):

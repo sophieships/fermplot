@@ -35100,6 +35100,10 @@
             "title": "Has Curated Generation",
             "type": "boolean"
           },
+          "has_gas_source": {
+            "title": "Has Gas Source",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -35287,6 +35291,7 @@
           "description",
           "status",
           "has_curated_generation",
+          "has_gas_source",
           "vessel_id",
           "scale_descriptors",
           "catalog_fingerprint",

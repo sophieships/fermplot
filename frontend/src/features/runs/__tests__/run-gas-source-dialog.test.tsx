@@ -17,6 +17,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const run = runDetailFixture({ data_revision: '7' });
+const declaredRun = runDetailFixture({ data_revision: '7', has_gas_source: true });
 const metrics = [
   metricFixture('air', 'Air feed', {
     quantity_kind: 'inlet_gas_flow',
@@ -108,10 +109,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function openGasSource() {
+async function openGasSource(target = run) {
   const user = userEvent.setup();
   await renderWithProviders(
-    <RunActionsMenu run={run} workspaceRole="scientist" onArchived={vi.fn()} />
+    <RunActionsMenu run={target} workspaceRole="scientist" onArchived={vi.fn()} />
   );
   await user.click(screen.getByRole('button', { name: 'More run actions' }));
   await user.click(screen.getByRole('menuitem', { name: 'Gas source' }));
@@ -227,7 +228,7 @@ it('prefills a stored declaration and marks its removed acquisition on the outle
       );
     return request(url, init);
   });
-  const user = await openGasSource();
+  const user = await openGasSource(declaredRun);
 
   expect(screen.getByLabelText('Inlet name')).toHaveValue('Air');
   expect(screen.getByLabelText('Inlet oxygen mole fraction')).toHaveValue('0.2095');
@@ -270,7 +271,7 @@ it('opens a stored declaration and shows the gas series failure inside the form'
     return request(url, init);
   });
 
-  await openGasSource();
+  await openGasSource(declaredRun);
 
   const save = screen.getByRole('button', { name: 'Save' });
   expect(screen.getByLabelText('Inlet name')).toHaveValue('Air');
