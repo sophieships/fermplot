@@ -33,6 +33,7 @@ import { eventAnnotationSeries, RUN_EVENT_SERIES_ID, runEventMarkers } from './r
 import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
 import {
   buildRunFlaggedScatterSeries,
+  buildRunIsolatedScatterSeries,
   buildRunTimeSeriesSeries,
   isFlaggedScatterSeries,
   type RunAssayOverlay,
@@ -343,7 +344,8 @@ export function buildRunTimeSeriesOption(
     theme,
     axisOrigin,
   });
-  const series = [...drawn.series, ...(eventSeries ? [eventSeries] : [])];
+  const isolated = buildRunIsolatedScatterSeries(data, drawn.series);
+  const series = [...drawn.series, ...isolated, ...(eventSeries ? [eventSeries] : [])];
 
   const yAxis = visible.axes.map((axis, index) => ({
     ...(scaleByAxisIndex[index] === 'log' ? baseLogAxis() : baseValueAxis()),

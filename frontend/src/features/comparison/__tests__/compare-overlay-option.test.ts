@@ -107,7 +107,7 @@ function runSeriesOf(option: ReturnType<typeof optionFor>) {
   );
 }
 
-function flaggedSeriesOf(option: ReturnType<typeof optionFor>) {
+function scatterSeriesOf(option: ReturnType<typeof optionFor>) {
   return seriesOf(option, { internal: false }).filter(
     (entry): entry is ScatterSeriesOption => entry.type === 'scatter'
   );
@@ -372,7 +372,7 @@ describe('buildCompareOverlayOption', () => {
   it('shows a symbol for a series with a single plottable point', () => {
     const option = optionFor([panel({ series: [runSeries({ points: [[6, 3]] })] })]);
 
-    expect(runSeriesOf(option)[0].showSymbol).toBe(true);
+    expect(scatterSeriesOf(option).map((entry) => entry.data)).toEqual([[[6, 3]]]);
   });
 
   it('counts a gap as no point, so one reading among nulls still shows', () => {
@@ -390,7 +390,7 @@ describe('buildCompareOverlayOption', () => {
       }),
     ]);
 
-    expect(runSeriesOf(option)[0].showSymbol).toBe(true);
+    expect(scatterSeriesOf(option).map((entry) => entry.data)).toEqual([[[6, 3]]]);
   });
 
   it('leaves symbols off a real curve, where they would be a band', () => {
@@ -413,7 +413,7 @@ describe('buildCompareOverlayOption', () => {
         ],
       }),
     ]);
-    const flagged = flaggedSeriesOf(option);
+    const flagged = scatterSeriesOf(option);
 
     expect(flagged.map((entry) => entry.data)).toEqual([[[6, 3]], [[12, 2]]]);
     expect(flagged[0].symbol).not.toBe(flagged[1].symbol);
@@ -618,7 +618,7 @@ describe('offline overlay quality', () => {
         ],
       }),
     ]);
-    const markers = flaggedSeriesOf(option);
+    const markers = scatterSeriesOf(option);
     expect(markers).toHaveLength(3);
     expect(markers).toMatchObject([
       { data: [[12, 2]], yAxisIndex: 0, itemStyle: { color: panelSlotColor(0, TEST_CHART_THEME) } },

@@ -1,3 +1,4 @@
+import type { ScatterSeriesOption } from 'echarts/charts';
 import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
@@ -15,6 +16,7 @@ import {
   flaggedAssaySeries,
   flaggedPointSeries,
 } from './flagged-markers';
+import { isolatedPointSeries } from './isolated-point-markers';
 import type { YAxisScale } from './metric-panel-option';
 import { drawnAxes, markerSymbolFor, seriesColorFor, showMarkers } from './run-time-series-layout';
 
@@ -231,6 +233,29 @@ export function buildRunFlaggedScatterSeries(
       yAxisIndex: placementOf(layout, variable.series_id).axisIndex,
     }));
   });
+}
+
+/** Mark isolated readings in curves whose regular symbols are hidden. */
+export function buildRunIsolatedScatterSeries(
+  data: RunDataResponse,
+  series: readonly RunChartSeries[]
+): ScatterSeriesOption[] {
+  const variables = new Map(data.variables.map((variable) => [variable.series_id, variable]));
+  return series.flatMap((entry) =>
+    entry.type === 'line' && !entry.showSymbol
+      ? isolatedPointSeries(
+          entry.data,
+          {
+            id: `__fermplot_isolated__${entry.id}`,
+            name: entry.name,
+            symbol: entry.symbol,
+            yAxisIndex: entry.yAxisIndex,
+            color: entry.itemStyle.color,
+          },
+          flaggedPointsOf(variables.get(entry.id)!)
+        )
+      : []
+  );
 }
 
 export function buildRunTimeSeriesSeries(

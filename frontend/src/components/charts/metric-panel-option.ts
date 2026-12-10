@@ -42,6 +42,7 @@ import {
   flaggedAssaySeries,
   flaggedPointSeries,
 } from './flagged-markers';
+import { isolatedPointSeries, LINE_SYMBOL_SIZE_PX } from './isolated-point-markers';
 import {
   type EventAnnotationSeries,
   eventAnnotationSeries,
@@ -411,7 +412,6 @@ export function assaySeries(
 }
 
 export const SERIES_LINE_WIDTH_PX = 1.5;
-const CURSOR_DOT_SIZE_PX = 6;
 const DIMMED_SERIES_OPACITY = 0.15;
 
 /** Solid, dashed, dotted and dash-dot, in pixels at `SERIES_LINE_WIDTH_PX`. */
@@ -471,7 +471,7 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
     // ECharts uses the line symbol for the cursor dot even with showSymbol false.
     showSymbol: false,
     symbol: 'circle',
-    symbolSize: CURSOR_DOT_SIZE_PX,
+    symbolSize: LINE_SYMBOL_SIZE_PX,
     lineStyle: dash
       ? { width: SERIES_LINE_WIDTH_PX, type: dash, cap: 'round' }
       : { width: SERIES_LINE_WIDTH_PX },
@@ -481,34 +481,6 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
       itemStyle: { color, borderColor: theme.card, borderWidth: 1.5 },
     },
   };
-}
-
-function isolatedPointSeries(
-  entry: MetricPanelSeriesInput,
-  theme: ChartTheme
-): ScatterSeriesOption[] {
-  const { points, flaggedPoints } = entry;
-  const flagged = new Set(flaggedPoints.map(({ hours, value }) => `${hours}:${value}`));
-  const data = points.flatMap(([hours, value], index) => {
-    if (value === null || points[index - 1]?.[1] != null || points[index + 1]?.[1] != null)
-      return [];
-    // Preserve the hollow marker already drawn for a flagged reading.
-    if (flagged.has(`${hours}:${value}`)) return [];
-    return [[hours, value]];
-  });
-  if (data.length === 0) return [];
-  return [
-    {
-      name: entry.name,
-      type: 'scatter',
-      data,
-      symbol: 'circle',
-      symbolSize: CURSOR_DOT_SIZE_PX,
-      silent: true,
-      tooltip: { show: false },
-      itemStyle: { color: panelSlotColor(entry.slot, theme), opacity: 1 },
-    },
-  ];
 }
 
 function plottedValueExtent(
@@ -682,7 +654,11 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     series: [
       ...plotted.map((entry) => dimSeries(lineSeries(entry, theme), entry.dimmed)),
       ...plotted.flatMap((entry) =>
-        isolatedPointSeries(entry, theme).map((series) => dimSeries(series, entry.dimmed))
+        isolatedPointSeries(
+          entry.points,
+          { name: entry.name, color: panelSlotColor(entry.slot, theme) },
+          entry.flaggedPoints
+        ).map((series) => dimSeries(series, entry.dimmed))
       ),
       ...plotted.flatMap((entry) =>
         assaySeries(entry, theme).map((series) => dimSeries(series, entry.dimmed))
