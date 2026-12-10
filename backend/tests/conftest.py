@@ -6,6 +6,7 @@ import tempfile
 from contextlib import ExitStack
 from datetime import timedelta
 from functools import cache
+from importlib import import_module
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -70,9 +71,10 @@ else:
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
 os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
 
-# The app selects its middleware at import time, before fixtures change ENV.
+# Freeze middleware in production mode before fixtures change ENV. Fixture imports
+# keep test selection scoped to the tests that use the app.
 os.environ["ENV"] = "production"
-from app.main import app  # noqa: E402
+import_module("app.main")
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -291,6 +293,7 @@ def client():
         import magic  # noqa: F401
     except ImportError as exc:
         pytest.skip(f"libmagic not available: {exc}")
+    from app.main import app
 
     return TestClient(app)
 
@@ -382,6 +385,7 @@ def api_client():
     from app.core.auth import require_auth
     from app.core.authorization import get_authorization_context
     from app.db.database import get_db, get_scientific_db
+    from app.main import app
 
     restore = dict(app.dependency_overrides)
     stack = ExitStack()

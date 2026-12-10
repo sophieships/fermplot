@@ -464,6 +464,7 @@ def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(cach
 
 SCORING_TESTS = [
     "backend/tests/test_analysis_scoring.py",
+    "backend/tests/test_analysis_scoring_campaigns.py",
     "backend/tests/test_synth_analysis_scoring.py",
 ]
 
@@ -481,9 +482,7 @@ SCORING_TESTS = [
         "backend/scripts/analysis_scoring/tolerances.json",
     ],
 )
-def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_test(
-    cached_backend_graph, path
-):
+def test_scoring_changes_select_scoring_tests(cached_backend_graph, path):
     _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert [
