@@ -38,9 +38,7 @@ class SpecificRateTerms:
     closing_balance: SpeciesBalance
 
 
-def _biomass_exposure(
-    cells: _Species, start: float, end: float, *, allow_zero: bool = False
-) -> tuple[Series, Sequence[float]]:
+def _biomass_exposure(cells: _Species, start: float, end: float) -> tuple[Series, Sequence[float]]:
     vessel = cells.vessel
     check_span(vessel.series, Channel.VOLUME, None, start, end, vessel.gap)
     clock = knots(start, end, vessel.clock, cells.concentration.times_hours)
@@ -49,15 +47,13 @@ def _biomass_exposure(
         amount = cells.amount(time)
         if not math.isfinite(amount):
             raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species, time=time)
-        if amount < 0 or (amount == 0 and not allow_zero):
+        if amount < 0:
             raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species, time=time)
         amounts.append(amount)
     series = Series(clock, amounts)
     cumulative = trapezoid(series)
     if not math.isfinite(cumulative[-1]):
         raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species)
-    if cumulative[-1] <= 0 and not allow_zero:
-        raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species)
     return series, cumulative
 
 
@@ -99,7 +95,7 @@ def viable_cell_exposure(
         if len(times) < MIN_BALANCE_OBSERVATIONS:
             return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species="biomass")
         start, end = times[0], times[-1]
-        _, cumulative = _biomass_exposure(cells, start, end, allow_zero=True)
+        _, cumulative = _biomass_exposure(cells, start, end)
         density = Series(times, [cells.in_broth(time) for time in times])
         integrated_density = trapezoid(density)[-1]
         if not math.isfinite(integrated_density):
@@ -156,7 +152,10 @@ def specific_rate_terms(
         times = knots(start, end, species_times, biomass_times)
         if opening is not None and opening.time_hours != start:
             opening = None
-        exposure = _exposure_at(times, *_biomass_exposure(cells, start, end))
+        biomass_amounts, cumulative = _biomass_exposure(cells, start, end)
+        if cumulative[-1] <= 0:
+            return Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=biomass)
+        exposure = _exposure_at(times, biomass_amounts, cumulative)
         steps = []
         balance = None
         for left, right in pairwise(times):

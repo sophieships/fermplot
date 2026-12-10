@@ -80,6 +80,67 @@ def test_fitted_specific_rate_reads_exposure_at_species_observations():
     assert _value(mean) == pytest.approx(0.0800)
 
 
+@pytest.mark.core
+def test_specific_rates_integrate_a_zero_first_biomass_knot():
+    assays = [(0, 0), (1, 2), (2, 4)]
+    inputs = {
+        "volume": [(0, 2), (0.5, 2), (1, 2), (1.5, 2), (2, 2)],
+        "biomass": assays,
+        "species": assays,
+    }
+    mean = _evaluate("mean_specific_rate:v1", inputs, gap=0.5, direction="formation")
+    fitted = _evaluate("specific_rate:v1", inputs, gap=0.5, direction="formation")
+
+    exposure_at_one = ((0 + 2) + (2 + 4)) * 0.5 / 2
+    exposure_at_two = exposure_at_one + ((4 + 6) + (6 + 8)) * 0.5 / 2
+    formation_at_one = 2 * 2
+    formation_at_two = 4 * 2
+    exposure_sum = exposure_at_one + exposure_at_two
+    formation_sum = formation_at_one + formation_at_two
+    cross_products = exposure_at_one * formation_at_one + exposure_at_two * formation_at_two
+    exposure_squares = exposure_at_one**2 + exposure_at_two**2
+    slope = (3 * cross_products - exposure_sum * formation_sum) / (
+        3 * exposure_squares - exposure_sum**2
+    )
+    assert _value(mean) == formation_at_two / exposure_at_two
+    assert _value(fitted) == pytest.approx(slope)
+
+
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_specific_rates_integrate_a_zero_interior_biomass_knot(method):
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 2), (1, 2), (2, 2)],
+            "biomass": [(0, 2), (1, 0), (2, 2)],
+            "species": [(0, 0), (1, 1), (2, 2)],
+        },
+        direction="formation",
+    )
+    assert _value(result) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+@pytest.mark.parametrize(
+    "biomass",
+    [
+        pytest.param([(0, 0), (1, 0), (2, 0)], id="zero-exposure"),
+        pytest.param([(0, 2), (1, -1), (2, 2)], id="negative-knot"),
+    ],
+)
+def test_specific_rates_refuse_zero_exposure_and_negative_biomass(method, biomass):
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 2), (1, 2), (2, 2)],
+            "biomass": biomass,
+            "species": [(0, 0), (1, 1), (2, 2)],
+        },
+        direction="formation",
+    )
+    assert (result.outcome, result.reason, result.value) == ("missing", "non_positive_amount", None)
+
+
 def test_specific_rate_exposure_follows_the_lower_volume_after_a_sample():
     points: dict[BalanceRole, list[tuple[float, float]]] = {
         "volume": [(0, 1.0), (1, 1.0), (2, 0.5), (4, 0.5)],
