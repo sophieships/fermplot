@@ -87,12 +87,12 @@ backend/app/auth/authorization.py::parse_id_or_not_found
 backend/app/auth/authorization.py::reject_system_principal
 backend/app/auth/authorization.py::require_platform_admin
 backend/app/auth/capabilities.py::require_capability_enabled
+backend/app/auth/delegated_credentials.py::assert_credential_undisturbed
+backend/app/auth/delegated_credentials.py::assert_workspace_resource_mode
+backend/app/auth/delegated_credentials.py::restrict_delegated_resources
 backend/app/auth/delegated_policy.py::enforce_delegated_policy
 backend/app/auth/delegated_policy.py::presented_delegated_secret
 backend/app/auth/delegated_policy.py::resolve_delegated_request
-backend/app/core/delegated_credentials.py::assert_credential_undisturbed
-backend/app/core/delegated_credentials.py::assert_workspace_resource_mode
-backend/app/core/delegated_credentials.py::restrict_delegated_resources
 backend/app/core/identity_reads.py::identity_read
 backend/app/services/artifact_errors.py::ArtifactPreparationError
 backend/app/services/artifact_markdown.py::prepare_markdown

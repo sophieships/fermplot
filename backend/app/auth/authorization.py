@@ -10,7 +10,7 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
 
 from app.auth.authentication import require_auth, resolve_workspace_context, session_is_live
-from app.core.delegated_credentials import (
+from app.auth.delegated_credentials import (
     delegated_credential_is_live,
     restrict_delegated_resources,
 )

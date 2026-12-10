@@ -6,7 +6,7 @@ backend/app/api/endpoints/response_preview.py::_cancel
 backend/app/api/endpoints/response_preview.py::_release
 backend/app/api/endpoints/response_preview.py::_release
 backend/app/api/upload_files.py::cleanup_upload_file
-backend/app/core/delegated_credentials.py::record_last_use
+backend/app/auth/delegated_credentials.py::record_last_use
 backend/app/core/mail.py::send_email
 backend/app/db/adopt_canonical_units.py::main
 backend/app/db/bootstrap_admin.py::bootstrap_admin

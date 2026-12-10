@@ -28,8 +28,6 @@ from app.models.domain import (
 from app.schemas.auth import DelegatedGrant, Principal
 
 SECRET_BYTES = 32
-DEFAULT_TTL_DAYS = 30
-MAXIMUM_TTL_DAYS = 90
 MAXIMUM_ACTIVE_PER_USER_WORKSPACE = 20
 CREDENTIAL_LIST_LIMIT = 100
 DEFAULT_LAST_USE_INTERVAL_SECONDS = 3600

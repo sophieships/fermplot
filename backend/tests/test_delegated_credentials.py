@@ -17,15 +17,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.auth import (
-    presented_delegated_secret,
-    resolve_delegated_request,
-    selects_delegated_authentication,
-)
-from app.core.delegated_credentials import (
     issue_secret,
     looks_delegated,
+    presented_delegated_secret,
+    resolve_delegated_request,
     resource_denied_error,
     restrict_delegated_resources,
+    selects_delegated_authentication,
 )
 from app.core.delegated_inventory import ALLOWED_OPERATIONS, allowance_for, granted_operations
 from app.core.rate_limit import _request_budget_key

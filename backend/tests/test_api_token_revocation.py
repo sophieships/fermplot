@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import runs as runs_endpoint
-from app.core.delegated_credentials import (
+from app.auth import (
     LOCK_TIMEOUT_MS,
     InvalidDelegatedCredential,
     load_live_credential,
