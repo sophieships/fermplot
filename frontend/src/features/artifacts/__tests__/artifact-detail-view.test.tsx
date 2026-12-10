@@ -116,7 +116,7 @@ describe('artifact evidence', () => {
     expect(
       await screen.findByTitle('Data unavailable: a consumed run was archived')
     ).toBeInTheDocument();
-    expect(screen.getByTestId('chart')).toBeInTheDocument();
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
   });
 
   it('says a citation was archived, never that its evidence was deleted', async () => {
