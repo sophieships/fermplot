@@ -9,7 +9,8 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
 
 ## Contract Summary
 
-- The endpoint compares persisted numeric `Measurement` rows for existing runs.
+- The endpoint compares numeric channel readings and independent assay results for
+  the selected runs.
 - `run_ids` is required, deduplicated in request order, and capped at 12 runs.
 - `metrics` is optional. When provided, values match joined `MeasurementType.code`;
   metadata `variable_name` is only a fallback for legacy rows that cannot be joined
@@ -23,15 +24,12 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   `times` measured from the selected occurrence;
   under `alignment=absolute` the x-axis is `timestamps`, so the anchor rewrites nothing
   and the rules below do not apply, though a run missing it still warns.
-  A series is returned only when every one of its points carries a persisted
-  `ts_utc`; any other series is excluded from `series` and listed in
-  `missing_series` with a reason. A run without the requested anchor emits
+  A channel series needs an absolute timestamp for every point. Assay points use the
+  [sample placement rules](#assay-series). A run without the requested anchor emits
   `missing_anchor` in warn mode, and its entries in the returned `missing_series`
-  carry that reason. A series holding a point with no `ts_utc` emits
-  `missing_absolute_timestamps` and carries that reason. No point is ever re-expressed in another frame and returned on the
-  same axis.
-- `phase_filter` is optional. When provided, the endpoint filters measurements through
-  persisted `ProcessPhase` intervals. Runs without the requested phase are retained as
+  carry that reason.
+- `phase_filter` is optional. When provided, the endpoint filters channel readings and
+  samples through persisted `ProcessPhase` intervals. Runs without the requested phase are retained as
   missing series and emit `missing_phase` warnings in warn mode.
 - `requested_unit` is optional. The endpoint does not convert values; incompatible or
   unhandled requested units emit `unsafe_conversion` warnings.
@@ -47,20 +45,22 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
   `anchor_relative`, `run_relative`, or `absolute`. In Compare, `anchor_event_type`
   carries the selected kind code whenever an anchor was applied.
 - `alignment.x_field` names the column a client plots on x: `times` for
-  `alignment=relative`, `timestamps` for `alignment=absolute`. The backend does not
-  synthesize timestamps from run starts; points with no persisted `ts_utc` are retained
-  with a null `timestamps` entry and a `missing_absolute_timestamps` warning.
-- `max_points_per_series` applies independently to each run/metric series. Downsampled
+  `alignment=relative`, `timestamps` for `alignment=absolute`. Channel series need
+  timestamps supplied by the channel reader for clock alignment.
+- `max_points_per_series` applies independently to each series. Downsampled
   series include `downsampled: true` and a warning.
 - `missing_series` lists requested or discovered run/metric pairs the response does not
   plot. Its `reason` is a closed contract value: `no_numeric_measurements`,
-  `missing_anchor`, or `missing_absolute_timestamps`.
+  `missing_anchor`, `missing_absolute_timestamps`, `missing_relative_time`, or
+  `ineligible_observations`.
 - Warning payloads use the canonical `AnalysisWarning` shape from the audit snapshot
   module: `code`, `message`, and structured `detail`.
 - Warning order is not contractual.
 - Warning codes are closed contract values: `unit_mismatch`, `basis_mismatch`,
   `method_mismatch`, `missing_anchor`, `missing_phase`, `unsafe_conversion`,
-  `series_downsampled`, `missing_absolute_timestamps`, and `non_numeric_skipped`.
+  `series_downsampled`, `missing_absolute_timestamps`, `missing_relative_time`,
+  `non_numeric_skipped`, `legacy_metric_identity`, `metadata_incomplete`, and
+  `no_curated_measurements`.
 - `unit_mismatch` means the observed runs disagree with each other for a metric.
   `unsafe_conversion` means `requested_unit` cannot be honored automatically,
   including when no observed unit was recorded.
@@ -90,7 +90,7 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
 ## Response Shape
 
 The response echoes the normalized request, includes ordered run summaries, lists
-available metrics, and returns sparse `series` plus non-fatal `warnings`. One series,
+available metrics, and returns sparse `series` plus non-fatal `warnings`. One channel series,
 without its descriptor and identifiers:
 
 ```json
@@ -114,6 +114,40 @@ without its descriptor and identifiers:
   "median_interval_hours": 0.5,
   "gap_after": [false, false],
   "original_point_count": 2,
+  "downsampled": false,
+  "frame": "run_relative",
+  "anchor_event_type": null
+}
+```
+
+`assay_series` is omitted when empty. Each entry carries a descriptor, series ID and
+acquisition ID. One entry, with those three fields omitted:
+
+```json
+{
+  "run_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "variable_name": "glucose",
+  "variable_display_name": "Glucose",
+  "unit": "g/L",
+  "sample_ids": ["cccccccc-cccc-cccc-cccc-cccccccccccc"],
+  "sample_codes": ["S-12"],
+  "sample_names": ["12 h sample"],
+  "observation_origins": [
+    {
+      "kind": "assay_result",
+      "data_source_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      "sample_id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+      "measurement_type_id": "dddddddd-dddd-dddd-dddd-dddddddddddd"
+    }
+  ],
+  "times": [12.0],
+  "source_time_hours": [12.0],
+  "timestamps": [null],
+  "values": [2.0],
+  "qualities": ["good"],
+  "summary": {"last": 2.0, "min": 2.0, "max": 2.0, "mean": 2.0, "last_tie_count": 1},
+  "median_interval_hours": null,
+  "original_point_count": 1,
   "downsampled": false,
   "frame": "run_relative",
   "anchor_event_type": null
@@ -211,7 +245,7 @@ the delivery amendment below.
 - A run or series that cannot be transformed to the requested anchor is
   **excluded** from the aligned result, with a structured, machine-readable
   reason identifying the run, the series, and why the transform was impossible —
-  a missing anchor, or points with no persisted absolute timestamp. Exclusion
+  a missing anchor, or points with no usable absolute timestamp. Exclusion
   with a stated reason replaces silent retention in a different frame.
 - The reason is carried in the existing `missing_series` and `AnalysisWarning`
   vocabulary of this contract rather than a new parallel channel. Warning codes
@@ -239,31 +273,22 @@ they are computed with.
   the persisted run-relative value, `absolute` when `alignment=absolute` positions
   the series on `timestamps`. `anchor_event_type` carries the anchor kind code
   when the frame is `anchor_relative`.
-- With an event anchor, every point transforms from its own persisted instant:
+- With an event anchor, every channel point transforms from its own instant:
   `times[i] = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc` is not
   placed on that axis by any other route, and the series holding it is excluded
-  whole. The comparison derives no instant of its own: a run origin is persisted
-  state, and the rows it can place are placed by the pipeline, not here. The
-  recovery is to give the run those instants — declaring a run origin through
+  whole. The channel reader supplies the instants. Declaring a run origin through
   `PATCH /api/runs/{run_id}` projects the run's relative-frame rows onto it and
   persists their `ts_utc`, per the run-origin delivery amendment in
   `docs/contracts/source-interpretation.md`; rows that stay NULL after that are
   rows no origin can place, and they keep the source file's own frame.
-- `RunComparisonMissingReason` is closed: `no_numeric_measurements`,
-  `missing_anchor`, `missing_absolute_timestamps`. The last two are exclusions from
-  an aligned result, not an empty read; the run keeps its summary, its
-  `input_revisions` entry, and its entry in `metrics.run_ids`.
-- `missing_absolute_timestamps` joins the `compatibility_mode: strict` rejection
+- A run excluded from alignment keeps its run summary and `input_revisions` entry.
+- `missing_absolute_timestamps` and `missing_relative_time` are in the
+  `compatibility_mode: strict` rejection
   set, alongside `unit_mismatch`, `basis_mismatch`, `method_mismatch`,
   `missing_anchor`, `missing_phase`, and `unsafe_conversion`.
-- `alignment=absolute` and `alignment=relative` without an anchor keep the semantics
-  stated in the Contract Summary. An absolute point with no `ts_utc` is still
-  retained with a null `timestamps` entry and still warns: it is absent from that axis rather
-  than re-expressed in a second frame, so the single-frame rule does not reach it.
-  What changed for absolute alignment is only that its warning now rejects in strict
-  mode.
-- The anchor transform, and therefore the exclusions, apply under
-  `alignment=relative` only. An absolute request positions every point on `ts_utc`,
+- Clock alignment excludes a series when any of its points lacks an absolute timestamp.
+- The anchor transform applies under `alignment=relative` only.
+  An absolute request positions points on their timestamps,
   where an anchor has no axis to rewrite; applying one there would drop a series the
   clock axis can still place. Such a request still resolves the anchor and still
   emits `missing_anchor` for a run that lacks it.
@@ -326,15 +351,13 @@ source-unit exclusions are counted separately before quality or numeric
 selection. `missing_series` may contain several descriptors for a run/metric,
 and the closed missing-reason vocabulary adds `ineligible_observations`.
 
-An event-relative view records the actual selected event ID, type, and instant
-and transforms each point from its persisted absolute timestamp. Both absolute
-and event-relative alignment now exclude an entire full series when any selected
-plottable observation lacks the required absolute timestamp, even if retention
-would omit that observation. This supersedes the earlier absolute-alignment rule
-that retained a partially placeable series. Independent acquisitions in the same
-run remain separately placeable; exclusion of one cannot remove another whose
-coordinates are complete. Negative aligned times are valid. Native acquisition
-origin remains unchanged by either display transform.
+An event-relative view records the actual selected event ID, type, and instant.
+Channel points transform from the channel reader's timestamps. Assay points use
+the [sample placement rules](#assay-series). Clock and event alignment exclude an
+entire series when any selected numeric point lacks the required timestamp, even
+if reduction would omit that point. Each acquisition is evaluated separately.
+Negative aligned times are valid. Native acquisition origin remains unchanged by
+either display transform.
 
 A series with a source-relative native origin can carry `source_display_name` beside
 its descriptor. Compare reads the uploaded filename and appends the saved worksheet
@@ -405,6 +428,11 @@ The mean uses the [run-list summation rule](run-data.md#run-list-readers).
 shares it, `last` is null and the final column shows "N tied", following `last:v1`.
 `summary` is null when the series has no eligible numeric readings.
 
+Assay series use the same summary rules. If any sample has no native elapsed time,
+the latest sample is determined in the comparison frame. A run and metric with both a
+channel series and an assay series has multiple series, so its summary columns withhold
+the value.
+
 The "at t" column uses eligible full-resolution observations in the series' hour frame.
 Event alignment measures hours from the anchor. Clock alignment measures hours from the run origin.
 Independent assays use the sample collection time and the run-data assay eligibility rules.
@@ -426,6 +454,33 @@ Metric codes cannot contain control characters. `at_time_results` returns one ce
 per requested hour, metric, and run. The columns share the chart's input revisions, catalog,
 and alignment. They leave the chart fingerprint unchanged. Unfiltered requests also list
 eligible timed assay metrics without a channel series identity in `assay_metrics` for the picker.
+
+## Assay series
+
+`assay_series` contains canonical numeric results from assay acquisitions. An offline
+metric recorded in a time-series acquisition remains a channel series. Assay selection
+uses the same eligibility and quality filters as [run data](run-data.md#assay-results-in-the-response).
+Censored results count as `result_censored` exclusions. A requested phase filters
+samples by the phase bounds on every recorded clock.
+
+The collection instant is the stored timestamp when present. An hours-only sample
+uses its stored hours measured from the run origin, whether declared or derived.
+Hours outside the timestamp range have no collection instant.
+
+| Frame | Coordinate | Reason when a point cannot be placed |
+| --- | --- | --- |
+| `run_relative` | Stored sample hours, or collection instant measured from the run origin | `missing_relative_time` |
+| `anchor_relative` | Collection instant measured from the selected timed anchor | `missing_anchor` or `missing_absolute_timestamps` |
+| `absolute` | Collection instant in `timestamps`. `times` carries run hours when available. | `missing_absolute_timestamps` |
+
+If any selected numeric sample cannot be placed, Compare excludes the whole series.
+`missing_series` identifies the acquisition and reason. The corresponding warning
+reports the number of unplaced samples for a series with missing coordinates.
+
+The point columns carry the sample ID, code, optional name, and stored observation
+origin. `source_time_hours` is the stored sample coordinate. Points are ordered by
+the plotted coordinate and then sample ID. Each assay series follows
+`max_points_per_series` using the same reduction as a channel series.
 
 ## Cohort summary metric selection
 

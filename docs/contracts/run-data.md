@@ -346,6 +346,8 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
   `result_censored` in `assay_eligibility_exclusions`.
 - `assay_results` and `assay_result_total` never hold a censored result. Thus no reader
   of the eligible results takes a bound for a number.
+- [Compare](run-comparison.md#assay-series) uses the same assay eligibility and quality
+  filters for its numeric points from assay acquisitions.
 - The run panels and the overlay draw a censored result at its bound with the censored
   marker.
 - The response holds at most 5,000 samples, 5,000 eligible assay results and 5,000

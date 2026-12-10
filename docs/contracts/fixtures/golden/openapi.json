@@ -25978,6 +25978,7 @@
               "no_numeric_measurements",
               "missing_anchor",
               "missing_absolute_timestamps",
+              "missing_relative_time",
               "ineligible_observations"
             ],
             "title": "Reason",
@@ -33085,6 +33086,252 @@
         "title": "RunComparisonAlignment",
         "type": "object"
       },
+      "RunComparisonAssaySeries": {
+        "description": "Canonical assay values and their sample coordinates in one comparison frame.",
+        "properties": {
+          "acquisition_id": {
+            "description": "Expose the acquisition independently of its opaque series key.",
+            "format": "uuid",
+            "readOnly": true,
+            "title": "Acquisition Id",
+            "type": "string"
+          },
+          "anchor_event_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Event Type"
+          },
+          "descriptor": {
+            "$ref": "#/components/schemas/SeriesDescriptor"
+          },
+          "downsampled": {
+            "default": false,
+            "title": "Downsampled",
+            "type": "boolean"
+          },
+          "frame": {
+            "enum": [
+              "anchor_relative",
+              "run_relative",
+              "absolute"
+            ],
+            "title": "Frame",
+            "type": "string"
+          },
+          "median_interval_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Interval Hours"
+          },
+          "observation_origins": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "assay_result": "#/components/schemas/AssayObservationOrigin",
+                  "manual_entry": "#/components/schemas/ManualObservationOrigin",
+                  "source_cell": "#/components/schemas/SourceCellOrigin"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SourceCellOrigin"
+                },
+                {
+                  "$ref": "#/components/schemas/AssayObservationOrigin"
+                },
+                {
+                  "$ref": "#/components/schemas/ManualObservationOrigin"
+                }
+              ]
+            },
+            "title": "Observation Origins",
+            "type": "array"
+          },
+          "original_point_count": {
+            "title": "Original Point Count",
+            "type": "integer"
+          },
+          "qualities": {
+            "items": {
+              "enum": [
+                "good",
+                "suspect",
+                "bad"
+              ],
+              "type": "string"
+            },
+            "title": "Qualities",
+            "type": "array"
+          },
+          "reading_notes": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/OutsideCalibratedSpanNote"
+              },
+              "type": "array"
+            },
+            "title": "Reading Notes",
+            "type": "object"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sample_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample Codes",
+            "type": "array"
+          },
+          "sample_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Sample Ids",
+            "type": "array"
+          },
+          "sample_names": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sample Names",
+            "type": "array"
+          },
+          "series_id": {
+            "description": "Identify the acquisition and complete scientific view of this sequence.",
+            "readOnly": true,
+            "title": "Series Id",
+            "type": "string"
+          },
+          "source_time_hours": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Source Time Hours",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeriesSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "times": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Times",
+            "type": "array"
+          },
+          "timestamps": {
+            "items": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Timestamps",
+            "type": "array"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Values",
+            "type": "array"
+          },
+          "variable_display_name": {
+            "title": "Variable Display Name",
+            "type": "string"
+          },
+          "variable_name": {
+            "title": "Variable Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "descriptor",
+          "run_id",
+          "variable_name",
+          "variable_display_name",
+          "unit",
+          "sample_ids",
+          "sample_codes",
+          "sample_names",
+          "observation_origins",
+          "times",
+          "source_time_hours",
+          "timestamps",
+          "values",
+          "qualities",
+          "summary",
+          "median_interval_hours",
+          "original_point_count",
+          "downsampled",
+          "frame",
+          "anchor_event_type",
+          "series_id",
+          "acquisition_id"
+        ],
+        "title": "RunComparisonAssaySeries",
+        "type": "object"
+      },
       "RunComparisonMetric": {
         "description": "Metric available across at least one compared run.",
         "properties": {
@@ -33156,6 +33403,7 @@
               "no_numeric_measurements",
               "missing_anchor",
               "missing_absolute_timestamps",
+              "missing_relative_time",
               "ineligible_observations"
             ],
             "title": "Reason",
@@ -33551,7 +33799,7 @@
         "type": "object"
       },
       "RunComparisonResponse": {
-        "description": "Backend-backed comparison payload using persisted sparse measurements.",
+        "description": "Backend-backed comparison of sparse channel and assay observations.",
         "properties": {
           "alignment": {
             "$ref": "#/components/schemas/RunComparisonAlignment"
@@ -33575,6 +33823,13 @@
               "$ref": "#/components/schemas/RunComparisonMetric"
             },
             "title": "Assay Metrics",
+            "type": "array"
+          },
+          "assay_series": {
+            "items": {
+              "$ref": "#/components/schemas/RunComparisonAssaySeries"
+            },
+            "title": "Assay Series",
             "type": "array"
           },
           "at_time_results": {
@@ -71645,7 +71900,7 @@
     },
     "/api/runs/compare": {
       "post": {
-        "description": "Compare persisted sparse time-series measurements across runs.",
+        "description": "Compare sparse channel and assay observations across runs.",
         "operationId": "compare_runs_api_runs_compare_post",
         "parameters": [
           {

@@ -1,0 +1,305 @@
+"""Prepare independent assay results in the comparison's per-run coordinate views."""
+
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from math import isfinite
+from typing import cast
+from uuid import UUID
+
+import numpy as np
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from app.core.elapsed import elapsed_hours
+from app.core.quality import DEFAULT_QUALITY_FILTER, MeasurementQuality, validate_quality_value
+from app.models.domain import Acquisition, AssayResult, Sample, Unit
+from app.schemas.series import SeriesDescriptor, SeriesSummary
+from app.services.audit_snapshots import AnalysisWarningCode
+from app.services.channel_decimation import decimate_series
+from app.services.channel_summaries import summarize_readings
+from app.services.run_companions import (
+    AssayDescriptors,
+    admitted_assays,
+    assay_eligibility_rows,
+    assay_quality_rows,
+    assay_selection,
+    sample_in_phase,
+)
+from app.services.run_frame_hours import sample_instant, sample_run_hours
+from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
+from app.services.series_queries import PreparedMissingSeries, PreparedSeriesRead
+
+type _AssayKey = tuple[str, str, UUID, int | None, UUID | None, str | None]
+
+
+@dataclass(frozen=True, slots=True)
+class AssayPoint:
+    """One placed canonical assay value with its stored sample and result identities."""
+
+    sample_id: UUID
+    sample_code: str
+    sample_name: str | None
+    origin: dict[str, str | int]
+    time: float | None
+    source_hours: float | None
+    run_hours: float | None
+    timestamp: datetime | None
+    value: float
+    quality: MeasurementQuality
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedAssaySeries:
+    """One assay acquisition and metric with reduced, aligned observations."""
+
+    descriptor: SeriesDescriptor
+    run_id: str
+    variable_name: str
+    variable_display_name: str
+    points: tuple[AssayPoint, ...]
+    summary: SeriesSummary | None
+    median_interval_hours: float | None
+    original_point_count: int
+
+
+@dataclass(slots=True)
+class _AssayGroup:
+    descriptor: SeriesDescriptor
+    run_id: str
+    code: str
+    name: str
+    points: list[AssayPoint] = field(default_factory=list)
+    non_numeric_count: int = 0
+    missing_point_count: int = 0
+
+    def add(self, result: AssayResult, sample: Sample) -> None:
+        value = result.canonical_value_numeric
+        if value is None or not isfinite(value):
+            self.non_numeric_count += 1
+            return
+        view = self.descriptor.view
+        source_hours = sample.sample_time_hours
+        if source_hours is not None and not isfinite(source_hours):
+            source_hours = None
+        instant = sample_instant(source_hours, sample.sample_ts_utc, view.run_origin_ts_utc)
+        hours = sample_run_hours(source_hours, sample.sample_ts_utc, view.run_origin_ts_utc)
+        if (instant if view.frame != "run_relative" else hours) is None:
+            self.missing_point_count += 1
+            return
+        time = (
+            elapsed_hours(cast(datetime, instant), view.anchor_ts_utc)
+            if view.anchor_ts_utc is not None
+            else hours
+        )
+        origin = result.observation_origin
+        assert origin is not None
+        self.points.append(
+            AssayPoint(
+                sample.id,
+                sample.sample_code,
+                sample.sample_name,
+                origin,
+                time,
+                source_hours,
+                hours,
+                instant,
+                value,
+                validate_quality_value(result.quality),
+            )
+        )
+
+    def _reduce(self, budget: int) -> PreparedAssaySeries:
+        points = self.points
+        if self.descriptor.view.frame == "absolute":
+            points.sort(key=lambda point: (cast(datetime, point.timestamp), point.sample_id))
+            zero = cast(datetime, points[0].timestamp)
+            x = np.array([elapsed_hours(cast(datetime, point.timestamp), zero) for point in points])
+        else:
+            points.sort(key=lambda point: (cast(float, point.time), point.sample_id))
+            x = np.array([point.time for point in points], dtype=np.float64)
+        values = np.array([point.value for point in points])
+        usable = np.array([point.quality in DEFAULT_QUALITY_FILTER for point in points])
+        native_hours = x
+        if all(point.run_hours is not None for point in points):
+            native_hours = np.array([point.run_hours for point in points], dtype=np.float64)
+        summary = summarize_readings(native_hours[usable], values[usable])
+        reduction = decimate_series(x, values, budget)
+        return PreparedAssaySeries(
+            self.descriptor,
+            self.run_id,
+            self.code,
+            self.name,
+            tuple(points[index] for index in reduction.indices),
+            summary,
+            reduction.median_interval_hours,
+            reduction.original_point_count,
+        )
+
+    def prepare(
+        self,
+        prepared: PreparedSeriesRead,
+        diagnostics: list[SeriesDiagnostic],
+    ) -> PreparedAssaySeries | PreparedMissingSeries:
+        detail = dict(
+            run_id=self.run_id,
+            variable_name=self.code,
+            acquisition_id=str(self.descriptor.acquisition.id),
+        )
+        label = f"Assay series '{self.code}' for run '{self.run_id}'"
+        if self.non_numeric_count:
+            diagnostics.append(
+                series_diagnostic(
+                    AnalysisWarningCode.NON_NUMERIC_SKIPPED,
+                    f"Skipped {self.non_numeric_count} assay result(s) for '{self.code}' "
+                    "without numeric canonical values.",
+                    **detail,
+                )
+            )
+        if not self.points and not self.missing_point_count:
+            return PreparedMissingSeries(
+                self.run_id, self.code, self.descriptor, "no_numeric_measurements"
+            )
+        view = self.descriptor.view
+        if prepared.event_alignment is not None and view.anchor_ts_utc is None:
+            return PreparedMissingSeries(self.run_id, self.code, self.descriptor, "missing_anchor")
+        if self.missing_point_count:
+            code = (
+                AnalysisWarningCode.MISSING_RELATIVE_TIME
+                if view.frame == "run_relative"
+                else AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS
+            )
+            reason = (
+                "lack usable run hours"
+                if view.frame == "run_relative"
+                else "have neither a timestamp nor hours that can be placed on the run origin"
+            )
+            diagnostics.append(
+                series_diagnostic(
+                    code,
+                    f"{label} is excluded because {self.missing_point_count} sample(s) {reason}.",
+                    event_anchor=view.anchor_event_type,
+                    missing_point_count=self.missing_point_count,
+                    **detail,
+                )
+            )
+            return PreparedMissingSeries(self.run_id, self.code, self.descriptor, code.value)
+        series = self._reduce(prepared.selection.point_budget)
+        if len(series.points) < series.original_point_count:
+            diagnostics.append(
+                series_diagnostic(
+                    AnalysisWarningCode.SERIES_DOWNSAMPLED,
+                    f"{label} was downsampled from {series.original_point_count} to "
+                    f"{len(series.points)} points.",
+                    point_count=len(series.points),
+                    original_point_count=series.original_point_count,
+                    **detail,
+                )
+            )
+        return series
+
+
+def with_comparison_assays(
+    db: Session, prepared: PreparedSeriesRead
+) -> tuple[PreparedSeriesRead, tuple[PreparedAssaySeries, ...]]:
+    """Read assay series from the comparison's workspace-checked runs and snapshot."""
+    selection = prepared.selection
+    views = {run.run_id: run.view for run in prepared.runs}
+    query, projection, reason = assay_selection(
+        db, list(views), metric_codes=selection.metric_codes
+    )
+    independent = query.filter(
+        ~projection, or_(Acquisition.source_kind == "assay", AssayResult.acquisition_id.is_(None))
+    )
+    if selection.phase_filter is not None:
+        independent = independent.filter(sample_in_phase(selection.phase_filter))
+    eligibility_rows = assay_eligibility_rows(independent, reason)
+    quality_rows = assay_quality_rows(independent, reason, selection.qualities)
+    units = dict(db.query(Unit.id, Unit.symbol).tuples().all())
+    descriptors = AssayDescriptors(units, prepared.catalog_rows_fingerprint, views)
+    eligibility = tuple(dict(row._mapping, unit=units.get(row.unit_id)) for row in eligibility_rows)
+    quality = list(prepared.quality_exclusions)
+    missing_by_quality: dict[str, PreparedMissingSeries] = {}
+    for (
+        acquisition,
+        metric,
+        unit_id,
+        method,
+        version,
+        result_quality,
+        count,
+        run_id,
+    ) in quality_rows:
+        descriptor = descriptors.descriptor(run_id, acquisition, metric, version, unit_id, method)
+        quality.append(
+            dict(
+                descriptor=descriptor,
+                run_id=str(run_id),
+                variable_name=metric.code,
+                unit=descriptor.unit_symbol,
+                quality=result_quality,
+                count=count,
+            )
+        )
+        missing_by_quality[descriptor.series_id()] = PreparedMissingSeries(
+            str(run_id), metric.code, descriptor, "no_numeric_measurements"
+        )
+
+    rows = (
+        admitted_assays(independent, reason, selection.qualities)
+        .add_columns(Acquisition, Sample)
+        .order_by(AssayResult.id)
+        .yield_per(1000)
+    )
+    groups: dict[_AssayKey, _AssayGroup] = {}
+    for result, metric, _, _, acquisition, sample in rows:
+        unit_id = result.canonical_unit_id or metric.default_unit_id
+        method = result.method if result.method is not None else metric.method
+        version = result.measurement_type_version
+        run_id = str(result.run_id)
+        key = (run_id, metric.code, acquisition.id, version, unit_id, method)
+        if key not in groups:
+            descriptor = descriptors.descriptor(
+                result.run_id, acquisition, metric, version, unit_id, method
+            )
+            groups[key] = _AssayGroup(descriptor, run_id, metric.code, metric.name)
+        groups[key].add(result, sample)
+
+    assay_series = []
+    missing = []
+    diagnostics = list(prepared.diagnostics)
+    run_index = {run_id: index for index, run_id in enumerate(views)}
+    for group in sorted(
+        groups.values(),
+        key=lambda item: (run_index[item.run_id], item.code, item.descriptor.acquisition.id),
+    ):
+        missing_by_quality.pop(group.descriptor.series_id(), None)
+        item = group.prepare(prepared, diagnostics)
+        if isinstance(item, PreparedMissingSeries):
+            missing.append(item)
+        else:
+            assay_series.append(item)
+    missing.extend(missing_by_quality.values())
+    discovered = {(item.run_id, item.variable_name) for item in [*missing, *assay_series]}
+    ineligible = {(str(row.run_id), row.variable_name) for row in eligibility_rows}
+    for item in prepared.missing_series:
+        pair = item.run_id, item.variable_name
+        if item.descriptor is not None:
+            missing.append(item)
+        elif pair not in discovered:
+            missing.append(
+                replace(item, reason="ineligible_observations") if pair in ineligible else item
+            )
+    missing.sort(
+        key=lambda item: (
+            run_index[item.run_id],
+            item.variable_name,
+            str(item.descriptor.acquisition.id) if item.descriptor else "",
+        )
+    )
+    return replace(
+        prepared,
+        missing_series=tuple(missing),
+        diagnostics=tuple(diagnostics),
+        quality_exclusions=tuple(quality),
+        eligibility_exclusions=prepared.eligibility_exclusions + eligibility,
+    ), tuple(assay_series)

@@ -104,6 +104,7 @@ from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
 from app.services.command_receipts import command_body
+from app.services.comparison_assays import with_comparison_assays
 from app.services.comparison_at_time import ComparisonAtTimes, comparison_assay_metrics
 from app.services.event_anchors import comparison_anchor_origins
 from app.services.run_commands import (
@@ -157,6 +158,7 @@ from app.services.run_export import (
     prepare_run_bundle,
 )
 from app.services.run_series_wire import (
+    pack_comparison_assay_series,
     pack_comparison_series,
     pack_run_assay_groups,
     pack_run_data_variable,
@@ -197,6 +199,7 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
     AnalysisWarningCode.MISSING_ANCHOR.value,
     AnalysisWarningCode.MISSING_PHASE.value,
     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS.value,
+    AnalysisWarningCode.MISSING_RELATIVE_TIME.value,
     AnalysisWarningCode.UNSAFE_CONVERSION.value,
 }
 
@@ -462,7 +465,7 @@ def compare_runs(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunComparisonResponse:
-    """Compare persisted sparse time-series measurements across runs."""
+    """Compare sparse channel and assay observations across runs."""
     with performance_phase("db_fetch") as phase:
         scope = resolve_series_scope(
             db,
@@ -542,6 +545,7 @@ def compare_runs(
                 item.variable_name for item in prepared.missing_series if item.descriptor
             )
             assay_metrics = comparison_assay_metrics(db, comparison.run_ids, channel_codes)
+        prepared, assay_series = with_comparison_assays(db, prepared)
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
@@ -616,6 +620,7 @@ def compare_runs(
                 for metric in prepared.metrics
             ],
             series=[RunComparisonSeries.model_validate(item) for item in series],
+            assay_series=[pack_comparison_assay_series(item) for item in assay_series],
             missing_series=[
                 RunComparisonMissingSeries(
                     run_id=item.run_id,

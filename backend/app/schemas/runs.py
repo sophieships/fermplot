@@ -46,7 +46,12 @@ from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_
 from app.schemas.dataset_citation import DatasetCitation
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
-from app.schemas.run_series import LiveSeriesRepresentation, RunComparisonSeries, RunDataVariable
+from app.schemas.run_series import (
+    LiveSeriesRepresentation,
+    RunComparisonAssaySeries,
+    RunComparisonSeries,
+    RunDataVariable,
+)
 from app.schemas.samples import CanonicalStatus, SampleRead
 from app.schemas.series import (
     EventAlignment,
@@ -63,6 +68,7 @@ RunComparisonMissingReason = Literal[
     "no_numeric_measurements",
     "missing_anchor",
     "missing_absolute_timestamps",
+    "missing_relative_time",
     "ineligible_observations",
 ]
 RunComparisonWarningCode = Literal[
@@ -648,11 +654,11 @@ class ComparisonRequestOrigin(ResponseModel):
 
 
 class RunComparisonResponse(ResponseModel):
-    """Backend-backed comparison payload using persisted sparse measurements."""
+    """Backend-backed comparison of sparse channel and assay observations."""
 
     model_config = ConfigDict(
         json_schema_extra=allow_omitted_response_fields(
-            "at_time_results", "assay_metrics", "anchor_origin", "occurrence_origin"
+            "at_time_results", "assay_metrics", "assay_series", "anchor_origin", "occurrence_origin"
         )
     )
 
@@ -673,6 +679,9 @@ class RunComparisonResponse(ResponseModel):
     runs: list[RunSummary]
     metrics: list[RunComparisonMetric]
     series: list[RunComparisonSeries]
+    assay_series: list[RunComparisonAssaySeries] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
     missing_series: list[RunComparisonMissingSeries]
     warnings: list[RunComparisonWarning]
     quality_filter: list[MeasurementQuality]
@@ -690,7 +699,7 @@ class RunComparisonResponse(ResponseModel):
         if not self.quality_filter:
             raise ValueError("quality_filter must name at least one quality value")
         allowed = set(self.quality_filter)
-        for entry in self.series:
+        for entry in (*self.series, *self.assay_series):
             excluded = set(entry.qualities) - allowed
             if excluded:
                 raise ValueError(

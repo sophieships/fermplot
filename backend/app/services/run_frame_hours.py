@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from app.core.elapsed import elapsed_hours
+from app.core.elapsed import elapsed_hours, project_instant
 from app.kernel.refusals import Refusal, RefusalKind
 
 # Supplied hours are typed or exported to a few decimals, so they are held to 3.6 s
@@ -39,6 +39,18 @@ def sample_run_hours(
     if hours is None and instant is not None and origin is not None:
         return elapsed_hours(instant, origin)
     return hours
+
+
+def sample_instant(
+    hours: float | None, instant: datetime | None, origin: datetime | None
+) -> datetime | None:
+    """Return the stored collection instant or place sample hours on the run origin."""
+    if instant is None and hours is not None and origin is not None:
+        try:
+            return project_instant(hours, origin)
+        except OverflowError:
+            return None
+    return instant
 
 
 def hours_on_origin(
