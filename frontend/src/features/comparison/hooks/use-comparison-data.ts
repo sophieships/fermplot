@@ -13,7 +13,11 @@ import {
 } from '@/lib/run-data-revision-sync';
 import { RunStatus } from '@/lib/run-status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import type { ComparisonGroup, RunComparisonRequest } from '@/lib/validation/runs.schema';
+import {
+  type ComparisonGroup,
+  MAX_COMPARISON_RUNS,
+  type RunComparisonRequest,
+} from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { CompareAlignment } from '../lib/compare-alignment';
@@ -149,7 +153,8 @@ export function useComparisonData(
         : await discover();
       if (superseded()) return;
 
-      const fetchFor = (mode: CompareAlignment) =>
+      const includeMembers = group === 'treatment' && runIds.length <= MAX_COMPARISON_RUNS;
+      const fetchFor = (mode: CompareAlignment, include_members = includeMembers) =>
         runsAPI.compare(
           {
             run_ids: runIds,
@@ -158,6 +163,7 @@ export function useComparisonData(
             ...identity,
             group_by: group,
             ...(group === 'treatment' ? { max_points_per_series: 300 } : {}),
+            ...(include_members ? { include_members } : {}),
             ...(metrics.length > 0 ? { metrics } : {}),
             ...(atTimes.length > 0 ? { at_times: atTimes } : {}),
             ...alignmentRequestFields(mode, mode === alignment ? occurrence : undefined),
@@ -183,6 +189,16 @@ export function useComparisonData(
         response = await fetchFor(alignment);
       }
       if (superseded()) return;
+      if (pinned && includeMembers && response.fingerprint !== pinned.fingerprint) {
+        // Links pinned without members include that setting in their fingerprint.
+        const pinnedResponse = await fetchFor(alignment, false);
+        if (superseded()) return;
+        response = {
+          ...pinnedResponse,
+          series: response.series,
+          assay_series: response.assay_series,
+        };
+      }
       if (pinned && response.fingerprint !== pinned.fingerprint) {
         throw new Error(
           'This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.'

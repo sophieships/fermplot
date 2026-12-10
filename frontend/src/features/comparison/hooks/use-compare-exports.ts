@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';
+import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanelXAxisName } from '../lib/compare-cohort';
@@ -7,9 +8,15 @@ import {
   downloadCohortBundleCsv,
   downloadCohortLongCsv,
   downloadCohortPanelCsv,
+  downloadTreatmentCsv,
+  treatmentSeriesCsv,
+  treatmentSummaryCsv,
 } from '../lib/compare-export';
+import type { CompareColumn } from '../lib/compare-summary';
 
 import type { LiveComparisonSnapshot } from '../lib/comparison-provenance';
+import type { TreatmentSpread } from '../lib/treatment-statistics';
+import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
@@ -18,6 +25,10 @@ export interface CompareExportsInput {
   alignment: CompareAlignment;
   cohortName: string;
   provenance?: LiveComparisonSnapshot;
+  comparison?: RunComparisonResponse | null;
+  columns: readonly CompareColumn[];
+  metrics: readonly TreatmentSummaryMetric[];
+  spread: TreatmentSpread;
 }
 
 export interface CompareExports {
@@ -25,6 +36,7 @@ export interface CompareExports {
   exportCsv: (code: string) => void;
   exportBundle: () => void;
   exportLongCsv: () => void;
+  exportSummaryCsv: () => void;
   exportError: string | null;
 }
 
@@ -35,6 +47,10 @@ export function useCompareExports({
   alignment,
   cohortName,
   provenance,
+  comparison,
+  columns,
+  metrics,
+  spread,
 }: CompareExportsInput): CompareExports {
   const [exportError, setExportError] = useState<string | null>(null);
   const axisMode = alignmentAxisMode(alignment);
@@ -105,25 +121,29 @@ export function useCompareExports({
       if (!panel) return;
       try {
         setExportError(null);
-        downloadCohortPanelCsv(panel, alignment, provenance);
+        if (panel.treatment)
+          downloadTreatmentCsv(treatmentSeriesCsv([panel], spread, provenance), panel.name);
+        else downloadCohortPanelCsv(panel, alignment, provenance);
       } catch (err) {
         logError(err, { metric: code, operation: 'exportCohortCsv' });
         setExportError('The CSV could not be written. Try again.');
       }
     },
-    [panels, alignment, provenance]
+    [panels, alignment, provenance, spread]
   );
 
   const exportBundle = useCallback(() => {
     if (panels.length === 0) return;
     try {
       setExportError(null);
-      downloadCohortBundleCsv(panels, alignment, cohortName, provenance);
+      if (comparison?.request.group_by === 'treatment') {
+        downloadTreatmentCsv(treatmentSeriesCsv(panels, spread, provenance), cohortName);
+      } else downloadCohortBundleCsv(panels, alignment, cohortName, provenance);
     } catch (err) {
       logError(err, { operation: 'exportCohortBundle' });
       setExportError('The CSV could not be written. Try again.');
     }
-  }, [panels, alignment, cohortName, provenance]);
+  }, [panels, alignment, cohortName, provenance, comparison, spread]);
 
   const exportLongCsv = useCallback(() => {
     if (panels.length === 0) return;
@@ -136,5 +156,26 @@ export function useCompareExports({
     }
   }, [panels, alignment, cohortName, provenance]);
 
-  return { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError };
+  const exportSummaryCsv = useCallback(() => {
+    if (!comparison?.treatments) return;
+    try {
+      setExportError(null);
+      const summary = treatmentSummaryColumns(comparison, panels, columns, metrics);
+      downloadTreatmentCsv(
+        treatmentSummaryCsv(
+          comparison.treatments,
+          summary,
+          spread,
+          comparison.t_quantiles,
+          provenance
+        ),
+        `${cohortName}-summary`
+      );
+    } catch (err) {
+      logError(err, { operation: 'exportTreatmentSummary' });
+      setExportError('The CSV could not be written. Try again.');
+    }
+  }, [comparison, panels, columns, metrics, cohortName, provenance, spread]);
+
+  return { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError };
 }

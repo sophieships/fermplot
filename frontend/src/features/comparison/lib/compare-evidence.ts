@@ -5,6 +5,7 @@ import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
 import { humanizeCode } from '@/lib/status';
+import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import {
   SERIES_MAX_POINT_BUDGET,
   SERIES_MIN_POINT_BUDGET,
@@ -48,6 +49,12 @@ export function compareEvidenceTitle(metricNames: readonly string[], runCount: n
   return `${rest.length > 0 ? `${first} +${rest.length}` : first} · ${runs}`;
 }
 
+export function compareEvidenceLimitReason(runCount: number): string | undefined {
+  return runCount > MAX_COMPARISON_RUNS
+    ? `Saved selections accept up to ${MAX_COMPARISON_RUNS} runs.`
+    : undefined;
+}
+
 /**
  * A Compare cohort as a saved timeseries definition, carrying the acquisitions, metric
  * identities, frame and quality the chart on screen was drawn from. Anything Compare is
@@ -56,6 +63,7 @@ export function compareEvidenceTitle(metricNames: readonly string[], runCount: n
 export function compareEvidenceDraft(selection: CompareSelection): EvidenceHandoff | null {
   const { comparison } = selection;
   if (
+    compareEvidenceLimitReason(selection.runIds.length) ||
     !comparison.series.some(({ descriptor }) => descriptor.acquisition.source_kind === 'timeseries')
   )
     return null;
@@ -98,6 +106,9 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const quality = selection.showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER;
 
   const refusals: string[] = [];
+  if (comparison.request.group_by === 'treatment') {
+    refusals.push('The saved selection contains individual runs. Treatment grouping is not saved.');
+  }
   const assays = named.filter(({ descriptor }) => descriptor.acquisition.source_kind === 'assay');
   const omitted = new Map<string, typeof assays>();
   for (const assay of assays) {

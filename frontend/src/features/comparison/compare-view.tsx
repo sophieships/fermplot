@@ -13,7 +13,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
@@ -27,6 +26,7 @@ import { CompareAxisNote } from './components/compare-axis-note';
 import { CompareCohortStrip } from './components/compare-cohort-strip';
 import { CompareControls } from './components/compare-controls';
 import { CompareHeader } from './components/compare-header';
+import { CompareSaveSelection } from './components/compare-save-selection';
 import { CompareEmptyState, CompareSkeleton } from './components/compare-states';
 import { ComparisonEmptyResult } from './components/comparison-empty-result';
 import { FailedRunBanner } from './components/failed-run-banner';
@@ -37,7 +37,6 @@ import { useRunColorSlots } from './hooks/use-run-color-slots';
 import { useRunHighlight } from './hooks/use-run-highlight';
 import { useRunLibrary } from './hooks/use-run-library';
 import { eventAlignmentId } from './lib/compare-alignment';
-import { compareEvidenceDraft } from './lib/compare-evidence';
 import { comparisonSeriesCounts, defaultSummaryColumns } from './lib/compare-summary';
 import { comparisonShareUrl, comparisonSnapshot } from './lib/comparison-provenance';
 import { withRunNames } from './lib/comparison-warnings';
@@ -70,12 +69,19 @@ const CohortTableSheet = dynamic(
   { loading: () => <></> }
 );
 
+const TreatmentSummaryTable = dynamic(
+  () =>
+    import('./components/treatment-summary-table').then((module) => module.TreatmentSummaryTable),
+  { loading: () => <></> }
+);
+
 export default function CompareView() {
   const params = useComparisonParams();
   const { scopeKey, isWorkspaceReady } = useCurrentUser();
   const {
     selectedRunIds,
     group,
+    spread,
     selectedMetrics,
     preset,
     showAll,
@@ -101,6 +107,7 @@ export default function CompareView() {
   const cohortData = useCohortPanels({
     runIds: selectedRunIds,
     group,
+    spread,
     selectedMetrics,
     preset,
     showAll,
@@ -224,14 +231,19 @@ export default function CompareView() {
     });
   }, [comparison]);
 
-  const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportError } = useCompareExports({
-    panels,
-    xDomain,
-    eventBands,
-    alignment: appliedKind ? eventAlignmentId(appliedKind) : alignment,
-    cohortName,
-    provenance,
-  });
+  const { exportPanel, exportCsv, exportBundle, exportLongCsv, exportSummaryCsv, exportError } =
+    useCompareExports({
+      panels,
+      xDomain,
+      eventBands,
+      alignment: appliedKind ? eventAlignmentId(appliedKind) : alignment,
+      cohortName,
+      provenance,
+      comparison,
+      columns: summaryColumns,
+      metrics: plottedMetrics,
+      spread,
+    });
 
   const restore = useCallback(
     (cohortEntry: RecentCohort) =>
@@ -256,7 +268,6 @@ export default function CompareView() {
     if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
   }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
-  const hasChannelPanel = group === 'run' && panels.some((panel) => !panel.offline);
   const header = (
     <CompareHeader
       runCount={selectedRunIds.length}
@@ -266,33 +277,21 @@ export default function CompareView() {
       alignment={alignment}
       onExportBundle={exportBundle}
       onExportLongCsv={exportLongCsv}
+      onExportSummaryCsv={group === 'treatment' && treatments.length ? exportSummaryCsv : undefined}
       onShare={share}
       exportDisabled={panels.length === 0}
-      csvDisabled={group === 'treatment'}
       saveEvidence={
-        <SaveEvidenceDialog
-          variant="default"
-          disabled={!comparison || !hasChannelPanel}
-          disabledReason={
-            comparison && group === 'run' && panels.length > 0 && !hasChannelPanel
-              ? 'Saved selections hold sensor channels only.'
-              : undefined
-          }
-          build={() =>
-            comparison && hasChannelPanel
-              ? compareEvidenceDraft({
-                  runIds: selectedRunIds,
-                  comparison,
-                  alignment,
-                  runNames,
-                  metricNames: plottedMetrics.map((metric) => metric.name),
-                  xDomain,
-                  showInvalidated,
-                  units,
-                  eventBands,
-                })
-              : null
-          }
+        <CompareSaveSelection
+          runIds={selectedRunIds}
+          comparison={comparison}
+          panels={panels}
+          alignment={alignment}
+          runNames={runNames}
+          metricNames={plottedMetrics.map((metric) => metric.name)}
+          xDomain={xDomain}
+          showInvalidated={showInvalidated}
+          units={units}
+          eventBands={eventBands}
         />
       }
     />
@@ -392,6 +391,8 @@ export default function CompareView() {
           group={group}
           runCount={selectedRunIds.length}
           onGroupChange={params.setGroup}
+          spread={spread}
+          onSpreadChange={params.setSpread}
         />
       </div>
 
@@ -501,7 +502,7 @@ export default function CompareView() {
             slotColor={slotColor}
             highlightRunId={highlight.runId}
             onExportPanel={exportPanel}
-            onExportCsv={group === 'run' ? exportCsv : undefined}
+            onExportCsv={exportCsv}
             onViewAsTable={setTableCode}
           />
         )}
@@ -532,6 +533,16 @@ export default function CompareView() {
         />
       )}
 
+      {group === 'treatment' && comparison && treatments.length > 0 && (
+        <TreatmentSummaryTable
+          comparison={comparison}
+          panels={panels}
+          metrics={plottedMetrics}
+          columns={summaryColumns}
+          onColumnsChange={params.setColumns}
+          spread={spread}
+        />
+      )}
       {showSummary && (
         <div className="mt-4">
           <CohortSummaryTable
@@ -556,7 +567,7 @@ export default function CompareView() {
         <CohortTableSheet
           panel={panels.find((panel) => panel.code === tableCode) ?? null}
           xMode={axisMode}
-          csvAvailable={group === 'run'}
+          spread={spread}
           clockOriginMs={axisMode === 'clock' ? 0 : null}
           onOpenChange={(open) => !open && setTableCode(null)}
         />

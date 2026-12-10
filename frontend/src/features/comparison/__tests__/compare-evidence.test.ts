@@ -38,6 +38,30 @@ function requireDraft(selection: CompareSelection) {
 }
 
 describe('save evidence from Compare', () => {
+  it('keeps individual run and acquisition identities in a treatment selection', () => {
+    const base = comparison();
+    const grouped = comparison({ request: { ...base.request, group_by: 'treatment' } });
+    const saved = requireDraft(selection({ comparison: grouped }));
+    const result = buildArtifactSpec(saved.draft);
+    if (!result.valid || result.spec.kind !== 'timeseries:v1') throw new Error('Invalid draft');
+    expect(result.spec.query.run_ids).toEqual(payload.series.map(({ run_id }) => run_id));
+    expect(result.spec.query.acquisition_ids).toEqual(
+      payload.series.map(({ descriptor }) => descriptor.acquisition.id)
+    );
+    expect(saved.refusals).toContain(
+      'The saved selection contains individual runs. Treatment grouping is not saved.'
+    );
+  });
+
+  it('refuses a treatment selection with more than twelve runs', () => {
+    const base = comparison();
+    const runIds = Array.from({ length: 13 }, (_, index) => `run-${index + 1}`);
+    const grouped = comparison({
+      request: { ...base.request, group_by: 'treatment', run_ids: runIds },
+    });
+    expect(compareEvidenceDraft(selection({ comparison: grouped, runIds }))).toBeNull();
+  });
+
   it('carries the exact runs, metric identities, acquisitions, frame and quality', () => {
     const { draft, refusals } = requireDraft(
       selection({

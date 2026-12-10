@@ -77,6 +77,7 @@ export const RunComparisonRequestSchema = z
       .regex(/^[0-9a-f]{64}$/)
       .nullish(),
     group_by: ComparisonGroupSchema.optional(),
+    include_members: z.boolean().optional(),
     run_ids: z.array(UuidSchema).min(1),
     metrics: z.array(z.string().trim().min(1)).min(1).nullable().optional(),
     alignment: RunComparisonAlignmentModeSchema.optional(),

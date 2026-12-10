@@ -1,6 +1,4 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { countLabel } from '@/lib/count-label';
-import { formatColumnValue } from '@/lib/format-measurement';
 import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
 import { frameAxisName, withSuffix } from '@/lib/series-identity';
@@ -12,15 +10,20 @@ import {
   type CohortRunSeries,
   panelUnit,
 } from './compare-cohort';
+import {
+  type TreatmentGrid,
+  type TreatmentLine,
+  type TreatmentQuantiles,
+  type TreatmentSpread,
+  treatmentPoint,
+  treatmentSpreadText,
+} from './treatment-statistics';
 
 export interface CohortTreatment extends RunStyle {
   id: string;
   name: string;
   runIds: readonly string[];
 }
-
-type TreatmentGrid = NonNullable<RunComparisonResponse['treatment_grids']>[number];
-type TreatmentLine = NonNullable<RunComparisonResponse['treatment_series']>[number];
 
 export function treatmentExperimentId(comparison: RunComparisonResponse): string | undefined {
   const homeRun = comparison.treatments?.find(({ kind }) => kind !== 'reference_run')?.run_ids[0];
@@ -43,19 +46,20 @@ function meanSeries(
   line: TreatmentLine,
   grid: TreatmentGrid,
   treatment: CohortTreatment,
-  toleranceHours: number
+  toleranceHours: number,
+  spread: TreatmentSpread,
+  quantiles: TreatmentQuantiles
 ): CohortRunSeries {
   const { id, name, slot, dash, condition } = treatment;
   const samples = grid.times.map((hours, index) => {
-    const value = line.mean[index];
+    const statistics = treatmentPoint(line, index);
+    const value = statistics.mean;
+    const note = treatmentSpreadText(statistics, spread, quantiles);
     return {
       hours,
       timeHours: hours,
       value,
-      pointNote:
-        value === null
-          ? undefined
-          : `${formatColumnValue(value, 2)} · mean of ${countLabel(line.n[index], 'run')}`,
+      pointNote: value === null ? undefined : `${note ? `${note}, ` : ''}n = ${statistics.n}`,
       timestampUtc: null,
       sourceTimeHours: null,
       gapAfter: false,
@@ -94,25 +98,34 @@ export function treatmentPanels(
     runIds,
     units,
   }: Pick<CohortPanelInput, 'comparison' | 'metricCodes' | 'runIds' | 'units'>,
-  treatments: readonly CohortTreatment[]
+  treatments: readonly CohortTreatment[],
+  spread: TreatmentSpread = 'sd'
 ): CohortPanel[] {
   const grids = comparison.treatment_grids ?? [];
   const byPanel = new Map<string, TreatmentLine[]>();
   for (const line of comparison.treatment_series ?? []) {
-    if (line.mean.every((value) => value === null)) continue;
     const lines = byPanel.get(line.panel_id) ?? [];
     lines.push(line);
     byPanel.set(line.panel_id, lines);
   }
+  const plottedLines = new Map(
+    [...byPanel].map(([panelId, lines]) => [
+      panelId,
+      lines.filter((line) => line.mean.some((value) => value !== null)),
+    ])
+  );
   const byTreatment = new Map(treatments.map((treatment) => [treatment.id, treatment]));
+  const labels = new Map(treatments.map(({ id, name }) => [id, name]));
+  const quantiles = comparison.t_quantiles;
   return metricCodes.flatMap((metricCode) => {
     const metric = comparison.metrics.find(({ variable_name }) => variable_name === metricCode);
     const matching = grids.filter(
-      (grid) => grid.panel.metric_code === metricCode && byPanel.has(grid.panel_id)
+      (grid) =>
+        grid.panel.metric_code === metricCode && (plottedLines.get(grid.panel_id)?.length ?? 0) > 0
     );
     const unitsByRun = new Map<string, (string | null)[]>();
     for (const grid of matching) {
-      for (const id of byPanel.get(grid.panel_id)!.flatMap((line) => line.run_ids)) {
+      for (const id of plottedLines.get(grid.panel_id)!.flatMap((line) => line.run_ids)) {
         const runUnits = unitsByRun.get(id) ?? [];
         runUnits.push(grid.panel.unit_symbol);
         unitsByRun.set(id, runUnits);
@@ -132,13 +145,15 @@ export function treatmentPanels(
         0,
         ...grid.times.slice(1).map((time, i) => (time - grid.times[i]) / 2)
       );
-      const series = byPanel
+      const series = plottedLines
         .get(grid.panel_id)!
-        .map((line) => meanSeries(line, grid, byTreatment.get(line.treatment_id)!, tolerance));
+        .map((line) =>
+          meanSeries(line, grid, byTreatment.get(line.treatment_id)!, tolerance, spread, quantiles)
+        );
       const excluded = matching
         .filter((other) => plottedUnit(other) !== plottedUnit(grid))
         .flatMap((other) =>
-          byPanel.get(other.panel_id)!.map(({ treatment_id }) => ({
+          plottedLines.get(other.panel_id)!.map(({ treatment_id }) => ({
             runId: treatment_id,
             runName: byTreatment.get(treatment_id)!.name,
             unit: other.panel.unit_symbol,
@@ -163,6 +178,7 @@ export function treatmentPanels(
           )
         ),
         offline: false,
+        treatment: { grid, lines: byPanel.get(grid.panel_id)!, labels, quantiles },
       };
     });
   });

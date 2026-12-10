@@ -252,7 +252,7 @@ export function CohortPanelGrid({
                     onCursorChange={setCursorHours}
                     onExportPng={() => onExportPanel(panel.code, scales[index])}
                     onExportCsv={onExportCsv ? () => onExportCsv(panel.code) : undefined}
-                    exportCsvLabel={`Export CSV, ${countLabel(runCount, 'run')}`}
+                    exportCsvLabel={`Export CSV, ${countLabel(panel.treatment?.lines.length ?? runCount, member)}`}
                     onViewAsTable={() => onViewAsTable(panel.code)}
                     onYScaleChange={(scale) => setPanelScale(panel.code, scale)}
                     logUnavailableReason={logUnavailableReasons[index]}

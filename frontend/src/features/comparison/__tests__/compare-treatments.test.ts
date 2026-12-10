@@ -14,6 +14,7 @@ it('plots treatment means and gaps on the assay grid with a count at each point'
   const runIds = treatments.flatMap(({ run_ids }) => run_ids);
   const comparison = comparisonResponseFixture({
     treatments,
+    t_quantiles: { 3: 4.30265272975 },
     treatment_grids: [
       {
         panel_id: 'glucose',
@@ -61,10 +62,24 @@ it('plots treatment means and gaps on the assay grid with a count at each point'
   });
   expect(panel.series[8]).toMatchObject({ runId: 'treatment-8', slot: 0, dash: 1 });
   const rowAt = (hours: number) => cohortHoverRows(panel, hours, (entry) => entry.seriesName)[0];
-  expect(rowAt(-0.9).pointNote).toBe('4.10 · mean of 3 runs');
+  expect(rowAt(-0.9)).toMatchObject({ value: 4.1, pointNote: '± 0.40 · mean ± 1 SD, n = 3' });
   expect(rowAt(-1.1).nearby).toBe(false);
   expect(rowAt(2).value).toBeNull();
-  expect(rowAt(4).pointNote).toBe('5.00 · mean of 1 run');
+  expect(rowAt(4)).toMatchObject({ value: 5, pointNote: 'n = 1' });
+
+  for (const [spread, note] of [
+    ['ci', '3.11 to 5.09 · 95% CI'],
+    ['range', '3.70 to 4.50 · range'],
+  ] as const) {
+    const [panel] = treatmentPanels(
+      { comparison, metricCodes: ['glucose'], runIds, units: 'strict' },
+      cohortTreatments(comparison),
+      spread
+    );
+    expect(cohortHoverRows(panel, 0, (entry) => entry.seriesName)[0].pointNote).toBe(
+      `${note}, n = 3`
+    );
+  }
 });
 
 it('names the treatment excluded from the majority unit panel', () => {

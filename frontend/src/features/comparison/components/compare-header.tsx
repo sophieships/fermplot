@@ -19,9 +19,9 @@ interface CompareHeaderProps {
   alignment: CompareAlignment;
   onExportBundle: () => void;
   onExportLongCsv: () => void;
+  onExportSummaryCsv?: () => void;
   onShare: () => void;
   exportDisabled: boolean;
-  csvDisabled: boolean;
   saveEvidence?: React.ReactNode;
 }
 
@@ -33,9 +33,9 @@ export function CompareHeader({
   alignment,
   onExportBundle,
   onExportLongCsv,
+  onExportSummaryCsv,
   onShare,
   exportDisabled,
-  csvDisabled,
   saveEvidence,
 }: CompareHeaderProps) {
   return (
@@ -51,19 +51,27 @@ export function CompareHeader({
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="secondary" disabled={exportDisabled || csvDisabled}>
+                <Button variant="secondary" disabled={exportDisabled && !onExportSummaryCsv}>
                   <IconDownload aria-hidden="true" />
                   Export
                   <IconChevronDown aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem disabled={csvDisabled} onSelect={onExportBundle}>
-                  CSV, one column per run and metric
+                <DropdownMenuItem disabled={exportDisabled} onSelect={onExportBundle}>
+                  {onExportSummaryCsv
+                    ? 'CSV, treatment readings'
+                    : 'CSV, one column per run and metric'}
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled={csvDisabled} onSelect={onExportLongCsv}>
-                  CSV, one row per reading
-                </DropdownMenuItem>
+                {onExportSummaryCsv ? (
+                  <DropdownMenuItem onSelect={onExportSummaryCsv}>
+                    CSV, treatment summary
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem onSelect={onExportLongCsv}>
+                    CSV, one row per reading
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
             {saveEvidence}

@@ -31,6 +31,7 @@ import {
 } from '../lib/comparison-exclusions';
 import type { ComparisonSnapshot } from '../lib/comparison-provenance';
 import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/comparison-warnings';
+import type { TreatmentSpread } from '../lib/treatment-statistics';
 import { useCohortMetrics } from './use-cohort-metrics';
 import { useComparisonData } from './use-comparison-data';
 import type { UnitReconciliation } from './use-comparison-params';
@@ -41,6 +42,7 @@ export interface CohortPanelsInput {
   columns?: readonly CompareColumn[];
   runIds: readonly string[];
   group?: ComparisonGroup;
+  spread?: TreatmentSpread;
   selectedMetrics: readonly string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
@@ -85,7 +87,8 @@ export interface CohortPanelsResult {
 }
 
 export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
-  const { runIds, selectedMetrics, preset, showAll, alignment, units, runSlots, runCache } = input;
+  const { runIds, selectedMetrics, preset, showAll, alignment, units, runSlots, runCache, spread } =
+    input;
   const group = input.group ?? 'run';
   const limitError =
     runIds.length > comparisonRunLimit(group)
@@ -126,7 +129,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     {
       runIds,
       metrics: plottedCodes,
-      atTimes: group === 'run' ? atTimes : undefined,
+      atTimes,
       group,
       alignment,
       occurrence: input.occurrence ?? undefined,
@@ -200,12 +203,23 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [group, comparison]
   );
   const panels = useMemo(() => {
-    if (!comparison) return [];
+    if (!comparison || (comparison.request.group_by ?? 'run') !== group) return [];
     const input = { comparison, metricCodes: plottedCodes, runIds, units };
     return group === 'treatment'
-      ? treatmentPanels(input, treatments)
+      ? treatmentPanels(input, treatments, spread)
       : cohortPanels({ ...input, runStyles, runNames, mode: axisMode });
-  }, [comparison, plottedCodes, runIds, runStyles, runNames, units, axisMode, group, treatments]);
+  }, [
+    comparison,
+    plottedCodes,
+    runIds,
+    runStyles,
+    runNames,
+    units,
+    axisMode,
+    group,
+    treatments,
+    spread,
+  ]);
 
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.
   const xDomain = useMemo(() => cohortXDomain(panels), [panels]);

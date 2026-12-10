@@ -14,6 +14,12 @@ import { observationOriginLabel } from '@/lib/series-identity';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
+import {
+  type TreatmentPanelData,
+  type TreatmentSpread,
+  treatmentPointRows,
+  treatmentSpreadText,
+} from '../lib/treatment-statistics';
 
 interface CohortTableRow {
   hours: number;
@@ -31,7 +37,7 @@ interface CohortTableSheetProps {
   panel: CohortPanel | null;
   xMode: RunTimeAxisMode;
   clockOriginMs: number | null;
-  csvAvailable?: boolean;
+  spread?: TreatmentSpread;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -51,16 +57,82 @@ export function cohortTableRows(panel: CohortPanel): CohortTableRow[] {
     .sort((left, right) => left.hours - right.hours);
 }
 
-export function CohortTableSheet({
+export function CohortTableSheet(props: CohortTableSheetProps) {
+  return props.panel?.treatment ? (
+    <TreatmentTableSheet
+      panel={props.panel}
+      treatment={props.panel.treatment}
+      spread={props.spread ?? 'sd'}
+      onOpenChange={props.onOpenChange}
+    />
+  ) : (
+    <RunTableSheet {...props} />
+  );
+}
+
+type TreatmentRow = ReturnType<typeof treatmentPointRows>[number];
+const treatmentHelper = createColumnHelper<typeof panelTableFeatures, TreatmentRow>();
+
+function TreatmentTableSheet({
   panel,
-  xMode,
-  clockOriginMs,
-  csvAvailable = true,
+  treatment,
+  spread,
   onOpenChange,
-}: CohortTableSheetProps) {
+}: {
+  panel: CohortPanel;
+  treatment: TreatmentPanelData;
+  spread: TreatmentSpread;
+  onOpenChange: CohortTableSheetProps['onOpenChange'];
+}) {
+  const all = useMemo(() => treatmentPointRows(treatment), [treatment]);
+  const rows = useMemo(() => all.slice(0, MAX_TABLE_ROWS), [all]);
+  const columns = useMemo(
+    () =>
+      treatmentHelper.columns([
+        treatmentHelper.accessor('time', {
+          header: panel.coordinateLabel,
+          cell: ({ getValue }) => formatMeasurementValue(getValue()),
+        }),
+        treatmentHelper.accessor('treatment', { header: 'Treatment' }),
+        treatmentHelper.accessor('statistics.n', { header: 'n' }),
+        treatmentHelper.accessor('statistics.mean', {
+          header: 'Mean',
+          cell: ({ getValue }) => formatMeasurementValue(getValue()),
+        }),
+        treatmentHelper.accessor('statistics', {
+          header: 'Spread',
+          cell: ({ getValue }) =>
+            treatmentSpreadText(getValue(), spread, treatment.quantiles) ?? NO_VALUE,
+        }),
+      ]),
+    [panel.coordinateLabel, spread, treatment.quantiles]
+  );
+  return (
+    <PanelTableSheet
+      open
+      onOpenChange={onOpenChange}
+      testId="cohort-table-sheet"
+      title={<PanelTableTitle panel={panel} />}
+      description={`Each run is interpolated linearly between its two nearest readings and never extrapolated. Measurement readings break at gaps longer than 4 × their median interval. Mean and SD (n − 1) over the runs with a value at each time.${all.length > rows.length ? ` First ${formatCount(rows.length)} of ${formatCount(all.length)} rows. Export the panel as CSV for all of them.` : ''}`}
+      columns={columns}
+      data={rows}
+    />
+  );
+}
+
+function PanelTableTitle({ panel }: { panel: CohortPanel | null }) {
+  const unit = formatUnitSymbol(panel?.unit ?? null);
+  return (
+    <>
+      {panel?.name}
+      {unit && <span className="ml-1.5 font-mono text-sm font-normal">{unit}</span>}
+    </>
+  );
+}
+
+function RunTableSheet({ panel, xMode, clockOriginMs, onOpenChange }: CohortTableSheetProps) {
   const all = useMemo(() => (panel ? cohortTableRows(panel) : []), [panel]);
   const rows = useMemo(() => all.slice(0, MAX_TABLE_ROWS), [all]);
-  const unit = formatUnitSymbol(panel?.unit ?? null);
   const offline = panel?.offline;
 
   const columns = useMemo(
@@ -100,15 +172,10 @@ export function CohortTableSheet({
       open={panel !== null}
       onOpenChange={onOpenChange}
       testId="cohort-table-sheet"
-      title={
-        <>
-          {panel?.name}
-          {unit && <span className="ml-1.5 font-mono text-sm font-normal">{unit}</span>}
-        </>
-      }
+      title={<PanelTableTitle panel={panel} />}
       description={
         all.length > rows.length
-          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series.${csvAvailable ? ' Export the panel as CSV for all of them.' : ''}`
+          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
           : `${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`
       }
       columns={columns}

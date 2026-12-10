@@ -32,6 +32,11 @@ import {
   RUN_COMPARISON_LIMIT_MESSAGE,
 } from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
+import {
+  parseTreatmentSpread,
+  type TreatmentSpread,
+  treatmentSpreadOptions,
+} from '../lib/treatment-statistics';
 
 interface CompareControlsProps {
   showInvalidated: boolean;
@@ -51,6 +56,8 @@ interface CompareControlsProps {
   group: ComparisonGroup;
   runCount: number;
   onGroupChange: (group: ComparisonGroup) => void;
+  spread: TreatmentSpread;
+  onSpreadChange: (spread: TreatmentSpread) => void;
 }
 
 export function CompareControls({
@@ -71,6 +78,8 @@ export function CompareControls({
   group,
   runCount,
   onGroupChange,
+  spread,
+  onSpreadChange,
 }: CompareControlsProps) {
   const groupReasonId = useId();
   const limitReasonId = useId();
@@ -171,6 +180,25 @@ export function CompareControls({
           </span>
         )}
       </span>
+
+      {group === 'treatment' && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">Spread</span>
+          <ToggleGroup
+            type="single"
+            value={spread}
+            onValueChange={(value) => value && onSpreadChange(parseTreatmentSpread(value))}
+            variant="segmented"
+            aria-label="Spread"
+          >
+            {treatmentSpreadOptions.map(([value, label]) => (
+              <ToggleGroupItem key={value} value={value}>
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </span>
+      )}
 
       <span className="flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground">Mixed units</span>

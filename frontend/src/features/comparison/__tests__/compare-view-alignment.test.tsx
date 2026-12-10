@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock(
@@ -25,6 +26,7 @@ import {
   comparison,
   fakeTimerUser,
   followUrl,
+  mockTreatments,
   RUN_A,
   RUN_B,
   renderView,
@@ -35,6 +37,22 @@ import {
 setupCompareView();
 
 describe('CompareView event alignment', () => {
+  it('disables By treatment when a treatment URL specifies clock time', async () => {
+    const { search } = mockTreatments([1]);
+    await renderView(<CompareView />, search.replace('align=elapsed', 'align=clock'));
+    expect(screen.getByRole('radio', { name: 'By treatment' })).toBeDisabled();
+    expect(screen.getByRole('radiogroup', { name: 'Lines' })).toHaveAccessibleDescription(
+      'By treatment requires elapsed time or event alignment.'
+    );
+    expect(screen.getByRole('radio', { name: 'Per run' })).toBeChecked();
+    await waitFor(() =>
+      expect(runsAPI.compare).toHaveBeenCalledWith(
+        expect.objectContaining({ group_by: 'run', alignment: 'absolute' }),
+        expect.anything()
+      )
+    );
+  });
+
   it('requests and displays the selected alignment, omitting the default from the URL', async () => {
     const user = fakeTimerUser();
     vi.mocked(runsAPI.compare).mockImplementation(async (body) => ({
@@ -247,5 +265,49 @@ describe('CompareView event alignment', () => {
     const note = await screen.findByTestId('compare-exclusion-missing_anchor');
     expect(note).toHaveTextContent('run_b has no timed inoculation event');
     expect(screen.queryByTestId('failed-run-banner')).not.toBeInTheDocument();
+  });
+});
+
+describe('Compare treatment controls', () => {
+  it('offers treatment exports and changes the spread in the panel table', async () => {
+    const user = userEvent.setup();
+    const { grouped, search } = mockTreatments([3]);
+    const [line] = grouped.treatment_series ?? [];
+    line.sd[0] = 0.4;
+    line.min[0] = 3.7;
+    line.max[0] = 4.5;
+    grouped.t_quantiles = { 3: 4.30265272975 };
+    const view = await renderView(
+      <CompareView />,
+      `${search}&band=ci&cols=product_concentration:at_t:8`
+    );
+    await screen.findByTestId('cohort-panel-grid');
+    expect(runsAPI.compare).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        group_by: 'treatment',
+        at_times: [{ metric_code: 'product_concentration', requested_hours: 8 }],
+      }),
+      expect.anything()
+    );
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /^Export$/ }));
+    expect(screen.getByRole('menuitem', { name: 'CSV, treatment readings' })).toBeEnabled();
+    expect(screen.getByRole('menuitem', { name: 'CSV, treatment summary' })).toBeEnabled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('radio', { name: 'Range' }));
+    await waitFor(() =>
+      expect(new URLSearchParams(view.router.state.location.searchStr).get('band')).toBe('range')
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByRole('menuitem', { name: 'Export PNG' })).toBeEnabled();
+    expect(menu.getByRole('menuitem', { name: 'Export CSV, 1 treatment' })).toBeEnabled();
+    await user.click(menu.getByRole('menuitem', { name: 'View as table' }));
+    const table = await screen.findByRole('dialog');
+    expect(table).toHaveAccessibleDescription(/interpolated linearly.*4 × their median interval/);
+    expect(
+      within(table).getByRole('row', { name: /Setpoint 1.*3.*4.1.*3.70 to 4.50 · range/ })
+    ).toBeVisible();
   });
 });

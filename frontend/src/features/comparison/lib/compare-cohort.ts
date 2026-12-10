@@ -27,6 +27,7 @@ import {
   comparisonPlotSeries,
   comparisonSeriesSamples,
 } from './compare-assay-series';
+import type { TreatmentPanelData } from './treatment-statistics';
 
 type CohortPanelSample = Omit<CohortSample, 'observationOrigin' | 'quality'> &
   Partial<Pick<CohortSample, 'observationOrigin' | 'quality'>> & { pointNote?: string };
@@ -75,6 +76,7 @@ export interface CohortPanel {
   converted: CohortExclusion[];
   yDomain: [number, number] | null;
   offline: boolean;
+  treatment?: TreatmentPanelData;
 }
 
 type CohortPlotSeries = Pick<
