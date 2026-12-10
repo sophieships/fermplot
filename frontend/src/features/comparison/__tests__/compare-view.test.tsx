@@ -55,7 +55,7 @@ describe('CompareView', () => {
     session.role = 'technician';
     await renderView(<CompareView />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
-    expect(screen.getByRole('button', { name: 'Save as artifact' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Save as artifact' })).toBeEnabled();
   });
 
   it('shows a metrics failure and retries the catalog request', async () => {
@@ -630,7 +630,7 @@ describe('CompareView', () => {
     expect(
       document.getElementById(sheet.getAttribute('aria-describedby') as string)
     ).not.toBeEmptyDOMElement();
-    const rows = within(sheet).getAllByTestId('run-result-row');
+    const rows = await within(sheet).findAllByTestId('run-result-row');
     await user.click(rows[1]);
     await user.click(within(sheet).getByTestId('apply-cohort'));
 
