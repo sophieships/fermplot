@@ -1,17 +1,67 @@
-"""Request limits and cohort admission for treatment comparison."""
+"""Request limits, cohort admission, and summary eligibility for treatment comparison."""
 
+from statistics import mean, stdev
 from uuid import UUID, uuid4
 
 import pytest
 
+from app.db.database import engine
 from tests.planning_fixtures import _create, _execution_rows, plan_treatment_cohort
 from tests.planning_fixtures import planning as planning
 from tests.scientific_query_fixtures import compare_treatment_cohort, comparison_body
 from tests.test_run_comparison_assays import _upload_assays
 from tests.test_run_comparison_assays import assay_auth as assay_auth
+from tests.test_run_comparison_treatments import _channel
 from tests.unit_resolution_support import create_run, ingest
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("series_key", ["series", "assay_series"])
+def test_treatment_summaries_match_run_summaries_when_bad_readings_are_plotted(
+    client, assay_auth, series_key
+):
+    client.headers["Authorization"] = assay_auth
+    runs = [create_run("Run A"), create_run("Run B")]
+    plan_treatment_cohort(client, runs, ["1", "1"])
+    readings = [[(0, 1, "good"), (2, 3, "good"), (4, 100, "bad")], [(0, 2, "good"), (2, 4, "good")]]
+    for run_id, rows in zip(runs, readings, strict=True):
+        if series_key == "series":
+            _channel(engine, run_id, rows, code="glucose")
+        else:
+            csv = "".join(
+                f"S-{h},,{h},glucose,{value},g/L,{quality}\n" for h, value, quality in rows
+            )
+            _upload_assays(client, assay_auth, run_id, csv)
+
+    options = {"metrics": ["glucose"], "quality": ["good", "suspect", "bad"]}
+    sparse = comparison_body(compare_treatment_cohort(client, runs, group_by="run", **options))
+    native = [series["summary"] for series in sparse[series_key]]
+    assert [item["max"] for item in native] == [3, 4]
+    assert [item["last"] for item in native] == [3, 4]
+
+    for include_members in (False, True):
+        body = comparison_body(
+            compare_treatment_cohort(client, runs, include_members=include_members, **options)
+        )
+        [summary] = body["treatment_summaries"]
+        for statistic in ("last", "min", "max", "mean"):
+            values = [item[statistic] for item in native]
+            assert summary[statistic] == pytest.approx(
+                {
+                    "n": len(values),
+                    "mean": mean(values),
+                    "sd": stdev(values),
+                    "min": min(values),
+                    "max": max(values),
+                }
+            )
+        [line] = body["treatment_series"]
+        [grid] = body["treatment_grids"]
+        assert line["mean"][grid["times"].index(4)] == 100
+        if include_members:
+            assert [series["summary"] for series in body[series_key]] == native
 
 
 def test_treatment_reading_limit_counts_channels_and_assays_before_hydrating(

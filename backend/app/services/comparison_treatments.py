@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -38,7 +39,6 @@ from app.services.assay_reads import AssayReadings, assay_projection
 from app.services.bracketed_linear import BracketedArray
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, stored_channel_statement
 from app.services.channel_series import ChannelSeriesIdentity, ChannelSeriesRead
-from app.services.channel_summaries import summarize_readings
 from app.services.experiment_treatments import resolve_treatments
 from app.services.treatment_statistics import t_quantile, treatment_grid, treatment_series
 from app.services.treatment_summaries import treatment_summary
@@ -132,7 +132,20 @@ def compare_treatments(
     return ComparisonTreatments(treatments, (str(experiment_id), revision), request)
 
 
-type _Readings = tuple[NDArray[np.float64], NDArray[np.float64]] | AssayReadings
+@dataclass(slots=True)
+class _ChannelReadings:
+    times: NDArray[np.float64]
+    values: NDArray[np.float64]
+    summary: SeriesSummary | None = None
+
+
+class TreatmentAssayReadings(AssayReadings):
+    """Carry full-resolution assay readings and their native series summary."""
+
+    summary: SeriesSummary | None = None
+
+
+type _Readings = _ChannelReadings | TreatmentAssayReadings
 
 
 class ComparisonTreatments:
@@ -188,9 +201,19 @@ class ComparisonTreatments:
                 values, usable = points.value[placed], points.plottable[placed]
             else:
                 hours, values, usable = points.time_hours, points.value, points.plottable
-            readings[identity.acquisition.id] = hours, np.where(usable, values, np.nan)
+            readings[identity.acquisition.id] = _ChannelReadings(
+                hours, np.where(usable, values, np.nan)
+            )
 
-    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> AssayReadings:
+    def set_channel_summary(
+        self, identity: ChannelSeriesIdentity, summary: SeriesSummary | None, *, anchored: bool
+    ) -> None:
+        """Store the native summary used for the member's channel series."""
+        readings = self._channel(identity, anchored)[identity.acquisition.id]
+        assert isinstance(readings, _ChannelReadings)
+        readings.summary = summary
+
+    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> TreatmentAssayReadings:
         """Register one native assay series and return its full-resolution readings."""
         acquisition = descriptor.acquisition
         panel = TreatmentPanel(
@@ -204,31 +227,29 @@ class ComparisonTreatments:
             source_kind="assay",
             frame="anchor_relative" if self._anchors is not None else "run_relative",
         )
-        readings = AssayReadings()
+        readings = TreatmentAssayReadings()
         self._panels[panel][acquisition.run_id][acquisition.id] = readings
         return readings
 
     def _trace(
         self, run_id: UUID, series: dict[UUID, _Readings], *, assay: bool
-    ) -> tuple[BracketedArray, SeriesSummary] | TreatmentExclusionReason:
+    ) -> tuple[BracketedArray, SeriesSummary | None] | TreatmentExclusionReason:
         if self._anchors is not None and str(run_id) not in self._anchors:
             return "no_anchor"
         usable = None
         for readings in series.values():
-            times, values = readings.columns() if isinstance(readings, AssayReadings) else readings
+            times, values = (
+                readings.columns()
+                if isinstance(readings, TreatmentAssayReadings)
+                else (readings.times, readings.values)
+            )
             trace = BracketedArray.build(times, values, capped=not assay)
             if np.isnan(trace.values).all():
                 continue
             if usable is not None:
                 return "multiple_series"
-            usable = trace, times, values
-        if usable is None:
-            return "no_readings"
-        trace, times, values = usable
-        finite = np.isfinite(values)
-        summary = summarize_readings(times[finite], values[finite])
-        assert summary is not None
-        return trace, summary
+            usable = trace, readings.summary
+        return usable if usable is not None else "no_readings"
 
     def results(self, budget: int, time_counts: set[int]) -> TreatmentLines:
         """Return lines and summaries per panel and quantiles for all treatment cells."""
@@ -256,7 +277,8 @@ class ComparisonTreatments:
                         trace = self._trace(run_id, {}, assay=assay)
                     if isinstance(trace, tuple):
                         members[run_id], summary = trace
-                        run_summaries.append(summary)
+                        if summary is not None:
+                            run_summaries.append(summary)
                     else:
                         excluded.append(TreatmentExclusion(run_id=run_id, reason=trace))
                 lines.append(treatment_series(panel_id, treatment.id, grid, members, excluded))

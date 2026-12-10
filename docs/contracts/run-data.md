@@ -58,9 +58,10 @@ by `n`. See
 [NIST confidence limits for the mean](https://www.itl.nist.gov/div898/handbook/eda/section3/eda352.htm).
 
 Each `treatment_summaries` row identifies a treatment and panel. For each contributing run,
-compute its last, minimum, maximum, and mean from its eligible full-resolution readings
-before interpolation or reduction. Aggregate each statistic across the runs with a value
-for that statistic. Tied latest observations withhold a run's `last` value. Each cell
+compute its last, minimum, maximum, and mean from the same full-resolution readings as
+its run-mode summary. Summaries exclude `bad` readings even when the request includes
+them in the lines. Aggregate each statistic across the runs with a value for that
+statistic. Tied latest observations withhold a run's `last` value. Each cell
 reports its own `n`, mean, sample standard deviation, minimum, and maximum, using the
 same spread and t quantiles as the lines.
 
