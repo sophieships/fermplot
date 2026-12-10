@@ -1,4 +1,4 @@
-"""Full-resolution summary values for native channel series."""
+"""Full-resolution summary values for series readings."""
 
 import math
 
@@ -21,10 +21,15 @@ def summary_usable_points(points: ChannelPoints) -> NDArray[np.bool_]:
 def summarize_channel_points(points: ChannelPoints) -> SeriesSummary | None:
     """Aggregate the selected readings before the chart's point reduction."""
     usable = summary_usable_points(points)
-    values = points.value[usable]
+    return summarize_readings(points.time_hours[usable], points.value[usable])
+
+
+def summarize_readings(
+    times: NDArray[np.float64], values: NDArray[np.float64]
+) -> SeriesSummary | None:
+    """Summarize the eligible readings and count ties at the latest time."""
     if not values.size:
         return None
-    times = points.time_hours[usable]
     final = times == times.max()
     tie_count = int(final.sum())
     return SeriesSummary(

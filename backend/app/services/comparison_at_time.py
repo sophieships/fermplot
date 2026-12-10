@@ -22,7 +22,6 @@ from app.models.domain import (
     Acquisition,
     AssayResult,
     MeasurementType,
-    ProcessPhase,
     Sample,
     Unit,
 )
@@ -40,6 +39,7 @@ from app.services.channel_series import (
     ChannelSeriesIdentity,
     ChannelSeriesRead,
 )
+from app.services.run_companions import sample_in_phase
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
@@ -194,30 +194,7 @@ class ComparisonAtTimes:
             return
         query = _eligible_assays(db, list(views)).where(MeasurementType.code.in_(self.metric_codes))
         if phase_filter is not None:
-            query = query.where(
-                select(ProcessPhase.id)
-                .where(
-                    ProcessPhase.run_id == AssayResult.run_id,
-                    ProcessPhase.phase_type == phase_filter,
-                    or_(
-                        ProcessPhase.start_time_hours.is_(None),
-                        Sample.sample_time_hours >= ProcessPhase.start_time_hours,
-                    ),
-                    or_(
-                        ProcessPhase.end_time_hours.is_(None),
-                        Sample.sample_time_hours <= ProcessPhase.end_time_hours,
-                    ),
-                    or_(
-                        ProcessPhase.start_ts_utc.is_(None),
-                        Sample.sample_ts_utc >= ProcessPhase.start_ts_utc,
-                    ),
-                    or_(
-                        ProcessPhase.end_ts_utc.is_(None),
-                        Sample.sample_ts_utc <= ProcessPhase.end_ts_utc,
-                    ),
-                )
-                .exists()
-            )
+            query = query.where(sample_in_phase(phase_filter))
         rows = db.execute(query.execution_options(yield_per=1000))
         for row in rows:
             run_id = str(row.run_id)

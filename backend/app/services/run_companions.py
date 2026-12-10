@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypedDict
+from typing import NamedTuple, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Row, func
+from sqlalchemy import ColumnElement, Row, func, or_, select
 from sqlalchemy.orm import Query, Session, aliased
 
-from app.core.elapsed import elapsed_hours
 from app.core.quality import MeasurementQuality, validate_quality_value
 from app.models.domain import (
     Acquisition,
@@ -32,10 +31,22 @@ from app.services.assay_reads import (
     canonical_status,
     sample_read,
 )
+from app.services.run_frame_hours import sample_run_hours
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
 
 COMPANION_ROW_LIMIT = 5000
+
+
+type _AssayQuery = Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]]
+
+
+class AssaySelection(NamedTuple):
+    """The selected assay population and its projection and eligibility expressions."""
+
+    query: _AssayQuery
+    projection: ColumnElement[bool]
+    reason: ColumnElement[str | None]
 
 
 class _RunCompanions(TypedDict):
@@ -142,18 +153,15 @@ def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[Pr
     return result
 
 
-def _run_assay_selection(
+def assay_selection(
     db: Session,
-    run_id: UUID,
+    run_ids: Sequence[str | UUID],
     *,
     metric_codes: Sequence[str] | None,
     start_hours: float | None = None,
     end_hours: float | None = None,
-) -> tuple[
-    Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]],
-    ColumnElement[bool],
-    ColumnElement[str | None],
-]:
+) -> AssaySelection:
+    """Select assays for workspace-checked runs within the requested metrics and hours."""
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
     )
@@ -162,7 +170,7 @@ def _run_assay_selection(
         assay_result_query(db)
         .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
         .join(Sample, Sample.id == AssayResult.sample_id)
-        .filter(AssayResult.run_id == run_id)
+        .filter(AssayResult.run_id.in_(run_ids))
     )
     if metric_codes is not None:
         assays = assays.filter(
@@ -172,7 +180,35 @@ def _run_assay_selection(
         assays = assays.filter(Sample.sample_time_hours >= start_hours)
     if end_hours is not None:
         assays = assays.filter(Sample.sample_time_hours <= end_hours)
-    return assays, projection, reason
+    return AssaySelection(assays, projection, reason)
+
+
+def sample_in_phase(phase_filter: str) -> ColumnElement[bool]:
+    """Match a sample within a phase of the given type on every clock the phase bounds."""
+    return (
+        select(ProcessPhase.id)
+        .where(
+            ProcessPhase.run_id == AssayResult.run_id,
+            ProcessPhase.phase_type == phase_filter,
+            or_(
+                ProcessPhase.start_time_hours.is_(None),
+                Sample.sample_time_hours >= ProcessPhase.start_time_hours,
+            ),
+            or_(
+                ProcessPhase.end_time_hours.is_(None),
+                Sample.sample_time_hours <= ProcessPhase.end_time_hours,
+            ),
+            or_(
+                ProcessPhase.start_ts_utc.is_(None),
+                Sample.sample_ts_utc >= ProcessPhase.start_ts_utc,
+            ),
+            or_(
+                ProcessPhase.end_ts_utc.is_(None),
+                Sample.sample_ts_utc <= ProcessPhase.end_ts_utc,
+            ),
+        )
+        .exists()
+    )
 
 
 def read_run_assay_observations(
@@ -182,14 +218,13 @@ def read_run_assay_observations(
     origin: datetime | None,
 ) -> Iterable[RunAssayObservation]:
     """Read eligible assay points at every quality from a workspace-checked run."""
-    assays, projection, reason = _run_assay_selection(db, run_id, metric_codes=None)
+    assays, projection, reason = assay_selection(db, [run_id], metric_codes=None)
     effective_unit = aliased(Unit)
     rows = (
         assays.filter(~projection, reason.is_(None))
         .outerjoin(
             effective_unit,
-            effective_unit.id
-            == func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id),
+            effective_unit.id == _assay_effective_unit(),
         )
         .with_entities(
             Acquisition,
@@ -221,8 +256,6 @@ def read_run_assay_observations(
     ) in rows:
         if acquisition.id not in descriptors:
             descriptors[acquisition.id] = AcquisitionRead.model_validate(acquisition)
-        if hours is None and instant is not None and origin is not None:
-            hours = elapsed_hours(instant, origin)
         yield RunAssayObservation(
             acquisition=descriptors[acquisition.id],
             metric_id=metric_id,
@@ -230,10 +263,139 @@ def read_run_assay_observations(
             unit_id=unit_id,
             unit=unit,
             method=method,
-            time_hours=hours,
+            time_hours=sample_run_hours(hours, instant, origin),
             value=value,
             quality=validate_quality_value(quality),
         )
+
+
+def _assay_effective_unit() -> ColumnElement[UUID | None]:
+    return cast(
+        ColumnElement[UUID | None],
+        func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id),
+    )
+
+
+def assay_eligibility_rows(
+    independent: _AssayQuery,
+    reason: ColumnElement[str | None],
+) -> list[Row[tuple[UUID, UUID | None, UUID, str, UUID | None, str | None, int]]]:
+    """Count ineligible independent assays by run, acquisition, metric, unit and reason."""
+    exclusion_columns = (
+        AssayResult.run_id,
+        AssayResult.acquisition_id,
+        AssayResult.measurement_type_id,
+        MeasurementType.code.label("variable_name"),
+        _assay_effective_unit().label("unit_id"),
+        reason.label("ineligibility_reason"),
+    )
+    return (
+        independent.with_entities(*exclusion_columns, func.count().label("count"))
+        .filter(reason.isnot(None))
+        .group_by(*exclusion_columns)
+        .all()
+    )
+
+
+def assay_quality_rows(
+    independent: _AssayQuery,
+    reason: ColumnElement[str | None],
+    qualities: Sequence[str],
+) -> list[
+    Row[tuple[Acquisition, MeasurementType, UUID | None, str | None, int | None, str, int, UUID]]
+]:
+    """Count eligible independent assays outside the selected qualities by run and series."""
+    effective_unit = _assay_effective_unit()
+    method = cast(
+        ColumnElement[str | None], func.coalesce(AssayResult.method, MeasurementType.method)
+    )
+    return (
+        independent.with_entities(
+            Acquisition,
+            MeasurementType,
+            effective_unit.label("unit_id"),
+            method.label("method"),
+            AssayResult.measurement_type_version,
+            AssayResult.quality,
+            func.count().label("count"),
+            AssayResult.run_id,
+        )
+        .filter(reason.is_(None), AssayResult.quality.not_in(qualities))
+        .group_by(
+            Acquisition.id,
+            MeasurementType.id,
+            effective_unit,
+            method,
+            AssayResult.measurement_type_version,
+            AssayResult.quality,
+            AssayResult.run_id,
+        )
+        .all()
+    )
+
+
+def admitted_assays(
+    independent: _AssayQuery,
+    reason: ColumnElement[str | None],
+    qualities: Sequence[str],
+) -> _AssayQuery:
+    """Select eligible independent assays of the requested qualities."""
+    return independent.filter(reason.is_(None), AssayResult.quality.in_(qualities))
+
+
+@dataclass(frozen=True, slots=True)
+class AssayDescriptors:
+    """Build assay series descriptors for a cohort on its per-run views."""
+
+    units: Mapping[UUID, str]
+    catalog_fingerprint: str
+    views: Mapping[str, SeriesView]
+
+    def descriptor(
+        self,
+        run_id: UUID,
+        acquisition: Acquisition,
+        metric: MeasurementType,
+        version: int | None,
+        unit_id: UUID | None,
+        effective_method: str | None,
+    ) -> SeriesDescriptor:
+        """Describe one acquisition and metric in its run-specific view."""
+        return SeriesDescriptor(
+            acquisition=AcquisitionRead.model_validate(acquisition),
+            metric_id=metric.id,
+            metric_version=version,
+            unit_id=unit_id,
+            unit_symbol=self.units.get(unit_id) if unit_id is not None else None,
+            method=effective_method,
+            basis=metric.basis,
+            catalog_fingerprint=self.catalog_fingerprint,
+            view=self.views[str(run_id)],
+        )
+
+    def describe_rows(
+        self,
+        rows: Iterable[tuple[AssayResult, MeasurementType, Unit | None, Unit | None, Acquisition]],
+    ) -> list[RunAssayPlotRecord]:
+        """Attach plot descriptors and canonical status to stored results."""
+        return [
+            RunAssayPlotRecord(
+                assay=result,
+                descriptor=self.descriptor(
+                    result.run_id,
+                    acquisition,
+                    metric,
+                    result.measurement_type_version,
+                    result.canonical_unit_id or metric.default_unit_id,
+                    result.method or metric.method,
+                ),
+                metric_code=metric.code,
+                metric_display_name=metric.name,
+                canonical_status=canonical_status(result, metric),
+                unit_symbol=unit.symbol if unit is not None else None,
+            )
+            for result, metric, unit, _, acquisition in rows
+        ]
 
 
 def read_run_companions(
@@ -253,53 +415,14 @@ def read_run_companions(
     ``assay_censored_results``, apart from the eligible ``assay_results``.
     """
     samples = db.query(Sample).filter(Sample.run_id == run_id)
-    assays, projection, reason = _run_assay_selection(
-        db, run_id, metric_codes=metric_codes, start_hours=start_hours, end_hours=end_hours
+    assays, projection, reason = assay_selection(
+        db, [run_id], metric_codes=metric_codes, start_hours=start_hours, end_hours=end_hours
     )
     projected_count = assays.filter(projection).count()
     independent = assays.filter(~projection)
-    effective_unit = func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id)
-    method = func.coalesce(AssayResult.method, MeasurementType.method)
-    exclusion_columns = (
-        AssayResult.run_id,
-        AssayResult.acquisition_id,
-        AssayResult.measurement_type_id,
-        MeasurementType.code.label("variable_name"),
-        effective_unit.label("unit_id"),
-        reason.label("ineligibility_reason"),
-    )
-    eligibility_exclusions = [
-        dict(row._mapping)
-        for row in independent.with_entities(
-            *exclusion_columns,
-            func.count().label("count"),
-        )
-        .filter(reason.isnot(None))
-        .group_by(*exclusion_columns)
-        .all()
-    ]
-    quality_groups = (
-        independent.with_entities(
-            Acquisition,
-            MeasurementType,
-            effective_unit.label("unit_id"),
-            method.label("method"),
-            AssayResult.measurement_type_version,
-            AssayResult.quality,
-            func.count().label("count"),
-        )
-        .filter(reason.is_(None), AssayResult.quality.not_in(qualities))
-        .group_by(
-            Acquisition.id,
-            MeasurementType.id,
-            effective_unit,
-            method,
-            AssayResult.measurement_type_version,
-            AssayResult.quality,
-        )
-        .all()
-    )
-    admitted = independent.filter(reason.is_(None), AssayResult.quality.in_(qualities))
+    eligibility_groups = assay_eligibility_rows(independent, reason)
+    quality_groups = assay_quality_rows(independent, reason, qualities)
+    admitted = admitted_assays(independent, reason, qualities)
     assay_total = admitted.count()
     censored = independent.filter(reason == RESULT_CENSORED, AssayResult.quality.in_(qualities))
     assay_censored_total = censored.count()
@@ -311,7 +434,7 @@ def read_run_companions(
     )
     unit_ids = {row[1].default_unit_id for row in [*assay_rows, *censored_rows]}
     unit_ids.update(row.unit_id for row in quality_groups)
-    unit_ids.update(row["unit_id"] for row in eligibility_exclusions)
+    unit_ids.update(row.unit_id for row in eligibility_groups)
     units = (
         {
             identity: symbol
@@ -325,51 +448,13 @@ def read_run_companions(
     view = SeriesView(
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
-
-    def descriptor(
-        acquisition: Acquisition,
-        metric: MeasurementType,
-        version: int | None,
-        unit_id: UUID | None,
-        effective_method: str | None,
-    ) -> SeriesDescriptor:
-        return SeriesDescriptor(
-            acquisition=AcquisitionRead.model_validate(acquisition),
-            metric_id=metric.id,
-            metric_version=version,
-            unit_id=unit_id,
-            unit_symbol=units.get(unit_id),
-            method=effective_method,
-            basis=metric.basis,
-            catalog_fingerprint=catalog_fingerprint,
-            view=view,
-        )
-
-    def described(
-        rows: Iterable[tuple[AssayResult, MeasurementType, Unit | None, Unit | None, Acquisition]],
-    ) -> list[RunAssayPlotRecord]:
-        return [
-            RunAssayPlotRecord(
-                assay=result,
-                descriptor=descriptor(
-                    acquisition,
-                    metric,
-                    result.measurement_type_version,
-                    result.canonical_unit_id or metric.default_unit_id,
-                    result.method or metric.method,
-                ),
-                metric_code=metric.code,
-                metric_display_name=metric.name,
-                canonical_status=canonical_status(result, metric),
-                unit_symbol=unit.symbol if unit is not None else None,
-            )
-            for result, metric, unit, _, acquisition in rows
-        ]
-
+    descriptors = AssayDescriptors(units, catalog_fingerprint, {str(run_id): view})
     quality_exclusions: list[dict[str, object]] = [
         {
-            "descriptor": descriptor(acquisition, metric, version, unit_id, effective_method),
-            "run_id": str(run_id),
+            "descriptor": descriptors.descriptor(
+                row_run_id, acquisition, metric, version, unit_id, effective_method
+            ),
+            "run_id": str(row_run_id),
             "variable_name": metric.code,
             "unit": units.get(unit_id),
             "quality": quality,
@@ -383,10 +468,12 @@ def read_run_companions(
             version,
             quality,
             count,
+            row_run_id,
         ) in quality_groups
     ]
-    for exclusion in eligibility_exclusions:
-        exclusion["unit"] = units.get(exclusion["unit_id"])
+    eligibility_exclusions = [
+        dict(row._mapping, unit=units.get(row.unit_id)) for row in eligibility_groups
+    ]
     companions: _RunCompanions = {
         "samples": [
             sample_read(row) for row in samples.order_by(Sample.id).limit(COMPANION_ROW_LIMIT).all()
@@ -400,4 +487,8 @@ def read_run_companions(
         "events": read_cohort_events(db, [str(run_id)], kinded_run_event_summary)[str(run_id)],
         "phases": read_cohort_phases(db, [str(run_id)])[str(run_id)],
     }
-    return companions, described(assay_rows), described(censored_rows)
+    return (
+        companions,
+        descriptors.describe_rows(assay_rows),
+        descriptors.describe_rows(censored_rows),
+    )
