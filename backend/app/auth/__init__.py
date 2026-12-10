@@ -7,7 +7,6 @@ from app.auth.capabilities import (
     session_capabilities,
 )
 from app.auth.commands import (
-    IDEMPOTENCY_KEY_HEADER,
     apply_receipt_headers,
     assert_record_revision,
     optional_idempotency_key,
@@ -21,7 +20,6 @@ from app.auth.delegated_policy import (
 )
 
 __all__ = [
-    "IDEMPOTENCY_KEY_HEADER",
     "PLANNING_LIMITS",
     "apply_receipt_headers",
     "assert_record_revision",

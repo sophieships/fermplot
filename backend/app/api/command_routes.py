@@ -28,7 +28,6 @@ from app.api.refusals import (
     refusal_body,
 )
 from app.auth import (
-    IDEMPOTENCY_KEY_HEADER,
     PLANNING_LIMITS,
     apply_receipt_headers,
     optional_idempotency_key,
@@ -43,7 +42,7 @@ from app.core.authorization import (
 )
 from app.core.delegated_inventory import allowance_for
 from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
-from app.kernel.wire import NO_STORE, versioned_etag
+from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, NO_STORE, versioned_etag
 from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal
 from app.schemas.capabilities import SwitchableCapability
