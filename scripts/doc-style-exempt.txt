@@ -60,9 +60,7 @@ docs/design/claude-design-pack/exports/run-detail/spec.md
 docs/design/claude-design-pack/exports/runs-list/_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/readme.md
 docs/design/claude-design-pack/exports/runs-list/spec.md
 docs/intake-layouts.md
-docs/ops/alpha-release.md
 docs/ops/audit-partitions.md
-docs/ops/company-history-corpus.md
 docs/ops/data-volume-recovery.md
 docs/ops/deploy-production.md
 docs/ops/empty-database-bootstrap.md
@@ -73,10 +71,6 @@ docs/ops/ingestion-worker-liveness.md
 docs/ops/metric-catalog.md
 docs/ops/pilot-catalogue.md
 docs/ops/response-runtime.md
-docs/ops/retained-storage.md
-docs/ops/scientific-data-rollout-20260905.md
-docs/ops/scientific-readiness.md
-docs/ops/scientific-workbench-rollout.md
 docs/ops/stuck-states.md
 docs/ops/workbench-capabilities.md
 docs/pre-v0-1-migration-policy.md
