@@ -646,9 +646,12 @@ jobs:
         working-directory: backend
         run: uv sync --locked --no-dev --group test
 
+      - *relax-postgres-durability
+
       - name: Run the scale tests
         run: make ci-scale CI_ENV_READY=1
         env:
+          CI_SCALE_WORKERS: "2"
           TEST_DATABASE_URL: *browser-test-dsn
           TEST_MIGRATION_DATABASE_URL: *browser-test-dsn
 

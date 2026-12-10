@@ -318,9 +318,10 @@ ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
 
+CI_SCALE_WORKERS ?= 1
 ci-scale: test-db-check
 	$(BACKEND_SYNC)
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests -m "integration and scale"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n $(CI_SCALE_WORKERS) --dist=worksteal --durations=0 tests -m "integration and scale"
 
 coverage: test-db-check
 	$(BACKEND_SYNC)
