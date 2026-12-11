@@ -9,7 +9,7 @@ from tests.planning_fixtures import _create
 from tests.planning_fixtures import planning as planning
 from tests.platform_route_support import budget_spent_at_commit
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.core
 
 _BUSY = ({"detail": {"code": "command_busy"}}, "1")
 
@@ -37,6 +37,7 @@ def _busy(response):
     return response.json(), response.headers.get("Retry-After")
 
 
+@pytest.mark.integration
 def test_a_busy_workspace_command_answers_its_declared_command_busy(planning):
     client, _, _ = planning
     with budget_spent_at_commit():
@@ -53,6 +54,7 @@ def test_a_busy_workspace_command_answers_its_declared_command_busy(planning):
     )
 
 
+@pytest.mark.integration
 def test_a_busy_platform_command_answers_its_declared_command_busy(requires_postgres, api_client):
     client = api_client(principal=commit_platform_admin("Platform Admin"))
     with budget_spent_at_commit():
@@ -93,7 +95,7 @@ def test_a_route_that_runs_a_command_names_command_busy_beside_its_own_conflicts
 
 
 def test_a_workspace_read_declares_its_selection_conflict_without_a_busy_command(
-    requires_postgres, api_client, principal_factory
+    api_client, principal_factory
 ):
     client = api_client(authorization=principal_factory(context_required=True))
     response = client.get("/api/experiments")

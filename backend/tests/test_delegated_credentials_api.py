@@ -72,8 +72,6 @@ from tests.delegated_fixtures import (
 )
 from tests.response_fixtures import skewed_application_clock
 
-pytestmark = pytest.mark.integration
-
 BODY_MARKER = "probe-body-marker"
 MALFORMED_BODY = f'{{"name": "{BODY_MARKER}"'
 
@@ -281,6 +279,7 @@ def _detail_code(answered) -> str | None:
     return None
 
 
+@pytest.mark.integration
 def test_creation_shows_the_secret_once_and_a_replay_shows_none(delegated):
     client, engine = delegated
     key = f"mint-{uuid4()}"
@@ -306,6 +305,7 @@ def test_creation_shows_the_secret_once_and_a_replay_shows_none(delegated):
         assert db.query(DelegatedCredential).count() == 1
 
 
+@pytest.mark.integration
 def test_a_changed_body_under_the_same_key_conflicts(delegated):
     client, _ = delegated
     key = f"mint-{uuid4()}"
@@ -327,6 +327,7 @@ def test_a_changed_body_under_the_same_key_conflicts(delegated):
     assert conflict.json()["detail"] == {"code": "idempotency_key_mismatch"}
 
 
+@pytest.mark.integration
 def test_only_the_digest_and_fingerprint_of_a_secret_are_ever_stored(delegated):
     client, engine = delegated
     secret, payload = _mint(client)
@@ -353,6 +354,7 @@ def test_only_the_digest_and_fingerprint_of_a_secret_are_ever_stored(delegated):
     assert credential.secret_hash not in stored.replace(credential.secret_hash, "", 1)
 
 
+@pytest.mark.integration
 def test_no_response_body_or_log_repeats_the_secret_after_creation(delegated, caplog):
     client, engine = delegated
     secret, _ = _mint(client)
@@ -373,6 +375,7 @@ def test_no_response_body_or_log_repeats_the_secret_after_creation(delegated, ca
     assert payloads[0]["fingerprint"] == listing.json()["credentials"][0]["fingerprint"]
 
 
+@pytest.mark.integration
 def test_a_delegated_credential_reaches_only_its_allowed_operations(delegated):
     client, _ = delegated
     secret, _ = _mint(client, scopes=["data:read", "experiments:read"])
@@ -396,6 +399,7 @@ def test_a_delegated_credential_reaches_only_its_allowed_operations(delegated):
         assert denied.headers["Cache-Control"] == "private, no-store", path
 
 
+@pytest.mark.integration
 def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated):
     client, _ = delegated
     secret, payload = _mint(client)
@@ -425,6 +429,7 @@ def test_a_delegated_credential_can_never_mint_or_manage_a_credential(delegated)
     assert "set-cookie" not in login.headers
 
 
+@pytest.mark.integration
 def test_a_denied_route_refuses_a_malformed_body_without_reading_it(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
@@ -440,6 +445,7 @@ def test_a_denied_route_refuses_a_malformed_body_without_reading_it(delegated):
     assert BODY_MARKER not in refused.text
 
 
+@pytest.mark.integration
 def test_a_missing_scope_is_refused_apart_from_a_denied_route(delegated):
     client, _ = delegated
     secret, _ = _mint(client, scopes=["data:read"])
@@ -450,6 +456,7 @@ def test_a_missing_scope_is_refused_apart_from_a_denied_route(delegated):
     assert refused.json()["detail"] == {"code": "delegated_scope_denied"}
 
 
+@pytest.mark.integration
 def test_a_fixed_run_credential_sees_only_its_runs_and_no_study_surface(delegated):
     client, _ = delegated
     secret, _ = _mint(
@@ -475,6 +482,7 @@ def test_a_fixed_run_credential_sees_only_its_runs_and_no_study_surface(delegate
     assert studies.json()["detail"] == {"code": "delegated_resource_denied"}
 
 
+@pytest.mark.integration
 def test_a_fixed_run_credential_is_refused_a_study_shaped_scientific_query(delegated):
     client, _ = delegated
     secret, _ = _mint(client, scopes=["data:read"], resource_mode="runs", run_ids=[str(FIRST_RUN)])
@@ -489,6 +497,7 @@ def test_a_fixed_run_credential_is_refused_a_study_shaped_scientific_query(deleg
     assert refused.json()["detail"] == {"code": "delegated_resource_denied"}
 
 
+@pytest.mark.integration
 def test_a_fixed_run_grant_refuses_a_run_outside_the_workspace(delegated):
     client, _ = delegated
 
@@ -508,6 +517,7 @@ def test_a_fixed_run_grant_refuses_a_run_outside_the_workspace(delegated):
     assert refused.json()["detail"] == {"code": "not_found"}
 
 
+@pytest.mark.integration
 def test_a_credential_does_not_resolve_a_missing_workspace_selection(delegated):
     client, engine = delegated
     _sign_in(client, ADMIN)
@@ -533,6 +543,7 @@ def test_a_credential_does_not_resolve_a_missing_workspace_selection(delegated):
         assert db.query(DelegatedCredential).one().user_id == WORKSPACE_ADMIN_USER_ID
 
 
+@pytest.mark.integration
 def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
     client, _ = delegated
     secret, _ = _mint(client, role_ceiling="viewer")
@@ -566,6 +577,7 @@ def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
     assert delegated_planning == {"experiments.read", "experiments.export"}
 
 
+@pytest.mark.integration
 def test_an_admin_session_may_manage_a_credential(delegated):
     client, _ = delegated
     _sign_in(client, ADMIN)
@@ -585,6 +597,7 @@ def test_an_admin_session_may_manage_a_credential(delegated):
     assert minted.json()["credential"]["role_ceiling"] == "scientist"
 
 
+@pytest.mark.integration
 def test_a_principal_that_presented_no_session_may_not_manage_a_credential(delegated, monkeypatch):
     """The development persona resolves a scientist with no credential of any kind."""
     client, _ = delegated
@@ -610,6 +623,7 @@ def test_a_principal_that_presented_no_session_may_not_manage_a_credential(deleg
     assert refused.headers["Cache-Control"] == "private, no-store"
 
 
+@pytest.mark.integration
 def test_an_explicit_credential_never_falls_back_to_the_ambient_session(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
@@ -624,6 +638,7 @@ def test_an_explicit_credential_never_falls_back_to_the_ambient_session(delegate
     assert denied.json()["detail"] == {"code": "delegated_route_denied"}
 
 
+@pytest.mark.integration
 def test_conflicting_credential_headers_share_the_one_refusal(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
@@ -653,40 +668,44 @@ UNUSABLE_BEARER_PROBES = [
 ]
 
 
-@pytest.mark.parametrize(("method", "path", "content"), UNUSABLE_BEARER_PROBES)
-def test_an_unusable_bearer_never_reaches_body_validation(delegated, method, path, content):
+@pytest.mark.integration
+def test_an_unusable_bearer_never_reaches_body_validation(delegated):
     """Allowed, denied and unclassified paths answer one refusal, none of them decoding."""
     client, _ = delegated
 
-    refused = getattr(client, method)(
-        path,
-        headers={
-            **_bearer(f"fp_{'z' * 43}"),
-            **({"Content-Type": "application/json"} if content else {}),
-        },
-        **({"content": content} if content else {}),
-    )
+    for method, path, content in UNUSABLE_BEARER_PROBES:
+        refused = client.request(
+            method.upper(),
+            path,
+            headers={
+                **_bearer(f"fp_{'z' * 43}"),
+                **({"Content-Type": "application/json"} if content else {}),
+            },
+            content=content,
+        )
 
-    assert refused.status_code == 401, refused.text
-    assert refused.json()["detail"] == {"code": "invalid_token"}
-    assert refused.headers["WWW-Authenticate"] == "Bearer"
-    assert refused.headers["Cache-Control"] == "private, no-store"
-    assert BODY_MARKER not in refused.text
+        assert refused.status_code == 401, (path, refused.text)
+        assert refused.json()["detail"] == {"code": "invalid_token"}, path
+        assert refused.headers["WWW-Authenticate"] == "Bearer", path
+        assert refused.headers["Cache-Control"] == "private, no-store", path
+        assert BODY_MARKER not in refused.text, path
 
 
-@pytest.mark.parametrize("path", ["/docs", "/openapi.json", "/redoc", "/docs/oauth2-redirect"])
-def test_a_documentation_route_serves_only_a_request_presenting_no_credential(delegated, path):
+@pytest.mark.integration
+def test_a_documentation_route_serves_only_a_request_presenting_no_credential(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
 
-    assert client.get(path).status_code == 200
-    refused = client.get(path, headers=_bearer(secret))
+    for path in ("/docs", "/openapi.json", "/redoc", "/docs/oauth2-redirect"):
+        assert client.get(path).status_code == 200, path
+        refused = client.get(path, headers=_bearer(secret))
 
-    assert refused.status_code == 401
-    assert refused.json()["detail"] == {"code": "invalid_token"}
-    assert refused.headers["Cache-Control"] == "private, no-store"
+        assert refused.status_code == 401, path
+        assert refused.json()["detail"] == {"code": "invalid_token"}, path
+        assert refused.headers["Cache-Control"] == "private, no-store", path
 
 
+@pytest.mark.integration
 def test_a_malformed_or_expired_credential_shares_one_refusal(delegated):
     client, engine = delegated
     _, payload = _mint(client)
@@ -722,33 +741,34 @@ def test_every_allowed_operation_has_a_probe():
     assert set(ALLOWED_REQUESTS) == set(ALLOWED_OPERATIONS)
 
 
-@pytest.mark.parametrize("operation", sorted(ALLOWED_REQUESTS))
-def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operation):
+@pytest.mark.integration
+def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated):
     """A probe proves the guard admits the operation; the status is the endpoint's own answer.
 
     An artifact command answers `404 capability_unavailable` while `artifacts` is off.
     A request that names an absent object answers the generic 404.
     """
     client, _ = delegated
-    probe = ALLOWED_REQUESTS[operation]
-    secret, _ = (
-        _mint(client)
-        if probe.viewer
-        else _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
-    )
-    headers = dict(_bearer(secret))
-    if probe.keyed:
-        headers["Idempotency-Key"] = str(uuid4())
+    viewer, _ = _mint(client)
+    scientist, _ = _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
+    for operation, probe in sorted(ALLOWED_REQUESTS.items()):
+        headers = _bearer(viewer if probe.viewer else scientist)
+        if probe.keyed:
+            headers["Idempotency-Key"] = str(uuid4())
 
-    answered = getattr(client, probe.method)(
-        probe.path, headers=headers, **({"json": probe.body()} if probe.body else {})
-    )
+        answered = client.request(
+            probe.method.upper(),
+            probe.path,
+            headers=headers,
+            json=probe.body() if probe.body else None,
+        )
 
-    assert answered.status_code == probe.status, answered.text
-    assert _detail_code(answered) not in DELEGATED_REFUSALS
-    assert answered.headers["Cache-Control"] == "private, no-store"
+        assert answered.status_code == probe.status, (operation, answered.text)
+        assert _detail_code(answered) not in DELEGATED_REFUSALS, operation
+        assert answered.headers["Cache-Control"] == "private, no-store", operation
 
 
+@pytest.mark.integration
 def test_every_mcp_route_is_open_to_exactly_its_declared_scopes(delegated):
     client, _ = delegated
     routes = {*ROUTES, *(route for routes in TOOL_ROUTES.values() for route in routes)}
@@ -773,6 +793,7 @@ def test_every_mcp_route_is_open_to_exactly_its_declared_scopes(delegated):
             assert _detail_code(refused) == "delegated_scope_denied", (route.operation, scope)
 
 
+@pytest.mark.integration
 def test_a_real_secret_reaches_a_read_through_the_guard_the_clamp_and_the_grant(delegated):
     """One request, no override: secret to middleware to guard to clamp to endpoint."""
     client, engine = delegated
@@ -791,6 +812,7 @@ def test_a_real_secret_reaches_a_read_through_the_guard_the_clamp_and_the_grant(
     assert str(used) == payload["credential"]["id"]
 
 
+@pytest.mark.integration
 def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(delegated, monkeypatch):
     """Switching the capability off closes management and dispatch without a write."""
     client, engine = delegated
@@ -824,6 +846,7 @@ def test_a_live_credential_is_an_unknown_secret_while_agent_access_is_off(delega
     assert str(used) == payload["credential"]["id"]
 
 
+@pytest.mark.integration
 def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(delegated, monkeypatch):
     """The one positive command: enabled only here, because the build ships it off."""
     client, engine = delegated
@@ -849,8 +872,12 @@ def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(deleg
     assert payload["credential"]["role_ceiling"] == "technician"
 
 
-def test_a_malformed_credential_request_is_refused_privately_and_unstored(delegated):
-    client, _ = delegated
+def test_a_malformed_credential_request_is_refused_privately_and_unstored(
+    api_client, principal_factory, monkeypatch
+):
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
+    actor = principal_factory("scientist", principal_type="user", credential_type="session")
+    client = api_client(authorization=actor)
 
     refused = client.post(
         "/api/api-tokens",
@@ -866,6 +893,7 @@ def test_a_malformed_credential_request_is_refused_privately_and_unstored(delega
     assert refused.headers["Cache-Control"] == "private, no-store"
 
 
+@pytest.mark.integration
 def test_a_fixed_run_credential_reaches_no_saved_evidence(delegated):
     client, _ = delegated
     secret, _ = _mint(
@@ -886,6 +914,7 @@ def test_a_fixed_run_credential_reaches_no_saved_evidence(delegated):
     assert templates.status_code == 200
 
 
+@pytest.mark.integration
 def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
     """restore_initiating_authority cannot name the credential, so publication refuses."""
     client, engine = delegated
@@ -911,6 +940,7 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
     assert payload["credential"]["status"] == "active"
 
 
+@pytest.mark.integration
 def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
     client, _ = delegated
     secret, _ = _mint(client)
@@ -926,6 +956,7 @@ def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
     assert repeated.headers["Cache-Control"] == "private, no-store"
 
 
+@pytest.mark.integration
 def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(delegated, caplog):
     caplog.set_level(logging.WARNING)
     client, engine = delegated
@@ -953,6 +984,7 @@ def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(dele
     assert "secret_hash" not in caplog.text
 
 
+@pytest.mark.integration
 def test_expiry_follows_database_wall_time_not_the_host_clock(delegated, monkeypatch):
     client, engine = delegated
     secret, _ = seed_credential(engine, "now() + interval '1 hour'")
@@ -965,6 +997,7 @@ def test_expiry_follows_database_wall_time_not_the_host_clock(delegated, monkeyp
     assert [row["status"] for row in listed.json()["credentials"]] == ["active"]
 
 
+@pytest.mark.integration
 def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):
     client, engine = delegated
     secret, _ = _mint(client)
@@ -981,6 +1014,7 @@ def test_a_bearer_deactivated_after_issue_loses_the_credential(delegated):
 
 
 @pytest.mark.parametrize("operation", WORKSPACE_GUARD_OPERATIONS)
+@pytest.mark.integration
 def test_a_membership_revoked_after_issue_hides_every_allowed_operation(delegated, operation):
     client, engine = delegated
     secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
@@ -1006,6 +1040,7 @@ def test_a_membership_revoked_after_issue_hides_every_allowed_operation(delegate
 
 
 @pytest.mark.parametrize("operation", WORKSPACE_GUARD_OPERATIONS)
+@pytest.mark.integration
 def test_a_foreign_workspace_selection_is_refused_on_every_allowed_operation(delegated, operation):
     client, _ = delegated
     secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
@@ -1024,6 +1059,7 @@ def test_a_foreign_workspace_selection_is_refused_on_every_allowed_operation(del
     assert elsewhere.json()["detail"] == {"code": "workspace_not_found"}
 
 
+@pytest.mark.integration
 def test_the_grant_rows_record_the_scope_set_and_the_fixed_runs(delegated):
     client, engine = delegated
     _mint(
@@ -1047,6 +1083,7 @@ def test_the_grant_rows_record_the_scope_set_and_the_fixed_runs(delegated):
     assert receipt.result_id == credential.id
 
 
+@pytest.mark.integration
 def test_a_credential_row_cannot_grant_a_run_from_another_workspace(delegated):
     _, engine = delegated
     foreign_run = uuid4()
@@ -1075,6 +1112,7 @@ def test_a_credential_row_cannot_grant_a_run_from_another_workspace(delegated):
             db.commit()
 
 
+@pytest.mark.integration
 def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
     client, engine = delegated
     first, _ = _mint(client)
@@ -1115,6 +1153,7 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
     assert charged({**HUMAN, "Cookie": other_session}) != from_human
 
 
+@pytest.mark.integration
 def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
     client, engine = delegated
     with Session(engine) as db:
@@ -1151,6 +1190,7 @@ def test_a_bearer_cannot_hold_more_than_twenty_active_credentials(delegated):
         assert db.query(DelegatedCredential).count() == 20
 
 
+@pytest.mark.integration
 def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
     client, engine = delegated
     with Session(engine) as db:
@@ -1204,6 +1244,7 @@ def test_two_concurrent_issuances_cannot_pass_the_active_ceiling(delegated):
         assert db.query(DelegatedCredential).count() == 20
 
 
+@pytest.mark.integration
 def test_the_default_lifetime_is_thirty_days(delegated):
     client, _ = delegated
     _, payload = _mint(client)
@@ -1215,6 +1256,7 @@ def test_the_default_lifetime_is_thirty_days(delegated):
     assert payload["credential"]["includes_future_study_runs"] is True
 
 
+@pytest.mark.integration
 def test_use_is_recorded_once_per_interval_and_shown_in_the_listing(delegated, monkeypatch):
     client, engine = delegated
     monkeypatch.setenv("DELEGATED_LAST_USE_INTERVAL_SECONDS", "3600")
@@ -1233,6 +1275,7 @@ def test_use_is_recorded_once_per_interval_and_shown_in_the_listing(delegated, m
     assert datetime.fromisoformat(listed["last_used_at"]) == first
 
 
+@pytest.mark.integration
 def test_a_real_delegated_token_cannot_publish_a_report(delegated, monkeypatch):
     client, _ = delegated
     monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")

@@ -262,9 +262,8 @@ def test_a_part_the_ingredient_cannot_hold_is_refused_with_the_reason(client):
     assert detail["message"]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_a_body_outside_the_schema_is_refused_before_any_rule(client):
+    for body in (
         {"ash_fraction": 1.0},
         {"ash_fraction": -0.01},
         {"ash_fraction": "0.05"},
@@ -278,22 +277,20 @@ def test_a_part_the_ingredient_cannot_hold_is_refused_with_the_reason(client):
         {"used_by_cells": "maybe"},
         {"code": "Probe-Row"},
         {"molar_mass": 180.16},
-    ],
-)
-def test_a_body_outside_the_schema_is_refused_before_any_rule(client, body):
-    response = client.post(
-        "/api/species",
-        json={
-            "code": "probe_row",
-            "name": "Probe row",
-            "formula": BIOMASS,
-            "formula_kind": "empirical",
-            **body,
-        },
-    )
+    ):
+        response = client.post(
+            "/api/species",
+            json={
+                "code": "probe_row",
+                "name": "Probe row",
+                "formula": BIOMASS,
+                "formula_kind": "empirical",
+                **body,
+            },
+        )
 
-    assert response.status_code == 422, response.text
-    assert _audit() == []
+        assert response.status_code == 422, (body, response.text)
+        assert _audit() == [], body
 
 
 @pytest.mark.parametrize(

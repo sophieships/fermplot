@@ -280,9 +280,14 @@ def disposable_integration_state(request):
         yield
         return
 
-    request.getfixturevalue("migrated_database_template")
+    source = request.getfixturevalue("migrated_database_template")
+    for resolver in getattr(request.config, "_integration_database_source_resolvers", ()):
+        resolved = resolver(request)
+        if resolved is not None:
+            source = resolved
+            break
     _INTEGRATION_RAN = True
-    _reset_database_and_uploads()
+    _reset_database_and_uploads(source)
     yield
     _clear_uploads()
 
@@ -443,13 +448,15 @@ def pytest_sessionfinish(session, exitstatus):
         _UPLOAD_DIRECTORY.cleanup()
 
 
-def _reset_database_and_uploads() -> None:
+def _reset_database_and_uploads(template_config: DatabaseConfig | None = None) -> None:
     from app.db.database import engine
 
     engine.dispose()
     assert _INTEGRATION_CONFIG is not None
     assert _INTEGRATION_TEMPLATE_CONFIG is not None
-    copy_test_database(target=_INTEGRATION_CONFIG, source=_INTEGRATION_TEMPLATE_CONFIG)
+    copy_test_database(
+        target=_INTEGRATION_CONFIG, source=template_config or _INTEGRATION_TEMPLATE_CONFIG
+    )
     _clear_uploads()
 
 

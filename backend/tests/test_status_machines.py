@@ -20,7 +20,7 @@ from app.core.state_machine import MoveRefused, StateMachine, guarded_columns
 from app.db.database import SessionLocal, engine
 from app.models.domain import Workspace
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.core
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 GUARDED = guarded_columns()
@@ -219,6 +219,7 @@ def probe(workspace_id):
 
 
 @pytest.mark.parametrize(("guarded", "source", "target"), CASES)
+@pytest.mark.integration
 def test_the_database_commits_listed_moves_and_its_guard_refuses_the_rest(
     probe, guarded, source, target
 ):
@@ -244,6 +245,7 @@ def test_the_database_commits_listed_moves_and_its_guard_refuses_the_rest(
 
 
 @pytest.mark.parametrize("guarded", GUARDED, ids=lambda guarded: guarded.machine.name)
+@pytest.mark.integration
 def test_an_update_that_keeps_the_status_passes_the_guard(probe, guarded):
     probed = probe(guarded)
     source = probed.machine.moves[0].source
@@ -257,6 +259,7 @@ def test_an_update_that_keeps_the_status_passes_the_guard(probe, guarded):
 
 
 @pytest.mark.parametrize(("guarded", "source", "target"), CASES)
+@pytest.mark.integration
 def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(probe, guarded, source, target):
     probed = probe(guarded)
     row_id = probed.insert(source)

@@ -24,19 +24,58 @@ from tests.contract_conformance._harness import authed_client as build_client
 SNAPSHOTS = {}
 
 
+def _snapshot_for_name(name):
+    if name is not None:
+        return SNAPSHOTS.get(name) or SNAPSHOTS.get("series")
+    return None
+
+
+@pytest.fixture
+def study_snapshot_name(request):
+    if "artifact_study" in request.fixturenames:
+        return "artifact"
+    if "series_study" in request.fixturenames:
+        return "series"
+    return None
+
+
+def _conformance_database_source(request):
+    if "study_snapshot_name" in request.fixturenames:
+        name = request.getfixturevalue("study_snapshot_name")
+    elif "artifact_study" in request.fixturenames:
+        name = "artifact"
+    elif "series_study" in request.fixturenames:
+        name = "series"
+    else:
+        name = None
+    snapshot = _snapshot_for_name(name)
+    return snapshot["snapshot"] if snapshot else None
+
+
+def pytest_configure(config):
+    resolvers = getattr(config, "_integration_database_source_resolvers", None)
+    if resolvers is None:
+        resolvers = []
+        config._integration_database_source_resolvers = resolvers
+    if _conformance_database_source not in resolvers:
+        resolvers.append(_conformance_database_source)
+
+
+@pytest.fixture
+def study_snapshot(study_snapshot_name):
+    return _snapshot_for_name(study_snapshot_name)
+
+
 def _built(name, database, tmp_path, tmp_path_factory, engine, build):
+    if name in SNAPSHOTS:
+        return SNAPSHOTS[name]["state"]
+
     from app.db.database import engine as app_engine
 
-    snapshot = database.for_sibling_database(f"{database.target.database}_{name}")
-    if name in SNAPSHOTS:
-        app_engine.dispose()
-        engine.dispose()
-        copy_test_database(target=database, source=snapshot)
-        shutil.copytree(SNAPSHOTS[name]["files"], tmp_path, dirs_exist_ok=True)
-        return SNAPSHOTS[name]["state"]
     state = build()
     app_engine.dispose()
     engine.dispose()
+    snapshot = database.for_sibling_database(f"{database.target.database}_{name}")
     copy_test_database(target=snapshot, source=database)
     files = tmp_path_factory.mktemp(f"{name}-snapshot")
     shutil.copytree(tmp_path, files, dirs_exist_ok=True)
@@ -46,7 +85,13 @@ def _built(name, database, tmp_path, tmp_path_factory, engine, build):
 
 @pytest.fixture
 def series_study(
-    guarded_database, monkeypatch, tmp_path, tmp_path_factory, api_client, principal_factory
+    guarded_database,
+    monkeypatch,
+    tmp_path,
+    tmp_path_factory,
+    api_client,
+    principal_factory,
+    study_snapshot,
 ):
     series_environment(monkeypatch)
     actor = series_actor(principal_factory)
@@ -62,6 +107,8 @@ def series_study(
         }
 
     try:
+        if study_snapshot is not None:
+            shutil.copytree(study_snapshot["files"], tmp_path, dirs_exist_ok=True)
         state = _built("series", guarded_database, tmp_path, tmp_path_factory, engine, build)
         yield Study(client, engine, actor, **state)
     finally:

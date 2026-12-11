@@ -312,9 +312,9 @@ def test_a_clash_is_a_409_with_the_clashing_value(client, method, path, body, de
     assert _audit() == []
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "body"),
-    [
+def test_a_malformed_body_is_a_422(client):
+    valid = {"code": "probe_organism", "scientific_name": "Probe", "ncbi_taxonomy_id": FAKE_TAXON}
+    for method, path, body in (
         ("post", "/api/organisms", {"ncbi_taxonomy_id": "562"}),
         ("post", "/api/organisms", {"ncbi_taxonomy_id": 562.0}),
         ("post", "/api/organisms", {"ncbi_taxonomy_id": True}),
@@ -326,17 +326,13 @@ def test_a_clash_is_a_409_with_the_clashing_value(client, method, path, body, de
         ("patch", "/api/organisms/escherichia_coli", {"code": "e_coli"}),
         ("patch", "/api/organisms/escherichia_coli", {"is_active": "false"}),
         ("patch", "/api/organisms/escherichia_coli", {"ncbi_taxonomy_id": "562"}),
-    ],
-)
-def test_a_malformed_body_is_a_422(client, method, path, body):
-    valid = {"code": "probe_organism", "scientific_name": "Probe", "ncbi_taxonomy_id": FAKE_TAXON}
+    ):
+        response = client.request(
+            method.upper(), path, json={**valid, **body} if method == "post" else body
+        )
 
-    response = client.request(
-        method.upper(), path, json={**valid, **body} if method == "post" else body
-    )
-
-    assert response.status_code == 422, response.text
-    assert _audit() == []
+        assert response.status_code == 422, ((method, path, body), response.text)
+        assert _audit() == [], (method, path, body)
 
 
 def test_a_catalogue_change_changes_no_run_and_the_detail_shows_the_new_name(client, admin):

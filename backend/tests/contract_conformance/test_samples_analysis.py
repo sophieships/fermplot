@@ -41,40 +41,43 @@ MISSING_BODIES = {
 
 
 @pytest.fixture
-def lane_world(series_study, authed_client, ids, request):
+def operation(key):
+    return next(op for op in OPERATIONS if operation_key(op) == key)
+
+
+@pytest.fixture
+def study_snapshot_name(operation):
+    return "artifact" if "analysis" in operation.definition.raw["tags"] else "series"
+
+
+@pytest.fixture
+def lane_world(operation, study_snapshot_name, authed_client, ids, request):
     """Seed only the resources needed by the requested operation."""
 
-    def build(operation):
-        if "analysis" in operation.definition.raw["tags"]:
-            study = request.getfixturevalue("artifact_study")
-            with Session(study.engine) as db:
-                execution = db.execute(
-                    select(AnalysisRun.id, AnalysisRun.run_id)
-                    .where(AnalysisRun.analysis_type == "scientific_scalar")
-                    .order_by(AnalysisRun.created_at)
-                    .limit(1)
-                ).one()
-            client = authed_client(study)
-            headers = authorized_headers(study.actor)
-            identifiers = ids(study, run_id=execution.run_id, analysis_run_id=execution.id)
-        else:
-            client = authed_client(series_study)
-            headers = authorized_headers(series_study.actor)
-            sample_id = _sample(client, headers, str(series_study.run_ids[0]))
-            identifiers = ids(series_study, sample_id=sample_id)
-            if any(parameter.name == "result_id" for parameter in operation.path_parameters):
-                assay = client.post(
-                    f"/api/samples/{sample_id}/assay-results",
-                    headers=keyed(headers),
-                    json=ASSAY_BODY,
-                )
-                assert assay.status_code == 201, assay.text
-                identifiers = ids(
-                    series_study, sample_id=sample_id, result_id=assay.json()["result"]["id"]
-                )
-        return client, headers, identifiers
-
-    return build
+    study = request.getfixturevalue(f"{study_snapshot_name}_study")
+    client = authed_client(study)
+    headers = authorized_headers(study.actor)
+    if study_snapshot_name == "artifact":
+        with Session(study.engine) as db:
+            execution = db.execute(
+                select(AnalysisRun.id, AnalysisRun.run_id)
+                .where(AnalysisRun.analysis_type == "scientific_scalar")
+                .order_by(AnalysisRun.created_at)
+                .limit(1)
+            ).one()
+        identifiers = ids(study, run_id=execution.run_id, analysis_run_id=execution.id)
+    else:
+        sample_id = _sample(client, headers, str(study.run_ids[0]))
+        identifiers = ids(study, sample_id=sample_id)
+        if any(parameter.name == "result_id" for parameter in operation.path_parameters):
+            assay = client.post(
+                f"/api/samples/{sample_id}/assay-results",
+                headers=keyed(headers),
+                json=ASSAY_BODY,
+            )
+            assert assay.status_code == 201, assay.text
+            identifiers = ids(study, sample_id=sample_id, result_id=assay.json()["result"]["id"])
+    return client, headers, identifiers
 
 
 def _not_found(case, response, identifiers):
@@ -106,7 +109,7 @@ KNOWN = (
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_samples_analysis(operation, lane_world):
     """Exercise schema-valid, schema-invalid and missing-resource requests."""
-    client, headers, identifiers = lane_world(operation)
+    client, headers, identifiers = lane_world
 
     def not_found(case, response):
         return _not_found(case, response, identifiers)
@@ -242,10 +245,9 @@ NUL_LOCATIONS = {
 @pytest.mark.parametrize(
     "pin,key,query,body", [pytest.param(*case, id=case[0]) for case in PIN_CASES]
 )
-def test_pin_samples_analysis(pin, key, query, body, lane_world):
+def test_pin_samples_analysis(pin, operation, query, body, lane_world):
     """Check one minimized request against the contract and its literal answer."""
-    operation = next(op for op in OPERATIONS if operation_key(op) == key)
-    client, headers, identifiers = lane_world(operation)
+    client, headers, identifiers = lane_world
     path_parameters = {
         parameter.name: identifiers[parameter.name][int(pin.startswith("missing-"))]
         for parameter in operation.path_parameters

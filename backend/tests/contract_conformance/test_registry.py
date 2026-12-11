@@ -9,7 +9,6 @@ import pytest
 
 from tests.contract_conformance._harness import operation_key, operations
 
-pytestmark = pytest.mark.integration
 PENDING = json.loads(Path(__file__).with_name("pending.json").read_text())
 
 
