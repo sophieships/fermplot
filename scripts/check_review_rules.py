@@ -24,6 +24,14 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = "scripts/review-rules-allowlist.txt"
 TESTS = "backend/tests"
+TEST_FILE_SIZE_CAP = 50_000
+TEST_FILE_SIZE_CEILINGS: dict[str, int] = {
+    "backend/tests/test_artifacts_api.py": 56_000,
+    "backend/tests/test_response_foundation.py": 79_000,
+    "backend/tests/test_retained_execution.py": 72_000,
+    "backend/tests/test_runs_api.py": 89_000,
+    "backend/tests/test_study_planning_commands.py": 65_000,
+}
 WRAPPERS = frozenset({"len", "set", "list", "sorted", "tuple", "frozenset"})
 ENUM_BASES = frozenset({"Enum", "IntEnum", "StrEnum", "Flag", "IntFlag", "ReprEnum"})
 
@@ -384,6 +392,46 @@ def read_allowlist(root: Path) -> Counter[str]:
     return listed
 
 
+def _test_size_paths(root: Path) -> list[Path]:
+    found: set[Path] = set()
+    for pattern in (
+        "backend/tests/**/*.py",
+        "frontend/src/**/__tests__/**/*",
+        "frontend/src/**/*.test.ts",
+        "frontend/src/**/*.test.tsx",
+    ):
+        for path in root.glob(pattern):
+            if path.is_file():
+                found.add(path)
+    return sorted(found)
+
+
+def test_file_size_problems(root: Path) -> list[str]:
+    """Enforce the 50 KB ceiling on test files outside the 20 KB production cap."""
+    messages: list[str] = []
+    seen: set[str] = set()
+    for path in _test_size_paths(root):
+        relative = path.relative_to(root).as_posix()
+        seen.add(relative)
+        size = path.stat().st_size
+        limit = TEST_FILE_SIZE_CEILINGS.get(relative, TEST_FILE_SIZE_CAP)
+        if size > limit:
+            messages.append(
+                f"{relative}: {size:,} bytes exceeds the test file-size limit ({limit:,} bytes)"
+            )
+        elif relative in TEST_FILE_SIZE_CEILINGS and size <= TEST_FILE_SIZE_CAP:
+            messages.append(
+                f"{relative}: {size:,} bytes is now within {TEST_FILE_SIZE_CAP:,} bytes; "
+                "remove its entry from TEST_FILE_SIZE_CEILINGS"
+            )
+    if (root / "backend" / "tests").is_dir() and root == REPO_ROOT:
+        for relative in sorted(TEST_FILE_SIZE_CEILINGS.keys() - seen):
+            messages.append(
+                f"{relative}: missing from tree; remove its entry from TEST_FILE_SIZE_CEILINGS"
+            )
+    return messages
+
+
 def problems(root: Path, listed: Counter[str]) -> list[str]:
     """Return one message per site the allowlist does not account for exactly."""
     found = Counter(finding.key for finding in constant_asserts(root))
@@ -403,6 +451,7 @@ def problems(root: Path, listed: Counter[str]) -> list[str]:
             f"{finding.path}:{finding.line}: {finding.key}; "
             "delete tombstone assertions for removed symbols"
         )
+    messages.extend(test_file_size_problems(root))
     return messages
 
 
