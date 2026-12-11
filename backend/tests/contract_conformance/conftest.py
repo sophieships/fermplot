@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -39,7 +40,12 @@ def study_snapshot_name(request):
     return None
 
 
+_CONFORMANCE_DIR = Path(__file__).resolve().parent
+
+
 def _conformance_database_source(request):
+    if _CONFORMANCE_DIR not in request.path.resolve().parents:
+        return None
     if "study_snapshot_name" in request.fixturenames:
         name = request.getfixturevalue("study_snapshot_name")
     elif "artifact_study" in request.fixturenames:
