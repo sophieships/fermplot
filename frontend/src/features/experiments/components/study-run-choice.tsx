@@ -39,7 +39,7 @@ export function StudyRunChoice({
     order: 'asc' as const,
     status: Object.values(RunStatus).filter(
       (status) =>
-        purpose === 'reference' || ![RunStatus.RUNNING, RunStatus.ARCHIVED].includes(status)
+        purpose === 'reference' || (status !== RunStatus.RUNNING && status !== RunStatus.ARCHIVED)
     ),
   };
   const query = useQuery({

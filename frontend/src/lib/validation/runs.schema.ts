@@ -10,7 +10,7 @@ export const MAX_TREATMENTS = 12;
 export const RUN_COMPARISON_LIMIT_MESSAGE = `Per run and Clock time accept up to ${MAX_COMPARISON_RUNS} runs.`;
 export const TREATMENT_COMPARISON_LIMIT_MESSAGE = `Treatment comparisons accept up to ${MAX_TREATMENT_RUNS} runs and ${MAX_TREATMENTS} treatments.`;
 export const LIVE_SERIES_REPRESENTATION = 'acquisition-v2' as const;
-export const RunStatusSchema = z.nativeEnum(RunStatus);
+export const RunStatusSchema = z.enum(RunStatus);
 
 /** Anything else is a 422. */
 export const RunSortFieldSchema = z.enum([
