@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
@@ -53,13 +53,6 @@ async function chooseMetric(name: string) {
   await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
   await userEvent.click(await screen.findByRole('option', { name }));
 }
-
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 describe('GrowthSuggestionCard', () => {
   beforeEach(() => {

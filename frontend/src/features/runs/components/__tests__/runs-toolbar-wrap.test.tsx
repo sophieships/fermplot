@@ -1,21 +1,12 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { EMPTY_RUN_FILTERS, type RunsFilterState } from '@/lib/run-types';
 import { FilterChipBar } from '../filter-chip-bar';
 import { SelectionToolbar } from '../selection-toolbar';
 
-// Radix's Select drives its trigger with the pointer-capture APIs happy-dom
-// does not implement.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
-});
-
-describe('SelectionToolbar at phone width', () => {
+describe('SelectionToolbar', () => {
   function renderToolbar(selectedCount = 2) {
     render(
       <SelectionToolbar
@@ -28,14 +19,6 @@ describe('SelectionToolbar at phone width', () => {
     );
   }
 
-  it('wraps its rows instead of overflowing them', () => {
-    renderToolbar(3);
-
-    const bar = screen.getByTestId('runs-selection-toolbar');
-    expect(bar).toHaveClass('flex-wrap', 'max-w-full', 'min-h-[46px]');
-    expect(bar.className).not.toMatch(/(?:^|\s)h-\[46px\]/);
-  });
-
   it('states the compare cap inside the count', () => {
     renderToolbar(3);
 
@@ -43,26 +26,11 @@ describe('SelectionToolbar at phone width', () => {
     expect(bar).toHaveTextContent('3 of 12 selected');
   });
 
-  // `aria-label` asserted directly: happy-dom applies no CSS, so the `hidden sm:inline` half
-  // of a label still reaches the accessible-name computation.
-  it.each(['Export CSV', 'Archive'])(
-    'keeps %s named while its label goes quiet below sm',
-    (name) => {
-      renderToolbar();
-
-      const button = screen.getByRole('button', { name });
-      expect(button).toHaveAttribute('aria-label', name);
-      expect(button.querySelector('span')).toHaveClass('hidden', 'sm:inline');
-    }
-  );
-
-  it('leaves Export CSV showing its format below sm', () => {
+  it.each(['Export CSV', 'Archive'])('names the %s action', (name) => {
     renderToolbar();
 
-    const button = screen.getByRole('button', { name: 'Export CSV' });
-    const hidden = [...button.querySelectorAll('.hidden')].map((node) => node.textContent).join('');
-    expect(button.textContent).toContain('CSV');
-    expect(hidden).not.toContain('CSV');
+    const button = screen.getByRole('button', { name });
+    expect(button).toHaveAttribute('aria-label', name);
   });
 
   it('is one toolbar with a name', () => {
@@ -72,7 +40,7 @@ describe('SelectionToolbar at phone width', () => {
   });
 });
 
-describe('FilterChipBar at phone width', () => {
+describe('FilterChipBar', () => {
   function renderChips(overrides: Partial<RunsFilterState> = {}) {
     render(
       <FilterChipBar
@@ -82,12 +50,6 @@ describe('FilterChipBar at phone width', () => {
       />
     );
   }
-
-  it('wraps the chips and the add button', () => {
-    renderChips({ status: [RunStatus.RUNNING] });
-
-    expect(screen.getByTestId('runs-filter-chips')).toHaveClass('flex-wrap');
-  });
 
   it('spells a status filter as attribute, operator and value', () => {
     renderChips({ status: [RunStatus.COMPLETED] });

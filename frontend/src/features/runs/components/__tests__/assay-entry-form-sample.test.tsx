@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { APIError } from '@/lib/api/errors';
@@ -59,10 +59,7 @@ import {
   SAMPLE_ID,
   save,
   serveCommands,
-  stubPointerCapture,
 } from './assay-entry-form-fixtures';
-
-beforeAll(stubPointerCapture);
 
 afterEach(() => vi.unstubAllGlobals());
 

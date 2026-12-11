@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { metricMapping as mapping, renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { APIError } from '@/lib/api/errors';
@@ -58,13 +58,6 @@ import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { unitsAPI } from '@/lib/api/endpoints/units';
 
 const runId = mapping.run_id;
-
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
 const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';

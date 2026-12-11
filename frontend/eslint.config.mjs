@@ -6,6 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
 import noHelperText from './eslint-rules/no-helper-text.mjs';
+import noLayoutClassAssertions from './eslint-rules/no-layout-class-assertions.mjs';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
 
 const restrictedSyntax = [
@@ -138,10 +139,15 @@ const eslintConfig = [
         rules: {
           'no-handwritten-response-schema': noHandwrittenResponseSchema,
           'no-helper-text': noHelperText,
+          'no-layout-class-assertions': noLayoutClassAssertions,
           'no-swallowed-errors': noSwallowedErrors,
         },
       },
     },
+  },
+  {
+    files: ['src/**/*.test.{ts,tsx}', 'src/**/__tests__/**/*.{ts,tsx}'],
+    rules: { 'fermplot/no-layout-class-assertions': 'error' },
   },
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],

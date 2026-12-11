@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
@@ -85,15 +85,6 @@ preloadRunsTable();
 function renderRuns(search = '') {
   return renderWithProviders(<RunsView />, { url: search ? `/runs?${search}` : '/runs' });
 }
-
-// Radix's Select drives its trigger with the pointer-capture APIs happy-dom does not
-// implement, and the scale filter below is one.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 beforeEach(() => {
   vi.clearAllMocks();

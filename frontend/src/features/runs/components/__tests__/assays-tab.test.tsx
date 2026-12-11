@@ -106,10 +106,6 @@ function renderTab(ui: ReactElement, client: QueryClient = createTestQueryClient
   return render(ui, { wrapper });
 }
 
-function isSecondaryColumn(cell: Element): boolean {
-  return cell.classList.contains('hidden') && cell.classList.contains('md:table-cell');
-}
-
 function assayTable() {
   return within(screen.getByRole('table', { name: 'Assay results' }));
 }
@@ -130,14 +126,6 @@ beforeAll(() => {
 afterAll(() => {
   if (hostZone === undefined) delete process.env.TZ;
   else process.env.TZ = hostZone;
-});
-
-// The design-system Select needs these under jsdom and only renders its options while open.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
 });
 
 async function openEntryForm(): Promise<void> {
@@ -293,32 +281,6 @@ describe('AssaysTab', () => {
     expect(screen.queryByText('suspect')).not.toBeInTheDocument();
   });
 
-  it('drops the secondary columns below md, head and cells together', async () => {
-    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
-
-    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
-
-    const rows = assayTable().getAllByRole('row');
-    const headers = Array.from(rows[0].querySelectorAll('th'));
-    const hiddenHeaders = headers.filter(isSecondaryColumn);
-    // No result here was converted, so the Reported column is not among them.
-    expect(hiddenHeaders.map((cell) => cell.textContent)).toEqual([
-      'Method',
-      'Dilution',
-      'Created',
-    ]);
-    expect(headers.at(-1)).toHaveTextContent('Actions');
-
-    for (const row of rows.slice(1)) {
-      const cells = Array.from(row.querySelectorAll('td'));
-      const hiddenCells = cells
-        .map((cell, index) => (isSecondaryColumn(cell) ? index : -1))
-        .filter((index) => index >= 0);
-      expect(hiddenCells).toEqual([5, 6, 8]);
-      expect(within(row).getByRole('button', { name: 'Result history' })).toBeVisible();
-    }
-  });
-
   it('shows the canonical value and unit beside the reported ones', async () => {
     vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
       items: [
@@ -373,15 +335,6 @@ describe('AssaysTab', () => {
     expect(lactate[3]).toBe('> 0.264');
     expect(glucose[3]).toBe('< 10.04');
     expect(glucose[5]).toBe('< 10040 mg/L');
-  });
-
-  it('keeps the pagination controls on as many lines as they need', async () => {
-    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
-
-    await waitFor(() => expect(screen.getByText('Glucose')).toBeInTheDocument());
-
-    const previous = screen.getByRole('button', { name: 'Previous' });
-    expect(previous.parentElement).toHaveClass('flex-wrap');
   });
 
   it('shows an empty state when there are no assay results', async () => {

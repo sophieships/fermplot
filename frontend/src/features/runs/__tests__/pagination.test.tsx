@@ -72,12 +72,10 @@ describe('RunsTable pages', () => {
         .slice(3, 5)
         .map((cell) => cell.textContent)
     ).toEqual(['--', '--']);
-    expect(populated).toHaveClass('h-[38px]');
 
     rerender(
       <RunsTable runs={runs} onSelectionChange={vi.fn()} groupBy="none" density="compact" />
     );
-    expect(dataRows()[0]).toHaveClass('h-7');
     expect(screen.getByRole('link', { name: 'Run A' })).toBeInTheDocument();
     expect(screen.queryByText('mAb-1 · Basel')).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
@@ -110,11 +110,6 @@ const uploadButton = () => screen.getByRole('button', { name: 'Upload' });
 function sent(): FormData {
   return plainUpload.mock.calls[0][0] as FormData;
 }
-
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.scrollIntoView = vi.fn();
-});
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -71,32 +71,6 @@ beforeEach(() => {
 });
 
 describe('board editor layout', () => {
-  it('pairs consecutive half-width items and starts a new row at a page break', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(
-        boardDetail(
-          [false, false, false, true].map((page_break_before, index) =>
-            chartItem({
-              item_key: `figure-${index}`,
-              title: `Figure ${index + 1}`,
-              layout: { width: 'half', page_break_before },
-            })
-          )
-        )
-      )
-    );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
-
-    const [first, second, third, fourth] = await screen.findAllByRole('article', {
-      name: /Board item \d: Figure/,
-    });
-    expect(first?.parentElement).toHaveClass('md:grid-cols-2');
-    expect(first).not.toHaveClass('md:col-span-2');
-    expect(second).not.toHaveClass('md:col-span-2');
-    expect(third).toHaveClass('md:col-span-2');
-    expect(fourth).toHaveClass('md:col-span-2', 'print:break-before-page');
-  });
-
   it('keeps every item, its evidence and its controls reachable', async () => {
     await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
 
@@ -135,14 +109,6 @@ describe('board editor layout', () => {
     expect(within(chart).getByRole('textbox', { name: 'Caption' }).closest('details')).toBeNull();
   });
 
-  it('scrolls a wide retained-point table inside its own container', async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
-    await screen.findByTestId('chart');
-
-    const table = screen.getAllByRole('table')[0];
-    expect(table.closest('.overflow-x-auto')).not.toBeNull();
-  });
-
   it('shows the run and retained value and reveals copyable provenance for one row at a time', async () => {
     const user = userEvent.setup();
     vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([kpiItem()])));
@@ -154,7 +120,6 @@ describe('board editor layout', () => {
     expect(within(kpi).getByRole('region', { name: 'Reported statistic' })).toHaveTextContent(
       'Mean — Mean - all blocks - all roles'
     );
-    expect(table.closest('.overflow-x-auto')).not.toBeNull();
     const headers = within(table)
       .getAllByRole('columnheader')
       .map((header) => header.textContent);

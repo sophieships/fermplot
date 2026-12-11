@@ -49,22 +49,6 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it('pairs frozen half-width items and starts a new row at a frozen page break', async () => {
-  const manifest = manifestFixture();
-  manifest.items.forEach((item, index) => {
-    item.layout = { width: 'half', page_break_before: index === 3 };
-  });
-  await renderWithProviders(<FrozenEdition manifest={manifest} />);
-
-  const edition = screen.getByRole('article', { name: 'Frozen edition' });
-  expect(edition).toHaveClass('md:grid-cols-2');
-  const [first, second, third, fourth] = [...edition.children];
-  expect(first).not.toHaveClass('md:col-span-2');
-  expect(second).not.toHaveClass('md:col-span-2');
-  expect(third).toHaveClass('md:col-span-2');
-  expect(fourth).toHaveClass('md:col-span-2', 'print:break-before-page');
-});
-
 describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
   it('renders all frozen items, retained values and narrative citations without live artifact reads', async () => {
     const manifest = manifestFixture(name);
@@ -185,8 +169,7 @@ it('shows a failed edition read and loads the edition on retry', async () => {
     await screen.findByRole('heading', { name: 'Titer study, edition 1' })
   ).toBeInTheDocument();
 });
-it('renders the edition at a mobile viewport with table scrolling inside the evidence', async () => {
-  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+it('shows the edition and links to its board when sources are newer', async () => {
   const response = versionedReport({ source_state: 'newer', reasons: ['run_changed'] });
   vi.mocked(reportsAPI.get).mockResolvedValue(response);
   await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />);
@@ -194,10 +177,7 @@ it('renders the edition at a mobile viewport with table scrolling inside the evi
     await screen.findByRole('heading', { name: 'Titer study, edition 1' })
   ).toBeInTheDocument();
   const article = screen.getByRole('article', { name: 'Frozen edition' });
-  expect(article).toHaveClass('grid-cols-1');
   expect(within(article).getAllByRole('heading', { level: 2 })).toHaveLength(4);
-  for (const table of within(article).getAllByRole('table'))
-    expect(table.closest('.overflow-x-auto')).not.toBeNull();
   expect(screen.getByText('Sources newer')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Titer study, edition 1' })).toHaveAttribute(
     'href',

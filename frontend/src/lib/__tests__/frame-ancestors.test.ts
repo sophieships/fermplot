@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { deniesFraming } from './frame-ancestors';
+import { expect, test } from 'vitest';
+import { deniesFraming } from '../../../e2e/frame-ancestors';
 
 test('frame-ancestors uses the first occurrence', () => {
   expect(deniesFraming("frame-ancestors 'self'; frame-ancestors 'none'")).toBe(false);

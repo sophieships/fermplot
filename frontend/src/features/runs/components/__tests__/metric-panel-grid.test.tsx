@@ -377,42 +377,6 @@ describe('MetricHoverCard', () => {
 
   // #894: a grid per row sized its value track from that row alone, and a name that would
   // not shrink pushed the value out of the card and over the name.
-  it('gives the values one column of their own', () => {
-    renderCard(
-      [
-        {
-          code: 'a',
-          name: 'ECP101-SCL01-U08 continuous feed, replicate two',
-          unit: 'g/L',
-          value: 30.2,
-          observationHours: 6,
-          nearby: true,
-          slot: 0,
-        },
-        {
-          code: 'b',
-          name: 'ECP101-SCL01-U03',
-          unit: 'g/L',
-          value: 29.77,
-          observationHours: 6,
-          nearby: true,
-          slot: 1,
-        },
-      ],
-      { showRowUnits: false }
-    );
-
-    const rows = screen.getByTestId('hover-card-rows');
-    expect(rows.style.gridTemplateColumns).toBe('16px minmax(0, 1fr) auto 14px');
-    for (const row of ['a', 'b']) {
-      const value = screen.getByTestId(`hover-row-value-${row}`);
-      expect(value).toHaveClass('text-right');
-      // `contents`: every row's cells are tracks of the one grid, so the values line up.
-      expect(value.parentElement).toHaveClass('contents');
-      expect(value.parentElement?.parentElement).toBe(rows);
-    }
-  });
-
   it('keeps the unit with the value and puts the observation time on the line below', async () => {
     const user = userEvent.setup();
     renderGrid([
@@ -485,14 +449,6 @@ describe('MetricTableSheet', () => {
     for (const cell of screen.getAllByRole('cell')) {
       expect(cell.textContent).not.toContain('g/L');
     }
-  });
-
-  it('keeps its own width against the sheet default', () => {
-    render(<MetricTableSheet panel={panel('Titer')} clockOriginMs={null} onOpenChange={vi.fn()} />);
-
-    const sheet = screen.getByTestId('metric-table-sheet');
-    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-3xl');
-    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
   });
 
   it('omits the clock column for a run with no absolute start', () => {

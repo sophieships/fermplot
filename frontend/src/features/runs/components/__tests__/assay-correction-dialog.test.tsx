@@ -69,10 +69,6 @@ describe('AssayCorrectionDialog', () => {
   });
 
   it('corrects the withdrawal and offset-bearing timestamp for a selected sample', async () => {
-    Element.prototype.hasPointerCapture = vi.fn(() => false);
-    Element.prototype.setPointerCapture = vi.fn();
-    Element.prototype.releasePointerCapture = vi.fn();
-    Element.prototype.scrollIntoView = vi.fn();
     const sample = makeSample({ id: 's2', sample_code: 'S-2', volume_ml: 20 });
     const changed = vi.fn();
     vi.mocked(samplesAPI.corrections).mockResolvedValue({ observation_id: 's2', corrections: [] });

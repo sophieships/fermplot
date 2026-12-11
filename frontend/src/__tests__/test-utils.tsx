@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { type RenderOptions, screen } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
-import { type Mock, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
@@ -10,20 +10,6 @@ import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { RunStatus } from '@/lib/run-status';
 import { type RunView } from '@/lib/run-types';
-
-Object.defineProperty(window, 'matchMedia', {
-  writable: true,
-  value: vi.fn().mockImplementation((query) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  })),
-});
 
 interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   initialTheme?: Theme;
