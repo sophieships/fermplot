@@ -675,7 +675,6 @@ def test_discovery_contract_is_workspace_local_and_bounded(
         engine.dispose()
 
 
-@pytest.mark.core
 @pytest.mark.integration
 @pytest.mark.parametrize(
     ("filters", "index"),

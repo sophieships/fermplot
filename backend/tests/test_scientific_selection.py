@@ -36,7 +36,7 @@ def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap
 ):
     _, selected, *_ = test_changed.gate_plan([path], selection_graph, {})
 
-    assert selected == [SCIENTIFIC_REGRESSION]
+    assert {SCIENTIFIC_REGRESSION, "backend/tests/test_study_effects_nist.py"} <= set(selected)
 
 
 @pytest.mark.parametrize(
@@ -112,3 +112,47 @@ def test_a_module_neither_imports_leaves_the_scientific_regression_to_the_import
     _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
 
     assert SCIENTIFIC_REGRESSION not in selected
+
+
+SCORING_TESTS = [
+    "backend/tests/test_analysis_scoring.py",
+    "backend/tests/test_analysis_scoring_campaigns.py",
+    "backend/tests/test_synth_analysis_scoring.py",
+]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/balance/evaluator/bounds.py",
+        "backend/app/services/balance/evaluator/methods.py",
+        "backend/app/services/balance/evaluator/specific_rates.py",
+        "backend/app/services/balance/kernel/balance.py",
+        "backend/app/services/growth_window.py",
+        "backend/app/services/scientific_methods.py",
+        "backend/scripts/analysis_scoring/quantities.py",
+        "backend/scripts/analysis_scoring/tolerances.json",
+    ],
+)
+def test_scoring_changes_select_scoring_tests(cached_backend_graph, path):
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
+
+    assert [
+        test for test in selected if "scoring" in test or "test_synth_" in test
+    ] == SCORING_TESTS
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/app/services/access_requests.py",
+        "backend/app/models/boards.py",
+        "backend/app/core/exact_ratio.py",
+    ],
+)
+def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(
+    cached_backend_graph, path
+):
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
+
+    assert "backend/tests/test_synth_analysis_scoring.py" not in selected

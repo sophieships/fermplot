@@ -122,7 +122,6 @@ def _check_register_coverage():
     )
 
 
-@pytest.mark.core
 def test_each_choice_bearing_leaf_has_one_classification():
     _check_register_coverage()
 
@@ -221,7 +220,6 @@ def test_register_responses_reject_unknown_keys():
         )
 
 
-@pytest.mark.core
 def test_default_rules_use_only_facts_available_when_the_choice_is_made():
     for key, entry in ANALYSIS_CHOICES.items():
         if entry.rule is None:
@@ -281,7 +279,6 @@ def test_rule_and_guarantee_evidence_is_collectable():
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.core
 def test_a_signed_in_reader_without_a_workspace_gets_the_complete_register(
     api_client, principal_factory
 ):

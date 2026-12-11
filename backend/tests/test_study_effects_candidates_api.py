@@ -11,7 +11,6 @@ from tests.test_analysis_plans_api import EMPTY, _revise
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
 def test_candidate_limit_uses_the_prediction_bounds(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]

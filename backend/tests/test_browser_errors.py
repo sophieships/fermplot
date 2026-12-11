@@ -23,7 +23,6 @@ def report():
     }
 
 
-@pytest.mark.core
 def test_logged_route_templates_cover_the_frontend_pages():
     router = Path(__file__).resolve().parents[2] / "frontend" / "src" / "router.tsx"
     page_routes = {

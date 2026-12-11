@@ -180,7 +180,6 @@ def test_a_profile_reads_the_skeleton_as_it_reads_the_source(source, profile, co
     )
 
 
-@pytest.mark.core
 def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
     header = ["Time (h)", "pH"]
     source = one_sheet([header, [0, 7.0], [1, "BAD"], [], [2, 7.2], [3, "BAD"], [4, 7.4]])

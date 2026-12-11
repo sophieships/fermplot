@@ -208,7 +208,7 @@ def test_run_formation_uses_corrected_rebuilt_volume_and_the_run_broth_density(
     assert result.volume_warning is None
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("offset", [0, 0.5, 4])
 def test_formation_uses_the_opening_assay_and_its_volume(responses, formation_run, offset):
     _, engine, *_ = responses
@@ -275,7 +275,7 @@ def test_formation_refuses_to_treat_a_late_assay_as_the_opening(
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("count", [0, 1, 2, 3], ids=["none", "untimed", "two", "three"])
 def test_formation_requires_a_unique_inoculation_even_with_a_declaration(
     responses, formation_run, count
@@ -311,7 +311,7 @@ def test_formation_requires_a_unique_inoculation_even_with_a_declaration(
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("early_assay", [False, True], ids=["missing", "measured"])
 def test_removing_opening_declaration_restores_fallback_and_replays(
     responses, formation_run, early_assay
@@ -352,7 +352,7 @@ def test_removing_opening_declaration_restores_fallback_and_replays(
         assert result.reason == "opening_amount_missing"
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_experiment_removal_advances_only_affected_runs_and_restores_fallback(responses):
     client, engine, *_ = responses
     experiment, runs, unrelated = _experiment_with_runs(client, engine, runs=3)

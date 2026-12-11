@@ -24,7 +24,7 @@ from tests.unit_resolution_support import (
 )
 from tests.value_fidelity_oracle import decode_assay_groups
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 ASSAY_HEADER = "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
 
 

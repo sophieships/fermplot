@@ -125,7 +125,7 @@ def _declare_run(
     return run
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_vessel_reference_and_oldshue_ratios_through_run_detail(client, headers):
     _configure_channels()
     small = _create(client, headers).json()["result"]["id"]

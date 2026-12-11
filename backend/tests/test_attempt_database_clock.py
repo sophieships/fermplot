@@ -17,7 +17,7 @@ from tests.artifact_fixtures import (
 from tests.artifact_fixtures import series_study as series_study
 from tests.response_fixtures import database_clock, skewed_application_clock
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 BOUNDS = dict(lease_seconds=60, sql_deadline_seconds=120, wall_deadline_seconds=180)
 

@@ -8,7 +8,7 @@ from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env, upload
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 MISSING = ["NaN", "NA", "N/A", "", "null"]
 

@@ -25,7 +25,7 @@ from tests.response_fixtures import (
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import assay_source, attach_retained_source, retained_run
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = [pytest.mark.integration, pytest.mark.reference]
 
 
 @pytest.mark.parametrize(

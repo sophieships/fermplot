@@ -55,7 +55,6 @@ def _record_shift(study, run_id, hour):
     return response.json()["result"]["id"]
 
 
-@pytest.mark.core
 def test_compare_capture_prepares_inline_and_stale_pins_publish_nothing(series_study):
     study = series_study
     _record_shift(study, study.run_ids[0], 1)

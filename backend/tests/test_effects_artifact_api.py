@@ -74,7 +74,6 @@ def _invalidate(study, run_id):
         db.get_one(Run, run_id).data_revision += 1
 
 
-@pytest.mark.core
 def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch):
     study.refresh(study.run_ids)
     spec = effects_artifact_spec(study)
@@ -159,7 +158,6 @@ def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study
     assert elapsed == 3 * 3600
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("study", ["raw", "lenth"], indirect=True)
 def test_saving_a_fit_pins_the_live_outcome_and_reuses_the_capture_and_refresh(study):
     study.refresh(study.run_ids)

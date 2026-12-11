@@ -23,7 +23,7 @@ from tests.planning_fixtures import (
 )
 from tests.planning_fixtures import planning as planning
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 
 def _bind(client, experiment_id, units, run_ids):

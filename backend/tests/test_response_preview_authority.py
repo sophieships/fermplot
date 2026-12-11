@@ -26,7 +26,7 @@ from tests.preview_fixtures import (
 )
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 _admitted = require_workspace_role("scientist")
 

@@ -18,6 +18,8 @@ from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schem
 from app.models.domain import Unit
 from tests.migration_fixtures import _alembic, alembic_config, prepared_target
 
+pytestmark = pytest.mark.core
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_ROOT = BACKEND_ROOT / "alembic" / "baseline"
 FROZEN_BASELINE_REVISION = "pre_user_20260827_01"

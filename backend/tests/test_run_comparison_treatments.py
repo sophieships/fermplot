@@ -80,7 +80,7 @@ def _point(grid, line, hour):
     return tuple(line[key][index] for key in ("n", "mean", "sd", "min", "max"))
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_three_replicates_report_sample_spread_and_t_interval(planning):
     client, engine, _ = planning
     run_ids = _execution_rows(engine, statuses=("completed",) * 3)
@@ -104,7 +104,6 @@ def test_three_replicates_report_sample_spread_and_t_interval(planning):
     )
 
 
-@pytest.mark.core
 def test_default_and_explicit_run_mode_have_the_same_sparse_wire_response(planning):
     client, engine, _ = planning
     [run_id] = _execution_rows(engine)

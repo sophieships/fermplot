@@ -125,7 +125,7 @@ def _evaluate(case, method, channels, roles, *, gap=10, **parameters):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
@@ -284,7 +284,7 @@ def _add(case, name, hour, liters, strength, kind="addition"):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("channel", "amounts"),
     [
@@ -450,7 +450,7 @@ def test_mean_specific_uptake_uses_the_runs_biomass_amount(declared_run):
     assert balance_value(result) == pytest.approx(0.250)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("mode", ["fed_batch", "continuous", "perfusion", None])
 def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
     declared_run, client, mode, auth

@@ -172,7 +172,6 @@ def test_a_preview_reads_the_german_export_on_its_own_axis_as_written(previewing
     )
 
 
-@pytest.mark.core
 def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previewing, client):
     per_sample = "Sample volume (ml)"
     cumulative_alias = "Sampled Volume (L)"
@@ -265,7 +264,6 @@ def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_previ
     }
 
 
-@pytest.mark.core
 def test_a_preview_of_only_missing_markers_shows_an_unavailable_series(previewing, client):
     profile = parse_profile(json.dumps(document(BLANK, [HOURS, value()], missing=("-",))))
     staged_id = _staged(client, previewing, "status.csv", "Time (h),Temp (°C)\n0,-\n1,-\n".encode())

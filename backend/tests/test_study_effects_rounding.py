@@ -11,7 +11,7 @@ from app.services.effects.fit.model import (
 from app.services.effects.fit.outliers import OutlierTest
 from app.services.effects.fit.result import Scale, StudyEffects
 
-pytestmark = pytest.mark.core
+pytestmark = pytest.mark.reference
 
 LEVELS = {"A": ("lo", "hi"), "B": ("x", "y", "z")}
 

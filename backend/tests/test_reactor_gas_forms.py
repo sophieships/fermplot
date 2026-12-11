@@ -55,7 +55,7 @@ def from_rates(oxygen_uptake, carbon_dioxide_release, gap=10):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_negative_net_uptake_is_reported_with_its_span_and_never_clipped():
     oxygen = vessel(Series(HOURS, [0.01, 0.01, -0.01, -0.01, 0.01]))
     result = from_rates(oxygen, vessel(flat(0.01, HOURS)), gap=1)
@@ -123,7 +123,7 @@ def test_controller_totals_come_back_as_they_are_with_their_spans():
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_the_three_forms_give_the_same_totals_for_one_run():
     times = (0, 5, 10)
     air = Series(times, [1.0, 1.5, 2.0])

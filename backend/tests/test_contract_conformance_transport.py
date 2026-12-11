@@ -11,8 +11,6 @@ from starlette.testclient import TestClient
 
 from tests.contract_conformance import _harness
 
-pytestmark = pytest.mark.core
-
 
 def test_early_multipart_response_records_the_uploaded_file(monkeypatch, tmp_path):
     async def reject(_request):

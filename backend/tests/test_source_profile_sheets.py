@@ -112,7 +112,6 @@ def _codes(response) -> list[str]:
     return [error["code"] for error in response.json()["detail"]["errors"]]
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("case", ["unmerged_group", "row_61", "blank_units", "ascii_cp1252"])
 def test_approval_records_the_table_of_an_already_staged_file(splitting, case):
     client, engine = splitting

@@ -23,6 +23,8 @@ from app.services.balance.kernel import (
     species_yield,
 )
 
+pytestmark = pytest.mark.reference
+
 GAP = 1.0
 HOURS = [float(t) for t in range(11)]
 

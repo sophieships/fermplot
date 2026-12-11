@@ -14,7 +14,7 @@ import pytest
 from app.services.effects.fit.design import EffectsDesign
 from app.services.effects.fit.ols import EffectsOLS, term_tests
 
-pytestmark = pytest.mark.core
+pytestmark = pytest.mark.reference
 
 FIXTURES = Path(__file__).parent / "fixtures" / "nist_strd"
 REGRESSION_LRE = {"lower": 11, "average": 13, "higher": 7}

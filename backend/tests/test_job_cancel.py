@@ -14,8 +14,6 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.jobs import cancel_job
 
-pytestmark = pytest.mark.core
-
 
 @pytest.mark.parametrize(
     ("state", "revision", "status"),

@@ -45,7 +45,7 @@ def _preview(lab, spec):
     return response.json()["snapshot"]["inputs"]
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_range_error_excludes_an_assay_from_the_good_only_overlay_and_yield(lab):
     with Session(lab.fixture.engine) as db:
         metric = db.get_one(MeasurementType, lab.metrics["glucose"][0])

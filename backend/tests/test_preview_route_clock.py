@@ -23,7 +23,7 @@ from tests.response_fixtures import (
     responses as responses,
 )
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 GIVE_UP_SECONDS = 15
 

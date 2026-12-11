@@ -81,7 +81,6 @@ def _write(client, experiment, spec, **fields):
     )
 
 
-@pytest.mark.core
 def test_net_formation_stores_grams_and_reuses_the_version_after_a_redump(balance_study):
     client, engine, _, experiment, _, metrics = balance_study
     first = _write(client, experiment, _spec("net_formation:v1", concentration=metrics["product"]))

@@ -122,7 +122,6 @@ def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manu
     ]
 
 
-@pytest.mark.core
 def test_channel_rules_reprocess_refuses_a_revoked_initiator(profiling, client):
     headers = profiling.session()
     staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)

@@ -345,7 +345,6 @@ def _lose_lease(study, backdate_row, *, superseded):
     return claim_response(study.engine, owner="successor") if superseded else None
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("superseded", [True, False], ids=["superseded", "killed"])
 @pytest.mark.parametrize("moment", ["before_its_body", "before_it_publishes"])
 def test_a_claim_that_lost_its_lease_publishes_nothing(

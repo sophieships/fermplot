@@ -9,7 +9,7 @@ from app.workers.job_queue import JobRefused, transact
 from tests.response_fixtures import _queued_jobs, claim_response, release_claim, run_claimed
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _fail(engine, code: str) -> str:

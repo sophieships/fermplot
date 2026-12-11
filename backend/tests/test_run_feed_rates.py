@@ -76,7 +76,7 @@ def _declare(client, feed_run, code, **fields):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("code", "basis", "rate", "unit", "strength", "delivered", "initial"),
     [
@@ -169,7 +169,7 @@ def test_a_rate_volume_gap_names_the_feed(client, feed_run):
     assert (result.segment_start_hours, result.segment_end_hours) == (1, 11)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_rate_per_initial_litre_needs_inoculation_and_names_the_solution(client, feed_run):
     run_id, metrics, _ = feed_run
     code = "feed_volume_rate_per_liter"

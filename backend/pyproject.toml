@@ -79,11 +79,12 @@ required-version = ">=0.13.5,<0.14"
 strict = true
 markers = [
     "acceptance: curated local cross-feature acceptance profile",
-    "core: invariants every pull-request gate runs (workspace visibility and ownership, same-workspace lineage); see scripts/test_changed.py",
+    "core: cross-cutting invariants every pull-request gate runs, including workspace isolation, lineage, command guarantees, API contracts, and test-database safety",
     "conformance_sweep: generative golden-OpenAPI conformance passes; run by `make test-contract-conformance` and nightly by .github/workflows/contract-conformance.yml, excluded from `make ci-integration` and `make test-integration`",
     "fault_injection: process-level ingestion crash and worker-race scenarios",
     "integration: marks tests that require Postgres (deselect with -m \"not integration\")",
     "performance: isolated wall-clock budgets; run by make ci-performance",
+    "reference: scientific baselines and numeric reference cases selected outside the cap for changes to scientific modules or case inputs",
     "synth: synthetic-data generator tests (backend/scripts/synth_data); run by `make test-synth`, excluded from `make ci-backend-unit`",
     "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-speed-lessons.md)",
 ]

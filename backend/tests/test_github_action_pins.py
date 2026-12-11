@@ -3,13 +3,11 @@
 import re
 from pathlib import Path
 
-import pytest
 import yaml
 
 GITHUB = Path(__file__).resolve().parents[2] / ".github"
 
 
-@pytest.mark.core
 def test_external_github_actions_use_full_commit_shas() -> None:
     """Reject mutable remote action and reusable workflow references."""
     paths = [

@@ -22,7 +22,7 @@ from tests.response_fixtures import (
     skewed_application_clock,
 )
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _bound(client, engine, parent):

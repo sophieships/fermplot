@@ -6,7 +6,7 @@ from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
@@ -45,6 +45,7 @@ def split_plot(study):
     return declare, units, factors
 
 
+@pytest.mark.reference
 @pytest.mark.parametrize("study", ["factorial"], indirect=True)
 def test_split_plot_reference(study, split_plot):
     declare, _, _ = split_plot

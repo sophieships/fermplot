@@ -48,7 +48,7 @@ TWO_LITRES = _measured([0, 5, 10], [2.0, 2.0, 2.0])
 FLAT = Series([0, 10], [1.0, 1.0])
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_net_formation_of_a_conserved_tracer_is_zero_across_all_five_terms():
     record = ReactorRecord(
         volume=TWO_LITRES,

@@ -20,7 +20,7 @@ from tests.artifact_fixtures import series_study as series_study
 from tests.preview_fixtures import _backdate_admissions
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 HOUR_AGO = timedelta(hours=1)
 

@@ -464,7 +464,6 @@ def test_a_prepared_preview_is_withheld_while_its_backend_is_registered(previewa
 
 
 @pytest.mark.integration
-@pytest.mark.core
 @pytest.mark.parametrize("superseded", [True, False], ids=["superseded", "killed"])
 def test_a_preview_claim_that_lost_its_lease_publishes_nothing(
     previewable, backdate_row, monkeypatch, tmp_path, superseded

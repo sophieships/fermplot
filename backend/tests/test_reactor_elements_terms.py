@@ -23,7 +23,7 @@ def _totals(terms, **amounts):
     return totals
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_oxygen_is_on_the_output_side_of_an_electron_closure():
     totals = _totals(
         {"fed": _terms(delivered=262.315), "made": _terms(end=50.0, removed=27.594)},
@@ -40,7 +40,7 @@ def test_oxygen_is_on_the_output_side_of_an_electron_closure():
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_negative_net_oxygen_uptake_is_counted_unclipped():
     totals = _totals({"s": _terms(start=10.0, end=12.0)}, net_oxygen_uptake_mol=-0.5)
     assert (totals.oxygen_mol, totals.closure) == pytest.approx((-2.0, 1.0))

@@ -61,6 +61,8 @@ from tests.scientific_balance_fixtures import (
     vessel_inputs as _vessel,
 )
 
+pytestmark = pytest.mark.reference
+
 
 def test_exponential_growth_at_constant_volume_is_the_log_slope():
     result = _evaluate(

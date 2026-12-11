@@ -102,7 +102,6 @@ def test_a_falling_bottle_under_base_weight_is_stored(ingest_env, client):
     }
 
 
-@pytest.mark.core
 def test_a_falling_bottle_under_base_bottle_mass_is_stored_and_no_balance_reads_it(
     ingest_env, client
 ):

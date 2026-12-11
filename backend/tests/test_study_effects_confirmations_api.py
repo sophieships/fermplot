@@ -70,7 +70,6 @@ def _confirm(study, root, rows, *, block=None, replicate_group=None, replicate_k
     return ids
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
 def test_confirmation_mean_uses_only_current_runs_and_judges_inclusive_limits(
     study, scalar_fixture

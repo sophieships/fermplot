@@ -65,7 +65,7 @@ def _formation(repeats, *, draws=((10, 0.1),), limit=None):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_repeat_injections_supply_one_balance_value():
     result = _formation([_reading(5), _reading(5.4, "2")])
 

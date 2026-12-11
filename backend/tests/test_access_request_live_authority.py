@@ -18,7 +18,6 @@ from tests.factories.users import commit_session, session_authorization
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.core,
     pytest.mark.usefixtures("jwt_session_mode"),
 ]
 

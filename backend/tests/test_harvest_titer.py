@@ -207,7 +207,7 @@ def _titer_run(fixture, basis, observations, *, partner=None, continuous=False, 
         db.commit()
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
 def test_harvest_uses_draw_time_and_includes_the_four_hour_boundary(scalar_fixture):
     _titer_run(scalar_fixture, "concentration", [(26.0, 3.1), (30.5, 9.0)])

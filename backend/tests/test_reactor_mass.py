@@ -77,7 +77,7 @@ def _value(result):
     return result
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_every_stream_given_closes_at_one_with_nothing_unaccounted():
     result = _value(_close())
     assert result.sampled_g == pytest.approx(61.8)

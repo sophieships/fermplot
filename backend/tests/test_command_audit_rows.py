@@ -22,7 +22,7 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 
 def _board_audits(db):

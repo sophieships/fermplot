@@ -22,7 +22,7 @@ from tests.test_queued_remap import REMAP, _accepted, _fault
 from tests.test_queued_remap import remap_env as remap_env
 from tests.unit_resolution_support import keyed, run_ingestion_worker
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 SKEW = timedelta(hours=1)
 

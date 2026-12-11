@@ -74,7 +74,6 @@ def _assert_matrix(before, after, scalar, balance):
         assert blocked["analysis_run_id"] is None
 
 
-@pytest.mark.core
 def test_matrix_and_definition_list_read_a_balance_alongside_a_current_scalar(mixed):
     study, scalar, add_balance = mixed
     before = _get(study, "/matrix")

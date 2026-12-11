@@ -25,7 +25,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 NAIVE_FIRST = (
     "Timestamp,Glucose (g/L)\n"

@@ -103,7 +103,6 @@ def test_one_organism_reads_by_code_also_when_inactive_and_an_unknown_code_is_40
     )
 
 
-@pytest.mark.core
 def test_published_factors_only_count_600_nm_in_the_range(client):
     response = client.get("/api/organisms/escherichia_coli/dry-weight-factors")
     expected = [row for row in DRY_WEIGHT_FACTORS if row.organism_code == "escherichia_coli"]

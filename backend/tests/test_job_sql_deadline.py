@@ -38,7 +38,7 @@ from tests.response_fixtures import (
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 _READ_LOCK = text("SELECT pg_advisory_xact_lock(:key)").bindparams(
     key=advisory_lock_key("test-job-sql-deadline")

@@ -29,7 +29,7 @@ from scripts.synth_data.organisms.core import o2_saturation_mmol_per_l, reportin
 from scripts.synth_data.organisms.yeast_ethanol import simulate_clean
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_oxygen_transfer_at_the_reference_calibration():
     saturation = freshwater_saturation_mg_per_l(37, 1)
     assert saturation == pytest.approx(6.7270, abs=0.00005)

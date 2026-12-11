@@ -37,7 +37,7 @@ def fitted_ols(monkeypatch):
     return fits
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("name", "classification"),
     [
@@ -247,7 +247,7 @@ def test_zero_curvature_is_a_ridge():
     assert surface.stationary_point is None
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("response_scale", "a_slope", "b_slope"),
     [(1e-3, 3, -2), (1, 3, -2), (1e4, 3, -2), (1, 0, 0)],
@@ -280,7 +280,7 @@ def test_affine_responses_have_no_canonical_stationary_point(response_scale, a_s
     assert surface.stationary_point is None
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("intercept", [0, 1e6, 1e8])
 @pytest.mark.parametrize(
     ("a_square", "classification", "eigenvalues", "stationary"),

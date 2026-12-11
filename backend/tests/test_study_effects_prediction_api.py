@@ -47,7 +47,7 @@ def _prediction(study, effects, values, **query):
     return result.json()
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("study", ["c12"], indirect=True)
 def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
     refresh_effects_reference(study, "C12")

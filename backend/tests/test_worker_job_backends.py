@@ -233,7 +233,6 @@ def _assert_requeued_as_worker_stopped(engine) -> None:
     assert settled_moves(engine, job.id) == [("queued", "worker_stopped")]
 
 
-@pytest.mark.core
 def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study):
     engine = series_study.engine
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))

@@ -183,7 +183,6 @@ def test_the_listing_counts_what_each_head_definition_covers(artifact_study):
     assert _detail(artifact_study, kpi_id)["artifact"]["scope"] == scopes[kpi_id]
 
 
-@pytest.mark.core
 def test_table_and_kpi_kinds_never_read_an_observation_table(artifact_study, inline_author):
     from app.db import database as database_module
 
@@ -1255,7 +1254,6 @@ def test_a_narrative_may_cite_evidence_whose_artifact_is_already_archived(series
     assert detail["head_materialization"]["payload"]["citations"][0]["materialization_id"] == cited
 
 
-@pytest.mark.core
 def test_markdown_publishes_inline_on_create_version_and_refresh(series_study):
     created = _create(series_study, _markdown_spec())
     assert created.status_code == 201, created.text

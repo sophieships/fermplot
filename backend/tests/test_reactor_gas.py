@@ -85,7 +85,7 @@ def per_hour(result):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_wet_outlet_gives_one_exchange_by_remainder_inert_ratio_or_measured_flow():
     remainder = totals([line()], wet_outlet(water=flat(0.03)))
     assert (remainder.form, remainder.outlet_flow_method) == (

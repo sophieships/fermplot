@@ -54,7 +54,6 @@ def _preview_cli(monkeypatch, db, workspace, manifest, retained):
 
 
 @pytest.mark.integration
-@pytest.mark.core
 def test_preview_bootstrap_refreshes_only_its_own_runs(
     development_db, guarded_database, tmp_path, monkeypatch, capsys
 ):

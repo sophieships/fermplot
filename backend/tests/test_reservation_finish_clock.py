@@ -12,7 +12,7 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit, _execute
 from tests.test_response_history import history_fixture as history_fixture
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _reservation(fixture, claim) -> ScientificStorageReservation:

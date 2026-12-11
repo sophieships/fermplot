@@ -10,7 +10,7 @@ from app.models.domain import CommandReceipt, DataSource, Experiment, Run
 from tests.planning_fixtures import _planning_role
 from tests.planning_fixtures import planning as planning
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 NOT_FOUND = {"detail": {"code": "not_found"}}
 STUDY = "/api/experiments/{study}"

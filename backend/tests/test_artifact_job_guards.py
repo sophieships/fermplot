@@ -9,7 +9,7 @@ from tests.artifact_fixtures import claim_materialization as claim_materializati
 from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import _refusal
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize(

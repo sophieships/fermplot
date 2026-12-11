@@ -43,7 +43,7 @@ def _balance(record, species="x", start=0, end=10, gap=10):
     return species_balance(record, species, start, end, max_bracket_gap_hours=gap)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_volume_declares_its_source_and_every_source_gives_the_same_terms():
     litres = Series([0, 5, 10], [2.0, 2.5, 3.0])
     run = ReactorRecord(
@@ -143,7 +143,7 @@ def test_the_growth_correction_bends_at_every_reading_of_the_scale_and_the_densi
     assert corrected.values == pytest.approx(expected, rel=1e-12)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_gassed_level_is_refused_and_the_same_series_as_ungassed_volume_is_read():
     litres = Series([0, 10], [2.0, 2.0])
     gassed = ReactorRecord(

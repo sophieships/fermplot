@@ -3,11 +3,7 @@
 import json
 from pathlib import Path
 
-import pytest
-
 from app.core.experiment_status import EXPERIMENT_ACTIONS
-
-pytestmark = pytest.mark.core
 
 TABLE = (
     Path(__file__).resolve().parents[2]

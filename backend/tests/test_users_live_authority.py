@@ -16,7 +16,6 @@ from tests.factories.users import (
 
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.core,
     pytest.mark.usefixtures("jwt_session_mode"),
 ]
 

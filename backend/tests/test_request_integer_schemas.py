@@ -11,8 +11,6 @@ from pydantic_core import CoreSchema, SchemaValidator
 from app.main import app
 from app.schemas.common import JsonInteger
 
-pytestmark = pytest.mark.core
-
 
 def _int_nodes(schema):
     if isinstance(schema, dict):

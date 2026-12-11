@@ -110,7 +110,6 @@ def _refused_approval(approval, channel, code):
     assert detail["refusal"]["context"]["column"] == channel
 
 
-@pytest.mark.core
 def test_a_profile_supplies_the_reference_for_an_unqualified_flow(profile_session, client):
     channel = "Air Flow [Nl/min]"
     staged_id, layout, content = _flow_example(client, profile_session, channel)

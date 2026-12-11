@@ -192,7 +192,7 @@ def recorded_pilot(pilot, tmp_path):
 
 
 @pytest.mark.integration
-@pytest.mark.core
+@pytest.mark.reference
 def test_the_pilot_stores_controller_channels_assays_samples_and_events(recorded_pilot):
     client, engine, run_id = recorded_pilot
     channels = read_channels(engine, run_id)
@@ -252,7 +252,7 @@ def test_the_pilot_stores_controller_channels_assays_samples_and_events(recorded
 
 
 @pytest.mark.integration
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("name", ["load_cell_gap", "load_cell_gap_status"])
 def test_a_load_cell_gap_refuses_balance_in_both_encodings(pilot, tmp_path, name):
     client, engine = pilot

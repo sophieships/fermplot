@@ -170,6 +170,7 @@ def _evaluate(
     )
 
 
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("case", "variant", "expected", "sample_share"),
     [
@@ -295,7 +296,7 @@ def test_authoring_refuses_invalid_productivity_windows_and_turnaround(
 
 
 @pytest.mark.integration
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("case", "end", "expected"),
     [

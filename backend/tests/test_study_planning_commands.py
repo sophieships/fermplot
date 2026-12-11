@@ -274,7 +274,6 @@ def test_a_session_just_inside_its_lifetime_commands(planning_session):
     assert _counts(engine) == (1, 1, 1, 1)
 
 
-@pytest.mark.core
 def test_a_scoped_write_completes_while_its_membership_and_session_are_locked(
     planning_session, monkeypatch
 ):

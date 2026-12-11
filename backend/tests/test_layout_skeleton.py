@@ -271,7 +271,6 @@ def test_command_keeps_declared_and_repeated_status_words_with_masked_headers(tm
     assert "  status word: NaN | Sensor Offline | n.a. | BAD | I/O Timeout" in printed
 
 
-@pytest.mark.core
 def test_a_profile_reads_the_skeleton_with_a_declared_missing_marker():
     source = b"Time (h),Reading\n0,7\n1,n.a.\n\n2,8\n3,n.a.\n4,9\n"
     layout = profile(["Time (h)", "Reading"], [HOURS, value()], missing=("n.a.",))

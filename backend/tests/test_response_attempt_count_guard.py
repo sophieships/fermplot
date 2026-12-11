@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from tests.response_fixtures import claimed_job, response_job
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 _REQUEUE = text(
     "UPDATE jobs SET state = 'queued', lease_token = NULL, lease_owner = NULL, "

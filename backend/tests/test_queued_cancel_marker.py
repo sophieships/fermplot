@@ -13,7 +13,7 @@ from tests.test_attempt_stamps_clock import _claim as claim_request
 from tests.test_attempt_stamps_clock import _queued_request
 from tests.test_response_finish_clock import _cancel as cancel_job
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 STRAND = (
     "UPDATE {} SET cancel_requested_at = now(), control_revision = control_revision + 1"

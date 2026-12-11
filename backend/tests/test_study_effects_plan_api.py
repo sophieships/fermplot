@@ -219,7 +219,6 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
     ]
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("study", ["factorial"], indirect=True)
 def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(study):
     dose, feed = study.client.get(study.root + "/factors").json()["factors"]

@@ -55,7 +55,6 @@ from tests.unit_resolution_support import ingest_auth as ingest_auth
 from tests.unit_resolution_support import keyed, seen_channel
 
 
-@pytest.mark.core
 def test_default_bundle_carries_every_component(principal_factory):
     run = export_run()
     db = FakeExportDB(

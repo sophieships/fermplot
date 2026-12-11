@@ -67,7 +67,6 @@ def test_the_adapter_imports_without_a_database_url():
     assert completed.stdout.strip() == "ok"
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("userinfo", ["@", ":@"])
 def test_the_adapter_refuses_empty_userinfo_on_startup(userinfo: str):
     completed = subprocess.run(
