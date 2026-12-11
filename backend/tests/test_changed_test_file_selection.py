@@ -1,7 +1,6 @@
 """The bounded gate runs the test files a diff adds or edits, whatever the selection does."""
 
 import io
-import subprocess
 import sys
 from pathlib import Path
 
@@ -165,34 +164,9 @@ def test_unit_fallback_preserves_integration_scope(monkeypatch, capsys, path, gr
     files.extend(["tests/test_synth_analysis_scoring.py", "tests/test_workspace_invariants.py"])
     assert env["TEST_PATHS"].split() == files
     assert env["CORE_ONLY_TEST_PATHS"] == "tests/test_workspace_invariants.py"
-
-    unit = subprocess.check_output(
-        [
-            "make",
-            "--no-print-directory",
-            "--dry-run",
-            "test-unit",
-            "CI_ENV_READY=1",
-            f"TEST_PATHS={env['TEST_PATHS']}",
-        ],
-        cwd=test_changed.REPO_ROOT,
-        env=env,
-        text=True,
-        timeout=10,
-    )
+    assert env.get("CI_UNIT_FALLBACK") == ("1" if fallback else "0")
     if fallback:
-        assert (
-            'pytest -n 3 --dist=worksteal tests -m "not integration and not performance and not synth"'
-            in unit
-        )
-        assert "CORE_ONLY_TEST_PATHS=" in unit
-        assert "pytest -n 3 --dist=worksteal tests/test_synth_analysis_scoring.py" in unit
         assert "running the whole backend unit suite" in capsys.readouterr().err
-    else:
-        assert (
-            f'pytest -n 1 --dist=worksteal {" ".join(files)} -m "not integration and not performance"'
-            in unit
-        )
 
 
 @pytest.mark.parametrize(

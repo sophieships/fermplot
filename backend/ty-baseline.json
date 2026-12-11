@@ -10521,26 +10521,6 @@
         "lineCount": 7
       }
     ],
-    "tests/test_test_audit_mutation_plan.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 26,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 47,
-        "endColumn": 66,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 69,
-        "endColumn": 78,
-        "lineCount": 1
-      }
-    ],
     "tests/test_tokens.py": [
       {
         "rule": "invalid-argument-type",
