@@ -1,4 +1,4 @@
-.PHONY: hooks check-hooks gates public-text metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports lint-session-commits lint-http-exceptions lint-string-refusals lint-review-rules ci-doc-style doc-style-prune
+.PHONY: hooks check-hooks gates public-text metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports lint-session-commits lint-fake-db-doubles lint-http-exceptions lint-string-refusals lint-review-rules ci-doc-style doc-style-prune
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
 REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
@@ -65,6 +65,9 @@ lint-imports:
 
 lint-session-commits:
 	python3 scripts/check_session_commits.py
+
+lint-fake-db-doubles:
+	python3 scripts/check_fake_db_doubles.py --base "$(BASE_REF)"
 
 lint-http-exceptions:
 	python3 scripts/check_http_exceptions.py

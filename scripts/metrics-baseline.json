@@ -14,7 +14,7 @@
   "repo.over_cap_files": 100,
   "backend.type_errors": 0.0,
   "frontend.cross_feature_imports": 75,
-  "backend.test_type_errors": 1827.0,
+  "backend.test_type_errors": 1816.0,
   "frontend.route_js_budget_bytes": 8895202
  },
  "detail": {},
