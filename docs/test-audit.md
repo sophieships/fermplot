@@ -1,154 +1,66 @@
-# Test-suite audit
+# Test-suite audit and deletion rubric
 
-How to find production code that no test runs, and functions that tests run but do not
-check. The tools are in `backend/scripts/test_audit/` and
-`frontend/stryker.audit.config.mjs`. They produce leads, never deletions. Results of a
-run go in its GitHub issue, not in this file.
+This guide defines how to measure test coverage, run mutation audits on pure logic, and
+decide when to remove a test.
 
-The backend audit has three steps. Each step reads the output of the step before it.
+## Tools
 
-1. Record which lines each test runs.
-2. Report the tests that ran each line and the functions no test ran.
-3. List the covered functions whose tests all pass after the runner replaces the function body with a trivial one.
-
-A full backend run takes most of a night on the reference laptop. Run it from a
-separate worktree on a fixed commit, because steps 2 and 3 read the source that step 1
-recorded.
-
-## 1. Per-test coverage
-
-From `backend/` in the audit worktree, with the database up. Unit and integration tests
-write to one coverage file:
-
-```bash
-export COVERAGE_FILE=/abs/out/.coverage
-COV=(--cov=app --cov=scripts --cov-branch --cov-context=test --cov-report= -p no:cacheprovider)
-env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 \
-  uv run pytest -n 6 "${COV[@]}" --junitxml=/abs/out/unit-junit.xml \
-  tests -m "not integration and not performance and not conformance_sweep and not scale"
-TEST_DATABASE_URL=... TEST_MIGRATION_DATABASE_URL=... DATABASE_URL=... MIGRATION_DATABASE_URL=... \
-  UV_NO_SYNC=1 uv run python -m app.db.test_database run --reset -- \
-  uv run pytest -n 6 "${COV[@]}" --cov-append --junitxml=/abs/out/integration-junit.xml \
-  tests -m "integration and not scale and not conformance_sweep"
-```
-
-Before the coverage runs and every integration pseudo-test run, export
-`SCIENTIFIC_REGRESSION_INVOCATION` with any new UUID. Create its directory with
-`UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare`. Without this
-setup, the scientific regression tests fail and drop out of the report. Concurrent runs
-can share one prepared invocation. The report omits a test that fails in any run.
-
-## 2. Report
-
-From `backend/`:
-
-```bash
-UV_NO_SYNC=1 uv run python -m scripts.test_audit report \
-  --coverage /abs/out/.coverage \
-  --junit /abs/out/unit-junit.xml --junit /abs/out/integration-junit.xml \
-  --source-root /abs/audit-worktree/backend \
-  --out /abs/out/report
-```
-
-Outputs:
-
-- `line-tests.json`: for each source line, the passing tests whose run phase executed
-  it. Step 3 plans from it.
-- `report.json` and `report.md` list the dropped tests and the functions under `app/` and
-  `scripts/` that no test executed. They omit stubs (`pass`, `...`, `raise NotImplementedError`,
-  `@overload`, `@abstractmethod`).
-
-Coverage cannot see a subprocess, so code that only the Alembic migration tests, the
-fault injection suite or CLI tests run shows as never executed.
-
-## 3. Pseudo-tested functions
-
-The runner swaps a function's new body into the live function while a copy of each
-planned test runs. It writes one row per variant and test pair to `results.jsonl`.
-The row reports `killed`, `survived`, `timeout` (counts as a kill), or `error` (counts
-as neither). Each test also gets a `baseline` row from an unchanged run. The runner
-drops a test whose baseline fails.
-
-The runner selects variants from the return annotation. It uses `pass` for a function
-that returns nothing. It uses `return True` and `return False` for `bool`. It uses an
-empty generator alone for a generator. It uses `return None` and an empty value (`[]`,
-`{}`, `''`, `0`) for every other return annotation.
-
-Plan round one, from `backend/` in the audit worktree. Each function runs against its
-first N covering tests, fastest first:
-
-```bash
-UV_NO_SYNC=1 uv run python -m scripts.test_audit.mutation plan pseudo \
-  --line-tests /abs/out/report/line-tests.json --paths app scripts --root . \
-  --first 3 --out /abs/out/pseudo/plan.json
-```
-
-The plan prints its cost in test-seconds and writes `plan.args`, the node ids to run.
-`--shards N` splits a plan.
-
-Run with the plugin; the integration form is the same inside
-`app.db.test_database run --reset --` with the four database URLs set:
-
-```bash
-TEST_AUDIT_PLAN=/abs/out/pseudo/plan.json TEST_AUDIT_RESULTS=/abs/out/pseudo/results.jsonl \
-  UV_NO_SYNC=1 uv run python -m pytest -n 4 -p scripts.test_audit.mutation.plugin \
-  -p no:cacheprovider -q $(cat /abs/out/pseudo/plan.args) -m "not integration and not performance"
-```
-
-Run unit and integration tests as two pytest calls with different `TEST_AUDIT_RESULTS`,
-and use `uv run python -m pytest` so `scripts` imports.
-
-Plan round two from round one's results. A function whose every variant survived gets
-its remaining covering tests, at most `--cap` (default 200):
-
-```bash
-UV_NO_SYNC=1 uv run python -m scripts.test_audit.mutation plan pseudo \
-  --line-tests /abs/out/report/line-tests.json --paths app scripts --root . \
-  --survivors /abs/out/pseudo/results.jsonl --out /abs/out/pseudo2/plan.json
-```
-
-Run it the same way, then analyze both rounds together:
-
-```bash
-UV_NO_SYNC=1 uv run python -m scripts.test_audit.mutation analyze pseudo \
-  --mutants /abs/out/pseudo/mutants.jsonl /abs/out/pseudo2/mutants.jsonl \
-  --results /abs/out/pseudo/results.jsonl /abs/out/pseudo2/results.jsonl \
-  --out /abs/out/pseudo/report.json
-```
-
-The report lists `pseudo_tested` functions (no test killed a variant), `partially_tested`
-functions (some variants survived), and `not_applied` functions (no variant ran to a
-result). It lists the tests that ran each function. The analysis also writes `report.md`
-beside the JSON.
-
-## Frontend: Stryker on chosen files
-
-From `frontend/`, on the files to check:
+- **Coverage (`make coverage`):** Runs the backend unit and integration suites with branch
+  coverage (`--cov=app --cov-branch`) and writes HTML output under `backend/htmlcov/`.
+  Nightly CI runs coverage with no threshold and uploads results to Codecov.
+- **Backend mutation score (`make ci-mutation`):** Runs `mutmut` over the scientific core
+  in `backend/pyproject.toml` and checks the floor with
+  `backend/scripts/test_audit/mutation_floor.py`.
+- **Frontend mutation audit (Stryker on pure TypeScript modules):** Run from `frontend/` on
+  pure logic files (`src/lib/`, `src/components/charts/*.ts`, feature `lib/*.ts`), not on
+  stateful React components:
 
 ```bash
 STRYKER_JSON_OUT=/abs/out/stryker/mutation.json STRYKER_CONCURRENCY=4 \
   bunx stryker run stryker.audit.config.mjs --mutate 'src/lib/a.ts,src/lib/b.ts'
 ```
 
-Stryker writes `mutation.json` and a browsable `mutation.html` beside it, and prints
-nothing between the initial test run and the end. The surviving mutants are the lines no
-test checks. Most surviving string, array, object and boolean literal mutants change class
-names and copy; list the `BlockStatement`, condition, logical, equality, arithmetic and
-regex survivors first.
+Stryker writes `mutation.json` and `mutation.html`. Prioritize surviving `BlockStatement`,
+condition, logical, equality, arithmetic, and regex mutants over literal copy or class-name
+mutants.
 
-## Rules
+## Layer placement rules
 
-- Delete a test only after a break check. Make the smallest production change that
-  breaks what the test asserts. Confirm the test fails. Run the tests that stay. If
-  none of them fails, keep the test. Coverage and mutation results alone never justify a
-  deletion.
-- The swapper changes a function's code while each test runs. It cannot check work
-  that a function does at import, at app build, or once per process before the test starts.
-  Examples include route decorators, OpenAPI declarations, and module constants. Check
-  such a function by editing the source and running its tests in a fresh process.
+- **Pure functions:** Test validation, conversion, parsing, and numerical rules once as unit
+  tests on the owning function. HTTP and database tests check wiring (status, refusal shape,
+  stored row) once per route family and do not repeat the rule's input table.
+- **Cross-cutting mechanisms:** Test rules shared across many routes once on the shared
+  function or middleware. Pair that test with a route-inventory test confirming that every
+  route invokes the shared check. This covers workspace authority, the database clock, lock
+  timeouts, request replay, the command runner, and job submission.
+- **Database doubles:** Do not add in-memory SQLAlchemy `Session` or `Query` doubles. Test
+  persistence, joins, filters, and database constraints against PostgreSQL.
+- **Frontend tests:** Do not assert CSS or Tailwind utility classes for layout in happy-dom.
+  Mock network boundaries instead of sibling hooks. Cover user workflows and responsive
+  layout in Playwright (`frontend/e2e/`).
 
-The swap also misses a check when the code runs in a subprocess. It misses values from
-a module memo dict or a `cached_property` that held the value before the swap. On every
-swap, the runner clears `functools` cache wrappers reachable from the module.
-An assertion in a fixture finalizer or a wider-scope fixture runs on the original code,
-so the swap misses that check too.
+## Deletion rubric
+
+A test can be removed without a manual break check when it falls into one of these removal
+classes:
+
+- **Duplicate fake-ORM mocks:** An in-memory `Fake*DB` or `Fake*Query` test whose route or
+  query behavior is already covered by PostgreSQL integration tests.
+- **Happy-dom layout assertions:** A Vitest test asserting Tailwind or CSS class names as a
+  proxy for layout or responsiveness.
+- **Per-route copies of centralized rules:** A route-level copy of command-runner, replay,
+  precondition, capability, or middleware behavior tested centrally and guarded by a
+  route-inventory test.
+- **Duplicated pure validation through HTTP and PostgreSQL:** An integration test whose only
+  purpose is re-checking Pydantic schema or input-parsing refusals already covered by unit
+  tests.
+- **Retired internal tooling:** Tests covering deleted scripts, unused audit runners, or
+  internal prose or CLI formatting unrelated to product behavior.
+
+Require a manual break check when removing a domain, scientific, or security invariant whose
+remaining coverage is uncertain. Introduce the smallest realistic production defect that
+violates the rule, confirm the candidate test fails, and verify a surviving test also fails.
+
+Every test-removal pull request reports the affected area's branch coverage before and after
+and explains any material drop. Coverage finds candidates and reports regressions; it is
+never a standalone deletion criterion.

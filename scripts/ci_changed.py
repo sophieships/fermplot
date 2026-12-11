@@ -77,11 +77,8 @@ INERT_PREFIXES = (
     "scripts/ops/",
 )
 INERT_NAMES = {
-    ".coderabbit.yaml",
     ".editorconfig",
     ".gitignore",
-    ".gitleaks.toml",
-    ".gitleaksignore",
     ".repo-gates.toml",
     "doc-style-exempt.txt",
 }

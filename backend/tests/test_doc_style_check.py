@@ -1,21 +1,38 @@
 """Contract tests for the technical writing check (scripts/check_doc_style.py)."""
 
+import contextlib
 import importlib.util
+import io
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check_doc_style.py"
-SPEC = importlib.util.spec_from_file_location(
-    "test_changed_doc_style", REPO_ROOT / "scripts" / "test_changed.py"
-)
-assert SPEC is not None and SPEC.loader is not None
-test_changed = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = test_changed
-SPEC.loader.exec_module(test_changed)
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+test_changed = _load("test_changed_doc_style", REPO_ROOT / "scripts" / "test_changed.py")
+doc_style = _load("check_doc_style_under_test", SCRIPT)
+
+
+@dataclass(frozen=True)
+class _Result:
+    returncode: int
+    stdout: str
+    stderr: str = ""
+
 
 ADR = """# ADR-0042: A run has one vessel
 
@@ -43,16 +60,11 @@ Low. One database revision removes the check.
 """
 
 
-def _check(tmp_path: Path, name: str, text: str) -> subprocess.CompletedProcess[str]:
+def _check(tmp_path: Path, name: str, text: str) -> _Result:
     path = tmp_path / "docs" / "adr" / name
     path.parent.mkdir(parents=True)
     path.write_text(text)
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), "--root", str(tmp_path), str(path)],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+    return _run(tmp_path, str(path))
 
 
 SLOP = "The system will leverage a robust pipeline.\n"
@@ -60,8 +72,9 @@ CLEAN = "The system processes each batch on arrival.\n"
 EXEMPT = "scripts/doc-style-exempt.txt"
 
 
-def _repository(root: Path, files: dict[str, str]) -> Path:
-    subprocess.run(["git", "init", "-q", str(root)], check=True)
+def _repository(root: Path, files: dict[str, str], *, git: bool = False) -> Path:
+    if git:
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
     for name, text in files.items():
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -69,13 +82,20 @@ def _repository(root: Path, files: dict[str, str]) -> Path:
     return root
 
 
-def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(SCRIPT), "--root", str(root), *args],
-        capture_output=True,
-        check=False,
-        text=True,
-    )
+def _run(root: Path, *args: str) -> _Result:
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        if args or (root / ".git").exists():
+            code = doc_style.main(["--root", str(root), *args])
+        else:
+            files = [
+                str(path)
+                for path in sorted(root.rglob("*.md"))
+                if doc_style.is_checked(path.relative_to(root).as_posix())
+            ]
+            code = doc_style.main(["--root", str(root), *files]) if files else 0
+    return _Result(code, stdout.getvalue(), stderr.getvalue())
 
 
 def test_a_document_in_clear_technical_prose_passes(tmp_path: Path) -> None:
@@ -323,14 +343,7 @@ def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
     def run_doc_lane(command, *, cwd, env):
         if "ci-doc-style" not in command:
             return 0
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT), "--root", str(tmp_path)],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            check=False,
-            text=True,
-        )
+        result = _run(tmp_path)
         print(result.stdout, end="")
         return result.returncode
 
@@ -491,7 +504,7 @@ def test_links_inside_inline_code_spans_are_ignored(tmp_path: Path) -> None:
 
 
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:
-    _repository(tmp_path, {"docs/old.md": SLOP, EXEMPT: "docs/old.md\n"})
+    _repository(tmp_path, {"docs/old.md": SLOP, EXEMPT: "docs/old.md\n"}, git=True)
     skipped = _run(tmp_path)
     (tmp_path / "docs/old.md").write_text(CLEAN)
 
@@ -510,6 +523,7 @@ def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Pat
             "docs/fixed.md": CLEAN,
             EXEMPT: "# Header.\ndocs/fixed.md\ndocs/gone.md\ndocs/old.md\n",
         },
+        git=True,
     )
     before = _run(tmp_path)
 
@@ -522,7 +536,7 @@ def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Pat
 
 def test_the_staged_check_reads_the_staged_text(tmp_path: Path) -> None:
     runbook = "docs/ops/runbook.md"
-    _repository(tmp_path, {runbook: SLOP})
+    _repository(tmp_path, {runbook: SLOP}, git=True)
     subprocess.run(["git", "-C", str(tmp_path), "add", runbook], check=True)
     (tmp_path / runbook).write_text(CLEAN)
 
