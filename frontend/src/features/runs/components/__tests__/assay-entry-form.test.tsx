@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import { AssayEntryForm } from '../assay-entry-form';
 
@@ -48,7 +48,6 @@ import {
   render,
   save,
   serveCommands,
-  stubPointerCapture,
   unitsResponse,
 } from './assay-entry-form-fixtures';
 
@@ -84,8 +83,6 @@ function serveLargeCatalogue(): void {
     };
   });
 }
-
-beforeAll(stubPointerCapture);
 
 afterEach(() => vi.unstubAllGlobals());
 

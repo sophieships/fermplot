@@ -10,14 +10,11 @@ function reportFile() {
   return file;
 }
 
-// Tests read fixtures four or five levels up from their own directory (`docs/`, `backend/`);
-// the sandbox sits one level deeper than `frontend/`, so those paths resolve under TEMP_DIR.
+// The sandbox sits one level deeper than `frontend/`, so fixture imports resolve under TEMP_DIR.
 function linkSharedFixtures() {
   mkdirSync(TEMP_DIR, { recursive: true });
-  for (const shared of ['docs', 'backend']) {
-    const link = path.join(TEMP_DIR, shared);
-    if (!lstatSync(link, { throwIfNoEntry: false })) symlinkSync(path.join('..', '..', shared), link);
-  }
+  const link = path.join(TEMP_DIR, 'docs');
+  if (!lstatSync(link, { throwIfNoEntry: false })) symlinkSync(path.join('..', '..', 'docs'), link);
 }
 
 // Getters: knip imports this file to find the runner plugin, and must not need the env var or

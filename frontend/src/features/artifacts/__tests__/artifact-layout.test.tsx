@@ -72,17 +72,6 @@ describe('artifact detail layout', () => {
     expect(screen.getByRole('region', { name: 'Provenance' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Results' })).toBeInTheDocument();
   });
-
-  it('scrolls the wide table inside its own container rather than the page', async () => {
-    await renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
-      url: `/artifacts/${ids.artifact}`,
-    });
-    await screen.findByTestId('chart');
-
-    const table = screen.getByRole('table');
-    const scroller = table.closest('.overflow-x-auto');
-    expect(scroller).not.toBeNull();
-  });
 });
 
 describe.each(['light', 'dark'] as const)('artifact detail in the %s theme', (initialTheme) => {

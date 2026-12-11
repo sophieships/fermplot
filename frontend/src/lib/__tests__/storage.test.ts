@@ -13,7 +13,7 @@ import {
   writeStoredJson,
 } from '../storage';
 
-// features/runs/__tests__/setup.ts (wired in vitest.config.ts) mocks localStorage globally.
+// src/__tests__/setup.ts (wired in vitest.config.ts) mocks localStorage globally.
 const storage = {
   getItem: vi.mocked(localStorage.getItem),
   setItem: vi.mocked(localStorage.setItem),

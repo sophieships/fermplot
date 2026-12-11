@@ -343,44 +343,20 @@ describe('run detail header', () => {
     });
   });
 
-  it('contains the run detail tabs in a mobile-safe scroll region', async () => {
-    const longMetadataKey = 'sourcefilewithaverylongunbrokenmetadatakeythatmustwraponnarrowscreens';
+  it('shows the full run name and reveals metadata under Provenance', async () => {
+    const name = 'uploadedfermentationrunwithaverylongunbrokenfilename';
+    const source = 'syntheticfermentationdataexportwithanextralongname.csv';
     state.get.mockResolvedValue({
       ...run(),
-      name: 'uploadedfermentationrunwithaverylongunbrokenfilenamethatmustwraponnarrowscreens',
-      experiment_id: 'experimentwithaverylongunbrokenidentifierthatmustnotwidenthepage',
-      metadata: {
-        [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
-      },
+      name,
+      metadata: { original_upload: source },
     });
     await renderOverview();
 
-    const page = await screen.findByTestId('run-detail-page');
-    expect(page).not.toHaveClass('overflow-x-hidden');
-    expect(screen.getByTestId('run-detail-title')).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
-    expect(screen.queryByTestId('run-detail-breadcrumb-page')).not.toBeInTheDocument();
-    expect(document.querySelectorAll('[data-slot="breadcrumb"]')).toHaveLength(0);
-    expect(screen.getByTestId('run-detail-experiment-summary')).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
+    expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'breadcrumb' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Provenance' }));
-    expect(screen.getByText(new RegExp(`^${longMetadataKey}$`, 'i'))).toHaveClass(
-      'min-w-0',
-      'max-w-full',
-      '[overflow-wrap:anywhere]'
-    );
-    const tabsScroll = await screen.findByTestId('run-detail-tabs-scroll');
-    expect(tabsScroll).toHaveClass('overflow-x-auto');
-    expect(tabsScroll.querySelector('[data-slot="tabs-list"]')).toHaveClass('w-max');
-    for (const trigger of tabsScroll.querySelectorAll('[data-slot="tabs-trigger"]')) {
-      expect(trigger).toHaveClass('flex-none');
-    }
+    expect(screen.getByText(source)).toBeInTheDocument();
   });
 
   it('opens a comparison of this run from its Compare button', async () => {

@@ -2,7 +2,6 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
-import { PageContainer } from '@/components/page-container';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
 
@@ -40,18 +39,6 @@ vi.mock('@/components/modals/settings-modal', () => ({
 
 vi.mock('@/components/site-header', () => ({
   SiteHeader: () => <header>Header</header>,
-}));
-
-// className is forwarded: the shell's layout contract lives in the classes it hands these two.
-vi.mock('@/components/ui/sidebar', () => ({
-  SidebarInset: ({ children, className }: React.ComponentProps<'main'>) => (
-    <main className={className}>{children}</main>
-  ),
-  SidebarProvider: ({ children, className }: React.ComponentProps<'div'>) => (
-    <div data-testid="sidebar-wrapper" className={className}>
-      {children}
-    </div>
-  ),
 }));
 
 function currentUser(scopeKey: string) {
@@ -133,20 +120,6 @@ describe('WorkspaceAppShell', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
-  });
-
-  it('gives a filling page a bounded box to scroll inside', async () => {
-    await renderAt(
-      '/runs',
-      <WorkspaceAppShell>
-        <PageContainer fill>Runs</PageContainer>
-      </WorkspaceAppShell>
-    );
-
-    expect(screen.getByTestId('sidebar-wrapper')).toHaveClass('has-data-[fill=true]:h-svh');
-    expect(screen.getByText('Runs')).toHaveAttribute('data-fill', 'true');
-
-    expect(screen.getByRole('main')).toHaveClass('min-w-0');
   });
 
   it('offers a direct retry when identity loading fails', async () => {

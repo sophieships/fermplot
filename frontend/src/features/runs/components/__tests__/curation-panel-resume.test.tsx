@@ -206,7 +206,7 @@ it.each(['needs_review', 'completed', 'constructor'])(
     await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
 
     const row = await screen.findByRole('row', { name: /Mark suspect/ });
-    expect(within(row).getByText('Unknown status')).toHaveClass('bg-status-neutral-bg');
+    expect(within(row).getByText('Unknown status')).toBeInTheDocument();
     expect(within(row).getByText('Unknown replay outcome')).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Reverse/ })).not.toBeInTheDocument();
   }

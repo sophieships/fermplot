@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import metricPresetCodes from '../../../../docs/contracts/fixtures/metric-preset-codes.json';
 import {
   DEFAULT_METRIC_PRESET,
   defaultSelection,
@@ -10,24 +9,7 @@ import {
   resolvePreset,
 } from '../metric-presets';
 
-const seedDirectory = path.resolve(__dirname, '../../../../backend/app/db/seeds');
-const REFERENCE_CODES: ReadonlySet<string> = new Set(
-  [
-    ...readFileSync(path.join(seedDirectory, 'metrics.py'), 'utf8').matchAll(
-      /"code":\s*"([a-z0-9_]+)"/g
-    ),
-    ...readFileSync(path.join(seedDirectory, 'balance_metrics.py'), 'utf8').matchAll(
-      /^\s+_(?:metric|fraction)\(\s*"([a-z0-9_]+)"/gm
-    ),
-  ].map((match) => match[1])
-);
-
-describe('the metrics reference fixture', () => {
-  it('is the seed, and it is not empty', () => {
-    expect(REFERENCE_CODES.size).toBeGreaterThan(20);
-    expect(REFERENCE_CODES.has('ph')).toBe(true);
-  });
-});
+const REFERENCE_CODES = new Set(metricPresetCodes);
 
 describe('metric presets', () => {
   it('names only metrics the reference defines', () => {

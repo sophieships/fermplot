@@ -38,7 +38,7 @@ export default defineConfig({
     },
     globals: true,
     maxWorkers,
-    setupFiles: ['./src/features/runs/__tests__/setup.ts'],
+    setupFiles: ['./src/__tests__/setup.ts'],
   },
   resolve: {
     alias: {

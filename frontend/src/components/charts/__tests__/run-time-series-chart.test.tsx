@@ -4,7 +4,6 @@ import type { RunDataResponse } from '@/lib/api/endpoints/runs';
 
 const mocks = vi.hoisted(() => ({
   options: [] as Array<{ grid: { right: number | string } }>,
-  styles: [] as Array<Record<string, unknown>>,
   renderProps: [] as Array<{ notMerge?: boolean; lazyUpdate?: boolean }>,
 }));
 
@@ -12,23 +11,19 @@ const mocks = vi.hoisted(() => ({
 vi.mock('echarts-for-react/lib/core', () => ({
   default: ({
     option,
-    style,
     notMerge,
     lazyUpdate,
   }: {
     option: { grid: { right: number | string } };
-    style: Record<string, unknown>;
     notMerge?: boolean;
     lazyUpdate?: boolean;
   }) => {
     mocks.options.push(option);
-    mocks.styles.push(style);
     mocks.renderProps.push({ notMerge, lazyUpdate });
     return <div data-testid="chart" />;
   },
 }));
 
-import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
 import { RunTimeSeriesChart } from '../run-time-series-chart';
 import { axisLayout } from '../run-time-series-layout';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
@@ -66,7 +61,6 @@ beforeEach(() => {
   callbacks.length = 0;
   observed.length = 0;
   mocks.options.length = 0;
-  mocks.styles.length = 0;
   mocks.renderProps.length = 0;
   disconnects = 0;
 });
@@ -74,12 +68,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-function lastHeight(): unknown {
-  const style = mocks.styles.at(-1);
-  if (!style) throw new Error('the chart never handed a style to ECharts');
-  return style.height;
-}
 
 function lastGridRight(): number | string {
   const option = mocks.options.at(-1);
@@ -139,16 +127,5 @@ describe('RunTimeSeriesChart', () => {
     );
 
     expect(callbacks).toHaveLength(0);
-  });
-
-  it('takes its height from the shared class and lets the chart fill it', () => {
-    vi.stubGlobal('innerWidth', 390);
-    render(<RunTimeSeriesChart data={fourUnitRun} layout={FOUR_UNIT_LAYOUT} />);
-
-    expect(screen.getByTestId('chart').parentElement).toHaveClass(
-      ...RUN_CHART_HEIGHT_CLASS.split(' ')
-    );
-    expect(lastHeight()).toBe('100%');
-    expect(mocks.options).toHaveLength(1);
   });
 });

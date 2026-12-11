@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactElement, type ReactNode, useLayoutEffect } from 'react';
-import { afterEach, beforeAll, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import {
   comparisonRequestFixture,
@@ -285,14 +285,6 @@ export async function followUrl({ router }: Awaited<ReturnType<typeof renderView
 }
 
 export function setupCompareView() {
-  // Radix Select needs pointer capture and scrollIntoView, which happy-dom lacks; without them the listbox never opens.
-  beforeAll(() => {
-    Element.prototype.hasPointerCapture = () => false;
-    Element.prototype.setPointerCapture = () => undefined;
-    Element.prototype.releasePointerCapture = () => undefined;
-    Element.prototype.scrollIntoView = () => undefined;
-  });
-
   afterEach(() => {
     vi.useRealTimers();
   });

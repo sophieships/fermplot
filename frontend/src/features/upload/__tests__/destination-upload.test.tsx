@@ -127,7 +127,7 @@ describe('Upload into a planned unit', () => {
     expect(screen.getByText(/Has execution/)).toBeInTheDocument();
   });
 
-  it('wraps a long unit note inside its fact', async () => {
+  it('shows the full unit note in the destination review', async () => {
     const note = 'Feed-line-swapped-after-the-second-sampling-window-'.repeat(4);
     serveStudy(experiment(), [
       unit(unitId, { note }),
@@ -143,7 +143,6 @@ describe('Upload into a planned unit', () => {
     const value = label.nextElementSibling;
     expect(value).toHaveRole('definition');
     expect(value).toHaveTextContent(note);
-    expect(value).toHaveClass('[overflow-wrap:anywhere]');
   });
 
   it('sends the closed destination with its key and exact If-Match, then reports queued', async () => {

@@ -106,14 +106,6 @@ export function expectAssayPosted(body: unknown): void {
   expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, body, expect.any(String));
 }
 
-/** Lets Radix's Select open under jsdom. */
-export function stubPointerCapture(): void {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-  Element.prototype.scrollIntoView = vi.fn();
-}
-
 /** Serves the catalogue and answers both commands with receipts. */
 export function serveCommands(): void {
   vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse);

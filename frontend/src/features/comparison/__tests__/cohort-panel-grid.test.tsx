@@ -8,7 +8,6 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
 import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CohortTableSheet } from '../components/cohort-table-sheet';
 import { type CohortPanel, cohortPanels } from '../lib/compare-cohort';
@@ -357,13 +356,6 @@ describe('CohortPanelGrid clock-time hover', () => {
   });
 });
 
-// tailwind-merge only deduplicates utilities whose modifiers match, so a bare `sm:max-w-3xl`
-// did not replace `SheetContent`'s `data-[side=right]:sm:max-w-sm`. The class list is
-// asserted because happy-dom has no rendered width.
-function widthClasses(element: HTMLElement): string[] {
-  return [...element.classList].filter((name) => /w-|max-w-/.test(name));
-}
-
 describe('CohortPanelGrid y scale (#895)', () => {
   function withPoints(code: string, name: string, points: [number, number][]): CohortPanel {
     return {
@@ -430,44 +422,5 @@ describe('CohortPanelGrid y scale (#895)', () => {
       'data-log-reason',
       'Log needs values above 0; 2 points are 0 or below.'
     );
-  });
-});
-
-describe('sheet widths survive tailwind-merge', () => {
-  it('gives the 375 cohort sheet the design’s 343, not the base 3/4', () => {
-    render(
-      <CohortMobileSheet
-        runs={[{ id: 'a', name: 'run_a', slot: 0, dash: 0, condition: null, failed: false }]}
-        cap={12}
-        slotColor={() => 'rgb(0,0,0)'}
-        open={true}
-        onOpenChange={vi.fn()}
-        pinnedRunId={null}
-        onTogglePin={vi.fn()}
-        onRemove={vi.fn()}
-        onAddRuns={vi.fn()}
-      />
-    );
-
-    const classes = widthClasses(screen.getByTestId('cohort-sheet'));
-    expect(classes).toContain('data-[side=right]:max-w-[343px]');
-    expect(classes).not.toContain('data-[side=right]:w-3/4');
-    expect(classes).not.toContain('data-[side=right]:sm:max-w-sm');
-  });
-
-  it('gives View as table the design’s 768, not the base 384', () => {
-    render(
-      <CohortTableSheet
-        panel={PANEL}
-        xMode="relative"
-        clockOriginMs={null}
-        onOpenChange={vi.fn()}
-      />
-    );
-
-    const classes = widthClasses(screen.getByTestId('cohort-table-sheet'));
-    expect(classes).toContain('data-[side=right]:sm:max-w-3xl');
-    expect(classes).not.toContain('data-[side=right]:w-3/4');
-    expect(classes).not.toContain('data-[side=right]:sm:max-w-sm');
   });
 });

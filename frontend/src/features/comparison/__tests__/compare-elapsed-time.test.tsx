@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   comparisonRequestFixture,
   emptyRunFacets,
@@ -115,14 +115,6 @@ function plottedSeriesNames() {
     ((option as { series?: { name?: string }[] }).series ?? []).map((entry) => entry.name)
   );
 }
-
-// Radix Select needs pointer capture and scrollIntoView, which happy-dom lacks.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.setPointerCapture = () => undefined;
-  Element.prototype.releasePointerCapture = () => undefined;
-  Element.prototype.scrollIntoView = () => undefined;
-});
 
 afterEach(() => {
   vi.useRealTimers();

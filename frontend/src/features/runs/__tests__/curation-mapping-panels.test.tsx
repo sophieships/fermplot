@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { curationMutationFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { APIError } from '@/lib/api/errors';
@@ -62,12 +62,6 @@ const runMeasurements = [
     7
   ),
 ];
-
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = vi.fn(() => false);
-  Element.prototype.setPointerCapture = vi.fn();
-  Element.prototype.releasePointerCapture = vi.fn();
-});
 
 const curationAction = curationMutationFixture(runId);
 

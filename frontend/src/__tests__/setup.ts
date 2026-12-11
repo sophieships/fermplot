@@ -54,6 +54,14 @@ global.requestAnimationFrame = vi.fn((cb) =>
 ) as unknown as typeof requestAnimationFrame;
 global.cancelAnimationFrame = vi.fn() as unknown as typeof cancelAnimationFrame;
 
+// The design-system Select (Radix) calls these while opening; happy-dom does not implement them.
+if (typeof Element !== 'undefined') {
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.setPointerCapture ??= () => undefined;
+  Element.prototype.releasePointerCapture ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
+}
+
 if (hasWindow) window.scrollTo = vi.fn();
 
 const localStorageMock = {

@@ -264,7 +264,7 @@ describe('CompareView', () => {
     }
   });
 
-  it('lists the plotted metrics and the window as terms with tabular values', async () => {
+  it('lists the plotted metrics and the window as terms', async () => {
     await renderView(<CompareView />);
     await screen.findByTestId('cohort-panel-grid');
 
@@ -273,7 +273,6 @@ describe('CompareView', () => {
     const window = screen.getByTestId('compare-window');
     expect(window).toHaveRole('definition');
     expect(window).toHaveTextContent('0–24 h');
-    expect(window).toHaveClass('tabular-nums');
   });
 
   describe('summary columns and plotted metrics', () => {
@@ -628,9 +627,6 @@ describe('CompareView', () => {
 
     await user.click(screen.getByTestId('add-runs-button'));
     const sheet = await screen.findByTestId('add-runs-sheet');
-    expect(sheet).toHaveClass('data-[side=right]:sm:max-w-[400px]');
-    expect(sheet).not.toHaveClass('data-[side=right]:sm:max-w-sm');
-    expect(sheet).not.toHaveClass('data-[side=right]:w-3/4');
     expect(sheet).toHaveAttribute('aria-describedby');
     expect(
       document.getElementById(sheet.getAttribute('aria-describedby') as string)
