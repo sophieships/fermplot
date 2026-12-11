@@ -39,3 +39,10 @@ backend/alembic/versions/*.py -size-cap
 *.csv -size-cap
 **/fixtures/**/*.json -size-cap
 docs/contracts/*.md -size-cap
+
+# Test files use a 50 KB ceiling enforced by scripts/check_review_rules.py instead of the
+# 20 KB production file-size cap.
+backend/tests/**/*.py -size-cap
+frontend/src/**/__tests__/** -size-cap
+frontend/src/**/*.test.ts -size-cap
+frontend/src/**/*.test.tsx -size-cap
