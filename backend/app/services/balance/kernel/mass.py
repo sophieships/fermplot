@@ -18,7 +18,6 @@ from app.services.balance.kernel.reading import (
     event_pairs,
     knots,
     simpson,
-    within,
 )
 from app.services.balance.kernel.record import (
     Density,
@@ -26,6 +25,7 @@ from app.services.balance.kernel.record import (
     MeasuredVolume,
     Pairs,
     ReactorRecord,
+    SampleOrder,
     Series,
     VolumeReading,
     VolumeSource,
@@ -177,14 +177,18 @@ def _sampled(
 
 
 def _delivered_mass(
-    delivered_g: Mapping[str, Series | Pairs], start: float, end: float, reader: _Reader
+    delivered_g: Mapping[str, Series | Pairs],
+    start: float,
+    end: float,
+    order: SampleOrder,
+    reader: _Reader,
 ) -> dict[str, float]:
     delivered = {}
     for name, amount in delivered_g.items():
         if isinstance(amount, Series):
             delivered[name] = reader.counted(amount, start, end, Channel.DELIVERED, name)
         else:
-            pairs = within(amount, start, end)
+            pairs = event_pairs(amount, start, end, order)
             if pairs:
                 delivered[name] = math.fsum(grams for _, grams in pairs)
     return delivered
@@ -226,7 +230,9 @@ def mass_closure(
         start_mass, measured_end_mass = (
             _mass(independent, density, time, reader) for time in (start_hours, end_hours)
         )
-        delivered = _delivered_mass(delivered_g, start_hours, end_hours, reader)
+        delivered = _delivered_mass(
+            delivered_g, start_hours, end_hours, record.sample_order, reader
+        )
         gas: dict[str, float | None] = dict.fromkeys(_GAS_CHANNELS)
         for name, channel in _GAS_CHANNELS.items():
             if name in absent:

@@ -12,8 +12,8 @@ from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.run_opening_amounts import RunOpeningAmountRead
 from app.services.balance.evaluator import evaluate_balance_spec
-from app.services.balance.kernel import OpeningContext
-from app.services.balance.run_facts import sample_withdrawals
+from app.services.balance.kernel import OpeningContext, WithdrawalSource
+from app.services.balance.run_facts import Withdrawals, sample_withdrawals
 from app.services.balance.run_facts.terms import SampleFacts
 from app.services.scientific_methods import ResolvedEventInstant, ResolvedInterval
 from tests.balance_response_fixtures import _define, _inoculate, _write
@@ -22,7 +22,7 @@ from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.retained_balance_fixtures import _activate, _online, _post_preview, _probe, _upload
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_balance_fixtures import RUN, UNIT, balance_value, run_input, vessel_facts
+from tests.scientific_balance_fixtures import NET, RUN, UNIT, balance_value, run_input, vessel_facts
 
 METHOD = "volumetric_productivity:v1"
 EVENT = {"policy": "unique_event_kind:v1", "event_kind": "final_harvest"}
@@ -98,6 +98,7 @@ def _evaluate(
     case,
     variant="final_pre_harvest",
     *,
+    method=METHOD,
     opening=None,
     operation_mode="batch",
     harvest=True,
@@ -107,11 +108,16 @@ def _evaluate(
     matrix="broth",
     delivered=None,
     sampled_volume=None,
+    withdrawals=None,
     source="assay_results",
 ):
     volume, samples = case
     end = volume[-1][0] if closing_hours is None else closing_hours
-    spec = _spec(UNIT, variant, matrix=matrix)
+    spec = (
+        _spec(UNIT, variant, matrix=matrix)
+        if method == METHOD
+        else api_balance_spec(method, concentration=UNIT)
+    )
     spec["inputs"]["concentration"]["source_kind"] = source
     if delivered is not None:
         spec["inputs"]["delivered"] = {
@@ -124,7 +130,9 @@ def _evaluate(
             "source_kind": "measurements",
         }
     sample_facts = tuple(
-        SampleFacts(uuid4(), str(i), t, litres * 1000, WithdrawalKind(kind))
+        SampleFacts(
+            uuid4(), str(i), t, None if litres is None else litres * 1000, WithdrawalKind(kind)
+        )
         for i, (t, _, litres, kind) in enumerate(samples)
     )
     facts, channels = vessel_facts(
@@ -133,7 +141,8 @@ def _evaluate(
         volume,
         opening=opening or OpeningContext(RUN, 0),
         operation_mode=operation_mode,
-        withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=False),
+        samples=sample_facts,
+        withdrawals=withdrawals or sample_withdrawals(sample_facts, has_sampled_volume=False),
         channel_withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=True),
     )
     if liquid_fraction is not None:
@@ -249,6 +258,38 @@ def test_culture_average_uses_the_late_opening_for_both_sampling_sources(sampled
 )
 def test_productivity_reports_missing_run_evidence(changes, reason):
     assert _evaluate(FED_BATCH, **changes).reason == reason
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("method", [NET, METHOD])
+@pytest.mark.parametrize(
+    "withdrawals",
+    [
+        pytest.param(None, id="current-facts"),
+        pytest.param(
+            Withdrawals(
+                WithdrawalSource.NOT_SUPPLIED, None, without_volume=("2",), final_harvest_hours=3
+            ),
+            id="retained-facts",
+        ),
+    ],
+)
+def test_missing_analytical_volume_keeps_the_recorded_harvests(method, withdrawals):
+    case = (
+        [(0, 2.0), (1, 2.0), (2, 1.5), (3, 1.5)],
+        [
+            (0, 10, 0, "analytical_sample"),
+            (1, 10, 0.5, "partial_harvest"),
+            (2, 10, None, "analytical_sample"),
+            (3, 10, 1.5, "final_harvest"),
+        ],
+    )
+
+    result = _evaluate(case, method=method, withdrawals=withdrawals)
+
+    assert balance_value(result) == 0.0
+    assert result.withdrawal_source == "not_supplied"
+    assert result.actual_end_hours == 3
 
 
 def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():

@@ -234,6 +234,27 @@ def test_stated_additions_count_inside_the_window():
     assert result.value == pytest.approx(1.157895, abs=5e-7)
 
 
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("order", "readings", "delivered"),
+    [(SampleOrder.BEFORE, (1000, 1100), 100), (SampleOrder.AFTER, (1100, 1300), 200)],
+)
+def test_coincident_additions_close_mass_in_the_declared_order(order, readings, delivered):
+    solution = SolutionFacts(
+        FEED,
+        RunSolutionDeclare(name="Feed", lines=[]),
+        STRENGTHS,
+        addition_amounts=((1, 100, True), (2, 200, True)),
+    )
+    result = _evaluate(
+        channels={SCALE: Series((1, 2), readings)}, sample_order=order, solutions=(solution,)
+    )
+
+    assert result.mass_closure.delivered_g == {"solutions.Feed": delivered}
+    assert result.mass_closure.unaccounted_g == 0.0
+    assert result.value == 1.0
+
+
 def test_an_undeclared_carbon_dioxide_term_keeps_evidence_with_no_value():
     result = _evaluate(absent=("oxygen",))
     assert (result.outcome, result.reason, result.value) == ("missing", "partial_coverage", None)
