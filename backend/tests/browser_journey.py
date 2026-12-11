@@ -51,6 +51,8 @@ def _run(shutdown: Shutdown, scratch: Path) -> int:
         ALLOWED_ORIGINS=frontend_origin,
         DOCKER_ENV="false",
         EMAIL_BACKEND="console",
+        FEATURE_ARTIFACTS_ENABLED="true",
+        FEATURE_REPORTS_ENABLED="true",
         RATE_LIMIT_UPLOAD="100/minute",
         UPLOAD_STORAGE_DIR=str(scratch.resolve() / "uploads"),
         BROWSER_JOURNEY_PASSWORD=password,
