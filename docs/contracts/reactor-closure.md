@@ -31,6 +31,10 @@ Net CO₂ release (`outlet − inlet`) counts as formed carbon when positive and
 
 If `consumed ≤ 0` or `consumed < 0.05 · in`, the ratio is withheld (`too_little_consumed_to_judge`) because small differences between large fluxes carry high relative uncertainty (for example, `210 mol` in and `200 mol` out at 1% independent uncertainty yield `~3 mol` uncertainty on `10 mol` consumed). The signed `unaccounted` amount is still reported: positive values indicate unmeasured outputs; negative values indicate uncounted inputs or overestimated outputs.
 
+*Stoichiometric reference.* `C₆H₁₂O₆ + 3.9 O₂ + 0.4 NH₃ → 2 CH₁.₈O₀.₅N₀.₂ + 4 CO₂ + 4.8 H₂O`. Per mole of glucose consumed, molar RQ is `4 / 3.9 = 1.025641`. Carbon closes at `(2 + 4) / 6 = 1`, and electrons close at `(8.4 + 15.6) / 24 = 1`. Both signed deficits are zero.
+
+If the biomass measurement is low by `0.25 C-mol`, the deficits are `+0.25 mol C` and `+1.05 mol e⁻`. A measurement high by the same amount gives `−0.25 mol C` and `−1.05 mol e⁻`.
+
 ### Unassayed ingredients
 
 - **`used_by_cells = yes`:** treated as completely consumed (`end = 0`, `withdrawn = 0`). Opening inventory (initial charges plus pre-interval deliveries) and interval deliveries enter `in`, reported as `unassayed_share`.

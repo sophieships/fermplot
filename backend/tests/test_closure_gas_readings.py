@@ -71,12 +71,12 @@ def test_measured_outlet_fraction_above_one_refuses_at_that_reading():
     ("basis", "flow_basis", "required"),
     [
         pytest.param("dry", "dry", False, id="dry-measured"),
-        pytest.param("wet", "wet", False, id="wet-measured"),
+        pytest.param("wet", "wet", True, id="wet-measured"),
         pytest.param("wet", "dry", True, id="basis-conversion"),
         pytest.param("wet", None, True, id="wet-remainder"),
     ],
 )
-def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flow_basis, required):
+def test_unavailable_outlet_water_only_refuses_if_the_stream_uses_it(basis, flow_basis, required):
     form, points = closure.composition_gas(fraction_basis=basis)
     outlet = form["outlet"]
     if flow_basis is None:

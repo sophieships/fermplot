@@ -358,7 +358,10 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
     )
 
 
-def test_measured_outlet_uses_its_flow_and_converts_fractions(client, gas_flow_ingest_env):
+@pytest.mark.parametrize(("flow_basis", "flow"), [("dry", 4), ("wet", 4.444444444444444)])
+def test_measured_outlet_uses_its_flow_and_converts_fractions(
+    client, gas_flow_ingest_env, flow_basis, flow
+):
     key = gas_flow_ingest_env
     run = create_run("Measured outlet flow")
     channels = ingest_run_gas(
@@ -366,14 +369,14 @@ def test_measured_outlet_uses_its_flow_and_converts_fractions(client, gas_flow_i
         key,
         run,
         "Air Flow (mol/h)",
-        "0,5,18.819,1.1,20.95,2,1,10,4\n1,5,18.819,1.1,20.95,2,1,100,4\n",
+        f"0,5,18.819,1.1,20.95,2,1,10,{flow}\n1,5,18.819,1.1,20.95,2,1,100,{flow}\n",
         ",H2O (%),Off-gas flow (mol/h)",
     )
     gas = dry_gas_source(channels)
     gas["outlet"].update(
         fraction_basis="wet",
         water=channels["h2o_percent"],
-        flow={"flow": channels["off_gas_flow"], "basis": "dry"},
+        flow={"flow": channels["off_gas_flow"], "basis": flow_basis},
     )
     headers = {"Authorization": key}
     put = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})

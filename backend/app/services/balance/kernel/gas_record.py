@@ -193,7 +193,7 @@ class GasTotals:
 
 
 class CompositionRate(NamedTuple):
-    """Molar exchange per hour and the flow-weighted oxygen fraction drop."""
+    """Molar exchange per hour and the dry oxygen fraction drop, if available."""
 
     our: float
     cer: float

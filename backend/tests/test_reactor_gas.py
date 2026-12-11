@@ -12,6 +12,7 @@ from app.services.balance.kernel import (
     FlowSource,
     GasBasis,
     GasForm,
+    GasFractionRefusal,
     GasTotals,
     InertGas,
     InletLine,
@@ -229,6 +230,26 @@ def test_an_outlet_with_no_conserved_gas_left_is_refused_at_that_time():
         assert gas_totals_from_composition(inlets, out, max_bracket_gap_hours=10) == Refusal(
             RefusalReason.NON_POSITIVE_OUTLET_INERT, time_hours=time
         )
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("path", ["lines.air", "outlet"])
+@pytest.mark.parametrize("flow_basis", [DRY, WET])
+def test_a_wet_composition_that_sums_above_one_is_refused(path, flow_basis):
+    times = (0, 5, 10)
+    water = Series(times, (0.05, 0.12, 0.05))
+    if path == "lines.air":
+        inlet = line(
+            oxygen=0.80, carbon_dioxide=0.10, flow_basis=flow_basis, fraction_basis=WET, water=water
+        )
+        out = outlet(DRY, flat(0.19), flat(0.01))
+    else:
+        inlet = line()
+        out = outlet(WET, flat(0.80), flat(0.10), flow=flat(1), flow_basis=flow_basis, water=water)
+
+    assert gas_totals_from_composition([inlet], out, max_bracket_gap_hours=10) == (
+        GasFractionRefusal(RefusalReason.OUT_OF_RANGE, time_hours=5, path=path)
+    )
 
 
 def test_the_totals_run_over_the_readings_every_series_covers_and_cap_only_those_segments():

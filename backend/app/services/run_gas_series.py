@@ -244,10 +244,7 @@ def _composition_rates(
     rates = [None if time in blocked else next(calculated) for time in outlet.times]
     if gas.outlet.fraction_basis == "dry":
         return outlet, rates, outlet.values
-    water = traces.get("gas.outlet.water")
-    if water is None and gas.outlet.water is not None:
-        water = read("gas.outlet.water", gas.outlet.water)
-    return outlet, rates, _dry_oxygen(outlet, water)
+    return outlet, rates, _dry_oxygen(outlet, traces.get("gas.outlet.water"))
 
 
 def _dry_oxygen(outlet: BracketedLinear, water: BracketedLinear | None) -> list[float | None]:

@@ -328,9 +328,9 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         _FIXED,
         frozenset({"display"}),
         "off_gas_oxygen_drop",
-        1,
-        "Hide RQ when the oxygen drop is below 0.05 percentage points.",
-        "tests/test_off_gas_rates.py::test_rq_oxygen_drop_threshold",
+        2,
+        "Hide RQ when the dry oxygen drop is unavailable or below 0.05 percentage points.",
+        "tests/test_off_gas_rates.py::test_rq_uses_the_dry_oxygen_drop_across_wet_and_dry_streams",
     ),
     "off_gas_mass_basis_tolerance": ChoiceEntry.default(
         "Reported RQ mass-basis tolerance",
