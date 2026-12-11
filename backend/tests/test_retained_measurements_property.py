@@ -1,4 +1,4 @@
-"""Property coverage for PostgreSQL retained-measurement selection.
+"""Property coverage for retained-measurement decimation and PostgreSQL round trips.
 
 Set ``FERMPLOT_RETAINED_PROPERTY_MAX_EXAMPLES`` to override the deterministic
 200-example default for an explicit extended evidence run.
@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
-from uuid import UUID, uuid4
+from typing import cast
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,14 +37,14 @@ _MAX_EXAMPLES = int(
 )
 
 
-class _MeasurementTime(float):
-    """Timestamp carrying the source measurement ID through the Python oracle."""
+class _IndexedTime(float):
+    """Carry the input rank through the oracle, including equal timestamps."""
 
-    measurement_id: UUID
+    index: int
 
-    def __new__(cls, value: float, measurement_id: UUID):
+    def __new__(cls, value: float, index: int):
         instance = super().__new__(cls, value)
-        instance.measurement_id = measurement_id
+        instance.index = index
         return instance
 
 
@@ -140,19 +141,37 @@ def retained_property_database(
         engine.dispose()
 
 
-@pytest.mark.integration
-@pytest.mark.scale
 @given(series=_series(), max_points=st.integers(min_value=10, max_value=2_000))
+@settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
+def test_decimation_matches_the_oracle_for_generated_series(series: _Series, max_points: int):
+    times = [_IndexedTime(time, index) for index, time in enumerate(series.times)]
+    expected_times, _, count = downsample_series(times, series.values, max_points)
+    expected_indices = [cast(_IndexedTime, time).index for time in expected_times]
+
+    decimated = decimate_series(series.times, series.values, max_points)
+
+    assert decimated.indices.tolist() == expected_indices
+    assert decimated.gap_after.tolist() == gap_after_flags(series.times, expected_indices)
+    assert decimated.original_point_count == count
+    assert len(expected_indices) <= max_points
+    if series.times:
+        assert expected_indices[0] == 0
+        assert expected_indices[-1] == len(series.times) - 1
+        retained_values = [series.values[index] for index in decimated.indices]
+        assert min(series.values) in retained_values
+        assert max(series.values) in retained_values
+
+
+@pytest.mark.integration
+@given(series=_series())
 @settings(
-    max_examples=_MAX_EXAMPLES,
+    max_examples=10,
     deadline=None,
     derandomize=True,
     suppress_health_check=(HealthCheck.function_scoped_fixture,),
 )
-def test_postgresql_selector_matches_python_oracle_for_generated_series(
-    retained_property_database: _PropertyDatabase,
-    series: _Series,
-    max_points: int,
+def test_postgresql_round_trip_preserves_order_and_origins(
+    retained_property_database: _PropertyDatabase, series: _Series
 ):
     db = retained_property_database.db
     metric = retained_property_database.metric
@@ -186,18 +205,6 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
                 for measurement_id, time_hours, value in reversed(source_rows)
             ],
         )
-    oracle_times = [
-        _MeasurementTime(time_hours, measurement_id)
-        for measurement_id, time_hours, _value in source_rows
-    ]
-    source_values = [value for _measurement_id, _time_hours, value in source_rows]
-    retained_times, _retained_values, original_count = downsample_series(
-        oracle_times,
-        source_values,
-        max_points,
-    )
-    expected_ids = [time.measurement_id for time in retained_times]
-
     establish_scientific_read_fixture(db, run_ids=[run.id])
     ids = {
         json.dumps(origin, sort_keys=True): measurement_id
@@ -207,44 +214,22 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
             )
         )
     }
-    retained_ids: list[UUID] = []
-    retained_gap_after: list[bool] = []
-    retained_hours: list[float] = []
-    retained_values: list[float] = []
-    for stored in read_channel_series(db, _actor(), run_ids=[run.id]).series:
-        points = stored.points
-        decimated = decimate_series(
-            points.time_hours, points.value, max_points, unavailable=points.unavailable
-        )
-        retained_ids = [
-            ids[json.dumps(points.point(index).observation_origin, sort_keys=True)]
-            for index in decimated.indices
-        ]
-        retained_gap_after = decimated.gap_after.tolist()
-        retained_hours = points.time_hours[decimated.indices].tolist()
-        retained_values = points.value[decimated.indices].tolist()
-    input_ids = set(measurement_ids)
+    stored = read_channel_series(db, _actor(), run_ids=[run.id]).series
+    if not source_rows:
+        assert stored == ()
+        return
 
-    index_by_id = {
-        measurement_id: index
-        for index, (measurement_id, _time_hours, _value) in enumerate(source_rows)
-    }
-    expected_gap_after = gap_after_flags(
-        [time_hours for _measurement_id, time_hours, _value in source_rows],
-        [index_by_id[measurement_id] for measurement_id in expected_ids],
-    )
+    (channel,) = stored
+    points = channel.points
+    observed_ids = [
+        ids[json.dumps(points.point(index).observation_origin, sort_keys=True)]
+        for index in range(points.time_hours.size)
+    ]
+    expected_ids, expected_times, expected_values = zip(*source_rows, strict=True)
 
-    assert retained_ids == expected_ids
-    assert retained_gap_after == expected_gap_after
-    assert original_count == len(source_rows)
-    assert len(retained_ids) <= max_points
-    assert retained_hours == sorted(retained_hours)
-    assert set(retained_ids) <= input_ids
-    if source_rows:
-        assert retained_ids[0] == source_rows[0][0]
-        assert retained_ids[-1] == source_rows[-1][0]
-        assert min(source_values) in retained_values
-        assert max(source_values) in retained_values
+    assert observed_ids == list(expected_ids)
+    assert points.time_hours.tolist() == list(expected_times)
+    assert points.value.tolist() == list(expected_values)
 
 
 _BAD_PROPERTY_MAX_EXAMPLES = 25

@@ -40,7 +40,7 @@ from tests.delegated_fixtures import (
     delegated as delegated,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.core
 
 DRAFTER = ["experiments:read", "experiments:draft"]
 FOREIGN_STUDY = UUID("00000000-0000-0000-0000-0000000005e9")
@@ -167,6 +167,7 @@ OPENED_STUDY_EDITS = sorted(
 )
 
 
+@pytest.mark.integration
 def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
     client, engine, agent, credential_id = drafting
 
@@ -208,6 +209,7 @@ def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
     assert {credential for _, credential in recorded} == {credential_id}
 
 
+@pytest.mark.integration
 def test_study_activity_names_the_credential_behind_each_delegated_change(drafting):
     client, _, agent, _ = drafting
     created = _create(client, agent)
@@ -233,6 +235,7 @@ def test_study_activity_names_the_credential_behind_each_delegated_change(drafti
     ]
 
 
+@pytest.mark.integration
 def test_a_delegated_draft_is_owned_by_the_credential_holder(drafting):
     client, engine, agent, _ = drafting
     with Session(engine) as db:
@@ -274,6 +277,7 @@ def test_a_delegated_draft_is_owned_by_the_credential_holder(drafting):
     assert holder.workspace_id == DEVELOPMENT_SANDBOX_ID
 
 
+@pytest.mark.integration
 def test_a_delegated_draft_may_name_its_predecessor(drafting):
     client, engine, agent, _ = drafting
     earlier = _create(client, agent).json()["result"]["id"]
@@ -290,6 +294,7 @@ def test_a_delegated_draft_may_name_its_predecessor(drafting):
     assert study.predecessor_id == UUID(earlier)
 
 
+@pytest.mark.integration
 def test_a_session_write_names_no_credential_on_its_receipt(drafting):
     client, engine, _, _ = drafting
 
@@ -310,6 +315,7 @@ def test_every_opened_study_edit_has_a_draft_body():
 
 
 @pytest.mark.parametrize("part", sorted(DRAFT_BODIES))
+@pytest.mark.integration
 def test_a_drafting_credential_cannot_edit_a_started_study(drafting, part):
     client, engine, agent, _ = drafting
     study, unit, factor = _drafted(client, agent)
@@ -330,6 +336,7 @@ def test_a_drafting_credential_cannot_edit_a_started_study(drafting, part):
 
 
 @pytest.mark.parametrize("part", sorted(DRAFT_BODIES))
+@pytest.mark.integration
 def test_the_same_edit_passes_while_the_study_is_planned(drafting, part):
     client, engine, agent, _ = drafting
     study, unit, factor = _drafted(client, agent)
@@ -348,6 +355,7 @@ def test_the_same_edit_passes_while_the_study_is_planned(drafting, part):
         assert sum(_design_counts(engine, study)) == 3
 
 
+@pytest.mark.integration
 def test_the_holder_still_edits_the_started_study_in_a_session(drafting):
     client, engine, agent, _ = drafting
     study = _create(client, agent).json()["result"]["id"]
@@ -373,6 +381,7 @@ def test_the_holder_still_edits_the_started_study_in_a_session(drafting):
         ("post", "responses/refresh", {}),
     ],
 )
+@pytest.mark.integration
 def test_a_drafting_credential_cannot_move_a_study_forward(drafting, method, path, body):
     client, engine, agent, _ = drafting
     study = _create(client, agent).json()["result"]["id"]
@@ -389,6 +398,7 @@ def test_a_drafting_credential_cannot_move_a_study_forward(drafting, method, pat
     assert _study_state(engine, study) == before
 
 
+@pytest.mark.integration
 def test_a_credential_without_the_draft_scope_drafts_nothing(drafting):
     client, engine, agent, _ = drafting
     study = _create(client, agent).json()["result"]["id"]
@@ -408,6 +418,7 @@ def test_a_credential_without_the_draft_scope_drafts_nothing(drafting):
         assert db.query(Experiment).filter(Experiment.name == "Feed screen").count() == 1
 
 
+@pytest.mark.integration
 def test_a_draft_only_credential_writes_but_does_not_read_the_design(drafting):
     client, _, _, _ = drafting
     blind, _ = _mint(client, scopes=["experiments:draft"], role_ceiling="scientist")
@@ -423,6 +434,7 @@ def test_a_draft_only_credential_writes_but_does_not_read_the_design(drafting):
     assert read.json()["detail"] == {"code": "delegated_scope_denied"}
 
 
+@pytest.mark.integration
 def test_the_draft_scope_is_not_minted_below_a_scientist_ceiling(drafting):
     client, _, _, _ = drafting
 
@@ -444,6 +456,7 @@ def test_the_draft_scope_is_not_minted_below_a_scientist_ceiling(drafting):
     }
 
 
+@pytest.mark.integration
 def test_a_study_in_another_workspace_is_not_found(drafting):
     client, engine, agent, _ = drafting
     with Session(engine) as db:
@@ -467,6 +480,7 @@ def test_a_study_in_another_workspace_is_not_found(drafting):
 
 
 @pytest.mark.parametrize("first", ["transition", "edit"])
+@pytest.mark.integration
 def test_a_transition_and_a_delegated_edit_are_ordered_by_the_study_row(drafting, first):
     """Whichever request takes the row second sees what the first one committed."""
     client, engine, agent, _ = drafting

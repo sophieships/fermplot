@@ -17,8 +17,8 @@ _INSERT = (
 _REFUSED = ("23514", "chk_analysis_runs_status")
 
 
-@pytest.mark.parametrize("status", ["failed", "running", "Completed", ""])
-def test_the_database_refuses_an_analysis_run_status_outside_the_vocabulary(
-    migrated_engine, status
-):
-    assert _refused(migrated_engine, _INSERT, {"id": uuid4(), "status": status}) == _REFUSED
+def test_the_database_refuses_an_analysis_run_status_outside_the_vocabulary(migrated_engine):
+    for status in ("failed", "running", "Completed", ""):
+        assert _refused(migrated_engine, _INSERT, {"id": uuid4(), "status": status}) == _REFUSED, (
+            status
+        )
