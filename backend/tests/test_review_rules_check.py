@@ -226,3 +226,15 @@ def test_tombstone_hasattr_on_imported_symbol_fails_while_local_instance_passes(
 
     good = "def test_instance():\n    obj = object()\n    assert not hasattr(obj, 'metrics')\n"
     assert _check(tmp_path, good) == 0
+
+
+def test_test_files_are_capped_at_50kb(tmp_path, capsys):
+    under = "def test_ok():\n    assert True\n" + ("# pad\n" * 5_500)
+    assert len(under.encode()) > 20_000
+    assert len(under.encode()) < 50_000
+    assert _check(tmp_path, under) == 0
+
+    over = "def test_big():\n    assert True\n" + ("# pad\n" * 9_000)
+    assert len(over.encode()) > 50_000
+    assert _check(tmp_path, over) == 1
+    assert "exceeds the test file-size limit (50,000 bytes)" in capsys.readouterr().err
