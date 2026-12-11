@@ -169,7 +169,6 @@ def test_a_header_unit_is_persisted_until_the_operator_replaces_it(ingest_env, c
     assert evidence["unit_origin"] == "mapping"
 
 
-@pytest.mark.core
 def test_a_metric_only_remap_preserves_an_explicit_unit_clear(ingest_env, client):
     run_id = create_run("Metric-only remap")
     column = "Glucose [g/L]"
@@ -264,7 +263,6 @@ def test_removing_the_default_leaves_reprocessed_unitless_evidence_without_an_or
     ) == (None, None, None, None)
 
 
-@pytest.mark.core
 def test_legacy_mapping_restore_recovers_a_header_origin_from_its_generation(ingest_env, client):
     with SessionLocal() as db:
         grams = db.query(Unit).filter_by(symbol="g/L").one()

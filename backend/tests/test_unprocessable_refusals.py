@@ -11,8 +11,6 @@ from schemathesis.specs.openapi import checks
 
 from app.main import app
 
-pytestmark = pytest.mark.core
-
 SCHEMA = schemathesis.openapi.from_dict(app.openapi())
 SPLIT = "/api/source-files/{source_file_id}/split"
 

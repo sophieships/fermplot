@@ -333,7 +333,6 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(
     assert cells["Productivity"]["scalar"]["unit"] == "pg/cell/day"
 
 
-@pytest.mark.core
 def test_overlapping_weight_acquisitions_withhold_closure_and_keep_v1_titer(jobs_lab):
     lab = jobs_lab
     for name, readings in (("scale-a", "0,2060\n5,2100\n"), ("scale-b", "5,2100\n20,2163\n")):
@@ -428,7 +427,6 @@ def _sweep(lab):
         check_recompute(connection, stopping=lambda: False)
 
 
-@pytest.mark.core
 def test_method_release_recomputes_only_its_cells(yielded, monkeypatch):
     lab, definitions = yielded
     _sweep(lab)

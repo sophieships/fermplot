@@ -101,7 +101,6 @@ def _check_method(client, engine, experiment, options, method):
             assert replaced.status_code == 200, (name, role, replaced.text)
 
 
-@pytest.mark.core
 def test_balance_methods_options_author_the_specs_they_describe(responses):
     client, engine, _, _ = responses
     reply = client.get("/api/balance-methods")

@@ -63,7 +63,6 @@ def run_id(auth):
     return UUID(create_run("Calibration command"))
 
 
-@pytest.mark.core
 def test_declare_stores_one_calibration_and_identical_declarations_preserve_it(
     auth, client, run_id
 ):

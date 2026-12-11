@@ -116,7 +116,6 @@ def _remaining_personal_values(db):
     ]
 
 
-@pytest.mark.core
 def test_export_and_delete_one_person(owner_db, api_client, admin, mail, monkeypatch):
     monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
     client = api_client(lifespan=False, base_url="https://app.example")

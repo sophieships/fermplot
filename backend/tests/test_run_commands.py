@@ -10,7 +10,7 @@ from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.models.domain import AuditLog, CommandReceipt, Run, Workspace
 from tests.unit_resolution_support import create_run, ingest_session, session_user
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _headers(auth, key: str | None = None) -> dict[str, str]:

@@ -98,7 +98,6 @@ def test_new_upload_queues_durable_resources(uploads, tmp_path):
     assert response.json()["interpretation"]["kind"] == "timeseries"
 
 
-@pytest.mark.core
 def test_plain_upload_worker_refuses_publication_after_the_uploader_loses_membership(uploads):
     client, engine, actor = uploads
     queued = _plain_upload(client)
@@ -362,7 +361,6 @@ def _assert_only_active_job(engine, run_id, job_id, source_id):
         assert jobs == [(UUID(job_id), UUID(source_id))]
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload", "channel-rules"])
 def test_reactivation_refuses_another_active_interpretation(uploads, tmp_path, operation):
     client, engine, _ = uploads

@@ -19,7 +19,6 @@ from tests.test_system_recompute import _cell, _check
 
 
 @pytest.mark.integration
-@pytest.mark.core
 def test_rate_definition_and_published_result_retain_choice_origins(
     history_fixture, scalar_fixture
 ):

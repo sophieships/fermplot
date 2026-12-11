@@ -16,6 +16,8 @@ from scripts.effects_reference.power import f_multipliers, t_multipliers
 from scripts.effects_reference.predictions import limit_verdict
 from tests import independent_check
 
+pytestmark = pytest.mark.reference
+
 BACKEND = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND / "tests" / "fixtures" / "effects_reference"
 DATASETS = {name: (inputs, truth) for name, inputs, truth in datasets()}

@@ -60,7 +60,6 @@ def _unrelated_unit():
     return Unit(symbol="separate-symbol", name="Separate unit", unit_type="test")
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("kind", ["metric", "unit", "species"])
 def test_unrelated_catalogue_writes_keep_the_result_current(retained_study, kind):
     study = retained_study

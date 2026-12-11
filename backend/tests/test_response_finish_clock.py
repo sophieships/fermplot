@@ -16,7 +16,7 @@ from tests.response_fixtures import (
 )
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _job(engine, job_id) -> Job:

@@ -40,8 +40,6 @@ from tests.delegated_fixtures import (
     delegated as delegated,
 )
 
-pytestmark = pytest.mark.core
-
 DRAFTER = ["experiments:read", "experiments:draft"]
 FOREIGN_STUDY = UUID("00000000-0000-0000-0000-0000000005e9")
 

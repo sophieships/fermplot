@@ -7,8 +7,6 @@ import pytest
 
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
-pytestmark = [pytest.mark.core]
-
 WORKER_PROCESS = """
 import sys, threading
 from types import SimpleNamespace

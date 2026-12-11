@@ -66,7 +66,7 @@ from tests.scientific_closure_fixtures import (
 )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_nitrogen_closure_needs_no_gas_and_reads_what_the_biomass_took_up():
     result = _close("nitrogen", NITROGEN)
     assert result.outcome is Outcome.VALUE, result
@@ -75,7 +75,7 @@ def test_a_nitrogen_closure_needs_no_gas_and_reads_what_the_biomass_took_up():
     assert (result.actual_start_hours, result.actual_end_hours) == (0, 10)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_without_carbon_dioxide_the_carbon_closure_is_partial_over_the_terms_it_counted():
     result = _close("carbon", ANAEROBIC)
     assert (result.outcome, result.reason, result.value) == (
@@ -88,7 +88,7 @@ def test_without_carbon_dioxide_the_carbon_closure_is_partial_over_the_terms_it_
     assert result.closure.missing_terms == ("carbon_dioxide",)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("element", "run", "absent", "expected"),
     [
@@ -181,7 +181,7 @@ def test_closure_checks_its_catalogue_before_rejecting_missing_inputs():
         evaluate_closure_fixture(spec, {}, IDENTITIES, SPECIES)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     "gas", [_composition(), TOTALS, RATES], ids=["composition", "totals", "rates"]
 )
@@ -194,7 +194,7 @@ def test_each_gas_form_gives_the_carbon_dioxide_and_oxygen_that_close_the_run(ga
     assert carbon.gas.form == gas[0]["form"]
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_gas_refusal_refuses_carbon_and_never_nitrogen():
     unresolved = _composition(fraction_basis="wet")
     nitrogen = _close("nitrogen", NITROGEN, gas=unresolved)
@@ -225,7 +225,7 @@ def test_a_setpoint_line_is_named_and_a_gas_gap_is_refused_as_the_gas_form():
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("sort", ["flow_only", "unassayed"])
 def test_carbon_dioxide_removal_requires_flow_only(sort):
     run = ANAEROBIC | CARBON_DIOXIDE

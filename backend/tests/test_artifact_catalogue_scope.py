@@ -57,7 +57,6 @@ def _assert_freshness(study, artifact_id, reasons):
     assert freshness["reasons"] == reasons
 
 
-@pytest.mark.core
 def test_timeseries_and_published_report_follow_the_consumed_catalogue(study):
     chart, head = _artifact(study, _timeseries_spec(study))
     items = [_pin("chart", chart, head)]
@@ -175,7 +174,6 @@ def test_publication_compares_scopes_only_over_the_same_unit_trees(study):
     assert response.status_code == 201, response.text
 
 
-@pytest.mark.core
 def test_prepared_evidence_gets_catalogue_freshness_from_its_cells(artifact_study):
     study = artifact_study
     table = _created_artifact(study, _table_spec(study))

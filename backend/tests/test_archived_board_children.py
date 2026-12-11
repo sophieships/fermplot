@@ -16,7 +16,7 @@ from tests.migration_fixtures import _refusal as refusal
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.test_boards_api import _archive, _cited_board
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 ARCHIVE = (
     "UPDATE boards SET state = 'archived', archived_at = now(),"

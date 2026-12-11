@@ -80,7 +80,6 @@ def test_heartbeat_blocked_by_a_held_job_row_is_a_missed_beat(responses, tmp_pat
     assert _job(client, job_id) == ("failed", "storage_refused", 1)
 
 
-@pytest.mark.core
 def test_a_job_whose_workspace_row_is_held_refuses_busy_instead_of_waiting(retained_study):
     study = retained_study
     engine, claim = study.engine, claim_response(study.engine)

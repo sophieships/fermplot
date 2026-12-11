@@ -17,7 +17,7 @@ from tests.growth_suggestion_support import (
     suggestion,
 )
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _stored(client, auth, run_id):

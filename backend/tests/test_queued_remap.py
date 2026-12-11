@@ -39,7 +39,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 REMAP = {"column_name": "pH", "measurement_type_code": "temperature", "reason": "Probe identity"}
 

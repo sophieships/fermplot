@@ -260,6 +260,7 @@ def test_log_event_truncates_large_payloads(audit_db, audit_request):
 
 
 @requires_guarded_postgres
+@pytest.mark.core
 def test_stage_required_audit_returns_the_existing_row_for_a_repeated_key(audit_db):
     key = f"replay-{uuid4()}"
 
@@ -641,6 +642,7 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
 
 @requires_guarded_postgres
 @pytest.mark.acceptance
+@pytest.mark.core
 def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
     with audit_db() as db:
         row = _insert_audit_log(db, target_id="immutable-1")
@@ -692,6 +694,7 @@ def test_an_open_audited_transaction_does_not_hold_back_another_append(audit_db)
 
 
 @requires_guarded_postgres
+@pytest.mark.core
 def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
     with _temporary_app_role(audit_db) as app_role_dsn:
         with audit_db() as db:

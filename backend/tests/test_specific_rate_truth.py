@@ -76,7 +76,7 @@ def test_clean_cho_qp_counts_sampled_product_and_integrates_cells_before_each_dr
     assert after_draw.mean_qp_pg_per_cell_day == pytest.approx(150.0)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("row", "expected"), [("specific_rate", 1.75), ("mean_specific_rate", 4 / 3)]
 )

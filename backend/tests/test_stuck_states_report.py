@@ -24,7 +24,7 @@ from tests.ingestion_job_fixtures import expire_ingestion_lease
 from tests.response_fixtures import _queued_jobs, claim_response
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def _reservation_aged(engine, workspace_id, age):

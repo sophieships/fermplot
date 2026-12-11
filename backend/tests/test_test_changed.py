@@ -318,6 +318,31 @@ def test_a_selection_within_the_cap_runs_with_the_core_set():
     assert notes == []
 
 
+def test_a_scientific_dependency_change_selects_reference_files_over_the_cap():
+    graph = _wide_graph(31) | {"app.services.scientific_methods": {"app.core.units"}}
+
+    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+        ["backend/app/core/units.py"], graph, {}
+    )
+
+    assert unit_fallback
+    assert {
+        "backend/tests/test_study_effects_nist.py",
+        "backend/tests/test_published_closure_arithmetic.py",
+    } <= set(selected)
+
+
+def test_a_board_endpoint_change_leaves_reference_files_to_the_import_graph(cached_backend_graph):
+    _, selected, *_ = test_changed.gate_plan(
+        ["backend/app/api/endpoints/boards.py"], cached_backend_graph(), {}
+    )
+
+    assert {
+        "backend/tests/test_study_effects_nist.py",
+        "backend/tests/test_published_closure_arithmetic.py",
+    }.isdisjoint(selected)
+
+
 WORKSPACE_ISOLATION_AND_LINEAGE_TESTS = (
     "tests/test_workspace_invariants.py",
     "tests/test_workspace_read_scoping.py",
@@ -462,50 +487,6 @@ def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(cach
     assert tests == ["backend/tests/test_synth_cho.py"]
 
 
-SCORING_TESTS = [
-    "backend/tests/test_analysis_scoring.py",
-    "backend/tests/test_analysis_scoring_campaigns.py",
-    "backend/tests/test_synth_analysis_scoring.py",
-]
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "backend/app/services/balance/evaluator/bounds.py",
-        "backend/app/services/balance/evaluator/methods.py",
-        "backend/app/services/balance/evaluator/specific_rates.py",
-        "backend/app/services/balance/kernel/balance.py",
-        "backend/app/services/growth_window.py",
-        "backend/app/services/scientific_methods.py",
-        "backend/scripts/analysis_scoring/quantities.py",
-        "backend/scripts/analysis_scoring/tolerances.json",
-    ],
-)
-def test_scoring_changes_select_scoring_tests(cached_backend_graph, path):
-    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
-
-    assert [
-        test for test in selected if "scoring" in test or "test_synth_" in test
-    ] == SCORING_TESTS
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "backend/app/services/access_requests.py",
-        "backend/app/models/boards.py",
-        "backend/app/core/exact_ratio.py",
-    ],
-)
-def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(
-    cached_backend_graph, path
-):
-    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
-
-    assert "backend/tests/test_synth_analysis_scoring.py" not in selected
-
-
 def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(
     cached_backend_graph,
 ):
@@ -519,7 +500,6 @@ def test_a_generator_change_selects_the_analysis_scoring_with_the_other_syntheti
     } <= set(tests)
 
 
-@pytest.mark.core
 @pytest.mark.parametrize(
     "component, guard",
     [

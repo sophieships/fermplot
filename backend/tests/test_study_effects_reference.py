@@ -20,6 +20,8 @@ from app.services.effects.fit.model import (
 )
 from app.services.effects.fit.result import Scale, StudyEffects
 
+pytestmark = pytest.mark.reference
+
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 
 

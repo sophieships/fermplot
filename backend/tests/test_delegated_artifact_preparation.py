@@ -37,7 +37,6 @@ def test_a_draft_command_is_refused_to_a_credential_without_the_draft_scope(dele
     assert drafted.json()["detail"] == {"code": "delegated_scope_denied"}
 
 
-@pytest.mark.core
 def test_the_same_series_prepares_inline_for_a_delegate_and_queues_for_a_session(
     delegated, monkeypatch
 ):

@@ -24,6 +24,8 @@ from app.main import _validation_error_handler, app
 from app.schemas.scientific_queries import QueryRefusal
 from app.services.scientific_queries import QueryRefused
 
+pytestmark = pytest.mark.core
+
 
 class Payload(BaseModel):
     value: int

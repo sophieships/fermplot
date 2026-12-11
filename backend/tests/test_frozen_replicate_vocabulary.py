@@ -111,7 +111,6 @@ def _matrix_values(matrix):
     )
 
 
-@pytest.mark.core
 def test_legacy_completion_detail_and_matrix_exports(study, frozen_evidence):
     snapshot_id, completion_digest, _, _ = frozen_evidence
     path = f"/api/experiments/{study.experiment_id}"

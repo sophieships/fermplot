@@ -347,7 +347,6 @@ def test_only_a_human_scientist_may_publish(study, api_client):
     assert edition["publisher"]["principal_id"] == str(human.id)
 
 
-@pytest.mark.core
 def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study):
     with Session(study.engine) as db:
         db.execute(delete(ExperimentResponseResult))

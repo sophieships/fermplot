@@ -9,7 +9,7 @@ from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import RunEvent
 from tests.unit_resolution_support import create_run, ingest_session, keyed
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture

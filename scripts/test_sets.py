@@ -11,8 +11,6 @@ from ci_changed import SCIENTIFIC_CASE_INPUTS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
-CORE_MARK = "pytest.mark.core"
-SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 SCIENTIFIC_ROOTS = (
     "app.services.scientific_methods",
     "app.services.retained_execution",
@@ -48,17 +46,21 @@ def script_tests(paths: list[str]) -> list[str]:
     )
 
 
-def core_backend_tests() -> list[str]:
-    """Return the test files that carry the ``core`` marker."""
+def _marked_backend_tests(marker: str) -> list[str]:
     return sorted(
         str(path.relative_to(REPO_ROOT))
         for path in (BACKEND / "tests").rglob("test_*.py")
-        if CORE_MARK in path.read_text()
+        if f"pytest.mark.{marker}" in path.read_text()
     )
 
 
+def core_backend_tests() -> list[str]:
+    """Return the test files that carry the ``core`` marker."""
+    return _marked_backend_tests("core")
+
+
 def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
-    """Return the app modules whose change runs the scientific regression.
+    """Return the app modules whose change runs the scientific reference tests.
 
     They are the modules ``SCIENTIFIC_ROOTS`` import, directly or through others, and the
     ``SCIENTIFIC_DIRECT`` modules themselves. ``scientific_methods`` and
@@ -78,12 +80,12 @@ def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
     } | set(SCIENTIFIC_DIRECT)
 
 
-def scientific_regression_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
-    """Return the module that pins the scientific baselines when a diff can change them."""
+def reference_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
+    """Return the reference test files when a diff reaches scientific inputs."""
     modules = scientific_modules(graph)
     for path in paths:
         if path.startswith(SCIENTIFIC_CASE_INPUTS) or module_name(REPO_ROOT / path) in modules:
-            return [SCIENTIFIC_REGRESSION]
+            return _marked_backend_tests("reference")
     return []
 
 

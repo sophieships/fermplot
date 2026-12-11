@@ -92,7 +92,7 @@ def _anaerobic(*, volume=LITRE, removed=True, oxygen=None):
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("sugar_end", "biomass_end", "co2", "ratio", "unaccounted", "reason"),
     [
@@ -135,7 +135,7 @@ def test_a_fed_batch_with_little_residual_sugar_has_similar_ratios_on_both_bases
     assert totals.closure == pytest.approx(inventory_ratio, abs=0.0001)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_an_anaerobic_batch_closes_carbon_and_electrons_with_their_unaccounted_moles():
     record = _anaerobic()
     carbon = _value(_close(record, ANAEROBIC, Element.CARBON, absent={"oxygen"}))

@@ -992,6 +992,7 @@ def _published_od600(series):
         ]
 
 
+@pytest.mark.reference
 @pytest.mark.parametrize(
     "series,start_hours,end_hours,printed_slope",
     [

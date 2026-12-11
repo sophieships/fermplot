@@ -80,7 +80,6 @@ def fresh_airflow(gas_flow_ingest_env, client):
     return run_id
 
 
-@pytest.mark.core
 def test_unchecked_setpoint_stays_withheld_when_empty_reprocessing_preserves_it(
     gas_flow_ingest_env, client, monkeypatch
 ):

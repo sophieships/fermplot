@@ -77,7 +77,6 @@ def _age_family(family_id, *, rotated: timedelta | None = None, created: timedel
         db.commit()
 
 
-@pytest.mark.core
 def test_login_opens_one_family_and_sets_only_the_two_session_cookies(credential_client):
     user_id = account()
 
@@ -160,7 +159,6 @@ def test_logout_without_a_live_family_writes_nothing(credential_client):
     assert [family.revoked_reason for family in families(user_id)] == ["logout"]
 
 
-@pytest.mark.core
 def test_purge_deletes_the_signed_out_session_and_keeps_the_live_session(credential_client):
     user_id = account()
     _signed_in(credential_client)

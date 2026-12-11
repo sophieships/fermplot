@@ -17,7 +17,6 @@ from tests.unit_resolution_support import create_run, ingest
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("series_key", ["series", "assay_series"])
 def test_treatment_summaries_match_run_summaries_when_bad_readings_are_plotted(
     client, assay_auth, series_key

@@ -33,7 +33,7 @@ def _assert_prediction(actual, reference):
     assert observed.get("message") == support.get("message")
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("name", "model", "probe", "coded", "block", "runs"),
     [

@@ -80,7 +80,7 @@ def test_fitted_specific_rate_reads_exposure_at_species_observations():
     assert _value(mean) == pytest.approx(0.0800)
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_specific_rates_integrate_a_zero_first_biomass_knot():
     assays = [(0, 0), (1, 2), (2, 4)]
     inputs = {
@@ -212,7 +212,7 @@ def _evaluate_cell_reference(method, *, end=72, volume=True, numerator="product"
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_viable_cell_reference_case():
     fitted = _evaluate_cell_reference("specific_rate:v1")
     mean = _evaluate_cell_reference("mean_specific_rate:v1")

@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from tests.migration_fixtures import _insert, _seed_workspace_graph
 
 
-@pytest.mark.core
 @pytest.mark.integration
 def test_concurrent_ingestion_rejects_competing_source_mutation(
     guarded_database,

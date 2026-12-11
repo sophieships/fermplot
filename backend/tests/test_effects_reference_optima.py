@@ -7,6 +7,8 @@ from scripts.effects_reference import closed_form, least_squares
 from scripts.effects_reference.datasets import datasets
 from scripts.effects_reference.designs import box_behnken
 
+pytestmark = pytest.mark.reference
+
 DATASETS = {name: (inputs, truth) for name, inputs, truth in datasets()}
 
 

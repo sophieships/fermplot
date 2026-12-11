@@ -8,8 +8,6 @@ from app.core.csv_processor import CSVProcessor
 from app.core.record_producers import ParseResult
 from app.services.ingestion_failure_messages import safe_failure_message
 
-pytestmark = pytest.mark.core
-
 STRESS = Path(__file__).parent / "fixtures" / "intake_stress"
 
 TEMPERATURE = "Temperature (°C)"

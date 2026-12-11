@@ -20,7 +20,7 @@ from tests.unit_resolution_support import (
 )
 from tests.unit_resolution_support import gas_flow_ingest_env as gas_flow_ingest_env
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 
 def test_remap_clears_a_unitless_airflow_to_unit_review(gas_flow_ingest_env, client, monkeypatch):

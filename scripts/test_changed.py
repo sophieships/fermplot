@@ -34,7 +34,7 @@ from test_sets import (  # noqa: E402
     analysis_scoring_tests,
     conformance_tests,
     core_backend_tests,
-    scientific_regression_tests,
+    reference_backend_tests,
     script_tests,
 )
 
@@ -246,7 +246,7 @@ def gate_plan(
             f"{reason}: running the whole backend unit suite; integration stays bounded"
         )
         selected = []
-    # Over the cap or not, a scientific input change runs the baselines and analysis
+    # Over the cap or not, a scientific input change runs the reference suites and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)
     if note:
@@ -254,7 +254,7 @@ def gate_plan(
     gate_tests = GATE_TEST_FILES if any(path.startswith(GATE_DEFINITION) for path in paths) else ()
     selected = sorted({
         *selected,
-        *scientific_regression_tests(paths, backend),
+        *reference_backend_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,
         *changed_backend,

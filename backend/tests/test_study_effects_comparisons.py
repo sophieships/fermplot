@@ -517,7 +517,7 @@ def _central_composite_fit(comparisons):
     return fit
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("objective", "best"),
     [

@@ -17,7 +17,7 @@ from tests.unit_resolution_support import gas_flow_ingest_env as gas_flow_ingest
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("wet", "calibration_pressure", "head_pressure", "capacity", "kla"),
     [

@@ -28,7 +28,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
 )
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 @pytest.fixture

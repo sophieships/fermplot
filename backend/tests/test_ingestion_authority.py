@@ -21,7 +21,7 @@ from tests.unit_resolution_support import (
     session_user,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 GLUCOSE = "Glucose (g/L)"
 

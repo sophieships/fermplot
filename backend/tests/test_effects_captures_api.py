@@ -119,7 +119,6 @@ def test_plan_revision_takes_an_admission_slot_only_for_capture(study, published
                 finish_preparation(db, token)
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("jump", [0, 3600], ids=["no_jump", "clock_jump"])
 def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch, jump):
     study.refresh(study.run_ids)

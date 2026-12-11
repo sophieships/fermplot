@@ -71,7 +71,6 @@ def test_harvest_titer_refuses_changes_to_fixed_fields(harvest_spec, field, repl
     assert issue["message"]
 
 
-@pytest.mark.core
 @pytest.mark.integration
 def test_harvest_titer_refuses_nearest_on_create_and_edit(responses, harvest_spec):
     client, engine, _, catalogue = responses

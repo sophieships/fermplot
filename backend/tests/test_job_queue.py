@@ -29,7 +29,7 @@ from app.workers.job_queue import JobRefused
 from tests.planning_fixtures import planning as planning
 from tests.response_fixtures import started_thread, wait_until
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 _REQUEST = Request({"type": "http", "headers": [], "client": None})
 _POLICY = FamilyPolicy(
@@ -137,6 +137,7 @@ def _command(db, actor, key, *, fail):
     )
 
 
+@pytest.mark.core
 def test_a_job_exists_exactly_when_its_commands_receipt_does(queue):
     engine, actor, _ = queue
 

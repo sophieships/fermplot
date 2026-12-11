@@ -14,7 +14,7 @@ from tests.test_scalar_reservation_release import (
     interrupt_install,
 )
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 
 def test_a_file_whose_host_clock_runs_ahead_is_removed_before_the_charge_is_released(

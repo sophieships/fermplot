@@ -14,7 +14,6 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.core
 def test_loaded_effects_fit_matches_the_get_after_session_closes(study):
     study.refresh(study.run_ids)
     with Session(study.engine, close_resets_only=False) as db:
@@ -29,7 +28,6 @@ def test_loaded_effects_fit_matches_the_get_after_session_closes(study):
     assert fitted.effects.model_dump(mode="json") == response.json()
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("suffix", ["", "/prediction"], ids=["effects", "prediction"])
 def test_effects_read_fit_can_outlast_the_snapshot_budget(study, monkeypatch, suffix):
     study.refresh(study.run_ids)

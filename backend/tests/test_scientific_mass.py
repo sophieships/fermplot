@@ -83,7 +83,7 @@ def _evaluate(
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_the_sampling_channel_replaces_listed_draws_and_keeps_partial_harvests():
     result = _evaluate(
         sampled=[(0, 0), (10, 0.025)],

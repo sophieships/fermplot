@@ -18,7 +18,7 @@ from tests.unit_resolution_support import (
     run_data_admission,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 FUZZY_HEADER = "Glucosee (mg/L)"
 

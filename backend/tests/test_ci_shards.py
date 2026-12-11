@@ -77,7 +77,7 @@ def test_the_split_record_changes_when_a_different_case_in_the_same_file_is_coll
 
 
 def test_bounded_integration_shards_cover_the_filtered_gate_collection(tmp_path):
-    paths = ("tests/test_pilot_fedbatch.py", "tests/test_scientific_regression.py")
+    paths = ("tests/test_audit.py", "tests/test_scientific_regression.py")
     args = (*paths, "-m", "integration and not scale and not conformance_sweep")
     env = {"CORE_ONLY_TEST_PATHS": paths[0]}
     unsharded = _collected(*args, **env)

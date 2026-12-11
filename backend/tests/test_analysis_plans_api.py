@@ -90,7 +90,6 @@ def _foreign_experiment(engine):
     return experiment_id
 
 
-@pytest.mark.core
 def test_first_design_edit_pins_the_current_convention(planning):
     client, engine, actor = planning
     old = _new_experiment(client)

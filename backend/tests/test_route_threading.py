@@ -17,6 +17,8 @@ from app.auth import authentication, get_authorization_context
 from app.db.database import get_db, get_scientific_db
 from app.main import app
 
+pytestmark = pytest.mark.core
+
 _TIMEOUT_SECONDS = 30
 
 

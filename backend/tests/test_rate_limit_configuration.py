@@ -6,6 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.core
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ENDPOINTS_DIR = BACKEND_DIR / "app" / "api" / "endpoints"
 

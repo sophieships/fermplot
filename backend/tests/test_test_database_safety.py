@@ -29,6 +29,8 @@ from app.db.test_database import (
     validate_test_upload_storage_path,
 )
 
+pytestmark = pytest.mark.core
+
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 APP_URL = "postgresql+psycopg://app:app@localhost:5532/fermplot_test"
 OWNER_URL = "postgresql+psycopg://owner:owner@localhost:5532/fermplot_test"

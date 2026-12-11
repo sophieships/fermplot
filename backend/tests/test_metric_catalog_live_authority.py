@@ -13,7 +13,7 @@ from tests.platform_route_support import (
     refusal,
 )
 
-pytestmark = [pytest.mark.integration, pytest.mark.core]
+pytestmark = pytest.mark.integration
 
 _RULES = [{"rule": "warmup", "params": {"duration_hours": 0.5}, "severity": "info"}]
 _WRITES = {

@@ -91,7 +91,7 @@ def test_optima_match_every_reference_fixture(effects_prediction_fit, name, mode
         assert optimum["label"].lower() == reference["label"]
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("response_scale", [1, 1e-12])
 @pytest.mark.parametrize(
     ("objective", "coded", "estimate"),
@@ -173,7 +173,7 @@ def test_only_full_quadratic_optimizing_responses_are_searched(
     assert _search(effects_prediction_fit, inputs, model=model) == {}
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_a_curvature_below_fit_precision_leaves_the_setting_to_the_tie_rule(
     effects_prediction_fit,
 ):

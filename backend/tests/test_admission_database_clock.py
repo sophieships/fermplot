@@ -17,7 +17,7 @@ from app.services.scientific_admission import (
 from tests.preview_fixtures import _age_admissions
 from tests.response_fixtures import skewed_application_clock
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 LAG = timedelta(hours=1)
 

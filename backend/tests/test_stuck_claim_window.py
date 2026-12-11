@@ -19,7 +19,7 @@ from tests.artifact_fixtures import (
 from tests.response_fixtures import _queued_jobs, claim_response
 from tests.response_fixtures import responses as responses
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 MARGIN = timedelta(minutes=1)
 

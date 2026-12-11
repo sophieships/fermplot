@@ -50,7 +50,7 @@ ORACLES = [
 ]
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("text", "kind", "charge", "grams_per_mole", "electrons_per_mole"),
     [row[1:] for row in ORACLES],
@@ -68,7 +68,7 @@ def test_oracle_species_have_their_textbook_molar_mass_and_degree_of_reduction(
     )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_the_electron_balance_caps_ethanol_on_glucose_at_two_moles_per_mole():
     ceiling = yield_ceiling_g_per_g(_molecular("C2H6O"), _molecular("C6H12O6"))
 

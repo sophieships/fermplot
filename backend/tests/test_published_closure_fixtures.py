@@ -18,6 +18,8 @@ from tests.published_closure_fixtures import (
     parse_source,
 )
 
+pytestmark = pytest.mark.reference
+
 
 def _weighted(terms, shift=Decimal(0)):
     return sum(

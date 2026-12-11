@@ -58,7 +58,7 @@ def publish(lab):
     return run
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("order", "volumes"),
     [

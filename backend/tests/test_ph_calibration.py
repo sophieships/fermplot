@@ -52,7 +52,7 @@ def _export(client, url, headers):
         return list(csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode())))
 
 
-@pytest.mark.core
+@pytest.mark.reference
 def test_run_calibration_marks_only_outside_ph_readings(client, run_probe):
     url, headers, _ = run_probe
     calibration = f"{url}/ph-calibration"

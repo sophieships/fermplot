@@ -60,7 +60,6 @@ def test_an_offset_page_keeps_the_bounds_its_subclass_states():
         _Rows(rows=[], total=0, limit=11, offset=0, has_more=False)
 
 
-@pytest.mark.core
 @pytest.mark.parametrize(
     "path,parameter",
     [
@@ -121,7 +120,6 @@ def test_list_routes_refuse_out_of_range_offsets(
     assert response.json()["detail"][0]["loc"] == ["query", parameter]
 
 
-@pytest.mark.core
 @pytest.mark.parametrize("page", [0, 21474837, 461168601842738792])
 def test_metric_history_refuses_out_of_range_pages(page, api_client, principal_factory):
     client = api_client(principal=principal_factory("admin"), db=object(), lifespan=False)

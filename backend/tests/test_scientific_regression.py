@@ -15,9 +15,9 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.scientific_regression.profile import BalanceCase, load_profile
 from tests.scientific_regression.runner import collect_case, fixture_setup
 
+pytestmark = [pytest.mark.integration, pytest.mark.reference]
 
-@pytest.mark.integration
-@pytest.mark.core
+
 @pytest.mark.parametrize(
     ("form", "codes", "unit", "readings"),
     [
@@ -89,7 +89,6 @@ def test_closure_from_catalogued_gas_exchange(jobs_lab, form, codes, unit, readi
     assert result["value"] == pytest.approx(1)
 
 
-@pytest.mark.integration
 def test_closure_from_catalogued_gas_percentages(jobs_lab):
     lab = jobs_lab
     _online(
@@ -145,7 +144,6 @@ def test_closure_from_catalogued_gas_percentages(jobs_lab):
     assert result["gas"]["net_carbon_dioxide_release_g"]["values"][-1] == pytest.approx(44.009)
 
 
-@pytest.mark.integration
 @pytest.mark.parametrize("case", load_profile().cases, ids=lambda case: case.key)
 def test_scientific_regression(guarded_database, tmp_path, monkeypatch, request, case):
     engine = None

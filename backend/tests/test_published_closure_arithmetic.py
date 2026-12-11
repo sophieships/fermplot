@@ -19,6 +19,8 @@ from app.services.balance.kernel import (
 )
 from tests.published_closure_fixtures import ClosureFixture, ElementTerm, closure_fixture
 
+pytestmark = pytest.mark.reference
+
 EXACT = 1e-9
 CARBON_G_PER_MOL = molar_mass(read_formula("C", FormulaKind.MOLECULAR))
 _GOING_IN = {"start": "start_mol", "delivered": "delivered_mol", "carbon_dioxide": "delivered_mol"}

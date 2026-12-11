@@ -45,7 +45,6 @@ def _stored_result(connection, run_id) -> tuple[UUID, UUID]:
     return execution_id, result_id
 
 
-@pytest.mark.core
 def test_a_response_job_has_a_result_exactly_when_its_job_succeeded(responses):
     client, engine, _actor, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=2)

@@ -16,7 +16,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
 )
 
-pytestmark = [pytest.mark.core, pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 GOOD_CSV = "Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n"
 LATER_CSV = "Time (h),Glucose (g/L),OD 600\n0,12.0,0.12\n2,14.0,0.30\n"

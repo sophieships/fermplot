@@ -21,14 +21,17 @@ with the source code, follow the source code and fix this file.
   selecting static checks, the `core` test set, and diff-selected tests (capped at 30 backend
   and 25 frontend files). Added or modified test files always run outside the caps. When
   selection exceeds a cap or cannot classify the diff, unit suites run in full and integration
-  runs `core`, contract pins, scientific regressions, analysis scoring, and edited test files.
+  runs `core`, relevant contract pins, scientific reference suites, analysis scoring, and
+  edited test files.
   Run targeted integration tests with `make test-integration TEST_PATHS=...` when a cap triggers.
 - Migration diffs (`SENSITIVE` in `scripts/ci_changed.py`) run full lanes on the PR.
   Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus gate tests on the PR
   and full lanes on the merge train.
-- Mark invariants that every PR must preserve with `pytest.mark.core`. If a PR passes PR CI
-  but breaks the merge train or `main`, add the narrowest `core` test rather than widening
-  `SENSITIVE`.
+- Mark cross-cutting invariants with `pytest.mark.core`. These cover workspace visibility,
+  ownership and lineage, shared command guarantees, API contracts, and test-database safety.
+  Mark scientific baselines and numeric reference cases with `pytest.mark.reference`. The
+  bounded gate selects their files outside the cap when a diff changes the scientific import
+  graph or its case inputs.
 - Keep PRs in **draft** while iterating. Push and inspect `gh pr checks` and the run summary
   instead of running full suites locally; when only CI is running, end the turn. `main`'s state
   never blocks a PR—a red `CI success` means the PR itself is broken (failed jobs rerun once

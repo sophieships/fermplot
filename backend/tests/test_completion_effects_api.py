@@ -51,7 +51,6 @@ def _request(study):
     }
 
 
-@pytest.mark.core
 def test_completion_fits_once_outside_the_transaction_budget_and_replays(study, monkeypatch):
     study.refresh(study.run_ids)
     elapsed = fits = 0
