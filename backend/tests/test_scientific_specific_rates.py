@@ -1,21 +1,27 @@
 """Fitted and mean rates on integrated biomass through the balance evaluator."""
 
 from dataclasses import replace
+from fractions import Fraction
+from uuid import UUID
 
 import pytest
 
 from app.core.composition import Formula
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
-from app.schemas.balance_specs import BalanceRole
+from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
+from app.schemas.run_solutions import RunSolutionDeclare
 from app.services.balance.evaluator import evaluate_balance_spec, retain_balance_result
-from app.services.balance.kernel import WithdrawalSource
-from app.services.balance.run_facts import Withdrawals
+from app.services.balance.kernel import Series, WithdrawalSource
+from app.services.balance.run_facts import SolutionFacts, Withdrawals
 from app.services.scientific_methods import Observation
+from app.services.solution_strengths import Strengths
+from tests.balance_response_fixtures import balance_spec as api_balance_spec
 from tests.scientific_balance_fixtures import (
     ACQUISITION,
     OTHER_RUN,
     RUN,
     UNIT,
+    YIELD,
     balance_spec,
     evaluate_fixture,
     run_input,
@@ -78,6 +84,68 @@ def test_fitted_specific_rate_reads_exposure_at_species_observations():
     mean = _evaluate("mean_specific_rate:v1", inputs, gap=3, direction="formation")
     assert _value(fitted) == pytest.approx(0.080620155)
     assert _value(mean) == pytest.approx(0.0800)
+
+
+@pytest.mark.core
+def test_fed_batch_yield_and_product_rates_match_the_closed_form_balance():
+    biomass_id, substrate_id, product_id, pump_id = (UUID(int=i) for i in range(10, 14))
+    feed = SolutionFacts(
+        pump_id,
+        RunSolutionDeclare(name="Feed", lines=[], channel_metric_id=pump_id, rate_basis="vessel"),
+        Strengths({}, {"glucose": 100}, None, (), {}),
+        channel_kind="vessel_volume_feed_rate",
+        rate_conversion=(Fraction(1), Fraction(0)),
+    )
+    facts, channels = vessel_facts(
+        RUN, UNIT, [(0, 0.6), (1, 0.8), (2, 1.0)], solutions=(feed,), operation_mode="fed_batch"
+    )
+    channels[pump_id] = Series((0, 1, 2), (0.2, 0.2, 0.2))
+    # Biomass amounts of 30, 40 and 50 g give exposures of 0, 35 and 80 g·h.
+    # At qP = 0.2 g/(g·h), the corresponding product amounts are 0, 7 and 16 g.
+    biomass = run_input([(0, 50), (1, 50), (2, 50)])
+    product = run_input([(0, 0), (1, 8.75), (2, 16)])
+    substrate = run_input([(0, 0), (1, 0), (2, 0)])
+    identities = {
+        biomass_id: MetricIdentity("concentration", "biomass"),
+        substrate_id: MetricIdentity("concentration", "glucose"),
+        product_id: MetricIdentity("concentration", "product"),
+    }
+
+    yield_spec = ScientificSpecV2.model_validate(
+        api_balance_spec(
+            YIELD, formed_concentration=biomass_id, consumed_concentration=substrate_id
+        )
+    )
+    yield_inputs = {"formed_concentration": biomass, "consumed_concentration": substrate}
+    result = evaluate_balance_spec(
+        yield_spec, yield_inputs, identities, {}, facts=facts, channels=channels
+    )
+    # All 40 g of fed glucose is consumed and 20 g of biomass is formed.
+    assert _value(result) == pytest.approx(0.5, rel=1e-12)
+
+    # With zero residual glucose at every assay, dropping the feed leaves zero consumption.
+    control = evaluate_balance_spec(
+        yield_spec,
+        yield_inputs,
+        identities,
+        {},
+        facts=replace(facts, solutions=()),
+        channels=channels,
+    )
+    assert (control.reason, control.value) == ("non_positive_consumption", None)
+
+    for method in ("mean_specific_rate:v1", "specific_rate:v1"):
+        definition = api_balance_spec(method, species=product_id, biomass=biomass_id)
+        definition["calculation"]["parameters"]["direction"] = "formation"
+        rate = evaluate_balance_spec(
+            ScientificSpecV2.model_validate(definition),
+            {"species": product, "biomass": biomass},
+            identities,
+            {},
+            facts=facts,
+            channels=channels,
+        )
+        assert _value(rate) == pytest.approx(0.2, rel=1e-12)
 
 
 @pytest.mark.core

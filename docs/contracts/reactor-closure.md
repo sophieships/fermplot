@@ -60,7 +60,7 @@ unaccounted_mass    = calculated_end_mass − measured_end_mass
 | Stream | Basis | Refusal or partial condition |
 | --- | --- | --- |
 | Start and end broth mass | Tared mass channel (`weight_over_density`) or ungassed `measured` volume times declared density | Missing volume → `no_volume_channel`; `controller` or `reconstructed` → `end_mass_not_independent`; gassed level → `gassed_level`; missing density → `broth_density_missing`. |
-| Solutions | Weighed deliveries in grams, pumped deliveries times solution density, and in-run stated additions (initial charges are already in start mass) | Volumetric delivery without density → `solution_density_missing`. |
+| Solutions | Weighed deliveries in grams, pumped deliveries times solution density, and in-run stated additions under the declared [event order](reactor-balance.md#clocks-event-ordering-and-gap-caps) (initial charges are already in start mass) | Volumetric delivery without density → `solution_density_missing`. |
 | Analytical samples | `sampled_volume` channel or listed analytical draws under declared event order | Untimed or volumeless listed draw → `withdrawal_source: not_supplied`. |
 | Partial and final harvests | Listed partial harvests under declared event order; first timed final harvest closes the window | Untimed partial harvest → `partial_coverage` (`partial_harvest`). |
 | Evaporation | Declared cumulative grams or constant rate in `g/h` | Undeclared → `0`. |

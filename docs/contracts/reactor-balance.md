@@ -17,6 +17,8 @@ A reactor record contains:
 - **Non-sample removals `R(t)`:** optional signed cumulative grams leaving the vessel outside liquid withdrawals (such as net CO₂ in off-gas).
 - **Unmeasured species sort:** `flow_only` (zero vessel inventory, such as O₂ or CO₂) or `unassayed` (added without concentration assay, such as yeast extract). A missing concentration is never treated as zero.
 
+Without a cumulative sampling channel, an analytical draw missing its time or volume sets the analytical withdrawal source to `not_supplied`. Complete harvest records remain available to the balance.
+
 ### Working volume sources
 
 A run declares at most one working volume source. There is no default; a run without a declaration returns `no_volume_channel`.
@@ -120,6 +122,8 @@ y(t) = ln n(t) + Σ [−ln(1 − v_k / V_before,k)] + ∫ dVs / V
 ```
 
 summing over listed withdrawals (`v_k < V_before,k`, returning `non_positive_volume` otherwise) and integrating continuous sampling channels from the first fitted observation. This follows `dn/dt = μ n − (n / V) dVs/dt`: feed dilution does not mask growth and sampling does not mimic death, while liquid fraction `φ` cancels in `v / V`. Nonpositive observations are excluded; fewer than three positive observations refuse. Delivered biomass is not subtracted (cell recycle or seed transfer reads as apparent growth).
+
+For `weight_over_density`, the continuous correction integrates `(ρ(t) / M(t)) dVs(t)` using the independently linear mass and density on the merged mass, density, and sampling clocks.
 
 ### Specific rates and viable-cell integrals
 

@@ -96,7 +96,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 5
+BALANCE_RESOLVER_VERSION = 6
 
 
 def balance_resolver_digest() -> str:

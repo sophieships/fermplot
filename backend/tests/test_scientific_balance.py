@@ -9,12 +9,18 @@ from uuid import UUID
 
 import pytest
 
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import BalanceRole
 from app.schemas.rate_interval import rate_interval, slope_interval
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult
+from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.balance.evaluator import BalanceInputAccounting, retain_balance_result
+from app.services.balance.evaluator import (
+    BalanceInputAccounting,
+    evaluate_balance_spec,
+    retain_balance_result,
+)
 from app.services.balance.kernel import (
     MeasuredVolume,
     OpeningContext,
@@ -24,7 +30,7 @@ from app.services.balance.kernel import (
     WithdrawalSource,
     corrected_log_amounts,
 )
-from app.services.balance.run_facts import Withdrawals
+from app.services.balance.run_facts import RunFacts, Withdrawals
 from app.services.scientific_methods import (
     Observation,
     ResolvedInterval,
@@ -146,6 +152,40 @@ def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(
         GROWTH, _vessel(volume, sampled) | {"concentration": _points(HOURS, concentration)}
     )
     assert _value(result) == pytest.approx(0.25, rel=1e-12)
+
+
+@pytest.mark.core
+def test_sampling_a_constant_mass_at_rising_density_does_not_look_like_growth():
+    density_id, sampled_id = UUID(int=10), UUID(int=11)
+    volume = RunVolumeSourceDeclare(
+        source="weight_over_density",
+        metric_id=UNIT,
+        broth_mass_tared=True,
+        density={"form": "series", "metric_id": density_id},
+    )
+    # rho(t) = 1000 + 500t and dVs/dt = 0.2 give a correction of 0.1t + 0.025t².
+    concentrations = [(0, 5), (1, 7.5 * math.exp(-0.125)), (2, 10 * math.exp(-0.300))]
+    inputs = {"concentration": _input(concentrations), "sampled_volume": _input([(0, 0), (2, 0.4)])}
+    spec = balance_spec(GROWTH, inputs, gap=2)
+    spec.inputs["sampled_volume"] = spec.inputs["sampled_volume"].model_copy(
+        update={"metric_id": sampled_id}
+    )
+
+    result = evaluate_balance_spec(
+        spec,
+        inputs,
+        {
+            UNIT: MetricIdentity("concentration", "biomass"),
+            sampled_id: MetricIdentity("cumulative_volume_withdrawn", None),
+        },
+        {},
+        facts=RunFacts(OpeningContext(RUN, 0), volume=volume),
+        channels={UNIT: Series((0, 2), (2000, 2000)), density_id: Series((0, 2), (1000, 2000))},
+    )
+
+    assert _value(result) == pytest.approx(0.0, abs=1e-12)
+    assert result.fit is not None
+    assert result.fit.standard_error == pytest.approx(0.0, abs=1e-12)
 
 
 def test_the_growth_fit_and_interval_are_rate_v1s_on_the_corrected_series():

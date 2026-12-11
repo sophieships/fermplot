@@ -36,6 +36,7 @@ from app.services.balance.kernel import (
     independent_mass_basis,
     mass_closure,
 )
+from app.services.balance.kernel.reading import event_in_window
 from app.services.balance.run_facts import (
     BottleReversal,
     RunFacts,
@@ -92,7 +93,7 @@ def _solution_mass(
             pairs = tuple(
                 (time, _grams(amount, weighed, path, factor))
                 for time, amount, weighed in solution.addition_amounts
-                if start <= time < end
+                if event_in_window(time, start, end, record.sample_order)
             )
             if pairs:
                 delivered[path] = pairs

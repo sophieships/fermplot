@@ -252,6 +252,8 @@ class ReactorRecord:
     ``volume`` is the working volume in the form that declares its source, ``None`` for a
     run without one. Analytical sampling is a cumulative ``sampled_volume_l`` channel
     or a list of ``withdrawals``. The ``harvested`` pairs hold partial and final harvests.
+    ``withdrawal_source_override`` preserves the run's reported analytical sampling source
+    when the only listed withdrawals are harvests.
     The ``final_harvest_hours`` bounds the balance window. ``sample_order`` places a
     reading relative to withdrawals and additions at its time.
     ``delivered_g`` holds per species the cumulative mass delivered or one (time, grams)
@@ -284,6 +286,7 @@ class ReactorRecord:
     ignored_delivered_species: tuple[str, ...] = ()
     operation_mode: str | None = None
     cell_densities_per_l: Mapping[str, Series] = field(default_factory=dict)
+    withdrawal_source_override: WithdrawalSource | None = None
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.
@@ -323,6 +326,8 @@ class ReactorRecord:
         """How this record counts sampling."""
         if self.sampled_volume_l is not None:
             return WithdrawalSource.CHANNEL
+        if self.withdrawal_source_override is not None:
+            return self.withdrawal_source_override
         if self.withdrawals is None and not self.harvested:
             return WithdrawalSource.NOT_SUPPLIED
         return WithdrawalSource.SAMPLES
