@@ -9,6 +9,10 @@ import pytest
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_choice_records import DefaultOrigin, PersonOrigin
 from app.schemas.study_effects import EffectsFit
+from app.services.effects.fit.design import StudyUnit
+from app.services.effects.fit.matrix import Refusal
+from app.services.effects.fit.model import fit_study_effects
+from app.services.effects.fit.result import Scale
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.least_squares import compute
@@ -16,6 +20,26 @@ from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
 from tests.test_study_effects_units import A, B, _fitted, _square
+
+
+def test_nearly_collinear_numeric_factors_refuse_effects_on_a_constant_response():
+    levels = [("-1", "-1"), ("-0.5", "-0.49999999999999"), ("0.5", "0.5"), ("1", "1")]
+    units = [
+        StudyUnit(str(i), None, {"A": a, "B": b}, [1.0], True) for i, (a, b) in enumerate(levels)
+    ]
+
+    result = fit_study_effects(
+        units,
+        ("A", "B"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        declared_numeric=("A", "B"),
+    )
+
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.factors) == ("rank_deficient", ("B",))
 
 
 def test_numeric_center_runs_stay_in_the_fit(prepared_studies):

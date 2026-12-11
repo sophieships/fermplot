@@ -8,15 +8,23 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.digests import definition_digest
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    Artifact,
     ArtifactDependency,
+    ArtifactVersion,
     MeasurementChannel,
     MeasurementType,
     Unit,
     UnitAlias,
 )
+from app.schemas.artifacts import TimeseriesSpec
 from app.services import artifact_timeseries
+from app.services.initiating_authority import initiating_authority_fields
 from tests.artifact_fixtures import (
+    _async_refresh,
+    _create,
     _created_artifact,
     _detail,
     _kpi_spec,
@@ -33,6 +41,74 @@ from tests.report_publication_fixtures import _artifact, _pin, _place, _publish,
 from tests.report_publication_fixtures import study as study
 
 pytestmark = pytest.mark.integration
+
+
+def test_empty_metric_selection_survives_read_and_refresh_only_for_saved_artifacts(series_study):
+    study = series_study
+    spec = TimeseriesSpec.model_validate(_timeseries_spec(study)).model_dump(mode="json")
+    spec["query"]["metric_ids"] = []
+    authority = initiating_authority_fields(study.actor)
+    artifact_id, version_id = uuid4(), uuid4()
+    digest = definition_digest(kind=spec["kind"], title=spec["title"], spec=spec)
+    with Session(study.engine) as db, db.begin():
+        db.add(
+            Artifact(
+                id=artifact_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                kind=spec["kind"],
+                title=spec["title"],
+                version_count=1,
+                head_version_id=version_id,
+                **authority,
+            )
+        )
+        db.flush()
+        db.add(
+            ArtifactVersion(
+                id=version_id,
+                artifact_id=artifact_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                kind=spec["kind"],
+                title=spec["title"],
+                version_number=1,
+                spec_schema_version=1,
+                spec=spec,
+                definition_hash=digest,
+                **authority,
+            )
+        )
+
+    listed = study.client.get("/api/artifacts")
+    assert listed.status_code == 200, listed.text
+    (item,) = listed.json()["items"]
+    assert item["id"] == str(artifact_id)
+    assert item["scope"] == {
+        "run_count": 2,
+        "metric_count": None,
+        "response_count": None,
+        "citation_count": None,
+    }
+    history = study.client.get(f"/api/artifacts/{artifact_id}/versions")
+    assert history.status_code == 200, history.text
+    assert history.json()["items"][0]["spec"]["query"]["metric_ids"] == []
+
+    request = complete_materialization(study, _async_refresh(study, artifact_id))
+    assert request["state"] == "succeeded"
+    detail = _detail(study, artifact_id)
+    assert detail["head_version"]["id"] == str(version_id)
+    assert detail["head_version"]["definition_hash"] == digest
+    assert detail["head_materialization"]["payload"]["series"] == []
+
+    refused = _create(study, spec)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "invalid_artifact_request"
+    versioned = study.client.post(
+        f"/api/artifacts/{artifact_id}/versions",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+        json={"spec": spec},
+    )
+    assert versioned.status_code == 422, versioned.text
+    assert versioned.json()["detail"]["code"] == "invalid_artifact_request"
 
 
 def _edit_other_metric(study, spelling="Unrelated metric spelling"):

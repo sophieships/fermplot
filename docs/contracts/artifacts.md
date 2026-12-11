@@ -8,7 +8,7 @@ An **artifact** (`artifacts`) is a workspace-owned identity with immutable `arti
 
 Five closed artifact kinds exist:
 
-- **`timeseries:v1`:** saved `SeriesQuery` overlay with descriptors, sparse series arrays, counts, run labels/conditions, source SHA-256 hashes, and plotted metric catalog scopes.
+- **`timeseries:v1`:** saved `SeriesQuery` overlay with descriptors, sparse series arrays, counts, run labels/conditions, source SHA-256 hashes, and plotted metric catalog scopes. Reads and refreshes preserve an empty `metric_ids` list in stored definitions. New definitions require at least one ID when they specify a metric list.
 - **`response_table:v1`:** frozen `PreparedStudy` matrix page with cohort totals, factor columns, and pinned retained scalar results.
 - **`kpi:v1`:** single descriptive statistic over a prepared response cohort (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`, `candidate_count`, or range count), optional `by_treatment`.
 - **`effects:v1`:** frozen Effects fit or refusal for one active response.

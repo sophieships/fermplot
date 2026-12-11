@@ -51,6 +51,7 @@ from app.schemas.artifacts import (
     ArtifactSpec,
     ArtifactVersionPage,
     ArtifactVersionRead,
+    read_stored_artifact_spec,
 )
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
@@ -449,7 +450,7 @@ def _artifact_read(
         created_at=artifact.created_at,
         archived_at=artifact.archived_at,
         freshness=freshness_of,
-        scope=None if head_spec is None else definition_scope(artifact.kind, head_spec),
+        scope=None if head_spec is None else definition_scope(head_spec),
     )
 
 
@@ -531,7 +532,7 @@ def _version_read(version: ArtifactVersion) -> ArtifactVersionRead:
         version_number=version.version_number,
         title=version.title,
         definition_hash=version.definition_hash,
-        spec=version.spec,
+        spec=read_stored_artifact_spec(version.spec),
         author=artifact_attribution(version),
         created_at=version.created_at,
     )

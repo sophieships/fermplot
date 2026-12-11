@@ -2008,13 +2008,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec-Input"
+                "$ref": "#/components/schemas/TimeseriesSpec"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Input"
@@ -2828,13 +2828,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec-Input"
+                "$ref": "#/components/schemas/TimeseriesSpec"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Input"
@@ -3319,13 +3319,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Input",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Input",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Input",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Input"
+                "timeseries:v1": "#/components/schemas/TimeseriesSpec"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec-Input"
+                "$ref": "#/components/schemas/TimeseriesSpec"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Input"
@@ -3431,13 +3431,13 @@
                 "kpi:v1": "#/components/schemas/KpiSpec-Output",
                 "markdown:v1": "#/components/schemas/MarkdownSpec-Output",
                 "response_table:v1": "#/components/schemas/ResponseTableSpec-Output",
-                "timeseries:v1": "#/components/schemas/TimeseriesSpec-Output"
+                "timeseries:v1": "#/components/schemas/StoredTimeseriesSpec"
               },
               "propertyName": "kind"
             },
             "oneOf": [
               {
-                "$ref": "#/components/schemas/TimeseriesSpec-Output"
+                "$ref": "#/components/schemas/StoredTimeseriesSpec"
               },
               {
                 "$ref": "#/components/schemas/ResponseTableSpec-Output"
@@ -45197,6 +45197,260 @@
         "title": "StoredPointsResponse",
         "type": "object"
       },
+      "StoredSeriesQuery": {
+        "additionalProperties": false,
+        "description": "Stored series query preserving legacy empty metric_ids lists on read.",
+        "properties": {
+          "acquisition_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 512,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquisition Ids"
+          },
+          "alignment": {
+            "default": "relative",
+            "enum": [
+              "relative",
+              "absolute"
+            ],
+            "title": "Alignment",
+            "type": "string"
+          },
+          "end_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Hours"
+          },
+          "event_anchor": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Anchor"
+          },
+          "event_anchor_kind": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Anchor Kind"
+          },
+          "include_events": {
+            "default": false,
+            "title": "Include Events",
+            "type": "boolean"
+          },
+          "include_phases": {
+            "default": false,
+            "title": "Include Phases",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "series",
+            "title": "Kind",
+            "type": "string"
+          },
+          "metric_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Ids"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "first",
+                  "second",
+                  "third",
+                  "fourth",
+                  "fifth",
+                  "sixth",
+                  "seventh",
+                  "eighth",
+                  "ninth",
+                  "tenth",
+                  "last"
+                ],
+                "type": "string"
+              },
+              {
+                "maximum": 999999999.0,
+                "minimum": 11.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          },
+          "phase_filter": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Filter"
+          },
+          "point_budget": {
+            "default": 1000,
+            "title": "Point Budget",
+            "type": "integer"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "good",
+                    "suspect",
+                    "bad"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 512,
+            "minItems": 1,
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "series_representation": {
+            "const": "acquisition-v1",
+            "title": "Series Representation",
+            "type": "string"
+          },
+          "start_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Hours"
+          }
+        },
+        "required": [
+          "kind",
+          "series_representation",
+          "run_ids",
+          "metric_ids",
+          "acquisition_ids",
+          "alignment",
+          "event_anchor",
+          "phase_filter",
+          "start_hours",
+          "end_hours",
+          "quality",
+          "point_budget",
+          "include_events",
+          "include_phases"
+        ],
+        "title": "StoredSeriesQuery",
+        "type": "object"
+      },
+      "StoredTimeseriesSpec": {
+        "additionalProperties": false,
+        "description": "Stored timeseries artifact definition allowing legacy empty metric selections.",
+        "properties": {
+          "compare_capture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareCapture"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "timeseries:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "query": {
+            "$ref": "#/components/schemas/StoredSeriesQuery"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "schema_version",
+          "title",
+          "query"
+        ],
+        "title": "StoredTimeseriesSpec",
+        "type": "object"
+      },
       "StudyEffectsRead": {
         "additionalProperties": false,
         "description": "The effects model of each selected active response of one study, at its revisions.",
@@ -47000,7 +47254,7 @@
         "title": "TimeTrigger",
         "type": "object"
       },
-      "TimeseriesSpec-Input": {
+      "TimeseriesSpec": {
         "additionalProperties": false,
         "description": "A saved bounded series selection and the presentation it is captured under.",
         "properties": {
@@ -47037,50 +47291,6 @@
         },
         "required": [
           "kind",
-          "title",
-          "query"
-        ],
-        "title": "TimeseriesSpec",
-        "type": "object"
-      },
-      "TimeseriesSpec-Output": {
-        "additionalProperties": false,
-        "description": "A saved bounded series selection and the presentation it is captured under.",
-        "properties": {
-          "compare_capture": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CompareCapture"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "kind": {
-            "const": "timeseries:v1",
-            "title": "Kind",
-            "type": "string"
-          },
-          "query": {
-            "$ref": "#/components/schemas/SeriesQuery-Output"
-          },
-          "schema_version": {
-            "const": 1,
-            "default": 1,
-            "title": "Schema Version",
-            "type": "integer"
-          },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "schema_version",
           "title",
           "query"
         ],
