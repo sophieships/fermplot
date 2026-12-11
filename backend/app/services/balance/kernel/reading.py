@@ -125,26 +125,42 @@ def simpson(times: Sequence[float], counter: Series, rate: Callable[[float], flo
     )
 
 
+def _mean_linear_ratio(start: tuple[float, float], end: tuple[float, float]) -> float:
+    """Return the mean ratio of two linear functions with positive denominators."""
+    if start[1] > end[1]:
+        start, end = end, start
+    numerator_a, denominator_a = start
+    numerator_b, denominator_b = end
+    ratio = denominator_a / denominator_b
+    if ratio > 0.999:
+        change = (denominator_b - denominator_a) / denominator_a
+        # The Taylor expansion avoids cancellation in the weight as the change tends to zero.
+        weight = 0.5 + change * (-1 / 6 + change * (1 / 12 + change * (-1 / 20 + change / 30)))
+    else:
+        delta = 1 - ratio
+        log_ratio = math.log(denominator_b) - math.log(denominator_a)
+        weight = ratio * (log_ratio - delta) / (delta * delta)
+    return weight * (numerator_a / denominator_a) + (1 - weight) * (numerator_b / denominator_b)
+
+
 def dilution(
     times: Sequence[float],
     sampled: Series,
     clock: Sequence[float],
-    volume_at: Callable[[float], float],
+    inverse_volume_terms: Callable[[float], tuple[float, float]],
 ) -> list[float]:
     """Return the integral of a sampled-volume counter over the working volume to each time.
 
-    The integral runs from ``times[0]``. Both volumes are linear between the merged knots of
-    the counter and ``clock``, the working volume's clock, so each piece is exactly the
-    sampled change times ln(V1/V0) over the volume change.
+    Between the merged knots, the counter and both terms of the inverse volume ratio are
+    linear. Each piece is the sampled change times the mean of that ratio.
     """
     total, cumulative = 0.0, [0.0]
     for start, end in pairwise(times):
         points = knots(start, end, sampled.times_hours, clock)
-        volumes = [volume_at(time) for time in points]
+        inverse_volumes = [inverse_volume_terms(time) for time in points]
         counted = [linear(sampled, time) for time in points]
-        for (v_a, s_a), (v_b, s_b) in pairwise(zip(volumes, counted, strict=True)):
-            change = v_b - v_a
-            total += (s_b - s_a) * (math.log1p(change / v_a) / change if change else 1 / v_a)
+        for (v_a, s_a), (v_b, s_b) in pairwise(zip(inverse_volumes, counted, strict=True)):
+            total += (s_b - s_a) * _mean_linear_ratio(v_a, v_b)
         cumulative.append(total)
     return cumulative
 
@@ -161,11 +177,6 @@ def trapezoid(series: Series) -> list[float]:
 def trapezoid_step(width: float, start_rate: float, end_rate: float) -> float:
     """Return the area of one trapezoid."""
     return (start_rate + end_rate) / 2 * width
-
-
-def within(pairs: Pairs, start: float, end: float) -> list[tuple[float, float]]:
-    """Return pairs within the interval that includes start and excludes end."""
-    return [(time, amount) for time, amount in pairs if start <= time < end]
 
 
 def event_in_window(time: float, start: float, end: float, order: SampleOrder) -> bool:

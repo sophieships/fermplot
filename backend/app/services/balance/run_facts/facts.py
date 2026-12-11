@@ -104,13 +104,18 @@ class RunFacts:
         self, sampled_volume: Series | None, *, require_complete_harvests: bool = True
     ) -> Withdrawals:
         """Return the withdrawal facts for the admitted sampling basis."""
-        if not require_complete_harvests and self.samples:
+        withdrawals = self.withdrawals if sampled_volume is None else self.channel_withdrawals
+        # Retained facts can lack harvest pairs when the listed analytical draws are incomplete.
+        if self.samples and (
+            not require_complete_harvests
+            or (withdrawals.source is WithdrawalSource.NOT_SUPPLIED and not withdrawals.harvested)
+        ):
             return sample_withdrawals(
                 self.samples,
                 has_sampled_volume=sampled_volume is not None,
-                require_complete_harvests=False,
+                require_complete_harvests=require_complete_harvests,
             )
-        return self.withdrawals if sampled_volume is None else self.channel_withdrawals
+        return withdrawals
 
 
 def solution_delivery(
@@ -218,6 +223,7 @@ def apply_vessel_facts(
         ),
         withdrawals=withdrawals.withdrawals,
         harvested=withdrawals.harvested,
+        withdrawal_source_override=withdrawals.source,
         final_harvest_hours=withdrawals.final_harvest_hours,
         sample_order=order or facts.sample_order_default,
         sample_order_assumption=note,
