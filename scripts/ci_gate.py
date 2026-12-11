@@ -44,6 +44,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-conflict-markers", expected=1),
         Lane("ci-doc-style", expected=1),
         Lane("lint-session-commits", expected=1),
+        Lane("lint-fake-db-doubles", expected=1),
         Lane("lint-http-exceptions", expected=1),
         Lane("lint-string-refusals", expected=1),
         Lane("lint-review-rules", expected=1),

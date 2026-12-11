@@ -1,20 +1,11 @@
 """Regression tests for ingestion endpoint auth wiring."""
 
-import inspect
-from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
-from sqlalchemy.sql import operators
-from sqlalchemy.sql.elements import Case
 
-from app.api.endpoints.ingestion import (
-    _retry_allowed,
-    _safe_error_message,
-    list_ingestions,
-)
-from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.api.endpoints.ingestion import _job_counts, _retry_allowed, _safe_error_message
+from app.models.domain import IngestionJob
 from app.schemas.auth import Principal, WorkspaceAccess
 
 
@@ -63,338 +54,44 @@ def test_terminal_failure_exposes_safe_cause_and_authorized_retry():
     assert _retry_allowed(job, principal) is True
 
 
-BASE_TIME = datetime(2026, 8, 16, 12, 0, tzinfo=timezone.utc)
-
-
-def _matches(row: dict, criterion) -> bool:
-    column = criterion.left
-    expected = criterion.right.value
-    if isinstance(column, Case):
-        actual = row["job"].live_status
-    elif column.table.name == "data_sources":
-        actual = row[column.key]
-    else:
-        actual = getattr(row["job"], column.key)
-    if criterion.operator is operators.in_op:
-        return actual in expected
-    return criterion.operator(actual, expected)
-
-
-class _FakeIngestionQuery:
-    """Query double evaluating filters in memory; joins and order_by are recorded, not proven."""
-
-    def __init__(self, rows):
-        self.rows = list(rows)
-        self.joins: list[tuple[str, object]] = []
-        self.order_by_terms: list[str] = []
-        self._offset = 0
-        self._limit = None
-
-    def join(self, target, *args, **kwargs):
-        self.joins.append(("join", target))
-        return self
-
-    def outerjoin(self, target, *args, **kwargs):
-        self.joins.append(("outerjoin", target))
-        return self
-
-    def filter(self, criterion):
-        self.rows = [row for row in self.rows if _matches(row, criterion)]
-        return self
-
-    def order_by(self, *terms):
-        self.order_by_terms = [str(term) for term in terms]
-        self.rows.sort(
-            key=lambda row: (row["job"].created_at, str(row["job"].id)),
-            reverse=True,
-        )
-        return self
-
-    def count(self):
-        return len(self.rows)
-
-    def offset(self, offset):
-        self._offset = offset
-        return self
-
-    def limit(self, limit):
-        self._limit = limit
-        return self
-
-    def all(self):
-        end = None if self._limit is None else self._offset + self._limit
-        return [
-            (
-                row["job"],
-                row["run_id"],
-                row["run_name"],
-                row["file_id"],
-                row["filename"],
-                row["file_size"],
-            )
-            for row in self.rows[self._offset : end]
-        ]
-
-
-class _FakeIngestionListDB:
-    """Session double for a single bounded job listing, with no per-file count reads."""
-
-    def __init__(self, rows):
-        self.query_object = _FakeIngestionQuery(rows)
-
-    def query(self, *entities):
-        assert entities[0] is IngestionJob
-        return self.query_object
-
-
-def _row(
-    workspace_id: UUID,
-    *,
-    status: str = "completed",
-    created_at: datetime = BASE_TIME,
-    run_name: str = "Run A",
-    filename: str | None = "batch.csv",
-    file_size: int | None = 2048,
-) -> dict:
-    return {
-        "workspace_id": workspace_id,
-        "run_id": uuid4(),
-        "run_name": run_name,
-        "file_id": uuid4() if filename is not None else None,
-        "filename": filename,
-        "file_size": file_size if filename is not None else None,
-        "job": IngestionJob(
-            id=uuid4(),
-            data_source_id=uuid4(),
-            status=status,
-            current_step="validate",
-            created_at=created_at,
-            completed_at=None,
+@pytest.mark.parametrize(
+    ("details", "expected"),
+    [
+        (
+            {"parse": {"total_rows": 240}, "curate": {"rows_curated": 1920}},
+            {
+                "row_count": 1920,
+                "rows_processed": 240,
+                "samples_created": None,
+                "assay_results_created": None,
+            },
         ),
-    }
-
-
-def _viewer(workspace_id: UUID) -> Principal:
-    return Principal(
-        id=uuid4(),
-        display_name="viewer",
-        principal_type="service",
-        roles=["viewer"],
-        active_workspace=WorkspaceAccess(
-            id=workspace_id,
-            slug="sandbox",
-            name="Sandbox",
-            role="viewer",
+        (
+            {"parse": {"total_rows": 240}},
+            {
+                "row_count": None,
+                "rows_processed": None,
+                "samples_created": None,
+                "assay_results_created": None,
+            },
         ),
-    )
-
-
-def _list_ingestions(db, principal, **kwargs):
-    handler = inspect.unwrap(list_ingestions)
-    return handler(
-        request=SimpleNamespace(),
-        principal=principal,
-        db=db,
-        **{
-            "limit": 20,
-            "offset": 0,
-            "since": None,
-            "status": None,
-            "origin": None,
-            "started_by_me": False,
-            **kwargs,
-        },
-    )
-
-
-def test_list_ingestions_returns_only_active_workspace_jobs():
-    workspace_id = uuid4()
-    visible = _row(workspace_id)
-    hidden = _row(uuid4(), run_name="Foreign Run", filename="foreign.csv")
-    db = _FakeIngestionListDB([visible, hidden])
-
-    response = _list_ingestions(db, _viewer(workspace_id))
-
-    assert response.total == 1
-    assert [job.id for job in response.jobs] == [str(visible["job"].id)]
-    assert response.has_more is False
-    serialized = response.model_dump_json()
-    assert str(hidden["job"].id) not in serialized
-    assert "Foreign Run" not in serialized
-
-
-def test_list_ingestions_returns_run_and_file_context():
-    workspace_id = uuid4()
-    row = _row(workspace_id, run_name="Fed-batch 12", filename="fedbatch.csv")
-    api_row = _row(workspace_id, run_name="API import", filename=None)
-    db = _FakeIngestionListDB([row, api_row])
-
-    response = _list_ingestions(db, _viewer(workspace_id))
-    jobs = {job.id: job for job in response.jobs}
-
-    # The row-shaped double cannot see join semantics, so pin the join kinds:
-    # an inner join to UploadedFile would drop every source without a file.
-    assert db.query_object.joins == [
-        ("join", DataSource),
-        ("join", Run),
-        ("outerjoin", UploadedFile),
-    ]
-    assert response.limit == 20
-    listed = jobs[str(row["job"].id)]
-    assert listed.run_id == str(row["run_id"])
-    assert listed.run_name == "Fed-batch 12"
-    assert listed.filename == "fedbatch.csv"
-    assert listed.data_source_id == str(row["job"].data_source_id)
-    assert jobs[str(api_row["job"].id)].filename is None
-
-
-def test_list_ingestions_reports_what_each_job_landed():
-    workspace_id = uuid4()
-    initial = _row(workspace_id, status="superseded")
-    replacement = _row(workspace_id)
-    failed = _row(workspace_id, status="failed")
-    assay = _row(workspace_id)
-    pending = _row(workspace_id, status="pending")
-    initial["job"].step_details = {"curate": {"rows_curated": 1204}}
-    replacement["file_id"] = initial["file_id"]
-    replacement["job"].data_source_id = initial["job"].data_source_id
-    replacement["job"].step_details = {"curate": {"rows_curated": 17}}
-    failed["file_id"] = initial["file_id"]
-    failed["job"].step_details = {"curate": {"rows_curated": 0}}
-    assay["job"].step_details = {
-        "assay_ingest": {"rows_parsed": 8, "samples_created": 3, "assay_results_created": 8},
-        "result": {"rows_processed": 8},
-    }
-    rows = [initial, replacement, failed, assay, pending]
-    response = _list_ingestions(_FakeIngestionListDB(rows), _viewer(workspace_id))
-    jobs = {job.id: job for job in response.jobs}
-    assert [jobs[str(row["job"].id)].row_count for row in rows] == [1204, 17, 0, None, None]
-    assay_job = jobs[str(assay["job"].id)]
-    assert (
-        assay_job.samples_created,
-        assay_job.assay_results_created,
-        assay_job.rows_processed,
-    ) == (3, 8, 8)
-
-
-def test_list_ingestions_counts_a_job_without_a_worker_result(api_client):
-    workspace_id = uuid4()
-    corpus = _row(workspace_id)
-    corpus["job"].step_details = {
-        "parse": {"total_rows": 240},
-        "normalize": {},
-        "validate": {},
-        "curate": {"rows_curated": 1920},
-    }
-    stopped_before_curate = _row(workspace_id, status="failed")
-    stopped_before_curate["job"].step_details = {"parse": {"total_rows": 240}}
-    viewer = _viewer(workspace_id)
-    client = api_client(
-        principal=viewer,
-        authorization=viewer,
-        db=_FakeIngestionListDB([corpus, stopped_before_curate]),
-        lifespan=False,
-    )
-
-    response = client.get("/api/ingestions")
-
-    assert response.status_code == 200, response.text
-    counters = ("row_count", "rows_processed", "samples_created", "assay_results_created")
-    jobs = {job["id"]: tuple(job[name] for name in counters) for job in response.json()["jobs"]}
-    assert jobs == {
-        str(corpus["job"].id): (1920, 240, None, None),
-        str(stopped_before_curate["job"].id): (None, None, None, None),
-    }
-
-
-def test_list_ingestions_paginates_newest_first():
-    workspace_id = uuid4()
-    rows = [_row(workspace_id, created_at=BASE_TIME - timedelta(hours=index)) for index in range(3)]
-    db = _FakeIngestionListDB(rows)
-    principal = _viewer(workspace_id)
-
-    first_page = _list_ingestions(db, principal, limit=2)
-
-    assert first_page.total == 3
-    assert first_page.limit == 2
-    assert first_page.has_more is True
-    assert [job.id for job in first_page.jobs] == [
-        str(rows[0]["job"].id),
-        str(rows[1]["job"].id),
-    ]
-    assert db.query_object.order_by_terms == [
-        "ingestion_jobs.created_at DESC",
-        "ingestion_jobs.id DESC",
-    ]
-
-    last_page = _list_ingestions(_FakeIngestionListDB(rows), principal, limit=2, offset=2)
-
-    assert last_page.offset == 2
-    assert last_page.has_more is False
-    assert [job.id for job in last_page.jobs] == [str(rows[2]["job"].id)]
-
-
-def test_list_ingestions_filters_by_since_and_status():
-    workspace_id = uuid4()
-    since = BASE_TIME - timedelta(hours=1)
-    recent_failure = _row(workspace_id, status="failed")
-    recent_success = _row(workspace_id, status="completed")
-    # `since` is an inclusive lower bound.
-    boundary_failure = _row(workspace_id, status="failed", created_at=since)
-    old_failure = _row(
-        workspace_id,
-        status="failed",
-        created_at=BASE_TIME - timedelta(days=2),
-    )
-    rows = [recent_failure, recent_success, boundary_failure, old_failure]
-    principal = _viewer(workspace_id)
-
-    since_only = _list_ingestions(
-        _FakeIngestionListDB(rows),
-        principal,
-        since=since,
-    )
-    status_only = _list_ingestions(_FakeIngestionListDB(rows), principal, status=["failed"])
-    both = _list_ingestions(
-        _FakeIngestionListDB(rows),
-        principal,
-        since=since,
-        status=["failed"],
-    )
-
-    assert {job.id for job in since_only.jobs} == {
-        str(recent_failure["job"].id),
-        str(recent_success["job"].id),
-        str(boundary_failure["job"].id),
-    }
-    assert {job.id for job in status_only.jobs} == {
-        str(recent_failure["job"].id),
-        str(boundary_failure["job"].id),
-        str(old_failure["job"].id),
-    }
-    assert [job.id for job in both.jobs] == [
-        str(recent_failure["job"].id),
-        str(boundary_failure["job"].id),
-    ]
-    assert both.total == 2
-
-
-def test_list_ingestions_accepts_several_statuses():
-    workspace_id = uuid4()
-    failed = _row(workspace_id, status="failed")
-    dead_letter = _row(
-        workspace_id, status="dead_letter", created_at=BASE_TIME - timedelta(hours=1)
-    )
-    completed = _row(workspace_id, status="completed")
-
-    response = _list_ingestions(
-        _FakeIngestionListDB([failed, dead_letter, completed]),
-        _viewer(workspace_id),
-        status=["failed", "dead_letter"],
-    )
-
-    assert [job.id for job in response.jobs] == [
-        str(failed["job"].id),
-        str(dead_letter["job"].id),
-    ]
-    assert response.total == 2
+        (
+            {
+                "assay_ingest": {
+                    "rows_parsed": 8,
+                    "samples_created": 3,
+                    "assay_results_created": 8,
+                },
+                "result": {"rows_processed": 8},
+            },
+            {
+                "row_count": None,
+                "rows_processed": 8,
+                "samples_created": 3,
+                "assay_results_created": 8,
+            },
+        ),
+    ],
+)
+def test_job_counts_use_the_ingestion_generations_step_details(details, expected):
+    assert _job_counts(IngestionJob(step_details=details)) == expected

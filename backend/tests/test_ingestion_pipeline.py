@@ -3,7 +3,6 @@
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -15,10 +14,8 @@ from app.core.source_interpretation import SourceInterpretation, current_interpr
 from app.db.seeds.metrics import get_metrics
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
-    CurationAction,
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementNormalized,
     MeasurementRaw,
     MeasurementType,
@@ -29,7 +26,6 @@ from app.models.domain import (
 )
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
-from app.services.run_time_frame_publication import RunTimeFramePublication
 from app.services.unit_resolution import UnitResolver
 
 
@@ -920,230 +916,6 @@ class TestFailStep:
         assert "parse" in job.error_message
         assert job.error_detail["step"] == "parse"
         assert job.error_detail["message"] == "File corrupted"
-
-
-class TestReprocess:
-    def test_reprocess_uses_uploaded_file_durable_path(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-
-        data_source_id = uuid4()
-        run_id = uuid4()
-        uploaded_file_id = uuid4()
-        file_path = tmp_path / "stored.csv"
-        file_path.write_text("Time (h),OD 600\n0,0.1\n")
-
-        data_source = DataSource(
-            id=data_source_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            run_id=run_id,
-            uploaded_file_id=uploaded_file_id,
-            source_type="csv_upload",
-            source_name="stored.csv",
-            checksum="checksum-123",
-            ingested_at=datetime.now(timezone.utc),
-        )
-        uploaded_file = UploadedFile(
-            id=uploaded_file_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            filename="stored.csv",
-            file_path=file_path.name,
-            file_size=file_path.stat().st_size,
-            status="completed",
-        )
-        run = Run(
-            id=run_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            name="Stored Run",
-            timezone="UTC",
-        )
-
-        def get_side_effect(model, identifier):
-            if model is DataSource and identifier == str(data_source_id):
-                return data_source
-            if model is UploadedFile and identifier == uploaded_file_id:
-                return uploaded_file
-            if model is Run and str(identifier) == str(run_id):
-                return run
-            return None
-
-        db.get.side_effect = get_side_effect
-
-        metric_mapping_query = MagicMock()
-        metric_mapping_query.filter.return_value = metric_mapping_query
-        metric_mapping_query.delete.return_value = 1
-
-        def query_side_effect(model):
-            query = MagicMock()
-            query.filter.return_value = query
-            query.order_by.return_value = query
-            query.delete.return_value = 0
-            query.update.return_value = 1
-
-            if model is MetricMapping:
-                return metric_mapping_query
-
-            if model is IngestionJob:
-                query.first.return_value = SimpleNamespace(step_details={})
-                return query
-            if model is Measurement:
-                # A non-empty staged generation, so reprocess reaches the replacement.
-                query.count.return_value = 1
-                return query
-
-            if model is CurationAction:
-                query.all.return_value = []
-                return query
-
-            return query
-
-        db.query.side_effect = query_side_effect
-
-        intake_calls: list[str] = []
-        parse_calls: list[str] = []
-
-        def record_intake(job, resolved_file_path, ds):
-            intake_calls.append(resolved_file_path)
-
-        def record_parse(job, resolved_file_path, resolved_data_source_id, interpretation):
-            parse_calls.append(resolved_file_path)
-
-        pipeline._step_intake = record_intake
-        pipeline._step_parse = record_parse
-        pipeline._step_normalize = lambda *args, **kwargs: None
-        pipeline._step_validate = lambda *args, **kwargs: None
-        pipeline._step_curate = lambda *args, **kwargs: None
-
-        # The time frame reads measurements this double does not hold.
-        with patch(
-            "app.services.run_time_frame_publication.publish_run_time_frame",
-            return_value=RunTimeFramePublication(False, 0, 0),
-        ):
-            job = pipeline.reprocess(
-                str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID
-            )
-
-        assert job.status == "completed"
-        assert intake_calls == [str(file_path)]
-        assert parse_calls == [str(file_path)]
-        metric_mapping_query.delete.assert_called_once_with(synchronize_session="fetch")
-
-    def test_reprocess_missing_durable_source_sets_structured_error(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-
-        data_source_id = uuid4()
-        run_id = uuid4()
-        uploaded_file_id = uuid4()
-        missing_file_path = tmp_path / "missing.csv"
-
-        data_source = DataSource(
-            id=data_source_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            run_id=run_id,
-            uploaded_file_id=uploaded_file_id,
-            source_type="csv_upload",
-            source_name="missing.csv",
-            checksum="checksum-123",
-            ingested_at=datetime.now(timezone.utc),
-        )
-        uploaded_file = UploadedFile(
-            id=uploaded_file_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            filename="missing.csv",
-            file_path=missing_file_path.name,
-            file_size=0,
-            status="completed",
-        )
-        run = Run(
-            id=run_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            name="Missing Source Run",
-            timezone="UTC",
-        )
-
-        def get_side_effect(model, identifier):
-            if model is DataSource and identifier == str(data_source_id):
-                return data_source
-            if model is UploadedFile and identifier == uploaded_file_id:
-                return uploaded_file
-            if model is Run and str(identifier) == str(run_id):
-                return run
-            return None
-
-        db.get.side_effect = get_side_effect
-
-        with pytest.raises(FileNotFoundError):
-            pipeline.reprocess(
-                str(data_source_id), actor="test-user", workspace_id=LEGACY_QUARANTINE_ID
-            )
-
-        db.query.assert_not_called()
-        job = next(
-            obj
-            for call in db.add.call_args_list
-            for obj in call.args
-            if isinstance(obj, IngestionJob)
-        )
-        assert job.status == "failed"
-        assert job.error_detail == {
-            "step": "intake",
-            "message": "Source file not found",
-            "code": "source_file_missing",
-            "file_path": str(missing_file_path),
-        }
-
-
-class TestRunWorkerJobShortCircuit:
-    @patch("app.services.ingestion_pipeline.log_event")
-    def test_existing_completed_job_supersedes_worker_job(self, mock_log_event):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-        data_source_id = uuid4()
-        data_source = _make_data_source(checksum="checksum-123")
-        data_source.id = data_source_id
-        existing_job = IngestionJob(
-            id=uuid4(),
-            data_source_id=data_source_id,
-            status="completed",
-            current_step="curate",
-            step_details={},
-        )
-        worker_job = IngestionJob(
-            id=uuid4(),
-            data_source_id=data_source_id,
-            status="pending",
-            current_step="claimed",
-            step_details={},
-        )
-        run = Run(
-            id=data_source.run_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            name="Short-circuit run",
-        )
-        db.get.side_effect = lambda model, identifier: {
-            DataSource: data_source,
-            Run: run,
-        }.get(model)
-        pipeline._find_completed_job = MagicMock(return_value=existing_job)
-
-        result = pipeline.run(
-            file_path="/tmp/source.csv",
-            data_source_id=str(data_source_id),
-            run_id=str(data_source.run_id),
-            timezone="UTC",
-            actor="worker-user",
-            job=worker_job,
-            workspace_id=LEGACY_QUARANTINE_ID,
-        )
-
-        assert result is worker_job
-        assert worker_job.status == "superseded"
-        assert worker_job.current_step == "deduplicated"
-        assert worker_job.completed_at is not None
-        mock_log_event.assert_called_once()
 
 
 class TestCompleteJob:

@@ -95,6 +95,7 @@ help:
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
 	@echo "  make lint-http-exceptions  Fail on unlisted HTTPException raises and subclass declarations"
+	@echo "  make lint-fake-db-doubles  Reject new fake ORM doubles and stale allowlist entries"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
 	@echo "  make hooks                 Enable .githooks (file-size cap, type check, plain language, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
@@ -106,7 +107,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-doc-style ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
+ci-serial: ci-doc-style lint-fake-db-doubles ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:

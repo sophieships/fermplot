@@ -217,6 +217,7 @@ def gate_plan(
         "ci-conflict-markers",
         "ci-doc-style",
         "lint-session-commits",
+        "lint-fake-db-doubles",
         "lint-http-exceptions",
         "lint-string-refusals",
         "lint-review-rules",

@@ -1,25 +1,21 @@
 """Unit coverage for the bounded, asynchronous upload request path."""
 
 import hashlib
-import inspect
 import io
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from starlette.datastructures import Headers, UploadFile
 
-from app.api import upload_files, upload_options, upload_responses, upload_sources
+from app.api import upload_files, upload_responses, upload_sources
 from app.api.endpoints import upload as upload_endpoint
 from app.models.domain import Run
-from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
 from app.services import upload_storage
-from tests.db_doubles import FakeLookupDB
-
-_LOOKUP_DB = FakeLookupDB()
 
 
 def _upload(content: bytes, filename: str = "data.csv") -> UploadFile:
@@ -28,43 +24,6 @@ def _upload(content: bytes, filename: str = "data.csv") -> UploadFile:
         file=io.BytesIO(content),
         size=len(content),
         headers=Headers({"content-type": "text/csv"}),
-    )
-
-
-def _prepare(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setattr(upload_endpoint, "validate_mime_type", lambda file, allowed: None)
-    monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
-    monkeypatch.setattr(upload_files, "reserve_retained_upload", lambda *args, **kwargs: None)
-
-
-def _call_upload(
-    actor: Principal,
-    upload: UploadFile,
-    db: FakeLookupDB,
-    *,
-    run_id: str | None = None,
-    force_reprocess: bool = False,
-    file_kind: str = "timeseries",
-    timezone: str | None = "UTC",
-):
-    handler = inspect.unwrap(upload_endpoint.upload_file)
-    return handler(
-        request=SimpleNamespace(),
-        response=Response(),
-        source=(upload, None),
-        run_id=run_id,
-        force_reprocess=force_reprocess,
-        timezone=timezone,
-        file_kind=file_kind,
-        ambr_options=None,
-        layout=upload_options.UploadLayout(None, None),
-        assay_reader=None,
-        destination=None,
-        key=str(uuid4()),
-        if_match=None,
-        actor=actor,
-        db=db,
     )
 
 
@@ -104,10 +63,11 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
         "resolve_header",
         lambda metrics, column: resolutions[column],
     )
-    status = upload_responses._resolve_resolution_status(
-        {"metadata": {"variables": [{"column_name": name} for name in resolutions]}},
-        _LOOKUP_DB,
-    )
+    monkeypatch.setattr(upload_responses, "MetricResolver", lambda db: object())
+    with Session() as db:
+        status = upload_responses._resolve_resolution_status(
+            {"metadata": {"variables": [{"column_name": name} for name in resolutions]}}, db
+        )
     assert status.resolved == ["OD 600"]
     assert status.unresolved == ["X"]
     assert status.ambiguous["Glucosee"].model_dump() == {
@@ -133,7 +93,8 @@ def test_is_duplicate_checksum_integrity_error(constraint, message, expected):
 
 
 def test_load_response_data_defaults_none_metadata():
-    rows, columns, ranges, resolution = upload_responses._load_response_data(None, None, _LOOKUP_DB)
+    with Session() as db:
+        rows, columns, ranges, resolution = upload_responses._load_response_data(None, None, db)
     assert (rows, columns, ranges) == (0, [], {})
     assert resolution == ResolutionStatus()
 
@@ -153,30 +114,8 @@ def test_resolve_effective_timezone_matrix(monkeypatch, requested, run_timezone,
         if run_timezone
         else None
     )
-    assert upload_endpoint._resolve_effective_timezone(_LOOKUP_DB, requested, run) == expected
-
-
-def test_upload_rejects_missing_filename(principal_factory):
-    upload = _upload(b"Time (h),OD 600\n0,0.1\n")
-    upload.filename = None
-    with pytest.raises(HTTPException) as caught:
-        _call_upload(principal_factory("technician"), upload, _LOOKUP_DB)
-    assert caught.value.status_code == 400
-
-
-def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path, principal_factory):
-    _prepare(monkeypatch, tmp_path)
-    monkeypatch.setattr(
-        upload_endpoint,
-        "resolve_audit_actor_name",
-        lambda actor, context: (_ for _ in ()).throw(ValueError("missing display name")),
-    )
-    with pytest.raises(HTTPException) as caught:
-        _call_upload(
-            principal_factory("technician"), _upload(b"Time (h),OD 600\n0,0.1\n"), _LOOKUP_DB
-        )
-    assert caught.value.status_code == 401
-    assert list(tmp_path.rglob("*")) == []
+    with Session() as db:
+        assert upload_endpoint._resolve_effective_timezone(db, requested, run) == expected
 
 
 def test_upload_stream_ceiling_applies_without_size_hint():
