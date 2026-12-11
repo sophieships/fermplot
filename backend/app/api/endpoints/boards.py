@@ -15,7 +15,7 @@ from app.auth import (
     require_workspace_viewer,
 )
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import versioned_etag
 from app.models.domain import Board
 from app.schemas.auth import Principal
@@ -134,7 +134,7 @@ def get_board(
     response: Response,
     board_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> BoardDetail:
     """Read one board, the evidence each item shows and the state of every citation."""
     detail = service.read_board(db, actor, board_id)

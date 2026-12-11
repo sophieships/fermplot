@@ -16,7 +16,7 @@ from app.auth import (
 )
 from app.core.quality import quality_matches_filter, requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_scientific_db
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FlaggedPointsResponse, StoredPointRead, StoredPointsResponse
@@ -98,7 +98,7 @@ def get_normalized_data(
     start_hours: FiniteFloat | None = Query(None),
     end_hours: FiniteFloat | None = Query(None),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> StoredPointsResponse:
     """Return the run's stored points for quality review, each with its curated state.
 

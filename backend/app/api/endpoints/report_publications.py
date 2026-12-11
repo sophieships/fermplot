@@ -13,7 +13,7 @@ from app.auth import (
     require_workspace_viewer,
 )
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.reports import (
@@ -114,7 +114,7 @@ def get_report_publication(
     response: Response,
     publication_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ReportPublicationDetail:
     """Read one edition exactly as stored, with source-newer status reported separately."""
     detail = service.read_publication(db, actor, publication_id)

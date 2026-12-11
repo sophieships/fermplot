@@ -101,7 +101,9 @@ class FakeExperimentDB:
 
 
 def _get(api_client, path: str, db: FakeExperimentDB, principal):
-    return api_client(principal=principal, authorization=principal, db=db).get(path)
+    return api_client(principal=principal, authorization=principal, db=db, scientific_db=db).get(
+        path
+    )
 
 
 def test_list_experiments_returns_identity_status_and_run_count(principal_factory, api_client):
@@ -206,7 +208,9 @@ def test_get_experiment_hides_a_foreign_or_unknown_id_behind_one_response(
         "viewer", workspace_slug="sandbox", workspace_name="Sandbox", in_workspaces=True
     )
     db = FakeExperimentDB([])
-    client = api_client(db=db, overrides={require_workspace_viewer: lambda: principal})
+    client = api_client(
+        db=db, scientific_db=db, overrides={require_workspace_viewer: lambda: principal}
+    )
     response = client.get(f"/api/experiments/{uuid4()}")
 
     assert response.status_code == 404

@@ -24,7 +24,7 @@ from app.auth import (
 )
 from app.core.artifact_vocabulary import ArtifactKindName, DataState
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import versioned_etag
 from app.models.domain import Artifact, ArtifactVersion
 from app.schemas.artifacts import (
@@ -233,7 +233,7 @@ def get_artifact(
     response: Response,
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ArtifactDetail:
     """Read one artifact with its head definition and head evidence resolved."""
     detail = service.read_artifact(db, actor, artifact_id)

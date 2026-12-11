@@ -23,7 +23,7 @@ from app.auth import (
 from app.core.layout_profile import LayoutProfile, profile_digest
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.source_files import PREVIEW_BODY_BYTES
@@ -296,7 +296,7 @@ def get_source_profile(
     response: Response,
     profile_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> SourceProfileRead:
     """Read one profile with every revision and its latest approved revision."""
     profile = source_profile_reads.read_profile(db, active_workspace(actor).id, profile_id)
