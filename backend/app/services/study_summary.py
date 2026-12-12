@@ -14,6 +14,12 @@ from sqlalchemy.orm import Session
 from app.auth import workspace_not_found
 from app.core.study_limits import PREPARED_BYTES
 from app.models.domain import FactorDefinition
+from app.portable.fermplot.eligibility import (
+    CohortExclusion,
+    ExclusionReason,
+    cohort_reason,
+    summary_reason,
+)
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
     PreparedCell,
@@ -27,9 +33,7 @@ from app.schemas.retained_balance_results import RetainedBalanceResult, Retained
 from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import (
     BlockSummary,
-    CohortExclusion,
     CohortSummary,
-    ExclusionReason,
     FactorSummary,
     FactorValueSummary,
     PreparedSummary,
@@ -45,40 +49,30 @@ from app.schemas.study_summary import (
     SummaryRunContext,
 )
 from app.services.prepared_study import prepare_study
-from app.services.scientific_methods import Outcome
 
 
 def cohort_exclusion(run: PreparedRun) -> CohortExclusion | None:
     """Exclude a run that is not a treatment or control execution of a planned home unit."""
-    if run.membership == "reference":
-        return "reference"
-    if run.archived:
-        return "archived"
-    if run.unit is None:
-        return "unplanned"
-    if run.unit.sample_role in ("blank", "unclassified"):
-        return run.unit.sample_role
-    return None
+    return cohort_reason(
+        reference=run.membership == "reference",
+        archived=run.archived,
+        sample_role=run.unit.sample_role if run.unit else None,
+    )
 
 
 def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason | None:
-    """Assign one exclusion per candidate, in declared cohort-before-outcome order."""
-    cohort = cohort_exclusion(run)
-    if cohort is not None:
-        return cohort
-    if cell.unavailable_reason == "method_not_runnable":
-        return "method_not_runnable"
-    if cell.freshness != "current":
-        return cell.freshness
-    if cell.scalar is None:
-        return "unavailable"
-    if cell.scalar.outcome != Outcome.VALUE:
-        return (
-            cell.scalar.outcome
-            if isinstance(cell.scalar, RetainedBalanceResult)
-            else cell.scalar.outcome.value
+    scalar = cell.scalar
+    outcome = None
+    if scalar is not None:
+        outcome = (
+            scalar.outcome if isinstance(scalar, RetainedBalanceResult) else scalar.outcome.value
         )
-    return None
+    return summary_reason(
+        cohort_exclusion(run),
+        cell.unavailable_reason,
+        cell.freshness,
+        outcome,
+    )
 
 
 def output_unit(study: PreparedStudy, response_id: UUID) -> RetainedUnit | None:

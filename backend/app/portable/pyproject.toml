@@ -1,0 +1,16 @@
+[project]
+name = "fermplot"
+version = "0.1.0"
+description = "Read fermPlot study exports and prepare native analysis requests offline"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.11,<3"]
+
+[project.scripts]
+fp = "fermplot.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
