@@ -22,10 +22,9 @@ def test_export_to_example_to_native_previews(study, tmp_path):
     source.write_bytes(matrix.content)
     draft = tmp_path / "draft.json"
     effects = study.effects()
-    example = Path(__file__).parents[1] / "app/portable/example.py"
     subprocess.run(
-        [sys.executable, example, source, effects["response_id"], draft],
-        cwd=tmp_path,
+        [sys.executable, "-m", "fermplot.example", source, effects["response_id"], draft],
+        cwd=Path(__file__).parents[1] / "app/portable",
         check=True,
     )
     requests = json.loads(draft.read_bytes())["requests"]
