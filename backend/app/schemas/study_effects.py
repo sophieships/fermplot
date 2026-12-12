@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.core.artifact_vocabulary import EffectsCaptureCause
+from app.portable.fermplot.eligibility import CohortExclusion
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
@@ -29,7 +30,6 @@ from app.schemas.study_effects_candidates import (
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
-from app.schemas.study_summary import CohortExclusion
 
 EffectsExclusion = Literal[
     CohortExclusion,
