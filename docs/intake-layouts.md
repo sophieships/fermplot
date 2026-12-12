@@ -31,3 +31,55 @@ handles the sheet under its fermPlot profile. `scripts/intake_public_workbooks.j
 names that profile in `scripts/intake_public_profiles/`. A sheet with several vessels
 has one entry per vessel. Each entry uses a profile that selects its vessel's series.
 CI never runs this command.
+
+## Offline draft evaluation
+
+Run `make proposer-score` for the deterministic proposer on the stress files, all
+generated layouts, and a subsequent revision with a renamed channel. The report
+counts one case per file and vessel. The proposer receives the example and any
+previously approved layout.
+
+A choice of sheet, table, or answer drawn from the key
+counts as answer-key assistance. Missing and unanswered drafts score zero for every
+keyed dimension. A refusal scores a layout success only for an unsupported file.
+The command exits nonzero if any layout case fails.
+
+To evaluate a saved set of candidates, run `make proposer-score INPUTS=<new-directory>`.
+Give the drafter only that directory. It contains the example files and a
+`cases.jsonl` index with `file` and a one-based `vessel` number. Return one JSON
+object per line with those two fields and one of the following.
+
+- `layout` holds a complete grammar 1 layout.
+- `proposal` holds the proposer's fields, questions, and evidence. Supply the
+  reviewer's choices in `answers`, keyed by question ID. Per-column answers map
+  zero-based column numbers to option IDs.
+- `refusal` holds a refusal code.
+
+Optional `meanings` and `units` map source channel names to metric names and unit
+symbols. Units default to the file's stated units. Set `assistance` to `unaided`,
+`question-assisted`, or `answer-key-assisted` according to how the draft was made.
+Supplying answers counts as at least question assistance. Run
+`make proposer-score DRAFTS=<candidates.jsonl>` to evaluate the returned lines.
+Duplicate or unknown file and vessel pairs are errors.
+
+For pilot files, pass `LEDGER=<private.jsonl>` on both commands. Follow #55's
+sharing terms and keep the ledger, exports, drafts, and report in private storage.
+
+Use unique neutral example filenames. Each ledger row has `source`, `software`,
+`version`, `file`, `vessel`, and the expected `layout` or JSON null for an
+unsupported layout. Paths are relative to the ledger. The index uses each file's
+basename.
+
+The report groups cases by source, software, and version. The scorer
+rejects identical bytes reused across groups or as both an example and a held-out
+file. Optional fields are as follows.
+
+- `sharing_terms`, `timezone`, and `previous` describe the case. A previous approval
+  has a `key`, `layout`, and `fingerprint`.
+- `meanings`, `units`, and `unread` give the expected channel mappings and one-based
+  unread row numbers. A missing key is unscored. An empty list expects no unread rows.
+- `held_out` names the second export. It must match the reviewed fingerprint and
+  read successfully with the same channels and file units.
+- `corrections` records the reviewer's count of changes. Time to approval is the
+  difference in seconds between `proposed_at` and `approved_at`, both ISO 8601
+  timestamps with offsets. Omit measurements that were never collected.

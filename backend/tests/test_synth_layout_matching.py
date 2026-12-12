@@ -5,7 +5,7 @@ import pytest
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.fingerprint import fingerprint_layout
 from app.core.layout_profile.matching import Known
-from scripts.synth_data.layouts import Layout, answers, files, render
+from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.run_table import RunTable
 from tests.synth_layout_fixtures import matched, renamed, twin_files
 from tests.synth_layout_fixtures import preview as preview
@@ -29,7 +29,9 @@ def test_a_twin_file_shares_the_fingerprint_and_matches_only_exactly(
     answer = answers(held, layout)[0]
     reviewed = _fingerprint(first, answer)
 
-    found = matched(second, layout, [Known("reviewed", answer.profile, reviewed)])
+    found = matched(
+        second, [Known("reviewed", answer.profile, reviewed)], workbook=layout in WORKBOOK_LAYOUTS
+    )
 
     assert _fingerprint(second, answer) == reviewed
     assert list(found.exact) == ["reviewed"]
@@ -47,7 +49,7 @@ def test_a_renamed_header_is_a_partial_match_whose_only_new_header_is_the_rename
     header = set(answer.profile.header.find)
 
     found = matched(
-        second, Layout.TIDY, [Known("reviewed", answer.profile, _fingerprint(first, answer))]
+        second, [Known("reviewed", answer.profile, _fingerprint(first, answer))], workbook=False
     )
 
     adapted = found.partial["reviewed"]
