@@ -88,9 +88,9 @@ function dateParam(value: string | undefined): string {
 }
 
 function initialFilters(search: RunsSearch): RunsFilterState {
-  const declared = Object.values(RunStatus) as string[];
+  const declared: readonly string[] = Object.values(RunStatus);
   const requested = new Set(search.status?.filter(Boolean));
-  const status = (Object.values(RunStatus) as RunStatus[]).filter((value) => requested.has(value));
+  const status = Object.values(RunStatus).filter((value) => requested.has(value));
   return {
     status,
     undeclaredStatus: [...requested].filter((value) => !declared.includes(value)),

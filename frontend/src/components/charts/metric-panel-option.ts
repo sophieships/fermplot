@@ -433,13 +433,22 @@ export function seriesLineDash(dash: number | undefined): number[] | null {
  * `false` sets full opacity explicitly: Compare merges the result into a live chart, so a run
  * leaving the dimmed set must be told to return to full opacity. `undefined` leaves the series as built.
  */
-export function dimSeries<T extends LineSeriesOption | ScatterSeriesOption>(
-  series: T,
+export function dimSeries(series: LineSeriesOption, dimmed: boolean | undefined): LineSeriesOption;
+export function dimSeries(
+  series: ScatterSeriesOption,
   dimmed: boolean | undefined
-): T {
+): ScatterSeriesOption;
+export function dimSeries(
+  series: LineSeriesOption | ScatterSeriesOption,
+  dimmed: boolean | undefined
+): LineSeriesOption | ScatterSeriesOption;
+export function dimSeries(
+  series: LineSeriesOption | ScatterSeriesOption,
+  dimmed: boolean | undefined
+): LineSeriesOption | ScatterSeriesOption {
   if (dimmed === undefined) return series;
   const opacity = dimmed ? DIMMED_SERIES_OPACITY : 1;
-  const markArea = series.markArea?.data
+  const markArea: Pick<LineSeriesOption, 'markArea'> = series.markArea?.data
     ? {
         markArea: {
           ...series.markArea,
@@ -451,13 +460,19 @@ export function dimSeries<T extends LineSeriesOption | ScatterSeriesOption>(
         },
       }
     : {};
-  return {
-    ...series,
-    ...(series.type === 'line' ? { lineStyle: { ...series.lineStyle, opacity } } : {}),
+  const shared = {
     itemStyle: { ...series.itemStyle, opacity },
     ...markArea,
     z: dimmed ? 1 : (series.z ?? 2),
-  } as T;
+  };
+  if (series.type === 'line') {
+    return {
+      ...series,
+      lineStyle: { ...series.lineStyle, opacity },
+      ...shared,
+    };
+  }
+  return { ...series, ...shared };
 }
 
 function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSeriesOption {

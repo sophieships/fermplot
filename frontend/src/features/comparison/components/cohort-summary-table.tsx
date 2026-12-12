@@ -4,6 +4,7 @@ import {
   columnVisibilityFeature,
   createColumnHelper,
   createSortedRowModel,
+  metaHelper,
   rowSortingFeature,
   type SortingState,
   sortFn_alphanumeric,
@@ -45,7 +46,7 @@ const features = tableFeatures({
   rowSortingFeature,
   columnPinningFeature,
   columnVisibilityFeature,
-  columnMeta: {} as SummaryColumnMeta,
+  columnMeta: metaHelper<SummaryColumnMeta>(),
   sortFns: { alphanumeric: sortFn_alphanumeric },
   // The sorted row model belongs on the feature set, not on `useTable`.
   sortedRowModel: createSortedRowModel(),

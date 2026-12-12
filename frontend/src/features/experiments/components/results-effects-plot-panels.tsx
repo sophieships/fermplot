@@ -7,7 +7,7 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { type CSSProperties, useId, useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { EChart } from '@/components/charts/echart';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
@@ -48,7 +48,7 @@ function PlotPanel({ plot }: { plot: EffectsPlot }) {
               ) : (
                 <span
                   aria-hidden="true"
-                  style={{ '--plot-marker': color } as CSSProperties}
+                  style={{ '--plot-marker': color }}
                   className="font-mono text-(--plot-marker)"
                 >
                   {symbol === 'center' ? '◆' : '○'}
