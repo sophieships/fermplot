@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from backend_import_graph import closure, module_name
-from ci_changed import SCIENTIFIC_CASE_INPUTS
+from ci_changed import SCIENTIFIC_CASE_INPUTS, SCIENTIFIC_SPECIFICATIONS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
@@ -86,6 +86,8 @@ def reference_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> lis
     for path in paths:
         if path.startswith(SCIENTIFIC_CASE_INPUTS) or module_name(REPO_ROOT / path) in modules:
             return _marked_backend_tests("reference")
+    if SCIENTIFIC_SPECIFICATIONS in paths:
+        return ["backend/tests/test_scientific_methods.py"]
     return []
 
 

@@ -64,8 +64,13 @@ BACKEND_TEST_INPUTS = {
     "scripts/reformat-branch",
 }
 
-# Contract files the backend tests read; the rest of docs/ is prose no test reads.
-TESTED_CONTRACTS = ("docs/contracts/mcp/", "docs/contracts/delegated-credentials.md")
+# Changes to these contracts select backend tests even for a prose-only diff.
+SCIENTIFIC_SPECIFICATIONS = "docs/contracts/scientific-specifications.md"
+TESTED_CONTRACTS = (
+    "docs/contracts/mcp/",
+    "docs/contracts/delegated-credentials.md",
+    SCIENTIFIC_SPECIFICATIONS,
+)
 INERT_PREFIXES = (
     ".claude/",
     ".codex/",
