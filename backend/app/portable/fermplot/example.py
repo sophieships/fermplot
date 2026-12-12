@@ -2,7 +2,7 @@
 
 import sys
 
-from fermplot.study import Study
+from .study import Study
 
 
 def compare(matrix: str, response_id: str, destination: str) -> None:
