@@ -9,13 +9,13 @@ Response execution requires an active registered pilot catalog plan approving th
 ## Response authoring, recompute, and refresh
 
 - **Authoring:** `PUT /api/experiments/{experiment_id}/responses` validates the full response batch under scientist role, `Idempotency-Key`, and `If-Match`, creating new immutable specification versions on definition changes.
-- **Explicit recompute (`POST …/responses/recompute`):** scientist command selecting up to `512` runs and `12` active spec versions (`≤ 6,144` pairs).
+- **Explicit recompute (`POST …/responses/recompute`):** scientist command selecting up to `512` runs and `12` active spec versions (`≤ 6,144` pairs). A workspace holds at most `500` queued response jobs; a request that does not fit is refused whole with `queue_capacity_exceeded`.
 - **Automatic view refresh (`POST …/responses/refresh`):** separate scientist command triggered when opening an editable analysis with stale cells; `GET` reads never mutate state or enqueue jobs.
 - **System refresh and recompute:** the worker monitors evaluator/resolver versions, balance method versions, catalog epoch, and active pilot plan. When that generation changes, the internal [system identity](../../GLOSSARY.md#workspaces-and-identity) enqueues receipted refresh jobs for stale pairs in `planned`, `active`, and `completed` experiments (skipping archived experiments, archived runs, removed references, and retired responses). Database constraints restrict system-identity receipts to that single operation, and role checks and global commands refuse the identity. A refused system command writes a `refuse` audit row in a separate transaction, and only a system-credential job publishes to a completed experiment's live pointer. Deactivating the identity rejects command replay and fails queued system jobs with `authority_revoked` (see [ADR-0014](../adr/0014-confine-the-system-identity-to-response-jobs.md)).
 
 ## Job execution, leases, and fencing
 
-Every background job (`ingestion`, `response`, `response_preview`, `artifact_materialization`, `source_profile_match`) is a row in `jobs` (`queued`, `running`, `succeeded`, `failed`, `cancelled`) governed by `JOB` (`backend/app/core/job_status.py`) and PostgreSQL trigger `fermplot_guard_job`.
+Every background job (`ingestion`, `response`, `preview`, `artifact_materialization`, `source_profile_tables`) is a row in `jobs` (`queued`, `running`, `succeeded`, `failed`, `cancelled`) governed by `JOB` (`backend/app/core/job_status.py`) and PostgreSQL trigger `fermplot_guard_job`.
 
 - **Receipt coupling:** receipted jobs commit in the same transaction as their command receipt and cascade if that receipt is deleted. Unreceipted jobs (response previews, operator ingestion) carry a null receipt ID.
 - **Deduplication and slots:** at most one `queued` or `running` job per `(workspace, kind, dedupe_key)` (`409 job_already_live`). Per-workspace slot pools bound concurrency without starving other workspaces; a job holds its slot until both execution and its registered PostgreSQL backend finish.

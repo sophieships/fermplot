@@ -21,7 +21,7 @@ Every gas declaration requires explicit inputs with no implicit defaults (air co
 | --- | --- | --- |
 | `composition` | One or more inlet lines (flow in `mol/h`, `measured` or `setpoint`, flow/fraction dry or wet basis, O₂ and CO₂ mole fractions, optional inert and water fractions) and outlet composition (fraction basis, O₂ and CO₂ fractions, optional measured outlet flow, inert gas `nitrogen` or `argon`, and water fraction) | Process flows only; analyzer sample draw flows are excluded. |
 | `rates` | Controller OUR and CER with sign (`as_named` or `reversed`) and divisor volume (series or constant in `L`) for volumetric rates (`mol/(L·h)`); whole-vessel rates (`mol/h`) omit volume | Multiplied by the declared divisor volume and integrated; never recomputed from fractions or balance working volume. |
-| `totals` | Cumulative O₂ uptake and CO₂ release in grams with sign (`as_named` or `reversed`) | Used directly on their own reading times without a gap cap. |
+| `totals` | Cumulative O₂ uptake and CO₂ release in grams with sign (`as_named` or `reversed`) | Used directly on their own reading times. The first check applies no gap cap, but a closure reads them under its own cap, so sparse totals can still refuse with `bracket_too_wide`. |
 
 Calculation units are `mol/mol` (percent readings divide by `100`), `mol/h`, `mol/(L·h)`, `L`, and `g`. Reference temperature and pressure for molar gas flows are fixed by the metric's registered volumetric reference at unit conversion.
 
