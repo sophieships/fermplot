@@ -6,7 +6,16 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
-from .draft import Draft, Paragraph, Revision, RunPin, Selection, Source, read_bytes
+from .draft import (
+    Draft,
+    Paragraph,
+    ReplicateDeclaration,
+    Revision,
+    RunPin,
+    Selection,
+    Source,
+    read_bytes,
+)
 from .eligibility import ExclusionReason, NoValue, cohort_reason, summary_reason
 
 
@@ -27,7 +36,7 @@ class Unit(BaseModel):
     whole_plot_label: str | None = None
     sample_role: Literal["treatment", "control", "blank", "unclassified"]
     design_role: str
-    replicate_kind: str
+    replicate_kind: Literal["grouped", "independent", "unspecified"]
     replicate_group: str | None
     conditions: list[Condition]
 
@@ -202,6 +211,10 @@ class Study(BaseModel):
                 raise ValueError(f"Run {row.id} has a current value without a number")
             observations.append(
                 Observation(
+                    declaration=ReplicateDeclaration(
+                        kind=row.unit.replicate_kind if row.unit else "unplanned",
+                        group=row.unit.replicate_group if row.unit else None,
+                    ),
                     run_id=row.id,
                     data_revision=row.data_revision,
                     analysis_run_id=cell.analysis_run_id,

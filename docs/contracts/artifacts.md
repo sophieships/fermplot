@@ -14,6 +14,23 @@ Five closed artifact kinds exist:
 - **`effects:v1`:** frozen Effects fit or refusal for one active response.
 - **`markdown:v1`:** structured heading/paragraph/list narrative with explicit `citation` nodes pinning exact `materialization_id` and payload hashes.
 
+### Check a result
+
+A workspace viewer can post a saved materialization ID or an experiment ID and a version 1
+draft string to `POST /api/artifacts/review`. Delegated credentials cannot call this route.
+The draft contains a question, author intent, text and citations, selection records and two
+fixed requests. Its optional replicate declarations describe what the author saw. They do
+not set the study design. The server accepts up to 256 KiB of draft JSON.
+
+One read-only snapshot supplies the treatment statistic and the inputs to Effects. A saved
+statistic keeps its block and role limits. The fit uses the whole current study. When run
+membership differs, the default preview keeps the original selection for the statistic and
+omits the fit. Missing runs prevent replay. An explicit `whole_current` request previews
+today's membership separately.
+
+A draft carries no original computed values. Each citation
+needs a single matching treatment in the requested result. A review creates no saved evidence.
+
 ### Canonical JSON and freshness
 
 All new digests use `ARTIFACT_V1` (`artifact-canonical-json-1` in `backend/app/core/digests.py`): UTF-8, sorted keys, preserved array order, finite numbers only, `-0.0` normalized to `0`, and embedded schema version.

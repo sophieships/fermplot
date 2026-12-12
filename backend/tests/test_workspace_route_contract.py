@@ -63,6 +63,7 @@ BATCH_GUARD_HIDDEN_CODES = {
     "POST /api/scientific-queries": "not_found",
     "POST /api/scientific-queries/estimate": "not_found",
     "POST /api/artifacts/preview": "not_found",
+    "POST /api/artifacts/review": "not_found",
     "POST /api/templates/{key}/preview": "not_found",
 }
 
@@ -100,6 +101,7 @@ def test_every_read_operation_has_one_scope_classification():
         "POST /api/scientific-queries",
         "POST /api/scientific-queries/estimate",
         "POST /api/artifacts/preview",
+        "POST /api/artifacts/review",
         "POST /api/templates/{key}/preview",
         "POST /api/source-files/{source_file_id}/preview",
         "POST /api/source-files/{source_file_id}/series",

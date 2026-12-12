@@ -231,6 +231,7 @@
   "POST /api/response-jobs/{job_id}/cancel": "workspace_scientist",
   "GET /api/artifact-kinds": "authenticated",
   "POST /api/artifacts/preview": "workspace_viewer",
+  "POST /api/artifacts/review": "workspace_viewer",
   "GET /api/artifacts": "workspace_viewer",
   "POST /api/artifacts": "workspace_technician",
   "GET /api/artifacts/{artifact_id}": "workspace_viewer",

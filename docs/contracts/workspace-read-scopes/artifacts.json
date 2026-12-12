@@ -1,6 +1,7 @@
 {
   "GET /api/artifact-kinds": {"scope": "global", "owner": "code-owned artifact kind registry", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "POST /api/artifacts/preview": {"scope": "workspace", "owner": "Run.workspace_id and Experiment.workspace_id -> selected scientific records", "access_path": "workspace_batch_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
+  "POST /api/artifacts/review": {"scope": "workspace", "owner": "ArtifactMaterialization.workspace_id and Experiment.workspace_id -> retained study evidence", "access_path": "workspace_batch_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/artifacts": {"scope": "workspace", "owner": "Artifact.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"semantics": "foreign_rows_excluded"}},
   "GET /api/artifacts/{artifact_id}": {"scope": "workspace", "owner": "Artifact.workspace_id", "access_path": "workspace_query_filter", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
   "GET /api/artifacts/{artifact_id}/versions": {"scope": "workspace", "owner": "Artifact.workspace_id -> ArtifactVersion.workspace_id", "access_path": "workspace_parent_guard", "permission": "workspace_viewer", "hidden_behavior": {"status": 404, "code": "not_found"}},
