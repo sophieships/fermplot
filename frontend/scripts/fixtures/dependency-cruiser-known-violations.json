@@ -281,15 +281,6 @@
   {
     "type": "dependency",
     "from": "src/features/data-library/data-library-view.tsx",
-    "to": "src/features/upload/components/ingestion-status.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/data-library/data-library-view.tsx",
     "to": "src/features/upload/components/job-output.tsx",
     "rule": {
       "severity": "error",

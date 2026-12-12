@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,7 +12,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
-import { IngestionStatus } from '@/features/upload';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';

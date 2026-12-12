@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { Suspense } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -26,6 +27,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { CommandError, LazyRevisionReview } from '@/features/upload';
 import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
@@ -33,9 +35,50 @@ import { profileRepairLink } from '@/lib/profile-repair-link';
 import { humanizeCode } from '@/lib/status';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useRetireProfile, useSourceProfile } from './hooks/use-source-profiles';
+import {
+  useRetireProfile,
+  useSourceProfile,
+  useSourceProfileRevision,
+} from './hooks/use-source-profiles';
 
 export { SourceProfileRepairView } from './source-profile-repair-view';
+
+function PendingReview({ profile, revisionId }: { profile: SourceProfile; revisionId: string }) {
+  const entry = profile.revisions.find((row) => row.id === revisionId);
+  const approved = profile.revisions.find(
+    (row) => row.state === 'approved' && entry && row.revision_number < entry.revision_number
+  );
+  const current = useSourceProfileRevision(profile.id, revisionId);
+  const previous = useSourceProfileRevision(profile.id, approved?.id);
+  if (!entry) return <CommandError error="Revision unavailable. Check profile history." />;
+  if (entry.state !== 'proposed')
+    return (
+      <Alert>
+        <AlertDescription>
+          Revision {entry.revision_number} {entry.state} by {entry.decided_by}.
+        </AlertDescription>
+      </Alert>
+    );
+  const failed = [current, previous].find((query) => query.isError);
+  if (failed) return <LoadError error={failed.error} onRetry={() => void failed.refetch()} />;
+  if (!current.data || (approved && !previous.data)) return <Skeleton className="h-40" />;
+  if (
+    current.data.id !== revisionId ||
+    current.data.profile_id !== profile.id ||
+    current.data.state !== 'proposed'
+  ) {
+    return <CommandError error="Reload profile history to check the revision." />;
+  }
+  return (
+    <LazyRevisionReview
+      revision={current.data}
+      previous={previous.data}
+      superseded={profile.revisions.some(
+        (row) => row.state === 'approved' && row.revision_number > entry.revision_number
+      )}
+    />
+  );
+}
 
 function rulesStale(revision: SourceProfile['revisions'][number]): boolean {
   return revision.state === 'approved' && revision.stale_rules.length > 0;
@@ -100,8 +143,14 @@ function Retire({ profile }: { profile: SourceProfile }) {
   );
 }
 
-export default function SourceProfileView({ profileId }: { profileId: string }) {
-  const { principal } = useCurrentUser();
+export default function SourceProfileView({
+  profileId,
+  revisionId,
+}: {
+  profileId: string;
+  revisionId?: string;
+}) {
+  const { principal, scopeKey } = useCurrentUser();
   const query = useSourceProfile(profileId);
   usePublishBreadcrumbTitle(query.data?.name);
 
@@ -123,6 +172,15 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
           actions={canWrite && <Retire profile={profile} />}
         />
         {loadError}
+        {revisionId && canWrite && !loadError && (
+          <Suspense fallback={<Skeleton className="h-40" />}>
+            <PendingReview
+              key={`${scopeKey}:${revisionId}`}
+              profile={profile}
+              revisionId={revisionId}
+            />
+          </Suspense>
+        )}
         <Table>
           <TableHeader>
             <TableRow>
@@ -165,6 +223,17 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
                 </TableCell>
                 {canWrite && (
                   <TableCell className="space-x-2 text-right">
+                    {revision.state === 'proposed' && (
+                      <Button asChild variant="outline" size="sm">
+                        <Link
+                          to="/data-library/source-profiles/$id"
+                          params={{ id: profile.id }}
+                          search={{ revision: revision.id }}
+                        >
+                          Review
+                        </Link>
+                      </Button>
+                    )}
                     {rulesStale(revision) &&
                       (revision.id === profile.latest_approved_revision_id ||
                         revision.pinned_source_count > 0) && (

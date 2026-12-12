@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from '@tanstack/react-query';
+import { queryOptions, skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDurableCommand } from '@/hooks/use-durable-command';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
@@ -60,6 +60,22 @@ function splitRefusal(failure: unknown, onRows: (refused: Refused) => void): Com
   return plainUploadRefusal(failure);
 }
 
+export function seriesOptions(
+  scopeKey: string,
+  stagedId: string | null,
+  profile: LayoutFields | null
+) {
+  return queryOptions({
+    queryKey: ['source-file-series', scopeKey, stagedId, profile],
+    queryFn:
+      stagedId && profile
+        ? ({ signal }) => sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal })
+        : skipToken,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+}
+
 /** Lists a staged file's series under a profile, pairs each with a place, splits and follows it. */
 export function useLayoutSplit(
   stagedId: string,
@@ -102,14 +118,7 @@ export function useLayoutSplit(
     queryFn: readStaged ? ({ signal }) => sourceFilesAPI.get(stagedId, { signal }) : skipToken,
     retry: false,
   });
-  const listing = useQuery({
-    queryKey: ['source-file-series', scopeKey, stagedId, profile],
-    queryFn: readStaged
-      ? ({ signal }) => sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal })
-      : skipToken,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
+  const listing = useQuery(seriesOptions(scopeKey, readStaged ? stagedId : null, profile));
   const outcome = useQuery({
     queryKey: ['source-file-split', scopeKey, splitId],
     queryFn:

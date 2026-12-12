@@ -1,5 +1,5 @@
 {
- "commit": "22db22eccf80eb8ae0a5fb5c03cb27801e9997e2",
+ "commit": "53378aa71b898196fddab98b6cdf93597d1fc1c4",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 0,
@@ -13,7 +13,7 @@
   "frontend.helper_text_suppressions": 30,
   "repo.over_cap_files": 100,
   "backend.type_errors": 0.0,
-  "frontend.cross_feature_imports": 75,
+  "frontend.cross_feature_imports": 74,
   "backend.test_type_errors": 1816.0,
   "frontend.route_js_budget_bytes": 8895202
  },
@@ -29,6 +29,6 @@
   "review_rules_allowlist": 3,
   "doc_style_exempt": 0,
   "depcruise_ignores": 8,
-  "cross_feature_import_edges": 75
+  "cross_feature_import_edges": 74
  }
 }

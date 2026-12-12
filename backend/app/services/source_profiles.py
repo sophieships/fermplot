@@ -437,6 +437,13 @@ def decide_revision(
     _proposed(revision)
     approval_epoch = None
     if approval is not None:
+        newer = select(SourceProfileRevision.id).where(
+            SourceProfileRevision.profile_id == profile.id,
+            SourceProfileRevision.state == _APPROVED,
+            SourceProfileRevision.revision_number > revision.revision_number,
+        )
+        if db.scalar(newer.exists().select()) is True:
+            raise Refusal(RefusalKind.CONFLICT, "source_profile_revision_superseded")
         approval_epoch = read_catalog_epoch(db)
         rules = revision_rules(revision)
         refuse_stale(db, rules)

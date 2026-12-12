@@ -121,5 +121,6 @@ export function answerProfileCommands(api: ProfilesDouble, layout: LayoutFields 
     layout,
     channels: {},
     sample_order: null,
+    example_source_file_id: null,
   } satisfies SourceProfileRevision);
 }

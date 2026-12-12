@@ -53,8 +53,8 @@ help:
 	@echo "  make intake-public-set     Download and verify the public intake files into"
 	@echo "                             backend/generated-data/ and report the plain CSV parser and the proposer per file"
 	@echo "                             and the workbook reader per sheet; not in CI"
-	@echo "  make proposer-score        Score the layout proposer against the synthetic layouts'"
-	@echo "                             and stress fixtures' answer profiles; not in CI"
+	@echo "  make proposer-score        Score deterministic or saved drafts and held-out exports"
+	@echo "                             (DRAFTS=JSONL, LEDGER=JSONL, INPUTS=DIR); not in CI"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -197,7 +197,7 @@ intake-public-set:
 
 proposer-score:
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -I scripts/proposer_score.py
+	cd backend && UV_NO_SYNC=1 uv run python -I scripts/proposer_score.py $(if $(DRAFTS),--drafts "$(abspath $(DRAFTS))") $(if $(LEDGER),--ledger "$(abspath $(LEDGER))") $(if $(INPUTS),--inputs "$(abspath $(INPUTS))")
 
 ci-performance:
 	$(BACKEND_SYNC)

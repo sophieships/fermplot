@@ -41,7 +41,7 @@ from app.core.layout_profile import (
     propose_workbook,
     survey_workbook,
 )
-from tests.layout_profile_fixtures import reach
+from tests.layout_profile_fixtures import attempt_survey, reach
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LEDGER = Path(__file__).with_name("intake_public_set.jsonl")
@@ -257,13 +257,6 @@ def reached(data: bytes, survey: Survey | LayoutRefusal, plan: SheetPlan) -> str
     return f"refused `{drafted.code}`" if isinstance(drafted, LayoutRefusal) else how
 
 
-def _survey(data: bytes) -> Survey | LayoutRefusal:
-    try:
-        return survey_workbook(data)
-    except LayoutRefusal as refusal:
-        return refusal
-
-
 def _report_workbooks(plans: list[SheetPlan], paths: dict[str, Path]) -> None:
     print()
     print("| Workbook | Sheet | Series | Workbook reader | Table reached |")
@@ -274,7 +267,7 @@ def _report_workbooks(plans: list[SheetPlan], paths: dict[str, Path]) -> None:
         outcome = table = "not verified"
         if path is not None:
             data = path.read_bytes()
-            survey = surveys.setdefault(plan.file, _survey(data))
+            survey = surveys.setdefault(plan.file, attempt_survey(data))
             outcome, table = workbook_reader(data, plan), reached(data, survey, plan)
         name = PurePosixPath(plan.file).name
         series = plan.profile.series if plan.profile else None
