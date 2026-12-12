@@ -31,6 +31,9 @@ Rules governing how uploaded files are parsed into timestamps, elapsed hours, ve
 
 A **source profile** pairs a grammar-1 layout profile with optional channel rules (`metric` binding or `ignore_reason`) as numbered immutable revisions.
 
-- Revisions move once from `proposed` to `approved` or `rejected` against the reviewed preview digest (database triggers enforce immutability; retired profiles cannot advance).
+- A pending revision links to an unexpired staged copy of its example in the same workspace by SHA-256. When no copy remains, the reviewer can stage the same bytes again.
+- A technician or higher can decide a proposed revision once. Approval requires a human session, the example bytes, and the digest of a successful preview of that revision with its rules and time zone. A newer approved revision prevents approval of an older proposal. Rejection leaves the latest approval in place. Retired profiles cannot advance.
+- The preview identifies the layout actually read by its fingerprint. For stacked files, sampled rows identify the selected block, other read blocks, declared unread blocks, and lines outside the blocks. The sample covers the first 20 lines and the selected header through the first 20 data lines.
+- A second export previews the same layout and rules independently. Its digest cannot authorize the original approval. Review and approval leave ingestion to the upload or batch command.
 - Approved profiles match incoming uploads by layout fingerprint; a sole match preselects in upload review.
 - Staged multi-run files can be inspected, previewed, and split into per-run sources atomically before ingestion.

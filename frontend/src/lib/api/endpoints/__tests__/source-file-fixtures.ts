@@ -367,6 +367,7 @@ export function previewOf(patch: Partial<SourceFilePreview> = {}): SourceFilePre
     id: STAGED_ID,
     sha256: 'a'.repeat(64),
     profile_digest: 'b'.repeat(64),
+    layout_fingerprint: 'layout-v1:example',
     preview_digest: 'd'.repeat(64),
     series: [],
     accounting: null,
@@ -396,6 +397,7 @@ export function previewAccounting(
     hidden_rows: null,
     sheet_hidden: null,
     rows_outside_block: null,
+    block_sample: [],
     ...patch,
   };
 }

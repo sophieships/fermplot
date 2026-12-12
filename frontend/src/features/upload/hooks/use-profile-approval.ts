@@ -23,6 +23,35 @@ export function fileKindOf(layout: LayoutFields): FileKind {
   return layout.target === 'samples' ? 'assay' : 'timeseries';
 }
 
+type Approval = Parameters<typeof sourceProfilesAPI.approve>[2];
+
+export function useProfileDecision() {
+  const { scopeKey } = useCurrentUser();
+  const command = useReceiptCommand<SourceProfileReceipt>({
+    invalidate: [
+      ['source-profiles', scopeKey],
+      ['source-profile-revision', scopeKey],
+    ],
+    refusal: uploadRefusal('decideSourceProfile', {
+      not_found: 'Check profile history or restage the original example.',
+      preview_digest_mismatch: 'The preview changed. Preview the example again before approving.',
+    }),
+  });
+
+  function decide({ profileId, revisionId }: Proposed, approval: Approval | null) {
+    const operation = approval
+      ? 'source_profiles.approve_revision'
+      : 'source_profiles.reject_revision';
+    return command.run(commandSignature(operation, [profileId, revisionId, approval]), (key) =>
+      approval
+        ? sourceProfilesAPI.approve(profileId, revisionId, approval, key)
+        : sourceProfilesAPI.reject(profileId, revisionId, key)
+    );
+  }
+
+  return { ...command, decide };
+}
+
 /**
  * Proposes a revision on a staged example file and approves it with the preview digest a
  * person saw. A step that committed is not sent again when a later one is retried.
@@ -33,11 +62,11 @@ export function useProfileApproval(stagedId: string | null) {
     invalidate: [['source-profiles', scopeKey]],
     refusal: uploadRefusal('approveSourceProfile'),
   });
+  const decision = useProfileDecision();
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
   const created = useRef<{ profileId: string; body: string } | null>(null);
   const proposed = useRef(new Map<string, Proposed>());
-  const approved = useRef<string | null>(null);
   const etags = useRef(new Map<string, string>());
 
   async function read<T>(operation: string, load: () => Promise<T>): Promise<T | null> {
@@ -111,14 +140,12 @@ export function useProfileApproval(stagedId: string | null) {
     setReadError(null);
     const revision = await propose(target, { ...proposal, source_file_id: stagedId });
     if (revision === null) return null;
-    if (approved.current !== revision.revisionId) {
-      const body = { preview_digest: previewDigest, source_file_id: stagedId };
-      const receipt = await command.run(
-        commandSignature('source_profiles.approve_revision', [revision.revisionId, body]),
-        (key) => sourceProfilesAPI.approve(revision.profileId, revision.revisionId, body, key)
-      );
+    if (decision.receipt?.result.id !== revision.revisionId) {
+      const receipt = await decision.decide(revision, {
+        preview_digest: previewDigest,
+        source_file_id: stagedId,
+      });
       if (receipt === null) return null;
-      approved.current = revision.revisionId;
     }
     return revision.revisionId;
   }
@@ -136,8 +163,8 @@ export function useProfileApproval(stagedId: string | null) {
     approve,
     kindOf,
     profileCreated: created.current !== null,
-    busy: command.busy || reading,
-    error: readError ?? command.error,
+    busy: command.busy || decision.busy || reading,
+    error: readError ?? command.error ?? decision.error,
   };
 }
 

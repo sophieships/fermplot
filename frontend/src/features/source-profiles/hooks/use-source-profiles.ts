@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
@@ -34,11 +34,13 @@ export function useSourceProfile(profileId: string) {
   });
 }
 
-export function useSourceProfileRevision(profileId: string, revisionId: string) {
+export function useSourceProfileRevision(profileId: string, revisionId: string | undefined) {
   const { scopeKey } = useCurrentUser();
   return useQuery({
     queryKey: ['source-profile-revision', scopeKey, profileId, revisionId],
-    queryFn: ({ signal }) => sourceProfilesAPI.revision(profileId, revisionId, { signal }),
+    queryFn: revisionId
+      ? ({ signal }) => sourceProfilesAPI.revision(profileId, revisionId, { signal })
+      : skipToken,
     retry: retryUnlessRefused,
   });
 }

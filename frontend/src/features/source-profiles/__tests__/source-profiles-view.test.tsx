@@ -179,7 +179,11 @@ describe('source profile detail', () => {
       within(second)
         .getAllByRole('cell')
         .map((cell) => cell.textContent)
-    ).toEqual(['2', 'Proposed', '0', expect.stringContaining('Sam Tech'), '', '']);
+    ).toEqual(['2', 'Proposed', '0', expect.stringContaining('Sam Tech'), '', 'Review']);
+    expect(within(second).getByRole('link', { name: 'Review' })).toHaveAttribute(
+      'href',
+      `/data-library/source-profiles/${PROFILE_ID}?revision=99999999-9999-4999-8999-999999999990`
+    );
     expect(
       within(first)
         .getAllByRole('cell')

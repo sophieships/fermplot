@@ -131,6 +131,19 @@ export const sourceProfilesAPI = {
       config
     ),
 
+  reject: (profileId: string, revisionId: string, key: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'post',
+      '/api/source-profiles/{profile_id}/revisions/{revision_id}/reject',
+      {
+        params: {
+          path: { profile_id: profileId, revision_id: revisionId },
+          header: { 'Idempotency-Key': key },
+        },
+      },
+      { ...config, body: undefined }
+    ),
+
   retire: (profileId: string, key: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',

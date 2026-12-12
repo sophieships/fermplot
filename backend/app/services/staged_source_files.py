@@ -242,6 +242,22 @@ def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead
     )
 
 
+def first_staged_files(db: Session, workspace_id: UUID, digests: set[str]) -> dict[str, UUID]:
+    """Return the earliest unexpired copy of each checksum in this workspace."""
+    return {
+        sha256: staged_id
+        for sha256, staged_id in db.execute(
+            select(StagedSourceFile.sha256, StagedSourceFile.id)
+            .where(
+                *_listed(db, workspace_id, None),
+                StagedSourceFile.sha256.in_(digests),
+            )
+            .ext(distinct_on(StagedSourceFile.sha256))
+            .order_by(StagedSourceFile.sha256, StagedSourceFile.created_at, StagedSourceFile.id)
+        )
+    }
+
+
 def staged_duplicates(
     db: Session, workspace_id: UUID, rows: Sequence[StagedSourceFile]
 ) -> dict[UUID, StagedDuplicate]:
@@ -250,19 +266,7 @@ def staged_duplicates(
     ingested = set(
         db.scalars(_matching_sources(workspace_id, digests).with_only_columns(DataSource.checksum))
     )
-    first = {
-        sha256: staged_id
-        for sha256, staged_id in db.execute(
-            select(StagedSourceFile.sha256, StagedSourceFile.id)
-            .where(
-                StagedSourceFile.workspace_id == workspace_id,
-                StagedSourceFile.sha256.in_(digests),
-                StagedSourceFile.expires_at > statement_time(),
-            )
-            .ext(distinct_on(StagedSourceFile.sha256))
-            .order_by(StagedSourceFile.sha256, StagedSourceFile.created_at, StagedSourceFile.id)
-        )
-    }
+    first = first_staged_files(db, workspace_id, digests)
     found: dict[UUID, StagedDuplicate] = {}
     for row in rows:
         if row.sha256 in ingested:
