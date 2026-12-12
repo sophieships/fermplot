@@ -11,6 +11,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from itertools import groupby, pairwise
+from typing import NamedTuple
 
 from app.core.composition import FormulaKind, mass_from_amount, molar_mass, read_formula
 from app.services.balance.kernel.gas_record import (
@@ -51,9 +52,16 @@ _Read = tuple[Fraction | None, Channel, str]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GasFractionRefusal(Refusal):
-    """A fraction or inlet composition outside its range, with its path in the gas form."""
+    """A fraction or stream composition outside its range, with its path in the gas form."""
 
     path: str
+
+
+class _FlowFractions(NamedTuple):
+    oxygen: float
+    carbon_dioxide: float
+    conserved: float
+    dry: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,11 +90,14 @@ class _Stream:
             (self.water, *_UPTAKE),
         ]
 
-    def per_mole(self, time: float) -> tuple[float, float, float] | GasFractionRefusal:
-        """Return oxygen, carbon dioxide and the conserved gas per mole of the stream's flow.
+    def per_mole(self, time: float) -> _FlowFractions | Refusal:
+        """Return gas fractions per mole of flow and the dry share of that flow, if known.
 
         The conserved gas is the inert gas where the stream carries one, else the remainder.
         """
+        water = None if self.water is None else linear(self.water, time)
+        if water is not None and not 0 <= water < 1:
+            return Refusal(RefusalReason.OUT_OF_RANGE, *_UPTAKE, time)
         oxygen = _at(self.oxygen, time)
         carbon_dioxide = _at(self.carbon_dioxide, time)
         inert = 0.0 if self.inert is None else _at(self.inert, time)
@@ -100,20 +111,24 @@ class _Stream:
                 return GasFractionRefusal(
                     RefusalReason.OUT_OF_RANGE, channel, species, time, path=f"{path}.{name}"
                 )
-        if self.inlet_name is not None and math.fsum((oxygen, carbon_dioxide, inert)) > 1:
+        fraction_water = water if self.fraction_basis is GasBasis.WET else None
+        fraction_sum = math.fsum((oxygen, carbon_dioxide, inert, fraction_water or 0.0))
+        if fraction_sum > 1:
             return GasFractionRefusal(RefusalReason.OUT_OF_RANGE, time_hours=time, path=path)
 
-        water = 0.0 if self.water is None else linear(self.water, time)
-        dry = 1 - water
-        to_flow_basis = (dry if self.fraction_basis is GasBasis.DRY else 1.0) / (
-            dry if self.flow_basis is GasBasis.DRY else 1.0
+        dry_share = None if water is None else 1 - water
+        flow_dry = 1.0 if self.flow_basis is GasBasis.DRY else dry_share
+        to_flow_basis = 1.0
+        if self.flow_basis is not self.fraction_basis:
+            assert dry_share is not None
+            to_flow_basis = dry_share if self.flow_basis is GasBasis.WET else 1 / dry_share
+        conserved = 1 - fraction_sum if self.inert is None else inert
+        return _FlowFractions(
+            oxygen * to_flow_basis,
+            carbon_dioxide * to_flow_basis,
+            conserved * to_flow_basis,
+            flow_dry,
         )
-        oxygen *= to_flow_basis
-        carbon_dioxide *= to_flow_basis
-        if self.inert is not None:
-            return oxygen, carbon_dioxide, to_flow_basis * inert
-        flow_water = water if self.flow_basis is GasBasis.WET else 0.0
-        return oxygen, carbon_dioxide, 1 - oxygen - carbon_dioxide - flow_water
 
 
 def _at(value: Fraction, time: float) -> float:
@@ -264,19 +279,16 @@ def _method(lines: Sequence[_Stream], outlet: _Stream, measured: bool) -> Outlet
     return None
 
 
-def uses_water(flow_basis: GasBasis, fraction_basis: GasBasis, *, remainder: bool) -> bool:
-    """Return whether converting fractions or deriving a wet remainder uses water."""
-    return flow_basis is not fraction_basis or (remainder and flow_basis is GasBasis.WET)
+def uses_water(flow_basis: GasBasis, fraction_basis: GasBasis) -> bool:
+    """Return whether measured water participates in the stream's gas calculation."""
+    return GasBasis.WET in (flow_basis, fraction_basis)
 
 
 def _used(stream: _Stream, method: OutletFlowMethod) -> _Stream:
-    water_used = uses_water(
-        stream.flow_basis, stream.fraction_basis, remainder=method is OutletFlowMethod.REMAINDER
-    )
     return replace(
         stream,
         inert=stream.inert if method is OutletFlowMethod.INERT_RATIO else None,
-        water=stream.water if water_used else None,
+        water=stream.water if uses_water(stream.flow_basis, stream.fraction_basis) else None,
     )
 
 
@@ -287,32 +299,36 @@ def _exchange(
     outlet: _Stream,
     time: float,
 ) -> CompositionRate | Refusal:
-    for stream in (*lines, outlet):
-        if stream.water is not None and not 0 <= linear(stream.water, time) < 1:
-            return Refusal(RefusalReason.OUT_OF_RANGE, *_UPTAKE, time)
     inlet = []
     for flow, line in zip(flows, lines, strict=True):
         fractions = line.per_mole(time)
-        if isinstance(fractions, GasFractionRefusal):
+        if isinstance(fractions, Refusal):
             return fractions
-        inlet.append((linear(flow, time), *fractions))
+        inlet.append((linear(flow, time), fractions))
     outlet_fractions = outlet.per_mole(time)
-    if isinstance(outlet_fractions, GasFractionRefusal):
+    if isinstance(outlet_fractions, Refusal):
         return outlet_fractions
-    oxygen_out, carbon_dioxide_out, conserved_out = outlet_fractions
+    oxygen_out, carbon_dioxide_out, conserved_out, dry_out = outlet_fractions
     if outflow is not None:
         flow_out = linear(outflow, time)
     elif conserved_out <= 0:
         return Refusal(RefusalReason.NON_POSITIVE_OUTLET_INERT, time_hours=time)
     else:
-        flow_out = math.fsum(flow * conserved for flow, _, _, conserved in inlet) / conserved_out
-    oxygen_in = math.fsum(flow * oxygen for flow, oxygen, _, _ in inlet)
-    carbon_dioxide_in = math.fsum(flow * co2 for flow, _, co2, _ in inlet)
-    flow_in = math.fsum(flow for flow, _, _, _ in inlet)
+        flow_out = math.fsum(flow * gas.conserved for flow, gas in inlet) / conserved_out
+    oxygen_in = math.fsum(flow * gas.oxygen for flow, gas in inlet)
+    carbon_dioxide_in = math.fsum(flow * gas.carbon_dioxide for flow, gas in inlet)
+    dry_flow_in = math.fsum(flow * gas.dry for flow, gas in inlet if gas.dry is not None)
+    oxygen_drop = None
+    if (
+        dry_out is not None
+        and dry_flow_in > 0
+        and all(gas.dry is not None or flow == 0 for flow, gas in inlet)
+    ):
+        oxygen_drop = oxygen_in / dry_flow_in - oxygen_out / dry_out
     return CompositionRate(
         oxygen_in - flow_out * oxygen_out,
         flow_out * carbon_dioxide_out - carbon_dioxide_in,
-        oxygen_in / flow_in - oxygen_out if flow_in > 0 else None,
+        oxygen_drop,
     )
 
 

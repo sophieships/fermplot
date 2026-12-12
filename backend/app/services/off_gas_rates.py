@@ -39,6 +39,8 @@ def _quotient(hour: float, rate: CompositionRate) -> GasPoint:
         return _point(hour, None, "oxygen_drop_below_threshold")
     if rate.our <= 0:
         return _point(hour, None, "non_positive_oxygen_uptake")
+    if drop is None:
+        return _point(hour, None, "gas_basis_unresolved")
     return _point(hour, rate.cer / rate.our, "invalid_gas_input")
 
 
