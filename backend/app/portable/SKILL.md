@@ -22,7 +22,8 @@ only some of the columns still supports inspection.
 3. For a partial page, export all home runs together within the 200-run and 16 MiB limits.
 4. Run `python -m fermplot.example matrix.json RESPONSE_ID draft.json` or use the same calls in a notebook.
 5. Run `fp validate draft.json` and rebuild a rejected draft with `study.compare`.
-6. Hand off the draft for review.
+6. In the experiment’s Results tab, choose **Open analysis draft** and select the JSON file.
+7. Check the original run set, the treatment values and the replicate declarations.
 
 Keep answers and run subsets out of requests. Use **Check this result** where available
 to verify the condition source and run selection together. Each request sent separately

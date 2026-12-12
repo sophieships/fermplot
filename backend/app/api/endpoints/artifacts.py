@@ -45,6 +45,7 @@ from app.schemas.artifacts import (
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
+from app.schemas.result_review import DraftReview, ResultReview, SavedReview
 from app.services import artifacts as service
 from app.services.artifact_catalogue import kind_catalogue, supports_async_preparation
 from app.services.artifact_requests import enqueue_request
@@ -53,6 +54,7 @@ from app.services.command_receipts import (
     CommandOutcome,
     CommandRequest,
 )
+from app.services.result_review import review_result
 
 _SPECS = TypeAdapter(ArtifactSpec)
 
@@ -92,6 +94,32 @@ def _prepares_in_background(actor: Principal, spec: ArtifactSpec) -> bool:
 def get_artifact_kinds(request: Request) -> ArtifactKindsRead:
     """Describe the immutable code-owned artifact kinds this build implements."""
     return ArtifactKindsRead(kinds=[ArtifactKindRead(**entry) for entry in kind_catalogue()])
+
+
+@router.post(
+    "/artifacts/review",
+    response_model=ResultReview,
+    operation_id="review_artifact_result",
+    responses={
+        404: {"description": "Evidence unavailable in this workspace"},
+        409: {"description": "Selection cannot be resolved"},
+        413: {"description": "Result exceeds the review limit"},
+    },
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def post_result_review(
+    request: Request,
+    body: DraftReview | SavedReview = Body(),
+    actor: Principal = Depends(require_workspace_viewer),
+    slot: PreparationSlot = Depends(admitted_preparation),
+    db: Session = Depends(get_db),
+) -> ResultReview:
+    """Check a saved result or a draft against the caller's current study."""
+    db.close()
+    result = review_result(actor, body)
+    slot.release()
+    return result
 
 
 @router.post(

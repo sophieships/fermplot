@@ -15,6 +15,8 @@ import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
 
+export type ReviewRequest = Schemas['DraftReview'] | Schemas['SavedReview'];
+export type ResultReview = Schemas['ResultReview'];
 export type ArtifactState = ArtifactRead['state'];
 export type ArtifactChoiceEvidence = Schemas['ArtifactChoiceEvidence'];
 export type DataState = ArtifactFreshness['data_state'];
@@ -81,6 +83,15 @@ const MaterializationChecks = z.looseObject({
 });
 const DetailChecks = z.looseObject({ head_materialization: MaterializationChecks.nullish() });
 const PreviewChecks = z.looseObject({ warnings: StoredWarningsSchema });
+
+export function checkResult(body: ReviewRequest, config: RequestConfig = {}) {
+  return openapiRequest(
+    'post',
+    '/api/artifacts/review',
+    { cache: 'no-store', body },
+    { ...config, schema: undefined, timeout: 90_000 }
+  );
+}
 
 export const artifactsAPI = {
   list: (params: ArtifactListParams = {}, config: RequestConfig = {}) =>

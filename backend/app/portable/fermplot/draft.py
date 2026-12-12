@@ -67,32 +67,36 @@ class Selection(Closed):
     runs: list[RunPin] = Field(min_length=1, max_length=200)
 
     def requests(self) -> dict[str, dict[str, JsonValue]]:
-        experiment = str(self.source.experiment_id)
-        response = str(self.response_id)
-        return {
-            "means": {
-                "spec": {
-                    "kind": "kpi:v1",
-                    "title": "Mean per run by treatment",
-                    "statistic": "mean",
-                    "by_treatment": True,
-                    "query": {
-                        "kind": "table",
-                        "experiment_id": experiment,
-                        "response_ids": [response],
-                    },
-                    "response_id": response,
-                }
-            },
-            "effects": {
-                "spec": {
-                    "kind": "effects:v1",
-                    "title": "Effects by independent unit",
+        return comparison_requests(self.source.experiment_id, self.response_id)
+
+
+def comparison_requests(experiment_id: UUID, response_id: UUID) -> dict[str, dict[str, JsonValue]]:
+    experiment = str(experiment_id)
+    response = str(response_id)
+    return {
+        "means": {
+            "spec": {
+                "kind": "kpi:v1",
+                "title": "Mean per run by treatment",
+                "statistic": "mean",
+                "by_treatment": True,
+                "query": {
+                    "kind": "table",
                     "experiment_id": experiment,
-                    "response_id": response,
-                }
-            },
-        }
+                    "response_ids": [response],
+                },
+                "response_id": response,
+            }
+        },
+        "effects": {
+            "spec": {
+                "kind": "effects:v1",
+                "title": "Effects by independent unit",
+                "experiment_id": experiment,
+                "response_id": response,
+            }
+        },
+    }
 
 
 class MeanCitation(Closed):
@@ -134,7 +138,12 @@ class Draft(Closed):
             self.selection.active_plan_id is None or not bool(self.selection.active_plan_digest)
         ):
             raise ValueError("Planned intent requires an active analysis plan.")
-        if self.requests != self.selection.requests():
+        means = self.requests.get("means", {}).get("spec")
+        if (
+            self.requests != self.selection.requests()
+            or not isinstance(means, dict)
+            or means.get("by_treatment") is not True
+        ):
             raise ValueError(
                 "Rebuild requests with study.compare(). Supply neither answers nor run subsets."
             )
@@ -142,7 +151,12 @@ class Draft(Closed):
 
     @classmethod
     def read(cls, path: str | Path) -> Self:
-        data = read_bytes(path, DRAFT_BYTES)
+        return cls.parse_bytes(read_bytes(path, DRAFT_BYTES))
+
+    @classmethod
+    def parse_bytes(cls, data: bytes) -> Self:
+        if len(data) > DRAFT_BYTES:
+            raise ValueError("Review draft exceeds 256 KiB.")
         # JSON decoders otherwise keep only the last of two requests with the same key.
         json.loads(data, object_pairs_hook=_distinct)
         return cls.model_validate_json(data)

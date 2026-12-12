@@ -29,6 +29,7 @@ import {
   useStudyReferences,
   useStudySummary,
 } from '../hooks/use-study-results';
+import { CheckResult } from './check-result';
 import { DesignUnavailable } from './design-controls';
 import { MatrixFilterReport } from './matrix-filter-report';
 import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
@@ -167,7 +168,10 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
 
   return (
     <section aria-label="Prepared results" className="min-w-0 space-y-4">
-      <h2 className="text-base font-medium">Prepared results</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-medium">Prepared results</h2>
+        {capabilities.can('artifacts.preview') && <CheckResult experimentId={experiment.id} />}
+      </div>
       {refresh.updated.size > 0 && (
         <p role="status" className="text-success text-sm">
           Results updated.

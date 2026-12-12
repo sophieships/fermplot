@@ -10653,6 +10653,33 @@
         "title": "DeviationNoteRequest",
         "type": "object"
       },
+      "DraftReview": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_json": {
+            "maxLength": 262144,
+            "minLength": 1,
+            "title": "Draft Json",
+            "type": "string"
+          },
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "whole_current": {
+            "default": false,
+            "title": "Whole Current",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "draft_json"
+        ],
+        "title": "DraftReview",
+        "type": "object"
+      },
       "DryWeightFactorRange": {
         "description": "The span and row count of published factors at 600 nm.",
         "properties": {
@@ -11425,6 +11452,44 @@
           "high"
         ],
         "title": "EffectsCell",
+        "type": "object"
+      },
+      "EffectsCitation": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "estimate",
+              "units",
+              "low",
+              "high"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Levels",
+            "type": "array"
+          },
+          "request": {
+            "const": "effects",
+            "title": "Request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "field",
+          "levels"
+        ],
+        "title": "EffectsCitation",
         "type": "object"
       },
       "EffectsConfirmation": {
@@ -18632,6 +18697,247 @@
         "title": "KindedRunEventSummary",
         "type": "object"
       },
+      "KpiContributor": {
+        "additionalProperties": false,
+        "description": "One eligible run whose retained scalar contributed to the reported value.\n\n``run_label``, ``sample_role`` and ``block_label`` are the run's name and planned unit\nas they stood at capture; a null role means the run had no planned unit. A KPI frozen\nbefore contributors carried them leaves them out, and serializes without them so its\nstored payload hash still holds.",
+        "properties": {
+          "analysis_result_id": {
+            "format": "uuid",
+            "title": "Analysis Result Id",
+            "type": "string"
+          },
+          "analysis_run_id": {
+            "format": "uuid",
+            "title": "Analysis Run Id",
+            "type": "string"
+          },
+          "block_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Label"
+          },
+          "input_manifest_id": {
+            "format": "uuid",
+            "title": "Input Manifest Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Label"
+          },
+          "sample_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "treatment",
+                  "control",
+                  "blank",
+                  "unclassified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Role"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "run_id",
+          "value",
+          "analysis_run_id",
+          "analysis_result_id",
+          "input_manifest_id"
+        ],
+        "title": "KpiContributor",
+        "type": "object"
+      },
+      "KpiPayload": {
+        "additionalProperties": false,
+        "description": "One named statistic, its declared scope, denominators and contributing pins.",
+        "properties": {
+          "all_blocks": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All Blocks"
+          },
+          "block_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Label"
+          },
+          "candidate_count": {
+            "minimum": 0.0,
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "contributors": {
+            "items": {
+              "$ref": "#/components/schemas/KpiContributor"
+            },
+            "title": "Contributors",
+            "type": "array"
+          },
+          "eligible_count": {
+            "minimum": 0.0,
+            "title": "Eligible Count",
+            "type": "integer"
+          },
+          "exclusions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Exclusions",
+            "type": "object"
+          },
+          "kind": {
+            "const": "kpi:v1",
+            "title": "Kind",
+            "type": "string"
+          },
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "response_label": {
+            "title": "Response Label",
+            "type": "string"
+          },
+          "sample_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "treatment",
+                  "control",
+                  "blank",
+                  "unclassified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Role"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "statistic": {
+            "enum": [
+              "run_count",
+              "minimum",
+              "median",
+              "maximum",
+              "mean",
+              "eligible_count",
+              "candidate_count",
+              "below_range_count",
+              "within_range_count",
+              "above_range_count"
+            ],
+            "title": "Statistic",
+            "type": "string"
+          },
+          "treatments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/KpiTreatment"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Treatments"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "kind",
+          "response_id",
+          "response_label",
+          "objective",
+          "statistic",
+          "block_label",
+          "sample_role",
+          "value",
+          "unit_symbol",
+          "candidate_count",
+          "eligible_count",
+          "exclusions",
+          "contributors"
+        ],
+        "title": "KpiPayload",
+        "type": "object"
+      },
       "KpiSpec-Input": {
         "additionalProperties": false,
         "description": "One approved summary statistic of one response, scoped by block and role.\n\n``statistic`` names a value the prepared study summary already computes. There is no\nexpression, formula or second calculator: the artifact selects a published number\nand pins the scalars that contributed to it.",
@@ -18811,6 +19117,78 @@
           "sample_role"
         ],
         "title": "KpiSpec",
+        "type": "object"
+      },
+      "KpiTreatment": {
+        "additionalProperties": false,
+        "description": "A treatment's statistic and the eligible runs that supplied it.",
+        "properties": {
+          "eligible_count": {
+            "minimum": 0.0,
+            "title": "Eligible Count",
+            "type": "integer"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/KpiTreatmentLevel"
+            },
+            "minItems": 1,
+            "title": "Levels",
+            "type": "array"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "levels",
+          "value",
+          "eligible_count",
+          "run_ids"
+        ],
+        "title": "KpiTreatment",
+        "type": "object"
+      },
+      "KpiTreatmentLevel": {
+        "additionalProperties": false,
+        "description": "The captured level of one factor in a treatment.",
+        "properties": {
+          "factor_name": {
+            "title": "Factor Name",
+            "type": "string"
+          },
+          "factor_version_id": {
+            "format": "uuid",
+            "title": "Factor Version Id",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          }
+        },
+        "required": [
+          "factor_version_id",
+          "factor_name",
+          "level"
+        ],
+        "title": "KpiTreatmentLevel",
         "type": "object"
       },
       "LibraryEntryRead": {
@@ -19543,6 +19921,42 @@
           "direction"
         ],
         "title": "MatrixResponseSort",
+        "type": "object"
+      },
+      "MeanCitation": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "value",
+              "eligible_count"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Levels",
+            "type": "array"
+          },
+          "request": {
+            "const": "means",
+            "title": "Request",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "field",
+          "levels"
+        ],
+        "title": "MeanCitation",
         "type": "object"
       },
       "MeasurementSelectionRequest": {
@@ -27307,6 +27721,40 @@
         "title": "ReplayOutcome",
         "type": "string"
       },
+      "ReplicateDeclaration": {
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "kind": {
+            "enum": [
+              "grouped",
+              "independent",
+              "unspecified",
+              "unplanned"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "group"
+        ],
+        "title": "ReplicateDeclaration",
+        "type": "object"
+      },
       "ReportPublicationDetail": {
         "additionalProperties": false,
         "description": "One edition with its complete frozen manifest exactly as stored.",
@@ -30404,6 +30852,132 @@
         "title": "RestoreExperiment",
         "type": "object"
       },
+      "ResultReview": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "condition_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Kind"
+          },
+          "effects": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseEffects"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "experiment_name": {
+            "title": "Experiment Name",
+            "type": "string"
+          },
+          "kpi": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KpiPayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "original": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Original",
+            "type": "array"
+          },
+          "outside": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Outside",
+            "type": "object"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "response_label": {
+            "title": "Response Label",
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "whole_current": {
+            "title": "Whole Current",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "experiment_name",
+          "response_id",
+          "response_label",
+          "note",
+          "changes",
+          "original",
+          "outside",
+          "missing",
+          "whole_current",
+          "condition_kind",
+          "runs",
+          "kpi",
+          "effects"
+        ],
+        "title": "ResultReview",
+        "type": "object"
+      },
       "RetainedAccounting": {
         "additionalProperties": false,
         "description": "Each evaluator-consumed observation occupies exactly one primary bucket.",
@@ -32527,6 +33101,211 @@
           "reason"
         ],
         "title": "ReverseActionRequest",
+        "type": "object"
+      },
+      "ReviewNote": {
+        "additionalProperties": false,
+        "properties": {
+          "intent": {
+            "enum": [
+              "planned",
+              "exploratory"
+            ],
+            "title": "Intent",
+            "type": "string"
+          },
+          "narrative": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "effects": "#/components/schemas/EffectsCitation",
+                      "means": "#/components/schemas/MeanCitation"
+                    },
+                    "propertyName": "request"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MeanCitation"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EffectsCitation"
+                    }
+                  ]
+                }
+              ]
+            },
+            "title": "Narrative",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "intent",
+          "narrative"
+        ],
+        "title": "ReviewNote",
+        "type": "object"
+      },
+      "ReviewRun": {
+        "additionalProperties": false,
+        "properties": {
+          "analysis_result_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Result Id"
+          },
+          "analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Run Id"
+          },
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "draft_declaration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplicateDeclaration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exclusion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exclusion"
+          },
+          "freshness": {
+            "title": "Freshness",
+            "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "input_manifest_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Manifest Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "replicate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicate"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "name",
+          "replicate",
+          "group",
+          "draft_declaration",
+          "block",
+          "role",
+          "exclusion",
+          "freshness",
+          "reasons",
+          "analysis_run_id",
+          "analysis_result_id",
+          "input_manifest_id",
+          "changes"
+        ],
+        "title": "ReviewRun",
         "type": "object"
       },
       "RoleStatistics": {
@@ -38412,6 +39191,26 @@
           "cells"
         ],
         "title": "SampleRowRead",
+        "type": "object"
+      },
+      "SavedReview": {
+        "additionalProperties": false,
+        "properties": {
+          "materialization_id": {
+            "format": "uuid",
+            "title": "Materialization Id",
+            "type": "string"
+          },
+          "whole_current": {
+            "default": false,
+            "title": "Whole Current",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "materialization_id"
+        ],
+        "title": "SavedReview",
         "type": "object"
       },
       "ScalarCensoringBounds": {
@@ -53070,6 +53869,188 @@
           }
         },
         "summary": "Post Artifact Preview",
+        "tags": [
+          "artifacts"
+        ]
+      }
+    },
+    "/api/artifacts/review": {
+      "post": {
+        "description": "Check a saved result or a draft against the caller's current study.",
+        "operationId": "review_artifact_result",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DraftReview"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SavedReview"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "Evidence unavailable in this workspace"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "Selection cannot be resolved"
+          },
+          "413": {
+            "description": "Result exceeds the review limit"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_artifact_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_artifact_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Result Review",
         "tags": [
           "artifacts"
         ]
