@@ -83,6 +83,8 @@ def test_another_workspaces_profile_is_not_found_on_every_route(profiling, clien
     assert [(row.status_code, row.json()) for row in hidden] == [NOT_FOUND] * len(hidden)
     assert (listed.status_code, listed.json()["items"]) == (200, [])
     owner = profiling.session()
+    review = client.get(f"{profile}/revisions/{revision}", headers=owner)
+    assert review.json()["example_source_file_id"] == example
     foreign_example = _decide(
         client, owner, profile_id, revision, preview_digest="0" * 64, source_file_id=own
     )

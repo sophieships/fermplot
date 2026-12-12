@@ -50,7 +50,9 @@ export function splitLayout(profile: LayoutFields): LayoutFields | null {
   const keyed = columns.some(
     (role) => isRecord(role) && (role.role === 'series_key' || typeof role.series === 'string')
   );
-  return profile.target === 'timeseries' && keyed ? { ...profile, series: null } : null;
+  return profile.target === 'timeseries' && (keyed || profile.blocks)
+    ? { ...profile, series: null }
+    : null;
 }
 
 function placeKey(place: SplitPlace, runsShared: boolean): string | null {

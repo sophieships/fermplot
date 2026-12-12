@@ -219,6 +219,8 @@ def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, cli
         204,
     }
 
+    url = f"/api/source-profiles/{profile_id}/revisions/{revision['id']}"
+    assert client.get(url, headers=headers).json()["example_source_file_id"] is None
     other = _staged(client, headers, "other.csv", PLAIN_CSV.replace(b"0.2", b"0.3"))
     refused = _decide(
         client,
@@ -234,6 +236,7 @@ def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, cli
         "example_sha256": sha256_hex(PLAIN_CSV),
     }
     again = _staged(client, headers, "renamed.csv", PLAIN_CSV)
+    assert client.get(url, headers=headers).json()["example_source_file_id"] == again
     approved = _decide(
         client,
         headers,
@@ -243,6 +246,26 @@ def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, cli
         source_file_id=again,
     )
     assert approved.status_code == 200, approved.text
+
+
+def test_a_newer_approval_leaves_an_older_proposal_open_only_for_rejection(profiling, client):
+    headers = profiling.session()
+    file_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
+    profile_id = _propose(client, headers, file_id).json()["result"]["id"]
+    first = _profile(client, headers, profile_id)["revisions"][0]
+    _, approved = _approved_revision(client, headers, file_id, profile_id=profile_id)
+
+    stale = _decide(
+        client,
+        headers,
+        profile_id,
+        first["id"],
+        preview_digest=first["preview_digest"],
+        source_file_id=file_id,
+    )
+    assert (stale.status_code, _code(stale)) == (409, "source_profile_revision_superseded")
+    assert _decide(client, headers, profile_id, first["id"], "reject").status_code == 200
+    assert _profile(client, headers, profile_id)["latest_approved_revision_id"] == approved
 
 
 def test_an_approval_without_a_key_commits_and_its_keyless_repeat_is_refused(profiling, client):

@@ -108,4 +108,4 @@ export const BatchSearchSchema = z.object({
   batch: SearchValuesSchema,
 });
 
-export const ProfileRepairSearchSchema = BatchSearchSchema.pick({ revision: true });
+export const ProfileRevisionSearchSchema = BatchSearchSchema.pick({ revision: true });

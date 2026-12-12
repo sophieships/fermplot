@@ -31,7 +31,7 @@ import {
   ExperimentsSearchSchema,
   LoginSearchSchema,
   MetricLibrarySearchSchema,
-  ProfileRepairSearchSchema,
+  ProfileRevisionSearchSchema,
   RunSearchSchema,
   RunsSearchSchema,
   TokenSearchSchema,
@@ -214,7 +214,10 @@ function BoardEditorRoute() {
 }
 
 function SourceProfileRoute() {
-  return <SourceProfileView profileId={sourceProfileRoute.useParams().id} />;
+  const { revision } = sourceProfileRoute.useSearch();
+  return (
+    <SourceProfileView profileId={sourceProfileRoute.useParams().id} revisionId={revision?.[0]} />
+  );
 }
 
 function BatchRoute() {
@@ -348,7 +351,13 @@ const dashboardPages = [
     validateSearch: MetricLibrarySearchSchema,
   }),
   createRoute(page(dashboard, '/data-library/source-profiles', SourceProfilesView)),
-  createRoute(page(dashboard, '/data-library/source-profiles/$id', SourceProfileRoute)),
+  createRoute({
+    ...page(dashboard, '/data-library/source-profiles/$id', SourceProfileRoute),
+    validateSearch: ProfileRevisionSearchSchema,
+    beforeLoad: ({ search }) => {
+      if (search.revision && search.revision.length !== 1) throw notFound();
+    },
+  }),
   createRoute({
     ...page(dashboard, '/data-library/source-profiles/$id/batch', BatchRoute),
     validateSearch: BatchSearchSchema,
@@ -358,7 +367,7 @@ const dashboardPages = [
   }),
   createRoute({
     ...page(dashboard, '/data-library/source-profiles/$id/repair', ProfileRepairRoute),
-    validateSearch: ProfileRepairSearchSchema,
+    validateSearch: ProfileRevisionSearchSchema,
     beforeLoad: ({ search }) => {
       if (search.revision?.length !== 1) throw notFound();
     },

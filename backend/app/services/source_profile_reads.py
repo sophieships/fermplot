@@ -31,6 +31,7 @@ from app.schemas.source_profiles import (
 )
 from app.services.channel_rules import revision_rules, stale_rules, stale_rules_by_revision
 from app.services.source_profiles import revision_sample_order, visible_profile, visible_revision
+from app.services.staged_source_files import first_staged_files
 
 
 def _summary(profile: SourceProfile, latest: UUID | None) -> SourceProfileSummary:
@@ -142,11 +143,17 @@ def read_revision(
     pin_counts = _source_counts(
         db, workspace_id, [revision_id], DataSource.channel_rules_revision_id
     )
+    examples = (
+        first_staged_files(db, workspace_id, {revision.example_sha256})
+        if revision.state == SourceProfileRevisionState.PROPOSED
+        else {}
+    )
     return SourceProfileRevisionRead(
         **_revision_status(
             revision, stale_rules(db, rules), pin_counts.get(revision_id, 0)
         ).model_dump(),
         profile_id=revision.profile_id,
+        example_source_file_id=examples.get(revision.example_sha256),
         layout=json.loads(revision.body)["layout"],
         channels=rules,
         sample_order=revision_sample_order(revision),

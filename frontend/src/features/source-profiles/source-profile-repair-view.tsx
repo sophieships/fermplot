@@ -4,20 +4,13 @@ import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provide
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   CommandError,
-  fileIdentity,
   LazyLayoutReviewExtend,
-  plainUploadRefusal,
+  useExampleFile,
   useProfileApproval,
 } from '@/features/upload';
-import { commandSignature } from '@/hooks/use-command-replay';
-import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import { type StagedSourceFileReceipt, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import {
   type SourceProfile,
   type SourceProfileRevision,
@@ -40,12 +33,8 @@ function RepairReview({
   revision: SourceProfileRevision;
   onApproved: (id: string) => void;
 }) {
-  const [file, setFile] = useState<File | null>(null);
-  const stage = useReceiptCommand<StagedSourceFileReceipt>({
-    invalidate: [],
-    refusal: plainUploadRefusal,
-  });
-  const stagedId = stage.receipt?.result.id ?? null;
+  const stage = useExampleFile();
+  const { stagedId } = stage;
   const approval = useProfileApproval(stagedId);
   const editable = revision.stale_rules.map(({ channel }) => channel);
   const kept: ChannelRules = Object.fromEntries(
@@ -57,38 +46,9 @@ function RepairReview({
     ])
   );
 
-  const stageFile = (example: File) =>
-    stage.run(commandSignature('source_files.stage', fileIdentity(example)), (key) =>
-      sourceFilesAPI.stage(example, key)
-    );
-
   return (
     <>
-      <div className="w-full max-w-md space-y-2">
-        <Label htmlFor="repair-example">Example file</Label>
-        <Input
-          id="repair-example"
-          type="file"
-          disabled={stage.busy || approval.busy}
-          onChange={(event) => {
-            const example = event.target.files?.[0];
-            if (!example) return;
-            setFile(example);
-            void stageFile(example);
-          }}
-        />
-        {stage.busy && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Staging…
-          </p>
-        )}
-        <CommandError error={stage.error} />
-        {stage.error && file && (
-          <Button variant="outline" onClick={() => void stageFile(file)}>
-            Stage again
-          </Button>
-        )}
-      </div>
+      {stage.input('Example file', approval.busy)}
       {stagedId && (
         <Suspense fallback={<Skeleton className="h-40" />}>
           <LazyLayoutReviewExtend
