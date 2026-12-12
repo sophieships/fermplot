@@ -1,11 +1,9 @@
-"""Run-relative elapsed time: hours from an origin, in Python and as PostgreSQL expressions."""
+"""Run-relative elapsed time in hours from an origin."""
 
 import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
-
-from sqlalchemy import ColumnElement, Float, SQLColumnExpression, func, type_coerce
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -29,14 +27,6 @@ def event_match_bounds(
         event if selection == "next" else event - tolerance,
         event if selection == "prior" else event + tolerance,
     )
-
-
-def elapsed_hours_sql(
-    instant: SQLColumnExpression[datetime | None],
-    origin: datetime,
-) -> ColumnElement[float | None]:
-    """Build the PostgreSQL expression for the hours from ``origin`` to ``instant``."""
-    return type_coerce(func.extract("epoch", instant - origin) / 3600.0, Float)
 
 
 def project_instant(hours: float, origin: datetime) -> datetime:
