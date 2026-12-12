@@ -27,8 +27,9 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
 
-from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant
+from app.core.elapsed import elapsed_hours, project_instant
 from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.db.elapsed import elapsed_hours_sql
 from app.db.results import affected_rows
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,

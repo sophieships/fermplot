@@ -12,12 +12,12 @@ from sqlalchemy.dialects.postgresql import TIMESTAMP
 
 from app.core.elapsed import (
     elapsed_hours,
-    elapsed_hours_sql,
     elapsed_origin,
     parse_day_bound,
     project_instant,
     validate_hour_window,
 )
+from app.db.elapsed import elapsed_hours_sql
 from app.kernel.refusals import Refusal
 
 ORIGIN = datetime(2024, 1, 1, tzinfo=UTC)

@@ -42,6 +42,7 @@ help:
 	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
 	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
 	@echo "  make ci-scientific         Run scientific corpus and independent scalar/unit goldens"
+	@echo "  make ci-gf07               Run the sample mean example without a database"
 	@echo "  make ci-scientific-candidate-verify  Check complete candidates for an explicit invocation"
 	@echo "  make ci-scientific-versions BASE_REF=origin/main  Fail when a regression response changed"
 	@echo "                             and neither EVALUATOR_VERSION nor RESOLVER_VERSION moved"

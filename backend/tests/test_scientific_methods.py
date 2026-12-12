@@ -7,6 +7,9 @@ evaluator.
 import csv
 import json
 import math
+import os
+import subprocess
+import sys
 from dataclasses import asdict, replace
 from fractions import Fraction
 from pathlib import Path
@@ -293,15 +296,32 @@ def test_results_serialise_without_non_finite_numbers():
         json.dumps(asdict(result), default=str, allow_nan=False)
 
 
+GF07_POINTS = ((0.0, 0.0), (1.0, 10.0), (10.0, 10.0))
+GF07_SPEC = _spec("sample_mean:v1")
+GF07_RUN = _input(_timed(GF07_POINTS))
+GF07_MEAN = Fraction(20, 3)
+GF07_TIME_MEAN = 9.5
+
+
+@pytest.mark.reference
 def test_gf07_sample_mean_is_the_observation_mean_not_time_weighted():
-    observations = _timed([(0.0, 0.0), (1.0, 10.0), (10.0, 10.0)])
+    result = evaluate(GF07_SPEC, GF07_RUN)
 
-    result = evaluate(_spec("sample_mean:v1"), _input(observations))
+    assert result.value == float(GF07_MEAN)
+    assert abs(Fraction(result.value) - GF07_MEAN) <= Fraction(1, 10**12)
+    assert result.value != GF07_TIME_MEAN
+    assert result.accounting.included == len(GF07_POINTS)
 
-    assert result.value == float(Fraction(20, 3))
-    assert abs(Fraction(result.value) - Fraction(20, 3)) <= Fraction(1, 10**12)
-    assert result.value != 9.5
-    assert result.accounting.included == 3
+
+def test_gf07_example_runs_without_a_database():
+    from scripts import gf07
+
+    subprocess.run(
+        [sys.executable, "-m", gf07.__name__],
+        cwd=Path(__file__).resolve().parents[1],
+        env={key: value for key, value in os.environ.items() if not key.endswith("DATABASE_URL")},
+        check=True,
+    )
 
 
 def test_sample_mean_accumulates_exactly_before_its_single_rounding():
