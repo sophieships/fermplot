@@ -24,14 +24,20 @@ pytestmark = pytest.mark.synth
 
 @pytest.mark.parametrize("layout", Layout, ids=lambda layout: layout.value)
 def test_every_vessel_on_both_exports(layout: Layout, preview: list[RunTable]) -> None:
-    outcomes = [evaluate(case) for case in generated(preview, layout)]
-    assert outcomes
-    if layout == Layout.VESSELS_SIDE_BY_SIDE:
-        assert all(row.outcome == "partial" and not row.second for row in outcomes)
-    elif layout == Layout.VESSEL_BLOCKS:
-        assert all(row.mode == "refused" and not row.layout for row in outcomes)
+    cases = list(generated(preview, layout))
+    assert cases
+    if layout in (Layout.VESSELS_SIDE_BY_SIDE, Layout.VESSEL_BLOCKS):
+        first, other = cases[:2]
+        wrong = Draft(file=first.file, vessel=first.vessel, layout=other.layout)
+        mismatch = evaluate(first, wrong)
+        assert mismatch.outcome == "partial" and not mismatch.second
+        outcomes = [
+            evaluate(case, Draft(file=case.file, vessel=case.vessel, layout=case.layout))
+            for case in cases
+        ]
     else:
-        assert all(row.layout and row.second and row.units and row.unread for row in outcomes)
+        outcomes = [evaluate(case) for case in cases]
+    assert all(row.layout and row.second and row.units and row.unread for row in outcomes)
 
 
 def test_saved_answers_and_missing_drafts_stay_in_the_denominator(tmp_path, capsys) -> None:
