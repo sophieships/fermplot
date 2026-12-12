@@ -220,16 +220,8 @@ def _kpi_contributor(row: PreparedRun, cell: PreparedCell) -> KpiContributor:
     )
 
 
-def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEvidence:
-    workspace_id = active_workspace(actor).id
-    query = (
-        spec.query.model_copy(update={"sort_response_id": None})
-        if spec.by_treatment
-        else spec.query
-    )
-    study, cohort = build_prepared_study_and_cohort(
-        db, actor, query, by_treatment=spec.by_treatment, whole_cohort=spec.by_treatment
-    )
+def kpi_payload(study: PreparedStudy, spec: KpiSpec) -> KpiPayload:
+    """Resolve the same statistic and contributors for review and capture."""
     summary, response = _summary_for(study, spec.response_id)
     treatments = kpi_treatments(study, response, spec) if spec.by_treatment else None
     scope = kpi_scope(
@@ -242,7 +234,7 @@ def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEviden
     )
     value = kpi_value(summary, spec, scope)
     unit = summary.output_unit.symbol if summary.output_unit is not None else summary.balance_unit
-    payload = KpiPayload(
+    return KpiPayload(
         kind="kpi:v1",
         response_id=response.id,
         response_label=response.label,
@@ -259,6 +251,19 @@ def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEviden
         contributors=[_kpi_contributor(row, cell) for row, cell in scope.entries],
         treatments=treatments,
     )
+
+
+def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEvidence:
+    workspace_id = active_workspace(actor).id
+    query = (
+        spec.query.model_copy(update={"sort_response_id": None})
+        if spec.by_treatment
+        else spec.query
+    )
+    study, cohort = build_prepared_study_and_cohort(
+        db, actor, query, by_treatment=spec.by_treatment, whole_cohort=spec.by_treatment
+    )
+    payload = kpi_payload(study, spec)
     pinned = pinned_cells(study, cohort, {spec.response_id})
     cells = frozen_cells(pinned)
     manifest = prepared_manifest(study, cells)
