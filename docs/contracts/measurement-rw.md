@@ -20,7 +20,7 @@ Scientist curations (`curation_actions`) execute on `run_scoped_command` with re
 - **Point overrides:** point curations (`mark_invalid`, `mark_suspect`, `restore_quality`, `edit_value`) never mutate channel rows. They write `measurement_point_overrides` rows (same-workspace lineage enforced by FK). Readers apply `applied` overrides in `(created_at, id)` order; each non-null field supersedes earlier overrides.
 - **Value edit guard:** `edit_value` requires the `measurement_type_id` and `unit` seen in quality review and verifies them under the source lock so a concurrent metric remap cannot misapply a numeric edit.
 - **Reversal:** `POST /api/curation/actions/{action_id}/reverse` moves an `applied` curation to `reversed` (the only permitted status transition; `reversed` and `failed` are terminal), links `reversed_by_action_id`, and writes an audit row. Reversals cannot be reversed.
-- **Metric remap:** `remap_metric` updates the channel mapping to `manual` + confirmed and triggers source reprocessing without writing point overrides.
+- **Metric remap:** `remap_metric` updates the channel mapping to `manual` + confirmed and triggers source reprocessing without writing point overrides. Reverse applied remaps on the same source column newest first. A reversal blocked by a newer applied remap returns `409 curation_remap_superseded`.
 - **Samples and assay results:** scientist/admin corrections (`POST /api/samples/{id}/corrections`, `POST /api/assay-results/{id}/corrections`) require a reason, preserve history, and increment `runs.data_revision`.
 
 ## Atomic generation replacement and replay

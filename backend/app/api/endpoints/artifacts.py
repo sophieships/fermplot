@@ -3,7 +3,6 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
@@ -43,6 +42,7 @@ from app.schemas.artifacts import (
     ArtifactVersionCreate,
     ArtifactVersionPage,
     TimeseriesSpec,
+    read_stored_artifact_spec,
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as service
@@ -53,8 +53,6 @@ from app.services.command_receipts import (
     CommandOutcome,
     CommandRequest,
 )
-
-_SPECS = TypeAdapter(ArtifactSpec)
 
 
 def _definition_spec(spec: ArtifactSpec) -> ArtifactSpec:
@@ -400,7 +398,7 @@ def post_artifact_refresh(
     if artifact.head_version_id is None:
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get_one(ArtifactVersion, artifact.head_version_id)
-    spec = _spec_of(version)
+    spec = read_stored_artifact_spec(version.spec)
     command = CommandRequest(
         operation="artifacts.refresh",
         idempotency_key=idempotency_key,
@@ -450,11 +448,6 @@ def post_artifact_refresh(
         minimum_role="technician",
     )
     return _receipt(response, outcome)
-
-
-def _spec_of(version: ArtifactVersion) -> ArtifactSpec:
-    """Reconstruct the definition a refresh must re-materialize."""
-    return _SPECS.validate_python(version.spec)
 
 
 @router.post(

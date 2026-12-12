@@ -19,6 +19,8 @@ Ordinary least squares (Householder QR in binary64, with units sorted by ID for 
 3. two-factor interactions in factor order;
 4. quadratic squares of numerically coded factors in factor order.
 
+Effects refuses the first term whose column prefix has a smallest singular value at or below `10⁻¹²` times its largest (`rank_deficient`). Numerical rank follows Golub and Van Loan, [*Matrix Computations*, 4th ed., section 5.4.1](https://www.press.jhu.edu/books/title/10678/matrix-computations).
+
 ### Factor coding and design suggestion
 
 An [analysis plan](analysis-plan.md) can set `effects_model` (`main_effects`, `two_factor_interactions`, or `full_quadratic`) and per-factor `factor_codings` (`number` or `categories`).

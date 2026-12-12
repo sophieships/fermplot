@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from threading import Event
 from uuid import uuid4
 
 import anyio
 import httpx2 as httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
+from app.mcp.client import ApiRefusal, ApiResponse
+from app.mcp.drafts import TEMPLATE_DRAFT, Drafts
 from app.mcp.journal import CommandJournal, DraftKeyReused
 from app.mcp.tools import build_server
 from tests.mcp_adapter_fixtures import (
@@ -237,7 +243,7 @@ def test_a_draft_key_names_one_operation_and_body_until_the_api_refuses_it():
     same = journal.open("draft-0001", "artifacts.create", {"spec": {"title": "A"}})
     assert same.attempts == 2
 
-    journal.refuse("draft-0001", {"code": "invalid_artifact_request"})
+    journal.refuse(same, {"code": "invalid_artifact_request"})
     reissued = journal.open("draft-0001", "boards.create", {"board": {"title": "B"}})
     assert (reissued.status, reissued.operation, reissued.arguments, reissued.attempts) == (
         "submitted",
@@ -245,6 +251,49 @@ def test_a_draft_key_names_one_operation_and_body_until_the_api_refuses_it():
         {"board": {"title": "B"}},
         1,
     )
+
+
+def test_a_late_receipt_cannot_replace_the_receipt_for_a_reissued_draft(monkeypatch):
+    deciding_refusal, release_refusal = Event(), Event()
+    old_call_in_flight, release_old_call = Event(), Event()
+
+    def definitive_refusal(_exc):
+        deciding_refusal.set()
+        assert release_refusal.wait(5)
+        return False
+
+    def send(_api, entry):
+        if entry.arguments["title"] == "Current draft":
+            return ApiResponse(201, {"record_revision": "2"}, None, False)
+        if entry.attempts == 1:
+            raise ApiRefusal(422, {"code": "invalid_artifact_request"})
+        old_call_in_flight.set()
+        assert release_old_call.wait(5)
+        return ApiResponse(201, {"record_revision": "1"}, None, True)
+
+    monkeypatch.setattr("app.mcp.drafts.outcome_unsettled", definitive_refusal)
+    api, _, settings = _api()
+    journal = CommandJournal()
+    kind = replace(TEMPLATE_DRAFT, send=send, created=lambda *_: {})
+    drafts = Drafts(api, settings, journal, (kind,))
+    key = "draft-0001"
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_call = executor.submit(drafts.draft, key, kind, {"title": "Older draft"})
+        assert deciding_refusal.wait(5)
+        old_call = executor.submit(drafts.draft, key, kind, {"title": "Older draft"})
+        assert old_call_in_flight.wait(5)
+        release_refusal.set()
+        with pytest.raises(ToolError):
+            first_call.result(timeout=5)
+        drafts.draft(key, kind, {"title": "Current draft"})
+        release_old_call.set()
+        old_result = old_call.result(timeout=5)
+
+    assert old_result["receipt"]["record_revision"] == "1"
+    assert old_result["replayed"] is True
+    kept = drafts.recover(key)
+    assert kept["receipt"]["record_revision"] == "2"
+    assert kept["replayed"] is False
 
 
 def test_a_401_after_submission_keeps_the_draft_unknown_and_its_key_held():

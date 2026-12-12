@@ -429,11 +429,15 @@ def _stage_metric_update(
 ) -> MetricResponse:
     metric = get_metric_or_404(code, db)
     update_data = metric_data.model_dump(exclude_unset=True)
-    if (
+    removes_product_role = (
         "analysis_role" in update_data
         and metric.analysis_role == "product"
         and metric_data.analysis_role != "product"
-    ):
+    )
+    changes_quantity_kind = (
+        "quantity_kind" in update_data and metric_data.quantity_kind != metric.quantity_kind
+    )
+    if removes_product_role or changes_quantity_kind:
         require_unused_harvest_titer_metric(db, metric.id)
     pre_change_snapshot = metric_snapshot(db, metric)
     update_data.pop("sub_metrics", None)
