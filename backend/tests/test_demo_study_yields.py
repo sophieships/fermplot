@@ -23,9 +23,9 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricAppro
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.upload_storage import resolve_upload_storage_dir
-from scripts.analysis_scoring.results import Measured
+from scripts.analysis_scoring.errors import relative_error
 from scripts.analysis_scoring.score import TOLERANCES_PATH
-from scripts.analysis_scoring.scoring import MEDIAN, P95, nearest_rank, relative_error
+from scripts.analysis_scoring.scoring import MEDIAN, P95, nearest_rank
 from scripts.synth_data.studies.definitions import (
     BACILLUS_MEDIUM_PH,
     CHO_FEED_DOE,
@@ -194,7 +194,7 @@ def test_preview_corpus_publishes_demo_balances_within_scoring_limits(
             truth = balance["product_yield"]
             assert result["actual_start_hours"] == pytest.approx(truth["start_hours"])
             assert result["actual_end_hours"] == pytest.approx(truth["end_hours"])
-            yield_errors.append(relative_error(Measured(result["value"], truth["value_g_per_g"])))
+            yield_errors.append(relative_error(result["value"], truth["value_g_per_g"]))
             [cell] = [cell for cell in row["cells"] if cell["response_id"] == productivity_id]
             result = cell["scalar"]
             truth = balance["volumetric_productivity"]
@@ -205,9 +205,7 @@ def test_preview_corpus_publishes_demo_balances_within_scoring_limits(
             opening = result["opening_amount"]
             assert opening["source"] == truth["opening_source"]
             assert opening["time_hours"] == pytest.approx(truth["opening_hours"])
-            productivity_errors.append(
-                relative_error(Measured(result["value"], truth["final_pre_harvest"]))
-            )
+            productivity_errors.append(relative_error(result["value"], truth["final_pre_harvest"]))
     assert not truth_by_run
     tolerances = json.loads(TOLERANCES_PATH.read_text())
     for quantity, errors in (

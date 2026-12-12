@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from scripts.analysis_scoring.corpus import CorpusRun
+from scripts.analysis_scoring.errors import relative_error
 from scripts.analysis_scoring.results import Interval, Measured, Quantity, Refused
 
 ALL_MODELS = "ALL"
@@ -273,18 +274,6 @@ def nearest_rank(ranked: Sequence[float], quantile: Fraction) -> float:
     return ranked[math.ceil(quantile * len(ranked)) - 1]
 
 
-def relative_error(measured: Measured) -> float:
-    """Return ``|value − truth| / |truth|``.
-
-    Raises:
-        ValueError: the truth is missing, zero or not finite.
-    """
-    truth = measured.truth
-    if truth is None or truth == 0 or not math.isfinite(truth):
-        raise ValueError(f"truth {truth!r} cannot scale a relative error")
-    return abs(measured.value - truth) / abs(truth)
-
-
 def _bound_row(
     quantity: Quantity, model: str, ceiling: float, results: Sequence[RunResult]
 ) -> RowScore:
@@ -316,7 +305,7 @@ def _error_row(
     for result in results:
         if isinstance(result.outcome, Measured):
             try:
-                errors.append(relative_error(result.outcome))
+                errors.append(relative_error(result.outcome.value, result.outcome.truth))
             except ValueError as error:
                 raise ValueError(f"{result.run}: {quantity.key}: {error}") from None
     errors.sort()

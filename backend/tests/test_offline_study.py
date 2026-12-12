@@ -1,0 +1,125 @@
+"""Review a whole experiment locally and hand interpretation back to native previews."""
+
+import json
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.portable.fermplot.draft import Draft, EffectsCitation
+from app.portable.fermplot.study import Study
+from app.schemas.artifacts import ArtifactPreviewRequest, KpiSpec
+from app.schemas.experiment_export import ExperimentExportSource, ExperimentMatrixExport
+from app.schemas.prepared_study import PreparedSelection
+from app.schemas.study_effects import EffectsFit
+from app.services.artifact_response_evidence import kpi_treatments
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
+from app.services.prepared_study import page_matrix, project_matrix
+from tests.prepared_study_fixtures import EFFECTS_PLAN
+from tests.prepared_study_fixtures import prepared_studies as prepared_studies
+
+
+@pytest.fixture
+def export(prepared_studies):
+    response = prepared_studies.response("Reading")
+    factor = ActiveFactor(uuid4(), "Condition", 1)
+    version = uuid4()
+
+    def make(kind="grouped", stale=False):
+        rows = []
+        for i, value in enumerate([11.8, 12.2, 3.0, 8.0, 8.2]):
+            row = prepared_studies.run(
+                {response.id: value},
+                {factor.id: "A" if i < 3 else "B"},
+                replicate_kind=kind if i < 2 else "independent",
+                replicate_group="G" if i < 2 and kind == "grouped" else None,
+                freshness="stale" if stale and i == 2 else "current",
+            )
+            condition = row.unit.conditions[0].model_copy(update={"factor_version_id": version})
+            unit = row.unit.model_copy(update={"conditions": [condition], "position": i + 1})
+            rows.append(row.model_copy(update={"unit": unit}))
+        matrix = prepared_studies.study(
+            [response], rows, selection=PreparedSelection(condition_kind="planned")
+        )
+        return ExperimentMatrixExport(
+            source=ExperimentExportSource(
+                kind="current",
+                experiment_id=matrix.experiment_id,
+                record_revision=matrix.record_revision,
+                context_revision=matrix.context_revision,
+            ),
+            matrix=project_matrix(matrix),
+        )
+
+    return make, response, factor
+
+
+@pytest.mark.parametrize(
+    "kind, stale, mean, estimate",
+    [
+        ("grouped", False, 9.0, 7.5),
+        ("independent", False, 9.0, 9.0),
+        ("unspecified", False, 9.0, "undeclared_replicates"),
+        ("grouped", True, 12.0, "responses_not_current"),
+    ],
+)
+def test_run_means_and_effects_answer_different_questions(
+    prepared_studies, export, kind, stale, mean, estimate, tmp_path
+):
+    make, response, factor = export
+    snapshot = make(kind, stale)
+    study = Study.model_validate_json(snapshot.model_dump_json())
+    rows = study.observations(response.id)
+    assert [r.exclusion for r in rows if r.value is None] == (["stale"] if stale else [])
+    draft = study.compare(
+        response.id,
+        question="Why did the order change?",
+        narrative=[
+            "A by independent unit",
+            EffectsCitation(request="effects", field="estimate", levels=["A"]),
+        ],
+    )
+    path = tmp_path / "review.json"
+    draft.write(path)
+    requests = Draft.read(path).requests
+    spec = ArtifactPreviewRequest.model_validate(requests["means"]).spec
+    assert isinstance(spec, KpiSpec)
+    matrix = snapshot.matrix
+    treatments = kpi_treatments(matrix, response, spec)
+    assert {t.levels[0].level: t.value for t in treatments} == {"A": mean, "B": 8.1}
+    read, _, _ = study_effects(matrix, [factor], prepared_studies.raw(matrix), EFFECTS_PLAN)
+    (effects,) = read.responses
+    if isinstance(effects.fit, EffectsFit):
+        cells = {c.levels[0]: c for c in effects.fit.cells}
+        assert cells["A"].estimate == pytest.approx(estimate)
+        assert cells["B"].estimate == pytest.approx(8.1)
+        assert cells["A"].units == (2 if kind == "grouped" else 3)
+        assert cells["A"].low < 8.1 < cells["A"].high
+    elif effects.refusal:
+        assert effects.refusal.reason == estimate
+    else:
+        assert effects.withheld == estimate
+
+
+def test_complete_server_cohort_can_still_be_a_partial_download(export):
+    make, _, _ = export
+    snapshot = make()
+    matrix = snapshot.matrix.model_copy(update={"selection": PreparedSelection(limit=2)})
+    partial = snapshot.model_copy(update={"matrix": page_matrix(matrix)})
+    with pytest.raises(ValidationError, match="all 5 home runs"):
+        Study.model_validate_json(partial.model_dump_json())
+
+
+def test_modified_draft_cannot_supply_the_answer_or_narrow_effects(export, tmp_path):
+    make, response, _ = export
+    draft = Study.model_validate_json(make().model_dump_json()).compare(
+        response.id, question="A or B?"
+    )
+    path = tmp_path / "review.json"
+    for key, extra in (("means", {"value": 9}), ("effects", {"run_ids": [str(uuid4())]})):
+        raw = draft.model_dump(mode="json")
+        raw["requests"][key]["spec"].update(extra)
+        path.write_text(json.dumps(raw))
+        with pytest.raises(ValidationError, match="Rebuild requests"):
+            Draft.read(path)
