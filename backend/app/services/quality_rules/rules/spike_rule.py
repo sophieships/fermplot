@@ -86,21 +86,25 @@ class SpikeRule:
         all_values = points.value.tolist()
         values = [all_values[point] for point in positions]
         results: list[RuleEvaluation] = []
-        for idx, value in enumerate(values):
-            if idx < window:
+        stop = len(values) - 1 if require_return else len(values)
+        for idx in range(window, stop):
+            value = values[idx]
+            # A return closer to the mean than to the spike must cover more than
+            # half the spike's distance from the mean.
+            if require_return and 2 * abs(values[idx + 1] - value) < min_delta:
                 continue
             prior = values[idx - window : idx]
-            sigma = pstdev(prior)
             expected = mean(prior)
             delta = abs(value - expected)
-            if delta <= threshold_sigma * sigma or delta < min_delta:
+            if delta < min_delta:
                 continue
             if require_return:
-                if idx + 1 == len(values):
-                    continue
                 following = values[idx + 1]
                 if abs(following - expected) >= abs(following - value):
                     continue
+            sigma = pstdev(prior)
+            if delta <= threshold_sigma * sigma:
+                continue
             results.append(
                 {
                     "point": positions[idx],
