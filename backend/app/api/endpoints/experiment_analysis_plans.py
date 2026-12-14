@@ -51,7 +51,7 @@ def get_analysis_plan(
     limit: int = Query(50, ge=1, le=100),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> AnalysisPlanRead:
     """Read the current analysis plan, any missing declarations and its revision history."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)

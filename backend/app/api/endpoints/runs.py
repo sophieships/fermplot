@@ -431,7 +431,7 @@ def get_run_summaries(
         description="Comma-separated headline-metric candidates, best first.",
     ),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunSummaryResponse:
     """Summarise one page of runs: quality counts, a headline trend and metric columns.
 

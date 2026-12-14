@@ -71,7 +71,7 @@ def get_treatments(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> TreatmentListResponse:
     """List the experiment's treatments and their run membership."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -270,7 +270,7 @@ def get_factors(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> FactorListResponse:
     """Read one bounded snapshot of stable factors and their latest versions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -337,7 +337,7 @@ def get_units(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> UnitListResponse:
     """Read a bounded snapshot of planned units with explicit scientific roles."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -389,7 +389,7 @@ def get_conditions(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ConditionListResponse:
     """Read current assignments with their pinned immutable definitions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)

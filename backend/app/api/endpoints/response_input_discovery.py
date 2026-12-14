@@ -69,7 +69,7 @@ def get_input_runs(
     search: str | None = Query(None, min_length=1, max_length=120),
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseInputRunPage:
     """Discover current home members and explicitly included labeled references."""
     return list_input_runs(
@@ -99,7 +99,7 @@ def get_input_acquisitions(
     search: str | None = Query(None, min_length=1, max_length=120),
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseAcquisitionPage:
     """Discover recorded source-kind identities without chart or observation selection."""
     return list_input_acquisitions(
@@ -129,7 +129,7 @@ def get_input_events(
     event_type: str | None = Query(None, min_length=1, max_length=EVENT_TYPE_MAX),
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseEventPage:
     """Discover bounded recorded event instants, preserving untimed entries."""
     return list_input_events(
@@ -158,7 +158,7 @@ def get_input_phases(
     phase_type: str | None = Query(None, min_length=1, max_length=50),
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponsePhasePage:
     """Discover recorded phase identities with absent and event-anchored bounds intact."""
     return list_input_phases(
@@ -186,7 +186,7 @@ def get_run_acquisitions(
     search: str | None = Query(None, min_length=1, max_length=120),
     selection: DiscoverySelection = Depends(_selection),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunAcquisitionPage:
     """Discover one run's recorded acquisitions for choosing them by name."""
     return list_run_acquisitions(
@@ -210,7 +210,7 @@ def get_run_acquisitions(
 def get_selected_metrics(
     request: Request,
     ids: list[UUID] = Query(..., min_length=1, max_length=12),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> SelectedMetricsRead:
     """Resolve saved metric UUIDs without hiding inactive or unreviewed definitions."""
     return selected_metrics(db, ids)

@@ -46,7 +46,7 @@ def get_growth_suggestion(
     metric_id: UUID | None = None,
     quality: Literal["good", "good,suspect"] = "good",
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> GrowthSuggestionRead:
     """Suggest an exponential growth window and its ``rate:v1`` rate; nothing is stored."""
     return read_growth_suggestion(
