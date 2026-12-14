@@ -59,7 +59,7 @@ function sheetMarks(sheet: WorkbookSheet, group: number | undefined): string[] {
   ].filter((mark) => mark !== null);
 }
 
-function tableSpan(table: WorkbookTable): string {
+export function tableSpan(table: WorkbookTable): string {
   return `${table.first_column}${table.header_row}:${table.last_column}${table.last_row}`;
 }
 

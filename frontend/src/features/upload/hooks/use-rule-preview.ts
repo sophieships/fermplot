@@ -13,6 +13,31 @@ const NO_RULES: ChannelRules = {};
 const NO_EDITS: Readonly<Record<string, ChannelChoice>> = {};
 const EVERY_CHANNEL = () => true;
 
+export function previewOptions(
+  scopeKey: string,
+  stagedId: string | null,
+  layout: LayoutFields | null,
+  channels: ChannelRules,
+  zone: string | null
+) {
+  return queryOptions({
+    queryKey: ['source-file-preview', scopeKey, stagedId, layout, channels, zone],
+    queryFn:
+      stagedId === null || layout === null
+        ? skipToken
+        : async ({ signal }) => ({
+            profile: layout,
+            channels,
+            preview: await sourceFilesAPI.preview(
+              stagedId,
+              { layout_profile: layout, channels, timezone: zone },
+              { signal }
+            ),
+          }),
+    retry: false,
+  });
+}
+
 /**
  * Previews a staged file under a layout and channel rules: the `kept` rules, and those a
  * person sets on the series the file holds under the kept rules alone: each editable one,
@@ -37,24 +62,10 @@ export function useRulePreview(
   const table = JSON.stringify([layout?.container, layout?.header]);
   const edits = edited[table] ?? NO_EDITS;
 
-  const previewUnder = (channels: ChannelRules) =>
-    queryOptions({
-      queryKey: ['source-file-preview', scopeKey, stagedId, layout, channels, zone],
-      queryFn:
-        stagedId === null || layout === null
-          ? skipToken
-          : async ({ signal }) => ({
-              profile: layout,
-              channels,
-              preview: await sourceFilesAPI.preview(
-                stagedId,
-                { layout_profile: layout, channels, timezone: zone },
-                { signal }
-              ),
-            }),
-      placeholderData: keepPreviousData,
-      retry: false,
-    });
+  const previewUnder = (channels: ChannelRules) => ({
+    ...previewOptions(scopeKey, stagedId, layout, channels, zone),
+    placeholderData: keepPreviousData,
+  });
 
   // The series a person sets rules on come from the preview without them, so a rule never
   // changes which channels are offered.

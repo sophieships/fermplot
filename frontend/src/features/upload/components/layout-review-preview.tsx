@@ -175,6 +175,8 @@ export function LayoutReviewPreview({
             {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
             excluded, {formatCount(accounting.rows_unread)} unread,{' '}
             {formatCount(accounting.blank_rows)} blank
+            {accounting.rows_outside_block != null &&
+              `, ${formatCount(accounting.rows_outside_block)} outside the selected block`}
           </p>
         )}
       </section>

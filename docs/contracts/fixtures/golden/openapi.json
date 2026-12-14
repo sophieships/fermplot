@@ -316,6 +316,13 @@
             "title": "Blank Rows",
             "type": "integer"
           },
+          "block_sample": {
+            "items": {
+              "$ref": "#/components/schemas/BlockRowRead"
+            },
+            "title": "Block Sample",
+            "type": "array"
+          },
           "date_epoch": {
             "anyOf": [
               {
@@ -455,6 +462,7 @@
           "unread_row_numbers",
           "unread_sample",
           "rows_outside_block",
+          "block_sample",
           "sheet",
           "sheet_hidden",
           "date_epoch",
@@ -5791,6 +5799,52 @@
           "source_file_id"
         ],
         "title": "BatchRow",
+        "type": "object"
+      },
+      "BlockRowRead": {
+        "additionalProperties": false,
+        "description": "A physical line of a stacked file and its place in the proposed selection.",
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "marker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "selected",
+              "other",
+              "unread",
+              "outside"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "cells",
+          "marker",
+          "scope"
+        ],
+        "title": "BlockRowRead",
         "type": "object"
       },
       "BlockSummary": {
@@ -41509,6 +41563,17 @@
             "title": "Id",
             "type": "string"
           },
+          "layout_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Fingerprint"
+          },
           "preview_digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Preview Digest",
@@ -41554,6 +41619,7 @@
           "sha256",
           "profile_digest",
           "preview_digest",
+          "layout_fingerprint",
           "series",
           "accounting",
           "refusal"
@@ -42899,6 +42965,18 @@
             "title": "Example Sha256",
             "type": "string"
           },
+          "example_source_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Source File Id"
+          },
           "example_timezone": {
             "anyOf": [
               {
@@ -42997,6 +43075,7 @@
           "stale_rules",
           "pinned_source_count",
           "profile_id",
+          "example_source_file_id",
           "layout",
           "channels",
           "sample_order"

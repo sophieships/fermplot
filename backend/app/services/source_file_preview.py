@@ -15,6 +15,7 @@ from app.core.layout_profile import (
     LayoutProfile,
     LayoutRefusal,
     admit_name,
+    fingerprint_layout,
     list_series,
     preview_samples,
     profile_digest,
@@ -361,6 +362,7 @@ def _read_preview(
         preview_digest=_preview_digest(
             db, row.sha256, profile, timezone, bindings, withheld, rules
         ),
+        layout_fingerprint=fingerprint_layout(metadata["layout_signature"]),
         series=[
             SeriesRead(
                 channel=name,

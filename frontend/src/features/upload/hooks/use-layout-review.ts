@@ -25,6 +25,17 @@ const PROPOSED: TableChoice = { sheet: null, headerRow: null };
 const NO_ANSWERS: LayoutAnswers = {};
 type SplitReview = { profile: LayoutFields; recovering: boolean };
 
+export function inspectionOptions(scopeKey: string, stagedId: string | null, target: TableChoice) {
+  return queryOptions({
+    queryKey: ['source-file-inspection', scopeKey, stagedId, target.sheet, target.headerRow],
+    queryFn:
+      stagedId === null
+        ? skipToken
+        : ({ signal }) => sourceFilesAPI.inspect(stagedId, target, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 /**
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
  * from the chosen table and answers and previews each draft.
@@ -62,15 +73,7 @@ export function useLayoutReview(file: File, timezone: string) {
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
   const [route, setRoute] = useState<MatchRoute>('matches');
 
-  const inspectionOf = (target: TableChoice) =>
-    queryOptions({
-      queryKey: ['source-file-inspection', scopeKey, stagedId, target.sheet, target.headerRow],
-      queryFn:
-        stagedId === null
-          ? skipToken
-          : ({ signal }) => sourceFilesAPI.inspect(stagedId, target, { signal }),
-      staleTime: Number.POSITIVE_INFINITY,
-    });
+  const inspectionOf = (target: TableChoice) => inspectionOptions(scopeKey, stagedId, target);
   const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
   // The table shown changes only once its inspection is in: a refused choice keeps the last one.
   const reinspect = useMutation({
