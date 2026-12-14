@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.auth import (
     parse_id_or_not_found,
     require_workspace_viewer,
@@ -16,7 +17,7 @@ from app.auth import (
 )
 from app.core.quality import quality_matches_filter, requested_quality_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FlaggedPointsResponse, StoredPointRead, StoredPointsResponse

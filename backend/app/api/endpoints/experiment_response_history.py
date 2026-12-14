@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import batch_validation_route
 from app.auth import (
     active_workspace,
@@ -13,7 +14,6 @@ from app.auth import (
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_scientific_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.response_history import ResponseHistoryDiff, ResponseHistoryPage
@@ -31,7 +31,7 @@ def _history_visibility(
     response_id: UUID,
     run_id: UUID,
     actor: Principal = Depends(get_authorization_context),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> None:
     try:
         check_history_visibility(db, active_workspace(actor).id, experiment_id, response_id, run_id)
@@ -56,7 +56,7 @@ def get_response_history(
     limit: int = Query(20, ge=1, le=100),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseHistoryPage:
     """Read exact retained outcomes without touching input files or current scientific data."""
     response.headers.update(NO_STORE)
@@ -87,7 +87,7 @@ def get_response_diff(
     from_execution_id: UUID,
     to_execution_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseHistoryDiff:
     """Compare two exact scoped executions with scientific fields and runtime metadata separate."""
     response.headers.update(NO_STORE)

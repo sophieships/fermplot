@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from app.api.admission import PreparationSlot, deferred_preparation_slot
+from app.api.admission import PreparationSlot, deferred_preparation_slot, get_scientific_db
 from app.api.command_routes import batch_validation_route, run_prepared_command
 from app.api.experiment_commands import (
     experiment_command_response,
@@ -25,7 +25,7 @@ from app.auth import (
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
 from app.models.effects_captures import ExperimentCompletionEffectsPin, ExperimentEffectsCapture
 from app.schemas.auth import Principal
@@ -169,7 +169,7 @@ def list_completion_snapshots(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> CompletionSnapshotList:
     """Read bounded milestone metadata without hydrating completion context payloads."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -222,7 +222,7 @@ def get_completion_snapshot(
     pin_limit: int = Query(50, ge=1, le=200),
     pin_offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> CompletionSnapshotDetail:
     """Read the exact retained milestone after checking its same-workspace parent."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -298,7 +298,7 @@ def get_effects_capture(
     experiment_id: UUID,
     capture_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> EffectsCaptureRead:
     """Read a retained Effects outcome under its experiment's workspace."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)

@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.admission import PreparationSlot, deferred_preparation_slot
+from app.api.admission import PreparationSlot, deferred_preparation_slot, get_scientific_db
 from app.api.command_routes import BodyLimit, no_store_route, run_prepared_command
 from app.api.experiment_commands import experiment_read_headers, experiment_receipt_response
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
@@ -18,7 +18,7 @@ from app.auth import (
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.study_limits import PLANNING_LIMITS
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.schemas.analysis_plans import AnalysisPlanRead, AnalysisPlanRevise
 from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
@@ -51,7 +51,7 @@ def get_analysis_plan(
     limit: int = Query(50, ge=1, le=100),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> AnalysisPlanRead:
     """Read the current analysis plan, any missing declarations and its revision history."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)

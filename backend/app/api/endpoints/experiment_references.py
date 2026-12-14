@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.auth import (
@@ -17,7 +18,7 @@ from app.auth import (
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.models.domain import ExperimentReferenceRun, Run
 from app.schemas.auth import Principal
 from app.schemas.experiment_references import (
@@ -145,7 +146,7 @@ def list_references(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ReferenceRunList:
     """Read labeled references with archived targets explicitly marked historical."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)

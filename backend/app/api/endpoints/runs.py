@@ -14,7 +14,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 from starlette.types import Receive, Scope, Send
 
-from app.api.admission import demo_preparation
+from app.api.admission import demo_preparation, get_scientific_db
 from app.api.command_routes import run_command
 from app.api.endpoints.samples import HOURS_DISAGREE
 from app.api.refusals import (
@@ -53,7 +53,6 @@ from app.core.run_status import RunStatusValue
 from app.db.database import (
     ScientificReadUnavailable,
     get_db,
-    get_scientific_db,
     scientific_read_session,
 )
 from app.kernel.refusals import Refusal, RefusalKind
@@ -432,7 +431,7 @@ def get_run_summaries(
         description="Comma-separated headline-metric candidates, best first.",
     ),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunSummaryResponse:
     """Summarise one page of runs: quality counts, a headline trend and metric columns.
 
@@ -1027,7 +1026,9 @@ def export_run_bundle(
         raise Refusal(RefusalKind.INVALID, "invalid_export_components", message=str(exc)) from exc
     path = None
     try:
-        with scientific_read_session(db.get_bind()) as snapshot:
+        bind = db.get_bind()
+        db.close()
+        with scientific_read_session(bind) as snapshot:
             run = _get_scoped_run_or_404(snapshot, run_id, actor)
             filename = bundle_filename(run)
             path = prepare_run_bundle(snapshot, actor, run, components)

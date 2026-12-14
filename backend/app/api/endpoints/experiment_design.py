@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.api.refusals import TEXT, coded_validation_responses
@@ -20,7 +21,7 @@ from app.auth import (
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ConditionAssignment,
@@ -70,7 +71,7 @@ def get_treatments(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> TreatmentListResponse:
     """List the experiment's treatments and their run membership."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -269,7 +270,7 @@ def get_factors(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> FactorListResponse:
     """Read one bounded snapshot of stable factors and their latest versions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -336,7 +337,7 @@ def get_units(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> UnitListResponse:
     """Read a bounded snapshot of planned units with explicit scientific roles."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -388,7 +389,7 @@ def get_conditions(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ConditionListResponse:
     """Read current assignments with their pinned immutable definitions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)

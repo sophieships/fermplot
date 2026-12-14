@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import (
     batch_validation_route,
     private_refusals,
@@ -34,7 +35,7 @@ from app.auth import (
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.response_job_status import ResponseJobState
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
@@ -150,7 +151,7 @@ def get_responses(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseListResponse:
     """Read a bounded snapshot of responses with their active immutable spec versions."""
     workspace_id = experiment_read_headers(db, actor, experiment_id, response)
@@ -355,7 +356,7 @@ def get_response_jobs(
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseJobListResponse:
     """Rediscover durable job state for a study, newest first, with a complete total."""
     workspace_id = active_workspace(actor).id
@@ -396,7 +397,7 @@ def get_response_job(
     response: Response,
     job_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ResponseJobRead:
     """Read one job's safe durable state and its control ETag."""
     subject, job = visible_job(db, active_workspace(actor).id, job_id)
@@ -476,7 +477,7 @@ def get_experiment_matrix(
     group_by: Literal["treatment"] | None = Query(None),
     value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> PreparedStudy:
     """Read current study context and retained scalars without implicit computation."""
     response.headers.update(NO_STORE)
@@ -529,7 +530,7 @@ def get_experiment_summary(
     second_factor_id: UUID | None = None,
     condition_kind: ConditionKindInput | None = None,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> PreparedSummary:
     """Describe retained cohorts overall and by block, with objective and factor semantics."""
     response.headers.update(NO_STORE)

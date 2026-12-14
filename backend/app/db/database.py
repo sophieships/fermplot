@@ -88,9 +88,3 @@ def scientific_read_session(bind: Engine | Connection) -> Generator[Session]:
         if isinstance(exc.orig, (LockNotAvailable, QueryCanceled)):
             raise ScientificReadUnavailable() from exc
         raise
-
-
-def get_scientific_db() -> Iterator[Session]:
-    """Yield a snapshot independent of the authentication transaction."""
-    with scientific_read_session(engine) as db:
-        yield db

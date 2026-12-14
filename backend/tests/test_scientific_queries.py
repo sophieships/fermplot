@@ -8,9 +8,9 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.endpoints import scientific_queries as query_endpoint
 from app.db import database as database_module
-from app.db.database import get_scientific_db
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
@@ -755,33 +755,24 @@ def test_query_admission_slot_is_released_after_success_refusal_and_failure(quer
     assert again.status_code == 200, again.text
 
 
-def _snapshot_dependency_scopes(operation):
-    routes = {
-        f"{method} {route.path_format}": route
-        for route in iter_route_contexts(app.routes)
-        if isinstance(route.original_route, APIRoute) and route.methods
-        for method in route.methods
-    }
-    found, pending = [], list(routes[operation].dependant.dependencies)
-    while pending:
-        dependency = pending.pop()
-        if dependency.call is get_scientific_db:
-            found.append(dependency.scope)
-        pending.extend(dependency.dependencies)
-    return found
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [
-        "POST /api/scientific-queries",
-        "POST /api/scientific-queries/estimate",
-        "POST /api/runs/compare",
-        "GET /api/runs/{run_id}/data",
-    ],
-)
-def test_scientific_snapshot_is_released_when_the_handler_returns(operation):
-    assert _snapshot_dependency_scopes(operation) == ["function"]
+def test_scientific_snapshots_close_before_request_teardown():
+    snapshots = set()
+    for route in iter_route_contexts(app.routes):
+        if not isinstance(route.original_route, APIRoute) or not route.methods:
+            continue
+        pending = list(route.dependant.dependencies)
+        while pending:
+            dependency = pending.pop()
+            if dependency.call is get_scientific_db:
+                assert dependency.scope == "function", route.path_format
+                snapshots.add(route.path_format)
+            pending.extend(dependency.dependencies)
+    assert {
+        "/api/scientific-queries",
+        "/api/scientific-queries/estimate",
+        "/api/runs/compare",
+        "/api/runs/{run_id}/data",
+    } <= snapshots
 
 
 def test_query_leaves_no_open_scientific_transaction(queries):

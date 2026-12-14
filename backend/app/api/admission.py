@@ -12,7 +12,8 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace, get_authorization_context
-from app.db.database import engine
+from app.db import database
+from app.db.database import engine, get_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import ADMISSION_TTL_SECONDS
@@ -22,6 +23,14 @@ from app.services.scientific_admission import (
     admit_preparation,
     finish_preparation,
 )
+
+
+def get_scientific_db(db: Session = Depends(get_db)) -> Iterator[Session]:
+    """Release the authorization transaction before acquiring the read-only snapshot."""
+    bind = db.get_bind()
+    db.close()
+    with database.scientific_read_session(bind) as snapshot:
+        yield snapshot
 
 
 class PreparationSlot:
@@ -88,6 +97,7 @@ def deferred_preparation_slot(
 
 def admitted_preparation(
     actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
 ) -> Iterator[PreparationSlot]:
     """Hold one shared interactive preparation slot on a session of its own.
 
@@ -100,6 +110,7 @@ def admitted_preparation(
     Raises:
         HTTPException: 429 when the principal or workspace allowance is exhausted.
     """
+    db.close()
     with _preparation_slot(actor) as slot:
         slot.acquire()
         yield slot
@@ -107,6 +118,7 @@ def admitted_preparation(
 
 def demo_preparation(
     actor: Principal = Depends(get_authorization_context),
+    db: Session = Depends(get_db),
 ) -> Iterator[PreparationSlot | None]:
     """Hold a shared preparation slot for the demo account on a heavy synchronous read.
 
@@ -120,4 +132,4 @@ def demo_preparation(
     if not actor.demo:
         yield None
         return
-    yield from admitted_preparation(actor)
+    yield from admitted_preparation(actor, db)

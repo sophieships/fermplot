@@ -3,12 +3,11 @@
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.admission import PreparationSlot, admitted_preparation
+from app.api.admission import PreparationSlot, admitted_preparation, get_scientific_db
 from app.api.command_routes import no_store_route
 from app.api.refusals import coded_refusal, refusal_responses
 from app.auth import assert_workspace_resource_mode, require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_scientific_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import (
