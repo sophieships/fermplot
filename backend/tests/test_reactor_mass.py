@@ -171,6 +171,13 @@ def test_a_sampled_channel_is_weighed_at_the_density_through_the_interval():
     assert result.withdrawal_source is WithdrawalSource.CHANNEL
 
 
+def test_sampling_refuses_the_first_repeated_time_even_outside_the_window():
+    channel = Series([-1, -1, 0, 5, 5, 10], [0.0, 0.0, 0.0, 0.03, 0.03, 0.06])
+    assert _close(withdrawals=None, sampled=channel) == Refusal(
+        RefusalReason.REPEATED_TIME, Channel.SAMPLED_VOLUME, None, -1
+    )
+
+
 def test_no_sampling_counts_zero_and_does_not_make_the_result_partial():
     result = _value(_close(withdrawals=None))
     assert result.unaccounted_g == pytest.approx(61.8)

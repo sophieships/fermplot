@@ -44,6 +44,7 @@ class Series:
 
     times_hours: Sequence[float]
     values: Sequence[float]
+    first_repeated_time: float | None = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Store tuples; reject non-numbers, non-finite numbers, unequal lengths and disorder."""
@@ -52,8 +53,13 @@ class Series:
             raise ValueError("a series has one value per time")
         for number in (*times, *values):
             _require_finite(number, "a series reading")
-        if any(b < a for a, b in pairwise(times)):
-            raise ValueError("series times must not decrease")
+        repeated = None
+        for earlier, later in pairwise(times):
+            if later < earlier:
+                raise ValueError("series times must not decrease")
+            if repeated is None and later == earlier:
+                repeated = later
+        object.__setattr__(self, "first_repeated_time", repeated)
         object.__setattr__(self, "times_hours", times)
         object.__setattr__(self, "values", values)
 

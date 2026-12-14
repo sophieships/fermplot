@@ -360,12 +360,11 @@ def composition_rates(
         if isinstance(value, Series)
     ]
     for value, channel, species in series:
-        for left, right in pairwise(value.times_hours):
-            if left == right:
-                return [
-                    Refusal(RefusalReason.REPEATED_TIME, channel, species, right)
-                    for _ in knots_hours
-                ]
+        if (repeated := value.first_repeated_time) is not None:
+            return [
+                Refusal(RefusalReason.REPEATED_TIME, channel, species, repeated)
+                for _ in knots_hours
+            ]
     rates = []
     for time in knots_hours:
         missing = next(

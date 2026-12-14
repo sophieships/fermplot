@@ -82,9 +82,8 @@ def require_inoculation(
 
 def distinct[S](series: S, channel: Channel, species: str | None = None) -> S:
     """Refuse repeated times in a series and otherwise return it unchanged."""
-    for earlier, later in pairwise(series.times_hours if isinstance(series, Series) else ()):
-        if earlier == later:
-            raise refuse(RefusalReason.REPEATED_TIME, channel, species, later)
+    if isinstance(series, Series) and series.first_repeated_time is not None:
+        raise refuse(RefusalReason.REPEATED_TIME, channel, species, series.first_repeated_time)
     return series
 
 
