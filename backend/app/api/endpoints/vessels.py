@@ -17,7 +17,7 @@ from app.auth import (
     require_workspace_viewer,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.runs import RunCommandReceiptRead
@@ -42,6 +42,7 @@ router = APIRouter()
 _Viewer = Annotated[Principal, Depends(require_workspace_viewer)]
 _Scientist = Annotated[Principal, Depends(require_workspace_scientist)]
 _Db = Annotated[Session, Depends(get_db)]
+_ScientificDb = Annotated[Session, Depends(get_scientific_db, scope="function")]
 _OptionalKey = Annotated[str | None, Depends(optional_idempotency_key)]
 _PRECONDITIONS = {
     **refusal_responses(
@@ -111,7 +112,7 @@ def read_vessel(
     response: Response,
     vessel_id: UUID,
     actor: _Viewer,
-    db: _Db,
+    db: _ScientificDb,
 ) -> VesselRead:
     """Read a vessel with its editable record ETag."""
     row = vessels.visible_vessel(db, active_workspace(actor).id, vessel_id)

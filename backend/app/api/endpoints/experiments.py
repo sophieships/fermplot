@@ -30,7 +30,7 @@ from app.core.experiment_status import ExperimentStatus
 from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.db.database import get_db
+from app.db.database import get_db, get_scientific_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import NO_STORE, versioned_etag
@@ -302,7 +302,7 @@ def get_experiment(
     experiment_id: UUID,
     response: Response,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ExperimentDetail:
     """Get one workspace experiment and its run count."""
     row = (
