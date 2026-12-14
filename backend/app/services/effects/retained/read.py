@@ -316,6 +316,7 @@ def study_effects(
     unit_symbols: Mapping[UUID, str] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
     response_ids: Collection[UUID] | None = None,
+    for_prediction: bool = False,
 ) -> tuple[StudyEffectsRead, dict[UUID, EffectsPredictor], frozenset[UUID]]:
     """Return the Effects read, available predictors and runs used by the requested fits.
 
@@ -403,15 +404,20 @@ def study_effects(
         for item in study.responses:
             if response_ids is not None and item.id not in response_ids:
                 continue
-            response = report_candidates(
-                responses[item.id],
-                item.objective,
-                responses,
-                predictors,
-                plan.response_limits,
-                constrain=plan.constrain_candidates,
-            )
-            responses[item.id] = response
+            response = responses[item.id]
+            dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
+            # Only an unconstrained search can change whether another response's
+            # digest enters the named prediction. Constrained fits always include it.
+            if not for_prediction or (dependencies and not plan.constrain_candidates):
+                response = report_candidates(
+                    response,
+                    item.objective,
+                    responses,
+                    predictors,
+                    plan.response_limits,
+                    constrain=plan.constrain_candidates,
+                )
+                responses[item.id] = response
             if design.validation and isinstance(response.fit, EffectsFit):
                 report_confirmations(
                     response,
@@ -419,7 +425,6 @@ def study_effects(
                     design,
                     plan.response_limits.get(item.id),
                 )
-            dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
             if (
                 dependencies
                 and isinstance(response.fit, EffectsFit)
@@ -442,7 +447,12 @@ def study_effects(
         if response_ids is not None and identity not in response_ids:
             continue
         fit = response.fit
-        if isinstance(fit, EffectsFit) and fit.model == "full_quadratic" and identity in predictors:
+        if (
+            not for_prediction
+            and isinstance(fit, EffectsFit)
+            and fit.model == "full_quadratic"
+            and identity in predictors
+        ):
             if (grid := fitted_grid(predictors[identity])) is not None:
                 response = response.model_copy(
                     update={"fit": fit.model_copy(update={"fitted_grid": grid})}

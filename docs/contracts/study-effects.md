@@ -91,6 +91,8 @@ For each declared [equivalence target](analysis-plan.md), `tost_interval:v1` com
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
 
+Named predictions use the same fitted inputs and input digest as the corresponding Effects response. The prepared byte limit applies to the data prepared for that request. The prediction omits the display grid and skips the candidate search when its result cannot affect the input digest.
+
 A named prediction with a nonfinite estimate, interval endpoint, or leverage returns `prediction_out_of_bounds`.
 
 Excluded from this specification: unbalanced split plots via REML, more than two strata, random-block prediction, multi-response joint optimization, automated model selection or outlier removal, covariates, three-factor interactions, and multiplicity adjustment across factors or responses.
