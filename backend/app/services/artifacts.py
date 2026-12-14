@@ -392,7 +392,8 @@ def compare_input_vector(
 _PAYLOADS = TypeAdapter(ArtifactPayload)
 
 
-def _supported_payload(materialization: ArtifactMaterialization) -> ArtifactPayload | None:
+def supported_payload(materialization: ArtifactMaterialization) -> ArtifactPayload | None:
+    """Return the validated payload only when this build can render it."""
     if (
         materialization.renderer_profile not in SUPPORTED_RENDERER_PROFILES
         or materialization.renderer_build not in SUPPORTED_PAYLOAD_BUILDS
@@ -404,12 +405,8 @@ def _supported_payload(materialization: ArtifactMaterialization) -> ArtifactPayl
         return None
 
 
-def payload_is_supported(materialization: ArtifactMaterialization) -> bool:
-    return _supported_payload(materialization) is not None
-
-
 def _render_state(materialization: ArtifactMaterialization) -> RenderState:
-    return "supported" if payload_is_supported(materialization) else "unsupported"
+    return "supported" if supported_payload(materialization) is not None else "unsupported"
 
 
 def _materialization_freshness(
@@ -542,7 +539,7 @@ def _materialization_read(
 ) -> ArtifactMaterializationRead:
     manifest = db.get_one(ArtifactInputManifest, row.input_manifest_id)
     edges = read_edges(db, row.input_manifest_id)
-    payload = _supported_payload(row)
+    payload = supported_payload(row)
     return ArtifactMaterializationRead(
         id=row.id,
         artifact_id=row.artifact_id,
