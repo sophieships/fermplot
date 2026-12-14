@@ -64,6 +64,26 @@ export function overlayIsIncomplete(overlay: RunOverlayState): boolean {
   return overlay.resultsTruncated || overlay.samplesTruncated;
 }
 
+function completeMetricSet(full: RunDataResponse | undefined) {
+  // Unplotted or truncated results can make two identical panel sets report different counts.
+  if (
+    !full ||
+    full.quality_exclusions.length ||
+    full.eligibility_exclusions.length ||
+    full.assay_quality_exclusions.length ||
+    full.assay_eligibility_exclusions.length ||
+    full.assay_projection_count ||
+    full.assay_results.length !== full.assay_result_total ||
+    full.assay_censored_results.length !== full.assay_censored_total
+  ) {
+    return null;
+  }
+  const codes = new Set(full.variables.map((variable) => variable.variable_name));
+  for (const assay of full.assay_results) codes.add(assay.metric_code);
+  for (const assay of full.assay_censored_results) codes.add(assay.metric_code);
+  return codes;
+}
+
 export function useRunData(
   runId: string,
   dataRevision: DataRevision,
@@ -99,14 +119,6 @@ export function useRunData(
       throw error;
     }
   };
-  const query = useQuery({
-    queryKey: runDataQueryKey(scopeKey, runId, selection),
-    queryFn: ({ signal }) => queryFn(selection, signal),
-    // A new revision or window must not blank a chart the reader is using.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === scopeKey && previous?.run_id === runId ? previous : undefined,
-    staleTime: Number.POSITIVE_INFINITY,
-  });
   const manifestSelection = { ...selection };
   delete manifestSelection.metrics;
   delete manifestSelection.start_hours;
@@ -114,6 +126,24 @@ export function useRunData(
   const manifest = useQuery({
     queryKey: runDataQueryKey(scopeKey, runId, manifestSelection),
     queryFn: ({ signal }) => queryFn(manifestSelection, signal),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const allCodes = useMemo(() => completeMetricSet(manifest.data), [manifest.data]);
+  const selected = selection.metrics;
+  const useManifest =
+    selection.start_hours === undefined &&
+    selection.end_hours === undefined &&
+    (!selected ||
+      (allCodes !== null &&
+        allCodes.size === new Set(selected).size &&
+        selected.every((code) => allCodes.has(code))));
+  const read = useManifest ? manifestSelection : selection;
+  const query = useQuery({
+    queryKey: runDataQueryKey(scopeKey, runId, read),
+    queryFn: ({ signal }) => queryFn(read, signal),
+    // A new revision or window must not blank a chart the reader is using.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === scopeKey && previous?.run_id === runId ? previous : undefined,
     staleTime: Number.POSITIVE_INFINITY,
   });
   const lastPair = useRef<{
@@ -160,7 +190,7 @@ export function useRunData(
     refreshing: (query.isFetching || manifest.isFetching) && dataset !== undefined,
     error,
     reload: () => {
-      void query.refetch();
+      if (!useManifest) void query.refetch();
       void manifest.refetch();
     },
   };

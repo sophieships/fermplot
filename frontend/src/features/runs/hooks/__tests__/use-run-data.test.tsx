@@ -49,6 +49,30 @@ function dataset(revision: string): RunDataResponse {
 beforeEach(() => vi.clearAllMocks());
 
 describe('atomic scientific datasets', () => {
+  it('reuses discovery for all plotted metrics and reads a narrower selection separately', async () => {
+    const full = dataset('0');
+    vi.mocked(runsAPI.getData).mockResolvedValue(full);
+    const client = createTestQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result, rerender } = renderHook(
+      (metrics: [string, ...string[]] | undefined) => useRunData(full.run_id, '0', { metrics }),
+      { wrapper, initialProps: undefined }
+    );
+    await waitFor(() => expect(result.current.data?.variables).toHaveLength(4));
+
+    rerender(['TEMP', 'OD600', 'DO', 'pH']);
+    expect(runsAPI.getData).toHaveBeenCalledTimes(1);
+    rerender(['pH']);
+    await waitFor(() => expect(runsAPI.getData).toHaveBeenCalledTimes(2));
+    expect(runsAPI.getData).toHaveBeenLastCalledWith(
+      full.run_id,
+      expect.objectContaining({ metrics: ['pH'] }),
+      expect.anything()
+    );
+  });
+
   it('retains withheld signal diagnostics when the visible plot selects another metric', async () => {
     const full = dataset('0');
     full.eligibility_exclusions = [
