@@ -141,7 +141,7 @@ def get_experiment_effects_prediction(
         inputs = _load_effects_snapshot(
             db, actor, experiment_id, PreparedSelection(response_ids=[response_id])
         )
-        return predict_effects(fit_effects(inputs), inputs, response_id, setting, block)
+        return predict_effects(inputs, response_id, setting, block)
 
 
 router.include_router(_prediction_router)

@@ -72,7 +72,8 @@ def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
 
 
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
-def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study):
+@pytest.mark.parametrize("constrain", [False, True])
+def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, constrain):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = add_other_response(study, study.experiment_id, primary=False)
     saved = _revise(
@@ -80,6 +81,7 @@ def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study):
         study.experiment_id,
         {
             **EMPTY,
+            "constrain_candidates": constrain,
             "response_limits": [
                 {"response_id": peak, "lower": 6, "upper": 7},
                 {"response_id": other, "upper": 2},

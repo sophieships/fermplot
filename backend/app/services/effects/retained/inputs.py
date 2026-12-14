@@ -297,7 +297,7 @@ def load_effects_inputs(
     )
 
 
-def fit_effects(inputs: EffectsInputs) -> FittedEffects:
+def fit_effects(inputs: EffectsInputs, *, for_prediction: bool = False) -> FittedEffects:
     """Fit a loaded study without a database session."""
     effects, predictors, consumed_runs = study_effects(
         inputs.study,
@@ -309,18 +309,19 @@ def fit_effects(inputs: EffectsInputs) -> FittedEffects:
         unit_symbols=inputs.unit_symbols,
         control_levels=inputs.control_levels,
         response_ids=inputs.response_ids,
+        for_prediction=for_prediction,
     )
     return FittedEffects(effects, predictors, consumed_runs)
 
 
 def predict_effects(
-    fitted: FittedEffects,
     inputs: EffectsInputs,
     response_id: UUID,
     setting: Sequence[str],
     block: str | None,
 ) -> EffectsPredictionRead:
     """Predict at a named setting using the response's fit and pinned limit."""
+    fitted = fit_effects(inputs, for_prediction=True)
     response = {item.response_id: item for item in fitted.effects.responses}[response_id]
     return named_prediction(
         response,

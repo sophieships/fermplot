@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
 
@@ -88,7 +89,7 @@ class SettingEvaluation:
         return self.bounds(width)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class EffectsPredictor:
     """The model and contributing settings of one fitted response."""
 
@@ -96,18 +97,65 @@ class EffectsPredictor:
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
 
+    @cached_property
+    def region(self) -> "FittedRegion":
+        """Reuse fitted support across all constraint evaluations for this response."""
+        return FittedRegion(self.design, self.fit, self.settings)
+
+    @cached_property
+    def _one_sided_critical(self) -> float:
+        return float(t.isf(self.fit.test_level, self.fit.df))
+
     def evaluate(
         self, setting: Mapping[str, str | float], *, block: str | None = None
     ) -> SettingEvaluation:
         """Evaluate the prediction row before forming response-scale bounds."""
-        return _evaluate_setting(self.design, self.fit, self.settings, setting, block)
+        design, fit = self.design, self.fit
+        if block is not None and not any(label == block for label, _ in self.settings):
+            raise ValueError(f"Unknown block {block!r}")
+        if setting.keys() != set(design.factors):
+            raise ValueError("A prediction requires one setting for each factor")
+        fixed: dict[int, str | float] = {}
+        for i, name in enumerate(design.factors, start=design.offset):
+            level = setting[name]
+            if isinstance(level, str) and level in design.variables[i]:
+                fixed[i] = design.codes[i][level] if i in design.codes else level
+            elif (
+                i in design.codes
+                and isinstance(level, (int, float))
+                and not isinstance(level, bool)
+                and math.isfinite(level)
+            ):
+                fixed[i] = level
+            else:
+                raise ValueError(f"Invalid setting {level!r} for factor {name!r}")
+
+        point = tuple(fixed.values())
+        if design.blocked and block is not None:
+            fixed[0] = block
+        row = design.row(fixed)
+        leverage = fit.prediction_leverage(row)
+        estimate, error = fit.estimate(row)
+        support = self.region.support(point, leverage)
+        return SettingEvaluation(fit, estimate, error, support)
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
     ) -> SettingPrediction:
         """Predict at a setting on this response's fitted region."""
-        return predict_setting(
-            self.design, self.fit, self.settings, setting, block=block, runs=runs
+        if type(runs) is not int or runs < 1:
+            raise ValueError("A prediction requires a positive integer run count")
+        fit = self.fit
+        evaluated = self.evaluate(setting, block=block)
+        one_sided_width = self._one_sided_critical * math.hypot(evaluated.error, fit.sd)
+        return SettingPrediction(
+            estimate=fit.back(evaluated.estimate),
+            confidence=evaluated.bounds(fit.critical * evaluated.error),
+            prediction=evaluated.prediction_bounds(runs),
+            one_sided=evaluated.bounds(one_sided_width),
+            support=evaluated.support,
+            runs=runs,
+            block=block,
         )
 
 
@@ -178,42 +226,6 @@ class FittedRegion:
         )
 
 
-def _evaluate_setting(
-    design: EffectsDesign,
-    fit: EffectsOLS,
-    fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
-    setting: Mapping[str, str | float],
-    block: str | None,
-) -> SettingEvaluation:
-    if block is not None and not any(label == block for label, _ in fitted_settings):
-        raise ValueError(f"Unknown block {block!r}")
-    if setting.keys() != set(design.factors):
-        raise ValueError("A prediction requires one setting for each factor")
-    fixed: dict[int, str | float] = {}
-    for i, name in enumerate(design.factors, start=design.offset):
-        level = setting[name]
-        if isinstance(level, str) and level in design.variables[i]:
-            fixed[i] = design.codes[i][level] if i in design.codes else level
-        elif (
-            i in design.codes
-            and isinstance(level, (int, float))
-            and not isinstance(level, bool)
-            and math.isfinite(level)
-        ):
-            fixed[i] = level
-        else:
-            raise ValueError(f"Invalid setting {level!r} for factor {name!r}")
-
-    point = tuple(fixed.values())
-    if design.blocked and block is not None:
-        fixed[0] = block
-    row = design.row(fixed)
-    leverage = fit.prediction_leverage(row)
-    estimate, error = fit.estimate(row)
-    support = FittedRegion(design, fit, fitted_settings).support(point, leverage)
-    return SettingEvaluation(fit, estimate, error, support)
-
-
 def predict_setting(
     design: EffectsDesign,
     fit: EffectsOLS,
@@ -227,19 +239,7 @@ def predict_setting(
 
     Supply only the (block, levels) pairs that contributed to the response fit.
     """
-    if type(runs) is not int or runs < 1:
-        raise ValueError("A prediction requires a positive integer run count")
-    evaluated = _evaluate_setting(design, fit, fitted_settings, setting, block)
-    one_sided_width = float(t.isf(fit.test_level, fit.df)) * math.hypot(evaluated.error, fit.sd)
-    return SettingPrediction(
-        estimate=fit.back(evaluated.estimate),
-        confidence=evaluated.bounds(fit.critical * evaluated.error),
-        prediction=evaluated.prediction_bounds(runs),
-        one_sided=evaluated.bounds(one_sided_width),
-        support=evaluated.support,
-        runs=runs,
-        block=block,
-    )
+    return EffectsPredictor(design, fit, fitted_settings).predict(setting, block=block, runs=runs)
 
 
 def block_spread(design: EffectsDesign, fit: EffectsOLS) -> BlockSpread | None:
@@ -262,7 +262,7 @@ def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
     design, fit = predictor.design, predictor.fit
     if design.categorical or len(design.codes) not in (1, 2):
         return None
-    region = FittedRegion(design, fit, predictor.settings)
+    region = predictor.region
     grid = [tuple(map(float, np.linspace(low, high, 25))) for low, high in region.bounds]
     axes = []
     for name, points in zip(design.factors, grid, strict=True):
