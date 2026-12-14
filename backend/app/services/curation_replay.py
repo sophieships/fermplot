@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple, TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -104,7 +104,7 @@ def replay_curation_actions(
     """
     if not actions:
         return {"replayed_action_ids": [], "orphaned_action_ids": []}
-    generation = _generation_columns(db, job)
+    generation = _generation_columns(db, job, actions, str(data_source.id))
     replayed_action_ids = []
     orphaned_action_ids = []
 
@@ -180,21 +180,41 @@ def replay_curation_actions(
     }
 
 
-def _generation_columns(db: Session, job: IngestionJob) -> dict[str, _GenerationColumn]:
-    """Return the source rows, metric and unit of each column of the job's generation."""
+def _generation_columns(
+    db: Session, job: IngestionJob, actions: Sequence[CurationAction], source_id: str
+) -> dict[str, _GenerationColumn]:
+    """Read row indices only for columns with cell-level corrections on this source."""
+    points: set[str] = set()
+    remaps: set[str] = set()
+    for action in actions:
+        identities = cast(list[TargetIdentity], action.target_identity or [])
+        if action.action_type == "remap_metric":
+            for identity in identities:
+                name = identity.get("column_name")
+                if identity.get("data_source_id") == source_id and isinstance(name, str):
+                    remaps.add(name)
+        else:
+            for identity in _source_targets(identities, data_source_id=source_id):
+                primary = identity.get("primary")
+                name = primary.get("column_name") if isinstance(primary, Mapping) else None
+                if isinstance(name, str):
+                    points.add(name)
     columns: dict[str, _GenerationColumn] = {}
     for column_name, row_index, measurement_type_id, unit in db.execute(
         select(
             MeasurementChannel.column_name,
-            MeasurementChannel.row_index,
+            case((MeasurementChannel.column_name.in_(points), MeasurementChannel.row_index)),
             MeasurementChannel.measurement_type_id,
             CHANNEL_UNIT_SYMBOL,
         )
         .outerjoin(Unit, Unit.id == MeasurementChannel.unit_id)
-        .where(MeasurementChannel.ingestion_job_id == job.id)
+        .where(
+            MeasurementChannel.ingestion_job_id == job.id,
+            MeasurementChannel.column_name.in_(points | remaps),
+        )
     ):
         held = columns.get(column_name)
-        rows = frozenset(row_index) | (held.rows if held else frozenset())
+        rows = frozenset(row_index or ()) | (held.rows if held else frozenset())
         columns[column_name] = _GenerationColumn(rows, measurement_type_id, unit)
     return columns
 

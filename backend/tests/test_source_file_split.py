@@ -25,7 +25,7 @@ from app.models.domain import (
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, labelled, value
-from tests.planning_fixtures import _design_seed
+from tests.planning_fixtures import _create, _design_seed
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import (
     PROFILE,
@@ -198,6 +198,24 @@ def test_a_split_with_a_bad_row_is_refused_whole_naming_the_row_and_creates_noth
     }
     assert _counts(engine) == before
     assert client.get(f"/api/source-files/{staged_id}").status_code == 200
+
+
+def test_a_split_hides_a_unit_paired_with_another_visible_study(splitting):
+    client, engine = splitting
+    staged = _staged(client, _plate(["A01", "A02"]))
+    _, _, units = _design_seed(client)
+    other = _create(client, key="another-study", name="Other study").json()["result"]["id"]
+    rows = [
+        {"series": "A01", "run_id": _run(engine, "Visible")},
+        {"series": "A02", "destination": {"experiment_id": other, "unit_id": units[0]["id"]}},
+    ]
+    before = _counts(engine)
+
+    refused = _split(client, staged, rows)
+
+    assert refused.status_code == 404
+    assert refused.json()["detail"] == {"code": "not_found"}
+    assert _counts(engine) == before
 
 
 def test_a_split_checks_the_studys_etag_and_refuses_a_bound_unit(splitting):

@@ -21,7 +21,6 @@ from app.api.upload_files import (
 from app.api.upload_sources import (
     attach_to_existing_run,
     create_run_and_datasource,
-    get_run_or_404,
     queue_ingestion,
     stage_upload_audits,
 )
@@ -59,7 +58,6 @@ from app.services.experiments import (
 )
 from app.services.source_profiles import approved_revision
 from app.services.staged_source_files import claim_staged_file, ingested_duplicate
-from app.services.upload_destination import check_destination_visibility
 
 SPLIT_OPERATION = "source_files.split"
 SPLIT_RESULT_KIND = "source_file_split"
@@ -257,12 +255,31 @@ def queue_split(
     )
 
     def check_visibility() -> None:
-        for row in plan.rows:
-            if row.run_id is not None:
-                if get_run_or_404(db, str(row.run_id)).workspace_id != workspace_id:
-                    raise workspace_not_found()
-            elif row.destination is not None:
-                check_destination_visibility(db, workspace_id, row.destination)
+        runs = {row.run_id for row in plan.rows if row.run_id is not None}
+        if runs:
+            visible_runs = db.scalars(
+                select(Run.id).where(Run.workspace_id == workspace_id, Run.id.in_(runs))
+            )
+            if set(visible_runs) != runs:
+                raise workspace_not_found()
+        destinations = {
+            (row.destination.unit_id, row.destination.experiment_id)
+            for row in plan.rows
+            if row.destination is not None
+        }
+        if destinations:
+            unit = ExperimentDesignUnit
+            visible = db.execute(
+                select(unit.id, unit.experiment_id)
+                .join(Experiment, Experiment.id == unit.experiment_id)
+                .where(
+                    unit.workspace_id == workspace_id,
+                    Experiment.workspace_id == workspace_id,
+                    unit.id.in_({identity for identity, _ in destinations}),
+                )
+            )
+            if {(unit_id, study_id) for unit_id, study_id in visible} != destinations:
+                raise workspace_not_found()
 
     def handler(context: CommandContext) -> CommandResult:
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
