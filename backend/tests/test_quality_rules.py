@@ -45,14 +45,14 @@ def test_range_rule_flags_below_range_values():
     assert evaluations[0]["flag"]["params"] == {"value": -2.0, "min": 0.0}
 
 
-def test_range_rule_flags_both_below_and_above_range():
+def test_range_rule_keeps_reading_order_and_skips_missing_values():
     metric = _metric(valid_range_min=0.0, valid_range_max=10.0)
-    points = _points([-1.0, 5.0, 11.0])
+    points = _points([11.0, float("nan"), 0.0, 10.0, -1.0])
 
     evaluations = RuleEngine().evaluate(points, metric, [])
 
-    flagged = {(evaluation["point"], evaluation["flag"]["rule"]) for evaluation in evaluations}
-    assert flagged == {(0, "below_range"), (2, "above_range")}
+    flagged = [(evaluation["point"], evaluation["flag"]["rule"]) for evaluation in evaluations]
+    assert flagged == [(0, "above_range"), (4, "below_range")]
 
 
 def test_error_threshold_flags_readings_without_removing_them():
@@ -85,6 +85,17 @@ def test_spike_rule_min_delta_ignores_small_jumps_on_a_smooth_trace():
         metric,
         [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "min_delta": 15.0}}],
     ) == [80.0]
+
+
+def test_spike_at_min_delta_needs_a_return_past_the_midpoint():
+    configs = [
+        {"rule": "spike", "params": {"window": 3, "min_delta": 10.0, "require_return": True}}
+    ]
+    values = [20.0, 20.0, 20.0, 30.0, float("nan")]
+
+    assert _flagged_values(values + [25.0], _metric(), configs) == []
+    assert _flagged_values(values + [24.99], _metric(), configs) == [30.0]
+    assert _flagged_values(values, _metric(), configs) == []
 
 
 def test_spike_rule_require_return_ignores_a_level_shift():

@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from operator import gt, lt
 from typing import Any, Protocol, TypedDict
 
 import numpy as np
@@ -82,25 +81,31 @@ def evaluate_bounds(
     messages: tuple[str, str],
 ) -> list[RuleEvaluation]:
     """Return one directional flag for each bound a reading crosses."""
-    bounds = (
-        ("below", "min", minimum, lt, messages[0]),
-        ("above", "max", maximum, gt, messages[1]),
-    )
-    values = points.value.tolist()
-    return [
-        {
-            "point": point,
-            "flag": build_validation_flag(
-                rule=f"{direction}_{kind}",
-                severity=severity,
-                message=message,
-                params={"value": values[point], key: bound},
-            ),
-        }
-        for point in points.with_value()
-        for direction, key, bound, crosses, message in bounds
-        if bound is not None and crosses(values[point], bound)
-    ]
+    if minimum is None and maximum is None:
+        return []
+    # Rows preserve reading order, including when a reading crosses both bounds.
+    crossed = np.zeros((len(points.value), 2), dtype=bool)
+    if minimum is not None:
+        np.less(points.value, minimum, out=crossed[:, 0])
+    if maximum is not None:
+        np.greater(points.value, maximum, out=crossed[:, 1])
+
+    bounds = (("below", "min", minimum), ("above", "max", maximum))
+    results: list[RuleEvaluation] = []
+    for point, side in np.argwhere(crossed).tolist():
+        direction, key, bound = bounds[side]
+        results.append(
+            {
+                "point": point,
+                "flag": build_validation_flag(
+                    rule=f"{direction}_{kind}",
+                    severity=severity,
+                    message=messages[side],
+                    params={"value": float(points.value[point]), key: bound},
+                ),
+            }
+        )
+    return results
 
 
 class RuleProtocol(Protocol):
