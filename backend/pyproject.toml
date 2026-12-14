@@ -36,6 +36,7 @@ test = [
     "pytest-xdist>=3.8,<4",
     "httpx2>=2.0.0,<3",
     "openpyxl==3.1.5",
+    "marimo==0.26.1",
     { include-group = "mcp" },
 ]
 docs = [
@@ -69,7 +70,7 @@ test-audit = [
 [tool.mutmut]
 source_paths = ["app"]
 only_mutate = ["app/services/scientific_methods.py", "app/services/unit_conversion.py"]
-also_copy = ["sample-data", "scripts/analysis_scoring"]
+also_copy = ["sample-data", "scripts/analysis_scoring", "scripts/gf07.py"]
 pytest_add_cli_args_test_selection = ["@tests/scientific-unit.args"]
 
 [tool.uv]
