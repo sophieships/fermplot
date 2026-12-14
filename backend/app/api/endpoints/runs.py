@@ -1027,7 +1027,9 @@ def export_run_bundle(
         raise Refusal(RefusalKind.INVALID, "invalid_export_components", message=str(exc)) from exc
     path = None
     try:
-        with scientific_read_session(db.get_bind()) as snapshot:
+        bind = db.get_bind()
+        db.close()
+        with scientific_read_session(bind) as snapshot:
             run = _get_scoped_run_or_404(snapshot, run_id, actor)
             filename = bundle_filename(run)
             path = prepare_run_bundle(snapshot, actor, run, components)

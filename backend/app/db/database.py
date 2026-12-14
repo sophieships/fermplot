@@ -4,6 +4,7 @@ import os
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager, nullcontext
 
+from fastapi import Depends
 from psycopg.errors import LockNotAvailable, QueryCanceled
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import DBAPIError
@@ -90,7 +91,10 @@ def scientific_read_session(bind: Engine | Connection) -> Generator[Session]:
         raise
 
 
-def get_scientific_db() -> Iterator[Session]:
+def get_scientific_db(db: Session = Depends(get_db)) -> Iterator[Session]:
     """Yield a snapshot independent of the authentication transaction."""
-    with scientific_read_session(engine) as db:
-        yield db
+    bind = db.get_bind()
+    # Holding an authorization connection while waiting for another can exhaust the pool.
+    db.close()
+    with scientific_read_session(bind) as snapshot:
+        yield snapshot

@@ -121,7 +121,7 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
             pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
         with observer_engine.connect() as observer:
             with pytest.raises(ScientificReadUnavailable) as refused:
-                with contextmanager(database_module.get_scientific_db)():
+                with contextmanager(database_module.get_scientific_db)(Session(engine)):
                     sleep(0.06)
             assert observer.execute(
                 text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),
