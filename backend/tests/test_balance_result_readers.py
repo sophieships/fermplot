@@ -38,7 +38,7 @@ from app.services.scientific_outcomes import Outcome, ReasonCode
 from tests.balance_response_fixtures import _prepare_version, balance_spec
 from tests.response_fixtures import _etag, _put_responses, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_closure_fixtures import ANAEROBIC, close
+from tests.scientific_closure_fixtures import ANAEROBIC, TOTALS, close
 from tests.test_retained_balance import _activate, _yield_spec
 from tests.test_retained_balance import lab as lab
 
@@ -50,6 +50,14 @@ def test_retained_partial_closure_preserves_terms_and_totals():
     assert stored["totals"]["in_mol"] == pytest.approx(6)
     assert stored["totals"]["accumulated_mol"] == pytest.approx(4.1)
     assert stored["totals"]["unaccounted_mol"] == pytest.approx(1.9)
+
+
+def test_retained_closure_preserves_gas_series():
+    result = close("carbon", ANAEROBIC, gas=TOTALS)
+    gas = retain_balance_result(result).model_dump(mode="json")["gas"]
+
+    assert gas["net_oxygen_uptake_g"] == {"times_hours": [0, 5, 10], "values": [0, 0, 0]}
+    assert gas["net_carbon_dioxide_release_g"]["values"][-1] == pytest.approx(79.2162)
 
 
 def test_retained_balance_preserves_a_run_solution_refusal():

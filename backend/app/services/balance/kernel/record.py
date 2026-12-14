@@ -11,6 +11,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import cached_property
 from itertools import pairwise
 from typing import Annotated, ClassVar, TypedDict
 from uuid import UUID
@@ -35,7 +36,7 @@ def _require_finite(value: float, name: str) -> None:
         raise ValueError(f"{name} must be finite")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class Series:
     """One channel's finite readings on its own clock, times in hours and never decreasing.
 
@@ -56,6 +57,11 @@ class Series:
             raise ValueError("series times must not decrease")
         object.__setattr__(self, "times_hours", times)
         object.__setattr__(self, "values", values)
+
+    @cached_property
+    def first_repeated_time(self) -> float | None:
+        """Cache the first duplicate outside the fields serialized as retained evidence."""
+        return next((b for a, b in pairwise(self.times_hours) if a == b), None)
 
     @classmethod
     def from_points(cls, points: Iterable[tuple[float, float]]) -> Series:
