@@ -69,13 +69,11 @@ from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import (
     HeaderRows,
-    SheetCells,
     SheetSurvey,
     Survey,
     Unlikely,
     survey_workbook,
 )
-from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.xlsx_parts import SheetKind
 from app.core.layout_profile.xlsx_sheet import column_letters
 
@@ -121,7 +119,6 @@ __all__ = [
     "Series",
     "SeriesKeyColumn",
     "Sheet",
-    "SheetCells",
     "SheetKind",
     "SheetSurvey",
     "Survey",
@@ -160,7 +157,6 @@ __all__ = [
     "propose_sheet",
     "propose_workbook",
     "read_file",
-    "read_grid",
     "read_result",
     "read_samples",
     "read_sheet",

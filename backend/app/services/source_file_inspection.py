@@ -287,7 +287,7 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
     found = inspected.matched(db, draft)
     if inspected.data is None or inspected.survey is None:
         return found
-    return replace(found, tables=found.tables | surveyed_tables(inspected.data, inspected.survey))
+    return replace(found, tables=found.tables | surveyed_tables(inspected.survey))
 
 
 def series_listing(

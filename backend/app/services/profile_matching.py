@@ -14,14 +14,12 @@ from app.core.layout_profile import (
     Known,
     Proposal,
     Sheet,
-    SheetCells,
     Survey,
     WorkbookContainer,
     draft_signature,
     fingerprint_layout,
     kept_rules,
     match,
-    read_grid,
 )
 from app.models.domain import (
     SourceProfile,
@@ -133,20 +131,17 @@ def _sheet(container: DelimitedContainer | WorkbookContainer) -> str | None:
     return container.sheet if isinstance(container, WorkbookContainer) else None
 
 
-def surveyed_tables(data: bytes, survey: Survey) -> frozenset[TableLayout]:
+def surveyed_tables(survey: Survey) -> frozenset[TableLayout]:
     """Return each table a workbook's sheets were surveyed to hold, by sheet and fingerprint."""
     tables: set[TableLayout] = set()
     for sheet in survey.sheets:
-        cells: SheetCells | None = None
         for candidate in sheet.candidates:
-            groups = None
-            if candidate.header_rows == 2:
-                cells = cells or SheetCells(read_grid(data, sheet.name)[1])
-                groups = cells.groups(candidate.header_row, candidate.left, candidate.right)
             container = WorkbookContainer(
                 kind="workbook", sheet=sheet.name, header_rows=candidate.header_rows
             )
-            found = draft_signature(container, candidate.header, candidate.unit_cells, groups)
+            found = draft_signature(
+                container, candidate.header, candidate.unit_cells, candidate.groups
+            )
             tables.add(TableLayout(sheet.name, fingerprint_layout(found)))
     return frozenset(tables)
 

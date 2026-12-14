@@ -58,10 +58,6 @@ def _clocks_for(position: int, clocks: list[int]) -> list[int]:
     return sorted(run)
 
 
-def _grouped(cells: list[Cell], separator: str) -> bool:
-    return all(len(cell.text.rpartition(separator)[2]) == _GROUP_DIGITS for cell in cells)
-
-
 class _Draft:
     """One file's draft profile: settled fields, the cells behind them and the open questions."""
 
@@ -114,6 +110,8 @@ class _Draft:
         return tuple(Cell(index + 1, position, text) for index, text in cells)
 
     def _decimal(self) -> str:
+        comma_count = point_count = 0
+        grouped = True
         commas: list[Cell] = []
         points: list[Cell] = []
         for position, cells in enumerate(self.filled):
@@ -122,15 +120,23 @@ class _Draft:
                 if index in typed:
                     continue
                 if _COMMA_NUMBER.fullmatch(text):
-                    commas.append(Cell(index + 1, position, text))
+                    comma_count += 1
+                    evidence, separator = commas, ","
                 elif _POINT_NUMBER.fullmatch(text):
-                    points.append(Cell(index + 1, position, text))
-        decimal = "," if len(commas) > len(points) else "."
-        self.shown = tuple(commas[:EVIDENCE_CELLS] + points[:EVIDENCE_CELLS])
+                    point_count += 1
+                    evidence, separator = points, "."
+                else:
+                    continue
+                if len(evidence) < EVIDENCE_CELLS:
+                    evidence.append(Cell(index + 1, position, text))
+                if grouped and len(text.rpartition(separator)[2]) != _GROUP_DIGITS:
+                    grouped = False
+        decimal = "," if comma_count > point_count else "."
+        self.shown = tuple(commas + points)
         self.mixed = bool(commas and points)
         if self.mixed:
             return decimal
-        if (commas and _grouped(commas, ",")) or (points and _grouped(points, ".")):
+        if grouped and self.shown:
             options = [
                 Option(decimal, f"Decimal {decimal!r}", {"number.decimal": decimal}),
                 Option("grouping", "Digit grouping", {}),

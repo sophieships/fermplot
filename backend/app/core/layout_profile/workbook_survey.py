@@ -68,6 +68,7 @@ class Candidate:
         last_row: The zero-based last row of readings.
         timed: Whether a column reads as times.
         header: The header cells across the columns, a two-row header's joined.
+        groups: Expanded group labels for a two-row header.
         unit_cells: The units row's cells, when there is one.
     """
 
@@ -80,6 +81,7 @@ class Candidate:
     timed: bool
     header: tuple[str, ...]
     unit_cells: tuple[str, ...] | None
+    groups: tuple[str, ...] | None
 
     @property
     def data_start(self) -> int:
@@ -149,14 +151,6 @@ class SheetCells:
                     labels[column - left] = labels[first - left]
         return labels
 
-    def header(self, top: int, rows: HeaderRows, left: int, right: int) -> tuple[str, ...]:
-        """Return the header cells across the columns, a two-row header's joined."""
-        names = [shown(self.value(top + rows - 1, c)) for c in range(left, right + 1)]
-        if rows == 1:
-            return tuple(names)
-        groups = self.groups(top, left, right)
-        return tuple(combine(group, name) for group, name in zip(groups, names, strict=True))
-
     def data_rows(self, start: int, left: int, right: int) -> tuple[list[int], bool, int, int]:
         """Return the rows of readings from ``start``, whether a row ended them, and their span.
 
@@ -211,13 +205,17 @@ class SheetCells:
             short = ended and len(data) < DATA_RUN
             if not run or not like[0] or sum(like) < len(run) - (len(run) == DATA_RUN) or short:
                 return None
-        header = self.header(top, rows, left, right)
+        header = tuple(shown(self.value(names, column)) for column in range(left, right + 1))
+        groups = None
+        if rows == 2:
+            groups = tuple(self.groups(top, left, right))
+            header = tuple(combine(group, name) for group, name in zip(groups, header, strict=True))
         unit_cells = None
         if units:
             unit_cells = tuple(shown(self.value(names + 1, c)) for c in range(left, right + 1))
         last = data[-1] if data else start - 1
         timed = self._timed(header, data, left)
-        return Candidate(top, rows, units, left, right, last, timed, header, unit_cells)
+        return Candidate(top, rows, units, left, right, last, timed, header, unit_cells, groups)
 
     def chosen(self, top: int) -> Candidate:
         """Return the table a person's header row gives, read without the data check."""
