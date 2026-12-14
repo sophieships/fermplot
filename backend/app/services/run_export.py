@@ -49,6 +49,7 @@ from app.services.csv_safety import (
     ESCAPE_PREFIX,
     FORMULA_TRIGGERS,
     SafeCsvWriter,
+    safe_cell,
 )
 from app.services.run_detail import run_detail_read
 from app.services.run_export_sources import Source, SourceSelection, resolve_sources
@@ -374,13 +375,14 @@ def _iter_members(
                 archive, buffer, "curation_actions.json", _curation_actions(db, run)
             )
         if "timeseries" in include:
-            yield from _write_csv(
-                archive,
-                buffer,
-                "timeseries.csv",
-                TIMESERIES_HEADER,
-                _timeseries_rows(db, actor, run),
-            )
+            with _open_text(archive, "timeseries.csv") as stream:
+                writer = SafeCsvWriter(stream)
+                writer.writerow(TIMESERIES_HEADER)
+                for prefix, origin, reason, notes in _timeseries_rows(db, actor, run):
+                    stream.write(prefix)
+                    writer.writerow((origin, reason, notes))
+                    yield from _drain(buffer)
+            yield from _drain(buffer)
         if "assays" in include:
             yield from _write_csv(
                 archive, buffer, "assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
@@ -421,7 +423,6 @@ def _open_text(archive: zipfile.ZipFile, member: str) -> io.TextIOWrapper:
         archive.open(member, "w", force_zip64=True),
         encoding="utf-8",
         newline="",
-        write_through=True,
     )
 
 
@@ -588,7 +589,17 @@ def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
     ]
 
 
-def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[Any, ...]]:
+type _SeriesRow = tuple[str, dict[str, str | int], str | None, str | None]
+
+
+def _csv_fields(*fields: object) -> str:
+    """Quote a fixed group of adjacent fields once, using the export dialect."""
+    stream = io.StringIO(newline="")
+    SafeCsvWriter(stream).writerow(fields)
+    return stream.getvalue().removesuffix("\r\n")
+
+
+def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[_SeriesRow]:
     """Export full native series with source-cell origins and eligibility reasons.
 
     Fetch channels one metric at a time to limit memory use.
@@ -611,7 +622,7 @@ def _metric_rows(
     catalog: str,
     view: SeriesView,
     span: tuple[Decimal, Decimal] | None,
-) -> Iterator[tuple[Any, ...]]:
+) -> Iterator[_SeriesRow]:
     """Yield one metric's points ordered by acquisition, time, data source, row and column."""
     if not channels:
         return
@@ -647,35 +658,26 @@ def _metric_rows(
         stored = channels[index]
         channel = stored.channel
         reason = reasons[index][place]
-        display_name, series_id, descriptor = series[index]
+        labels, identity = series[index]
         value = float(stored.value[place]) if reason is None else None
         note = (
             outside_calibrated_span(value, span)
             if span is not None and value is not None and not stored.unavailable[place]
             else None
         )
+        time = safe_cell(float(stored.time_hours[place]))
+        quality = safe_cell(CHANNEL_QUALITY_CODES[int(stored.quality[place])])
         yield (
-            float(stored.time_hours[place]),
-            stored.metric_code,
-            display_name,
-            stored.unit,
-            value,
-            CHANNEL_QUALITY_CODES[int(stored.quality[place])],
-            channel.acquisition_id,
-            series_id,
-            descriptor,
-            json.dumps(
-                source_cell_origin(
-                    channel.data_source_id, int(stored.row_index[place]), channel.column_name
-                ),
-                sort_keys=True,
+            f"{time},{labels},{safe_cell(value)},{quality},{identity},",
+            source_cell_origin(
+                channel.data_source_id, int(stored.row_index[place]), channel.column_name
             ),
             reason,
             f"[{note.model_dump_json()}]" if note is not None else None,
         )
 
 
-def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> tuple[str, str, str]:
+def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> tuple[str, str]:
     channel = stored.channel
     descriptor = SeriesDescriptor(
         acquisition=AcquisitionRead.model_validate(stored.acquisition),
@@ -688,10 +690,10 @@ def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> t
         catalog_fingerprint=catalog,
         view=view,
     )
+    display = channel.variable_display_name or stored.metric_name or stored.metric_code
     return (
-        channel.variable_display_name or stored.metric_name or stored.metric_code,
-        descriptor.series_id(),
-        descriptor.model_dump_json(),
+        _csv_fields(stored.metric_code, display, stored.unit),
+        _csv_fields(channel.acquisition_id, descriptor.series_id(), descriptor.model_dump_json()),
     )
 
 
