@@ -1,5 +1,6 @@
-"""Tests for remap_metric curation actions: what the service refuses to queue and what applies."""
+"""Metric remap curation, queue admission, and the effect of reversal on source columns."""
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,6 +11,7 @@ from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
+    CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
@@ -184,6 +186,34 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     assert reversal.action_type == "reverse_action"
     assert reversal.reversed_action_id == remap_action.id
     assert len(FakePipeline.calls) == 2
+
+
+def test_older_remap_cannot_overwrite_a_newer_applied_remap():
+    fixture = _fixture()
+    fixture.db.database_clock = datetime(2026, 1, 1, tzinfo=UTC)
+    _, first = _remap(fixture, measurement_type_code="new_metric")
+    fixture.db.database_clock += timedelta(seconds=1)
+    _, second = _remap(fixture, measurement_type_code="old_metric", unit_symbol="AU")
+
+    with pytest.raises(CurationConflictError) as caught:
+        fixture.service.reverse_action(first.id, ctx=CTX, reason="Reverse the first remap")
+    assert caught.value.status == 409
+    assert caught.value.detail == {
+        "code": "curation_remap_superseded",
+        "message": "Reverse the newer remap on this column before reversing this action.",
+    }
+    with pytest.raises(CurationConflictError):
+        _reverse(fixture, first)
+
+    assert fixture.mapping.unit_id == fixture.unit.id
+    assert (first.status, second.status) == ("applied", "applied")
+    assert len(FakePipeline.calls) == 2
+
+    _reverse(fixture, second)
+    _reverse(fixture, first)
+    assert fixture.mapping.measurement_type_id == fixture.old_metric.id
+    assert fixture.mapping.unit_id is None
+    assert (first.status, second.status) == ("reversed", "reversed")
 
 
 def test_reverse_remap_metric_failure_records_failed_reversal(monkeypatch):

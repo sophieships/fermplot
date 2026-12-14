@@ -231,8 +231,17 @@ def test_admin_created_product_metric_can_be_used_for_harvest_titer(
 
 
 @pytest.mark.integration
-def test_product_role_removal_reports_only_the_count_of_stored_harvest_titers(
-    responses, harvest_spec, api_client
+@pytest.mark.parametrize(
+    "edit,expected",
+    [
+        ({"analysis_role": None}, (None, "concentration")),
+        ({"quantity_kind": None, "species": None}, ("product", None)),
+        ({"quantity_kind": "active_titer"}, ("product", "active_titer")),
+    ],
+    ids=["remove-product-role", "clear-quantity-kind", "change-quantity-kind"],
+)
+def test_metric_edit_reports_only_the_count_of_stored_harvest_titers(
+    responses, harvest_spec, api_client, edit, expected
 ):
     client, engine, scientist, catalogue = responses
     path = "/api/metrics/product_concentration"
@@ -271,15 +280,19 @@ def test_product_role_removal_reports_only_the_count_of_stored_harvest_titers(
 
     admin = commit_platform_admin("Catalog Admin")
     api_client(principal=admin, client=client)
-    refused = client.put(path, json={"analysis_role": None})
+    refused = client.put(path, json=edit)
 
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {
         "code": "metric_role_in_use",
-        "message": "Stored harvest titer responses using this metric (2) require the product role.",
+        "message": (
+            "Stored harvest titer responses using this metric (2) "
+            "require its current quantity kind and product role."
+        ),
         "response_count": 2,
     }
-    assert client.get(path).json()["analysis_role"] == "product"
+    unchanged = client.get(path).json()
+    assert (unchanged["analysis_role"], unchanged["quantity_kind"]) == ("product", "concentration")
     api_client(principal=scientist, client=client)
     assert _versions(client, experiment) == before
 
@@ -298,9 +311,10 @@ def test_product_role_removal_reports_only_the_count_of_stored_harvest_titers(
     assert revised.status_code == 200, revised.text
 
     api_client(principal=admin, client=client)
-    cleared = client.put(path, json={"analysis_role": None})
-    assert cleared.status_code == 200, cleared.text
-    assert cleared.json()["analysis_role"] is None
+    updated = client.put(path, json=edit)
+    assert updated.status_code == 200, updated.text
+    stored = client.get(path).json()
+    assert (stored["analysis_role"], stored["quantity_kind"]) == expected
 
 
 @pytest.mark.integration

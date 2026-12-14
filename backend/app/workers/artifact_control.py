@@ -19,7 +19,6 @@ from time import monotonic
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import TypeAdapter
 from sqlalchemy import Connection, Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -39,7 +38,7 @@ from app.models.domain import (
     Job,
     TargetType,
 )
-from app.schemas.artifacts import ArtifactSpec
+from app.schemas.artifacts import read_stored_artifact_spec
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import prepare_artifact, render_artifact
@@ -65,7 +64,6 @@ PUBLICATION_BUDGET_MS = 60_000
 BACKEND_APPLICATION_PREFIX = "fermplot-artifact-science"
 TRANSIENT_FAILURES = frozenset({"worker_stopped", "busy_contention"})
 WORKER_ACTOR = "job-worker"
-_SPECS = TypeAdapter(ArtifactSpec)
 
 
 def _request(db: Session, claim: JobClaim, *, lock: bool = False) -> ArtifactMaterializationRequest:
@@ -232,7 +230,7 @@ def _materialize(
     try:
         with Session(control) as db:
             actor = reauthorize(db, db.get_one(Job, claim.job_id))
-            spec = _SPECS.validate_python(_request(db, claim).intent["spec"])
+            spec = read_stored_artifact_spec(_request(db, claim).intent["spec"])
         fence.check_active()
         try:
             with scientific_read_session(science) as snapshot:

@@ -43,7 +43,7 @@ from app.services.audit_snapshots import (
     remap_audit_metadata,
     restore_mapping_state,
 )
-from app.services.curation.actions import record_curation_action
+from app.services.curation.actions import record_curation_action, require_latest_remap
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
@@ -271,6 +271,7 @@ class RemapHandler:
             raise CurationValidationError(
                 f"CurationAction {action.id} has no reversible mapping state"
             )
+        require_latest_remap(self._db, action)
         return before_mapping, self._load_mapping(before_mapping["id"])
 
     def reverse(
