@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.api.refusals import TEXT, coded_validation_responses
@@ -20,7 +21,7 @@ from app.auth import (
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ConditionAssignment,

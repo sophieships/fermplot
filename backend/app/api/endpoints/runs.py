@@ -14,7 +14,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 from starlette.types import Receive, Scope, Send
 
-from app.api.admission import demo_preparation
+from app.api.admission import demo_preparation, get_scientific_db
 from app.api.command_routes import run_command
 from app.api.endpoints.samples import HOURS_DISAGREE
 from app.api.refusals import (
@@ -53,7 +53,6 @@ from app.core.run_status import RunStatusValue
 from app.db.database import (
     ScientificReadUnavailable,
     get_db,
-    get_scientific_db,
     scientific_read_session,
 )
 from app.kernel.refusals import Refusal, RefusalKind

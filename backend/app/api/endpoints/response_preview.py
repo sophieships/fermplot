@@ -115,9 +115,10 @@ def _preview_visibility(
 def _admit_balance_preview(
     body: ResponsePreviewRequest | BalancePreviewRequest,
     actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
 ) -> Iterator[PreparationSlot | None]:
     if isinstance(body, BalancePreviewRequest):
-        yield from admitted_preparation(actor)
+        yield from admitted_preparation(actor, db)
     else:
         yield None
 

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from app.api.admission import PreparationSlot, deferred_preparation_slot
+from app.api.admission import PreparationSlot, deferred_preparation_slot, get_scientific_db
 from app.api.command_routes import batch_validation_route, run_prepared_command
 from app.api.experiment_commands import (
     experiment_command_response,
@@ -25,7 +25,7 @@ from app.auth import (
 )
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
 from app.models.effects_captures import ExperimentCompletionEffectsPin, ExperimentEffectsCapture
 from app.schemas.auth import Principal

@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
+from app.api.admission import get_scientific_db
 from app.api.endpoints import runs as runs_endpoint
 from app.auth import active_workspace
 from app.db import database as database_module
@@ -114,14 +115,13 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
 ):
     engine = create_engine(guarded_database.database_url, pool_size=1, max_overflow=0)
     observer_engine = create_engine(guarded_database.database_url)
-    monkeypatch.setattr(database_module, "engine", engine)
     monkeypatch.setattr(database_module, "SCIENTIFIC_READ_TIMEOUT_MS", 50)
     try:
         with engine.connect() as connection:
             pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
         with observer_engine.connect() as observer:
             with pytest.raises(ScientificReadUnavailable) as refused:
-                with contextmanager(database_module.get_scientific_db)(Session(engine)):
+                with contextmanager(get_scientific_db)(Session(engine)):
                     sleep(0.06)
             assert observer.execute(
                 text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),

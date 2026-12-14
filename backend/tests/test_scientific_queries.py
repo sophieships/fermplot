@@ -8,9 +8,9 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.endpoints import scientific_queries as query_endpoint
 from app.db import database as database_module
-from app.db.database import get_scientific_db
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (

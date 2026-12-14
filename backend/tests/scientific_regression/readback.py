@@ -14,9 +14,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api import admission
+from app.api.admission import get_scientific_db
 from app.auth import require_auth
 from app.core.rate_limit import limiter
-from app.db.database import get_db, get_scientific_db, scientific_read_session
+from app.db.database import get_db, scientific_read_session
 from app.main import app
 from app.models.domain import (
     AnalysisResult,

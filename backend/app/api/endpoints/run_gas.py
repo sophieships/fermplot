@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, validation_responses
 from app.auth import (
@@ -15,7 +16,7 @@ from app.auth import (
     require_workspace_viewer,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.run_gas import (

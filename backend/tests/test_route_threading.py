@@ -12,9 +12,10 @@ import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
+from app.api.admission import get_scientific_db
 from app.api.endpoints import runs
 from app.auth import authentication, get_authorization_context
-from app.db.database import get_db, get_scientific_db
+from app.db.database import get_db
 from app.main import app
 
 pytestmark = pytest.mark.core

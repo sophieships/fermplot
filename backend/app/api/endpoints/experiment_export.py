@@ -8,13 +8,12 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.admission import demo_preparation
+from app.api.admission import demo_preparation, get_scientific_db
 from app.api.command_routes import private_refusals
 from app.api.refusals import MATRIX_SORT_REFUSALS, TEXT, coded_refusal, validation_responses
 from app.auth import active_workspace, require_workspace_viewer
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_scientific_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
@@ -65,7 +64,7 @@ def get_export(
     group_by: Literal["treatment"] | None = Query(None),
     value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> Response:
     """Download an explicitly described selection without implying a full-cohort export."""
     with private_refusals():
