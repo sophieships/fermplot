@@ -158,6 +158,8 @@ def preview_source_file(
     except LayoutRefusal as exc:
         raise upload_options.coded_refusal(exc) from exc
     rules = pin_rules(db, body.channels)
+    # Parsing needs only the loaded row. Catalog binding opens its own snapshot.
+    db.close()
     try:
         return preview_staged_file(db, row, path, profile, body.timezone, rules)
     except FileNotFoundError as exc:
