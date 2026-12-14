@@ -153,6 +153,10 @@ const eslintConfig = [
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
     rules: {
+      '@typescript-eslint/consistent-type-assertions': [
+        'error',
+        { assertionStyle: 'as', objectLiteralTypeAssertions: 'never' },
+      ],
       'fermplot/no-swallowed-errors': 'error',
       'fermplot/no-helper-text': 'error',
       'no-restricted-syntax': [

@@ -4,6 +4,7 @@ import {
   type ColumnSort,
   columnSizingFeature,
   createColumnHelper,
+  metaHelper,
   type Row,
   type RowSelectionState,
   rowSelectionFeature,
@@ -45,7 +46,7 @@ export const runsTableFeatures = tableFeatures({
   rowSelectionFeature,
   rowSortingFeature,
   columnSizingFeature,
-  columnMeta: {} as RunsColumnMeta,
+  columnMeta: metaHelper<RunsColumnMeta>(),
 });
 
 const features = runsTableFeatures;
