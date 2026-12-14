@@ -4,7 +4,6 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import partial
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -27,7 +26,7 @@ from app.services.gas_flow_check import (
     check_channel_binding,
     check_mapping_binding,
 )
-from app.services.metric_resolver import MetricResolver
+from app.services.metric_resolver import MetricResolver, ResolveResult
 from app.services.unit_resolution import UnitResolver
 
 logger = logging.getLogger(__name__)
@@ -44,7 +43,10 @@ _METHODS = {
 
 def resolve_header(metrics: MetricResolver, column_name: str) -> HeaderResolution:
     """Return a header's metric or review code, status and candidate codes."""
-    result = metrics.resolve(column_name)
+    return _header_resolution(column_name, metrics.resolve(column_name))
+
+
+def _header_resolution(column_name: str, result: ResolveResult) -> HeaderResolution:
     if result.metric is not None:
         if result.confidence < 100.0:
             return result.metric.code, "fuzzy", [metric.code for metric, _ in result.candidates]
@@ -102,20 +104,25 @@ def resolve_column(
         The resolution, or None for a code the producer resolves but the catalogue no
         longer holds, a channel normalisation skips.
     """
-    code, status, candidates = producer.resolve_variable(
-        column_name, partial(resolve_header, metrics)
-    )
+    label = producer.column_label(column_name)
+    result = metrics.resolve(label)
+
+    def resolve(name: str) -> HeaderResolution:
+        return _header_resolution(name, result if name == label else metrics.resolve(name))
+
+    code, status, candidates = producer.resolve_variable(column_name, resolve)
     # Only the resolver may bind a private header to a global metric.
     # A standardized review slug can collide with a global code.
     metric = None
     if status in ("resolved", "fuzzy"):
-        metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+        metric = result.metric
+        if metric is None or metric.code != code:
+            metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
         if metric is None:
             logger.warning(
                 "No metric type found for resolved code %s (column %s)", code, column_name
             )
             return None
-    label = producer.column_label(column_name)
     binding = check_channel_binding(
         ProposedBinding(metric, label, unit_symbol, None, None), units, source_header=source_header
     )
@@ -132,7 +139,7 @@ def resolve_column(
     return ColumnResolution(
         metric=metric,
         method=_METHODS[status],
-        confidence=metrics.resolve(label).confidence,
+        confidence=result.confidence,
         candidates=candidates or None,
         unit_id=binding.unit_id,
         unit_state=binding.unit_state,
