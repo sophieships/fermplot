@@ -152,6 +152,17 @@ def test_a_clock_only_two_columns_explain_offers_the_pair_unreadable() -> None:
     assert refusal.code == "layout_answer_unreadable"
 
 
+def test_late_fraction_rules_out_grouping_beyond_the_displayed_evidence() -> None:
+    proposal = propose(_rows("Time (h),pH", "0,7.123", "1,7.234", "2,7.345", "3,7.45"))
+
+    assert proposal.fields["number.decimal"] == "."
+    assert [cell.text for cell in proposal.evidence["number.decimal"]] == [
+        "7.123",
+        "7.234",
+        "7.345",
+    ]
+
+
 def test_mixed_decimal_separators_ask_and_each_answer_reads_its_columns() -> None:
     """Comma and point numbers in one file ask the decimal; each answer drops the other kind."""
     data = _rows("Time (h);pH;DO (%)", "0;7,0;40.5", "1;7,1;41.5", "2;7,2;42.5", "3;7,1;43.5")

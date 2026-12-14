@@ -128,9 +128,6 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
     names = candidate.header_row + candidate.header_rows - 1
     header, units = candidate.header, candidate.unit_cells
     stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
-    groups = None
-    if candidate.header_rows == 2:
-        groups = tuple(cells.groups(candidate.header_row, candidate.left, candidate.right))
     start = rows[-1] + 1 if rows else candidate.data_start
     past = {row: filled for row in range(start, cells.height) if (filled := cells.filled(row))}
 
@@ -160,7 +157,7 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
         tuple(body),
         stored,
         times,
-        groups,
+        candidate.groups,
         trailing,
         stray,
         label,
