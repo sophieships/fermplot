@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.auth import active_workspace, workspace_not_found
 from app.core.board_limits import BoardItemOrigin
@@ -277,35 +277,41 @@ def read_boards(
     return BoardPage(items=[_board_read(row) for row in page], next_cursor=next_cursor)
 
 
+def _document_evidence(
+    db: Session, workspace_id: UUID, document: BoardDocument, artifacts: dict[UUID, Artifact]
+) -> dict[UUID, ArtifactMaterialization]:
+    narratives: set[UUID] = set()
+    evidence: set[UUID] = set()
+    for item in document.items:
+        artifact = artifacts.get(item.artifact_id)
+        if artifact is None:
+            continue
+        identity = item.pinned_materialization_id or artifact.head_materialization_id
+        if identity is not None:
+            target = narratives if artifact.kind == _NARRATIVE_KIND else evidence
+            target.add(identity)
+        evidence.update(citation.materialization_id for citation in item.citations)
+
+    rows = {}
+    for ids, read_payload in ((narratives, True), (evidence - narratives, False)):
+        if ids:
+            query = select(ArtifactMaterialization).where(
+                ArtifactMaterialization.workspace_id == workspace_id,
+                ArtifactMaterialization.id.in_(ids),
+            )
+            if not read_payload:
+                query = query.options(defer(ArtifactMaterialization.payload, raiseload=True))
+            rows.update((row.id, row) for row in db.scalars(query))
+    return rows
+
+
 def _visible_materialization(
-    db: Session, workspace_id: UUID, materialization_id: UUID
+    evidence: Mapping[UUID, ArtifactMaterialization], identity: UUID
 ) -> ArtifactMaterialization:
-    row = db.scalar(
-        select(ArtifactMaterialization).where(
-            ArtifactMaterialization.id == materialization_id,
-            ArtifactMaterialization.workspace_id == workspace_id,
-        )
-    )
+    row = evidence.get(identity)
     if row is None:
         raise workspace_not_found()
     return row
-
-
-def _shown_materialization(
-    db: Session, workspace_id: UUID, item: BoardItemWrite, artifact: Artifact
-) -> ArtifactMaterialization:
-    """Resolve the evidence a submitted item shows, refusing an item that shows none.
-
-    Raises:
-        HTTPException: The pinned evidence is hidden or belongs to another artifact
-            (404), or the artifact has no evidence to show yet (422).
-    """
-    if item.pinned_materialization_id is not None:
-        row = _visible_materialization(db, workspace_id, item.pinned_materialization_id)
-        if row.artifact_id != artifact.id:
-            raise workspace_not_found()
-        return row
-    return db.get_one(ArtifactMaterialization, _head_materialization_id(artifact))
 
 
 def _narrative_pins(
@@ -325,8 +331,7 @@ def _narrative_pins(
 
 
 def _resolve_citations(
-    db: Session,
-    workspace_id: UUID,
+    evidence: Mapping[UUID, ArtifactMaterialization],
     item: BoardItemWrite,
     narrative: ArtifactMaterialization,
     kinds: Mapping[str, str],
@@ -355,7 +360,7 @@ def _resolve_citations(
             raise BoardRefused("board_citation_evidence_unknown")
         if kinds[key] == _NARRATIVE_KIND:
             raise BoardRefused("board_citation_not_evidence")
-        row = _visible_materialization(db, workspace_id, citation.materialization_id)
+        row = _visible_materialization(evidence, citation.materialization_id)
         if row.artifact_id != artifact_by_key[key]:
             raise BoardRefused("board_citation_evidence_mismatch")
         if key in ambiguous and (key, row.id) not in pins:
@@ -379,19 +384,35 @@ def resolve_document(
         HTTPException: A named artifact, materialization or citation is hidden, foreign,
             absent or does not belong where the item claims it does.
     """
-    artifacts = {}
-    shown = {}
-    for item in document.items:
-        artifact = db.scalar(
+    if not document.items:
+        return []
+    by_id = {
+        row.id: row
+        for row in db.scalars(
             select(Artifact)
-            .where(Artifact.id == item.artifact_id, Artifact.workspace_id == workspace_id)
+            .where(
+                Artifact.id.in_({item.artifact_id for item in document.items}),
+                Artifact.workspace_id == workspace_id,
+            )
+            .order_by(Artifact.id)
             .with_for_update(read=True)
             .execution_options(populate_existing=True)
         )
+    }
+    evidence = _document_evidence(db, workspace_id, document, by_id)
+    artifacts = {}
+    shown = {}
+    for item in document.items:
+        artifact = by_id.get(item.artifact_id)
         if artifact is None:
             raise workspace_not_found()
+        row = _visible_materialization(
+            evidence, item.pinned_materialization_id or _head_materialization_id(artifact)
+        )
+        if row.artifact_id != artifact.id:
+            raise workspace_not_found()
         artifacts[item.item_key] = artifact
-        shown[item.item_key] = _shown_materialization(db, workspace_id, item, artifact)
+        shown[item.item_key] = row
     kinds = {key: artifact.kind for key, artifact in artifacts.items()}
     identities = {key: artifact.id for key, artifact in artifacts.items()}
     placements = Counter(identities.values())
@@ -411,8 +432,7 @@ def resolve_document(
                 materialization=shown[item.item_key],
                 citations=(
                     _resolve_citations(
-                        db,
-                        workspace_id,
+                        evidence,
                         item,
                         shown[item.item_key],
                         kinds,

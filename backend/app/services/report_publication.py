@@ -15,9 +15,8 @@ from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from pydantic import TypeAdapter
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.auth import active_workspace, assert_record_revision, workspace_not_found
 from app.core.clock import transaction_now
@@ -87,8 +86,8 @@ from app.schemas.scientific_queries import QueryRevision
 from app.services.artifact_input_pins import catalogue_scope_pins
 from app.services.artifacts import (
     compare_input_vector,
-    payload_is_supported,
     read_input_vector,
+    supported_payload,
 )
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -96,7 +95,6 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.scientific_catalog import scientific_catalog_fingerprint
 
-_PAYLOADS = TypeAdapter(ArtifactPayload)
 _SOURCE_STATES: dict[str, SourceState] = {"fresh": "current", "stale": "newer"}
 
 
@@ -161,6 +159,7 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
     }
     if len(artifacts) != len(artifact_ids) or len(materializations) != len(materialization_ids):
         raise workspace_not_found()
+    payloads: dict[UUID, ArtifactPayload] = {}
     for pin in body.items:
         artifact = artifacts[pin.artifact_id]
         materialization = materializations[pin.materialization_id]
@@ -175,8 +174,11 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
             raise PublicationRefused(
                 409, "publication_definition_not_current", item_key=pin.item_key
             )
-        if not payload_is_supported(materialization):
-            raise PublicationRefused(409, "publication_item_unsupported", item_key=pin.item_key)
+        if materialization.id not in payloads:
+            payload = supported_payload(materialization)
+            if payload is None:
+                raise PublicationRefused(409, "publication_item_unsupported", item_key=pin.item_key)
+            payloads[materialization.id] = payload
     versions = {
         row.id: row
         for row in db.scalars(
@@ -210,9 +212,7 @@ def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) ->
                 materialization=materialization,
                 manifest=manifests[materialization.input_manifest_id],
                 edges=edges[materialization.input_manifest_id],
-                payload=_PAYLOADS.validate_json(
-                    canonical_bytes(materialization.payload, ARTIFACT_V1)
-                ),
+                payload=payloads[materialization.id],
             )
         )
     return resolved
@@ -852,7 +852,11 @@ def read_publications(
     """List this workspace's editions newest first behind a stable scoped cursor."""
     workspace_id = active_workspace(actor).id
     scope = f"report-publications:{workspace_id}:{board_id or 'all'}"
-    statement = select(ReportPublication).where(ReportPublication.workspace_id == workspace_id)
+    statement = (
+        select(ReportPublication)
+        .options(defer(ReportPublication.manifest, raiseload=True))
+        .where(ReportPublication.workspace_id == workspace_id)
+    )
     if board_id is not None:
         statement = statement.where(ReportPublication.board_id == board_id)
     statement, scope = search_keyset(statement, scope, ReportPublication.title, search)
