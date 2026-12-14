@@ -305,6 +305,15 @@ def _document_evidence(
     return rows
 
 
+def _visible_materialization(
+    evidence: Mapping[UUID, ArtifactMaterialization], identity: UUID
+) -> ArtifactMaterialization:
+    row = evidence.get(identity)
+    if row is None:
+        raise workspace_not_found()
+    return row
+
+
 def _narrative_pins(
     materialization: ArtifactMaterialization,
 ) -> tuple[tuple[str | None, UUID], ...]:
@@ -351,9 +360,7 @@ def _resolve_citations(
             raise BoardRefused("board_citation_evidence_unknown")
         if kinds[key] == _NARRATIVE_KIND:
             raise BoardRefused("board_citation_not_evidence")
-        row = evidence.get(citation.materialization_id)
-        if row is None:
-            raise workspace_not_found()
+        row = _visible_materialization(evidence, citation.materialization_id)
         if row.artifact_id != artifact_by_key[key]:
             raise BoardRefused("board_citation_evidence_mismatch")
         if key in ambiguous and (key, row.id) not in pins:
@@ -399,8 +406,10 @@ def resolve_document(
         artifact = by_id.get(item.artifact_id)
         if artifact is None:
             raise workspace_not_found()
-        row = evidence.get(item.pinned_materialization_id or _head_materialization_id(artifact))
-        if row is None or row.artifact_id != artifact.id:
+        row = _visible_materialization(
+            evidence, item.pinned_materialization_id or _head_materialization_id(artifact)
+        )
+        if row.artifact_id != artifact.id:
             raise workspace_not_found()
         artifacts[item.item_key] = artifact
         shown[item.item_key] = row

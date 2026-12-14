@@ -107,7 +107,6 @@ backend/app/services/artifacts.py::visible_artifact
 backend/app/services/balance/retained/preparation.py::_pinned_spec
 backend/app/services/balance/retained/resolve.py::stream_balance
 backend/app/services/boards.py::_refuse_archived_placements
-backend/app/services/boards.py::_shown_materialization
 backend/app/services/boards.py::_visible_materialization
 backend/app/services/boards.py::archive_board
 backend/app/services/boards.py::resolve_document
