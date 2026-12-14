@@ -4,8 +4,8 @@ from fractions import Fraction
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import database as database_module
 from app.db.database import engine
@@ -23,6 +23,22 @@ from tests.upload_fixtures import (
 )
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.core
+def test_staged_preview_can_read_the_catalog_with_one_connection(
+    guarded_database, previewing, client, monkeypatch
+):
+    staged = _staged(
+        client, previewing, "export.csv", stress_bytes("controller_semicolon_german.csv")
+    )
+    pool = create_engine(guarded_database.database_url, pool_size=1, max_overflow=0, pool_timeout=2)
+    monkeypatch.setattr(database_module, "SessionLocal", sessionmaker(bind=pool, autoflush=False))
+    try:
+        preview = _previewed(client, previewing, staged, CONTROLLER_GERMAN, "Europe/Berlin")
+        assert [series["channel"] for series in preview["series"]] == ["DO (%)", "Temp (°C)", "pH"]
+    finally:
+        pool.dispose()
 
 
 def test_the_preview_digest_follows_the_file_the_profile_the_zone_and_each_pinned_entry(
