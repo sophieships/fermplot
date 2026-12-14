@@ -9,6 +9,7 @@ one run in ten misses one sample.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass
 
 import numpy as np
@@ -291,7 +292,7 @@ def _row_lookup(rows: list[dict[str, float]]):
     times = [row["Time (h)"] for row in rows]
 
     def lookup(time_h: float) -> dict[str, float]:
-        index = int(np.searchsorted(times, time_h - 1e-9))
+        index = bisect_left(times, time_h - 1e-9)
         return rows[min(index, len(rows) - 1)]
 
     return lookup
