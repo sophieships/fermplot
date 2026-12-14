@@ -40,7 +40,7 @@ from scripts.synth_data.organisms.ecoli_glucose import (
 )
 from scripts.synth_data.organisms.parametric import default_phases
 from scripts.synth_data.organisms.registry import get_simulator
-from scripts.synth_data.sensors import sample_metric
+from scripts.synth_data.sensors import sample_metric, sample_offline
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
 from tests.corpus_loader_fixtures import _seed_workspace
 
@@ -242,6 +242,21 @@ def test_every_generated_run_has_phases_that_cover_real_time():
                 )
             for earlier, later in pairwise(phases):
                 assert earlier.end_time_hours == later.start_time_hours
+
+
+def test_offline_sampling_uses_first_matching_row_and_clamps_past_end():
+    rows = [
+        {"Time (h)": 0.0, "signal": 1.0},
+        {"Time (h)": 1.0, "signal": 0.0},
+        {"Time (h)": 1.0, "signal": 1.0},
+        {"Time (h)": 2.0, "signal": -1.0},
+    ]
+    times = [0.5, 1.0, 1.0 + 5e-10, 1.1, 3.0]
+    sampled = sample_offline(rows, "signal", times, seed=7)
+
+    assert [point.value for point in sampled[:3]] == [0.0, 0.0, 0.0]
+    for point in sampled[3:]:
+        assert point.value is not None and point.value < 0
 
 
 def test_sensor_noise_clamps_only_non_negative_metrics():
