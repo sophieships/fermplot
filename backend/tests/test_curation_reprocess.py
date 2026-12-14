@@ -670,9 +670,7 @@ def test_replay_keeps_each_distinct_audit_event_once_per_attempt(
 
         def _replay_curation_actions(self, job, data_source, actions, ctx):
             with monkeypatch.context() as missing_generation:
-                missing_generation.setattr(
-                    curation_replay, "_generation_columns", lambda db, job: {}
-                )
+                missing_generation.setattr(curation_replay, "_generation_columns", lambda *_: {})
                 super()._replay_curation_actions(job, data_source, actions, ctx)
             for _ in range(2):
                 super()._replay_curation_actions(job, data_source, actions, ctx)
