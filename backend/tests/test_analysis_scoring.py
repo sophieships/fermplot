@@ -511,3 +511,34 @@ def test_a_run_with_no_off_gas_columns_is_refused_as_a_partial_closure():
         "carbon_closure": Refused("partial_coverage"),
         "electron_closure": Refused("partial_coverage"),
     }
+
+
+def test_review_grades_scope_units_and_refusals_apart_from_simulated_truth():
+    from scripts.analysis_scoring.review import Answer, Reference, grade
+
+    expected = Answer(
+        contributors={"r1", "r2", "r3"},
+        exclusions={},
+        basis="independent_unit",
+        unit="g/L",
+        count=2,
+        value=7.5,
+    )
+    key = Reference(expected=expected, window="supplied", truth=10)
+    result = grade(key, expected)
+    assert result.errors == []
+    assert result.truth_relative_error == 0.25
+    for field, wrong in (("unit", "mg/L"), ("contributors", {"r1", "r3"}), ("value", 9.0)):
+        assert grade(key, expected.model_copy(update={field: wrong})).errors == [field]
+    for reason in ("responses_not_current", "undeclared_replicates"):
+        refusal = Answer(
+            contributors=set(),
+            exclusions={"r3": reason},
+            basis="independent_unit",
+            unit=None,
+            count=0,
+            refusal=reason,
+        )
+        blocked = Reference(expected=refusal, window="none")
+        assert not grade(blocked, refusal).errors
+        assert "refusal" in grade(blocked, expected).errors
