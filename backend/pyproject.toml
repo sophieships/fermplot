@@ -39,7 +39,7 @@ test = [
     { include-group = "mcp" },
 ]
 docs = [
-    "sphinx==8.2.3",
+    "sphinx==9.2.0",
     "sphinx-autodoc-typehints==3.2.0",
     "sphinx-rtd-theme==3.1.0",
     "eralchemy2==1.4.1",
