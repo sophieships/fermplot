@@ -4,11 +4,11 @@ version = "0.1.0"
 description = "FastAPI backend for fermPlot bioprocess data analysis platform"
 requires-python = ">=3.13"
 dependencies = [
-    "fastapi==0.165.1",
-    "uvicorn[standard]==0.55.0",
+    "fastapi==0.165.2",
+    "uvicorn[standard]==0.56.0",
     "pandas==3.1.2",
     "numpy==2.5.5",
-    "sqlalchemy==2.1.9",
+    "sqlalchemy==2.1.10",
     "python-multipart==0.0.34",
     "pydantic>=2.14",
     "python-dotenv==1.2.4",
@@ -19,7 +19,7 @@ dependencies = [
     "click>=8.0.0",
     "slowapi>=0.1.9",
     "python-magic>=0.4.27",
-    "passlib[argon2]==1.9.5",
+    "passlib[argon2]==1.9.6",
     "pyjwt==2.15.1",
     "boto3>=1.43.78",
     "requests==2.34.2",
@@ -28,8 +28,8 @@ dependencies = [
 
 [dependency-groups]
 test = [
-    "schemathesis==4.34.4",
-    "hypothesis==6.170.27",
+    "schemathesis==4.35.2",
+    "hypothesis==6.170.33",
     "pytest==9.2.0",
     "pytest-cov>=6.0",
     "pytest-asyncio>=0.24",
@@ -63,7 +63,7 @@ reference = [
     "statsmodels==0.15.0",
 ]
 test-audit = [
-    "mutmut==3.9.0",
+    "mutmut==3.10.0",
 ]
 
 [tool.mutmut]
