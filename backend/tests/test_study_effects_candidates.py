@@ -1,7 +1,8 @@
 """Candidate predictions across fitted responses in the Effects read."""
 
+import math
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -15,6 +16,7 @@ from app.services.effects.fit.result import Scale
 from app.services.effects.retained import read as study_effects_read
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
+from scripts.effects_reference.designs import box_behnken
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
@@ -26,7 +28,7 @@ def read_box(prepared_studies):
     fixture = _fixture("F")["inputs"]
     factors = [ActiveFactor(uuid4(), factor["name"], 1, "numeric") for factor in fixture["factors"]]
 
-    def read(acetate, *, objective=ResponseObjective.MAXIMIZE):
+    def read(acetate, *, objective=ResponseObjective.MAXIMIZE, constrain=False):
         yield_response = prepared_studies.response("Yield").model_copy(
             update={"objective": objective}
         )
@@ -54,11 +56,91 @@ def read_box(prepared_studies):
             study,
             factors,
             prepared_studies.raw(study),
-            replace(EFFECTS_PLAN, response_limits=limits),
+            replace(EFFECTS_PLAN, response_limits=limits, constrain_candidates=constrain),
         )
         return effects.model_dump(mode="json")["responses"]
 
     return read
+
+
+@pytest.fixture
+def constrained_fit(prepared_studies):
+    factors = [ActiveFactor(uuid4(), name, i, "numeric") for i, name in enumerate("ABC", 1)]
+    primary = prepared_studies.response("Yield")
+    other = prepared_studies.response("Acetate").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE, "is_primary": False, "position": 2}
+    )
+
+    def read(*, upper, lower=None, scale=Scale.RAW, yield_cap=None, reverse=False):
+        runs = []
+        for i, (a, b, c) in enumerate(box_behnken()):
+            y = 5 - 2 * a + b + c + a * b
+            z = 3 + a + b + c if i < 12 else (2.9, 3.0, 3.1)[i - 12]
+            runs.append(
+                prepared_studies.run(
+                    {
+                        primary.id: float(y),
+                        other.id: math.exp(z) if scale is Scale.LOG else float(z),
+                    },
+                    {f.id: str(v) for f, v in zip(factors, (a, b, c), strict=True)},
+                    design_role="factorial" if i < 12 else "center_point",
+                    id=UUID(int=15 - i if reverse else i + 1),
+                )
+            )
+        study = prepared_studies.study([primary, other], runs)
+        scales = prepared_studies.raw(study) | {other.id: prepared_studies.scale(scale)}
+        limits = {
+            other.id: AnalysisPlanResponseLimit(response_id=other.id, lower=lower, upper=upper)
+        }
+        if yield_cap is not None:
+            limits[primary.id] = AnalysisPlanResponseLimit(response_id=primary.id, upper=yield_cap)
+        plan = replace(EFFECTS_PLAN, response_limits=limits, constrain_candidates=True)
+        result, _, _ = study_effects(study, factors, scales, plan)
+        return result.responses[0].fit
+
+    return read
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("reverse", [False, True])
+def test_search_finds_a_passing_setting_near_the_leverage_boundary(constrained_fit, reverse):
+    fit = constrained_fit(upper=0.64, reverse=reverse)
+    [candidate] = fit.candidates
+    [limit] = candidate.limits
+
+    assert candidate.prediction.estimate > 5.98
+    assert candidate.prediction.support.status == "untested"
+    assert limit.prediction.support.status == "untested"
+    assert limit.verdict == "pass"
+    assert limit.bounds[1] < 0.64
+
+
+@pytest.mark.reference
+def test_search_enforces_a_log_range_and_a_separate_objective_limit(constrained_fit):
+    fit = constrained_fit(lower=1.22, upper=2.05, scale=Scale.LOG, yield_cap=5.82)
+    [candidate] = fit.candidates
+    acetate, yield_limit = candidate.limits
+
+    assert 5.81999 < candidate.prediction.estimate < 5.82
+    assert acetate.verdict == yield_limit.verdict == "pass"
+    assert 1.22 < acetate.bounds[0] < acetate.bounds[1] < 2.05
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(("scale", "low", "high"), [(Scale.RAW, 2.9, 3.1), (Scale.LOG, 18, 22)])
+def test_range_narrower_than_one_run_noise_has_a_specific_refusal(
+    constrained_fit, scale, low, high
+):
+    fit = constrained_fit(lower=low, upper=high, scale=scale, yield_cap=8)
+    assert not fit.candidates
+    assert fit.candidate_refusal.reason == "prediction_interval_too_wide"
+    assert fit.candidate_refusal.response_labels == ["Acetate"]
+
+
+def test_empty_search_with_a_wider_range_reports_only_the_search_result(constrained_fit):
+    fit = constrained_fit(lower=0.45, upper=0.8)
+    assert not fit.candidates
+    assert fit.candidate_refusal.reason == "no_feasible_setting"
 
 
 @pytest.mark.parametrize(
@@ -93,6 +175,32 @@ def test_limited_responses_do_not_constrain_the_search(read_box):
     assert acetate["fit"]["supported_region"]["tested_ranges"]["A"] == [-1, 0]
     support = limit["prediction"]["support"]
     assert support["status"] == "outside_range" and support["factors"] == ["A"]
+
+
+def test_constrained_search_stays_inside_the_other_responses_smaller_box(read_box):
+    rows = _fixture("F")["inputs"]["units"]
+    values = [None if row["levels"][0] == "3.25" else 1.6 for row in rows]
+    optimized, _ = read_box(values, constrain=True)
+
+    [candidate] = optimized["fit"]["candidates"]
+    [limit] = candidate["limits"]
+    assert candidate["coded"]["A"] == pytest.approx(0, abs=1e-6)
+    assert limit["prediction"]["support"]["status"] in ("tested", "untested")
+    assert limit["verdict"] == "pass"
+
+
+@pytest.mark.reference
+def test_missing_acetate_value_moves_the_candidate_to_the_acetate_leverage_boundary(read_box):
+    rows = _fixture("F")["inputs"]["units"]
+    values = [None if row["levels"] == ["3.25", "0.35", "6.15"] else 1.6 for row in rows]
+    optimized, _ = read_box(values, constrain=True)
+
+    [candidate] = optimized["fit"]["candidates"]
+    [limit] = candidate["limits"]
+    assert candidate["prediction"]["estimate"] == pytest.approx(6.42569, abs=1e-5)
+    assert candidate["prediction"]["support"]["leverage"] < 0.5
+    assert limit["prediction"]["support"]["leverage"] == pytest.approx(1)
+    assert limit["prediction"]["support"]["status"] == "untested"
 
 
 def test_descriptive_quadratic_has_no_candidate(read_box):

@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
@@ -35,6 +36,7 @@ describe('Effects fit checks', () => {
 
   it('shows unavailable fit checks with their reasons on the log scale', async () => {
     await renderAt('/', <EffectsView effects={effectsPayload} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
     const panel = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
 
     expect(panel.getByRole('heading', { name: 'Fit checks (log scale)' })).toBeVisible();

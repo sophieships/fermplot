@@ -291,7 +291,13 @@ def test_revising_effects_model_changes_the_fit_and_records_when_it_was_chosen(s
     revised = study.effects()
     assert revised["fit"]["model"] == "main_effects"
     assert [term["factors"] for term in revised["fit"]["terms"]] == [["Dose"], ["Feed"]]
-    assert revised["fit"]["omitted_interactions"] == [{"factors": ["Dose", "Feed"], "aliases": []}]
+    assert revised["fit"]["omitted_interactions"] == [
+        {
+            "factors": ["Dose", "Feed"],
+            "aliases": [],
+            "projections": [{"levels": [None, None], "exactly_confounded": False, "shifts": []}],
+        }
+    ]
     chosen = next(choice for choice in revised["choices"] if choice["key"] == "effects_model_terms")
     assert chosen["value"] == "main_effects"
     assert chosen["non_default"]

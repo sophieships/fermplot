@@ -63,6 +63,7 @@ def fit_screening(
     scale: Literal["raw", "log"],
     test_level: float,
     omitted_interactions: tuple[EffectsOmittedInteraction, ...],
+    planned_units: int,
 ) -> EffectsScreeningFit:
     """Report the half-normal positions and Lenth margins on the response scale."""
     effects = 2 * ((y - y.mean()) @ basis) / np.sum(basis**2, axis=0)
@@ -89,6 +90,8 @@ def fit_screening(
         test_level=test_level,
         residual_df=0,
         effect_count=count,
+        planned_units=planned_units,
+        fitted_units=len(y),
         pseudo_df=df,
         pse=report(pse),
         me=report(me),

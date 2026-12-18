@@ -129,6 +129,10 @@ export function EffectsPredict({
             <>
               <p>Estimate {formatMeasurement(prediction.estimate, unit)}</p>
               <p>
+                {confidence} confidence interval for the mean ·{' '}
+                {boundsText(prediction.confidence, unit)}
+              </p>
+              <p>
                 {confidence} prediction interval for one new run ·{' '}
                 {boundsText(prediction.prediction, unit)}
               </p>

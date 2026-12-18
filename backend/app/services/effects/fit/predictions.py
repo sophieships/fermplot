@@ -85,8 +85,11 @@ class SettingEvaluation:
 
     def prediction_bounds(self, runs: int) -> Bounds:
         """Return the two-sided prediction bounds for a mean of independent units."""
-        width = self.fit.critical * math.hypot(self.error, self.fit.sd / math.sqrt(runs))
-        return self.bounds(width)
+        return self.bounds(self.prediction_half_width(self.fit.critical, runs))
+
+    def prediction_half_width(self, critical: float, runs: int = 1) -> float:
+        """Return the analysis-scale distance from the mean to a prediction bound."""
+        return critical * math.hypot(self.error, self.fit.sd / math.sqrt(runs))
 
 
 @dataclass(frozen=True)
@@ -103,7 +106,7 @@ class EffectsPredictor:
         return FittedRegion(self.design, self.fit, self.settings)
 
     @cached_property
-    def _one_sided_critical(self) -> float:
+    def one_sided_critical(self) -> float:
         return float(t.isf(self.fit.test_level, self.fit.df))
 
     def evaluate(
@@ -147,12 +150,11 @@ class EffectsPredictor:
             raise ValueError("A prediction requires a positive integer run count")
         fit = self.fit
         evaluated = self.evaluate(setting, block=block)
-        one_sided_width = self._one_sided_critical * math.hypot(evaluated.error, fit.sd)
         return SettingPrediction(
             estimate=fit.back(evaluated.estimate),
             confidence=evaluated.bounds(fit.critical * evaluated.error),
             prediction=evaluated.prediction_bounds(runs),
-            one_sided=evaluated.bounds(one_sided_width),
+            one_sided=evaluated.bounds(evaluated.prediction_half_width(self.one_sided_critical)),
             support=evaluated.support,
             runs=runs,
             block=block,

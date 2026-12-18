@@ -10951,6 +10951,122 @@
         "title": "EffectsAlias",
         "type": "object"
       },
+      "EffectsAliasDiagnostics": {
+        "additionalProperties": false,
+        "description": "Pairwise aliases and conditional projections on one set of units.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAlias"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "projections": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAliasProjection"
+            },
+            "title": "Projections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "aliases"
+        ],
+        "title": "EffectsAliasDiagnostics",
+        "type": "object"
+      },
+      "EffectsAliasProjection": {
+        "additionalProperties": false,
+        "description": "One omitted column projected onto the intercept, blocks and main effects.",
+        "properties": {
+          "exactly_confounded": {
+            "title": "Exactly Confounded",
+            "type": "boolean"
+          },
+          "levels": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Levels",
+            "type": "array"
+          },
+          "shifts": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAliasShift"
+            },
+            "title": "Shifts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "exactly_confounded",
+          "shifts"
+        ],
+        "title": "EffectsAliasProjection",
+        "type": "object"
+      },
+      "EffectsAliasShift": {
+        "additionalProperties": false,
+        "description": "Coefficient change per unit of the omitted coded interaction.",
+        "properties": {
+          "coefficient": {
+            "title": "Coefficient",
+            "type": "number"
+          },
+          "correlation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          }
+        },
+        "required": [
+          "factor",
+          "level",
+          "coefficient",
+          "correlation"
+        ],
+        "title": "EffectsAliasShift",
+        "type": "object"
+      },
       "EffectsBlockSpread": {
         "additionalProperties": false,
         "description": "The largest block margin difference or ratio and its residual SD multiple.",
@@ -11264,6 +11380,7 @@
             "enum": [
               "limited_response_not_fitted",
               "no_feasible_setting",
+              "prediction_interval_too_wide",
               "split_plot_candidate_search"
             ],
             "title": "Reason",
@@ -12899,11 +13016,28 @@
             "minItems": 2,
             "title": "Factors",
             "type": "array"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsAliasDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projections": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAliasProjection"
+            },
+            "title": "Projections",
+            "type": "array"
           }
         },
         "required": [
-          "factors",
-          "aliases"
+          "aliases",
+          "factors"
         ],
         "title": "EffectsOmittedInteraction",
         "type": "object"
@@ -13410,6 +13544,17 @@
             "title": "Effects",
             "type": "array"
           },
+          "fitted_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitted Units"
+          },
           "kind": {
             "const": "exploratory",
             "title": "Kind",
@@ -13465,6 +13610,17 @@
             },
             "title": "Omitted Interactions",
             "type": "array"
+          },
+          "planned_units": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Units"
           },
           "pse": {
             "title": "Pse",

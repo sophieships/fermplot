@@ -1,14 +1,17 @@
 """Search the supported region of fitted quadratic Effects responses."""
 
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
+from functools import cached_property
 from typing import Literal, TypedDict
 
 import numpy as np
 from scipy.optimize import minimize
 
 from app.core.response_objective import ResponseObjective
-from app.schemas.analysis_plans import EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit, EffectsModel
 from app.schemas.study_effects import EffectsNumericCoding
 from app.services.effects.fit.canonical import (
     is_ridge,
@@ -20,16 +23,74 @@ from app.services.effects.fit.design import EffectsDesign, Level, natural_value
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.predictions import (
     TOLERANCE,
+    EffectsPredictor,
     FittedRegion,
     SettingPrediction,
+    limit_verdict,
     predict_setting,
 )
 
-__all__ = ["SettingOptimum", "search_optima", "supports_optimum_search"]
+__all__ = ["ResponseConstraint", "SettingOptimum", "search_optima", "supports_optimum_search"]
 
 OBJECTIVE_TIE_TOLERANCE = 1e-9
 SETTING_TOLERANCE = 1e-6
-type ConstraintSlack = Callable[[Mapping[str, str | float]], float]
+type Setting = Mapping[str, str | float]
+
+
+@dataclass(frozen=True)
+class ResponseConstraint:
+    """A one-run limit and the model whose predictions must satisfy it."""
+
+    predictor: EffectsPredictor
+    limit: AnalysisPlanResponseLimit
+
+    @cached_property
+    def bounds(self) -> tuple[float, float]:
+        """Return limits on the analysis scale, including unbounded sides."""
+        lower, upper = self.limit.lower, self.limit.upper
+        low = -math.inf if lower is None else lower
+        high = math.inf if upper is None else upper
+        if self.predictor.fit.log_scale:
+            low = math.log(low) if low > 0 else -math.inf
+            high = math.log(high) if high > 0 else -math.inf
+        return low, high
+
+    def interval_too_wide(self) -> bool:
+        """Test the minimum one-run interval width at zero leverage."""
+        low, high = self.bounds
+        if not math.isfinite(low) or not math.isfinite(high):
+            return False
+        fit = self.predictor.fit
+        return high - low < 2 * fit.critical * fit.sd
+
+    def slacks(self, setting: Setting) -> list[float]:
+        """Keep leverage and each active bound differentiable outside support."""
+        evaluated = self.predictor.evaluate(setting)
+        support = evaluated.support
+        slacks = [support["max_leverage"] - support["leverage"]]
+        critical = (
+            self.predictor.fit.critical
+            if self.limit.lower is not None and self.limit.upper is not None
+            else self.predictor.one_sided_critical
+        )
+        width = evaluated.prediction_half_width(critical)
+        low, high = self.bounds
+        if math.isfinite(low):
+            slacks.append((evaluated.estimate - width - low) / max(1, abs(low)) - 1e-9)
+        if math.isfinite(high):
+            slacks.append((high - (evaluated.estimate + width)) / max(1, abs(high)) - 1e-9)
+        return slacks
+
+    def passes(self, setting: Setting) -> bool:
+        """Check final support and the strict verdict on the reported scale."""
+        try:
+            prediction = self.predictor.predict(setting)
+        except OverflowError:
+            return False
+        if prediction["support"]["status"] not in ("tested", "untested"):
+            return False
+        verdict = limit_verdict(prediction, lower=self.limit.lower, upper=self.limit.upper)
+        return verdict["verdict"] == "pass"
 
 
 class SettingOptimum(TypedDict):
@@ -65,7 +126,9 @@ def _search(
     *,
     scale: float,
     floor: float,
-    constraint: Callable[[Sequence[float]], float] | None,
+    bounds: tuple[tuple[float, float], ...],
+    coded_setting: Callable[[Iterable[float]], Setting],
+    limits: Sequence[ResponseConstraint],
 ) -> tuple[float, ...] | None:
     objective_scale = max(np.abs(linear).max(), np.abs(quadratic).max()) or 1.0
     scaled_linear = linear / objective_scale
@@ -77,19 +140,21 @@ def _search(
     def gradient(point: np.ndarray) -> np.ndarray:
         return sign * (scaled_linear + 2 * scaled_quadratic @ point)
 
-    def leverage_slack(point: np.ndarray) -> float:
-        return region.max_leverage - leverage(point)
+    def slacks(point: np.ndarray) -> list[float]:
+        values = [region.max_leverage - leverage(point)]
+        if limits:
+            setting = coded_setting(point)
+            for limit in limits:
+                values.extend(limit.slacks(setting))
+        return values
 
     def feasible(point: tuple[float, ...]) -> bool:
-        return region.contains(point, leverage(point)) and (
-            constraint is None or constraint(point) >= -1e-12
-        )
+        if not region.contains(point, leverage(point)):
+            return False
+        setting = coded_setting(point)
+        return all(limit.passes(setting) for limit in limits)
 
-    constraints = [{"type": "ineq", "fun": leverage_slack}]
-    if constraint is not None:
-        constraints.append({"type": "ineq", "fun": constraint})
-
-    starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
+    starts = {*fitted, tuple((low + high) / 2 for low, high in bounds)}
     curvature = sign * np.linalg.eigvalsh(quadratic)
     stationary = None
     if not is_ridge(curvature, scale=scale, floor=floor):
@@ -105,8 +170,8 @@ def _search(
             objective,
             start,
             jac=gradient,
-            bounds=region.bounds,
-            constraints=constraints,
+            bounds=bounds,
+            constraints={"type": "ineq", "fun": slacks},
             method="SLSQP",
             options={"ftol": 1e-14},
         )
@@ -136,7 +201,7 @@ def search_optima(
     *,
     model: EffectsModel,
     objective: ResponseObjective | None,
-    constraint: ConstraintSlack | None = None,
+    limits: Sequence[ResponseConstraint] = (),
 ) -> dict[tuple[str, ...], SettingOptimum]:
     """Search each fitted categorical combination for a supported response optimum.
 
@@ -146,7 +211,16 @@ def search_optima(
         return {}
     sign = -1 if objective == ResponseObjective.MAXIMIZE else 1
     region = FittedRegion(design, fit, fitted_settings)
-    categories = tuple(region.points)
+    regions = [region, *(limit.predictor.region for limit in limits)]
+    bounds = tuple(
+        (max(low for low, _ in axis), min(high for _, high in axis))
+        for axis in zip(*(item.bounds for item in regions), strict=True)
+    )
+    if any(low > high for low, high in bounds) or any(
+        limit.bounds[1] == -math.inf for limit in limits
+    ):
+        return {}
+    categories = tuple(key for key in region.points if all(key in item.points for item in regions))
     quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
     scale = surface_scale(design, fit.beta)
     optima = {}
@@ -158,7 +232,7 @@ def search_optima(
             return fit.prediction_leverage(row)
 
         def coded_setting(
-            numeric: Sequence[float], fixed: dict[int, str] = fixed
+            numeric: Iterable[float], fixed: dict[int, str] = fixed
         ) -> dict[str, str | float]:
             point = fixed | dict(zip(design.codes, map(float, numeric), strict=True))
             return {name: point[i] for i, name in enumerate(design.factors, start=design.offset)}
@@ -172,9 +246,9 @@ def search_optima(
             sign,
             scale=scale,
             floor=fit.floor,
-            constraint=(lambda numeric: constraint(coded_setting(numeric)))
-            if constraint is not None
-            else None,
+            bounds=bounds,
+            coded_setting=coded_setting,
+            limits=limits,
         )
         if best is None:
             continue

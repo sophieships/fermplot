@@ -13,9 +13,10 @@ from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.model import (
     fit_study_effects,
 )
-from app.services.effects.fit.result import Scale
+from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
+from scripts.effects_reference.designs import plackett_burman
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects import _refusal, _two_by_two, _unit
@@ -244,6 +245,7 @@ def test_one_lost_factorial_run_changes_only_its_responses_aliases(prepared_stud
         ["B", "C"],
     ]
     for term in incomplete.fit.omitted_interactions:
+        assert term.planned is not None and term.planned.aliases == []
         assert [(alias.with_factors, alias.kind) for alias in term.aliases] == [
             (["A"], "partial"),
             (["B"], "partial"),
@@ -252,6 +254,87 @@ def test_one_lost_factorial_run_changes_only_its_responses_aliases(prepared_stud
         assert [alias.correlation for alias in term.aliases] == pytest.approx([1 / 6] * 3)
     assert complete.fit.screening is False
     assert incomplete.fit.screening is True
+
+
+@pytest.mark.reference
+def test_plackett_burman_projection_detects_confounding_despite_zero_pairwise_r(prepared_studies):
+    factors = tuple(ActiveFactor(uuid4(), f"X{i}", 1, "numeric") for i in range(1, 9))
+    titer, acetate = prepared_studies.response("Titer"), prepared_studies.response("Acetate")
+    runs = [
+        prepared_studies.run(
+            {titer.id: float(i), acetate.id: None if i in (4, 11) else float(i)},
+            {factor.id: str(level) for factor, level in zip(factors, row, strict=True)},
+        )
+        for i, row in enumerate(plackett_burman(12)[:, :8], start=1)
+    ]
+    study = prepared_studies.study([titer, acetate], runs)
+    plan = replace(EFFECTS_PLAN, model="main_effects")
+    read, _, _ = study_effects(study, factors, prepared_studies.raw(study), plan)
+    complete, incomplete = (response.fit for response in read.responses)
+
+    assert isinstance(complete, EffectsFit) and isinstance(incomplete, EffectsFit)
+    assert len(complete.units) == 12 and len(incomplete.units) == 10
+    assert (
+        sum(
+            p.exactly_confounded
+            for term in incomplete.omitted_interactions
+            for p in term.projections
+        )
+        == 14
+    )
+    term = next(t for t in incomplete.omitted_interactions if t.factors == ["X2", "X3"])
+    assert term.planned is not None
+    original = next(t for t in complete.omitted_interactions if t.factors == ["X2", "X3"])
+    assert term.planned.aliases == original.aliases
+    assert term.planned.projections == original.projections
+    assert not term.planned.projections[0].exactly_confounded
+    assert term.projections[0].exactly_confounded
+    x3 = next(shift for shift in term.projections[0].shifts if shift.factor == "X3")
+    assert x3.correlation == 0
+    assert x3.coefficient == pytest.approx(-1 / 3)
+
+
+@pytest.mark.reference
+def test_categorical_projection_uses_treatment_indicators_with_intercept_and_block():
+    units = _two_by_two(lambda a, b, i: float(i), block=lambda a, b: "2" if a[-1] == b[-1] else "1")
+    fit = fit_study_effects(
+        units, ("A", "B"), Scale.RAW, test_level=0.05, power=0.80, model="main_effects"
+    )
+
+    assert isinstance(fit, StudyEffects)
+    (term,) = fit.omitted_interactions
+    assert term.aliases == []
+    (projection,) = term.projections
+    assert projection.levels == ["a2", "b2"]
+    assert projection.exactly_confounded
+    assert {(s.factor, s.level): s.coefficient for s in projection.shifts} == pytest.approx(
+        {(None, None): -0.5, (None, "2"): 0.5, ("A", "a2"): 0.5, ("B", "b2"): 0.5}
+    )
+
+
+@pytest.mark.reference
+def test_saturated_screening_uses_signed_columns_for_planned_and_contributing_units():
+    factors = tuple("ABCDEFG")
+    units = [
+        _unit(
+            str(i),
+            {name: str((i & j).bit_count() % 2) for j, name in enumerate(factors, 1)},
+            float(i),
+        )
+        for i in range(8)
+    ]
+    units.append(_unit("missing", {name: "1" for name in factors}, None))
+    fit = fit_study_effects(
+        units, factors, Scale.RAW, test_level=0.05, power=0.8, model="main_effects"
+    )
+
+    assert isinstance(fit, EffectsScreeningFit)
+    assert (fit.fitted_units, fit.planned_units) == (8, 9)
+    term = fit.omitted_interactions[0]
+    assert term.planned is not None and not term.planned.projections[0].exactly_confounded
+    assert term.projections[0].exactly_confounded
+    (shift,) = term.projections[0].shifts
+    assert shift.factor == "C" and shift.coefficient == pytest.approx(-1)
 
 
 def test_composite_aliases_keep_the_factorial_center_when_an_axial_unit_has_no_run(

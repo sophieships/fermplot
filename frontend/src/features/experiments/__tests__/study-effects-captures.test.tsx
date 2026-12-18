@@ -267,14 +267,14 @@ it('saves the selected live response as an Effects artifact', async () => {
   await renderStudy(<StudyResults experiment={experiment} active />);
   await user.click(screen.getByRole('tab', { name: 'Effects' }));
 
-  const fit = await screen.findByRole('region', { name: 'Effects of Titer' });
-  const withheld = effectsPayload.responses.find(({ outcome }) => outcome === 'withheld');
+  await user.click(await screen.findByRole('radio', { name: 'Biomass' }));
   expect(
-    within(screen.getByRole('region', { name: `Effects of ${withheld?.label}` })).queryByRole(
-      'button',
-      { name: 'Save as artifact' }
-    )
+    within(screen.getByRole('region', { name: 'Effects of Biomass' })).queryByRole('button', {
+      name: 'Save as artifact',
+    })
   ).not.toBeInTheDocument();
+  await user.click(screen.getByRole('radio', { name: 'Titer' }));
+  const fit = screen.getByRole('region', { name: 'Effects of Titer' });
   await user.click(within(fit).getByRole('button', { name: 'Save as artifact' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Save as artifact' }));
   const save = dialog.getByRole('button', { name: 'Save artifact' });

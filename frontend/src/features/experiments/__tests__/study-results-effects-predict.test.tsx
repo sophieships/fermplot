@@ -7,7 +7,7 @@ import { EffectsPredict } from '../components/results-effects-predict';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('submits the natural settings and shows support and the one-run interval', async () => {
+it('submits natural settings and separates mean confidence from a one-run prediction', async () => {
   const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
   const [response] = responses;
   const fetchMock = vi.fn<typeof fetch>(async () =>
@@ -60,6 +60,7 @@ it('submits the natural settings and shows support and the one-run interval', as
   await user.click(form.getByRole('button', { name: 'Predict' }));
 
   expect(await form.findByText('Within tested ranges. Combination untested.')).toBeVisible();
+  expect(form.getByText('95% confidence interval for the mean · 6.4 to 7.3 g/L')).toBeVisible();
   expect(form.getByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')).toBeVisible();
   expect(form.getByText(/Pass.*each limit at 95% for one new run/)).toBeVisible();
   const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);

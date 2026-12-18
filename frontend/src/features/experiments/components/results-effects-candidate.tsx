@@ -83,11 +83,11 @@ function Setting({
         return (
           <div key={factor}>
             <dt className="text-muted-foreground text-xs">{factor}</dt>
-            <dd className="font-mono tabular-nums">
+            <dd className="font-mono tabular-nums wrap-anywhere">
               {coded === undefined
                 ? setting.natural[factor]
                 : coding.kind === 'numeric'
-                  ? `${formatMeasurement(Number(setting.natural[factor]), coding.unit)} (${formatMeasurementValue(Number(coded))} coded)`
+                  ? `${setting.natural[factor]}${coding.unit ? ` ${coding.unit}` : ''} (${formatMeasurementValue(Number(coded))} coded)`
                   : coded}
             </dd>
           </div>
@@ -97,26 +97,30 @@ function Setting({
   );
 }
 
+function searchMessage({ reason, response_labels }: NonNullable<EffectsFit['candidate_refusal']>) {
+  const labels = response_labels.join(', ') || 'the limited response';
+  switch (reason) {
+    case 'split_plot_candidate_search':
+      return 'Candidate search is unavailable for split plots.';
+    case 'limited_response_not_fitted':
+      return `Could not fit ${labels} for the candidate search.`;
+    case 'prediction_interval_too_wide':
+      return `The prediction interval for one new run cannot fit inside the required range for ${labels}.`;
+    case 'no_feasible_setting':
+      return `The search found no supported setting that meets the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}.`;
+  }
+}
+
 function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffects }) {
   const heading = useId();
   const { candidates = [], candidate_refusal: refusal } = fit;
   if (!candidates.length && !refusal) return null;
-  const limitedResponses = refusal?.response_labels.join(', ') || 'the limited response';
-  const limitLabel = (refusal?.response_labels.length ?? 0) > 1 ? 'limits' : 'limit';
   return (
     <section aria-labelledby={heading} className="space-y-2 text-sm">
       <h4 id={heading} className="font-medium">
         Candidate for confirmation
       </h4>
-      {refusal && (
-        <p className="text-muted-foreground">
-          {refusal.reason === 'split_plot_candidate_search'
-            ? 'Candidate search is unavailable for split plots.'
-            : refusal.reason === 'limited_response_not_fitted'
-              ? `Could not fit ${limitedResponses} for the candidate search.`
-              : `No setting within the tested region meets the ${limitLabel} for ${limitedResponses}.`}
-        </p>
-      )}
+      {refusal && <p className="text-muted-foreground">{searchMessage(refusal)}</p>}
       {candidates.some((candidate) => candidate.limits.length > 0) && (
         <p className="text-muted-foreground">
           each limit at {percent(1 - fit.test_level)} for one new run

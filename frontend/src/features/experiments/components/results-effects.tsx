@@ -1,8 +1,9 @@
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { ChoiceDetails } from '@/components/choice-details';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type {
@@ -16,11 +17,18 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import { formatPValue, percent, termLabel, WITHHELD_TEXT } from '../lib/effects-display';
+import {
+  formatPValue,
+  percent,
+  responseStatus,
+  termLabel,
+  WITHHELD_TEXT,
+} from '../lib/effects-display';
 import { OmittedInteractions } from './results-effects-aliases';
 import { EffectsCandidates } from './results-effects-candidate';
 import { CanonicalAnalysis } from './results-effects-canonical';
-import { EquivalenceResults } from './results-effects-equivalence';
+import { EffectsTable } from './results-effects-comparisons';
+import { EquivalenceResults, EquivalenceScorecard } from './results-effects-equivalence';
 import { FitChecksDetail } from './results-effects-fit-checks';
 import { ResultsEffectsPlots } from './results-effects-plots';
 import { ScreeningResults } from './results-effects-screening';
@@ -40,22 +48,6 @@ const EXCLUSION_WORDS = {
 const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
   log: 'Log scale',
   raw: 'Raw scale',
-};
-
-const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
-const FIGURE = 'px-3 py-2 font-mono tabular-nums';
-
-const ADJUSTMENT_LABELS = {
-  dunnett: 'Dunnett-adjusted',
-  hsu: 'Hsu-adjusted (comparisons with the best)',
-  tukey_kramer: 'Tukey–Kramer-adjusted',
-  pointwise: 'Pointwise',
-};
-
-const BEST_CALL_LABELS = {
-  best: 'The best',
-  not_best: 'Not the best',
-  could_be_best: 'Could be the best',
 };
 
 function cellText(refusal: EffectsRefusal): string {
@@ -130,94 +122,6 @@ function outlierText(test: OutlierTest): string {
     return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;
   }
   return `No outlier at ${level}% · largest ${test.unit_name}, adjusted p ${p}`;
-}
-
-function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
-  const value = (input: number | null) => {
-    if (input === null) return '—';
-    return fit.scale === 'log'
-      ? `×${formatMeasurementValue(input)}`
-      : formatMeasurement(input, unit);
-  };
-  const level = (input: string | null, factor: string | null) => {
-    if (factor === null) return blockLabel(input);
-    const symbol = fit.numeric_factor_units[factor];
-    return input === null ? NO_VALUE : `${input}${symbol ? ` ${symbol}` : ''}`;
-  };
-  return (
-    <div
-      className="overflow-x-auto rounded-md border bg-card"
-      role="region"
-      aria-label={`Effects for ${label}`}
-      tabIndex={0}
-    >
-      <table className="w-full min-w-[800px] text-left text-sm">
-        <thead className="text-muted-foreground border-b text-xs">
-          <tr>
-            {[
-              'Factor',
-              'Comparison',
-              'Estimate',
-              `${percent(1 - fit.test_level)} interval`,
-              'Detection threshold (t × SE)',
-              `Effect detected ${percent(fit.power)} of the time, at the noise this experiment measured (estimate)`,
-              'Detection',
-              'Coding',
-            ].map((heading) => (
-              <th key={heading} scope="col" className="px-3 py-2 font-medium">
-                {heading}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {fit.effects.map((effect) => (
-            <tr
-              key={JSON.stringify([
-                effect.factor,
-                effect.level,
-                effect.reference,
-                effect.adjustment,
-              ])}
-            >
-              <th scope="row" className="px-3 py-2 text-left font-medium">
-                {effect.factor ?? 'Block'}
-              </th>
-              <td className="px-3 py-2">
-                {level(effect.level, effect.factor)} vs{' '}
-                {effect.best_call ? 'best of others' : level(effect.reference, effect.factor)}
-                {effect.best_vs_runner_up && (
-                  <span className="text-muted-foreground block text-xs">Best vs runner-up</span>
-                )}
-                {effect.priority && (
-                  <span className="text-muted-foreground block text-xs">
-                    {effect.priority === 'primary' ? 'Primary' : 'Secondary'}
-                  </span>
-                )}
-                {effect.adjustment && (
-                  <span className="text-muted-foreground block text-xs">
-                    {ADJUSTMENT_LABELS[effect.adjustment]}
-                  </span>
-                )}
-              </td>
-              <td className={FIGURE}>{value(effect.estimate)}</td>
-              <td className={FIGURE}>
-                {value(effect.low)} to {value(effect.high)}
-              </td>
-              <td className={FIGURE}>{value(effect.resolution_threshold)}</td>
-              <td className={FIGURE}>{value(effect.detectable_effect)}</td>
-              <td className="px-3 py-2">
-                {effect.best_call ? BEST_CALL_LABELS[effect.best_call] : detection(effect.resolved)}
-              </td>
-              <td className="px-3 py-2 capitalize">
-                {effect.factor === null ? '—' : fit.factor_coding[effect.factor].kind}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
@@ -360,9 +264,7 @@ function ResponseOutcome({
           return (
             <>
               <ScreeningResults fit={fit} unit={unit} />
-              {fit.omitted_interactions.length > 0 && (
-                <OmittedInteractions interactions={fit.omitted_interactions} />
-              )}
+              {fit.omitted_interactions.length > 0 && <OmittedInteractions fit={fit} />}
             </>
           );
         }
@@ -381,9 +283,7 @@ function ResponseOutcome({
             )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             <EquivalenceResults fit={fit} unit={unit} />
-            {fit.omitted_interactions.length > 0 && (
-              <OmittedInteractions interactions={fit.omitted_interactions} />
-            )}
+            {fit.omitted_interactions.length > 0 && <OmittedInteractions fit={fit} />}
             <CellMeansTable fit={fit} label={response.label} unit={unit} />
             <FitDetail fit={fit} />
           </>
@@ -482,25 +382,96 @@ export function EffectsView({
 }) {
   const { responses } = effects;
   const register = useAnalysisChoices(responses.some((response) => response.choices.length > 0));
+  const group = useId();
+  const [filter, setFilter] = useState('all');
+  const [selectedId, select] = useState<string>();
   if (!responses.length)
     return (
       <p className="text-muted-foreground rounded-md border p-6 text-sm">No active response.</p>
     );
+  const fitted = responses.filter((item) => item.outcome === 'fitted');
+  const canFilter = fitted.length > 0 && fitted.length < responses.length;
+  const visible =
+    !canFilter || filter === 'all'
+      ? responses
+      : filter === 'fitted'
+        ? fitted
+        : responses.filter((item) => item.outcome !== 'fitted');
+  const response = visible.find((item) => item.response_id === selectedId) ?? visible[0];
   return (
     <div className="min-w-0 space-y-4">
       {Boolean(register.error) && (
         <LoadError error={register.error} onRetry={() => void register.refetch()} />
       )}
-      {responses.map((response) => (
-        <ResponsePanel
-          key={response.response_id}
-          response={response}
-          register={register.data}
-          plotsOpen={responses.length <= 3}
-          action={responseAction?.(response)}
-          prediction={responsePrediction?.(response)}
-        />
-      ))}
+      {responses.length > 1 && (
+        <>
+          <EquivalenceScorecard responses={responses} />
+          <section aria-label="Responses" className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">
+                Responses{' '}
+                <span className="text-muted-foreground">
+                  · {fitted.length} of {responses.length} fitted
+                </span>
+              </h3>
+              {canFilter && (
+                <ToggleGroup
+                  type="single"
+                  variant="segmented"
+                  aria-label="Filter responses"
+                  value={filter}
+                  onValueChange={(value) => {
+                    if (value) setFilter(value);
+                  }}
+                >
+                  <ToggleGroupItem value="all">All</ToggleGroupItem>
+                  <ToggleGroupItem value="fitted">Fitted</ToggleGroupItem>
+                  <ToggleGroupItem value="unavailable">Unavailable</ToggleGroupItem>
+                </ToggleGroup>
+              )}
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Selected response"
+              className="grid max-h-44 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-1 overflow-y-auto"
+            >
+              {visible.map((item) => (
+                <label
+                  key={item.response_id}
+                  className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted has-checked:border-primary has-checked:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring has-focus-visible:ring-inset"
+                >
+                  <input
+                    type="radio"
+                    name={group}
+                    checked={item === response}
+                    onChange={() => select(item.response_id)}
+                    aria-label={item.label}
+                    aria-describedby={`${group}-${item.response_id}`}
+                    className="shrink-0 accent-primary"
+                  />
+                  <span className="min-w-0 wrap-anywhere">
+                    <span className="block font-medium">{item.label}</span>
+                    <span
+                      id={`${group}-${item.response_id}`}
+                      className="text-muted-foreground block text-xs"
+                    >
+                      {responseStatus(item)}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+      <ResponsePanel
+        key={response.response_id}
+        response={response}
+        register={register.data}
+        plotsOpen={responses.length <= 3}
+        action={responseAction?.(response)}
+        prediction={responsePrediction?.(response)}
+      />
     </div>
   );
 }

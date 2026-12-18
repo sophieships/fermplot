@@ -89,7 +89,10 @@ class EffectsCandidateRefusal(ClosedStrict):
 
     reason: Annotated[
         Literal[
-            "limited_response_not_fitted", "no_feasible_setting", "split_plot_candidate_search"
+            "limited_response_not_fitted",
+            "no_feasible_setting",
+            "prediction_interval_too_wide",
+            "split_plot_candidate_search",
         ],
         NotAChoice("Reports why the constrained search found no candidate."),
     ]

@@ -81,11 +81,10 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
   };
   const retained = EffectsEvidenceSchema.parse(response);
 
-  await renderAt(
-    '/',
-    <EffectsView effects={{ responses: [{ ...response, fit: retained.fit }] }} />
-  );
+  const responses = [{ ...response, fit: retained.fit }, effectsPayload.responses[1]];
+  await renderAt('/', <EffectsView effects={{ responses }} />);
 
+  expect(screen.getByText('Exploratory screening')).toBeVisible();
   expect(
     panel('Titer').getByRole('heading', {
       name: 'Exploratory: noise estimated from the effects',
@@ -123,6 +122,7 @@ it('draws every fitted unit on each factor axis, offsets ties, and marks the cen
   }
   expect(await chart('Raw responses by Temperature')).toHaveTextContent('Temperature (°C)');
   expect(await chart('Raw responses by IPTG')).toHaveTextContent('0.1 0.5');
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
   expect(await chart('Raw responses by Temperature', 'Titer (log)')).toHaveTextContent(
     'natural log'
   );
@@ -188,6 +188,7 @@ it('shows a fitted dose curve and response surface from the retained prediction 
   const curve = await chart('Fitted dose curve');
   expect(curve).toHaveTextContent('Temperature (°C)');
   expect(curve.querySelector('path[stroke="blue"][stroke-width="2"]')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
   const heatmap = await chart('Fitted response surface', 'Titer (log)');
   expect(heatmap).toHaveTextContent('Temperature (°C)');
   expect(heatmap).toHaveTextContent('IPTG');
@@ -201,5 +202,6 @@ it('keeps plots collapsed when there are more than three responses and opens the
   expect(
     await panel('Titer').findByRole('heading', { name: 'Raw responses by Temperature' })
   ).toBeVisible();
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
   expect(panel('Titer (log)').queryByRole('img')).toBeNull();
 });

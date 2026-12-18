@@ -17,10 +17,13 @@ from app.schemas.study_effects_candidates import (
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
-from app.services.effects.fit.optimum import search_optima, supports_optimum_search
+from app.services.effects.fit.optimum import (
+    ResponseConstraint,
+    search_optima,
+    supports_optimum_search,
+)
 from app.services.effects.fit.predictions import (
     EffectsPredictor,
-    FittedRegion,
     SettingPrediction,
     block_spread,
     limit_verdict,
@@ -29,7 +32,7 @@ from app.services.effects.fit.predictions import (
 
 def supported_region(predictor: EffectsPredictor) -> EffectsSupportedRegion:
     """Describe the numeric ranges and categorical combinations of the fitted units."""
-    region = FittedRegion(predictor.design, predictor.fit, predictor.settings)
+    region = predictor.region
     names = region.design.factors
     return EffectsSupportedRegion(
         tested_ranges=dict(zip((names[i] for i in region.numeric), region.bounds, strict=True)),
@@ -137,10 +140,21 @@ def report_candidates(
             ),
         )
 
-    def constraint_slack(setting: Mapping[str, str | float]) -> float:
-        return min(
-            _limit_slack(limit, predictors[identity].predict(setting))
-            for identity, limit in limits.items()
+    constraints = [
+        ResponseConstraint(predictors[identity], limit)
+        for identity, limit in limits.items()
+        if constrain
+    ]
+    too_wide = [
+        responses[item.limit.response_id].label for item in constraints if item.interval_too_wide()
+    ]
+    if too_wide:
+        return _candidate_refused(
+            response,
+            fit,
+            EffectsCandidateRefusal(
+                reason="prediction_interval_too_wide", response_labels=too_wide
+            ),
         )
 
     optima = search_optima(
@@ -149,9 +163,9 @@ def report_candidates(
         predictor.settings,
         model=fit.model,
         objective=objective,
-        constraint=constraint_slack if constrain and limits else None,
+        limits=constraints,
     )
-    if constrain and limits and not optima:
+    if constraints and not optima:
         return _candidate_refused(
             response,
             fit,
@@ -182,7 +196,7 @@ def report_candidates(
             )
         )
     if fit.candidates:
-        search = "SLSQP with response limits" if constrain and limits else "SLSQP"
+        search = "SLSQP with response limits" if constraints else "SLSQP"
         response.choices.extend(
             [
                 choice_record("effects_prediction_interval", 1 - fit.test_level),
@@ -192,16 +206,3 @@ def report_candidates(
         if limited:
             response.choices.append(choice_record("effects_limit_verdict", "One new run"))
     return response
-
-
-def _limit_slack(limit: AnalysisPlanResponseLimit, prediction: SettingPrediction) -> float:
-    if prediction["support"]["status"] not in ("tested", "untested"):
-        return -1.0
-    bounds = limit_verdict(prediction, lower=limit.lower, upper=limit.upper)["bounds"]
-    lower = (
-        math.inf if limit.lower is None else (bounds[0] - limit.lower) / max(1, abs(limit.lower))
-    )
-    upper = (
-        math.inf if limit.upper is None else (limit.upper - bounds[1]) / max(1, abs(limit.upper))
-    )
-    return min(lower, upper) - 1e-9
