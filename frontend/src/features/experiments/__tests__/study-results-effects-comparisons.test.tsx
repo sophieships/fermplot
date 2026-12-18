@@ -10,17 +10,6 @@ vi.mock('@/hooks/use-analysis-choices', () => ({
 }));
 
 describe('Effects comparisons', () => {
-  it('reports an effect as not detected without claiming equivalence', async () => {
-    await renderAt('/', <EffectsView effects={effectsPayload} />);
-    const panel = screen.getByRole('region', { name: 'Effects of Titer' });
-    const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
-    expect(within(effects).getByRole('row', { name: /^Block/ })).toHaveTextContent('Not detected');
-    expect(effects).toHaveTextContent(
-      'Equivalence · Not assessed — no equivalence margin declared'
-    );
-    expect(panel).not.toHaveTextContent(/\bno (difference|effect)\b/i);
-  });
-
   it('shows log-scale effects as ratios', async () => {
     await renderAt('/', <EffectsView effects={effectsPayload} />);
     await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));

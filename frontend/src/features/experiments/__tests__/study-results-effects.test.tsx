@@ -252,6 +252,16 @@ describe('Study effects', () => {
     expect(within(cells).getByRole('cell', { name: '0.1' })).toBeVisible();
   });
 
+  it('reports an effect as not detected without claiming equivalence', async () => {
+    const panel = await openEffects();
+    const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
+    expect(row(effects, 'Block')).toHaveTextContent('Not detected');
+    expect(effects).toHaveTextContent(
+      'Equivalence · Not assessed — no equivalence margin declared'
+    );
+    expect(panel).not.toHaveTextContent(/\bno (difference|effect)\b/i);
+  });
+
   it('names the pointwise comparison and the power from each fitted response', async () => {
     const effects = read();
     Object.assign(effects.responses[1].fit!, {
