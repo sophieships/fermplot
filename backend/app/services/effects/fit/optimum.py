@@ -144,7 +144,7 @@ def search_optima(
     """
     if not supports_optimum_search(design, model, objective):
         return {}
-    sign = -1 if objective is ResponseObjective.MAXIMIZE else 1
+    sign = -1 if objective == ResponseObjective.MAXIMIZE else 1
     region = FittedRegion(design, fit, fitted_settings)
     categories = tuple(region.points)
     quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)

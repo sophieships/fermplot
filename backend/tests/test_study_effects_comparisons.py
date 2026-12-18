@@ -326,6 +326,7 @@ def test_hsu_matches_one_sided_dunnett_intervals_for_unequal_groups(
     assert all(e.adjustment == "hsu" for e in fit.effects)
 
 
+@pytest.mark.parametrize("objective_type", [str, ResponseObjective])
 @pytest.mark.parametrize(
     ("objective", "sign", "expected"),
     [
@@ -341,7 +342,9 @@ def test_hsu_matches_one_sided_dunnett_intervals_for_unequal_groups(
         ),
     ],
 )
-def test_balanced_hsu_separates_the_best_when_tukey_kramer_does_not(objective, sign, expected):
+def test_balanced_hsu_separates_the_best_when_tukey_kramer_does_not(
+    objective_type, objective, sign, expected
+):
     units = [
         _unit(f"{level}{i}", {"A": level}, sign * (mean + error))
         for level, mean in zip("abcd", (3, 4, 5.48, 5), strict=True)
@@ -353,9 +356,10 @@ def test_balanced_hsu_separates_the_best_when_tukey_kramer_does_not(objective, s
         Scale.RAW,
         test_level=0.05,
         power=0.8,
-        comparisons=ComparisonPlan(objective=objective),
+        comparisons=ComparisonPlan(objective=objective_type(objective)),
     )
     assert isinstance(fit, StudyEffects)
+    assert fit.best_levels == {"A": "c"}
     lead = fit.effects[0]
     assert (lead.level, lead.reference, lead.priority, lead.best_call) == (
         "c",
