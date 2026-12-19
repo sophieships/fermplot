@@ -37,6 +37,7 @@ class StudyApi:
         """Return a successful JSON response or refuse with the server's bounded diagnostic."""
         deadline = time.monotonic() + 120
         delay = 1.0
+        retried_read = False
         while True:
             response = self.session.request(
                 method,
@@ -45,7 +46,18 @@ class StudyApi:
                 headers=headers,
                 timeout=60,
             )
-            if response.status_code != 429 or time.monotonic() >= deadline:
+            if time.monotonic() >= deadline:
+                break
+            if (
+                method == "GET"
+                and not retried_read
+                and response.status_code == 503
+                and response.headers.get("Retry-After") == "1"
+            ):
+                retried_read = True
+                time.sleep(1)
+                continue
+            if response.status_code != 429:
                 break
             if method != "GET" and (headers is None or "Idempotency-Key" not in headers):
                 break

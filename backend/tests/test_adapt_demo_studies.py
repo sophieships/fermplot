@@ -91,6 +91,25 @@ def test_journal_replays_original_precondition_after_ambiguous_commit(tmp_path):
         Journal(path, {**identity, "workspace_id": "other"})
 
 
+def test_study_read_retries_once_when_the_server_requests_it(monkeypatch):
+    api = object.__new__(StudyApi)
+    api.base_url = "https://example.com"
+    unavailable = Mock(status_code=503, headers={"Retry-After": "1"}, ok=False, text="busy")
+    success = Mock(status_code=200, ok=True, content=b"{}")
+    success.json.return_value = {"status": "completed"}
+    api.session = Mock()
+    api.session.request.side_effect = [unavailable, success, unavailable, unavailable, unavailable]
+    delays = []
+    monkeypatch.setattr("app.db.study_api.time.sleep", delays.append)
+
+    assert api.request("GET", "/api/runs/1") == {"status": "completed"}
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        api.request("GET", "/api/runs/2")
+    with pytest.raises(RuntimeError, match="HTTP 503"):
+        api.request("POST", "/api/experiments")
+    assert delays == [1, 1]
+
+
 def _job_pages(total: int) -> tuple[StudyApi, list[str]]:
     api = object.__new__(StudyApi)
     api.pending_jobs = True
