@@ -145,6 +145,27 @@ def test_wait_batch_refuses_a_batch_whose_jobs_differ_from_the_admitted_count():
     assert api.pending_jobs is True
 
 
+def test_wait_batch_times_out_only_after_ten_minutes_without_progress(monkeypatch):
+    api, _ = _job_pages(2)
+    now = 0
+
+    def advance(_delay):
+        nonlocal now
+        now += 300
+
+    def jobs(_path, _key):
+        first = "succeeded" if now >= 300 else "running"
+        return [{"state": first}, {"state": "queued"}]
+
+    monkeypatch.setattr("app.db.study_api.time.monotonic", lambda: now)
+    monkeypatch.setattr("app.db.study_api.time.sleep", advance)
+    monkeypatch.setattr(api, "page", jobs)
+    with pytest.raises(RuntimeError, match="stalled at 1/2"):
+        api.wait_batch("exp", "batch", 2)
+    assert now == 900
+    assert api.pending_jobs is True
+
+
 def test_study_plan_resolves_catalog_identities_and_keeps_unexecuted_units():
     api = FakeStudyApi()
     sidecar = designed_sidecar()
