@@ -69751,10 +69751,14 @@
                             "code": {
                               "const": "confirmation_unavailable",
                               "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
                             }
                           },
                           "required": [
-                            "code"
+                            "code",
+                            "reason"
                           ],
                           "type": "object"
                         }

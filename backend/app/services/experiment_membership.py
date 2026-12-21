@@ -16,7 +16,9 @@ from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentReferenceRun,
+    ExperimentResponseDefinition,
     ExperimentResponseResult,
+    ExperimentResponseSpecVersion,
     ExperimentUnitBinding,
     Run,
 )
@@ -31,6 +33,7 @@ from app.services.experiments import (
     publish_experiment_change,
     visible_experiment,
 )
+from app.services.response_spec_versions import latest_spec_versions
 from app.services.run_status_moves import has_curated_generation
 
 
@@ -79,7 +82,7 @@ def _binding_conflict(pointer: str, code: str) -> None:
 
 class ConfirmationBinding(NamedTuple):
     created_at: datetime
-    used: bool
+    refusal: str | None
 
 
 def confirmation_bindings(
@@ -89,16 +92,34 @@ def confirmation_bindings(
     row, binding = ExperimentConfirmation, ExperimentUnitBinding
     if not unit_ids:
         return {}
+    response, spec = ExperimentResponseDefinition, ExperimentResponseSpecVersion
+    current = (
+        latest_spec_versions()
+        .join(response, response.id == spec.response_id)
+        .where(spec.response_id == row.response_id, response.retired_at.is_(None))
+        .with_only_columns(spec.id)
+        .correlate(row)
+        .scalar_subquery()
+    )
     committed = db.execute(
         select(
             row.unit_id,
             ExperimentDesignUnit.created_at,
             select(binding.id).where(binding.unit_id == row.unit_id).exists(),
+            row.spec_version_id == current,
         )
         .join(ExperimentDesignUnit, ExperimentDesignUnit.id == row.unit_id)
         .where(row.workspace_id == workspace_id, row.unit_id.in_(unit_ids))
     )
-    return {identity: ConfirmationBinding(created, used) for identity, created, used in committed}
+    checks = {}
+    for identity, created, used, matches in committed:
+        reason = None
+        if used:
+            reason = "confirmation_already_bound"
+        elif not matches:
+            reason = "confirmation_response_changed"
+        checks[identity] = ConfirmationBinding(created, reason)
+    return checks
 
 
 def check_confirmation_bindings(
@@ -110,8 +131,8 @@ def check_confirmation_bindings(
     binding = ExperimentUnitBinding
     for unit_id, check in confirmation_bindings(db, workspace_id, destinations).items():
         run, pointer = destinations[unit_id]
-        if check.used:
-            _binding_conflict(f"{pointer}/unit_id", "confirmation_already_bound")
+        if check.refusal is not None:
+            _binding_conflict(f"{pointer}/unit_id", check.refusal)
         if (
             run.status != RunStatus.DRAFT
             or run.created_at <= check.created_at

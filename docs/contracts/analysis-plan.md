@@ -42,7 +42,8 @@ The server repeats the named prediction from a single snapshot and checks
 the digest of that snapshot and prediction. It checks the full input load
 again under the revision capture locks. A stale ETag gives 412. Changed
 inputs give 409 `inputs_changed` and a prediction that can no longer be
-committed gives 409 `confirmation_unavailable`. Review a fresh prediction
+committed gives 409 `confirmation_unavailable` with the prediction or
+commitment reason. Review a fresh prediction
 before retrying.
 
 A successful command returns the experiment receipt. Its record revision
@@ -64,7 +65,11 @@ and retire unbound units.
 The design-units read includes `confirmation_status` on committed units.
 Use `awaiting_run` to offer assignment of a fresh draft or a new upload.
 A `bound` unit already has a run. A `closed` unit cannot be reused.
-The destination check rejects a closed commitment before queuing another upload.
+
+Retiring the response or changing its specification also closes an unbound
+check. A bound run keeps its assignment and history explains the unavailable
+comparison. Single uploads, split files and batch plans reject a closed
+destination before accepting any rows.
 
 Workspace viewers can read `GET /api/experiments/{experiment_id}/effects/confirmations`
 in descending commit order with `offset` and `limit` (1–10). Each entry returns

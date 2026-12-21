@@ -136,8 +136,8 @@ def lock_destination(
         raise HTTPException(409, detail={"code": "unit_bound"})
     if unit.design_role == "validation":
         check = confirmation_bindings(db, workspace_id, [unit.id]).get(unit.id)
-        if check is not None and check.used:
-            raise Refusal(RefusalKind.CONFLICT, "confirmation_already_bound")
+        if check is not None and check.refusal is not None:
+            raise Refusal(RefusalKind.CONFLICT, check.refusal)
     count = (
         db.query(func.count(Run.id))
         .filter(
