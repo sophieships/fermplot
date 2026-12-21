@@ -26,6 +26,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("policy", ["intact", "any_one_loss"])
 def test_adopt_first_qualifying_quadratic_allocation_in_execution_order(planning, policy):
     client, engine, _ = planning
@@ -60,6 +61,7 @@ def test_adopt_first_qualifying_quadratic_allocation_in_execution_order(planning
         assert not any(row["center"] for row in runs)
         repeats = Counter(tuple(sorted(row["settings"].items())) for row in runs)
         assert len(repeats) == 14 and set(repeats.values()) == {2}
+        assert sheet["metrics"][0]["probability"] == pytest.approx(0.8822217763)
         assert sheet["metrics"][0]["worst_loss_probability"] == pytest.approx(0.8453093368)
     saved = client.post(path, json=body, headers=headers)
     assert saved.status_code == 200, saved.text
@@ -223,7 +225,8 @@ def test_unresolved_or_missing_sheet_cannot_be_adopted(planning):
     assert _counts(engine) == before
 
 
-def test_qualification_rechecked_against_locked_snapshot(planning, monkeypatch):
+@pytest.mark.parametrize("change", ["occupied", "catalog"])
+def test_qualification_rechecked_against_locked_snapshot(planning, monkeypatch, change):
     client, engine, _ = planning
     experiment = _planner_experiment(client)
     request = _sizing_request(client, experiment)
@@ -234,13 +237,21 @@ def test_qualification_rechecked_against_locked_snapshot(planning, monkeypatch):
 
     def intervene(*args, **kwargs):
         prepared = prepare(*args, **kwargs)
-        _execution_rows(engine, experiment_id=experiment)
+        if change == "occupied":
+            _execution_rows(engine, experiment_id=experiment)
+        else:
+            with engine.begin() as writer:
+                writer.exec_driver_sql("UPDATE units SET id=id WHERE false")
         return prepared
 
     monkeypatch.setattr(experiment_planner, "prepare_adoption", intervene)
     _assert_stale_review(client.post(path, json=body, headers=headers))
     assert client.get(path.replace("/apply", "/history")).json()["total"] == 0
     assert client.get(f"/api/experiments/{experiment}/design-units").json()["total"] == 0
+    if change == "catalog":
+        _, refreshed, updated, _ = _sizing_preview(client, experiment, request)
+        assert refreshed["If-Match"] == headers["If-Match"]
+        assert updated["digest"] != body["digest"]
 
 
 def test_regeneration_rejects_a_changed_score_even_when_the_sheet_still_qualifies(
