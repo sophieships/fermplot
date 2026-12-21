@@ -103,7 +103,10 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         method.is_distinct_from("exact"),
         or_(
             method.is_distinct_from(PROFILE_METHOD),
-            evidence["source_profile_revision_id"].astext.is_(None),
+            and_(
+                evidence["source_profile_revision_id"].astext.is_(None),
+                evidence["specified_schema_digest"].astext.op("~")(DIGEST_PATTERN).is_not(True),
+            ),
         ),
         evidence["mapping_confirmed"].is_distinct_from(cast(literal("true"), JSONB)),
     )

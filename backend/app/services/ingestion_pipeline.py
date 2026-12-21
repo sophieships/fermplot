@@ -1015,6 +1015,11 @@ class IngestionPipeline:
         data_source, run = self._source_and_run(data_source_id)
         rules = self._channel_rules(job, step, data_source)
         producer = record_producer(interpretation, run.origin_ts_utc, run.origin_kind)
+        schema_digest = (
+            producer.specified_schema_digest
+            if isinstance(producer, ProfiledTableProducer)
+            else None
+        )
         unit_resolver = load_unit_resolver(self._db)
 
         column_names = sorted({r.column_name for r in raw_rows})
@@ -1174,6 +1179,7 @@ class IngestionPipeline:
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
                 rules_revision_id=profile_revisions.get(mapping.id)
                 or data_source.channel_rules_revision_id,
+                specified_schema_digest=schema_digest,
                 gas_flow_stamp=gas_flow_stamps.get(raw.column_name),
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
@@ -1250,7 +1256,9 @@ class IngestionPipeline:
         rules = pinned_rules(self._db, data_source)
         stale = stale_rules(self._db, rules)
         if stale:
-            context = {"rules": stale}
+            context: dict[str, Any] = {"rules": stale}
+            if data_source.channel_rules_revision_id is None:
+                context["specified_schema"] = True
             message = "A channel rule pins a metric or unit the catalog has changed"
             self._fail_step(job, step, message, code=RULES_STALE, context=context)
             raise CodedIngestionInputError(message, code=RULES_STALE, context=context)

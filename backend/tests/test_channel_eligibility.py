@@ -60,6 +60,15 @@ def _unconfirmed(point, normalized):
     _evidence(normalized, mapping_resolution_method="fuzzy", mapping_confirmed=False)
 
 
+def _incomplete_schema(point, normalized):
+    _evidence(
+        normalized,
+        mapping_resolution_method="profile",
+        mapping_confirmed=False,
+        specified_schema_digest="invalid",
+    )
+
+
 def _unresolved(point, normalized):
     normalized.unit_resolution = "explicit_unresolved"
 
@@ -124,6 +133,7 @@ def _stored_as(db, run_id, change):
     [
         (lambda point, normalized: None, None),
         (_unconfirmed, "mapping_unconfirmed"),
+        (_incomplete_schema, "mapping_unconfirmed"),
         (_unresolved, "reported_unit_unresolved"),
         (_incompatible, "reported_unit_incompatible"),
         (_absent, "reported_unit_missing"),

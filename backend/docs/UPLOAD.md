@@ -202,3 +202,10 @@ the intended zone to `POST /api/source-files/{source_file_id}/specified-schema`.
 in the multipart `specified_schema` field of `POST /api/upload`, with the same
 `staged_file_id` and `timezone`. A missing `upload` means review is incomplete. If the
 catalog or preview changes before upload, review again.
+
+If a reviewed metric or unit changes after upload, ingestion or reprocessing stops with
+`source_profile_rules_stale`. A retry still checks the versions from the original review.
+Choose **Specified schema**, review the file again, and upload it to a new run. For the API,
+stage the file again, repeat the review, and submit the new `upload` object with a fresh
+`Idempotency-Key` and no `run_id`. A run that already ingested the same file rejects the
+changed interpretation with `409 source_interpretation_conflict`, even with `force_reprocess=true`.

@@ -214,6 +214,12 @@ class ProfiledTableProducer:
     def _profile(self) -> StoredTable:
         return StoredTable.model_validate_json(self.interpretation.options or "")
 
+    @property
+    def specified_schema_digest(self) -> str | None:
+        """Return the preview digest verified at promotion for this file's pinned schema."""
+        schema = self._profile.specified_schema
+        return None if schema is None else str(schema["preview_digest"])
+
     def binding_unit(self, column_name: str, raw: str | None) -> str | None:
         """Use a confirmed unit spelling for mapping while preserving the source in raw rows."""
         corrected = self._profile.header_corrections.get(column_name)

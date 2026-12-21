@@ -1,15 +1,17 @@
 """Strict, position-independent spreadsheet uploads through review, promotion and ingestion."""
 
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select, update
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementRaw, MeasurementType
+from app.models.domain import MeasurementChannel, MeasurementRaw, MeasurementType
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from tests.channel_eligibility_fixtures import point_reasons
 from tests.channel_rules_fixtures import source_state
-from tests.unit_resolution_support import create_run
+from tests.unit_resolution_support import create_run, keyed, run_data_admission
 from tests.upload_fixtures import _ingest, _promote, _staged
 from tests.upload_fixtures import previewing as previewing
 from tests.workbook_fixtures import Sheet, one_sheet, workbook
@@ -25,6 +27,18 @@ def _review(client, headers, staged, **choices):
     )
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def _admitted(run, digest, count):
+    with SessionLocal() as db:
+        run_id = UUID(run)
+        stored, rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
+        assert list(stored.values()) == [None] * count
+        assert rows == stored
+        channels = db.scalars(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id))
+        for channel in channels:
+            assert channel.unit_evidence is not None
+            assert channel.unit_evidence["specified_schema_digest"] == digest
 
 
 @pytest.mark.parametrize(
@@ -54,6 +68,11 @@ def test_review_binds_by_header_and_unit_and_a_promotion_replays(client, preview
     stored = source_state(sent.json()["job_id"])
     assert stored["job"][0] == "completed", stored
     assert stored["rows"]["curated"] == {"Temperature [°C]": 1, "ph [pH]": 1}
+    _admitted(run_id, checked["upload"]["preview_digest"], 2)
+    assert run_data_admission(client, previewing["Authorization"], run_id) == (
+        {"temperature": [24], "ph": [6.5]},
+        [],
+    )
     assert stored["mappings"] == {
         "Temperature [°C]": ("profile", "temperature", "C", False, None),
         "ph [pH]": ("profile", "ph", "pH", False, None),
@@ -82,6 +101,7 @@ def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previe
     stored = source_state(sent.json()["job_id"])
     assert stored["mappings"][wrong][:3] == ("profile", "temperature", "C")
     assert stored["rows"]["curated"] == {wrong: 1}
+    _admitted(run, upload["preview_digest"], 1)
     with SessionLocal() as db:
         raw = db.scalars(
             select(MeasurementRaw).where(MeasurementRaw.data_source_id == stored["source_id"])
@@ -89,6 +109,16 @@ def test_a_typo_needs_confirmation_and_cannot_change_after_review(client, previe
         assert raw.column_name == wrong
         assert raw.unit_raw == ("°c" if wrong == "Temperature [°c]" else "°C")
         assert raw.value_numeric == 23
+    reprocess = client.post(
+        f"/api/ingestions/{stored['source_id']}/reprocess", headers=keyed(previewing)
+    )
+    assert reprocess.status_code in {200, 202}, reprocess.text
+    _ingest()
+    _admitted(run, upload["preview_digest"], 1)
+    assert run_data_admission(client, previewing["Authorization"], run) == (
+        {"temperature": [23]},
+        [],
+    )
 
 
 def test_workbook_requires_a_sheet_and_never_guesses_through_a_bad_unit(client, previewing):
@@ -148,3 +178,15 @@ def test_a_catalog_change_after_promotion_keeps_the_receipt_but_stops_ingestion(
     stored = source_state(submitted.json()["job_id"])
     assert stored["job"][:2] == ("dead_letter", "source_profile_rules_stale")
     assert not stored["rows"]["curated"]
+    job = client.get(f"/api/ingestions/{submitted.json()['job_id']}", headers=previewing).json()
+    assert job["safe_error_message"] == (
+        "A metric or unit changed after you reviewed this file. Choose Specified schema, "
+        "review the file again, and upload it to a new run."
+    )
+    again = _staged(client, previewing, "readings.csv", b"Time [h],temperature [C]\n1,25\n")
+    fresh = _review(client, previewing, again)["upload"]
+    recovered = create_run("Reviewed against the new catalog")
+    accepted = _promote(client, previewing, again, recovered, specified_schema=json.dumps(fresh))
+    assert accepted.status_code == 202, accepted.text
+    _ingest()
+    _admitted(recovered, fresh["preview_digest"], 1)

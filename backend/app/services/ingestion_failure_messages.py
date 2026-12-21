@@ -249,6 +249,11 @@ def _unconvertible_message(detail: Mapping[str, object]) -> str:
 
 
 def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
+    if code == "source_profile_rules_stale" and detail.get("specified_schema") is True:
+        return (
+            "A metric or unit changed after you reviewed this file. Choose Specified schema, "
+            "review the file again, and upload it to a new run."
+        )
     row = detail.get("row")
     failure = detail.get("failure")
     if code == "csv_parse_invalid" and failure == "decode":

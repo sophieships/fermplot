@@ -303,6 +303,8 @@ def upload_file(
     that names an analyser reader and its analyte map, which then reads that analyser's
     export. ``source_profile_revision_id`` in place of ``layout_profile`` reads it under
     an approved revision's layout.
+    A staged time series can use ``specified_schema`` with the reviewed headers, corrections,
+    pinned channel rules and preview digest from the specified-schema endpoint.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     ``staged_file_id`` in place of ``file`` promotes a staged source file under the same
     admission, consuming it in the upload's command.

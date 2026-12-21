@@ -66,7 +66,7 @@ Persisted `unit_resolution` states are `resolved` (valid unit bound), `absent_de
 
 Before observations enter scientific calculations or readiness, stored channel evidence must pass:
 
-- **Mapping gate:** creation evidence must record `exact`, `profile` (with `source_profile_revision_id`), or `mapping_confirmed: true`; unconfirmed fuzzy mappings withhold as `mapping_unconfirmed` until confirmed and reprocessed.
+- **Mapping gate.** Creation evidence must record `exact`, `profile` with an approved `source_profile_revision_id` or a verified `specified_schema_digest`, or `mapping_confirmed: true`. The digest identifies the preview checked at upload for that file’s header choices and pinned channel rules. A suggestion alone never supplies that evidence. Unconfirmed fuzzy mappings remain withheld as `mapping_unconfirmed` until confirmed and reprocessed.
 - **Absent-unit gate:** channels with no source unit are admitted only when the active pilot catalog plan approves `absent_unit: adopt_canonical` for that metric and canonical unit; otherwise they withhold as `reported_unit_missing`.
 - **Catalog fingerprint gate:** stored channel and assay evidence pins a per-metric (or species-coupled) catalog fingerprint. Catalog edits that alter a unit tree, alias, species, or formula stale existing evidence (`unit_evidence_unreviewed`) until reprocessed or restamped. Restamping a converted channel requires at least one finite nonzero witness value.
 

@@ -63,10 +63,15 @@ def _stored_channel_reason(
     unit_id = None if channel.unit_id is None else str(channel.unit_id)
     version = channel.measurement_type_version
     method = _astext(evidence, "mapping_resolution_method")
+    reviewed = method == PROFILE_METHOD and (
+        _astext(evidence, "source_profile_revision_id") is not None
+        or re.fullmatch(DIGEST_PATTERN, _astext(evidence, "specified_schema_digest") or "")
+        is not None
+    )
     if (
         evidence is not None
         and method != "exact"
-        and (method != PROFILE_METHOD or _astext(evidence, "source_profile_revision_id") is None)
+        and not reviewed
         and evidence.get("mapping_confirmed") is not True
     ):
         return MAPPING_UNCONFIRMED, False
