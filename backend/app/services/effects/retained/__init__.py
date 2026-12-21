@@ -5,6 +5,7 @@ from app.services.effects.retained.captures import (
     capture_effects,
     capture_revision_effects,
     effects_capture_read,
+    prepare_control_changes,
     prepare_effects,
     prepare_revision_effects,
 )
@@ -27,6 +28,7 @@ __all__ = [
     "fit_effects",
     "load_effects_inputs",
     "predict_effects",
+    "prepare_control_changes",
     "prepare_effects",
     "prepare_revision_effects",
     "read_effects_suggestions",

@@ -30,7 +30,11 @@ from app.schemas.study_effects_candidates import (
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_equipment import EffectsEquipmentInputs
-from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
+from app.schemas.study_effects_screening import (
+    EffectsOmittedInteraction,
+    EffectsOmittedMainEffect,
+    EffectsScreeningFit,
+)
 
 EffectsExclusion = Literal[
     CohortExclusion,
@@ -42,6 +46,7 @@ EffectsExclusion = Literal[
 ]
 EffectsRefusalReason = Literal[
     "analysis_plan_missing",
+    "model_factor_unavailable",
     "no_factors",
     "replicate_group_inconsistent",
     "factor_units_differ",
@@ -52,12 +57,14 @@ EffectsRefusalReason = Literal[
     "empty_cell",
     "no_residual_degrees_of_freedom",
     "rank_deficient",
+    "omitted_factor_confounded",
     "interaction_not_estimable",
     "comparison_family_too_large",
     "split_plot_whole_factor_varies",
     "split_plot_unequal_size",
     "split_plot_missing_unit",
     "split_plot_factor_strata",
+    "split_plot_requires_all_factors",
     "split_plot_with_blocks",
     "split_plot_unbalanced_treatments",
     "split_plot_no_error_df",
@@ -232,8 +239,8 @@ class EffectsDesignPoint(ClosedStrict):
         default=None, exclude_if=lambda value: value is None
     )
     center: Annotated[bool, NotAChoice("Reports the design unit's center point designation.")]
-    levels: Annotated[list[str], NotAChoice("Reports planned levels in factor order.")]
-    coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in factor order.")]
+    levels: Annotated[list[str], NotAChoice("Reports planned levels in setting order.")]
+    coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in setting order.")]
 
 
 FitCheckReason = Literal[
@@ -308,6 +315,9 @@ class EffectsFit(ClosedStrict):
     power: FiniteFloat
     screening: bool
     factors: Annotated[list[str], NotAChoice("Names the fitted factors in order.")]
+    setting_factors: Annotated[
+        list[str], NotAChoice("Names all factors in design point order for a subset model.")
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
     factor_coding: dict[
         str, Annotated[EffectsNumericCoding | EffectsCategoricalCoding, Field(discriminator="kind")]
     ]
@@ -327,6 +337,9 @@ class EffectsFit(ClosedStrict):
     ] = Field(default=None, exclude_if=lambda value: value is None)
     terms: list[EffectsTerm]
     omitted_interactions: list[EffectsOmittedInteraction]
+    omitted_main_effects: list[EffectsOmittedMainEffect] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     cells: list[EffectsCell]
     interaction_means: list[EffectsInteractionMeans]
     margins: list[EffectsMargin]
@@ -448,6 +461,10 @@ class StudyEffectsRead(ClosedStrict):
     model_version: int
     active_responses: int = Field(ge=0)
     factor_ids: dict[str, UUID]
+    model_factor_ids: list[UUID] = Field(default_factory=list, exclude_if=lambda value: not value)
+    interaction_factor_ids: list[UUID] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     responses: list[ResponseEffects]
     equipment: dict[UUID, EffectsEquipmentInputs] = Field(
         default_factory=dict, exclude_if=lambda value: not value

@@ -18,6 +18,8 @@ const planRefusals: Readonly<Record<string, string>> = {
   experiment_not_editable: 'This experiment is not editable.',
   workspace_permission_denied: 'You do not have permission to revise this analysis plan.',
   analysis_plan_correction_evidence_required: 'Enter evidence for the correction.',
+  analysis_plan_model_reason_required: 'Enter a reason for changing the model.',
+  analysis_plan_model_factors_invalid: 'Choose two distinct model factors for the interaction.',
   analysis_convention_version_not_current:
     'The available convention version changed. Close this dialog and review the current version.',
   command_body_too_large: 'The revision is too large. Shorten the reason or evidence.',

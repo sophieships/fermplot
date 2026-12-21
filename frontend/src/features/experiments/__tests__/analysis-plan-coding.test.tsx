@@ -43,6 +43,7 @@ it('shows the suggested quadratic and numeric coding and lets the scientist repl
         current: revision === 2 ? current : initial,
         revisions: revision === 2 ? [current] : [initial],
         effects_model_suggestion: { model: 'full_quadratic', reason: 'supports_full_quadratic' },
+        model_factors: [{ id: factorId, name: 'Dose' }],
         effects_factor_coding_suggestions: [
           { factor_id: factorId, name: 'Dose', coding: 'number' },
         ],
@@ -58,7 +59,7 @@ it('shows the suggested quadratic and numeric coding and lets the scientist repl
   });
   expect(await screen.findByText('Full quadratic (suggested)')).toBeVisible();
   expect(screen.getByText('Number (suggested)')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Revise' }));
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
   const select = dialog.getByRole('combobox', { name: 'Dose' });
   const model = dialog.getByRole('combobox', { name: 'Effects model' });
@@ -310,5 +311,77 @@ it('authors factor strata and reads the labels stored on planned units', async (
       schema_version: 1,
       factor_strata: [{ factor_id: factor.id, stratum: 'whole_plot' }],
     },
+  });
+});
+
+it('saves one pair with a subset and keeps the selection through an unrelated edit', async () => {
+  const feed = 'dddddddd-1111-4222-8333-444444444444';
+  const dose = 'aaaaaaaa-1111-4222-8333-444444444444';
+  const document = {
+    schema_version: 1,
+    effects_model: 'two_factor_interactions' as const,
+    model_factor_ids: [dose, factor.id],
+    interaction_factor_ids: [dose, factor.id],
+  };
+  const current = {
+    ...initial,
+    revision: 2,
+    document,
+    changed_fields: [
+      { path: '/document/model_factor_ids', before: null, after: document.model_factor_ids },
+      {
+        path: '/document/interaction_factor_ids',
+        before: null,
+        after: document.interaction_factor_ids,
+      },
+    ],
+  };
+  let saved = false;
+  const { writes } = setupRequests({
+    read: () =>
+      respond({
+        ...plan,
+        model_factors: [factor, { id: feed, name: 'Feed' }, { id: dose, name: 'Dose' }],
+        ...(saved && { current, revisions: [current] }),
+      }),
+    write: () => {
+      saved = true;
+      return revisionReceipt();
+    },
+  });
+  const user = userEvent.setup();
+  render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.selectOptions(dialog.getByLabelText('Effects model'), 'two_factor_interactions');
+  const pair = dialog.getByLabelText('Interaction');
+  await user.selectOptions(pair, 'Temperature × Feed');
+  await user.click(dialog.getByRole('checkbox', { name: 'Feed' }));
+  expect(pair).toHaveDisplayValue('All pairs');
+  expect(within(pair).queryByText('Temperature × Feed')).toBeNull();
+  await user.selectOptions(pair, 'Temperature × Dose');
+  const save = dialog.getByRole('button', { name: 'Save changes' });
+  expect(save).toBeDisabled();
+  await user.type(dialog.getByLabelText('Reason (required)'), 'Check dose by temperature');
+  await user.click(save);
+  expect(await screen.findByText('Model factors: All factors → Dose, Temperature')).toBeVisible();
+  expect(
+    screen.getByText('Selected interaction: No selected pair → Dose × Temperature')
+  ).toBeVisible();
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: { ...document, model_factor_ids: [factor.id, dose] },
+    reason: 'Check dose by temperature',
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const reopened = within(screen.getByRole('dialog'));
+  expect(reopened.getByLabelText('Interaction')).toHaveDisplayValue('Temperature × Dose');
+  expect(reopened.getByRole('checkbox', { name: 'Feed' })).not.toBeChecked();
+  await user.selectOptions(reopened.getByLabelText('Primary question'), 'best_condition');
+  await user.click(reopened.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+    document: { ...document, primary_question: 'best_condition' },
   });
 });

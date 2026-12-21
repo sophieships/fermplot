@@ -12,6 +12,7 @@ import { EChart } from '@/components/charts/echart';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { useChartTheme } from '@/lib/chart-theme';
+import { settingFactors } from '../lib/effects-display';
 import {
   type EffectsPlot,
   fittedResponsePlot,
@@ -88,7 +89,7 @@ export function EffectsPlotPanels({ fit, label, unit }: PlotsProps) {
   const plots = useMemo(
     () => [
       ...fittedResponsePlot(fit, label, unit, theme),
-      ...fit.factors.map((factor) => rawResponsePlot(fit, factor, label, unit, theme)),
+      ...settingFactors(fit).map((factor) => rawResponsePlot(fit, factor, label, unit, theme)),
       ...interactionPlots(fit, unit, theme),
       ...fit.factors.map((factor) => mainEffectPlot(fit, factor, unit, theme)),
     ],

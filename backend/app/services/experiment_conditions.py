@@ -19,7 +19,7 @@ from app.models.domain import (
     ExperimentUnitBinding,
     FactorDefinition,
 )
-from app.services.analysis_plans import ensure_analysis_plan
+from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -123,7 +123,9 @@ def carry_recorded_conditions(
     return carried
 
 
-def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+def edit_conditions(
+    db: Session, context: CommandContext, experiment_id: UUID, capture: CaptureControl
+) -> CommandResult:
     """Supersede planned or recorded assignments, retaining pinned versions and provenance."""
     experiment = _locked_experiment(db, context, experiment_id)
     items = context.request.body["assignments"]
@@ -247,6 +249,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
         )
         changes.append((row, replacement))
         after[cell] = _condition_snapshot(replacement)
+    control = capture(experiment) if changes else None
     for row, _ in changes:
         if row is not None:
             row.superseded_at = now
@@ -256,7 +259,9 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
         if replacement is not None:
             db.add(replacement)
     if after:
-        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
+        ensure_analysis_plan(
+            db, experiment, context.request.operation, change_id=change_id, control_change=control
+        )
     return publish_experiment_change(
         db,
         context,

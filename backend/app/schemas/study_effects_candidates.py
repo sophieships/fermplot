@@ -94,6 +94,7 @@ class EffectsCandidateRefusal(ClosedStrict):
             "no_feasible_setting",
             "prediction_interval_too_wide",
             "split_plot_candidate_search",
+            "exploratory_model",
         ],
         NotAChoice("Reports why a candidate is unavailable."),
     ]

@@ -320,7 +320,7 @@ def search_equipment_grid(
     design = predictor.design
     if not supports_optimum_search(design, "full_quadratic", objective):
         raise ValueError("unsupported_objective")
-    if not all((i, i) in design.terms for i in design.codes):
+    if not all((i, i) in design.terms for i in design.codes if (i,) in design.terms):
         raise ValueError("unsupported_model")
     if axes.keys() != set(equipment.names):
         raise ValueError("Supply a grid axis for each numeric factor")

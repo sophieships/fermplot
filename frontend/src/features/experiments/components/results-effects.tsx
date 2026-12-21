@@ -24,7 +24,7 @@ import {
   termLabel,
   WITHHELD_TEXT,
 } from '../lib/effects-display';
-import { OmittedInteractions } from './results-effects-aliases';
+import { OmittedTerms } from './results-effects-aliases';
 import { EffectsCandidates } from './results-effects-candidate';
 import { CanonicalAnalysis } from './results-effects-canonical';
 import { EffectsTable } from './results-effects-comparisons';
@@ -59,8 +59,10 @@ function cellText(refusal: EffectsRefusal): string {
 
 const REFUSAL_TEXT: Record<
   EffectsRefusalReason,
-  (refusal: EffectsRefusal, unit: string) => string
+  (refusal: EffectsRefusal, unit: string, choices: ResponseEffects['choices']) => string
 > = {
+  model_factor_unavailable: () =>
+    'A selected factor is no longer active. Revise the model to use active factors.',
   analysis_plan_missing: () => 'This experiment has no analysis plan revision.',
   undeclared_replicates: (_, unit) =>
     `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
@@ -76,6 +78,15 @@ const REFUSAL_TEXT: Record<
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
     `The design cannot estimate ${termLabel(refusal.factors)} separately from earlier terms.`,
+  omitted_factor_confounded: (refusal, _, choices) => {
+    const terms = choices.find((choice) => choice.key === 'effects_model_terms')?.value;
+    const model = terms && typeof terms === 'object' && 'model' in terms ? terms.model : terms;
+    const advice =
+      model === 'two_factor_interactions' || model === 'full_quadratic'
+        ? 'Try fitting main effects only or add runs that vary the factors independently.'
+        : 'Add runs that vary them independently.';
+    return `The runs cannot separate the selected effects from the excluded factors (${refusal.factors.join(', ')}). ${advice}`;
+  },
   interaction_not_estimable: (refusal) =>
     `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
   comparison_family_too_large: () =>
@@ -87,6 +98,8 @@ const REFUSAL_TEXT: Record<
     'Every whole plot needs a label and a unit with a response at each sub-plot setting.',
   split_plot_factor_strata: () =>
     'Mark every active factor as whole plot or sub-plot, with at least one of each.',
+  split_plot_requires_all_factors: () =>
+    'Split-plot models require every active factor. Select all factors in the analysis plan.',
   split_plot_with_blocks: () => 'Split plots cannot also use additive blocks.',
   split_plot_unbalanced_treatments: () =>
     'Every treatment combination needs equal replication within its stratum.',
@@ -264,7 +277,7 @@ function ResponseOutcome({
           return (
             <>
               <ScreeningResults fit={fit} unit={unit} />
-              {fit.omitted_interactions.length > 0 && <OmittedInteractions fit={fit} />}
+              <OmittedTerms fit={fit} />
             </>
           );
         }
@@ -282,7 +295,7 @@ function ResponseOutcome({
             )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             <EquivalenceResults fit={fit} unit={unit} />
-            {fit.omitted_interactions.length > 0 && <OmittedInteractions fit={fit} />}
+            <OmittedTerms fit={fit} />
             <CellMeansTable fit={fit} label={response.label} unit={unit} />
             <FitDetail fit={fit} />
           </>
@@ -295,7 +308,7 @@ function ResponseOutcome({
       return (
         <p className="text-sm">
           {refusal && Object.hasOwn(REFUSAL_TEXT, refusal.reason)
-            ? REFUSAL_TEXT[refusal.reason](refusal, refusal.unit_name ?? NO_VALUE)
+            ? REFUSAL_TEXT[refusal.reason](refusal, refusal.unit_name ?? NO_VALUE, response.choices)
             : 'The fit was refused.'}
         </p>
       );
