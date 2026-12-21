@@ -10,8 +10,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
-from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
-from app.core.layout_profile.units import UNIT_LABELS, time_unit
+from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, elapsed_unit_name, listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message
@@ -335,13 +334,11 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
             "and the layout profile declares none."
         )
     if code == "layout_unit_conflict" and detail.get("field") == "time_unit":
-        actual = time_unit(str(detail["value"]))
-        declared = time_unit(str(detail["declared_unit"]))
-        file_unit = UNIT_LABELS[actual].lower() if actual else value
-        if declared:
+        file_unit = elapsed_unit_name(str(detail.get("value"))) or value
+        declared = elapsed_unit_name(str(detail.get("declared_unit")))
+        if declared is not None:
             return (
-                f"{where} uses {file_unit}. "
-                f"The source profile uses {UNIT_LABELS[declared].lower()}. "
+                f"{where} uses {file_unit}. The source profile uses {declared}. "
                 "Approve a new source profile revision before uploading this file."
             )
     if code == "layout_unit_conflict":

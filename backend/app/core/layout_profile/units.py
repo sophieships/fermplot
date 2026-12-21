@@ -42,6 +42,11 @@ def time_unit(text: str) -> ElapsedUnit | None:
     return None if token is None else TIME_UNITS.get(token.casefold())
 
 
+def elapsed_unit_name(text: str) -> str | None:
+    unit = time_unit(text)
+    return UNIT_LABELS[unit].lower() if unit else None
+
+
 def header_unit(header: str) -> ElapsedUnit | None:
     """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
     for token in (*_BRACKETED.findall(header), *_WORD.findall(header)):
