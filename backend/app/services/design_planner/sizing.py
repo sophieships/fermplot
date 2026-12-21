@@ -99,7 +99,9 @@ class _Assessment(NamedTuple):
             count=count,
             remaining_capacity=request.capacity - request.reserve - count,
             layout=self.layout,
-            runs=run_sheet(request, points),
+            runs=run_sheet(
+                request, points, {i for i, row in enumerate(self.rows, 1) if not row.any()}
+            ),
             residual_df=self.df,
             pure_error_df=pure_error,
             lack_of_fit_df=self.df - pure_error,

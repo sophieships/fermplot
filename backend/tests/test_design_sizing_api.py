@@ -84,6 +84,7 @@ def test_sizing_validates_the_body_and_shares_preparation_capacity(planning):
     for patch in (
         {"workspace_id": experiment},
         {"block_label": "a"},
+        {"response_id": experiment},
         {"capacity": True},
         {"noise": []},
     ):

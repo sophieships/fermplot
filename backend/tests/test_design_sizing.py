@@ -177,6 +177,7 @@ def test_repeating_a_screen_must_restore_rank_after_each_loss():
 @pytest.mark.parametrize(
     "patch",
     [
+        {"categorical": {"factor_id": IDS[2], "levels": ["A", "B"]}},
         {"noise": []},
         {"noise": [0]},
         {"noise": [True]},

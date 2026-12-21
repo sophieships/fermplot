@@ -9104,6 +9104,36 @@
         "title": "ConditionValue",
         "type": "object"
       },
+      "ContrastPoint": {
+        "description": "One weighted mean in the target, in coded numeric coordinates.",
+        "properties": {
+          "codes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Codes",
+            "type": "object"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "level",
+          "codes",
+          "weight"
+        ],
+        "title": "ContrastPoint",
+        "type": "object"
+      },
       "ConventionOrigin": {
         "additionalProperties": false,
         "description": "The organization convention version that supplied the value.",
@@ -22863,6 +22893,154 @@
         "title": "MetricUpdate",
         "type": "object"
       },
+      "MixedAssessment": {
+        "description": "Errors in comparison order and support in target point order.",
+        "properties": {
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "residual_df": {
+            "title": "Residual Df",
+            "type": "integer"
+          },
+          "standard_errors": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Standard Errors",
+            "type": "array"
+          },
+          "target_estimable": {
+            "title": "Target Estimable",
+            "type": "boolean"
+          },
+          "target_pointwise_power": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Pointwise Power"
+          },
+          "target_support": {
+            "items": {
+              "enum": [
+                "tested",
+                "untested",
+                "hidden_extrapolation",
+                "not_estimable"
+              ],
+              "type": "string"
+            },
+            "title": "Target Support",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rank",
+          "residual_df",
+          "standard_errors",
+          "target_estimable",
+          "target_pointwise_power",
+          "target_support"
+        ],
+        "title": "MixedAssessment",
+        "type": "object"
+      },
+      "MixedComparison": {
+        "description": "An endpoint contrast, optionally within one label or between an ordered pair.",
+        "properties": {
+          "at": {
+            "additionalProperties": {
+              "enum": [
+                "low",
+                "high"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "At",
+            "type": "object"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "term": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Term",
+            "type": "array"
+          }
+        },
+        "required": [
+          "term",
+          "levels",
+          "at"
+        ],
+        "title": "MixedComparison",
+        "type": "object"
+      },
+      "MixedMetrics": {
+        "description": "The first comparison is the sole prespecified target.",
+        "properties": {
+          "columns": {
+            "title": "Columns",
+            "type": "integer"
+          },
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/MixedComparison"
+            },
+            "title": "Comparisons",
+            "type": "array"
+          },
+          "intact": {
+            "$ref": "#/components/schemas/MixedAssessment"
+          },
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/SettingLoss"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
+          "target_points": {
+            "items": {
+              "$ref": "#/components/schemas/ContrastPoint"
+            },
+            "title": "Target Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "columns",
+          "comparisons",
+          "target_points",
+          "intact",
+          "losses"
+        ],
+        "title": "MixedMetrics",
+        "type": "object"
+      },
       "MoveCommandReceiptRead": {
         "description": "Reference-only move receipt shared by the first response and authorized replay.",
         "properties": {
@@ -24226,6 +24404,52 @@
         "title": "PlannedUnitRead",
         "type": "object"
       },
+      "PlannerCategory": {
+        "additionalProperties": false,
+        "description": "All current labels in allocation order, with an optional first-minus-second pair.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 2,
+            "title": "Levels",
+            "type": "array"
+          },
+          "pair": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 120,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pair"
+          }
+        },
+        "required": [
+          "factor_id",
+          "levels"
+        ],
+        "title": "PlannerCategory",
+        "type": "object"
+      },
       "PlannerEfficiency": {
         "description": "Efficiency over the search grid and all proposals' nonreserved settings.",
         "properties": {
@@ -24457,12 +24681,26 @@
             "title": "Strongest Alias"
           },
           "worst_loss_estimable": {
-            "title": "Worst Loss Estimable",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Estimable"
           },
           "worst_loss_full_rank": {
-            "title": "Worst Loss Full Rank",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Full Rank"
           },
           "worst_loss_power": {
             "anyOf": [
@@ -24514,10 +24752,68 @@
       "PlannerPreview": {
         "description": "A comparison pinned to one snapshot of the study and all planner inputs.",
         "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributing_count": {
+            "title": "Contributing Count",
+            "type": "integer"
+          },
           "digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
+          },
+          "existing_count": {
+            "title": "Existing Count",
+            "type": "integer"
+          },
+          "missing_settings": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "format": "uuid"
+              },
+              "type": "object"
+            },
+            "title": "Missing Settings",
+            "type": "array"
+          },
+          "missing_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Missing Unit Ids",
+            "type": "array"
+          },
+          "pending_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Pending Unit Ids",
+            "type": "array"
+          },
+          "prediction_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Block"
           },
           "proposals": {
             "items": {
@@ -24530,6 +24826,21 @@
             "title": "Remaining Capacity",
             "type": "integer"
           },
+          "response_scale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "raw",
+                  "log"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Scale"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -24540,6 +24851,14 @@
         },
         "required": [
           "digest",
+          "existing_count",
+          "contributing_count",
+          "pending_unit_ids",
+          "missing_unit_ids",
+          "missing_settings",
+          "response_scale",
+          "prediction_block",
+          "baseline",
           "remaining_capacity",
           "proposals",
           "warnings"
@@ -24551,9 +24870,30 @@
         "description": "A complete ordered run sheet and the assumptions for its interpretation.",
         "properties": {
           "algorithm_version": {
-            "default": 3,
+            "default": 4,
             "title": "Algorithm Version",
             "type": "integer"
+          },
+          "alternative_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternative Label"
+          },
+          "alternative_phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "efficiency": {
             "anyOf": [
@@ -24579,12 +24919,26 @@
               }
             ]
           },
+          "mixed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixedMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/PlannerRun"
             },
             "title": "Runs",
             "type": "array"
+          },
+          "shared_settings": {
+            "title": "Shared Settings",
+            "type": "integer"
           },
           "warnings": {
             "items": {
@@ -24599,6 +24953,9 @@
           "runs",
           "metrics",
           "warnings",
+          "shared_settings",
+          "alternative_phase",
+          "alternative_label",
           "algorithm_version",
           "efficiency"
         ],
@@ -24607,13 +24964,36 @@
       },
       "PlannerRequest": {
         "additionalProperties": false,
-        "description": "Compare independent runs under a quantitative model and an assumed residual SD.",
+        "description": "Compare independent runs under a specified model and an assumed residual SD.",
         "properties": {
+          "block_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Label"
+          },
           "capacity": {
             "maximum": 500.0,
             "minimum": 1.0,
             "title": "Capacity",
             "type": "integer"
+          },
+          "categorical": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "centers": {
             "default": 0,
@@ -24622,6 +25002,13 @@
             "title": "Centers",
             "type": "integer"
           },
+          "contrast_size": {
+            "description": "Magnitude of the full target contrast on the analysis scale. Required for mixed previews, even for a numeric target. Omit for numeric previews.",
+            "maximum": 1e+100,
+            "minimum": 1e-100,
+            "title": "Contrast Size",
+            "type": "number"
+          },
           "count": {
             "maximum": 128.0,
             "minimum": 1.0,
@@ -24629,6 +25016,7 @@
             "type": "integer"
           },
           "effect": {
+            "description": "Coded coefficient magnitude on the analysis scale. Required for numeric previews. Omit for mixed previews.",
             "exclusiveMinimum": 0.0,
             "maximum": 1e+100,
             "title": "Effect",
@@ -24678,6 +25066,18 @@
             "title": "Reserve",
             "type": "integer"
           },
+          "response_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Id"
+          },
           "seed": {
             "default": 1,
             "maximum": 2147483647.0,
@@ -24701,7 +25101,6 @@
           "term",
           "capacity",
           "noise",
-          "effect",
           "count"
         ],
         "title": "PlannerRequest",
@@ -43024,6 +43423,49 @@
           "delegated"
         ],
         "title": "SessionCapabilities",
+        "type": "object"
+      },
+      "SettingLoss": {
+        "properties": {
+          "all_runs": {
+            "$ref": "#/components/schemas/MixedAssessment"
+          },
+          "one_run": {
+            "$ref": "#/components/schemas/MixedAssessment"
+          },
+          "replicates": {
+            "title": "Replicates",
+            "type": "integer"
+          },
+          "settings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "support_after_all_runs_lost": {
+            "enum": [
+              "tested",
+              "untested",
+              "hidden_extrapolation",
+              "not_estimable"
+            ],
+            "title": "Support After All Runs Lost",
+            "type": "string"
+          }
+        },
+        "required": [
+          "settings",
+          "replicates",
+          "one_run",
+          "all_runs",
+          "support_after_all_runs_lost"
+        ],
+        "title": "SettingLoss",
         "type": "object"
       },
       "SettingResponse": {
@@ -67392,7 +67834,7 @@
     },
     "/api/experiments/{experiment_id}/design-proposals/preview": {
       "post": {
-        "description": "Compare initial run sheets and sensitivity to a single lost run.",
+        "description": "Compare initial designs, follow-ups and repairs for missing response values.",
         "operationId": "preview_experiment_design",
         "parameters": [
           {
@@ -67530,7 +67972,7 @@
                 }
               }
             },
-            "description": "The experiment or factor is not visible"
+            "description": "The experiment, response or factor is not visible"
           },
           "409": {
             "content": {
@@ -67566,12 +68008,32 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "The request is too large"
+            "description": "The request or prepared study is too large"
           },
           "422": {
             "content": {

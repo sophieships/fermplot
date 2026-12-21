@@ -16,7 +16,10 @@ import { factor, id, snapshot } from './experiment-design-fixtures';
 
 const proposal: DesignProposalPreview['proposals'][number] = {
   key: 'targeted',
-  algorithm_version: 3,
+  algorithm_version: 4,
+  shared_settings: 0,
+  alternative_phase: null,
+  alternative_label: null,
   warnings: [],
   runs: [
     {
@@ -63,6 +66,14 @@ function response(proposals = [proposal], etag = snapshot.etag) {
       proposals,
       digest: 'd'.repeat(64),
       remaining_capacity: 0,
+      existing_count: 0,
+      contributing_count: 0,
+      pending_unit_ids: [],
+      missing_unit_ids: [],
+      missing_settings: [],
+      response_scale: null,
+      prediction_block: null,
+      baseline: null,
       warnings: [],
     } satisfies DesignProposalPreview,
     { headers: { ETag: 'W/' + etag } }

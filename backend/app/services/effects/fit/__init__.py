@@ -5,6 +5,7 @@ from app.services.effects.fit.contrasts import ComparisonPlan, EquivalenceContra
 from app.services.effects.fit.critical_values import ComparisonValueCache
 from app.services.effects.fit.design import (
     CellBudgetExceeded,
+    EffectsDesign,
     EffectsDesignShape,
     StudyUnit,
     coded_value,
@@ -30,6 +31,7 @@ __all__ = [
     "CellBudgetExceeded",
     "ComparisonPlan",
     "ComparisonValueCache",
+    "EffectsDesign",
     "EffectsDesignShape",
     "EffectsOLS",
     "EffectsPredictor",
