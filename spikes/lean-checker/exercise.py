@@ -120,6 +120,9 @@ def mutations():
     changed = capture("grouped")
     next(r for r in changed["source"]["runs"] if r.get("group"))["levels"][0] = "0.65"
     check("inconsistent group",packet(changed),"reject")
+    empty = capture("grouped")
+    next(r for r in empty["source"]["runs"] if r.get("group"))["group"] = ""
+    refused("empty replicate group", "missing replicate group", lambda: packet(empty))
     changed = capture("three")
     fit = changed["effects"]["responses"][0]["fit"]
     group, = [u for u in fit["units"] if u["value_count"] == 3]
@@ -167,7 +170,9 @@ def fallback_faults():
     check("wrong cover",(raw,receipt,packet(capture("edges"))[2]),"reject")
     changed = deepcopy(record)
     next(iter(changed["request"]["setting"].values()))["half_width"] = "0.001"
-    check("smaller box proof",(raw,receipt,packet(changed)[2]),"reject")
+    refused("edited width", "request differs from sent settings", lambda: packet(changed))
+    wide, wide_receipt, _ = packet(capture("width"))
+    check("smaller box proof",(wide,wide_receipt,packet(capture("center"))[2]),"reject")
     changed = capture("maximum")
     changed["result"]["result"]["tolerance"].update(status="budget_exhausted",splits=128)
     check("zero width exhaustion",packet(changed),"withheld mismatch")
@@ -184,6 +189,14 @@ if __name__ == "__main__":
         compare(case,"violation","withheld outside")
     for case in ["grouped","three"]:
         compare(case,"pass","calculation_only grouped")
+    compare("zero-limit","pass","verified")
+    compare("large-limit","pass","verified")
+    compare("double-round","pass","withheld mismatch")
+    compare("skew","budget_exhausted","withheld incomplete")
+    for case in ["curved","saddle","saddle-wide"]:
+        compare(case,"budget_exhausted","fallback")
+    compare("curved-low","budget_exhausted","withheld uncleared")
+    compare("saddle-low","violation","withheld uncleared")
     compare("slack","pass","withheld unsupported")
     compare("straddle","budget_exhausted","withheld unresolved")
     compare("validation","budget_exhausted","withheld grouped")

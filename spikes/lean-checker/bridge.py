@@ -35,7 +35,8 @@ def load_record(path, expected):
 
 def inputs(record):
     s, req = record["source"], record["request"]
-    _check(record["schema"] == "equipment-v2" and record["snapshot"], "missing snapshot")
+    _check(record["schema"] == "equipment-v3" and record["snapshot"], "missing snapshot")
+    _check(_digest(req) == record["sent_digest"], "request differs from sent settings")
     revision = _digest(record)
     _check(req["response_id"] == s["response"] and set(req) == {"setting", "inputs_digest", "response_id"},
            "expected a single setting for the active response")
@@ -54,6 +55,7 @@ def inputs(record):
         if role in {"treatment","control"}:
             raw.extend((run["unit"],run["kind"]))
             if run["kind"] == "grouped":
+                _check(run["group"] and run["group"].strip(), "missing replicate group")
                 raw.append(run["group"].encode().hex())
             raw.extend(map(Q,run["levels"]))
             raw.append(Q(run["value"]))
@@ -83,9 +85,15 @@ def _binding(record):
            and not (fit["left_out"] or info.get("model_factor_ids") or info.get("interaction_factor_ids")),
            "unsupported fit")
     # Public equipment bindings use the pre-search digest of each participating fit.
+    # The artifact profile collapses signed zeros and writes positive exponents as integers.
+    limit = s["limit"]
+    if limit == 0:
+        limit = 0.0
+    elif "e+" in repr(limit):
+        limit = int(Decimal(repr(limit)))
     expected = _digest({"experiment":s["id"], "response":rid,
                         "inputs":{rid:response["inputs_digest"]}, "specs":{rid:s["spec"]},
-                        "limits":[{"response_id":rid, s["side"]:s["limit"]}]})
+                        "limits":[{"response_id":rid, s["side"]:limit}]})
     _check(expected == binding["inputs_digest"] == req["inputs_digest"] == answer["inputs_digest"],
            "stale equipment binding")
     return response
@@ -144,8 +152,8 @@ def packet(record, budget=128):
 def exit_code(label):
     if label.startswith("withheld "):
         return 2
-    return {"verified":0, "reject":1, "calculation_only grouped":3,
-            "fallback":4}[label.removesuffix(" (training leverage 1)")]
+    return {"verified":0, "reject":1, "calculation_only grouped":3, "fallback":4,
+            "verified (training leverage 1)":5, "fallback (training leverage 1)":6}[label]
 
 
 def replay(files, directory, *, interpreted=False):

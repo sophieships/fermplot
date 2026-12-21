@@ -73,7 +73,12 @@ def _capture(study, name, center, width):
             setting = _setting(info, **{k:(v,width) for k,v in zip("ABC",center,strict=True)})
             req = _body(info, setting=setting)
             start = perf_counter()
-            result = _post(study, req)
+            answer = study.client.post(study.root + "/effects/equipment", json=req)
+            assert answer.status_code == 200, answer.text
+            assert answer.headers["Cache-Control"] == "private, no-store"
+            sent = json.loads(answer.request.content)
+            assert sent == req
+            result = answer.json()
             elapsed = perf_counter() - start
             assert imported == [revision, revision]
         finally:
@@ -85,7 +90,8 @@ def _capture(study, name, center, width):
         f"console.log(fmt({json.dumps(estimate)}, {json.dumps(unit['symbol'])}))"
     )
     text = subprocess.check_output(["bun","-e",script], text=True).strip()
-    record = {"schema":"equipment-v2", "snapshot":revision, "source":source, "effects":info,
+    sent_hash = sha256(json.dumps(sent, sort_keys=True, separators=(",",":")).encode()).hexdigest()
+    record = {"schema":"equipment-v3", "sent_digest":sent_hash, "snapshot":revision, "source":source, "effects":info,
               "request":req, "result":result, "display":text, "seconds":elapsed}
     encoded = json.dumps(record, allow_nan=False, sort_keys=True, ensure_ascii=False, separators=(",",":")).encode()
     base = Path(os.environ["FERM_OUT"]) / name
@@ -152,6 +158,14 @@ def test_capture(study):
     check("close")
     plan(5.6278750827)
     check("narrow")
+    plan(6.55)
+    check("curved", ("2.6","1.55","4.95"), "0.3")
+    plan(6.53)
+    check("curved-low", ("2.6","1.55","4.95"), "0.3")
+    plan(-0.0,"lower")
+    check("zero-limit")
+    plan(1e16)
+    check("large-limit")
     plan(8)
     check("subdivide", width="1.25")
     check("maximum", ("3.25","2.15","3.75"),"0")
@@ -188,6 +202,8 @@ def _design(name):
         outer = [(a,b,0) for a,b in product(signs,repeat=2)]
         return inner + outer + [(0,0,1),(0,0,-1),(0,0,0)]
     edges = [p for p in product((-1,0,1),repeat=3) if p.count(0) == 1]
+    if name == "skew":
+        edges = [(a, 0.75*b if a == b else b, c) for a,b,c in edges]
     if name == "thirds":
         edges = [(a if b else 3*a,b,c) for a,b,c in edges]
         return edges + [(3,0,0),(-3,0,0),(0,0,0)]
@@ -196,7 +212,7 @@ def _design(name):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("study", [("box-behnken","maximize")], indirect=True)
-@pytest.mark.parametrize("name", ["edges", "thirds", "corners"])
+@pytest.mark.parametrize("name", ["edges", "thirds", "corners", "skew"])
 def test_design(study, name):
     points = _design(name)
     units = study.client.get(study.root + "/design-units").json()["units"]
@@ -210,6 +226,10 @@ def test_design(study, name):
     analysis_plan_fixtures.refresh_effects_values(
         study, [5 + (i+a*b+2*a*c-b*c)/8 for i,(a,b,c) in enumerate(points)])
     _capture(study, name, ("0","0","0"), "0.1")
+    if name == "skew":
+        return
+    if name == "thirds":
+        _capture(study, "double-round", ("1.00000000000000002775557561562791351059","0","0"), "0")
     _capture(study, name+"-shift", ("0.001","0.002","-0.003"), "0.1")
     _capture(study, name+"-offset", ("0.15","0.1","0.05"), "0.01")
     _capture(study, name+"-wide", ("0","0","0"), "1.05")
@@ -249,3 +269,12 @@ def test_face_centered(study, scalar_fixture):
     analysis_plan_fixtures.refresh_effects_reference(study,"D3")
     for name,width in [("cube","0.1"),("cube-wide","1.4")]:
         _capture(study, name, ("1.95","0.35","3.75"), width)
+
+    for name,limit,center,width in [
+        ("saddle",3.76,("2.34","-0.01","4.11"),"0.25"),
+        ("saddle-wide",3.95,("1.95","0.35","3.75"),"0.75"),
+        ("saddle-low",3.75,("2.34","-0.01","4.11"),"0.25"),
+    ]:
+        study.write("PUT","/analysis-plan",{"document":{"schema_version":1,"effects_model":"full_quadratic",
+                    "response_limits":[{"response_id":response,"upper":limit}]}})
+        _capture(study, name, center, width)
