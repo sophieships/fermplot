@@ -105,11 +105,13 @@ export async function renderPlanner(
     study = experiment,
     analysis = plan,
     planned = [],
+    archivedRuns = 0,
     unavailable,
   }: {
     study?: typeof experiment;
     analysis?: typeof plan;
     planned?: PlannedUnit[];
+    archivedRuns?: number;
     unavailable?: RegExp;
   } = {}
 ) {
@@ -119,6 +121,17 @@ export async function renderPlanner(
     vi.fn<typeof fetch>(async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/analysis-plan')) return respond(analysis, snapshot.etag);
+      if (path.endsWith('/response-input-runs')) {
+        const params = new URL(String(input)).searchParams;
+        return jsonResponse({
+          study: {
+            experiment_id: study.id,
+            record_revision: study.record_revision,
+            context_revision: study.context_revision,
+          },
+          total: study.run_count + (params.get('include_archived') === 'true' ? archivedRuns : 0),
+        });
+      }
       if (path.endsWith('/design-units'))
         return jsonResponse(
           { units: planned, total: planned.length, limit: 200, offset: 0 },

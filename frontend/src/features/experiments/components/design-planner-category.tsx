@@ -49,7 +49,7 @@ export function CategoryFields({ category, factors, term, update }: Props) {
         {category.levels.map((_, index) => select('levels', index, `Position ${index + 1}`))}
       </div>
       <div className="text-xs text-muted-foreground whitespace-pre-wrap wrap-anywhere">
-        Non-center runs and numeric centers cycle separately through{' '}
+        Non-center runs and numeric centers each start at position 1 ·{' '}
         {category.levels.map((label) => `“${label}”`).join(' → ')}.
       </div>
       {directed && (
