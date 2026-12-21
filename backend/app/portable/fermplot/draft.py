@@ -41,7 +41,13 @@ class Source(Closed):
     completion_snapshot_id: None = None
 
 
+class ReplicateDeclaration(Closed):
+    kind: Literal["grouped", "independent", "unspecified", "unplanned"]
+    group: Text | None
+
+
 class RunPin(Closed):
+    declaration: ReplicateDeclaration | None = None
     run_id: UUID
     data_revision: Revision
     analysis_run_id: UUID | None
@@ -50,6 +56,7 @@ class RunPin(Closed):
 
 
 class Selection(Closed):
+    factor_version_ids: list[UUID] = Field(default_factory=list, max_length=20)
     source: Source
     condition_kind: Literal["planned"]
     response_id: UUID

@@ -102,6 +102,28 @@ def test_run_means_and_effects_answer_different_questions(
         assert effects.withheld == estimate
 
 
+def test_draft_keeps_planned_factor_version_and_replicate_declarations(export, tmp_path):
+    make, response, _ = export
+    snapshot = make()
+    path = tmp_path / "draft.json"
+    study = Study.model_validate_json(snapshot.model_dump_json())
+    study.compare(response.id, question="Which runs share a preparation?").write(path)
+    selection = Draft.read(path).selection
+    assert selection.factor_version_ids == [snapshot.matrix.factor_columns[0].factor_version_id]
+    positions = {row.id: row.unit.position for row in snapshot.matrix.rows if row.unit}
+    assert {
+        positions[pin.run_id]: (pin.declaration.kind, pin.declaration.group)
+        for pin in selection.runs
+        if pin.declaration
+    } == {
+        1: ("grouped", "G"),
+        2: ("grouped", "G"),
+        3: ("independent", None),
+        4: ("independent", None),
+        5: ("independent", None),
+    }
+
+
 def test_complete_server_cohort_can_still_be_a_partial_download(export):
     make, _, _ = export
     snapshot = make()
