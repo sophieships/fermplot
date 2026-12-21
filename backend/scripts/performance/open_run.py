@@ -82,7 +82,11 @@ def main() -> int:
             )
         finally:
             server = subprocess.run(
-                [*pg_ctl, "status"], env=env, stdout=subprocess.DEVNULL, start_new_session=True
+                [*pg_ctl, "status"],
+                check=False,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                start_new_session=True,
             )
             if server.returncode == 0:
                 subprocess.run(
