@@ -1,0 +1,80 @@
+box-v1 r1 g/L 15 one-new 5 A coded B coded C coded
+-5/6 5/6 -5/6 5/6 -5/6 5/6
+upper 101/10 1 1
+-1 -1  0 27/4
+-1  0 -1 27/4
+-1  0  1 27/4
+-1  1  0 27/4
+ 0 -1 -1 31/4
+ 0 -1  1 31/4
+ 0  1 -1 31/4
+ 0  1  1 31/4
+ 1 -1  0 35/4
+ 1  0 -1 35/4
+ 1  0  1 35/4
+ 1  1  0 35/4
+ 0  0  0 77/8
+ 0  0  0 39/4
+ 0  0  0 79/8
+
+48
+16 0 0 0 0 0 0 -8 -8 -8
+0 6 0 0 0 0 0 0 0 0
+0 0 6 0 0 0 0 0 0 0
+0 0 0 6 0 0 0 0 0 0
+0 0 0 0 12 0 0 0 0 0
+0 0 0 0 0 12 0 0 0 0
+0 0 0 0 0 0 12 0 0 0
+-8 0 0 0 0 0 0 13 1 1
+-8 0 0 0 0 0 0 1 13 1
+-8 0 0 0 0 0 0 1 1 13
+39/4 1 0 0 0 0 0 -1 -1 -1
+1/160 3/4
+cover
+split A 0
+  split B 0
+    split C 0
+      leaf
+      leaf
+    split C 0
+      leaf
+      leaf
+  split B 0
+    split C 0
+      split A 5/12
+        leaf
+        split B -5/12
+          leaf
+          split C -5/12
+            leaf
+            split A 5/8
+              leaf
+              leaf
+      split A 5/12
+        leaf
+        split B -5/12
+          leaf
+          split C 5/12
+            split A 5/8
+              leaf
+              leaf
+            leaf
+    split C 0
+      split A 5/12
+        leaf
+        split B 5/12
+          split C -5/12
+            leaf
+            split A 5/8
+              leaf
+              leaf
+          leaf
+      split A 5/12
+        leaf
+        split B 5/12
+          split C 5/12
+            split A 5/8
+              leaf
+              leaf
+            leaf
+          leaf

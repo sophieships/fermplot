@@ -49,7 +49,7 @@ def DecisionResult (value v : R) (out : Verdict) : Option Threshold → Prop
       | .reject => False
 
 omit [OrderedRing R] in
-private theorem cast_clears (l : Threshold) (y v t : Rat) :
+theorem cast_clears (l : Threshold) (y v t : Rat) :
     clears (margin l.side l.value y) t v ↔
     Above (margin l.side (e.cast l.value) (e.cast y)) (e.cast t) (e.cast v) := by
   have lt (x y : Rat) : e.cast x < e.cast y ↔ x < y :=

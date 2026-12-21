@@ -1,6 +1,5 @@
-import Surface
+import StudyInput
 import Contrast
-import Input
 
 open Std Lean.Grind
 namespace Spike.Linear
@@ -16,50 +15,13 @@ def Proof : Request → Type
   | .contrast (n := n) (p := p) .. => Evidence n p
   | .peak _ => Peak
 
-private abbrev Read := StateT (List String) Option
-
-private def word : Read String
-  | s :: rest => some (s, rest)
-  | [] => none
-
-private def rat : Read Rat := do StateT.lift (number (← word))
-
-private def count : Read Nat := do
-  let n ← StateT.lift (← word).toNat?
-  guard (0 < n ∧ n ≤ (← get).length)
-  return n
-
-private def vec (n : Nat) (read : Read α) : Read (Vec n α) := do
-  let xs := (← (List.range n).mapM (fun _ => read)).toArray
-  if h : xs.size = n then return fun i => xs[i.val]'(h.symm ▸ i.isLt)
-  else failure
-
-private def interval : Read Interval := do return ⟨← rat, ← rat⟩
-private def point : Read (Point Rat) := do return ⟨← rat, ← rat, ← rat⟩
-
-private def threshold : Read (Option Threshold) := do
-  match ← word with
-  | "none" => return none
-  | "upper" => return some ⟨.upper, ← rat, ← interval⟩
-  | "lower" => return some ⟨.lower, ← rat, ← interval⟩
-  | _ => failure
-
 def request : Read Request := do
   let mode ← word
   let revision ← word
   let response ← word
   let n ← count
   if mode = "peak-v1" then
-    guard ((← word) = "A")
-    let a ← word
-    guard ((← word) = "B")
-    let b ← word
-    guard ((← word) = "C")
-    let c ← word
-    let box : Box := ⟨← interval, ← interval, ← interval⟩
-    let l ← threshold
-    let rows ← vec n (do return (← point, ← rat))
-    return .peak ⟨revision, ⟨a,b,c⟩, response, box, l, fun i => (rows i).1, fun i => (rows i).2⟩
+    return .peak (← readStudy revision response n)
   let p ← count
   let names ← (List.range p).mapM (fun _ => word)
   guard names.Nodup
@@ -75,8 +37,7 @@ def request : Read Request := do
   | _ => failure
 
 private def claim (p : Nat) : Read (Claim p) := do
-  let integer : Read Int := do StateT.lift (← word).toInt?
-  let inv : Inverse p := ⟨← integer, ← vec p (vec p integer)⟩
+  let inv ← readInverse p
   return ⟨inv, ← vec p rat, ← rat, ← rat, ← rat, ← rat⟩
 
 def submitted : (r : Request) → Read (Proof r)
@@ -91,10 +52,6 @@ def submitted : (r : Request) → Read (Proof r)
     let x ← point
     let tree ← readTree (← get).length
     return (⟨c, x, tree⟩ : Peak)
-
-def parse (read : Read α) (ts : List String) : Option α := do
-  let (x, []) ← read.run ts | none
-  return x
 
 def evidenceKind : Evidence n p → Bool
   | .weights .. => true
