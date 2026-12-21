@@ -44,6 +44,11 @@ def _results_evidence(db: Session, experiment: Experiment) -> dict[str, JsonValu
     }
 
 
+def control_capture_scope(db: Session, experiment: Experiment) -> RevisionCaptureScope:
+    evidence = _results_evidence(db, experiment)
+    return RevisionCaptureScope(evidence, {UUID(key) for key in evidence}, set())
+
+
 def revision_capture_scope(
     db: Session,
     experiment: Experiment,
@@ -71,6 +76,8 @@ def revision_capture_scope(
     if (
         same_convention
         and before.effects_model == after.effects_model
+        and before.model_factor_ids == after.model_factor_ids
+        and before.interaction_factor_ids == after.interaction_factor_ids
         and before.factor_codings == after.factor_codings
         and before.factor_strata == after.factor_strata
         and before.constrain_candidates == after.constrain_candidates

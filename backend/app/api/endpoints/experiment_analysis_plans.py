@@ -19,9 +19,11 @@ from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.study_limits import PLANNING_LIMITS
 from app.db.database import get_db
-from app.schemas.analysis_plans import AnalysisPlanRead, AnalysisPlanRevise
+from app.schemas.analysis_plans import AnalysisPlanRead, AnalysisPlanRevise, ControlPreview
 from app.schemas.auth import Principal
+from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiments import CommandReceiptRead
+from app.services.analysis_plan_controls import control_preview
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
 from app.services.effects.retained import (
@@ -29,6 +31,7 @@ from app.services.effects.retained import (
     prepare_revision_effects,
     read_effects_suggestions,
 )
+from app.services.experiment_design import check_design_visibility
 from app.services.experiments import visible_experiment
 
 _TOO_LARGE = "command_body_too_large"
@@ -67,6 +70,23 @@ def get_analysis_plan(
     )
 
 
+@router.post("/control-preview", operation_id="preview_experiment_control")
+@limiter.limit(DATA_LIMIT)
+def preview_control(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: UnitBatch | ConditionBatch | FactorBatch,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_scientific_db, scope="function"),
+) -> ControlPreview:
+    """Preview the effect of a design batch on the comparison control without saving."""
+    workspace_id = experiment_read_headers(db, actor, experiment_id, response)
+    edits = body.model_dump(mode="json", exclude_unset=True)
+    check_design_visibility(db, workspace_id, experiment_id, edits)
+    return control_preview(db, workspace_id, experiment_id, edits)
+
+
 @router.put(
     "",
     operation_id="revise_experiment_analysis_plan",
@@ -75,6 +95,8 @@ def get_analysis_plan(
             coded_refusal("analysis_plan_correction_evidence_required"),
             coded_refusal("analysis_plan_duplicate_factor_coding", message=TEXT),
             coded_refusal("analysis_plan_duplicate_factor_stratum", message=TEXT),
+            coded_refusal("analysis_plan_model_reason_required", message=TEXT),
+            coded_refusal("analysis_plan_model_factors_invalid", message=TEXT),
             coded_refusal("analysis_plan_number_coding_invalid", factor_id=TEXT, message=TEXT),
             coded_refusal(
                 "analysis_plan_equivalence_target_invalid",

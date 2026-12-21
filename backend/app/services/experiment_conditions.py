@@ -1,7 +1,8 @@
 """Read and edit planned and binding-scoped recorded factor assignments."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
@@ -14,12 +15,13 @@ from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ConditionAssignment,
+    Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentUnitBinding,
     FactorDefinition,
 )
-from app.services.analysis_plans import ensure_analysis_plan
+from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -27,6 +29,7 @@ from app.services.experiment_design import (
     _latest_version,
     _locked_experiment,
     _visible_rows,
+    check_confirmation_edits,
 )
 from app.services.experiments import publish_experiment_change
 
@@ -123,10 +126,35 @@ def carry_recorded_conditions(
     return carried
 
 
-def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+def edit_conditions(
+    db: Session, context: CommandContext, experiment_id: UUID, capture: CaptureControl
+) -> CommandResult:
     """Supersede planned or recorded assignments, retaining pinned versions and provenance."""
     experiment = _locked_experiment(db, context, experiment_id)
-    items = context.request.body["assignments"]
+    change_id = uuid4()
+    before, after = stage_conditions(
+        db, context, experiment, change_id, context.request.body["assignments"], capture
+    )
+    return publish_experiment_change(
+        db,
+        context,
+        experiment,
+        {"assignments": before},
+        {"assignments": after} if after else {},
+        change_id=change_id,
+    )
+
+
+def stage_conditions(
+    db: Session,
+    context: CommandContext,
+    experiment: Experiment,
+    change_id: UUID,
+    items: Sequence[Mapping[str, Any]],
+    capture: CaptureControl,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply assignments within an edit that publishes the experiment change."""
+    experiment_id = experiment.id
     keys = [(item["unit_id"], item["factor_id"], item["kind"]) for item in items]
     if len(keys) != len(set(keys)):
         _batch_error("/assignments", "duplicate_cell")
@@ -180,7 +208,6 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
             raise Refusal(RefusalKind.TOO_LARGE, "context_snapshot_too_large")
         current[key] = row
     before, after, changes = {}, {}, []
-    change_id = uuid4()
     now = utc_now()
     for index, (key, item) in enumerate(zip(keys, items, strict=True)):
         binding_id = None
@@ -247,6 +274,13 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
         )
         changes.append((row, replacement))
         after[cell] = _condition_snapshot(replacement)
+    check_confirmation_edits(
+        db,
+        experiment,
+        {item["unit_id"] for item in after.values() if item["kind"] == "planned"},
+        "/assignments",
+    )
+    control = capture(experiment) if changes else None
     for row, _ in changes:
         if row is not None:
             row.superseded_at = now
@@ -256,12 +290,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
         if replacement is not None:
             db.add(replacement)
     if after:
-        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
-    return publish_experiment_change(
-        db,
-        context,
-        experiment,
-        {"assignments": before},
-        {"assignments": after} if after else {},
-        change_id=change_id,
-    )
+        ensure_analysis_plan(
+            db, experiment, context.request.operation, change_id=change_id, control_change=control
+        )
+    return before, after

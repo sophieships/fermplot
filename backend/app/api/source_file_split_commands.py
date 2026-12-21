@@ -51,6 +51,7 @@ from app.services.command_receipts import (
     ExperimentResultReference,
     advisory_lock_key,
 )
+from app.services.experiment_membership import ConfirmationBinding, confirmation_bindings
 from app.services.experiments import (
     assert_experiment_revision,
     experiment_state_refusal,
@@ -94,6 +95,7 @@ class Locked:
     experiments: dict[uuid.UUID, Experiment]
     units: dict[uuid.UUID, ExperimentDesignUnit]
     runs: dict[uuid.UUID, Run]
+    confirmations: dict[uuid.UUID, ConfirmationBinding]
 
 
 def lock_places(
@@ -141,7 +143,8 @@ def lock_places(
         raise workspace_not_found()
     if any(units[place.unit_id].experiment_id != place.experiment_id for place in destinations):
         raise workspace_not_found()
-    return Locked(experiments, units, runs)
+    validations = [u.id for u in units.values() if u.design_role == "validation"]
+    return Locked(experiments, units, runs, confirmation_bindings(db, workspace_id, validations))
 
 
 def room_left(db: Session, workspace_id: uuid.UUID, experiment_id: uuid.UUID) -> int:
@@ -168,6 +171,9 @@ def unit_problem(
         return "unit_retired"
     if unit.current_run_id is not None:
         return "unit_bound"
+    check = locked.confirmations.get(unit.id)
+    if check is not None and check.refusal is not None:
+        return check.refusal
     room[destination.experiment_id] -= 1
     if room[destination.experiment_id] < 0:
         return "experiment_capacity_exceeded"

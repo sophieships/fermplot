@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -9,8 +10,15 @@ from pydantic import JsonValue
 from app.core.analysis_choice_types import FactName
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
-from app.core.study_levels import FactorStratum, ordered_study_levels
-from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.core.study_levels import FactorCoding, FactorStratum, ordered_study_levels
+from app.schemas.analysis_choice_records import PersonOrigin
+from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.analysis_plans import (
+    AnalysisPlanEquivalenceTarget,
+    AnalysisPlanResponseLimit,
+    EffectsModel,
+    PrimaryQuestion,
+)
 from app.schemas.prepared_study import PreparedResponse, PreparedStudy
 from app.schemas.study_effects import ResponseEffects
 from app.schemas.study_effects_equipment import EffectsEquipmentInputs
@@ -24,6 +32,48 @@ from app.services.effects.retained.prepared_design import (
 from app.services.prepared_matrix_values import cell_inputs, response_cell
 
 
+@dataclass(frozen=True, slots=True)
+class EffectsPlan:
+    """The current plan revision and its pinned convention."""
+
+    revision: int
+    convention_version: int
+    convention: AnalysisConventionsV1
+    model: EffectsModel | None = None
+    model_origin: PersonOrigin | None = None
+    factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
+    equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
+    primary_question: PrimaryQuestion | None = None
+    response_limits: Mapping[UUID, AnalysisPlanResponseLimit] = field(default_factory=dict)
+    constrain_candidates: bool = False
+    factor_strata: Mapping[UUID, FactorStratum] = field(default_factory=dict)
+    model_factor_ids: tuple[UUID, ...] = ()
+    interaction_factor_ids: tuple[UUID, ...] = ()
+
+    def model_terms(self, model: EffectsModel, factors: Sequence[ActiveFactor]) -> JsonValue:
+        if not (self.model_factor_ids or self.interaction_factor_ids):
+            return model
+        return {
+            "model": model,
+            "factors": [
+                item.name
+                for item in factors
+                if not self.model_factor_ids or item.id in self.model_factor_ids
+            ],
+            "interaction": [
+                item.name for item in factors if item.id in self.interaction_factor_ids
+            ],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsScale:
+    """A response's immutable scale and the origin of a log-scale choice."""
+
+    scale: Scale
+    origin: PersonOrigin | None = None
+
+
 def effects_inputs_digest(
     design: PreparedEffectsDesign,
     units: list[EffectsDesignUnit],
@@ -32,22 +82,26 @@ def effects_inputs_digest(
     scale: Scale,
     *,
     model_version: int,
-    factor_strata: Mapping[UUID, FactorStratum],
-    plan_revision: int,
-    convention_version: int,
+    plan: EffectsPlan,
     controls: Mapping[str, str],
 ) -> str:
     """Digest the design, response inputs and conventions consumed by the fit."""
     return canonical_digest(
         {
             "model_version": model_version,
+            **({"model_factor_ids": plan.model_factor_ids} if plan.model_factor_ids else {}),
             **(
-                {"factor_strata": {str(k): v for k, v in factor_strata.items()}}
+                {"interaction_factor_ids": plan.interaction_factor_ids}
+                if plan.interaction_factor_ids
+                else {}
+            ),
+            **(
+                {"factor_strata": {str(k): v for k, v in plan.factor_strata.items()}}
                 if design.split_plot
                 else {}
             ),
-            "analysis_plan_revision": plan_revision,
-            "convention_version": convention_version,
+            "analysis_plan_revision": plan.revision,
+            "convention_version": plan.convention_version,
             "response_objective": response.objective,
             "control_levels": dict(controls),
             "scale": scale.value,

@@ -7,8 +7,26 @@ import {
   ReplicateKindSchema,
   SampleRoleSchema,
 } from '@/lib/validation/experiment-design.schema';
+import { useAnalysisPlan } from '../hooks/use-analysis-plan';
+import { controlLabel } from '../lib/analysis-plan-display';
 import type { UnitDraft } from '../lib/design-drafts';
 import { designSelectClass } from '../lib/design-utils';
+
+export function NewControlNotice({ experimentId }: { experimentId: string }) {
+  const plan = useAnalysisPlan(experimentId, 0, true);
+  const current = plan.data?.data.current;
+  return (
+    <div role="alert" className="space-y-1 text-sm text-warning [overflow-wrap:anywhere]">
+      {current && !plan.error && !plan.isPlaceholderData && (
+        <p>Current control · {controlLabel(current.control)}</p>
+      )}
+      <p>
+        Adding a control unit without planned factor values makes the control ambiguous. Set its
+        planned values in Conditions.
+      </p>
+    </div>
+  );
+}
 
 export function BindingNewUnitFields({
   draft,
