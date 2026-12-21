@@ -10,23 +10,33 @@ import { ExperimentDesign } from '../components/experiment-design';
 import { experiment, plan, respond } from './analysis-plan-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
+export const session = vi.fn(() => ({ scopeKey: 'viewer', role: 'viewer' }));
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'viewer',
-    principal: { active_workspace: { role: 'viewer' } },
-  }),
+  useCurrentUser: () => {
+    const { scopeKey, role } = session();
+    return { scopeKey, principal: { active_workspace: { role } } };
+  },
 }));
 export const canRead = vi.fn((operation: string) => operation === 'experiments.read');
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: canRead,
-    retains: () => false,
+    retains: canRead,
+    writeUnavailableReason: 'Writes unavailable.',
   }),
 }));
 afterEach(() => {
   canRead.mockReset();
+  session.mockReset();
   vi.unstubAllGlobals();
 });
+
+export function scientist() {
+  session.mockReturnValue({ scopeKey: 'scientist', role: 'scientist' });
+  canRead.mockImplementation((operation) =>
+    ['experiments.read', 'experiments.design.write'].includes(operation)
+  );
+}
 
 export const pressure = 'aaaaaaaa-1111-4222-8333-444444444444';
 export const unit = 'bbbbbbbb-1111-4222-8333-444444444444';
@@ -93,6 +103,55 @@ export const proposal: DesignProposalPreview['proposals'][number] = {
   },
 };
 
+type Mixed = NonNullable<DesignProposalPreview['proposals'][number]['mixed']>;
+export function mixedPreview(metrics: Mixed | null, second?: Mixed, scale: 'raw' | 'log' = 'raw') {
+  return jsonResponse(
+    {
+      proposals: metrics
+        ? [
+            {
+              ...proposal,
+              key: 'crossed_factorial',
+              metrics: null,
+              efficiency: null,
+              mixed: metrics,
+              runs: [
+                { standard_order: 2, center: true, settings: { [id]: '01', [pressure]: '3' } },
+                { standard_order: 1, center: false, settings: { [id]: '1', [pressure]: '2' } },
+              ],
+            },
+            ...(second
+              ? [
+                  {
+                    ...proposal,
+                    key: 'crossed_face_centered_ccd',
+                    metrics: null,
+                    efficiency: null,
+                    mixed: second,
+                    runs: [
+                      { standard_order: 1, center: false, settings: second.losses[0].settings },
+                    ],
+                  },
+                ]
+              : []),
+          ]
+        : [],
+      digest: 'd'.repeat(64),
+      existing_count: 0,
+      contributing_count: 0,
+      pending_unit_ids: [],
+      missing_unit_ids: [],
+      missing_settings: [],
+      response_scale: scale,
+      prediction_block: null,
+      baseline: null,
+      remaining_capacity: 0,
+      warnings: metrics ? [] : ['No complete crossed layout fits. Increase the non-center count.'],
+    } satisfies DesignProposalPreview,
+    { headers: { ETag: snapshot.etag } }
+  );
+}
+
 export function design(row = experiment) {
   return <ExperimentDesign experiment={row} active onAssignRuns={vi.fn()} />;
 }
@@ -112,15 +171,20 @@ export async function renderPlanner(
     planned = [],
     archivedRuns = 0,
     unavailable,
+    apply,
+    history,
   }: {
     study?: typeof experiment;
     analysis?: typeof plan;
     planned?: PlannedUnit[];
     archivedRuns?: number;
     unavailable?: RegExp;
+    apply?: () => Response | Promise<Response>;
+    history?: (url: URL) => Response;
   } = {}
 ) {
   const requests: RequestInit[] = [];
+  const writes: RequestInit[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async (input, init) => {
@@ -150,6 +214,15 @@ export async function renderPlanner(
         requests.push(init);
         return preview();
       }
+      if (path === `/api/experiments/${id}/design-proposals/apply` && init?.method === 'POST') {
+        writes.push(init);
+        if (apply) return apply();
+      }
+      if (path === `/api/experiments/${id}/design-proposals/history` && init?.method === 'GET') {
+        return history
+          ? history(new URL(String(input)))
+          : jsonResponse({ designs: [], total: 0, limit: 5, offset: 0 });
+      }
       throw new Error(`Unexpected request to ${path}`);
     })
   );
@@ -159,7 +232,7 @@ export async function renderPlanner(
   await user.click(await screen.findByRole('tab', { name: 'Planner' }));
   if (unavailable) await screen.findByText(unavailable);
   else await screen.findByRole('region', { name: 'Run planner' });
-  return { requests, client, user, ...view };
+  return { requests, writes, client, user, ...view };
 }
 
 export function cells(row: HTMLElement) {

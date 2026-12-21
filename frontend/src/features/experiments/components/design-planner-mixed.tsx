@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import type { DesignProposalRequest } from '@/lib/api/endpoints/design-planner';
-import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { DESIGN_PAGE_SIZE, designSelectClass, factorUnitLabel } from '../lib/design-utils';
+import { DESIGN_PAGE_SIZE, designSelectClass } from '../lib/design-utils';
+import { plannedChange } from '../lib/planner-draft';
 import { type Mixed, mixedComparison } from '../lib/planner-mixed';
 import { DesignPageNav } from './design-controls';
-import { PlannerTable, plannerProbability } from './design-planner-table';
+import { type PlannerColumn, PlannerTable, plannerProbability } from './design-planner-table';
 
 type Fit = Mixed['intact'];
 type Loss = Mixed['losses'][number];
 type Props = {
   metrics: Mixed;
-  factors: Factor[];
+  factors: PlannerColumn[];
 };
 
 const support = {
@@ -78,17 +78,17 @@ export function MixedTarget({
 }: {
   request: DesignProposalRequest;
   comparison: Mixed['comparisons'][number];
-  factors: Factor[];
+  factors: PlannerColumn[];
   responseLabel: string;
 }) {
-  const { categorical, contrast_size, noise } = request;
+  const { categorical, noise } = request;
   return (
     <div className="space-y-1 wrap-anywhere">
       <h4 className="font-medium whitespace-pre-wrap">
         Target · {mixedComparison(comparison, factors)}
       </h4>
       <div>
-        {responseLabel} · full contrast magnitude {contrast_size} · residual SD {noise}
+        {responseLabel} · {plannedChange(request)} · residual SD {noise}
       </div>
       <div className="text-xs">
         Two-sided 5% test · normal errors with common SD · no adjustment for selection or multiple
@@ -207,7 +207,7 @@ function targetSupport(fit: Fit) {
   return [...new Set(fit.target_support)].map((key) => support[key]).join(' · ');
 }
 
-export function MixedLosses({ metrics, factors, units }: Props & { units: DesignCatalogUnit[] }) {
+export function MixedLosses({ metrics, factors }: Props) {
   const { losses, columns, intact } = metrics;
   const [index, setIndex] = useState(0);
   const loss = losses[index];
@@ -217,10 +217,7 @@ export function MixedLosses({ metrics, factors, units }: Props & { units: Design
   function setting({ settings }: Loss) {
     return [
       `${category.name} “${settings[category.id]}”`,
-      ...axes.map(
-        ({ name, id, active_version: version }) =>
-          `${name} ${settings[id]}${version.dimensionless ? '' : ' ' + factorUnitLabel(version, units)}`
-      ),
+      ...axes.map(({ name, id, unit }) => `${name} ${settings[id]}${unit ? ' ' + unit : ''}`),
     ].join(' · ');
   }
   return (

@@ -84,11 +84,22 @@ export function PlannerTable({
   );
 }
 
-export function factorHeaders(factors: Factor[], units: DesignCatalogUnit[]) {
-  return factors.map(({ name, active_version }, index) =>
-    active_version.kind === 'categorical'
+export type PlannerColumn = Pick<Factor, 'id' | 'kind' | 'name'> & { unit?: string | null };
+
+export function plannerColumns(factors: Factor[], units: DesignCatalogUnit[]): PlannerColumn[] {
+  return factors.map(({ id, kind, name, active_version }) => ({
+    id,
+    kind,
+    name,
+    unit: active_version.dimensionless ? null : factorUnitLabel(active_version, units),
+  }));
+}
+
+export function columnHeaders(columns: PlannerColumn[]) {
+  return columns.map(({ name, kind, unit }, index) =>
+    kind === 'categorical'
       ? name
-      : `X${index + 1} · ${name} (${factorUnitLabel(active_version, units)})`
+      : `X${index + 1} · ${name}${unit === undefined ? '' : ' (' + (unit ?? 'Dimensionless') + ')'}`
   );
 }
 
@@ -110,42 +121,54 @@ function runRole(
 }
 
 export function OrderedSettings({
-  runs,
   factors,
   units,
-  title = 'Ordered settings',
-  additions,
-}: {
+  ...props
+}: Omit<SheetProps, 'columns'> & { factors: Factor[]; units: DesignCatalogUnit[] }) {
+  return <SheetSettings {...props} columns={plannerColumns(factors, units)} />;
+}
+
+type SheetProps = {
   runs: DesignProposalPreview['proposals'][number]['runs'];
-  factors: Factor[];
-  units: DesignCatalogUnit[];
+  columns: PlannerColumn[];
   title?: string;
-  additions?: DesignProposalRequest;
-}) {
+  axes?: DesignProposalRequest['factors'];
+  block?: string | null;
+  unitIds?: string[];
+};
+
+export function SheetSettings({
+  runs,
+  columns,
+  unitIds,
+  title = 'Ordered settings',
+  axes,
+  block,
+}: SheetProps) {
   return (
     <PlannerTable
       title={title}
       headers={[
         'Run order',
         'Standard order',
-        ...(additions ? ['Block', 'Role'] : []),
-        ...factorHeaders(factors, units),
-        ...(!additions ? ['Center'] : []),
+        ...(block !== undefined ? ['Block'] : []),
+        ...(axes ? ['Role'] : []),
+        ...columnHeaders(columns),
+        ...(unitIds ? ['Planned unit ID'] : []),
+        ...(!axes ? ['Center'] : []),
       ]}
     >
       {runs.map((run, index) => (
         <tr key={run.standard_order} className="bg-card">
           <th scope="row">{index + 1}</th>
           <td>{run.standard_order}</td>
-          {additions && (
-            <>
-              <td className="min-w-24 max-w-48 whitespace-pre-wrap wrap-anywhere">
-                {plannerBlock(additions.block_label ?? null)}
-              </td>
-              <td className="min-w-28">{runRole(run, additions.factors)}</td>
-            </>
+          {block !== undefined && (
+            <td className="min-w-24 max-w-48 whitespace-pre-wrap wrap-anywhere">
+              {plannerBlock(block)}
+            </td>
           )}
-          {factors.map(({ id, kind }) => (
+          {axes && <td className="min-w-28">{runRole(run, axes)}</td>}
+          {columns.map(({ id, kind }) => (
             <td
               className={
                 kind === 'categorical'
@@ -157,7 +180,8 @@ export function OrderedSettings({
               {run.settings[id]}
             </td>
           ))}
-          {!additions && <td>{run.center ? 'Yes' : 'No'}</td>}
+          {unitIds && <td className="font-mono text-xs whitespace-nowrap">{unitIds[index]}</td>}
+          {!axes && <td>{run.center ? 'Yes' : 'No'}</td>}
         </tr>
       ))}
     </PlannerTable>

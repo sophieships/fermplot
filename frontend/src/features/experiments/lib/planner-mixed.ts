@@ -5,7 +5,7 @@ export type Mixed = NonNullable<DesignProposalPreview['proposals'][number]['mixe
 
 export function mixedComparison(
   { term, levels, at }: Mixed['comparisons'][number],
-  factors: Factor[]
+  factors: Pick<Factor, 'id' | 'name'>[]
 ) {
   const name = (id: string) => factors.find((factor) => factor.id === id)!.name;
   const [first, second] = levels.map((label) => `“${label}”`);

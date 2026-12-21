@@ -16,6 +16,7 @@ from app.models.domain import CommandReceipt
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.services.design_planner import apply
 from app.services.effects.retained import captures
+from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.planning_fixtures import (
@@ -29,7 +30,7 @@ from tests.planning_fixtures import (
     _planning_role,
 )
 from tests.planning_fixtures import planning as planning
-from tests.response_fixtures import _etag
+from tests.response_fixtures import _etag, _put_responses, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plan_equivalence_api import _save, _target
 from tests.test_effects_artifact_api import _invalidate
@@ -129,6 +130,86 @@ def test_mixed_adoption_requires_the_reviewed_labels_identity_and_direction(plan
     hidden = client.post(path, json={**body, "request": foreign}, headers=headers)
     assert hidden.status_code == 404
     assert hidden.json() == {"detail": {"code": "not_found"}}
+
+
+def test_assumed_scale_is_bound_to_the_initial_review_only(planning):
+    client, _, _ = planning
+    experiment = _planner_experiment(client)
+    root = f"/api/experiments/{experiment}/design-proposals"
+    request = _planner_request(client, experiment, analysis_scale="log", capacity=10)
+    preview = client.post(root + "/preview", json=request).json()
+    assert preview["response_scale"] == "log"
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    changed = {**body, "request": {**request, "analysis_scale": "raw"}}
+    _assert_stale_review(client.post(path, json=changed, headers=headers))
+    saved = client.post(path, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    [record] = client.get(root + "/history").json()["designs"]
+    assert record["request"]["analysis_scale"] == record["response_scale"] == "log"
+    assert record["response_unit_symbol"] is None
+    followup = client.post(root + "/preview", json=request)
+    assert followup.status_code == 422
+    assert "initial design" in followup.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_initial_adoption_retains_the_selected_response_before_results(
+    scalar_fixture, api_client, mixed
+):
+    client = api_client(principal=scalar_fixture.actor)
+    if mixed:
+        experiment, request = _mixed_preview(client)
+    else:
+        experiment = _planner_experiment(client)
+        request = _planner_request(client, experiment)
+    root = f"/api/experiments/{experiment}/design-proposals"
+    response = {
+        "label": "Mean glucose",
+        "position": 1,
+        "is_primary": True,
+        "analysis_scale": "log",
+        "spec": scalar_fixture.spec.model_dump(mode="json"),
+    }
+    created = _put_responses(client, experiment, {"responses": [response]})
+    assert created.status_code == 200, created.text
+    identity = _versions(client, experiment)["Mean glucose"]["id"]
+    assumed = client.post(root + "/preview", json={**request, "analysis_scale": "log"}).json()
+    request["response_id"] = identity
+    named = client.post(root + "/preview", json=request).json()
+    assert named["response_scale"] == assumed["response_scale"] == "log"
+    assert any("target change" in note and "natural-log" in note for note in named["warnings"])
+    assert named["digest"] != assumed["digest"]
+    assert named["proposals"] == assumed["proposals"]
+    assert not any("prior information" in warning for warning in named["warnings"])
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    saved = client.post(path, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    edit = {"responses": [{"id": identity, "label": "Renamed"}]}
+    assert _put_responses(client, experiment, edit).status_code == 200
+    [record] = client.get(root + "/history").json()["designs"]
+    assert record["request"]["response_id"] == identity
+    assert record["response_labels"][identity] == "Mean glucose"
+    assert record["response_unit_symbol"] == "g/L"
+    assert record["response_scale"] == "log"
+    assert not record["prior_captures"]
+
+
+def test_initial_mixed_design_hides_foreign_and_retired_responses(study):
+    client = study.client
+    experiment, request = _mixed_preview(client)
+    foreign = _versions(client, study.experiment_id)["Peak"]["id"]
+    retired = add_other_response(study, experiment, primary=True)
+    edit = {"responses": [{"id": retired, "retire": True}]}
+    assert _put_responses(client, experiment, edit).status_code == 200
+    preview_path = f"/api/experiments/{experiment}/design-proposals/preview"
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    for identity in (foreign, retired):
+        hidden = {**request, "response_id": identity}
+        preview = client.post(preview_path, json=hidden)
+        apply_result = client.post(path, json={**body, "request": hidden}, headers=headers)
+        for result in (preview, apply_result):
+            assert result.status_code == 404
+            assert result.json() == {"detail": {"code": "not_found"}}
 
 
 def test_rank_deficient_diagnostic_is_not_an_adoptable_sheet(planning):

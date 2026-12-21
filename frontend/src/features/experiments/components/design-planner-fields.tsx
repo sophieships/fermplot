@@ -122,6 +122,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const suffix = unit ? ` · ${unit}` : '';
   const { terms, pairs } = plannerTerms(factors, draft);
   const { category } = draft;
+  const requireScale = draft.sizing || !!category;
   const tooLarge = category && quadraticTooLarge(draft.factors.length, category.levels.length);
   const wholeFamily = factors.length <= 6;
   const contrastId = useId();
@@ -297,20 +298,20 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
             </select>
           </label>
         )}
-        {(draft.sizing || category) && !draft.response && (
+        {!followUp && !draft.response && (
           <label className="mb-3 block space-y-1">
             <span>Analysis scale</span>
             <select
               className={designSelectClass}
-              required
+              required={requireScale}
               value={draft.scale}
               onChange={(event) => {
                 const scale = event.target.value;
-                if (scale === 'raw' || scale === 'log') update({ scale });
+                if (scale === '' || scale === 'raw' || scale === 'log') update({ scale });
               }}
             >
-              <option value="" disabled>
-                Choose a scale
+              <option value="" disabled={requireScale}>
+                {requireScale ? 'Choose a scale' : 'Unspecified'}
               </option>
               <option value="raw">Raw response units</option>
               <option value="log">Natural log · differences are log ratios</option>
@@ -405,9 +406,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
               their midpoints.
             </>
           )}
-          {(draft.sizing || followUp || category) &&
-            scale === 'log' &&
-            ' Differences are natural logs of ratios.'}
+          {scale === 'log' && ' Differences are natural logs of ratios.'}
         </div>
       </fieldset>
       {draft.sizing && scale && (

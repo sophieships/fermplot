@@ -32,6 +32,16 @@ The request must name every active factor exactly once. Supply numeric axes
 in `factors`. The [mixed design catalog](#mixed-design-catalog) also accepts
 one active categorical factor in `categorical` for an initial design.
 
+For an initial numeric or mixed design, select an active `response_id` to use
+its declared scale and output unit. No prior results are needed. Omit
+`analysis_scale` when selecting a response. Otherwise, supply `analysis_scale`
+(`raw` or `log`) or leave it unspecified.
+
+The preview reports the scale in `response_scale`, or null when unspecified.
+Use that scale for the noise
+and the coefficient or contrast size. The log scale uses natural logarithms.
+Changing the response or assumed scale requires a fresh preview.
+
 The preview warns when the current analysis plan explicitly codes a numeric
 axis as categories. Scores assume numeric coding for those axes. Using that
 coding in Effects requires a new plan revision for those factors. With
@@ -83,11 +93,13 @@ between the midpoint response and the average endpoint response. The positive
 
 ### Prior information and missing values
 
-Omit `response_id` to count every eligible planned unit as fixed information,
-including units awaiting execution. Supply an active `response_id` to count
-only runs with a current numeric value for that response. `contributing_count`
-gives the number of fixed rows. Use `response_scale` for both the assumed
-noise and coefficient size. Zero counts on the raw scale. A log response
+For a follow-up, omit `analysis_scale`. Without `response_id`, every eligible
+planned unit counts as fixed information, including units awaiting execution.
+Supply an active `response_id` to count only runs with a current numeric value
+for that response. `contributing_count` gives the number of fixed rows.
+
+Use `response_scale` for both the assumed noise and coefficient size.
+Zero counts on the raw scale. A log response
 requires positive results and assumptions on the natural-log scale.
 
 A stale, uncomputed or unavailable result on an eligible run requires a refresh.
@@ -302,7 +314,7 @@ entry bit length exceeds 2,048.
 ## Mixed design catalog
 
 Use a planned experiment without active planned units or home runs.
-Leave `response_id` and `block_label` unset. Follow-ups, repairs and
+Leave `block_label` unset. Follow-ups, repairs and
 [run count sizing](design-sizing.md) require all factors to be numeric.
 
 Supply one through four numeric axes and a `categorical` object with its
@@ -542,6 +554,8 @@ Viewers can use `GET /api/experiments/{experiment_id}/design-proposals/history`
 with `limit` (1–10) and `offset`. The newest decision comes first. Each entry
 includes the original request, sheet, warnings, baseline, ordered unit IDs,
 actor, reason, previous and new plan IDs and links to prior Effects captures.
+History retains the selected response’s label, output unit and scale at
+adoption, or the assumed scale when supplied without a response.
 Mixed sheets keep the original labels, named comparisons and loss assessments.
 Use the matching record revision in experiment activity for the earlier
 planned values, membership and selected result IDs.

@@ -67,6 +67,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
             "PlannerRequest.seed",
             "PlannerRequest.placement",
             "PlannerRequest.response_id",
+            "PlannerRequest.analysis_scale",
             "PlannerRequest.block_label",
         ),
     ),

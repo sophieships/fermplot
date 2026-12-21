@@ -25899,6 +25899,15 @@
         "additionalProperties": false,
         "description": "Compare independent runs under a specified model and an assumed residual SD.",
         "properties": {
+          "analysis_scale": {
+            "description": "Assumed scale for an initial design without a selected response.",
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Analysis Scale",
+            "type": "string"
+          },
           "block_label": {
             "anyOf": [
               {

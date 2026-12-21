@@ -17,6 +17,7 @@ import { PreviewRefusalSchema } from '@/lib/validation/response-preview.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
+import { type PlannerAdoption, usePlannerAdoption } from '../hooks/use-planner-adoption';
 import { useResponseInputRuns } from '../hooks/use-run-instances';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import { factorUnitLabel } from '../lib/design-utils';
@@ -29,11 +30,14 @@ import {
 } from '../lib/planner-draft';
 import { previewRefusal } from '../lib/preview-display';
 import { DesignUnavailable } from './design-controls';
+import { AdoptionDialog } from './design-planner-adoption';
 import { PlannerFields } from './design-planner-fields';
+import { PlannerHistory } from './design-planner-history';
 import { PlannerResults } from './design-planner-results';
 import { SizingAnnouncement, SizingResults } from './design-sizing-results';
 
-type Props = { experiment: Experiment; active: boolean };
+type Props = { experiment: Experiment; active: boolean; canAdopt: boolean };
+type ComparisonProps = Props & { adoption: PlannerAdoption; onDenied: () => void };
 
 function RefreshDesign({ refresh }: { refresh: () => void }) {
   return (
@@ -51,6 +55,8 @@ function RefreshDesign({ refresh }: { refresh: () => void }) {
 function PlannerEditor({
   experiment,
   active,
+  adoption,
+  canAdopt,
   planned,
   consistent,
   factors,
@@ -58,16 +64,16 @@ function PlannerEditor({
   plan,
   refresh,
   onDenied,
-}: Props & {
+}: ComparisonProps & {
   planned: PlannedUnit[];
   consistent: boolean;
   factors: Factor[];
   units: DesignCatalogUnit[];
   plan: AnalysisPlanRead;
   refresh: () => void;
-  onDenied: () => void;
 }) {
   const sizingReason = useId();
+  const recoveryReason = useId();
   const [draft, setDraft] = useState(() => initialDraft(factors, plan, planned));
   const followUp = planned.length > 0;
   const responses = plan.response_options.filter((item) => !item.retired);
@@ -104,6 +110,8 @@ function PlannerEditor({
     consistent && (active || !followUp || !response)
       ? {
           draft,
+          generation: adoption.generation,
+          canAdopt,
           etag: experimentEtag(experiment),
           context: experiment.context_revision,
           status: experiment.status,
@@ -122,11 +130,11 @@ function PlannerEditor({
       const ids = new Set(planned.map((unit) => unit.id));
       if (
         etag !== input.etag ||
-        (request.response_id && data.response_scale !== input.draft.response?.scale) ||
+        data.response_scale !== (input.draft.response?.scale ?? request.analysis_scale ?? null) ||
         [...data.missing_unit_ids, ...data.pending_unit_ids].some((id) => !ids.has(id))
       )
         return { changed: true };
-      return { data, request };
+      return { data, request, etag };
     } catch (error) {
       if (isAccessRefusal(error)) return { denied: true };
       if (isAPIError(error)) {
@@ -190,7 +198,10 @@ function PlannerEditor({
         className="min-w-0 space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (current && !preview.busy) void preview.run(current);
+          if (current && !preview.busy && !adoption.busy && !adoption.pending) {
+            adoption.reset();
+            void preview.run(current);
+          }
         }}
       >
         <PlannerFields
@@ -201,9 +212,18 @@ function PlannerEditor({
           update={update}
         />
         {!consistent && <RefreshDesign refresh={refresh} />}
-        <div className="flex justify-end border-t pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           {draft.sizing && <SizingAnnouncement sizing={result?.sizing} />}
-          <Button type="submit" disabled={!consistent || preview.busy}>
+          {adoption.pending && (
+            <span className="text-xs" id={recoveryReason}>
+              Select “Recover adoption” above before comparing designs again.
+            </span>
+          )}
+          <Button
+            type="submit"
+            aria-describedby={adoption.pending ? recoveryReason : undefined}
+            disabled={!consistent || preview.busy || adoption.busy || !!adoption.pending}
+          >
             {draft.sizing
               ? preview.busy
                 ? 'Finding run counts…'
@@ -222,10 +242,12 @@ function PlannerEditor({
       {result?.data && (
         <PlannerResults
           key={result.data.digest}
+          adoption={canAdopt && active ? adoption : undefined}
+          etag={result.etag}
           preview={result.data}
           request={result.request}
           planned={planned}
-          responseLabel={plannerResponseLabel(response, draft.scale)}
+          responseLabel={plannerResponseLabel(response, result.data.response_scale)}
           factors={factors}
           units={units}
         />
@@ -237,10 +259,9 @@ function PlannerEditor({
   );
 }
 
-export default function DesignPlannerPanel({ experiment, active }: Props) {
+function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }: ComparisonProps) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
-  const [denied, setDenied] = useState(false);
   const definitions = useDesignFactors(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
   const plan = useAnalysisPlan(experiment.id, 0, active);
@@ -271,7 +292,8 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
     void client.invalidateQueries({ queryKey: experimentKeys.detail(scopeKey, experiment.id) });
     void catalog.refetch();
   }
-  if (denied || queries.some((query) => isAccessRefusal(query.error))) return <DesignUnavailable />;
+  if (queries.some((query) => isAccessRefusal(query.error)))
+    return <DesignUnavailable onDenied={onDenied} />;
   const error = queries.find((query) => query.error)?.error;
   if (error) return <LoadError error={error} onRetry={refresh} />;
   if (
@@ -388,7 +410,49 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
       units={units}
       plan={plan.data.data}
       refresh={refresh}
-      onDenied={() => setDenied(true)}
+      adoption={adoption}
+      canAdopt={canAdopt}
+      onDenied={onDenied}
     />
+  );
+}
+
+export default function DesignPlannerPanel(props: Props) {
+  const { experiment, active, canAdopt } = props;
+  const [denied, setDenied] = useState(false);
+  const onDenied = () => setDenied(true);
+  const adoption = usePlannerAdoption(experiment.id, onDenied);
+  const canCompare =
+    (experiment.status === 'planned' &&
+      (!experiment.run_count || experiment.planned_unit_count > 0)) ||
+    (experiment.status === 'active' && experiment.planned_unit_count > 0);
+  if (denied) return <DesignUnavailable />;
+  return (
+    <div className="min-w-0 space-y-4">
+      {(adoption.receipt || (adoption.error && !adoption.target)) && (
+        <div ref={adoption.outcome} tabIndex={-1}>
+          {adoption.receipt ? (
+            <p role="status" className="text-sm text-success">
+              Design adopted · Experiment revision {adoption.receipt.result.record_revision}
+            </p>
+          ) : (
+            <Alert variant="error">
+              <AlertDescription>{adoption.error}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+      )}
+      {active && canAdopt && adoption.target && (
+        <AdoptionDialog adoption={adoption} target={adoption.target} />
+      )}
+      <PlannerHistory
+        key={adoption.receipt?.receipt_id ?? 'history'}
+        experimentId={experiment.id}
+        active={active}
+        initiallyOpen={!canCompare || !!adoption.receipt}
+        onDenied={onDenied}
+      />
+      {canCompare && <PlannerComparison {...props} adoption={adoption} onDenied={onDenied} />}
+    </div>
   );
 }

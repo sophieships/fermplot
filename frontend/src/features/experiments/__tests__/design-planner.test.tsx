@@ -17,7 +17,11 @@ import {
 } from './design-planner-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
-function response(proposals = [proposal], etag = snapshot.etag) {
+function response(
+  proposals = [proposal],
+  etag = snapshot.etag,
+  scale: 'raw' | 'log' | null = null
+) {
   return jsonResponse(
     {
       proposals,
@@ -28,7 +32,7 @@ function response(proposals = [proposal], etag = snapshot.etag) {
       pending_unit_ids: [],
       missing_unit_ids: [],
       missing_settings: [],
-      response_scale: null,
+      response_scale: scale,
       prediction_block: null,
       baseline: null,
       warnings: [],
@@ -57,6 +61,25 @@ function compare() {
   fireEvent.click(screen.getByRole('button', { name: 'Compare designs' }));
 }
 
+it('lets an unnamed response change scale in fixed-count comparisons', async () => {
+  const { requests } = await openPlanner(() => response([proposal], snapshot.etag, 'raw'));
+  fireEvent.click(screen.getByRole('button', { name: 'How many runs?' }));
+  field(/Analysis scale/, 'log');
+  fireEvent.click(screen.getByRole('button', { name: 'Compare a fixed count' }));
+  expect(screen.getByLabelText(/Analysis scale/)).toHaveValue('log');
+  fill();
+  field(/Analysis scale/, 'raw');
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Meaningful/)).toHaveValue(null);
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  expect(JSON.parse(String(requests[0].body))).toMatchObject({ analysis_scale: 'raw' });
+  field(/Analysis scale/, '');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByLabelText(/Analysis scale/)).not.toBeRequired();
+});
+
 it('compares the entered count as a viewer and preserves the exact grid and run order', async () => {
   const { requests } = await openPlanner();
   expect(screen.getByRole('group', { name: /Assumed response/ })).toBeVisible();
@@ -67,6 +90,7 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
   field(/Center placement/, 'spaced');
   compare();
   const sheet = await screen.findByRole('table', { name: 'Ordered settings' });
+  expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
   expect(JSON.parse(String(requests[0].body))).toEqual({
     factors: [
       { factor_id: id, low: '1', high: '2', step: null },
@@ -96,7 +120,12 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
 });
 
 it('keeps ranges but clears assumptions when the response or its units change', async () => {
-  const { client, requests } = await openPlanner();
+  const { client, requests } = await openPlanner(
+    vi
+      .fn()
+      .mockImplementationOnce(() => response([proposal], snapshot.etag, 'raw'))
+      .mockImplementationOnce(() => response([proposal], snapshot.etag, 'log'))
+  );
   const titer = { id, label: 'Titer', scale: 'raw', unit_symbol: 'g/L', retired: false } as const;
   const yieldRate = { ...titer, id: pressure, label: 'Yield', scale: 'log', unit_symbol: '%' };
   const queryKey = ['experiment', 'viewer', id, 'design', 'analysis-plan'];
@@ -125,7 +154,11 @@ it('keeps ranges but clears assumptions when the response or its units change', 
   field(/Meaningful/, '0.6');
   compare();
   expect(await screen.findByText(/Yield .*natural log scale .*residual SD 0.2/)).toBeVisible();
-  expect(JSON.parse(String(requests[1].body))).toMatchObject({ noise: 0.2, effect: 0.3 });
+  expect(JSON.parse(String(requests[1].body))).toMatchObject({
+    noise: 0.2,
+    effect: 0.3,
+    response_id: pressure,
+  });
   client.setQueriesData(
     { queryKey },
     {
@@ -413,15 +446,17 @@ it('restricts larger models to one pair and starts with room for residual error'
   expect(screen.getByLabelText('Target term')).toHaveDisplayValue('Factor 2 × Factor 11');
 });
 
-it('requires read access and hides Planner outside eligible experiment states', async () => {
+it('keeps history available outside preview states and withdraws Planner on lost read access', async () => {
   const { rerender } = await openPlanner();
-  rerender(design({ ...experiment, status: 'active', run_count: 0 }));
-  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
-  rerender(design({ ...experiment, run_count: 1 }));
-  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
-  for (const status of ['completed', 'archived'] as const) {
-    rerender(design({ ...experiment, status, planned_unit_count: 1 }));
-    expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
+  for (const study of [
+    { ...experiment, status: 'active' as const, run_count: 0 },
+    { ...experiment, run_count: 1 },
+    { ...experiment, status: 'completed' as const, planned_unit_count: 1 },
+    { ...experiment, status: 'archived' as const, planned_unit_count: 1 },
+  ]) {
+    rerender(design(study));
+    expect(screen.getByRole('button', { name: 'Adoption history' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
   }
   canRead.mockReturnValue(false);
   rerender(design({ ...experiment, planned_unit_count: 1 }));

@@ -233,7 +233,7 @@ def test_numeric_target_requires_the_size_for_its_design(mixed, sizes):
 @pytest.mark.parametrize(
     "change",
     [
-        {"response_id": W},
+        {"response_id": W, "analysis_scale": "raw"},
         {"noise": 1e-101},
         {"contrast_size": 1e-101},
         {"contrast_size": 1e101},

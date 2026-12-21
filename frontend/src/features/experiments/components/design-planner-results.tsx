@@ -6,14 +6,17 @@ import type {
 import type { DesignCatalogUnit, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { plannerTermLabel, planningContrast } from '../lib/planner-draft';
+import type { PlannerAdoption } from '../hooks/use-planner-adoption';
+import { plannedChange, plannerTermLabel } from '../lib/planner-draft';
+import { ReviewButton } from './design-planner-adoption';
 import { PlannerBaseline } from './design-planner-baseline';
 import { MixedCells, MixedLosses, MixedTarget, mixedHeaders } from './design-planner-mixed';
 import {
-  OrderedSettings,
   PlannerTable,
+  plannerColumns,
   plannerProbability,
   proposalLabel,
+  SheetSettings,
 } from './design-planner-table';
 
 type Proposal = DesignProposalPreview['proposals'][number];
@@ -25,7 +28,11 @@ type ScoreRow = {
   shared?: number;
 };
 
-function scoreRows(preview: DesignProposalPreview, proposals: Proposal[], alternatives: boolean) {
+export function scoreRows(
+  preview: Pick<DesignProposalPreview, 'baseline' | 'existing_count'>,
+  proposals: Proposal[],
+  alternatives: boolean
+) {
   const rows: ScoreRow[] = [];
   if (preview.existing_count) rows.push({ label: 'Baseline', metrics: preview.baseline });
   for (const proposal of proposals) {
@@ -34,7 +41,7 @@ function scoreRows(preview: DesignProposalPreview, proposals: Proposal[], altern
     rows.push({ label, metrics: proposal.metrics, proposal, shared });
     if (alternatives && proposal.alternative_phase) {
       rows.push({
-        label: `${label} · ${proposal.alternative_label}`,
+        label: `Alternative · ${label} · ${proposal.alternative_label}`,
         metrics: proposal.alternative_phase,
         shared,
       });
@@ -43,7 +50,17 @@ function scoreRows(preview: DesignProposalPreview, proposals: Proposal[], altern
   return rows;
 }
 
-function PowerCells({ metrics }: { metrics: Metrics | null }) {
+export const powerHeaders = [
+  'Power',
+  'Worst power after one loss',
+  'Rank / columns',
+  'Residual df',
+  'Target estimable',
+  'Target estimable after any one loss',
+  'Full rank after any one loss',
+];
+
+export function PowerCells({ metrics }: { metrics: Metrics | null }) {
   if (!metrics) return <td colSpan={7}>Scores unavailable</td>;
   const {
     rank,
@@ -104,7 +121,7 @@ function measure(value: number | null) {
   return value === null ? 'Unavailable' : formatMeasurementValue(value);
 }
 
-function ComparisonDetails({
+export function ComparisonDetails({
   proposals,
   rows,
   followUp,
@@ -241,6 +258,8 @@ function ComparisonDetails({
 }
 
 export function PlannerResults({
+  adoption,
+  etag,
   preview,
   request,
   planned,
@@ -248,6 +267,8 @@ export function PlannerResults({
   factors,
   units,
 }: {
+  adoption?: PlannerAdoption;
+  etag: string;
   preview: DesignProposalPreview;
   request: DesignProposalRequest;
   planned: PlannedUnit[];
@@ -256,6 +277,7 @@ export function PlannerResults({
   units: DesignCatalogUnit[];
 }) {
   const group = useId();
+  const columns = plannerColumns(factors, units);
   const { remaining_capacity } = preview;
   const proposals = preview.proposals.toSorted(
     (a, b) => Number(b.key === 'repair') - Number(a.key === 'repair')
@@ -266,7 +288,6 @@ export function PlannerResults({
   const rows = scoreRows(preview, proposals, alternatives);
   const sheet = proposals.find(({ key }) => key === selected);
   const target = plannerTermLabel(request.term, factors);
-  const contrast = planningContrast(request.term.join(','));
   const warnings = new Map<string, string[]>();
   for (const proposal of proposals) {
     for (const warning of proposal.warnings)
@@ -299,8 +320,8 @@ export function PlannerResults({
       )}
       {request.effect !== undefined && (
         <div className="wrap-anywhere">
-          {responseLabel} · {target} · {contrast.label} {request.effect * contrast.divisor} ·
-          residual SD {request.noise} · two-sided 5% test
+          {responseLabel} · {target} · {plannedChange(request)} · residual SD {request.noise} ·
+          two-sided 5% test
         </div>
       )}
       <ul className="space-y-1 text-xs wrap-anywhere">
@@ -346,13 +367,7 @@ export function PlannerResults({
                   ]
                 : [
                     'Run sheet',
-                    'Power',
-                    'Worst power after one loss',
-                    'Rank / columns',
-                    'Residual df',
-                    'Target estimable',
-                    'Target estimable after any one loss',
-                    'Full rank after any one loss',
+                    ...powerHeaders,
                     ...(followUp ? ['Settings shared with baseline'] : []),
                   ]
             }
@@ -388,12 +403,7 @@ export function PlannerResults({
             ))}
           </PlannerTable>
           {sheet.mixed ? (
-            <MixedLosses
-              key={`losses:${sheet.key}`}
-              metrics={sheet.mixed}
-              factors={factors}
-              units={units}
-            />
+            <MixedLosses key={`losses:${sheet.key}`} metrics={sheet.mixed} factors={columns} />
           ) : (
             <ComparisonDetails
               proposals={proposals}
@@ -403,15 +413,32 @@ export function PlannerResults({
               responseLabel={responseLabel}
             />
           )}
-          <h4 className="border-t pt-3 font-medium">
-            {followUp ? 'Proposed additions' : 'Run sheet'} · {proposalLabel(sheet.key)}
-          </h4>
-          <OrderedSettings
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <h4 className="font-medium">
+              {followUp ? 'Proposed additions' : 'Run sheet'} · {proposalLabel(sheet.key)}
+            </h4>
+            {adoption && (
+              <ReviewButton
+                key={sheet.key}
+                adoption={adoption}
+                review={{
+                  request,
+                  proposal: sheet,
+                  digest: preview.digest,
+                  etag,
+                  warnings: preview.warnings,
+                  columns,
+                  responseLabel,
+                }}
+              />
+            )}
+          </div>
+          <SheetSettings
             key={sheet.key}
             runs={sheet.runs}
-            factors={factors}
-            units={units}
-            additions={followUp ? request : undefined}
+            columns={columns}
+            axes={followUp ? request.factors : undefined}
+            block={followUp ? (request.block_label ?? null) : undefined}
           />
         </>
       )}

@@ -16,8 +16,8 @@ export function DesignUnavailable({ onDenied }: { onDenied?: () => void }) {
   return (
     <Alert variant="error">
       <AlertDescription>
-        This experiment design is unavailable. Reload the experiment to check your current workspace
-        access.
+        This experiment design is unavailable. Reload the experiment to see design changes and check
+        your current workspace access.
       </AlertDescription>
     </Alert>
   );
