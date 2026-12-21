@@ -28,6 +28,7 @@ from app.schemas.study_effects_candidates import (
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
+from app.schemas.study_effects_equipment import EffectsEquipmentInputs
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.schemas.study_summary import CohortExclusion
 
@@ -448,6 +449,9 @@ class StudyEffectsRead(ClosedStrict):
     active_responses: int = Field(ge=0)
     factor_ids: dict[str, UUID]
     responses: list[ResponseEffects]
+    equipment: dict[UUID, EffectsEquipmentInputs] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
 
 
 class EffectsCaptureRead(ClosedStrict):

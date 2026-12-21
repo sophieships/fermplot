@@ -63,7 +63,11 @@ from app.services.effects.retained.prepared_design import (
     select_effects_model,
     unexecuted_cell,
 )
-from app.services.effects.retained.provenance import effects_design_facts, effects_inputs_digest
+from app.services.effects.retained.provenance import (
+    effects_design_facts,
+    effects_inputs_digest,
+    equipment_inputs,
+)
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_matrix_values import (
     current_censoring,
@@ -395,7 +399,11 @@ def study_effects(
             )
         elif isinstance(response.fit, EffectsScreeningFit):
             remaining_cells -= len(response.fit.effects)
+    equipment = {}
     if plan is not None and not design.split_plot:
+        equipment = equipment_inputs(
+            study, responses, predictors, plan.response_limits, response_ids
+        )
         digests = {
             str(item.id): responses[item.id].inputs_digest
             for item in study.responses
@@ -476,6 +484,7 @@ def study_effects(
         active_responses=study.totals.active_responses,
         factor_ids={factor.name: factor.id for factor in factors},
         responses=requested,
+        equipment=equipment,
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)

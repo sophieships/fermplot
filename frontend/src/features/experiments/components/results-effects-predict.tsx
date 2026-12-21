@@ -1,9 +1,9 @@
 import { useMutation } from '@tanstack/react-query';
-import { type FormEvent, useId, useRef } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  type EffectsEquipmentRequest,
   type EffectsFit,
   type EffectsPredictionQuery,
   type ResponseEffects,
@@ -21,6 +21,15 @@ import {
   limitText,
   outsideSupport,
 } from './results-effects-candidate';
+import { EquipmentResults, equipmentRequest, NumericFields } from './results-effects-equipment';
+
+const modes = ['Prediction', 'Tolerance', 'Equipment increments'] as const;
+type Mode = (typeof modes)[number];
+const action: Record<Mode, string> = {
+  Prediction: 'Predict',
+  Tolerance: 'Check tolerance',
+  'Equipment increments': 'Search settings',
+};
 
 type NamedPrediction = Awaited<ReturnType<typeof studyResultsAPI.effectsPrediction>>;
 
@@ -94,6 +103,23 @@ export function EffectsPredict({
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const { factor_ids: factorIds } = effects;
+  const binding = effects.equipment?.[response.response_id];
+  const [mode, setMode] = useState<Mode>('Prediction');
+  const grid = mode === 'Equipment increments';
+  const checking = mode !== 'Prediction';
+  const equipment = useMutation({
+    mutationFn: async (body: EffectsEquipmentRequest) => {
+      const read = await studyResultsAPI.effectsEquipment(effects.experiment_id, body);
+      if (
+        read.response_id !== body.response_id ||
+        read.inputs_digest !== body.inputs_digest ||
+        read.execution_block !== body.execution_block
+      ) {
+        throw new Error('The analysis changed. Reload Effects before checking these settings.');
+      }
+      return read;
+    },
+  });
   const request = useMutation({
     mutationFn: (query: Omit<EffectsPredictionQuery, 'response_id'>) => {
       const limits = new Set(
@@ -131,9 +157,16 @@ export function EffectsPredict({
     ),
   ];
 
+  const active = checking ? equipment : request;
+  function reset() {
+    request.reset();
+    equipment.reset();
+  }
+
   function prefill(natural: Record<string, string>, block: string | null) {
     const target = form.current!;
-    request.reset();
+    reset();
+    if (grid) setMode('Tolerance');
     const blockInput = target.elements.namedItem('block') as HTMLSelectElement;
     blockInput.value = block ?? '';
     for (const factor of fit.factors) {
@@ -142,13 +175,21 @@ export function EffectsPredict({
         | HTMLSelectElement;
       input.value = natural[factor];
     }
-    target.querySelector('input')?.focus();
+    const focus = () => target.querySelector('input')?.focus();
+    if (grid) requestAnimationFrame(focus);
+    else focus();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (request.isPending) return;
+    if (active.isPending) return;
     const data = new FormData(event.currentTarget);
+    if (checking && binding) {
+      equipment.mutate(
+        equipmentRequest(data, effects, response.response_id, binding.inputs_digest, grid)
+      );
+      return;
+    }
     const setting = fit.factors.map((factor) => {
       const factorId = factorIds[factor];
       return `${factorId}:${data.get(factorId)}`;
@@ -167,47 +208,96 @@ export function EffectsPredict({
         <h4 id={id} className="font-medium">
           Predict at a setting
         </h4>
-        <form ref={form} onSubmit={submit} onChange={() => request.reset()}>
+        {binding && (
+          <div role="group" aria-label="Setting check" className="flex flex-wrap gap-2">
+            {modes.map((option) =>
+              option === 'Equipment increments' && fit.model !== 'full_quadratic' ? null : (
+                <Button
+                  key={option}
+                  type="button"
+                  size="sm"
+                  variant={mode === option ? 'default' : 'outline'}
+                  aria-pressed={mode === option}
+                  onClick={() => {
+                    reset();
+                    setMode(option);
+                  }}
+                >
+                  {option}
+                </Button>
+              )
+            )}
+          </div>
+        )}
+        {grid && binding && (
+          <p>
+            {binding.objective === 'maximize' ? 'Maximize' : 'Minimize'} {response.label} · Use a
+            positive increment that divides each range exactly.
+          </p>
+        )}
+        <form ref={form} onSubmit={submit} onChange={reset}>
           <fieldset className="flex flex-wrap items-end gap-3">
-            {fit.factors.map((factor) => {
+            {fit.factors.map((factor, index) => {
               const coding = fit.factor_coding[factor];
               const field = factorIds[factor];
               const inputId = `${id}-${field}`;
               return (
-                <div key={field} className="min-w-0 basis-56 space-y-1">
-                  <Label htmlFor={inputId}>
-                    {factor}
-                    {coding.kind === 'numeric' && coding.unit && ` (${coding.unit})`}
-                  </Label>
+                <div
+                  key={field}
+                  className={
+                    grid
+                      ? 'w-full space-y-1'
+                      : checking
+                        ? 'min-w-0 basis-72 space-y-1'
+                        : 'min-w-0 basis-56 space-y-1'
+                  }
+                >
                   {coding.kind === 'numeric' ? (
-                    <Input
-                      id={inputId}
-                      name={field}
-                      type="number"
-                      step="any"
-                      defaultValue={coding.center}
-                      required
+                    <NumericFields
+                      inputId={inputId}
+                      field={field}
+                      factor={factor}
+                      coding={coding}
+                      grid={grid}
+                      checking={checking}
+                      levels={
+                        grid
+                          ? fit.design_points.flatMap((point) =>
+                              fittedUnits.has(point.unit_id) ? [point.levels[index]] : []
+                            )
+                          : []
+                      }
                     />
                   ) : (
-                    <select id={inputId} name={field} className={designSelectClass}>
-                      {fit.margins.map(
-                        ({ factor: name, level }) =>
-                          name === factor &&
-                          level !== null && (
-                            <option key={level} value={level}>
-                              {level}
-                            </option>
-                          )
-                      )}
-                    </select>
+                    <>
+                      <Label htmlFor={inputId}>{factor}</Label>
+                      <select id={inputId} name={field} className={designSelectClass}>
+                        {fit.margins.map(
+                          ({ factor: name, level }) =>
+                            name === factor &&
+                            level !== null && (
+                              <option key={level} value={level}>
+                                {level}
+                              </option>
+                            )
+                        )}
+                      </select>
+                    </>
                   )}
                 </div>
               );
             })}
-            <div className="min-w-0 basis-44 space-y-1">
+            <div className="min-w-0 basis-44 space-y-1" hidden={checking && !blocks.length}>
               <Label htmlFor={`${id}-block`}>Block</Label>
-              <select id={`${id}-block`} name="block" className={designSelectClass}>
-                <option value="">Average of blocks</option>
+              <select
+                id={`${id}-block`}
+                name="block"
+                className={designSelectClass}
+                required={checking && binding?.block_required}
+              >
+                {(!checking || binding?.block_required) && (
+                  <option value="">{checking ? 'Choose a block' : 'Average of blocks'}</option>
+                )}
                 {blocks.map((block) => (
                   <option key={block} value={block}>
                     {block}
@@ -215,16 +305,17 @@ export function EffectsPredict({
                 ))}
               </select>
             </div>
-            <Button type="submit" aria-disabled={request.isPending}>
-              {request.isPending ? 'Predicting…' : 'Predict'}
+            <Button type="submit" aria-disabled={active.isPending}>
+              {active.isPending ? (checking ? 'Checking…' : 'Predicting…') : action[mode]}
             </Button>
           </fieldset>
         </form>
-        {request.isError && (
+        {active.isError && (
           <p role="alert" className="text-destructive">
-            {getApiErrorMessage(request.error)}
+            {getApiErrorMessage(active.error)}
           </p>
         )}
+        {equipment.data && <EquipmentResults read={equipment.data} fit={fit} response={response} />}
         {request.data && (
           <div role="status" className="space-y-2">
             {request.data.map(({ response: target, result }) => (

@@ -6,7 +6,12 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import batch_validation_route, private_refusals
+from app.api.command_routes import (
+    BodyLimit,
+    batch_validation_route,
+    no_store_route,
+    private_refusals,
+)
 from app.api.refusals import (
     TEXT,
     coded_refusal,
@@ -22,9 +27,15 @@ from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import StudyEffectsRead
+from app.schemas.study_effects_equipment import (
+    EffectsEquipmentRead,
+    EquipmentGridRequest,
+    EquipmentSettingRequest,
+)
 from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.services.effects.retained import (
     EffectsInputs,
+    check_effects_equipment,
     fit_effects,
     load_effects_inputs,
     predict_effects,
@@ -32,6 +43,11 @@ from app.services.effects.retained import (
 
 router = APIRouter(route_class=batch_validation_route("response_validation_failed"))
 _prediction_router = APIRouter()
+_equipment_router = APIRouter(
+    route_class=no_store_route(
+        "invalid_equipment_input", max_body=BodyLimit(16 * 1024, "equipment_request_too_large")
+    )
+)
 
 
 def _load_effects_snapshot(
@@ -144,4 +160,47 @@ def get_experiment_effects_prediction(
         return predict_effects(inputs, response_id, setting, block)
 
 
+@_equipment_router.post(
+    "/experiments/{experiment_id}/effects/equipment",
+    operation_id="check_experiment_effects_equipment",
+    dependencies=[Depends(require_workspace_viewer)],
+    responses={
+        **refusal_responses(
+            404, "The experiment or response is not visible", coded_refusal("not_found")
+        ),
+        **refusal_responses(
+            409,
+            "The cohort is incomplete or participating inputs have changed",
+            coded_refusal("prepared_cohort_incomplete"),
+            coded_refusal("prepared_cohort_over_capacity"),
+            coded_refusal("effects_equipment_stale", message=TEXT),
+        ),
+        **refusal_responses(
+            413,
+            "The request or prepared study is too large",
+            coded_refusal("equipment_request_too_large"),
+            coded_refusal("prepared_payload_too_large"),
+        ),
+        **validation_responses(
+            coded_refusal("effects_equipment_unavailable", message=TEXT),
+        ),
+    },
+)
+@limiter.limit(DATA_LIMIT)
+def check_experiment_effects_equipment(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: EquipmentSettingRequest | EquipmentGridRequest,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> EffectsEquipmentRead:
+    """Check physical tolerances at one setting or across equipment increments."""
+    inputs = _load_effects_snapshot(
+        db, actor, experiment_id, PreparedSelection(response_ids=[body.response_id])
+    )
+    return check_effects_equipment(inputs, body)
+
+
 router.include_router(_prediction_router)
+router.include_router(_equipment_router)

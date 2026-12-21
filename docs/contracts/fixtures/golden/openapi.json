@@ -12068,6 +12068,92 @@
         "title": "EffectsEffect",
         "type": "object"
       },
+      "EffectsEquipmentInputs": {
+        "additionalProperties": false,
+        "description": "Bind one optimization objective to all active limits, even on a filtered read.",
+        "properties": {
+          "block_required": {
+            "title": "Block Required",
+            "type": "boolean"
+          },
+          "inputs_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputs Digest",
+            "type": "string"
+          },
+          "objective": {
+            "enum": [
+              "maximize",
+              "minimize"
+            ],
+            "title": "Objective",
+            "type": "string"
+          }
+        },
+        "required": [
+          "inputs_digest",
+          "objective",
+          "block_required"
+        ],
+        "title": "EffectsEquipmentInputs",
+        "type": "object"
+      },
+      "EffectsEquipmentRead": {
+        "additionalProperties": false,
+        "properties": {
+          "execution_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Block"
+          },
+          "inputs_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputs Digest",
+            "type": "string"
+          },
+          "limited_responses": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Limited Responses",
+            "type": "object"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquipmentCheck"
+              },
+              {
+                "$ref": "#/components/schemas/EquipmentGrid"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "required": [
+          "response_id",
+          "inputs_digest",
+          "execution_block",
+          "limited_responses",
+          "result"
+        ],
+        "title": "EffectsEquipmentRead",
+        "type": "object"
+      },
       "EffectsEquivalence": {
         "additionalProperties": false,
         "description": "An authored target and its result when the fitted design supports the contrast.",
@@ -14159,6 +14245,320 @@
           "quantity_kind"
         ],
         "title": "EntryRoleOption",
+        "type": "object"
+      },
+      "EquipmentAxis": {
+        "additionalProperties": false,
+        "description": "Physical increments anchored at the low endpoint, including both endpoints.",
+        "properties": {
+          "half_width": {
+            "default": "0",
+            "maxLength": 41,
+            "title": "Half Width",
+            "type": "string"
+          },
+          "high": {
+            "maxLength": 41,
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "maxLength": 41,
+            "title": "Low",
+            "type": "string"
+          },
+          "step": {
+            "maxLength": 41,
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "low",
+          "high",
+          "step"
+        ],
+        "title": "EquipmentAxis",
+        "type": "object"
+      },
+      "EquipmentCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "center": {
+            "$ref": "#/components/schemas/EquipmentPoint"
+          },
+          "tolerance": {
+            "$ref": "#/components/schemas/ToleranceCheck"
+          }
+        },
+        "required": [
+          "center",
+          "tolerance"
+        ],
+        "title": "EquipmentCheck",
+        "type": "object"
+      },
+      "EquipmentGrid": {
+        "additionalProperties": false,
+        "description": "Best checked centers and the scope of each decision, in reporting units.",
+        "properties": {
+          "checked_boxes": {
+            "title": "Checked Boxes",
+            "type": "integer"
+          },
+          "evaluated_points": {
+            "title": "Evaluated Points",
+            "type": "integer"
+          },
+          "feasible_points": {
+            "title": "Feasible Points",
+            "type": "integer"
+          },
+          "pointwise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquipmentCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pointwise_status": {
+            "$ref": "#/components/schemas/GridStatus"
+          },
+          "rejected_example": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquipmentPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "robust": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquipmentPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "robust_bound": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Robust Bound"
+          },
+          "robust_status": {
+            "$ref": "#/components/schemas/GridStatus"
+          },
+          "total_points": {
+            "title": "Total Points",
+            "type": "string"
+          }
+        },
+        "required": [
+          "total_points",
+          "evaluated_points",
+          "feasible_points",
+          "pointwise_status",
+          "pointwise",
+          "rejected_example",
+          "checked_boxes",
+          "robust_status",
+          "robust",
+          "robust_bound"
+        ],
+        "title": "EquipmentGrid",
+        "type": "object"
+      },
+      "EquipmentGridRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "axes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EquipmentAxis"
+            },
+            "maxProperties": 20,
+            "minProperties": 1,
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Axes",
+            "type": "object"
+          },
+          "execution_block": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Block"
+          },
+          "inputs_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputs Digest",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response_id",
+          "inputs_digest",
+          "axes"
+        ],
+        "title": "EquipmentGridRequest",
+        "type": "object"
+      },
+      "EquipmentPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "coded": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Coded",
+            "type": "object"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "natural": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Natural",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PointStatus"
+          }
+        },
+        "required": [
+          "natural",
+          "coded",
+          "status",
+          "estimate",
+          "reason",
+          "response_id"
+        ],
+        "title": "EquipmentPoint",
+        "type": "object"
+      },
+      "EquipmentSettingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "execution_block": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Block"
+          },
+          "inputs_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Inputs Digest",
+            "type": "string"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "setting": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EquipmentValue"
+            },
+            "maxProperties": 20,
+            "minProperties": 1,
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Setting",
+            "type": "object"
+          }
+        },
+        "required": [
+          "response_id",
+          "inputs_digest",
+          "setting"
+        ],
+        "title": "EquipmentSettingRequest",
+        "type": "object"
+      },
+      "EquipmentValue": {
+        "additionalProperties": false,
+        "properties": {
+          "half_width": {
+            "maxLength": 41,
+            "title": "Half Width",
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 41,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "half_width"
+        ],
+        "title": "EquipmentValue",
         "type": "object"
       },
       "EquivalenceFactorOption": {
@@ -17252,6 +17652,15 @@
         ],
         "title": "GasSeries",
         "type": "object"
+      },
+      "GridStatus": {
+        "enum": [
+          "optimal",
+          "infeasible",
+          "budget_exhausted",
+          "unresolved"
+        ],
+        "type": "string"
       },
       "GrowthSuggestionRead": {
         "additionalProperties": false,
@@ -23112,6 +23521,24 @@
         ],
         "title": "PointAddress",
         "type": "object"
+      },
+      "PointReason": {
+        "enum": [
+          "outside_range",
+          "hidden_extrapolation",
+          "limit_not_passed",
+          "execution_block_not_fitted",
+          "covariance_unresolved"
+        ],
+        "type": "string"
+      },
+      "PointStatus": {
+        "enum": [
+          "pass",
+          "violation",
+          "unresolved"
+        ],
+        "type": "string"
       },
       "PreparedAcquisition": {
         "additionalProperties": false,
@@ -45398,6 +45825,16 @@
             "title": "Context Revision",
             "type": "string"
           },
+          "equipment": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EffectsEquipmentInputs"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Equipment",
+            "type": "object"
+          },
           "experiment_id": {
             "format": "uuid",
             "title": "Experiment Id",
@@ -47335,6 +47772,42 @@
           "sample_code"
         ],
         "title": "TiterPartner",
+        "type": "object"
+      },
+      "ToleranceCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "counterexample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EquipmentPoint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "splits": {
+            "title": "Splits",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pass",
+              "violation",
+              "unresolved",
+              "budget_exhausted"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "counterexample",
+          "splits"
+        ],
+        "title": "ToleranceCheck",
         "type": "object"
       },
       "TotalSpec-Input": {
@@ -65297,6 +65770,403 @@
           }
         },
         "summary": "Get Effects Capture",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/effects/equipment": {
+      "post": {
+        "description": "Check physical tolerances at one setting or across equipment increments.",
+        "operationId": "check_experiment_effects_equipment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/EquipmentSettingRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EquipmentGridRequest"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectsEquipmentRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment or response is not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "effects_equipment_stale",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "effects_equipment_stale",
+                                      "prepared_cohort_incomplete",
+                                      "prepared_cohort_over_capacity"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The cohort is incomplete or participating inputs have changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "equipment_request_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request or prepared study is too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "effects_equipment_unavailable",
+                                      "invalid_dev_persona",
+                                      "invalid_equipment_input",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "effects_equipment_unavailable",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_equipment_input",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Experiment Effects Equipment",
         "tags": [
           "experiments"
         ]

@@ -9,6 +9,7 @@ from app.services.effects.fit.design import (
     StudyUnit,
     coded_value,
 )
+from app.services.effects.fit.equipment import check_equipment_setting, search_equipment_grid
 from app.services.effects.fit.matrix import Refusal
 from app.services.effects.fit.model import (
     INDEPENDENT_MODEL_VERSION,
@@ -19,6 +20,7 @@ from app.services.effects.fit.model import (
     fit_study_effects,
 )
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.optimum import ResponseConstraint
 from app.services.effects.fit.payload import fit_payload, refusal_payload
 from app.services.effects.fit.prediction_read import named_prediction
 from app.services.effects.fit.predictions import TOLERANCE, EffectsPredictor, fitted_grid
@@ -34,12 +36,14 @@ __all__ = [
     "EquivalenceContrast",
     "INDEPENDENT_MODEL_VERSION",
     "Refusal",
+    "ResponseConstraint",
     "STUDY_MODEL_VERSION",
     "Scale",
     "StudyEffects",
     "StudyEffectsDesign",
     "StudyUnit",
     "TOLERANCE",
+    "check_equipment_setting",
     "coded_value",
     "effects_coding_defaults",
     "fit_effects_design",
@@ -49,4 +53,5 @@ __all__ = [
     "named_prediction",
     "refusal_payload",
     "report_candidates",
+    "search_equipment_grid",
 ]

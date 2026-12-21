@@ -7,17 +7,21 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import islice, product
 from operator import itemgetter
-from typing import Literal, Self, TypedDict
-from uuid import UUID
 
 import numpy as np
-from pydantic import Field, model_validator
 
 from app.core.response_objective import ResponseObjective
 from app.core.study_levels import study_level_label
-from app.schemas.common import ClosedStrict
 from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
+from app.schemas.study_effects_equipment import (
+    EquipmentAxis,
+    EquipmentCheck,
+    EquipmentGrid,
+    EquipmentPoint,
+    GridStatus,
+    ToleranceCheck,
+)
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
 from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
@@ -31,34 +35,6 @@ _MAX_POINTS = 4096
 _MAX_BOXES = 32
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
-type PointReason = Literal[
-    "outside_range",
-    "hidden_extrapolation",
-    "limit_not_passed",
-    "execution_block_not_fitted",
-    "covariance_unresolved",
-]
-type PointStatus = Literal["pass", "violation", "unresolved"]
-
-
-class EquipmentPoint(TypedDict):
-    natural: dict[str, str]
-    coded: dict[str, float]
-    status: PointStatus
-    estimate: float | None
-    reason: PointReason | None
-    response_id: UUID | None
-
-
-class ToleranceCheck(TypedDict):
-    status: Literal["pass", "violation", "unresolved", "budget_exhausted"]
-    counterexample: EquipmentPoint | None
-    splits: int
-
-
-class EquipmentCheck(TypedDict):
-    center: EquipmentPoint
-    tolerance: ToleranceCheck
 
 
 def _replay(
@@ -307,43 +283,6 @@ def check_equipment_setting(
     return EquipmentCheck(center=center, tolerance=equipment.tolerance(center, widths, _MAX_SPLITS))
 
 
-class EquipmentAxis(ClosedStrict):
-    """Physical increments anchored at the low endpoint, including both endpoints."""
-
-    low: str = Field(max_length=41)
-    high: str = Field(max_length=41)
-    step: str = Field(max_length=41)
-    half_width: str = Field(default="0", max_length=41)
-
-    @model_validator(mode="after")
-    def check_axis(self) -> Self:
-        for value in (self.low, self.high, self.step, self.half_width):
-            stored_decimal(value, "Equipment settings")
-        span, step = Fraction(self.high) - Fraction(self.low), Fraction(self.step)
-        if span < 0 or step <= 0 or span % step:
-            raise ValueError("The positive increment must divide the low-to-high span exactly")
-        if Decimal(self.half_width) < 0:
-            raise ValueError("A physical half-width must be nonnegative")
-        return self
-
-
-type GridStatus = Literal["optimal", "infeasible", "budget_exhausted", "unresolved"]
-
-
-class EquipmentGrid(TypedDict):
-    """Best checked centers and the scope of each decision, in reporting units."""
-
-    total_points: int
-    evaluated_points: int
-    feasible_points: int
-    pointwise_status: GridStatus
-    pointwise: EquipmentCheck | None
-    checked_boxes: int
-    robust_status: GridStatus
-    robust: EquipmentPoint | None
-    robust_bound: float | None
-
-
 def search_equipment_grid(
     predictor: EffectsPredictor,
     limits: Sequence[ResponseConstraint],
@@ -368,6 +307,7 @@ def search_equipment_grid(
     count = min(total, _MAX_POINTS)
     candidates: list[tuple[float, EquipmentPoint]] = []
     unresolved = False
+    rejected = None
     # product materializes its input pools. Even a single axis can exceed sys.maxsize.
     ranges = (range(min(n, count)) for n in sizes)
     for indices in islice(product(*ranges), count):
@@ -379,8 +319,9 @@ def search_equipment_grid(
         if result["status"] == "pass":
             assert result["estimate"] is not None
             candidates.append((result["estimate"], result))
-        elif result["status"] == "unresolved":
-            unresolved = True
+        else:
+            rejected = rejected or result
+            unresolved |= result["status"] == "unresolved"
 
     status: GridStatus
     if count < total:
@@ -396,6 +337,7 @@ def search_equipment_grid(
             feasible_points=0,
             pointwise_status=status,
             pointwise=None,
+            rejected_example=rejected,
             checked_boxes=0,
             robust_status=status,
             robust=None,
@@ -444,6 +386,7 @@ def search_equipment_grid(
         feasible_points=len(candidates),
         pointwise_status=status,
         pointwise=EquipmentCheck(center=winner, tolerance=first),
+        rejected_example=None,
         checked_boxes=checked,
         robust_status=robust_status,
         robust=robust,

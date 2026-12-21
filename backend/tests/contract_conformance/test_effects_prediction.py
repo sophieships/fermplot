@@ -32,3 +32,26 @@ def test_effects_prediction_scope(operation, missing, study, scalar_fixture):
         assert result.json()["detail"]["code"] == "not_found"
     else:
         assert result.json()["prediction"]["support"]["status"] == "untested"
+
+
+@pytest.mark.parametrize(
+    "operation", [registered(schema["/api/experiments/{experiment_id}/effects/equipment"]["post"])]
+)
+@pytest.mark.parametrize("study", [("raw", "maximize")], indirect=True)
+def test_effects_equipment_scope(operation, study, scalar_fixture):
+    study.refresh(study.run_ids)
+    effects = study.client.get(study.root + "/effects").json()
+    target = effects["responses"][0]["response_id"]
+    case = operation.Case(
+        path_parameters={"experiment_id": str(study.experiment_id)},
+        body={
+            "response_id": target,
+            "inputs_digest": effects["equipment"][target]["inputs_digest"],
+            "setting": {effects["factor_ids"]["Dose"]: {"value": "6", "half_width": "0.1"}},
+        },
+        media_type="application/json",
+        headers=authorized_headers(scalar_fixture.actor),
+    )
+    result = check_case(case, study.client)
+    assert result.status_code == 200, result.text
+    assert result.json()["result"]["tolerance"]["status"] == "pass"

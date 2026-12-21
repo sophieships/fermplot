@@ -104,6 +104,7 @@ export default function StudyEffectsPanel({
           <EffectsPredict
             key={JSON.stringify([
               response.response_id,
+              effects.equipment?.[response.response_id]?.inputs_digest,
               effects.responses.map((item) => [item.response_id, item.inputs_digest]),
             ])}
             effects={effects}
