@@ -262,17 +262,8 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         )
     if not any(item.metrics and item.metrics.rank == item.metrics.columns for item in proposals):
         warnings.append("No sheet found supports the full model. Other designs may exist.")
-    digest = canonical_digest(
-        {
-            "experiment": etag,
-            "snapshot": asdict(snapshot),
-            "request": request.model_dump(mode="json"),
-            "proposals": [item.model_dump(mode="json") for item in proposals],
-        },
-        ARTIFACT_V1,
-    )
     return PlannerPreview(
-        digest=digest,
+        digest=comparison_digest(request, etag, snapshot, proposals),
         existing_count=snapshot.existing_count,
         contributing_count=len(prior),
         pending_unit_ids=[row.unit_id for row in snapshot.rows if row.pending],
@@ -288,3 +279,20 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         proposals=proposals,
         warnings=warnings,
     )
+
+
+def comparison_digest(
+    request: PlannerRequest, etag: str, snapshot: PlanningSnapshot, proposals: list[PlannerProposal]
+) -> str:
+    """Bind the ordered sheets to the inputs that can be reloaded under write locks."""
+    with localcontext() as context:
+        context.prec = 80
+        return canonical_digest(
+            {
+                "experiment": etag,
+                "snapshot": asdict(snapshot),
+                "request": request.model_dump(mode="json"),
+                "proposals": [item.model_dump(mode="json") for item in proposals],
+            },
+            ARTIFACT_V1,
+        )

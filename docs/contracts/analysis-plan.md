@@ -155,6 +155,28 @@ the whole design. IDs for new factors are temporary until save. Check the
 ETag against the design being edited and use that ETag for the write.
 The preview neither saves the design nor validates unrelated design rules.
 
+### Design adoption
+
+Adopting a [reviewed run sheet](design-planner.md#adopt-a-reviewed-sheet)
+adds one revision even when the declarations match the previous revision.
+The revision uses the reviewed model family, all active factors, numeric
+coding and the selected interaction pair, if present. It carries the
+convention pin, primary question, equivalence targets, response limits,
+candidate constraints and the original timing of those declarations.
+The control comes from the combined design.
+
+Use the same capture batches and capacity refusals as a control change for
+all active responses with published results. The new revision pins the
+previous outcomes, including refusals, before the additional runs can affect
+the fit. Read each through
+`GET /api/experiments/{experiment_id}/effects/captures/{capture_id}`.
+The capture identifies the previous revision. A later refusal in live
+Effects leaves that evidence available.
+
+Validate the combined levels before publishing. For example, a third
+non-center level can invalidate a two-level numeric equivalence target.
+That refusal rolls back the entire adoption.
+
 ### Declarations
 
 - **Primary question:** `difference_from_control` or `best_condition` (flagged missing when an active control exists alongside an optimizing primary response, without blocking calculation).

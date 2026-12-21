@@ -1,13 +1,15 @@
 """Requests and reproducible comparisons for quantitative experiment designs."""
 
+from datetime import datetime
 from decimal import Decimal, localcontext
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, StringConstraints, model_validator
 
+from app.core.listing import OffsetPage
 from app.core.study_limits import PLANNING_LIMITS
-from app.schemas.analysis_plans import EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanFactorCoding, EffectsModel
 from app.schemas.choice_coverage import choice_bearing
 from app.schemas.common import (
     Closed,
@@ -16,8 +18,9 @@ from app.schemas.common import (
     FiniteNumber,
     JsonInteger,
     ResponseModel,
+    Revision,
 )
-from app.schemas.experiment_design import stored_decimal
+from app.schemas.experiment_design import ConditionValue, stored_decimal
 
 
 class PlannerFactor(Closed):
@@ -27,6 +30,14 @@ class PlannerFactor(Closed):
     low: str = Field(max_length=41)
     high: str = Field(max_length=41)
     step: str | None = Field(None, max_length=41)
+
+    def coding(self) -> AnalysisPlanFactorCoding:
+        return AnalysisPlanFactorCoding(factor_id=self.factor_id, coding="number")
+
+    def assignment(self, unit_id: UUID, value: str) -> ConditionValue:
+        return ConditionValue(
+            unit_id=unit_id, factor_id=self.factor_id, kind="planned", value_numeric=value
+        )
 
     @model_validator(mode="after")
     def check_range(self) -> Self:
@@ -164,10 +175,9 @@ class PlannerProposal(ResponseModel):
     efficiency: PlannerEfficiency | None = None
 
 
-class PlannerPreview(ResponseModel):
-    """A comparison pinned to one snapshot of the study and all planner inputs."""
+class PlannerSummary(ResponseModel):
+    """The prior information, capacity and assumptions shared by all sheets."""
 
-    digest: Digest
     existing_count: int
     contributing_count: int
     pending_unit_ids: list[UUID]
@@ -177,5 +187,44 @@ class PlannerPreview(ResponseModel):
     prediction_block: str | None
     baseline: PlannerMetrics | None
     remaining_capacity: int
-    proposals: list[PlannerProposal]
     warnings: list[str]
+
+
+class PlannerPreview(PlannerSummary):
+    """A comparison pinned to one snapshot of the study and all planner inputs."""
+
+    digest: Digest
+    proposals: list[PlannerProposal]
+
+
+class PlannerApply(Closed):
+    """Select one sheet from the comparison reviewed by this scientist."""
+
+    request: PlannerRequest
+    digest: Digest
+    key: str = Field(min_length=1, max_length=50)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class PlannerRecord(PlannerSummary):
+    """A frozen sheet, its assumptions, and links to the analysis before and after adoption."""
+
+    record_revision: Revision
+    created_at: datetime
+    actor: str
+    actor_principal_id: UUID
+    reason: str
+    request: PlannerRequest
+    proposal: PlannerProposal
+    preview_digest: Digest
+    prior_revision_id: UUID
+    revision_id: UUID
+    prior_captures: dict[UUID, UUID]
+    factor_labels: dict[UUID, str]
+    response_labels: dict[UUID, str]
+    response_unit_symbol: str | None
+    added_unit_ids: list[UUID]
+
+
+class PlannerHistory(OffsetPage):
+    designs: list[PlannerRecord]

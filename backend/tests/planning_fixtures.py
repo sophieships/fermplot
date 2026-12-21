@@ -409,3 +409,19 @@ def _sizing_request(client, experiment_id, **overrides):
         "reserve": 2,
         **overrides,
     }
+
+
+def _planner_preview(client, experiment_id, request, *, key=None):
+    path = f"/api/experiments/{experiment_id}/design-proposals"
+    result = client.post(path + "/preview", json=request)
+    assert result.status_code == 200, result.text
+    preview = result.json()
+    proposal = next(item for item in preview["proposals"] if key is None or item["key"] == key)
+    headers = {"If-Match": result.headers["ETag"], "Idempotency-Key": str(uuid4())}
+    body = {
+        "request": request,
+        "key": proposal["key"],
+        "digest": preview["digest"],
+        "reason": "Estimate the planned contrast",
+    }
+    return path + "/apply", headers, body, proposal

@@ -1,11 +1,12 @@
 """Detach the planned design and selected response evidence from one scientific read."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.experiment_status import ExperimentStatus
@@ -16,7 +17,6 @@ from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
-    FactorDefinitionVersion,
     Run,
     experiment_editable,
 )
@@ -24,10 +24,12 @@ from app.schemas.design_planner import PlannerRequest
 from app.schemas.design_sizing import SizingRequest
 from app.schemas.prepared_study import PreparedCell, PreparedSelection
 from app.services.analysis_plans import current_analysis_plan
+from app.services.design_planner.history import DecisionEvidence, decision_evidence
 from app.services.effects.retained.queries import active_factors
 from app.services.experiments import visible_experiment
 from app.services.prepared_matrix_values import current_censoring, current_value, response_cell
 from app.services.prepared_study import prepare_cohort, read_unit_conditions
+from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_outcomes import Outcome
 
 type Point = tuple[Decimal, ...]
@@ -50,6 +52,8 @@ class PlanningSnapshot:
     existing_count: int = 0
     rows: tuple[PlanningRow, ...] = ()
     response_scale: Scale | None = None
+    evidence: DecisionEvidence | None = None
+    next_position: int = 1
 
 
 def invalid_design(message: str) -> Refusal:
@@ -75,14 +79,16 @@ def _missing(cell: PreparedCell, scale: Scale) -> bool:
 
 def _model_units(
     db: Session, experiment: Experiment, request: PlannerRequest | SizingRequest
-) -> tuple[int, list[ExperimentDesignUnit]]:
+) -> tuple[
+    int, list[ExperimentDesignUnit], Sequence[ExperimentDesignUnit], dict[UUID, tuple[str, int]]
+]:
     unit = ExperimentDesignUnit
     planned = select(unit).where(
         unit.workspace_id == experiment.workspace_id,
         unit.experiment_id == experiment.id,
         unit.retired_at.is_(None),
     )
-    runs = select(Run.id, Run.status).where(
+    runs = select(Run.id, Run.status, Run.data_revision).where(
         Run.workspace_id == experiment.workspace_id,
         Run.experiment_id == experiment.id,
     )
@@ -92,12 +98,15 @@ def _model_units(
             raise invalid_design(
                 "Use a planned experiment without active planned units or home runs."
             )
-        return 0, []
+        return 0, [], [], {}
     if not experiment_editable(experiment.status):
         raise invalid_design("Select a planned or active experiment.")
 
     active = db.scalars(planned.order_by(unit.position, unit.id)).all()
-    home = {identity: state for identity, state in db.execute(runs.limit(request.capacity + 1))}
+    home = {
+        identity: (state, revision)
+        for identity, state, revision in db.execute(runs.limit(request.capacity + 1))
+    }
     existing = len(home) + sum(item.current_run_id is None for item in active)
     if existing + request.count + request.reserve > request.capacity:
         raise invalid_design("Increase capacity or reduce the proposed runs or reserve.")
@@ -106,7 +115,7 @@ def _model_units(
         for item in active
         if item.design_role != "validation"
         and item.sample_role in ("control", "treatment")
-        and (item.current_run_id is None or home[item.current_run_id] != ARCHIVED_RUN_STATUS)
+        and (item.current_run_id is None or home[item.current_run_id][0] != ARCHIVED_RUN_STATUS)
     ]
     if len({item.block_label for item in eligible} | {request.block_label}) > 12:
         raise invalid_design("Use at most twelve blocks including the proposed additions.")
@@ -116,11 +125,15 @@ def _model_units(
     ):
         raise invalid_design("Existing model units must declare independent replication.")
 
-    return existing, eligible
+    return existing, eligible, active, home
 
 
 def load_snapshot(
-    db: Session, workspace_id: UUID, experiment_id: UUID, request: PlannerRequest | SizingRequest
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    request: PlannerRequest | SizingRequest,
+    actor_id: UUID,
 ) -> tuple[str, PlanningSnapshot]:
     """Count each active slot or unbound home run once and load only eligible responses."""
     experiment = visible_experiment(db, workspace_id, experiment_id)
@@ -145,17 +158,20 @@ def load_snapshot(
             raise NotVisible()
     if set(ids) != factors.keys() or any(item.kind != "numeric" for item in factors.values()):
         raise invalid_design("Select all active factors. Each must be numeric.")
-    existing, eligible = _model_units(db, experiment, request)
+    existing, eligible, active, home = _model_units(db, experiment, request)
     plan = current_analysis_plan(db, experiment)
     if plan is not None and any(
         item.stratum and item.factor_id in ids for item in plan.factor_codings
     ):
         raise invalid_design("A split-plot analysis plan requires a separate whole-plot design.")
-    if not eligible:
-        if existing or experiment.status != ExperimentStatus.PLANNED:
-            raise invalid_design("A follow-up requires an existing treatment or control.")
-        return etag, PlanningSnapshot(response_scale=scale)
+    if isinstance(request, SizingRequest):
+        return etag, PlanningSnapshot()
+    if not eligible and (existing or experiment.status != ExperimentStatus.PLANNED):
+        raise invalid_design("A follow-up requires an existing treatment or control.")
+    if plan is None:
+        raise invalid_design("Pin an analysis plan before comparing designs.")
 
+    epoch = read_catalog_epoch(db)
     cells = {}
     conditions = {}
     bound = [item.current_run_id for item in eligible if item.current_run_id is not None]
@@ -175,22 +191,9 @@ def load_snapshot(
             conditions[run.unit.id] = run.unit.conditions
     conditions.update(
         read_unit_conditions(
-            db, workspace_id, [item.id for item in eligible if item.id not in conditions]
+            db, workspace_id, [item.id for item in active if item.id not in conditions]
         )
     )
-    version = FactorDefinitionVersion
-    latest = {
-        identity: unit_id
-        for identity, unit_id in db.execute(
-            select(version.factor_id, version.unit_id).where(
-                version.workspace_id == workspace_id,
-                version.experiment_id == experiment_id,
-                tuple_(version.factor_id, version.version).in_(
-                    [(factor.id, factor.version) for factor in factors.values()]
-                ),
-            )
-        )
-    }
     rows = []
     for item in eligible:
         planned = {c.factor_id: c for c in conditions.get(item.id, ()) if c.kind == "planned"}
@@ -201,7 +204,7 @@ def load_snapshot(
                 raise invalid_design(
                     f"Complete the planned factor settings for unit {item.position}."
                 )
-            if setting.unit_id != latest[identity]:
+            if setting.unit_id != factors[identity].unit_id:
                 raise invalid_design(
                     f"Existing and proposed units of measure differ for {factors[identity].name}."
                 )
@@ -223,4 +226,19 @@ def load_snapshot(
                 result_id=result_id,
             )
         )
-    return etag, PlanningSnapshot(existing, tuple(rows), scale)
+    evidence = decision_evidence(
+        db,
+        experiment,
+        actor_id,
+        plan.id,
+        epoch,
+        factors,
+        active,
+        home,
+        conditions,
+        response_id,
+        cells,
+    )
+    return etag, PlanningSnapshot(
+        existing, tuple(rows), scale, evidence, active[-1].position + 1 if active else 1
+    )
