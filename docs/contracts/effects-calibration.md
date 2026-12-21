@@ -2,7 +2,8 @@
 
 These synthetic development cases check
 [Effects predictions and confirmations](study-effects.md#response-surfaces-predictions-and-confirmation-runs)
-in memory. The published seeds and outcomes support regression testing only.
+in memory and through the [experiment API](#from-run-count-to-a-saved-prediction).
+The published seeds and outcomes support regression testing only.
 
 ```sh
 make test-unit TEST_PATHS=tests/test_effects_calibration.py
@@ -83,7 +84,7 @@ The four starts exercise the denominators and carry no target rate.
 
 The [API regression](../../backend/tests/test_design_closed_loop_api.py)
 uses the guarded test database. It installs synthetic measurements through
-fixtures and uses the application to publish responses. The two cases share
+fixtures and uses the application to publish responses. The three cases share
 one training draw and one independent confirmation draw. They check a
 decision and its scoring. They do not estimate a frequency of success.
 
@@ -120,8 +121,12 @@ selects (0.5, −0.5, 0.5). Its estimate is 29.918060 and lower bound is
 27.637483. Save the forecast and two-sided 95% interval [26.947913, 32.888207]
 before changing to a main-effects model and revealing confirmation Z.
 
-The quadratic yields 30.061910. Adding 48 ABC to the true mean leaves
-every training row unchanged and yields 24.061910 at the selected setting.
-The best mean in the same menu now exceeds the selected mean by 9.
-The later main-effects interval contains both observations. Only the
-original interval detects the miss in the second case.
+Only two settings meet the support and lower bound requirements. Adding
+an ABC term changes none of the training means. The later main-effects
+interval contains all three possible observations.
+
+- The quadratic yields 30.061910 at the true best setting in the menu.
+- Adding 22 ABC yields 27.311910. This falls below the one-sided lower
+  bound but inside the original two-sided interval and above the minimum.
+- Adding 48 ABC yields 24.061910, below the minimum and outside the
+  original interval. The best mean in the menu exceeds the selected mean by 9.

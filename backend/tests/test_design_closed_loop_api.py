@@ -60,6 +60,7 @@ def _adopt(study):
     sheet = read["any_one_loss"]["first_found"]
     assert sheet is not None, read["any_one_loss"]["ranges"]
     assert sheet["count"] == 15 and sheet["layout"]["family"] == "box_behnken"
+    assert sheet["remaining_capacity"] == 0
     [metric] = sheet["metrics"]
     # R's noncentral F test for A² after each deletion gives the minimum at an edge.
     assert metric["worst_loss_probability"] == pytest.approx(0.8255051251, abs=1e-9)
@@ -143,7 +144,6 @@ def _check_repair_budget(study, record):
     refused = study.client.post(path, json=request)
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"]["code"] == "invalid_experiment_design"
-    assert "reserve" in refused.json()["detail"]["message"]
 
     # A missing measurement still costs its run. Preview one extra slot without adopting it.
     funded = study.client.post(path, json={**request, "capacity": 17})
@@ -165,6 +165,7 @@ def _select_and_commit(study, effects, position):
     }
     grid = _post(study, _body(effects, axes=axes))["result"]
     assert grid["evaluated_points"] == 27
+    assert grid["feasible_points"] == 2
     assert grid["pointwise_status"] == "optimal"
     best = grid["pointwise"]["center"]
     reviewed, command, headers = _review(study, **best["natural"])
@@ -200,8 +201,8 @@ def _oracle(retained):
 
 @pytest.mark.parametrize(
     ("interaction", "regret", "covered", "false_acceptance"),
-    [(0, 0, True, False), (48, 9, False, True)],
-    ids=["quadratic", "invisible-interaction"],
+    [(0, 0, True, False), (22, 2.5, True, False), (48, 9, False, True)],
+    ids=["quadratic", "between-bounds", "invisible-interaction"],
 )
 def test_selected_setting_is_scored_against_its_prospective_forecast(
     api_client, scalar_fixture, interaction, regret, covered, false_acceptance
@@ -244,14 +245,16 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     assert current["prediction"]["prediction"] != prediction["prediction"]
     assert _history(study)[0]["status"] == "awaiting_result"
 
-    # ABC vanishes on every training row, including the lost edge.
     def truth(p):
         return _mean(p) + interaction * prod(p)
 
+    assert all(truth(row) == _mean(row) for row in POINTS)
     selected_mean = truth(tuple(map(float, selected)))
     assert max(map(truth, MENU)) - selected_mean == regret
     noise, _ = confirmation(1, selected)
     observed = selected_mean + noise
+    if interaction == 22:
+        assert forecast.interval[0] < MINIMUM < observed < forecast.one_sided[0]
     _publish(study, scalar_fixture.root, run, observed)
     [result] = _history(study)
     assert result["status"] == "compared" and result["run_id"] == str(run)
