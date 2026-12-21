@@ -1,3 +1,4 @@
 
 # Hypothesis example database and constants cache written by the differential tests.
 .hypothesis/
+__marimo__/
