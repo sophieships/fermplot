@@ -43,7 +43,13 @@ def _term_label(term: Term) -> str:
     return " × ".join(f"X{i + 1}" for i in term)
 
 
-class _Precision:
+def detection_power(df: int, delta: np.ndarray) -> np.ndarray:
+    """Sum both noncentral t tails for a two-sided 5% test."""
+    critical = stats.t.isf(0.025, df)
+    return stats.nct.sf(critical, df, delta) + stats.nct.sf(critical, df, -delta)
+
+
+class Precision:
     """Identify estimable contrasts and their standard errors from the design SVD."""
 
     def __init__(self, matrix: np.ndarray) -> None:
@@ -69,10 +75,8 @@ class _Precision:
             return None, None
         if not self.df:
             return se, None
-        critical = stats.t.isf(0.025, self.df)
-        delta = effect / se
-        power = stats.nct.sf(critical, self.df, delta) + stats.nct.sf(critical, self.df, -delta)
-        return se, float(power) if math.isfinite(power) else None
+        power = float(detection_power(self.df, np.asarray(effect / se)))
+        return se, power if math.isfinite(power) else None
 
     def aliases(
         self, x: np.ndarray, terms: list[Term], column: int
@@ -129,7 +133,7 @@ def _loss(
     powers = []
     _, indices = np.unique(matrix, axis=0, return_index=True)
     for index in indices:
-        lost = _Precision(np.delete(matrix, index, axis=0))
+        lost = Precision(np.delete(matrix, index, axis=0))
         if lost.confounded[column]:
             return False, False, None
         if lost.rank < matrix.shape[1]:
@@ -153,7 +157,7 @@ def score(
     # SVD roundoff must not change with the execution order.
     x = x[np.lexsort(x.T[::-1])]
     matrix = design_matrix(x, terms)
-    precision = _Precision(matrix)
+    precision = Precision(matrix)
     se, power = precision.coefficient(column, noise, effect)
     survives, full_rank, worst_power = _loss(matrix, column, noise, effect)
     mean, median, p90, worst, center = precision.prediction_errors(predictions, noise)

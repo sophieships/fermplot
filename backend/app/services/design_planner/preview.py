@@ -37,9 +37,8 @@ def _compare(request: PlannerRequest, etag: str) -> PlannerPreview:
     if request.count - request.centers < 2:
         raise invalid_design("Include at least two non-center runs.")
     axes = request.factors
-    ids = [axis.factor_id for axis in axes]
-    interaction = tuple(ids.index(identity) for identity in request.interaction_factor_ids)
-    term = tuple(sorted(ids.index(identity) for identity in request.term))
+    interaction = request.term_indices(request.interaction_factor_ids)
+    term = request.term_indices(request.term)
     terms = model_terms(len(axes), request.model, interaction)
     column = 1 + terms.index(term)
     center_allowed = all(allowed(axis, middle(axis)) for axis in axes)

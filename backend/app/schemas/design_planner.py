@@ -45,20 +45,15 @@ class PlannerFactor(Closed):
         return self
 
 
-@choice_bearing()
-class PlannerRequest(Closed):
-    """Compare independent runs under a quantitative model and an assumed residual SD."""
+class PlannerDesign(Closed):
+    """Shared quantitative model, budget and run order."""
 
     factors: list[PlannerFactor] = Field(min_length=1, max_length=11)
     model: EffectsModel = "main_effects"
     interaction_factor_ids: list[UUID] = Field(default_factory=list, max_length=2)
     term: list[UUID] = Field(min_length=1, max_length=2)
-    noise: FiniteNumber = Field(gt=0, le=1e100)
-    effect: FiniteNumber = Field(gt=0, le=1e100)
-    count: JsonInteger = Field(ge=1, le=128, strict=True)
     capacity: JsonInteger = Field(ge=1, le=PLANNING_LIMITS["planned_units"], strict=True)
     reserve: JsonInteger = Field(0, ge=0, le=PLANNING_LIMITS["planned_units"], strict=True)
-    centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
     seed: JsonInteger = Field(1, ge=0, le=2147483647, strict=True)
     placement: Literal["random", "spaced"] = "random"
 
@@ -83,6 +78,24 @@ class PlannerRequest(Closed):
             raise ValueError("The chosen coefficient is absent from this model")
         if len(ids) > 6 and self.model != "main_effects" and not pair:
             raise ValueError("Use at most six factors for a whole interaction or quadratic family")
+        return self
+
+    def term_indices(self, factors: list[UUID]) -> tuple[int, ...]:
+        ids = [axis.factor_id for axis in self.factors]
+        return tuple(sorted(ids.index(identity) for identity in factors))
+
+
+@choice_bearing()
+class PlannerRequest(PlannerDesign):
+    """Compare independent runs under a quantitative model and an assumed residual SD."""
+
+    noise: FiniteNumber = Field(gt=0, le=1e100)
+    effect: FiniteNumber = Field(gt=0, le=1e100)
+    count: JsonInteger = Field(ge=1, le=128, strict=True)
+    centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
+
+    @model_validator(mode="after")
+    def check_centers(self) -> Self:
         if self.centers > self.count:
             raise ValueError("Center runs count toward the proposed runs")
         return self
