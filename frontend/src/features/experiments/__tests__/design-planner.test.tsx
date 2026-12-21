@@ -4,63 +4,24 @@ import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
+  canRead,
   cells,
   design,
   factors,
   field,
+  homePage,
   pressure,
+  proposal,
   renderPlanner,
   unit,
 } from './design-planner-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
-const proposal: DesignProposalPreview['proposals'][number] = {
-  key: 'targeted',
-  algorithm_version: 4,
-  shared_settings: 0,
-  alternative_phase: null,
-  alternative_label: null,
-  warnings: [],
-  runs: [
-    {
-      standard_order: 2,
-      settings: { [id]: '2', [pressure]: '100000000.000000000000000002' },
-      center: false,
-    },
-    { standard_order: 1, settings: { [id]: '1', [pressure]: '100000000' }, center: false },
-  ],
-  metrics: {
-    rank: 3,
-    columns: 3,
-    residual_df: 5,
-    estimable: true,
-    power: 0.92,
-    standard_error: 1.23,
-    worst_loss_estimable: true,
-    worst_loss_full_rank: false,
-    worst_loss_power: null,
-    center_prediction_se: 0.5,
-    mean_prediction_se: 0.7,
-    median_prediction_se: 0.8,
-    p90_prediction_se: 0.9,
-    worst_prediction_se: 1.2,
-    confounded_terms: [],
-    max_vif: 1,
-    max_alias_shift: 0,
-    exact_alias_count: 0,
-    strongest_alias: null,
-  },
-  efficiency: {
-    pool: 'corners',
-    pool_size: 6,
-    fixed_count: 0,
-    added_count: 8,
-    c_efficiency_lower_bound: 0.99999,
-    d_efficiency_lower_bound: 0.8125,
-    i_efficiency_lower_bound: 0.5,
-  },
-};
-function response(proposals = [proposal], etag = snapshot.etag) {
+function response(
+  proposals = [proposal],
+  etag = snapshot.etag,
+  scale: 'raw' | 'log' | null = null
+) {
   return jsonResponse(
     {
       proposals,
@@ -71,7 +32,7 @@ function response(proposals = [proposal], etag = snapshot.etag) {
       pending_unit_ids: [],
       missing_unit_ids: [],
       missing_settings: [],
-      response_scale: null,
+      response_scale: scale,
       prediction_block: null,
       baseline: null,
       warnings: [],
@@ -100,6 +61,25 @@ function compare() {
   fireEvent.click(screen.getByRole('button', { name: 'Compare designs' }));
 }
 
+it('lets an unnamed response change scale in fixed-count comparisons', async () => {
+  const { requests } = await openPlanner(() => response([proposal], snapshot.etag, 'raw'));
+  fireEvent.click(screen.getByRole('button', { name: 'How many runs?' }));
+  field(/Analysis scale/, 'log');
+  fireEvent.click(screen.getByRole('button', { name: 'Compare a fixed count' }));
+  expect(screen.getByLabelText(/Analysis scale/)).toHaveValue('log');
+  fill();
+  field(/Analysis scale/, 'raw');
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Meaningful/)).toHaveValue(null);
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  expect(JSON.parse(String(requests[0].body))).toMatchObject({ analysis_scale: 'raw' });
+  field(/Analysis scale/, '');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByLabelText(/Analysis scale/)).not.toBeRequired();
+});
+
 it('compares the entered count as a viewer and preserves the exact grid and run order', async () => {
   const { requests } = await openPlanner();
   expect(screen.getByRole('group', { name: /Assumed response/ })).toBeVisible();
@@ -110,6 +90,7 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
   field(/Center placement/, 'spaced');
   compare();
   const sheet = await screen.findByRole('table', { name: 'Ordered settings' });
+  expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
   expect(JSON.parse(String(requests[0].body))).toEqual({
     factors: [
       { factor_id: id, low: '1', high: '2', step: null },
@@ -139,7 +120,12 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
 });
 
 it('keeps ranges but clears assumptions when the response or its units change', async () => {
-  const { client, requests } = await openPlanner();
+  const { client, requests } = await openPlanner(
+    vi
+      .fn()
+      .mockImplementationOnce(() => response([proposal], snapshot.etag, 'raw'))
+      .mockImplementationOnce(() => response([proposal], snapshot.etag, 'log'))
+  );
   const titer = { id, label: 'Titer', scale: 'raw', unit_symbol: 'g/L', retired: false } as const;
   const yieldRate = { ...titer, id: pressure, label: 'Yield', scale: 'log', unit_symbol: '%' };
   const queryKey = ['experiment', 'viewer', id, 'design', 'analysis-plan'];
@@ -168,7 +154,11 @@ it('keeps ranges but clears assumptions when the response or its units change', 
   field(/Meaningful/, '0.6');
   compare();
   expect(await screen.findByText(/Yield .*natural log scale .*residual SD 0.2/)).toBeVisible();
-  expect(JSON.parse(String(requests[1].body))).toMatchObject({ noise: 0.2, effect: 0.3 });
+  expect(JSON.parse(String(requests[1].body))).toMatchObject({
+    noise: 0.2,
+    effect: 0.3,
+    response_id: pressure,
+  });
   client.setQueriesData(
     { queryKey },
     {
@@ -306,7 +296,7 @@ it('distinguishes lost model rank, missing power, partial precision and unavaila
     'Unavailable',
   ]);
   await user.click(screen.getByText('Efficiency lower bounds'));
-  expect(screen.getByText(/Shared pool of 6 settings/)).toBeVisible();
+  expect(screen.getByText(/Shared pool of 6 settings.*fixed \(centers\)/)).toBeVisible();
   expect(screen.getByText('≥ 99.9%')).toBeVisible();
   await user.click(within(rows[1]).getByRole('radio'));
   await user.keyboard('{ArrowDown}');
@@ -368,6 +358,10 @@ it('blocks comparison during staggered reads and keeps compatible inputs', async
   rerender(design({ ...experiment, record_revision: '2' }));
   expect(button).toBeDisabled();
   client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, record_revision: '2' })
+  );
+  client.setQueriesData(
     { queryKey: [...key, 'factors'] },
     { etag, data: { ...snapshot.data, factors, total: 2 } }
   );
@@ -392,6 +386,14 @@ it('withdraws results on experiment and factor changes and rejects a newer previ
   await screen.findByRole('radio');
   rerender(design({ ...experiment, context_revision: '2' }));
   expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Compare designs' })).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, context_revision: '2' })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Compare designs' })).toBeEnabled()
+  );
   compare();
   await screen.findByRole('radio');
   client.setQueriesData(
@@ -444,10 +446,19 @@ it('restricts larger models to one pair and starts with room for residual error'
   expect(screen.getByLabelText('Target term')).toHaveDisplayValue('Factor 2 × Factor 11');
 });
 
-it('restricts initial comparison to empty planned experiments', async () => {
+it('keeps history available outside preview states and withdraws Planner on lost read access', async () => {
   const { rerender } = await openPlanner();
-  rerender(design({ ...experiment, status: 'active', run_count: 0 }));
-  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
+  for (const study of [
+    { ...experiment, status: 'active' as const, run_count: 0 },
+    { ...experiment, run_count: 1 },
+    { ...experiment, status: 'completed' as const, planned_unit_count: 1 },
+    { ...experiment, status: 'archived' as const, planned_unit_count: 1 },
+  ]) {
+    rerender(design(study));
+    expect(screen.getByRole('button', { name: 'Adoption history' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
+  }
+  canRead.mockReturnValue(false);
   rerender(design({ ...experiment, planned_unit_count: 1 }));
   expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Factors' })).toHaveAttribute('aria-selected', 'true');

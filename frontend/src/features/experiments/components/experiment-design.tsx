@@ -23,19 +23,19 @@ function DesignTabs({
   active,
   onAssignRuns,
   readOnlyReason,
-  canPreview,
+  canRead,
   uploadLink,
 }: {
   experiment: Experiment;
   active: boolean;
   onAssignRuns?: () => void;
   readOnlyReason: string | null;
-  canPreview: boolean;
+  canRead: boolean;
   uploadLink?: (unit: PlannedUnit) => LinkOptions;
 }) {
   const [tab, setTab] = useState('factors');
   const [opened, setOpened] = useState(false);
-  const selected = tab === 'planner' && !canPreview ? 'factors' : tab;
+  const selected = tab === 'planner' && !canRead ? 'factors' : tab;
   return (
     <Tabs
       value={selected}
@@ -47,7 +47,7 @@ function DesignTabs({
     >
       <TabsList aria-label="Design sections" className="h-auto max-w-full flex-wrap">
         <TabsTrigger value="factors">Factors</TabsTrigger>
-        {canPreview && <TabsTrigger value="planner">Planner</TabsTrigger>}
+        {canRead && <TabsTrigger value="planner">Planner</TabsTrigger>}
         <TabsTrigger value="units">Units</TabsTrigger>
         <TabsTrigger value="conditions">Conditions</TabsTrigger>
       </TabsList>
@@ -58,9 +58,15 @@ function DesignTabs({
           readOnlyReason={readOnlyReason}
         />
       </TabsContent>
-      {canPreview && (
+      {canRead && (
         <TabsContent value="planner" forceMount hidden={tab !== 'planner'} className="min-w-0">
-          {opened && <Planner experiment={experiment} active={active && tab === 'planner'} />}
+          {opened && (
+            <Planner
+              experiment={experiment}
+              active={active && tab === 'planner'}
+              canAdopt={readOnlyReason === null}
+            />
+          )}
         </TabsContent>
       )}
       <TabsContent value="units" forceMount hidden={tab !== 'units'} className="min-w-0">
@@ -104,12 +110,7 @@ export function ExperimentDesign({
     <section aria-label="Experiment design" className="min-w-0 space-y-4">
       <h2 className="text-base font-medium">Experiment design</h2>
       <DesignTabs
-        canPreview={
-          capabilities.can('experiments.read') &&
-          experiment.status === 'planned' &&
-          !experiment.run_count &&
-          !experiment.planned_unit_count
-        }
+        canRead={capabilities.can('experiments.read')}
         key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.retains('experiments.design.write')}:${capabilities.retains('experiments.bind')}`}
         readOnlyReason={readOnlyReason}
         experiment={experiment}

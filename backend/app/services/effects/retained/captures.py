@@ -29,7 +29,7 @@ from app.schemas.study_effects import (
     ResponseEffects,
     StudyEffectsRead,
 )
-from app.services.analysis_plan_capture_scope import RevisionCaptureScope, control_capture_scope
+from app.services.analysis_plan_capture_scope import RevisionCaptureScope, design_capture_scope
 from app.services.analysis_plan_controls import control_preview
 from app.services.analysis_plans import (
     CaptureControl,
@@ -145,7 +145,7 @@ def _control_scope(
 ) -> RevisionCaptureScope | None:
     if not control_preview(db, experiment.workspace_id, experiment.id, edits).changed:
         return None
-    return control_capture_scope(db, experiment)
+    return design_capture_scope(db, experiment)
 
 
 def prepare_control_changes(
@@ -204,11 +204,11 @@ class _RevisionFit:
     refusals: dict[UUID, EffectsCapacityRefusal]
 
 
-type _RevisionOutcomes = dict[tuple[UUID, ...], _RevisionFit | EffectsCapacityRefusal]
+type RevisionOutcomes = dict[tuple[UUID, ...], _RevisionFit | EffectsCapacityRefusal]
 
 
 def _load_batches(
-    db: Session, experiment: Experiment, ids: tuple[UUID, ...], *, control: bool
+    db: Session, experiment: Experiment, ids: tuple[UUID, ...], *, design_change: bool
 ) -> dict[tuple[UUID, ...], EffectsInputs | EffectsCapacityRefusal]:
     """Partition only oversized input loads, keeping the entire read in one snapshot."""
     try:
@@ -216,19 +216,19 @@ def _load_batches(
             db, experiment.workspace_id, experiment.id, PreparedSelection(response_ids=list(ids))
         )
     except ExperimentRefused as exc:
-        if not control or not _capacity_refusal(exc.code):
+        if not design_change or not _capacity_refusal(exc.code):
             raise
         if len(ids) == 1 or exc.code != "prepared_payload_too_large":
             return {ids: exc.code}
     else:
         return {ids: inputs}
     middle = len(ids) // 2
-    return _load_batches(db, experiment, ids[:middle], control=True) | _load_batches(
-        db, experiment, ids[middle:], control=True
+    return _load_batches(db, experiment, ids[:middle], design_change=True) | _load_batches(
+        db, experiment, ids[middle:], design_change=True
     )
 
 
-def _fit_batch(inputs: EffectsInputs, *, control: bool) -> _RevisionFit:
+def _fit_batch(inputs: EffectsInputs, *, design_change: bool) -> _RevisionFit:
     """If the output exceeds capacity, reuse the inputs and their single digest."""
     ids = inputs.response_ids
     assert ids is not None
@@ -236,7 +236,7 @@ def _fit_batch(inputs: EffectsInputs, *, control: bool) -> _RevisionFit:
     try:
         return _RevisionFit(digest, (fit_effects(inputs).effects,), {})
     except ExperimentRefused as exc:
-        if not control or not _capacity_refusal(exc.code):
+        if not design_change or not _capacity_refusal(exc.code):
             raise
         if len(ids) == 1 or exc.code != "prepared_payload_too_large":
             return _RevisionFit(digest, (), dict.fromkeys(ids, exc.code))
@@ -260,7 +260,7 @@ def prepare_revision_effects(
     precondition: str | None,
     *,
     admit: Callable[[], None],
-) -> _RevisionOutcomes | None:
+) -> RevisionOutcomes | None:
     """Load a snapshot of the prior Effects inputs and fit after closing it."""
     workspace_id = active_workspace(actor).id
     with scientific_read_session(bind) as snapshot:
@@ -276,19 +276,52 @@ def prepare_revision_effects(
         except (Refusal, HTTPException):
             # The locked command decides whether to refuse the proposed revision.
             return None
-        ids = _capture_selection(snapshot, experiment, scope) if scope else ()
-        if not ids:
+        if scope is None:
             return None
-        admit()
-        control = not isinstance(body, AnalysisPlanRevise)
-        batches = _load_batches(snapshot, experiment, ids, control=control)
-    return {
-        batch: inputs if isinstance(inputs, str) else _fit_batch(inputs, control=control)
-        for batch, inputs in batches.items()
-    }
+        batches = load_revision_batches(
+            snapshot,
+            experiment,
+            scope,
+            admit,
+            design_change=not isinstance(body, AnalysisPlanRevise),
+        )
+    return batches.fit() if batches.inputs else None
 
 
-def _verify_batches(db: Session, experiment: Experiment, prepared: _RevisionOutcomes) -> None:
+@dataclass(frozen=True, slots=True)
+class RevisionBatches:
+    inputs: dict[tuple[UUID, ...], EffectsInputs | EffectsCapacityRefusal]
+    design_change: bool
+
+    def fit(self) -> RevisionOutcomes:
+        """Fit only after releasing the scientific snapshot."""
+        return {
+            batch: inputs
+            if isinstance(inputs, str)
+            else _fit_batch(inputs, design_change=self.design_change)
+            for batch, inputs in self.inputs.items()
+        }
+
+
+def load_revision_batches(
+    db: Session,
+    experiment: Experiment,
+    scope: RevisionCaptureScope,
+    admit: Callable[[], None],
+    *,
+    design_change: bool,
+) -> RevisionBatches:
+    """Load affected responses from the same snapshot as the design decision."""
+    ids = _capture_selection(db, experiment, scope)
+    if not ids:
+        return RevisionBatches({}, design_change)
+    admit()
+    return RevisionBatches(
+        _load_batches(db, experiment, ids, design_change=design_change), design_change
+    )
+
+
+def _verify_batches(db: Session, experiment: Experiment, prepared: RevisionOutcomes) -> None:
     """Recheck the same loads under lock and fence their shared catalogue epoch."""
     epoch = None
     for ids, prior in prepared.items():
@@ -328,7 +361,7 @@ def capture_revision_effects(
     db: Session,
     experiment: Experiment,
     scope: RevisionCaptureScope,
-    prepared: _RevisionOutcomes | None,
+    prepared: RevisionOutcomes | None,
 ) -> dict[UUID, UUID]:
     """Retain affected outcomes only when their locked inputs match the prepared load."""
     ids = _capture_selection(db, experiment, scope)

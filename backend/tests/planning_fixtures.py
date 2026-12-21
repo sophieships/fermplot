@@ -409,3 +409,39 @@ def _sizing_request(client, experiment_id, **overrides):
         "reserve": 2,
         **overrides,
     }
+
+
+def _mixed_preview(client, names=("X",)):
+    experiment = _planner_experiment(client, names)
+    category = {
+        "name": "Label",
+        "kind": "categorical",
+        "position": len(names) + 1,
+        "levels": ["1", "10", "01"],
+    }
+    saved = _design_edit(client, experiment, "factors", {"factors": [category]})
+    assert saved.status_code == 200, saved.text
+    body = _planner_request(
+        client, experiment, count=12, capacity=14, model="two_factor_interactions", contrast_size=2
+    )
+    del body["effect"]
+    identity = body["factors"].pop()["factor_id"]
+    body["categorical"] = {"factor_id": identity, "levels": ["10", "01", "1"], "pair": ["01", "1"]}
+    body["term"].append(identity)
+    return experiment, body
+
+
+def _planner_preview(client, experiment_id, request, *, key=None):
+    path = f"/api/experiments/{experiment_id}/design-proposals"
+    result = client.post(path + "/preview", json=request)
+    assert result.status_code == 200, result.text
+    preview = result.json()
+    proposal = next(item for item in preview["proposals"] if key is None or item["key"] == key)
+    headers = {"If-Match": result.headers["ETag"], "Idempotency-Key": str(uuid4())}
+    body = {
+        "request": request,
+        "key": proposal["key"],
+        "digest": preview["digest"],
+        "reason": "Estimate the planned contrast",
+    }
+    return path + "/apply", headers, body, proposal

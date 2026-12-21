@@ -8,6 +8,7 @@ from app.core.analysis_choice_types import ChoiceEffect, ChoiceEntry, ChoiceLeve
 ViewChoiceKey = Literal[
     "design_proposal_inputs",
     "design_proposal_search",
+    "design_mixed_catalog",
     "design_sizing_inputs",
     "design_sizing_search",
     "effects_artifact_experiment",
@@ -42,7 +43,7 @@ _KPI = "KpiSpec"
 VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
     "design_proposal_inputs": ChoiceEntry(
         "declaration",
-        "Design, response, block, target coefficient, noise and run order",
+        "Design, response, block, target coefficient or contrast, noise and run order",
         _VIEW,
         _COMPARE,
         schema_paths=(
@@ -50,11 +51,15 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
             "PlannerRequest.factors.low",
             "PlannerRequest.factors.high",
             "PlannerRequest.factors.step",
+            "PlannerRequest.categorical.factor_id",
+            "PlannerRequest.categorical.levels",
+            "PlannerRequest.categorical.pair",
             "PlannerRequest.model",
             "PlannerRequest.interaction_factor_ids",
             "PlannerRequest.term",
             "PlannerRequest.noise",
             "PlannerRequest.effect",
+            "PlannerRequest.contrast_size",
             "PlannerRequest.count",
             "PlannerRequest.capacity",
             "PlannerRequest.reserve",
@@ -62,6 +67,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
             "PlannerRequest.seed",
             "PlannerRequest.placement",
             "PlannerRequest.response_id",
+            "PlannerRequest.analysis_scale",
             "PlannerRequest.block_label",
         ),
     ),
@@ -74,6 +80,18 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
         "Compare standard designs with targeted, D and I searches. The targeted score gives "
         "85% weight to the selected variance and 15% to total factor variance on the log scale.",
         "tests/test_design_planner_preview.py::test_quadratic_alternatives_improve_precision",
+        facts=("design_levels", "factor_kinds"),
+    ),
+    "design_mixed_catalog": ChoiceEntry.default(
+        "Mixed design comparison",
+        _FIXED,
+        _COMPARE,
+        "mixed_design_catalog",
+        1,
+        "Cross standard layouts with each label. Use equal category weights for numeric "
+        "changes and a two-sided 5% test of one fixed contrast. Keep the original coding "
+        "when checking loss of a run or all runs at a setting.",
+        "tests/test_design_planner_mixed.py::test_named_comparisons_survive_independently_of_rank",
         facts=("design_levels", "factor_kinds"),
     ),
     "design_sizing_inputs": ChoiceEntry(

@@ -175,6 +175,31 @@ the whole design. IDs for new factors are temporary until save. Check the
 ETag against the design being edited and use that ETag for the write.
 The preview neither saves the design nor validates unrelated design rules.
 
+### Design adoption
+
+Adopting a [reviewed run sheet](design-planner.md#adopt-a-reviewed-sheet)
+adds one revision even when the declarations match the previous revision.
+The revision uses the reviewed model family, all active factors and the
+selected interaction pair, if present. It explicitly codes numeric axes as
+`number` and the categorical factor of a mixed design as `categories`.
+The [decision history](design-planner.md#read-prior-decisions) retains the
+target and its directed label pair when specified. The revision carries the
+convention pin, primary question, equivalence targets, response limits,
+candidate constraints and the original timing of those declarations.
+The control comes from the combined design.
+
+Use the same capture batches and capacity refusals as a control change for
+all active responses with published results. The new revision pins the
+previous outcomes, including refusals, before the additional runs can affect
+the fit. Read each through
+`GET /api/experiments/{experiment_id}/effects/captures/{capture_id}`.
+The capture identifies the previous revision. A later refusal in live
+Effects leaves that evidence available.
+
+Validate the combined levels before publishing. For example, a third
+non-center level can invalidate a two-level numeric equivalence target.
+That refusal rolls back the entire adoption.
+
 ### Declarations
 
 - **Primary question:** `difference_from_control` or `best_condition` (flagged missing when an active control exists alongside an optimizing primary response, without blocking calculation).
@@ -189,7 +214,7 @@ The preview neither saves the design nor validates unrelated design rules.
 - **`equivalence_targets`:** directed `(response, factor, level, reference_level)` contrasts with finite bounds (`low < 0 < high` for raw scale; `0 < ratio_low < 1 < ratio_high` for log scale).
 - **`response_limits`:** finite `lower` or `upper` bounds (or both, with `lower < upper`; positive on log scale) in response units, plus `constrain_candidates` (default `false`) to enforce limits during [optimum search](study-effects.md#response-surfaces-predictions-and-confirmation-runs).
 - **Retired responses:** new or modified targets/limits require an active response (`analysis_plan_retired_response_declaration`); existing declarations on a retired response can be carried forward unchanged or removed.
-- **Effects capture on change:** before saving a revision that changes the model, coding, strata, convention pin, targets, or limits, the command captures the prior Effects outcome for each affected active response with published results. Inputs are loaded in one snapshot, fitted outside the write transaction, and verified by full-load digest under locks (`409 inputs_changed` with `Retry-After: 1` on drift).
+- **Effects capture on change:** before saving a revision that changes the model, coding, strata, convention pin, targets, or limits, the command captures the prior Effects outcome for each affected active response with published results. Inputs are loaded in one snapshot, fitted outside the write transaction, and verified by full-load digest under locks. Drift during a direct revision gives `409 inputs_changed` with `Retry-After: 1`. [Design adoption](#design-adoption) requires a fresh preview after drift and omits that header.
 
 ## Analysis choices register
 

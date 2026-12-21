@@ -2,9 +2,11 @@
 
 from app.services.effects.retained.captures import (
     PreparedEffects,
+    RevisionOutcomes,
     capture_effects,
     capture_revision_effects,
     effects_capture_read,
+    load_revision_batches,
     prepare_control_changes,
     prepare_effects,
     prepare_revision_effects,
@@ -26,6 +28,7 @@ from app.services.effects.retained.queries import read_effects_suggestions
 __all__ = [
     "EffectsInputs",
     "PreparedEffects",
+    "RevisionOutcomes",
     "capture_effects",
     "capture_revision_effects",
     "check_confirmation_visibility",
@@ -34,6 +37,7 @@ __all__ = [
     "effects_capture_read",
     "fit_effects",
     "load_effects_inputs",
+    "load_revision_batches",
     "predict_effects",
     "prepare_confirmation",
     "prepare_control_changes",
