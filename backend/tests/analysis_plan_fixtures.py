@@ -150,6 +150,9 @@ def study(scalar_fixture, api_client, request):
             ]
             absent = 4
         centers = set()
+    elif variant == "replicated-quadratic":
+        settings = [[level] for level in ("-1", "0", "1") for _ in range(2)]
+        centers = {2, 3}
     elif quadratic:
         settings = [[value] for value in ("2", "10", "6", "2")]
         if variant == "quadratic-saturated":
