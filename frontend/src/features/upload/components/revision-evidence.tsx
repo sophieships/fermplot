@@ -194,7 +194,7 @@ export function RevisionEvidence({
         zone={revision.example_timezone ?? ''}
         rule={({ binding, column_position, first, last }) => (
           <span>
-            {binding?.unit?.symbol ?? '—'} · Column {column_position + 1} · Rows {first.row}–
+            {binding?.unit?.symbol ?? '—'} · Table column {column_position + 1} · Rows {first.row}–
             {last.row}
           </span>
         )}
@@ -205,7 +205,9 @@ export function RevisionEvidence({
           {questions.map((q) => (
             <div key={q.id}>
               {questionHeading(q.kind)} · {q.options.map((o) => o.label).join(' / ')}
-              {q.evidence.map((cell) => ` · R${cell.row}C${cell.column + 1} ${cell.text}`)}
+              {q.evidence.map(
+                (cell) => ` · Row ${cell.row}, table column ${cell.column + 1}: ${cell.text}`
+              )}
             </div>
           ))}
         </section>
