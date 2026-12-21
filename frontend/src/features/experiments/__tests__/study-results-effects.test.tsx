@@ -439,6 +439,24 @@ describe('Study effects', () => {
     );
   });
 
+  it.each([
+    ['two_factor_interactions', 'Try fitting main effects only or add runs'],
+    ['full_quadratic', 'Try fitting main effects only or add runs'],
+    ['main_effects', 'Add runs that vary them independently.'],
+  ])('suggests a remedy for confounding in %s', async (model, advice) => {
+    const effects = read();
+    const [fitted, , refused] = effects.responses;
+    refused.refusal!.reason = 'omitted_factor_confounded';
+    refused.choices.push({
+      ...fitted.choices[1],
+      value: { model, factors: ['Feed', 'IPTG'], interaction: [] },
+    });
+    await openEffects(effects);
+    expect(await selectResponse('Acetate')).toHaveTextContent(
+      `excluded factors (Temperature). ${advice}`
+    );
+  });
+
   it('names the run, reason, and refresh status of a withheld fit', async () => {
     await openEffects();
     expect(await selectResponse('Acetate')).toHaveTextContent(

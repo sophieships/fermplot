@@ -23,7 +23,7 @@ import { useMoveReview } from '../hooks/use-move-review';
 import { bindingDraft, runBindingLabel } from '../lib/binding-drafts';
 import { designReadOnlyReason, plannedUnitLabel } from '../lib/design-utils';
 import { type MoveDraft, moveParentIds, prepareMoves } from '../lib/move-drafts';
-import { BindingNewUnitFields } from './binding-new-unit-fields';
+import { BindingNewUnitFields, NewControlNotice } from './binding-new-unit-fields';
 import { BindingUnitSelection } from './binding-selection';
 import { DesignUnavailable } from './design-controls';
 import {
@@ -395,6 +395,12 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                             {parent.name} ·{' '}
                             {isKnownExperimentStatus(parent.status) ? parent.status : 'Unknown'} ·
                             revision {parent.record_revision}
+                            {rows.some(
+                              (row) =>
+                                row.experimentId === parent.id &&
+                                row.destination === 'new' &&
+                                row.newUnit.sample_role === 'control'
+                            ) && <NewControlNotice experimentId={parent.id} />}
                           </li>
                         ))}
                       </ul>

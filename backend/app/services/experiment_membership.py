@@ -18,7 +18,7 @@ from app.models.domain import (
     ExperimentUnitBinding,
     Run,
 )
-from app.services.analysis_plans import ensure_analysis_plan
+from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
@@ -73,7 +73,9 @@ def _binding_conflict(pointer: str, code: str) -> None:
     )
 
 
-def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+def bind_executions(
+    db: Session, context: CommandContext, experiment_id: UUID, capture: CaptureControl | None = None
+) -> CommandResult:
     """Bind existing executions to explicit slots and activate a planned study once."""
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
     assert_experiment_editable(experiment, context.request.precondition)
@@ -195,6 +197,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         is not None
     ):
         _batch_error("/bindings", "duplicate_placement")
+    control = capture(experiment) if capture else None
     before, after = {}, {}
     change_id = uuid4()
     now = database_now(db)
@@ -242,7 +245,9 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         before_snapshot.update(started_before)
         after_snapshot.update(started_after)
     if after_snapshot:
-        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
+        ensure_analysis_plan(
+            db, experiment, context.request.operation, change_id=change_id, control_change=control
+        )
     return publish_experiment_change(
         db, context, experiment, before_snapshot, after_snapshot, change_id=change_id
     )

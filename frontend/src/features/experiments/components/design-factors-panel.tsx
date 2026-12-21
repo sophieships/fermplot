@@ -16,6 +16,7 @@ import {
   factorUnitLabel,
   hasKnownFactorKind,
 } from '../lib/design-utils';
+import { ControlChangeReview } from './control-change-review';
 import {
   DesignCommandFeedback,
   DesignPageNav,
@@ -343,6 +344,7 @@ export function DesignFactorsPanel({
                   <FactorTable factors={command.latest.data.factors} units={units} />
                 )}
               </DesignCommandFeedback>
+              <ControlChangeReview review={command.controlReview} />
               <DesignSaveActions
                 busy={command.busy}
                 pending={Boolean(command.pending)}

@@ -1005,6 +1005,32 @@
         "title": "AnalysisConventionsV1",
         "type": "object"
       },
+      "AnalysisPlanControl": {
+        "properties": {
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/ControlFactor"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "none",
+              "identified",
+              "ambiguous"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "factors"
+        ],
+        "title": "AnalysisPlanControl",
+        "type": "object"
+      },
       "AnalysisPlanEquivalenceTarget": {
         "additionalProperties": false,
         "description": "A response contrast and its declared equivalence margin.",
@@ -1099,6 +1125,27 @@
           "coding"
         ],
         "title": "AnalysisPlanFactorCoding",
+        "type": "object"
+      },
+      "AnalysisPlanFactorOption": {
+        "additionalProperties": false,
+        "description": "An active design factor available for plan declarations.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AnalysisPlanFactorOption",
         "type": "object"
       },
       "AnalysisPlanFactorStratum": {
@@ -1196,6 +1243,13 @@
             "title": "Missing Declarations",
             "type": "array"
           },
+          "model_factors": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorOption"
+            },
+            "title": "Model Factors",
+            "type": "array"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
@@ -1225,6 +1279,7 @@
           "missing_declarations",
           "effects_model_suggestion",
           "effects_factor_coding_suggestions",
+          "model_factors",
           "equivalence_factors",
           "response_options",
           "revisions",
@@ -1323,6 +1378,22 @@
       "AnalysisPlanResultEvidence": {
         "description": "Time and count of the published results of one response at the revision.",
         "properties": {
+          "effects_refusal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "prepared_payload_too_large",
+                  "prepared_cohort_incomplete",
+                  "prepared_cohort_over_capacity"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effects Refusal"
+          },
           "first_result_at": {
             "format": "date-time",
             "title": "First Result At",
@@ -1335,7 +1406,8 @@
         },
         "required": [
           "first_result_at",
-          "result_count"
+          "result_count",
+          "effects_refusal"
         ],
         "title": "AnalysisPlanResultEvidence",
         "type": "object"
@@ -1430,6 +1502,16 @@
             "title": "Changed Fields",
             "type": "array"
           },
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisPlanControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "convention_version": {
             "title": "Convention Version",
             "type": "integer"
@@ -1519,6 +1601,7 @@
           "id",
           "revision",
           "document",
+          "control",
           "document_digest",
           "convention_version",
           "cause",
@@ -1575,6 +1658,24 @@
               "$ref": "#/components/schemas/AnalysisPlanFactorStratum"
             },
             "title": "Factor Strata",
+            "type": "array"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Model Factor Ids",
             "type": "array"
           },
           "primary_question": {
@@ -9104,6 +9205,59 @@
         "title": "ConditionValue",
         "type": "object"
       },
+      "ControlFactor": {
+        "description": "A factor as named at revision time, with null for an unresolved planned value.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "factor_name": {
+            "title": "Factor Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "factor_id",
+          "factor_name",
+          "value"
+        ],
+        "title": "ControlFactor",
+        "type": "object"
+      },
+      "ControlPreview": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AnalysisPlanControl"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AnalysisPlanControl"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "changed"
+        ],
+        "title": "ControlPreview",
+        "type": "object"
+      },
       "ConventionOrigin": {
         "additionalProperties": false,
         "description": "The organization convention version that supplied the value.",
@@ -11195,7 +11349,7 @@
       },
       "EffectsAliasProjection": {
         "additionalProperties": false,
-        "description": "One omitted column projected onto the intercept, blocks and main effects.",
+        "description": "One omitted column projected onto the fitted model, including intercept and blocks.",
         "properties": {
           "exactly_confounded": {
             "title": "Exactly Confounded",
@@ -11213,7 +11367,7 @@
               ]
             },
             "maxItems": 2,
-            "minItems": 2,
+            "minItems": 1,
             "title": "Levels",
             "type": "array"
           },
@@ -11235,7 +11389,7 @@
       },
       "EffectsAliasShift": {
         "additionalProperties": false,
-        "description": "Coefficient change per unit of the omitted coded interaction.",
+        "description": "Coefficient change per unit of the omitted coded term.",
         "properties": {
           "coefficient": {
             "title": "Coefficient",
@@ -11273,6 +11427,28 @@
               }
             ],
             "title": "Level"
+          },
+          "second_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Factor"
+          },
+          "second_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Level"
           }
         },
         "required": [
@@ -11621,7 +11797,8 @@
               "limited_response_not_fitted",
               "no_feasible_setting",
               "prediction_interval_too_wide",
-              "split_plot_candidate_search"
+              "split_plot_candidate_search",
+              "exploratory_model"
             ],
             "title": "Reason",
             "type": "string"
@@ -12701,6 +12878,13 @@
             "title": "Omitted Interactions",
             "type": "array"
           },
+          "omitted_main_effects": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsOmittedMainEffect"
+            },
+            "title": "Omitted Main Effects",
+            "type": "array"
+          },
           "outlier_test": {
             "discriminator": {
               "mapping": {
@@ -12746,6 +12930,13 @@
           "screening": {
             "title": "Screening",
             "type": "boolean"
+          },
+          "setting_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setting Factors",
+            "type": "array"
           },
           "supported_region": {
             "anyOf": [
@@ -13392,7 +13583,7 @@
       },
       "EffectsOmittedInteraction": {
         "additionalProperties": false,
-        "description": "A two-factor interaction assumed absent from a main-effects fit.",
+        "description": "A two-factor interaction assumed absent from the fit.",
         "properties": {
           "aliases": {
             "items": {
@@ -13433,6 +13624,51 @@
           "factors"
         ],
         "title": "EffectsOmittedInteraction",
+        "type": "object"
+      },
+      "EffectsOmittedMainEffect": {
+        "additionalProperties": false,
+        "description": "An excluded factor's contribution to the selected model.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAlias"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Factors",
+            "type": "array"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsAliasDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projections": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAliasProjection"
+            },
+            "title": "Projections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "aliases",
+          "factors"
+        ],
+        "title": "EffectsOmittedMainEffect",
         "type": "object"
       },
       "EffectsOutlierTest": {
@@ -13636,6 +13872,7 @@
               {
                 "enum": [
                   "analysis_plan_missing",
+                  "model_factor_unavailable",
                   "no_factors",
                   "replicate_group_inconsistent",
                   "factor_units_differ",
@@ -13646,12 +13883,14 @@
                   "empty_cell",
                   "no_residual_degrees_of_freedom",
                   "rank_deficient",
+                  "omitted_factor_confounded",
                   "interaction_not_estimable",
                   "comparison_family_too_large",
                   "split_plot_whole_factor_varies",
                   "split_plot_unequal_size",
                   "split_plot_missing_unit",
                   "split_plot_factor_strata",
+                  "split_plot_requires_all_factors",
                   "split_plot_with_blocks",
                   "split_plot_unbalanced_treatments",
                   "split_plot_no_error_df",
@@ -13776,6 +14015,7 @@
           "reason": {
             "enum": [
               "analysis_plan_missing",
+              "model_factor_unavailable",
               "no_factors",
               "replicate_group_inconsistent",
               "factor_units_differ",
@@ -13786,12 +14026,14 @@
               "empty_cell",
               "no_residual_degrees_of_freedom",
               "rank_deficient",
+              "omitted_factor_confounded",
               "interaction_not_estimable",
               "comparison_family_too_large",
               "split_plot_whole_factor_varies",
               "split_plot_unequal_size",
               "split_plot_missing_unit",
               "split_plot_factor_strata",
+              "split_plot_requires_all_factors",
               "split_plot_with_blocks",
               "split_plot_unbalanced_treatments",
               "split_plot_no_error_df",
@@ -48692,6 +48934,22 @@
             "title": "Factor Ids",
             "type": "object"
           },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Model Factor Ids",
+            "type": "array"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "integer"
@@ -66453,6 +66711,8 @@
                                       "analysis_plan_duplicate_factor_coding",
                                       "analysis_plan_duplicate_factor_stratum",
                                       "analysis_plan_equivalence_target_invalid",
+                                      "analysis_plan_model_factors_invalid",
+                                      "analysis_plan_model_reason_required",
                                       "analysis_plan_number_coding_invalid",
                                       "analysis_plan_response_limit_invalid",
                                       "analysis_plan_retired_response_declaration",
@@ -66520,6 +66780,54 @@
                           "properties": {
                             "code": {
                               "const": "analysis_plan_duplicate_factor_stratum",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_model_reason_required",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_model_factors_invalid",
                               "type": "string"
                             },
                             "message": {
@@ -66765,6 +67073,198 @@
           }
         },
         "summary": "Put Analysis Plan",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/analysis-plan/control-preview": {
+      "post": {
+        "description": "Preview the effect of a design batch on the comparison control without saving.",
+        "operationId": "preview_experiment_control",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UnitBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConditionBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactorBatch"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_analysis_plan_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_analysis_plan_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Control",
         "tags": [
           "experiments"
         ]
