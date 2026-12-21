@@ -29,7 +29,6 @@ src/features/comparison/lib/run-conditions.ts -> src/features/experiments/lib/fa
 src/features/comparison/lib/run-conditions.ts -> src/features/experiments/lib/summary-plot-option.ts
 src/features/dashboard/components/experiments-overview.tsx -> src/features/experiments/components/experiment-status-badge.tsx
 src/features/data-library/__tests__/use-ingestion-jobs.test.tsx -> src/features/upload/hooks/use-ingestion-jobs.ts
-src/features/data-library/data-library-view.tsx -> src/features/upload/components/ingestion-status.tsx
 src/features/data-library/data-library-view.tsx -> src/features/upload/components/job-output.tsx
 src/features/data-library/data-library-view.tsx -> src/features/upload/hooks/use-ingestion-jobs.ts
 src/features/experiments/components/study-results.tsx -> src/features/artifacts/lib/save-evidence.ts

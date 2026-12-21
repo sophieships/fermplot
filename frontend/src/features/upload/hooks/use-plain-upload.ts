@@ -21,6 +21,8 @@ const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
   source_profile_preview_refused: 'The file is refused under this layout.',
   source_profile_rules_stale:
     'A metric or unit these channel rules name has changed in the catalog. Review the rules again.',
+  source_profile_revision_decided: 'This revision has already been decided. Check profile history.',
+  source_profile_revision_superseded: 'A newer revision is approved. Check profile history.',
   source_profile_revision_not_approved: 'This profile revision is not approved.',
   source_profile_retired: 'This profile is retired.',
   source_profile_example_mismatch: 'This file is not the example the revision was proposed on.',
@@ -50,7 +52,11 @@ export function uploadRefusal(operation: string, messages: Readonly<Record<strin
         : code && Object.hasOwn(MESSAGES, code)
           ? MESSAGES[code]
           : getApiErrorMessage(failure));
-    return { error: message, retain: code === 'command_busy' || failure.status === 429 };
+    return {
+      error: message,
+      conflict: code === 'preview_digest_mismatch',
+      retain: code === 'command_busy' || failure.status === 429,
+    };
   };
 }
 
