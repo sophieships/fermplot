@@ -46,6 +46,7 @@ from app.api.upload_options import (
     AmbrOptionsField,
     AssayReaderField,
     AssayReaderFormat,
+    SpecifiedSchemaField,
     UploadLayout,
     ambr_interpretation,
     assay_reader_formats,
@@ -90,6 +91,7 @@ from app.schemas.upload_destination import UploadDestination, UploadDestinationA
 from app.services import upload_storage
 from app.services.audit import resolve_audit_actor_name
 from app.services.file_kind_inference import infer_file_kind
+from app.services.specified_schema import SCHEMA_EXTENSIONS, parse_schema, verify_schema
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
 from app.workers.ingestion import (
@@ -142,6 +144,7 @@ class UploadLimits(BaseModel):
     accepted_extensions: list[str]
     accepted_media_types: list[str]
     layout_profile_extensions: list[str]
+    specified_schema_extensions: list[str]
     layout_profile_media_types: list[str]
     layout_profile_max_bytes: int = Field(..., ge=1)
     station_extensions: list[str]
@@ -160,6 +163,7 @@ def get_upload_limits(
         accepted_extensions=[".csv"],
         accepted_media_types=sorted(ALLOWED_MIME_TYPES),
         layout_profile_extensions=list(LAYOUT_PROFILE_EXTENSIONS),
+        specified_schema_extensions=list(SCHEMA_EXTENSIONS),
         layout_profile_media_types=sorted(LAYOUT_PROFILE_MIME_TYPES),
         layout_profile_max_bytes=LAYOUT_PROFILE_MAX_BYTES,
         station_extensions=list(STATION_EXTENSIONS),
@@ -247,6 +251,7 @@ def _upload_source(
         **validation_responses(
             refusals.coded_refusal("upload_source_invalid"),
             refusals.coded_refusal(LAYOUT_CONFLICT),
+            refusals.coded_refusal("specified_schema_invalid"),
             *LAYOUT_FIELD_REFUSALS,
             refusals.coded_refusal(
                 LAYOUT_PROFILE_INVALID, message=TEXT, target=TEXT, file_kind=TEXT
@@ -277,6 +282,7 @@ def upload_file(
     file_kind: UploadFileKind = Form("timeseries"),
     ambr_options: AmbrOptionsField = Form(None),
     layout: UploadLayout = Depends(upload_layout),
+    specified_schema: SpecifiedSchemaField = Form(None),
     assay_reader: AssayReaderField = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
     key: str = Depends(require_idempotency_key),
@@ -297,6 +303,8 @@ def upload_file(
     that names an analyser reader and its analyte map, which then reads that analyser's
     export. ``source_profile_revision_id`` in place of ``layout_profile`` reads it under
     an approved revision's layout.
+    A staged time series can use ``specified_schema`` with the reviewed headers, corrections,
+    pinned channel rules and preview digest from the specified-schema endpoint.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     ``staged_file_id`` in place of ``file`` promotes a staged source file under the same
     admission, consuming it in the upload's command.
@@ -310,6 +318,11 @@ def upload_file(
         raise HTTPException(400, "Filename is required")
     safe_name = Path(file.filename).name
     profile = layout.profile
+    schema = None
+    if specified_schema is not None:
+        if profile is not None or file_kind != "timeseries" or staged_source is None:
+            raise Refusal(RefusalKind.INVALID, LAYOUT_CONFLICT)
+        schema, profile = parse_schema(specified_schema)
     if profile is not None and _PROFILE_FILE_KINDS[profile.target] != file_kind:
         raise coded_refusal(
             LayoutRefusal(
@@ -434,6 +447,8 @@ def upload_file(
         )
     if replayed is not None:
         return replayed
+    if schema is not None:
+        verify_schema(db, workspace_id, schema, staged_source, effective_timezone)
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job

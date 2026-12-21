@@ -111,6 +111,7 @@ beforeEach(() => {
   inferFileKind.mockResolvedValue({ file_kind: 'timeseries' });
   limits.mockResolvedValue({
     accepted_extensions: ['.csv'],
+    specified_schema_extensions: ['.csv', '.xlsx'],
     accepted_media_types: ['text/csv'],
     assay_readers: [],
     layout_profile_extensions: ['.csv', '.tsv', '.txt', '.xlsx'],

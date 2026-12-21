@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
-import type { AssayReaderOptions } from '@/lib/api/endpoints/source-files';
+import type { AssayReaderOptions, SpecifiedSchemaUpload } from '@/lib/api/endpoints/source-files';
 import {
   type AmbrUploadOptions,
   type FileKind,
@@ -35,6 +35,7 @@ const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...P
 
 type StagedUploadFields =
   | { source_profile_revision_id: string }
+  | { specified_schema: SpecifiedSchemaUpload }
   | { ambr_options: AmbrUploadOptions }
   | { assay_reader: AssayReaderOptions; run_id?: string };
 
@@ -65,7 +66,7 @@ export const plainUploadRefusal = uploadRefusal('uploadFile');
 /** Sends one plain upload at a time; a retry of the same file and fields replays its key. */
 export function usePlainUpload() {
   const [failedFile, setFailedFile] = useState<string | null>(null);
-  const { run, error } = useReceiptCommand<FileUploadOutcome>({
+  const { run, error, conflict } = useReceiptCommand<FileUploadOutcome>({
     invalidate: [],
     refusal: plainUploadRefusal,
     independentAttempts: true,
@@ -116,6 +117,7 @@ export function usePlainUpload() {
 
   return {
     error: error && failedFile ? `Failed to upload ${failedFile}: ${error}` : null,
+    previewConflict: conflict && failedFile !== null,
     dismiss,
     upload,
     uploadStaged,

@@ -16,9 +16,11 @@ from app.core.layout_profile import (
     LayoutRefusal,
     echo,
 )
+from app.core.profiled_table import PARSER_VERSION as TABLE_VERSION
 from app.core.record_producers import RecordProducer
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
+    DataSource,
     MeasurementType,
     MetricMapping,
     SourceProfileRevision,
@@ -56,11 +58,15 @@ def revision_rules(revision: SourceProfileRevision) -> dict[str, MetricRule | Ig
     return _RULES.validate_python(json.loads(revision.body).get("channels", {}))
 
 
-def pinned_rules(db: Session, revision_id: UUID | None) -> dict[str, MetricRule | IgnoreRule]:
-    """Return the channel rules of the revision a source pins, none for an unprofiled source."""
-    if revision_id is None:
-        return {}
-    return revision_rules(db.get_one(SourceProfileRevision, revision_id))
+def pinned_rules(db: Session, source: DataSource) -> dict[str, MetricRule | IgnoreRule]:
+    """Read approved revision rules or the reviewed pins of a specified-schema upload."""
+    if source.channel_rules_revision_id is not None:
+        return revision_rules(db.get_one(SourceProfileRevision, source.channel_rules_revision_id))
+    if source.parser_version == TABLE_VERSION and source.interpretation_options is not None:
+        schema = json.loads(source.interpretation_options).get("specified_schema")
+        if schema is not None:
+            return _RULES.validate_python(schema["channels"])
+    return {}
 
 
 def _metric_rules(rules: Rules) -> dict[str, MetricRule]:

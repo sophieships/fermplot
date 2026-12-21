@@ -214,7 +214,7 @@ describe('FileUpload durable ingestion progress', () => {
     expect(formData.get('file_kind')).toBe('assay');
   });
 
-  it('reads a workbook only under a reviewed layout', async () => {
+  it('defaults to a reviewed layout for a workbook', async () => {
     await renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile('export.xlsx');
     await act(async () => {});

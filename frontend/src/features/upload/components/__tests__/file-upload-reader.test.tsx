@@ -117,6 +117,7 @@ beforeEach(() => {
   inferFileKind.mockResolvedValue({ file_kind: 'timeseries' });
   limits.mockResolvedValue({
     accepted_extensions: ['.csv'],
+    specified_schema_extensions: ['.csv', '.xlsx'],
     accepted_media_types: ['text/csv'],
     assay_readers: [
       { reader: 'cedex_bio_ht', extensions: ['.txt'] },
@@ -157,6 +158,7 @@ it('offers the two text readers for a .txt and preselects neither', async () => 
   expect(screen.getByRole('option', { name: 'Cedex Bio HT export' })).toBeEnabled();
   expect(screen.getByRole('option', { name: 'Vi-CELL XR report' })).toBeEnabled();
   expect(screen.getByRole('option', { name: 'Another layout, reviewed' })).toBeEnabled();
+  expect(screen.queryByRole('option', { name: 'Specified schema' })).toBeNull();
   expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
   expect(screen.queryByRole('option', { name: 'NucleoView NC-200 report' })).toBeNull();
   expect(inferFileKind).not.toHaveBeenCalled();

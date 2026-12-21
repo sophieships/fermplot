@@ -2,13 +2,13 @@ import { LoadError } from '@/components/load-error';
 import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import type { UploadFileKind } from '@/lib/api/endpoints/upload';
 
-/** `layout`: staged and reviewed under a layout profile instead of the plain parser. */
-export type ReadAs = UploadFileKind | AssayReaderName | 'layout';
+export type ReadAs = UploadFileKind | AssayReaderName | 'layout' | 'specified_schema';
 export type TimezoneStatus = 'loading' | 'ready' | 'error';
 
 const READ_AS: { value: ReadAs; label: string; always?: true }[] = [
   { value: 'timeseries', label: 'Time-series measurements', always: true },
   { value: 'assay', label: 'Sample and assay results', always: true },
+  { value: 'specified_schema', label: 'Specified schema' },
   { value: 'ambr250_station', label: 'ambr 250 station' },
   { value: 'cedex_bio_ht', label: 'Cedex Bio HT export' },
   { value: 'vi_cell_xr', label: 'Vi-CELL XR report' },
@@ -35,7 +35,7 @@ export const COMMON_TIMEZONES = [
   { value: 'Australia/Sydney', label: 'Sydney (AEST/AEDT)' },
 ];
 
-const SELECT_CLASS =
+export const SELECT_CLASS =
   'w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
 export function UploadReadOptions({
@@ -62,7 +62,7 @@ export function UploadReadOptions({
   onTimezoneRetry: () => void;
 }) {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4">
       <div>
         <label
           htmlFor="file-kind-select"

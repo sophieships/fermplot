@@ -6,6 +6,8 @@ from datetime import datetime
 from functools import cached_property
 from typing import ClassVar, Self
 
+from pydantic import Field, ValidationError
+
 from app.core.layout_profile import (
     MAX_RECORDS,
     LayoutProfile,
@@ -15,7 +17,7 @@ from app.core.layout_profile import (
     cell_refusal,
     echo,
     execute,
-    parse_profile,
+    trailing_unit,
 )
 from app.core.record_producers import (
     HeaderResolution,
@@ -41,6 +43,13 @@ LAYOUT_UNIT_CHANGED = "layout_unit_changed"
 CHANNEL_CHARS = 255
 TIME_CHARS = 100
 VALUE_CHARS = 500
+
+
+class StoredTable(LayoutProfile):
+    """Only reviewed schema uploads carry catalog pins in their stored interpretation."""
+
+    header_corrections: dict[str, str] = Field(default_factory=dict, exclude_if=lambda c: not c)
+    specified_schema: dict[str, object] | None = Field(default=None, exclude_if=lambda s: s is None)
 
 
 def profiled_interpretation(profile: LayoutProfile, timezone: str | None) -> SourceInterpretation:
@@ -172,7 +181,7 @@ class ProfiledTableProducer:
             return unsupported_interpretation_result(self.interpretation)
         try:
             profile = self._profile
-        except LayoutRefusal:
+        except ValidationError:
             return unsupported_interpretation_result(self.interpretation)
         try:
             data, _ = read_source_bytes(file_path, expected_checksum)
@@ -202,8 +211,19 @@ class ProfiledTableProducer:
         return column_name
 
     @cached_property
-    def _profile(self) -> LayoutProfile:
-        return parse_profile(self.interpretation.options or "")
+    def _profile(self) -> StoredTable:
+        return StoredTable.model_validate_json(self.interpretation.options or "")
+
+    @property
+    def specified_schema_digest(self) -> str | None:
+        """Return the preview digest verified at promotion for this file's pinned schema."""
+        schema = self._profile.specified_schema
+        return None if schema is None else str(schema["preview_digest"])
+
+    def binding_unit(self, column_name: str, raw: str | None) -> str | None:
+        """Use a confirmed unit spelling for mapping while preserving the source in raw rows."""
+        corrected = self._profile.header_corrections.get(column_name)
+        return raw if corrected is None else trailing_unit(corrected)
 
     def channel_header(self, column_name: str) -> str:
         """Return the value column's header for a wide channel or long-table tag."""

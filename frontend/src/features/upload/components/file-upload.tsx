@@ -21,12 +21,14 @@ import { AmbrStationOptions } from './ambr-station-options';
 import { AssayReaderMap } from './assay-reader-map';
 import { DestinationBoundAlert } from './destination-outcome';
 import { DestinationUploadSection } from './destination-upload-section';
+import { FileDropZone } from './file-drop-zone';
 import { LayoutReview } from './layout-review';
 import {
   PlainUploadTracker,
   ResolutionStatusDisplay,
   UploadCompleteAlert,
 } from './plain-upload-outcome';
+import { SpecifiedSchemaReview } from './specified-schema-review';
 import { StageFiles } from './stage-files';
 import type { DestinationSelection } from './upload-destination-picker';
 import {
@@ -37,9 +39,6 @@ import {
 import { type TimezoneStatus, UploadReadOptions } from './upload-read-options';
 
 export type { DestinationAccess } from '../hooks/use-destination-upload-section';
-
-/** Exported: the page header's "Upload files" action is a `<label>` for this input. */
-export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
 
 const REVIEW_UNIT_REASON =
   'A reviewed layout uploads as a new run on its own, not into a planned unit.';
@@ -76,7 +75,6 @@ export default function FileUpload({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
-  const [isDragOver, setIsDragOver] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
   const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
   const [timezoneError, setTimezoneError] = useState<unknown>(null);
@@ -166,42 +164,11 @@ export default function FileUpload({
   const firstFile = selectedFiles[0] ?? null;
   const { choices: readChoices, readAs, setReadAs, inferring } = useReadChoices(firstFile);
 
-  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>): void {
-    if (!event.target.files) return;
-    const files = Array.from(event.target.files);
+  function addFiles(files: File[]): void {
     setSelectedFiles((prev) => [...prev, ...files]);
     setUploadMessage(null);
     dismissUploadFailure();
   }
-
-  const handleDrop = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-      setIsDragOver(false);
-      if (readOnlyReason !== null || !event.dataTransfer.files) return;
-      const files = Array.from(event.dataTransfer.files);
-      setSelectedFiles((prev) => [...prev, ...files]);
-      setUploadMessage(null);
-      dismissUploadFailure();
-    },
-    [readOnlyReason, dismissUploadFailure]
-  );
-
-  const handleDragOver = useCallback(
-    (event: React.DragEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (readOnlyReason === null) setIsDragOver(true);
-    },
-    [readOnlyReason]
-  );
-
-  const handleDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragOver(false);
-  }, []);
 
   async function sendPlain(name: string, send: () => Promise<FileUploadOutcome | null>) {
     setIsUploading(true);
@@ -275,48 +242,10 @@ export default function FileUpload({
   }
 
   const isSuccess = boundDestination !== null;
-  const dropZoneClasses = isDragOver
-    ? 'border-primary bg-primary/10'
-    : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-sm">
-      <div
-        onDrop={handleDrop}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        className={`rounded-md border-2 border-dashed p-8 text-center transition-colors duration-200 ease-in-out ${dropZoneClasses}`}
-      >
-        {/* sr-only, not hidden: `display: none` removes the input from the tab order. */}
-        <input
-          type="file"
-          multiple
-          onChange={handleFileChange}
-          disabled={readOnlyReason !== null}
-          className="sr-only"
-          id={FILE_BROWSE_INPUT_ID}
-        />
-        {readOnlyReason !== null ? (
-          <>
-            <Button type="button" disabled>
-              Browse for files
-            </Button>
-            <p className="text-muted-foreground mt-3 text-sm">{readOnlyReason}</p>
-          </>
-        ) : (
-          <>
-            <p className="text-muted-foreground">
-              {isDragOver ? 'Release to drop files' : 'Drag and drop a file here'}
-            </p>
-            <label
-              htmlFor={FILE_BROWSE_INPUT_ID}
-              className="bg-primary text-primary-foreground hover:bg-primary/90 focus-within:ring-ring mt-3 inline-flex h-9 cursor-pointer items-center justify-center rounded-md px-4 text-sm font-medium shadow-xs transition-colors focus-within:ring-2 focus-within:ring-offset-2"
-            >
-              Browse for files
-            </label>
-          </>
-        )}
-      </div>
+      <FileDropZone readOnlyReason={readOnlyReason} onFiles={addFiles} />
 
       {selectedFiles.length > 0 && (
         <div className="mt-6">
@@ -434,6 +363,30 @@ export default function FileUpload({
           onUpload={(stagedId, fields) =>
             void sendPlain(firstFile.name, () =>
               plainUpload.uploadStaged(firstFile, stagedId, 'assay', selectedTimezone, fields)
+            )
+          }
+        />
+      )}
+
+      {firstFile && readAs === 'specified_schema' && readOnlyReason === null && (
+        <SpecifiedSchemaReview
+          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          file={firstFile}
+          timezone={timezoneStatus === 'loading' ? '' : selectedTimezone}
+          busy={isUploading}
+          blockedReason={
+            selectedFiles.length > 1
+              ? 'Select one file for a specified schema.'
+              : destinationActive
+                ? 'Choose “A new run on its own” to upload with a specified schema.'
+                : null
+          }
+          resetConflict={plainUpload.previewConflict ? dismissUploadFailure : null}
+          onUpload={(stagedId, options) =>
+            void sendPlain(firstFile.name, () =>
+              plainUpload.uploadStaged(firstFile, stagedId, 'timeseries', selectedTimezone, {
+                specified_schema: options,
+              })
             )
           }
         />
