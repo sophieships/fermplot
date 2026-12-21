@@ -20,6 +20,7 @@ class RefusalReason(StrEnum):
     OPENING_AMOUNT_MISSING = "opening_amount_missing"
     PRODUCTIVITY_OUTFLOW_MISSING = "productivity_outflow_missing"
     FINAL_HARVEST_WITHDRAWAL_MISSING = "final_harvest_withdrawal_missing"
+    ANALYTICAL_WITHDRAWAL_MISSING = "analytical_withdrawal_missing"
     LIQUID_FRACTION_MISSING = "liquid_fraction_missing"
     NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
     NON_POSITIVE_AMOUNT = "non_positive_amount"

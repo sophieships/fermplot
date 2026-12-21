@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
 from itertools import pairwise
-from typing import Annotated, ClassVar, TypedDict
+from typing import Annotated, ClassVar, NotRequired, TypedDict
 from uuid import UUID
 
 from app.core.feed_rates import RateBasis
@@ -217,6 +217,9 @@ class SampleOrderAssumption(TypedDict):
     """Evidence that sample order was assumed for a run with coincident readings."""
 
     coincident_sample_times: Annotated[int, NotAChoice("Counts distinct recorded sample times.")]
+    coincident_addition_times: NotRequired[
+        Annotated[int, NotAChoice("Counts distinct stated addition times.")]
+    ]
     rule_id: Annotated[str, NotAChoice("Identifies the default rule that was applied.")]
     rule_version: Annotated[int, NotAChoice("Identifies the version of the applied rule.")]
 
@@ -329,7 +332,7 @@ class ReactorRecord:
         """How this record counts sampling."""
         if self.sampled_volume_l is not None:
             return WithdrawalSource.CHANNEL
-        if self.withdrawals is None and not self.harvested:
+        if self.withdrawals is None:
             return WithdrawalSource.NOT_SUPPLIED
         return WithdrawalSource.SAMPLES
 

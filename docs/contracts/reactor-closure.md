@@ -64,13 +64,15 @@ unaccounted_mass    = calculated_end_mass − measured_end_mass
 | Stream | Basis | Refusal or partial condition |
 | --- | --- | --- |
 | Start and end broth mass | Tared mass channel (`weight_over_density`) or ungassed `measured` volume times declared density | Missing volume → `no_volume_channel`; `controller` or `reconstructed` → `end_mass_not_independent`; gassed level → `gassed_level`; missing density → `broth_density_missing`. |
-| Solutions | Weighed deliveries in grams, pumped deliveries times solution density, and in-run stated additions (initial charges are already in start mass) | Volumetric delivery without density → `solution_density_missing`. |
+| Solutions | Weighed deliveries in grams, pumped deliveries times solution density, and in-run stated additions under the declared [event order](reactor-balance.md#clocks-event-ordering-and-gap-caps) (initial charges are already in start mass) | Volumetric delivery without density → `solution_density_missing`. |
 | Analytical samples | `sampled_volume` channel or listed analytical draws under declared event order | Untimed or volumeless listed draw → `withdrawal_source: not_supplied`. |
 | Partial and final harvests | Listed partial harvests under declared event order; first timed final harvest closes the window | Untimed partial harvest → `partial_coverage` (`partial_harvest`). |
 | Evaporation | Declared cumulative grams or constant rate in `g/h` | Undeclared → `0`. |
 | Gas exchange | Signed cumulative net O₂ uptake and CO₂ release in grams (`0` if declared absent) | Missing gas term → `partial_coverage`. |
 
 Start and end broth masses must be positive. A complete mass closure publishes the ratio; a partial closure returns `missing` (`partial_coverage`) while retaining the ledger and signed unaccounted mass.
+
+When the volume source leaves event order unspecified, a listed withdrawal or stated addition at either end of the mass interval records the `sample_order_default:v1` choice. The retained `sample_order_assumption` counts distinct withdrawal times and, when present, distinct addition times at those boundaries separately. Interior additions and initial charges do not depend on this choice.
 
 ## Refusals
 
