@@ -56,16 +56,21 @@ response-specific timing. It records all published result evidence and
 captures the previous Effects outcomes for active responses with results
 using the same preparation and input checks as an authored revision.
 
-If a control change exceeds the Effects payload or cohort limits, the
-server checks each active response with results separately. It retains
-each available outcome. For an unavailable outcome it records the capacity
-refusal in that response's `results_evidence.effects_refusal` and shows the
-reason in history. Oversized design inputs also suppress model suggestions
-so the saved history remains available.
+For a control change, load all prior Effects inputs in one read snapshot.
+Split an oversized input load into smaller response groups until it fits
+or only one response remains. A cohort limit applies to the entire group.
+After the snapshot closes, fit the responses together. If the output is too
+large, fit each requested response with its limit dependencies from the
+same inputs.
 
-A failed load must repeat with the same refusal under lock.
-A fit refusal must match the full locked input digest. A changed selection,
-load or digest aborts the entire edit with `409 inputs_changed`.
+Verify each input group once under lock, including groups whose fits
+exceeded capacity. A failed load must repeat with the same refusal.
+A changed selection, load or digest aborts the entire edit with
+`409 inputs_changed`. Retain each available outcome and record each
+capacity refusal in that response's `results_evidence.effects_refusal`.
+History shows the reason even when the design exceeds the model
+suggestion limit.
+
 A `/control` entry in `changed_fields` compares the two saved controls even
 when the previous revision falls outside the requested page.
 

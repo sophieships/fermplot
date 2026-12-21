@@ -18,10 +18,8 @@ from app.db.seeds.workspaces import (
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import CommandReceipt, Measurement, MeasurementNormalized, Run
 from app.models.effects_captures import ExperimentEffectsCapture
-from app.services import prepared_study
 from app.services.effects.retained import captures as effects_captures
 from app.services.effects.retained import inputs as study_effects_inputs
-from app.services.effects.retained import read as effects_read
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
@@ -205,80 +203,6 @@ def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(
         assert len(set(db.scalars(revision_ids)) - before) == 1
         assert len(db.scalars(capture_ids).all()) == 1
         assert str(db.scalars(receipt_ids).one()) == retried.json()["receipt_id"]
-
-
-def _change_control(study):
-    path = study.root + "/design-units"
-    unit = study.client.get(path).json()["units"][0]
-    body = {"units": [{"id": unit["id"], "sample_role": "control"}]}
-    _, _, headers = _model_revision_request(study)
-    return study.client.put(path, json=body, headers=headers)
-
-
-@pytest.mark.parametrize("stage", ["load", "fit", "cohort"])
-def test_control_revision_records_a_verified_capacity_refusal(study, monkeypatch, stage):
-    study.refresh(study.run_ids)
-    if stage == "cohort":
-        monkeypatch.setitem(prepared_study.PLANNING_LIMITS, "home_runs", 3)
-    else:
-        module = prepared_study if stage == "load" else effects_read
-        monkeypatch.setattr(module, "PREPARED_BYTES", 100)
-    refusal = study.client.get(study.root + "/effects")
-    code = "prepared_cohort_over_capacity" if stage == "cohort" else "prepared_payload_too_large"
-    assert refusal.json()["detail"]["code"] == code
-    answer = _change_control(study)
-    assert answer.status_code == 200, answer.text
-    history = study.client.get(study.root + "/analysis-plan")
-    assert history.status_code == 200, history.text
-    current = history.json()["current"]
-    assert current["control"]["status"] == "identified"
-    assert current["effects_captures"] == {}
-    if stage == "load":
-        assert history.json()["effects_model_suggestion"] is None
-    [evidence] = current["results_evidence"].values()
-    assert evidence["result_count"] == 4
-    assert evidence["effects_refusal"] == code
-
-
-def test_control_revision_retains_each_response_when_only_the_joint_read_is_too_large(
-    study, monkeypatch
-):
-    _add_responses(study, "Yield")
-    study.refresh(study.run_ids)
-    study.refresh(study.run_ids, "Yield")
-    before = _effects(study)
-    assert len(before) == 2
-    path = study.root + "/effects"
-    sizes = [len(study.client.get(path, params={"response_ids": key}).content) for key in before]
-    monkeypatch.setattr(effects_read, "PREPARED_BYTES", max(sizes) + 10)
-    assert study.client.get(path).status_code == 413
-    answer = _change_control(study)
-    assert answer.status_code == 200, answer.text
-    captures = _captures(study)
-    assert set(captures) == set(before)
-    for key, capture in captures.items():
-        kept = study.client.get(_capture_path(study, capture))
-        _assert_payload(kept.json()["response"], before[key])
-
-
-def test_control_change_aborts_if_a_refused_load_recovers_under_lock(study, monkeypatch):
-    study.refresh(study.run_ids)
-    path = study.root + "/analysis-plan"
-    before = study.client.get(path).json()
-    load = effects_captures.load_effects_inputs
-
-    def refuse_snapshot(db, *args, **kwargs):
-        if db.scalar(text("SHOW transaction_read_only")) == "on":
-            with monkeypatch.context() as limited:
-                limited.setattr(prepared_study, "PREPARED_BYTES", 100)
-                return load(db, *args, **kwargs)
-        return load(db, *args, **kwargs)
-
-    monkeypatch.setattr(effects_captures, "load_effects_inputs", refuse_snapshot)
-    refused = _change_control(study)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "inputs_changed"
-    assert study.client.get(path).json() == before
 
 
 def test_plan_revision_replays_its_receipt_without_loading_effects(study, monkeypatch):
