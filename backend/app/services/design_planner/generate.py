@@ -35,9 +35,10 @@ def _conference(order: int) -> np.ndarray:
     return matrix
 
 
-def _standard(
+def standard_designs(
     corners: np.ndarray, runs: int, centers: int, center_allowed: bool
 ) -> dict[str, np.ndarray]:
+    """Return catalog layouts for a fixed number of non-center runs."""
     factors = corners.shape[1]
     options = {}
     if runs == len(corners):
@@ -124,7 +125,7 @@ def _repair_start(fixed: np.ndarray, pool: np.ndarray, selected: np.ndarray) -> 
     return np.concatenate((partial, additions))
 
 
-def _worst_variance(proposed: np.ndarray, covariance: np.ndarray, target: int) -> float:
+def worst_variance(proposed: np.ndarray, covariance: np.ndarray, target: int) -> float:
     """Downdate the target variance once per proposed row, including reserved centers."""
     projected = proposed @ covariance
     retained = 1 - np.sum(proposed * projected, axis=1)
@@ -191,7 +192,7 @@ def _search(
                     if stale < runs:
                         continue
                 variance = covariance[target, target]
-                worst = _worst_variance(rows, covariance, target)
+                worst = worst_variance(rows, covariance, target)
                 logdet = 2 * np.log(singular).sum()
                 integrated = np.sum(covariance * moment)
                 trace = np.trace(covariance[1:, 1:])
@@ -228,7 +229,7 @@ def generate(
     factors = grid.shape[1]
     runs = count - centers
     corners = grid[: 2**factors]
-    options = _standard(corners, runs, centers, center_allowed)
+    options = standard_designs(corners, runs, centers, center_allowed)
     levels = [(-1.0, *values, 1.0) for values in interior]
     pool = np.asarray([row for row in product(*levels) if any(row)])
     origin = np.zeros((centers, factors))

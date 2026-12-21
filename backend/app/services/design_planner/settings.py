@@ -4,7 +4,7 @@ from decimal import Decimal
 from random import Random
 
 from app.core.study_levels import study_level_label
-from app.schemas.design_planner import PlannerFactor, PlannerRequest, PlannerRun
+from app.schemas.design_planner import PlannerDesign, PlannerFactor, PlannerRun
 from app.schemas.experiment_design import stored_decimal
 
 
@@ -52,8 +52,9 @@ def interior_levels(axis: PlannerFactor, *, single_axis: bool) -> dict[float, De
     }
 
 
-def run_sheet(request: PlannerRequest, rows: list[tuple[Decimal, ...]]) -> list[PlannerRun]:
+def run_sheet(request: PlannerDesign, rows: list[tuple[Decimal, ...]]) -> list[PlannerRun]:
     """Randomize proposed rows, spacing exact joint centers when requested."""
+    origin = tuple(middle(axis) for axis in request.factors)
     result = []
     for index, row in enumerate(rows, 1):
         result.append(
@@ -63,7 +64,7 @@ def run_sheet(request: PlannerRequest, rows: list[tuple[Decimal, ...]]) -> list[
                     axis.factor_id: study_level_label(value)
                     for axis, value in zip(request.factors, row, strict=True)
                 },
-                center=index > len(rows) - request.centers,
+                center=row == origin,
             )
         )
     Random(request.seed).shuffle(result)

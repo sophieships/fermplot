@@ -17,9 +17,11 @@ from app.kernel.refusals import NotVisible
 from app.kernel.wire import versioned_etag
 from app.models.domain import ExperimentDesignUnit, FactorDefinition, Run
 from app.schemas.auth import Principal
-from app.schemas.design_planner import PlannerPreview, PlannerRequest
+from app.schemas.design_planner import PlannerDesign, PlannerPreview, PlannerRequest
+from app.schemas.design_sizing import SizingRead, SizingRequest
 from app.services.analysis_plans import current_analysis_plan
 from app.services.design_planner.preview import compare_designs, invalid_design
+from app.services.design_planner.sizing import size_design
 from app.services.experiments import visible_experiment
 
 router = APIRouter(
@@ -31,7 +33,7 @@ router = APIRouter(
 
 
 def _initial_design(
-    db: Session, workspace_id: UUID, experiment_id: UUID, body: PlannerRequest
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: PlannerDesign
 ) -> str:
     experiment = visible_experiment(db, workspace_id, experiment_id)
     factors = {
@@ -66,18 +68,36 @@ def _initial_design(
     return versioned_etag("experiment", experiment_id, experiment.record_revision)
 
 
+def _prepare(
+    db: Session,
+    actor: Principal,
+    experiment_id: UUID,
+    body: PlannerDesign,
+    response: Response,
+    slot: PreparationSlot,
+) -> str:
+    bind = db.get_bind()
+    db.close()
+    with scientific_read_session(bind) as snapshot:
+        etag = _initial_design(snapshot, active_workspace(actor).id, experiment_id, body)
+    response.headers["ETag"] = etag
+    slot.acquire()
+    return etag
+
+
+_RESPONSES = {
+    **refusal_responses(404, "The experiment or factor is not visible", coded_refusal("not_found")),
+    **refusal_responses(
+        413, "The request is too large", coded_refusal("design_proposal_request_too_large")
+    ),
+    **validation_responses(coded_refusal("invalid_experiment_design", message=TEXT)),
+}
+
+
 @router.post(
     "/experiments/{experiment_id}/design-proposals/preview",
     operation_id="preview_experiment_design",
-    responses={
-        **refusal_responses(
-            404, "The experiment or factor is not visible", coded_refusal("not_found")
-        ),
-        **refusal_responses(
-            413, "The request is too large", coded_refusal("design_proposal_request_too_large")
-        ),
-        **validation_responses(coded_refusal("invalid_experiment_design", message=TEXT)),
-    },
+    responses=_RESPONSES,
 )
 @limiter.limit(DATA_LIMIT)
 def preview_design(
@@ -90,10 +110,25 @@ def preview_design(
     slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> PlannerPreview:
     """Compare initial run sheets and sensitivity to a single lost run."""
-    bind = db.get_bind()
-    db.close()
-    with scientific_read_session(bind) as snapshot:
-        etag = _initial_design(snapshot, active_workspace(actor).id, experiment_id, body)
-    response.headers["ETag"] = etag
-    slot.acquire()
+    etag = _prepare(db, actor, experiment_id, body, response, slot)
     return compare_designs(body, etag)
+
+
+@router.post(
+    "/experiments/{experiment_id}/design-proposals/sizing",
+    operation_id="size_experiment_design",
+    responses=_RESPONSES,
+)
+@limiter.limit(DATA_LIMIT)
+def size_initial_design(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    body: SizingRequest,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
+) -> SizingRead:
+    """Find qualifying run sheets for one prespecified contrast within a finite catalog."""
+    _prepare(db, actor, experiment_id, body, response, slot)
+    return size_design(body)
