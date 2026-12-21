@@ -12,6 +12,7 @@ import { useDesignUnits } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { prepareUnits, type UnitDraft, unitDraft } from '../lib/design-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel, UNIT_CAPACITY } from '../lib/design-utils';
+import { ControlChangeReview } from './control-change-review';
 import {
   DesignCommandFeedback,
   DesignPageNav,
@@ -394,6 +395,7 @@ export function DesignUnitsPanel({
               <DesignCommandFeedback command={command} canAccept={!readOnlyReason}>
                 {command.latest && <UnitTable units={command.latest.data.units} />}
               </DesignCommandFeedback>
+              <ControlChangeReview review={command.controlReview} />
               <DesignSaveActions
                 busy={command.busy}
                 pending={Boolean(command.pending)}

@@ -3,7 +3,9 @@
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import batch_validation_route, command_receipt, run_scoped_command
+from app.api.admission import PreparationSlot, deferred_preparation_slot
+from app.api.command_routes import batch_validation_route, command_receipt
+from app.api.experiment_commands import run_design_command
 from app.auth import (
     active_workspace,
     apply_receipt_headers,
@@ -48,10 +50,11 @@ def post_moves(
     key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> MoveCommandReceiptRead:
     """Move stopped executions together using the exact supplied parent revisions."""
     values = body.model_dump(mode="json")
-    outcome = run_scoped_command(
+    outcome = run_design_command(
         request,
         db,
         actor,
@@ -61,10 +64,9 @@ def post_moves(
             path={},
             body=values,
         ),
-        handler=lambda context: move_executions(db, context),
+        slot,
+        handler=lambda context, capture: move_executions(db, context, capture),
         check_visibility=lambda: check_move_visibility(db, active_workspace(actor).id, values),
-        minimum_role="scientist",
-        capability=None,
     )
     receipt = outcome.receipt
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)

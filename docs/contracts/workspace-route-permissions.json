@@ -192,6 +192,7 @@
   "GET /api/experiments/owners": "workspace_viewer",
   "GET /api/experiments/facets": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/analysis-plan": "workspace_viewer",
+  "POST /api/experiments/{experiment_id}/analysis-plan/control-preview": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/factors": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/design-units": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/conditions": "workspace_viewer",

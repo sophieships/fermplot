@@ -112,7 +112,8 @@ def test_first_design_edit_pins_the_current_convention(planning):
     old_analysis_plan = _read(client, old)
     assert old_analysis_plan["current_convention_version"] == 3
     assert old_analysis_plan["current"]["convention_version"] == 2
-    assert old_analysis_plan["total"] == 1
+    assert old_analysis_plan["total"] == 2
+    assert old_analysis_plan["current"]["control"]["status"] == "ambiguous"
 
 
 @pytest.mark.parametrize(

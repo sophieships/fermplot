@@ -206,6 +206,8 @@ class EffectsDesign:
         interactions: bool = True,
         quadratic: bool = False,
         factorial_levels: Mapping[str, tuple[str, str]] | None = None,
+        model_factors: Collection[str] = (),
+        interaction_factors: Collection[str] = (),
     ) -> None:
         labels = {block for block, _ in planned}
         unblocked: tuple[Level, ...] = (None,) if None in labels else ()
@@ -236,12 +238,18 @@ class EffectsDesign:
                 self.coding[name] = EffectsCategoricalCoding(kind="categorical")
         indices = range(self.offset, len(self.variables))
         self.categorical = tuple(i for i in indices if i not in self.codes)
+        modeled = [i for i in indices if not model_factors or self.factor(i) in model_factors]
         self.terms: list[tuple[int, ...]] = [(0,)] if self.blocked else []
-        self.terms += [(index,) for index in indices]
+        self.terms += [(index,) for index in modeled]
         if interactions:
-            self.terms += combinations(indices, 2)
+            paired = [
+                i
+                for i in modeled
+                if not interaction_factors or self.factor(i) in interaction_factors
+            ]
+            self.terms += combinations(paired, 2)
         if quadratic:
-            self.terms += [(index, index) for index in self.codes]
+            self.terms += [(index, index) for index in modeled if index in self.codes]
         self.powers = [Counter(term) for term in self.terms]
         self.ends, end = [], 1
         for term in self.terms:
@@ -260,27 +268,29 @@ class EffectsDesign:
         """Name a model variable, with no name for the block."""
         return None if variable < self.offset else self.factors[variable - self.offset]
 
+    def basis(
+        self, variable: int, fixed: Mapping[int, Level | float], power: int = 1
+    ) -> tuple[float, ...]:
+        """Code one variable, averaging over its planned levels if unfixed."""
+        levels = self.variables[variable]
+        if (codes := self.codes.get(variable)) is not None:
+            if variable not in fixed:
+                return (math.fsum(code**power for code in codes.values()) / len(codes),)
+            level = fixed[variable]
+            assert level is not None
+            code = codes[level] if isinstance(level, str) else level
+            return (code**power,)
+        if variable not in fixed:
+            return (1 / len(levels),) * (len(levels) - 1)
+        return tuple(float(fixed[variable] == level) for level in levels[1:])
+
     def row(self, fixed: Mapping[int, Level | float], *, through: int | None = None) -> np.ndarray:
         """Build a row from levels or numeric codes, averaging unfixed variables equally."""
-
-        def basis(variable: int, power: int = 1) -> tuple[float, ...]:
-            levels = self.variables[variable]
-            if (codes := self.codes.get(variable)) is not None:
-                if variable not in fixed:
-                    return (math.fsum(code**power for code in codes.values()) / len(codes),)
-                level = fixed[variable]
-                assert level is not None
-                code = codes[level] if isinstance(level, str) else level
-                return (code**power,)
-            if variable not in fixed:
-                return (1 / len(levels),) * (len(levels) - 1)
-            return tuple(float(fixed[variable] == level) for level in levels[1:])
-
-        bases = [basis(i) for i in range(len(self.variables))]
+        bases = [self.basis(i, fixed) for i in range(len(self.variables))]
         values = [1.0]
         for term in self.terms[:through]:
             if len(term) == 2 and term[0] == term[1]:
-                values.extend(basis(term[0], 2))
+                values.extend(self.basis(term[0], fixed, 2))
             else:
                 values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
         return np.array(values)

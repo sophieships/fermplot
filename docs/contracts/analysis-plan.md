@@ -21,14 +21,76 @@ An analysis plan stores an experiment's immutable, versioned analysis declaratio
 ### Pinning and revision history
 
 - Creating an experiment leaves it unpinned. The first factor, planned unit, condition, response write, run binding/move, explicit start, or authored plan pins the current organization convention version.
-- Duplicating an experiment starts a fresh analysis plan at revision 1 copying the source document and remapping factor codings to new factor IDs (without copying responses or response-scoped declarations).
+- Duplicating an experiment starts a fresh analysis plan at revision 1 and remaps factor codings, strata, selected model factors and the interaction to new factor IDs. If any factor in either selection has retired, the copy keeps the model family and clears both selections. Responses and response-scoped declarations stay with the source experiment.
 - Authoring a revision (`PUT /api/experiments/{experiment_id}/analysis-plan`) requires scientist access, `Idempotency-Key`, and the current experiment `If-Match` ETag. Omitting the convention version retains the current pin; specifying a version requires the current organization version. Identical writes are no-ops.
 - **Timing and correction labels:** a revision saved while the experiment has any published response pointer is marked **revised after results were available** (recording per-response earliest publication times). For revisions touching only response-scoped declarations (`equivalence_targets` or `response_limits`), timing is evaluated per affected response. A scientist can also mark any revision as a **correction** with evidence.
+
+### Comparison control
+
+Each new revision records the control derived from the experiment design. The
+server considers all active planned units marked as controls, including units
+without a run. For each active factor, it saves the factor ID, its name at the
+time of the revision, and the planned factor value shared by every control.
+Numeric values use fixed decimal text without redundant fractional zeros.
+
+Missing or conflicting values give that factor a null value. Other factors
+keep their values. Recorded factor values never enter this decision.
+
+The analysis plan read returns `control` on each revision. Its status is
+`none` if there are no active controls, `identified` if every active factor
+has a shared value, or `ambiguous` if any value is unresolved or there are
+controls without factors. A null control means the revision predates control
+history. Its original control stays unknown. The authored `document` and its
+digest cover only declarations. Clients cannot submit a control on a plan.
+
+A change in status, active control factor IDs or their shared values creates
+one revision in the design command's transaction, with the same experiment
+change and ETag. First use records the resulting control on revision 1.
+New planned units created by binding or moving runs follow the same rule.
+Renaming a factor or changing control membership without changing the
+comparison creates no revision. Duplicating an experiment resolves the
+control from the copied planned units and new factor IDs.
+
+The new revision carries the convention pin, declarations and their original
+response-specific timing. It records all published result evidence and
+captures the previous Effects outcomes for active responses with results
+using the same preparation and input checks as an authored revision.
+
+For a control change, load all prior Effects inputs in one read snapshot.
+Split an oversized input load into smaller response groups until it fits
+or only one response remains. A cohort limit applies to the entire group.
+After the snapshot closes, fit the responses together. If the output is too
+large, fit each requested response with its limit dependencies from the
+same inputs.
+
+Verify each input group once under lock, including groups whose fits
+exceeded capacity. A failed load must repeat with the same refusal.
+A changed selection, load or digest aborts the entire edit with
+`409 inputs_changed`. Retain each available outcome and record each
+capacity refusal in that response's `results_evidence.effects_refusal`.
+History shows the reason even when the design exceeds the model
+suggestion limit.
+
+A `/control` entry in `changed_fields` compares the two saved controls even
+when the previous revision falls outside the requested page.
+
+A workspace viewer can preview a design batch with
+`POST /api/experiments/{experiment_id}/analysis-plan/control-preview`.
+Send the same `units`, `factors` or `assignments` batch as the design edit.
+The read returns `before`, `after`, `changed` and the experiment ETag for
+the whole design. IDs for new factors are temporary until save. Check the
+ETag against the design being edited and use that ETag for the write.
+The preview neither saves the design nor validates unrelated design rules.
 
 ### Declarations
 
 - **Primary question:** `difference_from_control` or `best_condition` (flagged missing when an active control exists alongside an optimizing primary response, without blocking calculation).
 - **`effects_model`:** `main_effects`, `two_factor_interactions`, or `full_quadratic` (omit/null to use the design suggestion).
+- **`model_factor_ids`** lists the distinct active factors to model across responses. An empty or omitted list uses all active factors, including later additions. An explicit list fixes membership. The plan read lists active `model_factors` in design order, including those without planned levels.
+- **`interaction_factor_ids`** selects one unordered pair for `two_factor_interactions`. The two factors must be distinct and in the model. All selected main effects remain. An empty or omitted list uses the full family for the chosen model.
+- **Saving terms.** Selecting a subset or pair, or changing the family while keeping a selection, requires a nonblank reason. Removing both selections restores the family defaults. Invalid selections return `analysis_plan_model_factors_invalid`, missing reasons return `analysis_plan_model_reason_required`, and unknown, retired or foreign factors return `404`. A later retirement can withhold a fit with `model_factor_unavailable` until the plan changes.
+- **History.** Immutable factor declarations and at most one pair per revision have composite foreign keys to the same experiment and workspace. UUID sorting makes reordering a no-op. Empty lists stay out of the canonical document, preserving earlier digests.
+- **Choice provenance.** The `effects_model_terms` choice names the effective family, modeled factors and selected pair, with the author and revision where the selection began. Unselected families keep the original string choice.
 - **`factor_codings`:** per-factor `number` (requires numeric factor with finite decimal levels and at least two distinct non-center active non-validation levels) or `categories`, stored in immutable child rows with same-workspace composite keys.
 - **`factor_strata`:** per-factor `whole_plot` or `sub_plot` for [balanced split-plot analysis](study-effects.md#balanced-split-plot-analysis).
 - **`equivalence_targets`:** directed `(response, factor, level, reference_level)` contrasts with finite bounds (`low < 0 < high` for raw scale; `0 < ratio_low < 1 < ratio_high` for log scale).

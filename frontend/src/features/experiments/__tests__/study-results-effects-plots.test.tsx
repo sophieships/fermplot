@@ -128,6 +128,32 @@ it('draws every fitted unit on each factor axis, offsets ties, and marks the cen
   );
 });
 
+it('keeps all setting axes but only fitted cell labels in a retained subset', async () => {
+  const [response] = plottedResponses().responses;
+  const fit = response.fit!;
+  fit.setting_factors = ['Lot', ...fit.factors];
+  fit.factor_coding.Lot = { kind: 'categorical' };
+  fit.design_points.forEach((point, index) => {
+    const lot = index % 2 ? 'Beta' : 'Alpha';
+    point.levels.unshift(lot);
+    point.coded.unshift(lot);
+  });
+  const retained = EffectsEvidenceSchema.parse(response);
+  const responses = [{ ...response, fit: retained.fit }];
+  await renderAt('/', <EffectsView effects={{ responses }} />);
+
+  expect(await chart('Raw responses by Lot')).toHaveTextContent('Alpha Beta');
+  expect(await chart('Raw responses by IPTG')).toHaveTextContent('0.1 0.5');
+  const cells = within(panel('Titer').getByRole('table', { name: 'Cell means' }));
+  expect(cells.getAllByRole('columnheader').map((column) => column.textContent)).toEqual([
+    'Temperature',
+    'IPTG',
+    'Mean',
+    '95% interval',
+    'Units',
+  ]);
+});
+
 it('draws a line per second-factor level with intervals and a hollow predicted point', async () => {
   const effects = plottedResponses();
   const fit = effects.responses[0].fit!;
