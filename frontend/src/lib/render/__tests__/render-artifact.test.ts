@@ -168,7 +168,7 @@ describe('timeseries rendering', () => {
     expect(facts.Frame).toBe('Elapsed hours from each run’s own start');
     expect(facts.Units).toBe('g/L-artifact');
     expect(facts['Quality filter']).toBe('good, suspect');
-    expect(facts.Points).toBe('6 retained of 6, 0 excluded');
+    expect(facts.Points).toBe('6 of 6 eligible points retained');
   });
 
   it('names the source runs as they were labeled at capture', () => {

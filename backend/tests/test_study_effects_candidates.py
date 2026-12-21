@@ -358,6 +358,7 @@ def test_constrained_search_stays_inside_the_other_responses_smaller_box(read_bo
     [candidate] = optimized["fit"]["candidates"]
     [limit] = candidate["limits"]
     assert candidate["coded"]["A"] == pytest.approx(0, abs=1e-6)
+    assert candidate["on_box_face"]
     assert limit["prediction"]["support"]["status"] in ("tested", "untested")
     assert limit["verdict"] == "pass"
 
@@ -372,6 +373,7 @@ def test_missing_acetate_value_moves_the_candidate_to_the_acetate_leverage_bound
     [limit] = candidate["limits"]
     assert candidate["prediction"]["estimate"] == pytest.approx(6.42569, abs=1e-5)
     assert candidate["prediction"]["support"]["leverage"] < 0.5
+    assert candidate["on_leverage_boundary"]
     assert limit["prediction"]["support"]["leverage"] == pytest.approx(1)
     assert limit["prediction"]["support"]["status"] == "untested"
 

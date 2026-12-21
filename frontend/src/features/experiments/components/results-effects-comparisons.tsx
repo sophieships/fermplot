@@ -60,7 +60,7 @@ export function EffectsTable({
               'Comparison',
               'Estimate',
               `${percent(1 - fit.test_level)} interval`,
-              fit.scale === 'log' ? 'Difference (equal at ratio 1)' : 'Difference (equal at 0)',
+              'Difference test',
               ...(fit.equivalence.length ? ['Equivalence'] : []),
               'Detection threshold (t × SE)',
               `Effect detected ${percent(fit.power)} of the time, at the noise this experiment measured (estimate)`,

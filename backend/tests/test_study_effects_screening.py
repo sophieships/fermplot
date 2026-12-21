@@ -295,7 +295,73 @@ def test_plackett_burman_projection_detects_confounding_despite_zero_pairwise_r(
 
 
 @pytest.mark.reference
-def test_categorical_projection_uses_treatment_indicators_with_intercept_and_block():
+@pytest.mark.parametrize("numeric", [(), ("A", "B", "C")], ids=["categories", "numbers"])
+def test_omitting_a_corner_confounds_a_centered_interaction_with_both_main_effects(numeric):
+    units = [
+        _unit(
+            str(i),
+            {"A": str(a), "B": str(b), "C": str(c)},
+            None if a == b == 1 else a * b,
+        )
+        for i, (a, b, c) in enumerate(list(product((-1, 1), repeat=3)) * 2)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A", "B", "C"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        declared_numeric=numeric,
+    )
+
+    assert isinstance(fit, StudyEffects)
+    ab = fit.omitted_interactions[0]
+    assert ab.planned is not None
+    assert ab.planned.projections[0].shifts == []
+    assert not ab.planned.projections[0].exactly_confounded
+    (projection,) = ab.projections
+    assert projection.exactly_confounded
+    # On the three remaining A,B pairs, AB = −1 − A − B.
+    assert {s.factor: s.coefficient for s in projection.shifts} == pytest.approx(
+        {None: -1, "A": -1, "B": -1}
+    )
+    assert {e.factor: e.estimate for e in fit.effects} == pytest.approx({"A": -2, "B": -2, "C": 0})
+
+
+@pytest.mark.reference
+def test_multilevel_categorical_projection_uses_equal_weight_over_planned_levels():
+    units = [
+        _unit(f"{a}-{b}", {"A": a, "B": str(b)}, None if a == "c" and b == 1 else code * b)
+        for a, code in (("a", -1), ("b", -1), ("c", 2))
+        for b in (-1, 1)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A", "B"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        declared_numeric=("B",),
+    )
+
+    assert isinstance(fit, StudyEffects)
+    (ab,) = fit.omitted_interactions
+    assert ab.planned is not None
+    assert all(not p.shifts for p in ab.planned.projections)
+    projection = next(p for p in ab.projections if p.levels == ["c", None])
+    assert projection.exactly_confounded
+    assert {(s.factor, s.level): s.coefficient for s in projection.shifts} == pytest.approx(
+        {(None, None): -1, ("A", "b"): 0, ("A", "c"): -1, ("B", None): -1}
+    )
+    assert next(e.estimate for e in fit.effects if e.level == "c" and e.reference == "a") == (
+        pytest.approx(-3)
+    )
+
+
+@pytest.mark.reference
+def test_categorical_projection_separates_an_aliased_block_from_the_main_effects():
     units = _two_by_two(lambda a, b, i: float(i), block=lambda a, b: "2" if a[-1] == b[-1] else "1")
     fit = fit_study_effects(
         units, ("A", "B"), Scale.RAW, test_level=0.05, power=0.80, model="main_effects"
@@ -308,7 +374,7 @@ def test_categorical_projection_uses_treatment_indicators_with_intercept_and_blo
     assert projection.levels == ["a2", "b2"]
     assert projection.exactly_confounded
     assert {(s.factor, s.level): s.coefficient for s in projection.shifts} == pytest.approx(
-        {(None, None): -0.5, (None, "2"): 0.5, ("A", "a2"): 0.5, ("B", "b2"): 0.5}
+        {(None, None): -1, (None, "2"): 2}
     )
 
 

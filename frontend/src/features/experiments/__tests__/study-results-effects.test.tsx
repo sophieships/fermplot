@@ -211,9 +211,7 @@ describe('Study effects', () => {
     expect(row(terms, 'IPTG')).toHaveTextContent('< 0.0001');
 
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
-    expect(
-      within(effects).getByRole('columnheader', { name: 'Difference (equal at 0)' })
-    ).toBeVisible();
+    expect(within(effects).getByRole('columnheader', { name: 'Difference test' })).toBeVisible();
     expect(row(effects, 'Block')).toHaveTextContent(
       'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/LNot detected0.2581 g/L0.361 g/L'
     );

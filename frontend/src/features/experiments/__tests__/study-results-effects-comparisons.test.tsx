@@ -15,9 +15,7 @@ describe('Effects comparisons', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
     const panel = screen.getByRole('region', { name: 'Effects of Titer (log)' });
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer (log)' });
-    expect(
-      within(effects).getByRole('columnheader', { name: 'Difference (equal at ratio 1)' })
-    ).toBeVisible();
+    expect(within(effects).getByRole('columnheader', { name: 'Difference test' })).toBeVisible();
     const temperature = within(within(effects).getByRole('row', { name: /^Temperature/ }));
     expect(temperature.getByRole('cell', { name: '×0.9781 to ×1.089' })).toBeVisible();
     expect(temperature.getByRole('cell', { name: 'Not detected' })).toBeVisible();
