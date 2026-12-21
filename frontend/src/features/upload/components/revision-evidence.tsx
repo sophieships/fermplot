@@ -102,16 +102,6 @@ function differences(original: Evidence, next: Evidence) {
   }
   if (second.layout_fingerprint && first.layout_fingerprint !== second.layout_fingerprint)
     changes.push('Table headers or units differ.');
-  const initialRows = first.accounting;
-  const nextRows = second.accounting;
-  if (
-    initialRows &&
-    nextRows &&
-    (initialRows.rows_unread !== nextRows.rows_unread ||
-      initialRows.rows_excluded !== nextRows.rows_excluded ||
-      initialRows.rows_outside_block !== nextRows.rows_outside_block)
-  )
-    changes.push('The number of skipped rows changed.');
   return changes;
 }
 

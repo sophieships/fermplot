@@ -152,14 +152,22 @@ it('replays the first revision decision on its displayed digest after checking a
   expect(profiles.propose).not.toHaveBeenCalled();
 });
 
-it('recognizes the same row coverage when both exports skip calibration rows', async () => {
+it('matches a longer export while showing its additional skipped rows', async () => {
   const second = { id: NEXT_REVISION_ID, sha256: 'f'.repeat(64) };
+  const accounting = previewAccounting({
+    ...preview.accounting,
+    total_rows: 52,
+    rows_read: 32,
+    rows_excluded: 16,
+    rows_unread: 2,
+    unread_row_numbers: [24, 48],
+  });
   api.stage.mockResolvedValue(stagedReceipt(second.id));
   api.inspect.mockImplementation(async (id) =>
     id === STAGED_ID ? inspection : { ...inspection, ...second }
   );
   api.preview.mockImplementation(async (id) =>
-    id === STAGED_ID ? preview : { ...preview, ...second }
+    id === STAGED_ID ? preview : { ...preview, ...second, accounting }
   );
   await review();
   await userEvent.upload(
@@ -167,6 +175,7 @@ it('recognizes the same row coverage when both exports skip calibration rows', a
     new File(['same layout'], 'second.csv')
   );
   expect(await screen.findByText('Second export matches the example layout')).toBeVisible();
+  expect(screen.getByText(/32 rows read, 16 excluded, 2 unread/)).toBeVisible();
 });
 
 it('compares a subsequent proposal with the approved revision and allows rejection of a refused preview', async () => {
