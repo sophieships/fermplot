@@ -179,23 +179,21 @@ class Drafts:
         }
 
     def _submit(self, entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
-        """Send the command and settle the entry only on an answer that settles it.
+        """Submit the command and keep its key reserved while a commit remains possible.
 
-        A refusal proves the command did not commit only on its first attempt. Once an
-        attempt ended without an answer, a later refusal may come from a gate the API
-        checks before it looks up the receipt (admission, live authority), so the entry
-        stays open and the same command can be repeated.
+        A refusal can precede the API's receipt lookup. It cannot rule out a commit by
+        another attempt, whether that attempt is still running or lost its response.
         """
         try:
             response = self._kinds[entry.operation].send(self._api, entry)
         except ApiRefusal as exc:
             payload = refusal_payload(exc)
-            if entry.attempts == 1 and not outcome_unsettled(exc):
-                self._journal.refuse(entry, payload)
+            unsettled = outcome_unsettled(exc)
+            if not unsettled and self._journal.refuse(entry, payload):
                 raise tool_error(payload) from None
             if exc.status_code == 401:
                 payload["repair"] = self._restart_repair(entry)
-            elif outcome_unsettled(exc) or "repair" not in payload:
+            elif unsettled or "repair" not in payload:
                 payload["repair"] = RECOVERY_REPAIR
             raise tool_error({**payload, "operation_id": entry.key}) from None
         except ApiUnreachable as exc:
@@ -203,12 +201,12 @@ class Drafts:
                 "response_lost", operation_id=entry.key, detail=str(exc), repair=RECOVERY_REPAIR
             ) from None
         except CredentialUnusable:
-            if entry.attempts == 1:
-                self._journal.refuse(entry, dict(CREDENTIAL_UNUSABLE))
-                raise tool_error(dict(CREDENTIAL_UNUSABLE)) from None
+            payload = dict(CREDENTIAL_UNUSABLE)
+            if self._journal.refuse(entry, payload):
+                raise tool_error(payload) from None
             raise tool_error(
                 {
-                    **CREDENTIAL_UNUSABLE,
+                    **payload,
                     "operation_id": entry.key,
                     "repair": self._restart_repair(entry),
                 }
@@ -241,7 +239,7 @@ class Drafts:
         Raises:
             ToolError: This process did not issue the key, or the repeat was refused or lost.
         """
-        entry = self._journal.get(key)
+        entry = self._journal.claim_recovery(key)
         if entry is None:
             raise adapter_refusal(
                 "unknown_operation",
@@ -260,7 +258,6 @@ class Drafts:
                 "attempts": entry.attempts,
                 "refusal": entry.refusal,
             }
-        entry.attempts += 1
         return self._submit(entry, recovered=True)
 
 

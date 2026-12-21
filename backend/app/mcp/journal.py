@@ -78,12 +78,26 @@ class CommandJournal:
                 entry.replayed = replayed
                 entry.refusal = None
 
-    def refuse(self, entry: DraftCommand, refusal: dict[str, Any]) -> None:
-        """Release the key if the refused command still owns it and has no receipt."""
+    def refuse(self, entry: DraftCommand, refusal: dict[str, Any]) -> bool:
+        """Return whether this refusal settled the only attempt and released the key."""
         with self._lock:
-            if self._entries.get(entry.key) is entry and entry.receipt is None:
-                entry.refusal = refusal
-                entry.status = "refused"
+            if (
+                self._entries.get(entry.key) is not entry
+                or entry.attempts != 1
+                or entry.receipt is not None
+            ):
+                return False
+            entry.refusal = refusal
+            entry.status = "refused"
+            return True
+
+    def claim_recovery(self, key: str) -> DraftCommand | None:
+        """Reserve a retry of a submitted command before a refusal can release its key."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None and entry.status == "submitted":
+                entry.attempts += 1
+            return entry
 
     def get(self, key: str) -> DraftCommand | None:
         """Return the command the key names, if this process issued it."""
