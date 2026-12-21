@@ -137,6 +137,28 @@ def _observe(study, fixture, record):
     return effects, retained.values()
 
 
+def _check_repair_budget(study, record):
+    path = study.root + "/design-proposals/preview"
+    request = {**record["request"], "count": 1, "centers": 0}
+    refused = study.client.post(path, json=request)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["code"] == "invalid_experiment_design"
+    assert "reserve" in refused.json()["detail"]["message"]
+
+    # A missing measurement still costs its run. Preview one extra slot without adopting it.
+    funded = study.client.post(path, json={**request, "capacity": 17})
+    assert funded.status_code == 200, funded.text
+    preview = funded.json()
+    assert (preview["existing_count"], preview["contributing_count"]) == (15, 14)
+    assert preview["remaining_capacity"] == 0
+    repair = next(row for row in preview["proposals"] if row["key"] == "repair")
+    [replacement] = repair["runs"]
+    lost = next(row for row in record["proposal"]["runs"] if row["standard_order"] == 1)
+    assert replacement["settings"] == lost["settings"] and not replacement["center"]
+    assert preview["baseline"]["power"] == pytest.approx(0.8255051251, abs=1e-9)
+    assert repair["metrics"]["power"] == pytest.approx(0.9273929883, abs=1e-9)
+
+
 def _select_and_commit(study, effects, position):
     axes = {
         key: {"low": "-0.5", "high": "0.5", "step": "0.5"} for key in effects["factor_ids"].values()
@@ -191,12 +213,16 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     define_peak(study, scalar_fixture, "maximize", "raw")
     record, plan = _adopt(study)
     effects, retained = _observe(study, scalar_fixture, record)
+    _check_repair_budget(study, record)
     item = _select_and_commit(study, effects, len(record["added_unit_ids"]) + 1)
     assert item["plan_revision_id"] == plan["id"]
     original = item["original"]
     prediction = original["prediction"]
     selected = tuple(Decimal(prediction["natural"][name]) for name in "ABC")
     point, forecast = _oracle(retained)
+    # Independently enumerate the supported settings with R's lm.fit and qt.
+    assert point == (0.5, -0.5, 0.5)
+    assert forecast.interval == pytest.approx((26.94791309455, 32.88820708124), abs=1e-9)
     assert selected == point
     assert prediction["runs"] == 1 and prediction["support"]["status"] == "untested"
     assert prediction["estimate"] == pytest.approx(forecast.estimate, abs=1e-9)

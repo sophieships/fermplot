@@ -78,3 +78,50 @@ selection. An unsuccessful local search leaves feasibility open. An empty
 denominator gives no estimate or
 [Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm).
 The four starts exercise the denominators and carry no target rate.
+
+## From run count to a saved prediction
+
+The [API regression](../../backend/tests/test_design_closed_loop_api.py)
+uses the guarded test database. It installs synthetic measurements through
+fixtures and uses the application to publish responses. The two cases share
+one training draw and one independent confirmation draw. They check a
+decision and its scoring. They do not estimate a frequency of success.
+
+```sh
+make test-integration TEST_PATHS=tests/test_design_closed_loop_api.py
+```
+
+Ask for 80% [detection power](design-sizing.md) for a change of 2.25 in
+the endpoint average minus midpoint contrast for A. Assume independent
+errors with SD 1 and allow one missing result. Reserve one of 16 slots
+for confirmation. Match the 15-run Box–Behnken sheet to the
+[preview](design-planner.md) in execution order before adopting it.
+
+Use the same edge order as above. In R, build X with
+`model.matrix(~(A+B+C)^2+I(A^2)+I(B^2)+I(C^2), d)`. Let v be the diagonal
+entry for `I(A^2)` in `chol2inv(qr.R(qr(X)))`. For the intact sheet and
+each deletion use `df = nrow(X) - 10` and the noncentral F probability
+`pf(qf(.95,1,df),1,df,ncp=2.25^2/v,lower.tail=FALSE)`.
+Power is 0.927393 intact, 0.825505 after losing an edge result and
+0.847413 after losing a center result.
+
+Lose the first edge measurement. The original run still consumes a slot.
+With the confirmation reserved, the planner refuses a replacement at 16
+slots and offers the original edge at 17. Preview that option only.
+
+Use training Z for start 1. Center a quadratic at (0.5, −0.5, 0.5) with
+mean 30 minus three times squared distance. Fit the other 14 observations.
+Enumerate the 27 settings with coordinates −0.5, 0 and 0.5.
+Maximize the fitted mean among supported settings whose one-sided 95%
+lower prediction bound exceeds 27.
+
+An independent R fit with `lm.fit` and four residual degrees of freedom
+selects (0.5, −0.5, 0.5). Its estimate is 29.918060 and lower bound is
+27.637483. Save the forecast and two-sided 95% interval [26.947913, 32.888207]
+before changing to a main-effects model and revealing confirmation Z.
+
+The quadratic yields 30.061910. Adding 48 ABC to the true mean leaves
+every training row unchanged and yields 24.061910 at the selected setting.
+The best mean in the same menu now exceeds the selected mean by 9.
+The later main-effects interval contains both observations. Only the
+original interval detects the miss in the second case.
