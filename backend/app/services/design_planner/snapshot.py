@@ -20,9 +20,11 @@ from app.models.domain import (
     Run,
     experiment_editable,
 )
+from app.schemas.analysis_plans import AnalysisPlanV1, EffectsModel
 from app.schemas.design_planner import PlannerRequest
 from app.schemas.design_sizing import SizingRequest
 from app.schemas.prepared_study import PreparedCell, PreparedSelection
+from app.services.analysis_plan_documents import analysis_plan_document
 from app.services.analysis_plans import current_analysis_plan
 from app.services.design_planner.history import DecisionEvidence, decision_evidence
 from app.services.experiment_context import active_factor_versions
@@ -54,8 +56,46 @@ class PlanningSnapshot:
     response_scale: Scale | None = None
     evidence: DecisionEvidence | None = None
     next_position: int = 1
-    categorical_factors: tuple[str, ...] = ()
-    added_model_factors: tuple[str, ...] | None = None
+    adoption_warnings: tuple[str, ...] = ()
+
+
+def _adoption_warnings(
+    plan: AnalysisPlanV1, request: PlannerRequest, names: dict[UUID, str]
+) -> tuple[str, ...]:
+    def model_label(model: EffectsModel | None, pair: list[UUID]) -> str:
+        if pair:
+            if set(pair) - names.keys():
+                return "an interaction involving a retired factor"
+            return "main effects plus " + " × ".join(name for i, name in names.items() if i in pair)
+        if model is None:
+            return "automatic model selection"
+        if model == "two_factor_interactions":
+            return "main effects plus all two-factor interactions"
+        return model.replace("_", " ")
+
+    warnings = []
+    codings = {item.factor_id: item.coding for item in plan.factor_codings}
+    for coding, label in (("categories", "categories"), (None, "automatic coding")):
+        changed = [
+            names[a.factor_id] for a in request.factors if codings.get(a.factor_id) == coding
+        ]
+        if changed:
+            warnings.append(
+                f"Adoption sets numeric coding. The plan uses {label} for {', '.join(changed)}."
+            )
+    if plan.model_factor_ids:
+        added = [name for i, name in names.items() if i not in plan.model_factor_ids]
+        message = "Adoption replaces the selected model factors with all active factors."
+        if added:
+            message += f" The model will include {', '.join(added)}."
+        warnings.append(message)
+    if plan.effects_model != request.model or set(plan.interaction_factor_ids) != set(
+        request.interaction_factor_ids
+    ):
+        before = model_label(plan.effects_model, plan.interaction_factor_ids)
+        after = model_label(request.model, request.interaction_factor_ids)
+        warnings.append(f"Adoption changes the model from {before} to {after}.")
+    return tuple(warnings)
 
 
 def invalid_design(message: str) -> Refusal:
@@ -204,11 +244,6 @@ def load_snapshot(
         raise invalid_design("A follow-up requires an existing treatment or control.")
     if plan is None:
         raise invalid_design("Pin an analysis plan before comparing designs.")
-    categories = {item.factor_id for item in codings if item.coding == "categories"}
-    categorical = tuple(
-        factors[axis.factor_id].name for axis in request.factors if axis.factor_id in categories
-    )
-    selected = {item.factor_id for item in codings if item.model_factor}
 
     epoch = read_catalog_epoch(db)
     cells = {}
@@ -284,8 +319,7 @@ def load_snapshot(
         scale,
         evidence,
         active[-1].position + 1 if active else 1,
-        categorical_factors=categorical,
-        added_model_factors=(
-            tuple(factors[i].name for i in ids if i not in selected) if selected else None
+        adoption_warnings=_adoption_warnings(
+            analysis_plan_document(plan), request, {i: factors[i].name for i in ids}
         ),
     )

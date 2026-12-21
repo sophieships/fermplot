@@ -24,6 +24,7 @@ from app.services.analysis_plans import (
     stage_plan_revision,
 )
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.command_transactions import InputsChanged
 from app.services.design_planner.preview import compare_designs, comparison_digest
 from app.services.design_planner.snapshot import PlanningSnapshot, invalid_design, load_snapshot
 from app.services.effects.retained import (
@@ -38,7 +39,7 @@ from app.services.experiments import (
     publish_experiment_change,
     visible_experiment,
 )
-from app.services.scientific_catalog import fence_catalog_epoch
+from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,13 +181,16 @@ def apply_design(
     """Verify the full decision under the capture locks, then publish one experiment revision."""
     experiment = _locked_experiment(db, context, experiment_id)
     scope = design_capture_scope(db, experiment)
-    captures = capture_revision_effects(db, experiment, scope, prepared.outcomes)
-    assert_live_workspace_authority(db, context.actor, "scientist")
     request, preview = command.request, prepared.preview
-    etag, inputs = _reload(db, experiment, context.actor.id, request)
-    evidence = inputs.evidence
-    assert evidence is not None
-    fence_catalog_epoch(db, evidence["catalogue_epoch"])
+    try:
+        captures = capture_revision_effects(db, experiment, scope, prepared.outcomes)
+        assert_live_workspace_authority(db, context.actor, "scientist")
+        etag, inputs = _reload(db, experiment, context.actor.id, request)
+        evidence = inputs.evidence
+        assert evidence is not None
+        fence_catalog_epoch(db, evidence["catalogue_epoch"])
+    except (InputsChanged, CatalogueEpochChanged) as exc:
+        raise _stale_review() from exc
     if comparison_digest(request, etag, inputs, preview.proposals) != command.digest:
         raise _stale_review()
 

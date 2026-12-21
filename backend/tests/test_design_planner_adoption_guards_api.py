@@ -14,6 +14,8 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import CommandReceipt
 from app.models.effects_captures import ExperimentEffectsCapture
+from app.services.design_planner import apply
+from app.services.effects.retained import captures
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.planning_fixtures import (
@@ -217,10 +219,8 @@ def test_budget_and_live_role_checked_after_preparation_even_without_results(
 
 
 @pytest.mark.core
-@pytest.mark.parametrize(("published", "retry_after"), [(True, "1"), (False, None)])
-def test_run_drift_between_preparation_and_lock_only_hints_retry_for_capture_races(
-    study, monkeypatch, published, retry_after
-):
+@pytest.mark.parametrize("published", [True, False])
+def test_run_drift_between_preparation_and_lock_requires_new_review(study, monkeypatch, published):
     client, experiment = study.client, study.experiment_id
     request = _planner_request(client, experiment, capacity=10)
     if published:
@@ -236,15 +236,37 @@ def test_run_drift_between_preparation_and_lock_only_hints_retry_for_capture_rac
 
     with monkeypatch.context() as patch:
         patch.setattr(experiment_planner, "prepare_adoption", change_run)
-        result = client.post(path, json=body, headers=headers)
-        assert result.status_code == 409, result.text
-        assert result.json()["detail"]["code"] == "inputs_changed"
-        assert result.headers.get("Retry-After") == retry_after
+        _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
     _assert_stale_review(client.post(path, json=body, headers=headers))
     if published:
         study.refresh(study.run_ids[:1])
         _assert_stale_review(client.post(path, json=body, headers=headers))
+    _no_publication(study, headers)
+    _, _, refreshed, _ = _planner_preview(client, experiment, request)
+    assert client.post(path, json=refreshed, headers=headers).status_code == 200
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("published", [True, False])
+def test_catalog_change_at_the_fence_requires_new_review(study, monkeypatch, published):
+    client, experiment = study.client, study.experiment_id
+    if published:
+        study.refresh(study.run_ids)
+    request = _planner_request(client, experiment, capacity=10)
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    target = captures if published else apply
+    fence = target.fence_catalog_epoch
+
+    def change_catalog(db, expected):
+        with study.engine.begin() as writer:
+            writer.exec_driver_sql("UPDATE units SET id=id WHERE false")
+        fence(db, expected)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(target, "fence_catalog_epoch", change_catalog)
+        _assert_stale_review(client.post(path, json=body, headers=headers))
+    _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
     _, _, refreshed, _ = _planner_preview(client, experiment, request)
     assert client.post(path, json=refreshed, headers=headers).status_code == 200
