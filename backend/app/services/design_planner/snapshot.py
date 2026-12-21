@@ -54,10 +54,18 @@ class PlanningSnapshot:
     response_scale: Scale | None = None
     evidence: DecisionEvidence | None = None
     next_position: int = 1
+    categorical_factors: tuple[str, ...] = ()
 
 
 def invalid_design(message: str) -> Refusal:
     return Refusal(RefusalKind.INVALID, "invalid_experiment_design", message=message)
+
+
+def free_slots(request: PlannerRequest, existing: int) -> int:
+    left = request.capacity - existing - request.count - request.reserve
+    if left < 0:
+        raise invalid_design("Increase capacity or reduce the proposed runs or reserve.")
+    return left
 
 
 def _missing(cell: PreparedCell, scale: Scale) -> bool:
@@ -108,8 +116,8 @@ def _model_units(
         for identity, state, revision in db.execute(runs.limit(request.capacity + 1))
     }
     existing = len(home) + sum(item.current_run_id is None for item in active)
-    if existing + request.count + request.reserve > request.capacity:
-        raise invalid_design("Increase capacity or reduce the proposed runs or reserve.")
+    # The limited home map can omit bound runs only when over capacity. Refuse before lookup.
+    free_slots(request, existing)
     eligible = [
         item
         for item in active
@@ -176,9 +184,8 @@ def load_snapshot(
             raise invalid_design("Supply every current category label exactly once.")
     existing, eligible, active, home = _model_units(db, experiment, request)
     plan = current_analysis_plan(db, experiment)
-    if plan is not None and any(
-        item.stratum and item.factor_id in ids for item in plan.factor_codings
-    ):
+    codings = plan.factor_codings if plan is not None else ()
+    if any(item.stratum and item.factor_id in ids for item in codings):
         raise invalid_design("A split-plot analysis plan requires a separate whole-plot design.")
     if isinstance(request, SizingRequest):
         return etag, PlanningSnapshot()
@@ -186,6 +193,10 @@ def load_snapshot(
         raise invalid_design("A follow-up requires an existing treatment or control.")
     if plan is None:
         raise invalid_design("Pin an analysis plan before comparing designs.")
+    categories = {item.factor_id for item in codings if item.coding == "categories"}
+    categorical = tuple(
+        factors[axis.factor_id].name for axis in request.factors if axis.factor_id in categories
+    )
 
     epoch = read_catalog_epoch(db)
     cells = {}
@@ -256,5 +267,10 @@ def load_snapshot(
         cells,
     )
     return etag, PlanningSnapshot(
-        existing, tuple(rows), scale, evidence, active[-1].position + 1 if active else 1
+        existing,
+        tuple(rows),
+        scale,
+        evidence,
+        active[-1].position + 1 if active else 1,
+        categorical,
     )

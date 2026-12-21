@@ -140,6 +140,30 @@ def test_missing_replicate_is_repaired_even_when_its_setting_has_a_value(study):
     assert repair["metrics"]["worst_loss_power"] == preview["baseline"]["power"]
 
 
+@pytest.mark.parametrize("study", ["quadratic"], indirect=True)
+def test_repair_distinguishes_lost_center_and_treatment_at_the_same_setting(study):
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    factor = _planner_request(study.client, study.experiment_id)["term"][0]
+    midpoint = {"unit_id": units[3]["id"], "factor_id": factor, "kind": "planned"}
+    study.write("PUT", "/conditions", {"assignments": [{**midpoint, "value_numeric": "6"}]})
+    with Session(study.engine) as db, db.begin():
+        for run_id in study.run_ids[2:]:
+            _lose_value(db, run_id)
+    study.refresh(study.run_ids)
+    response = _repair(study, count=3, centers=2)
+    assert response.status_code == 200, response.text
+    preview = response.json()
+    assert preview["missing_unit_ids"] == [units[2]["id"], units[3]["id"]]
+    repair = next(p for p in preview["proposals"] if p["key"] == "repair")
+    assert sorted((r["settings"][factor], r["center"]) for r in repair["runs"]) == [
+        ("6", False),
+        ("6", True),
+        ("6", True),
+    ]
+    assert repair["efficiency"]["fixed_count"] == 4
+    assert repair["efficiency"]["added_count"] == 1
+
+
 def test_repair_requires_current_results_only_for_selected_model_runs(study):
     response = _repair(study)
     assert response.status_code == 422
