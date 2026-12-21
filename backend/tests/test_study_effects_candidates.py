@@ -498,7 +498,7 @@ def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, u
         (0, 8.0761, -0.9906870917, 4.0185390863),
     ],
 )
-def test_constrained_search_finds_the_better_interior_setting(
+def test_constrained_search_finds_the_negative_optimum_on_an_interior_tie(
     prepared_studies, offset, upper, setting, estimate
 ):
     fit, _, _ = _quadratic_limit(prepared_studies, offset, upper)
