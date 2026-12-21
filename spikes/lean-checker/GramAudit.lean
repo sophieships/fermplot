@@ -5,14 +5,20 @@ open Spike Spike.Linear
 private def two : Mat 4 2 Rat := fun i => (#v[1, if i.val < 2 then -1 else 1]).get
 private def cert : Claim 2 :=
   ⟨⟨4, fun i j => if i = j then 1 else 0⟩, (#v[2,1]).get, 4, 2, 1, 2⟩
-private def assess (c : Claim 2) := fit two (#v[0,2,2,4]).get .effect (#v[0,2]).get none c
+private def assess (c : Claim 2) (l : Option Threshold := none) (kind : Target := .effect) :=
+  fit two (#v[0,2,2,4]).get kind (#v[0,2]).get l c
 
 theorem fit_ok : assess cert = .accept := by decide +kernel
 theorem false_zero : assess { cert with variance := 0 } = .reject := by decide +kernel
+example : assess cert (some ⟨.lower,0,⟨1,1⟩⟩) = .accept := by decide +kernel
+example : assess cert (some ⟨.lower,0,⟨1,2⟩⟩) = .unresolved := by decide +kernel
+example : assess cert none .prediction = .reject := by decide +kernel
 
 private def same : Mat 2 2 Rat := fun _ _ => 1
 theorem identifiable : contrast same (#v[1,1]).get
     (.weights (#v[1/2,0]).get (#v[1/2,1/2]).get) = true := by decide +kernel
+example : contrast same (#v[1,1]).get
+    (.weights (#v[1/2,0]).get (#v[1,0]).get) = false := by decide +kernel
 theorem confounded : contrast same (#v[1,-1]).get
     (.alias (#v[1,-1]).get) = true := by decide +kernel
 

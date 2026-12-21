@@ -31,7 +31,7 @@ private def fits : IO Unit := do
   test "no columns" "effect-v1 r u 2 0 none 1 2" "1 5 5/2 0 0" .reject
   test "ragged row" (base.dropEnd 2).toString proof .reject
   test "trailing entry" base (proof ++ " 0") .reject
-  expect "column permutation" base ((base.replace "intercept x" "x intercept") ++ " " ++ proof) .reject
+  expect "stale column labels" base ((base.replace "intercept x" "x intercept") ++ " " ++ proof) .reject
   test "rebuilt echo with changed X" (base.replace "1 -1 0" "1 0 0") proof .reject
   test "rebuilt echo with changed y" (base.replace "1 -1 0" "1 -1 1") proof .reject
   test "wrong contrast value" base "4 1 0 0 1 2 1 4 2 1 1999817/1000000" .reject
@@ -43,6 +43,11 @@ private def fits : IO Unit := do
   let c := matrix ++ "5 0 -1 6 2 1/2 5"
   let d := matrix ++ "1099511627781 0 -1 6 2 1/2 1099511627781"
   test "unshifted fit" (design ++ "none" ++ original) c .accept
+  let swapped := "prediction-v1 r u 6 3 xx x k 0 0 1 none 1 -1 1 3 1 -1 1 5 0 0 1 4 0 0 1 6 1 1 1 3 1 1 1 5"
+  let reordered := "4 3 0 -2 0 1 0 -2 0 2 "
+  test "reordered design and query" swapped (reordered ++ "-1 0 5 6 2 1/2 5") .accept
+  test "stale inverse after reordering" swapped (matrix ++ "-1 0 5 6 2 1/2 5") .reject
+  test "stale coefficients after reordering" swapped (reordered ++ "5 0 -1 6 2 1/2 5") .reject
   test "shifted fit" (design ++ "none" ++ shifted) d .accept
   test "shifted false zero" (design ++ "none" ++ shifted) (d.replace "6 2 1/2" "0 0 1/2") .reject
   test "variance collapse" (design ++ "none" ++ shifted) (d.replace "6 2 1/2" "6 0 1/2") .reject
@@ -101,6 +106,7 @@ private def surfaces : IO Unit := do
   test "noisy centers" noisy noisyCert .accept
   test "stale RSS with same beta" noisy (inv ++ poly ++ clean) .reject
   test "noisy strict pass" (noisy.replace "none" "upper 101/10 1 1") noisyCert .accept
+  test "noisy lower limit" (noisy.replace "none" "lower 99/10 1 1") noisyCert .accept
   test "leverage changes result" (noisy.replace "none" "upper 1009/100 1 1") noisyCert .reject
   test "noisy straddle" (noisy.replace "none" "upper 101/10 1 2") noisyCert .unresolved
   let asymmetric := "peak-v1 m u 15 A x B y C z 0 1/4 0 1/2 0 3/4 none " ++
