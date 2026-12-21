@@ -13,6 +13,7 @@ from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import versioned_etag
 from app.models.domain import (
+    Experiment,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
     FactorDefinitionVersion,
@@ -20,6 +21,7 @@ from app.models.domain import (
     experiment_editable,
 )
 from app.schemas.design_planner import PlannerRequest
+from app.schemas.design_sizing import SizingRequest
 from app.schemas.prepared_study import PreparedCell, PreparedSelection
 from app.services.analysis_plans import current_analysis_plan
 from app.services.effects.retained.queries import active_factors
@@ -72,29 +74,30 @@ def _missing(cell: PreparedCell, scale: Scale) -> bool:
 
 
 def _model_units(
-    db: Session, workspace_id: UUID, experiment_id: UUID, request: PlannerRequest
+    db: Session, experiment: Experiment, request: PlannerRequest | SizingRequest
 ) -> tuple[int, list[ExperimentDesignUnit]]:
     unit = ExperimentDesignUnit
-    active = db.scalars(
-        select(unit)
-        .where(
-            unit.workspace_id == workspace_id,
-            unit.experiment_id == experiment_id,
-            unit.retired_at.is_(None),
-        )
-        .order_by(unit.position, unit.id)
-    ).all()
-    home = {
-        identity: state
-        for identity, state in db.execute(
-            select(Run.id, Run.status)
-            .where(
-                Run.workspace_id == workspace_id,
-                Run.experiment_id == experiment_id,
+    planned = select(unit).where(
+        unit.workspace_id == experiment.workspace_id,
+        unit.experiment_id == experiment.id,
+        unit.retired_at.is_(None),
+    )
+    runs = select(Run.id, Run.status).where(
+        Run.workspace_id == experiment.workspace_id,
+        Run.experiment_id == experiment.id,
+    )
+    if isinstance(request, SizingRequest):
+        occupied = db.execute(select(planned.exists() | runs.exists())).scalar_one()
+        if experiment.status != ExperimentStatus.PLANNED or occupied:
+            raise invalid_design(
+                "Use a planned experiment without active planned units or home runs."
             )
-            .limit(request.capacity + 1)
-        )
-    }
+        return 0, []
+    if not experiment_editable(experiment.status):
+        raise invalid_design("Select a planned or active experiment.")
+
+    active = db.scalars(planned.order_by(unit.position, unit.id)).all()
+    home = {identity: state for identity, state in db.execute(runs.limit(request.capacity + 1))}
     existing = len(home) + sum(item.current_run_id is None for item in active)
     if existing + request.count + request.reserve > request.capacity:
         raise invalid_design("Increase capacity or reduce the proposed runs or reserve.")
@@ -117,7 +120,7 @@ def _model_units(
 
 
 def load_snapshot(
-    db: Session, workspace_id: UUID, experiment_id: UUID, request: PlannerRequest
+    db: Session, workspace_id: UUID, experiment_id: UUID, request: PlannerRequest | SizingRequest
 ) -> tuple[str, PlanningSnapshot]:
     """Count each active slot or unbound home run once and load only eligible responses."""
     experiment = visible_experiment(db, workspace_id, experiment_id)
@@ -126,14 +129,15 @@ def load_snapshot(
     ids = [axis.factor_id for axis in request.factors]
     if set(ids) - factors.keys():
         raise NotVisible()
+    response_id = request.response_id if isinstance(request, PlannerRequest) else None
     scale = None
-    if request.response_id is not None:
+    if response_id is not None:
         response = ExperimentResponseDefinition
         scale = db.scalar(
             select(response.analysis_scale).where(
                 response.workspace_id == workspace_id,
                 response.experiment_id == experiment_id,
-                response.id == request.response_id,
+                response.id == response_id,
                 response.retired_at.is_(None),
             )
         )
@@ -141,15 +145,12 @@ def load_snapshot(
             raise NotVisible()
     if set(ids) != factors.keys() or any(item.kind != "numeric" for item in factors.values()):
         raise invalid_design("Select all active factors. Each must be numeric.")
+    existing, eligible = _model_units(db, experiment, request)
     plan = current_analysis_plan(db, experiment)
     if plan is not None and any(
         item.stratum and item.factor_id in ids for item in plan.factor_codings
     ):
         raise invalid_design("A split-plot analysis plan requires a separate whole-plot design.")
-    if not experiment_editable(experiment.status):
-        raise invalid_design("Select a planned or active experiment.")
-
-    existing, eligible = _model_units(db, workspace_id, experiment_id, request)
     if not eligible:
         if existing or experiment.status != ExperimentStatus.PLANNED:
             raise invalid_design("A follow-up requires an existing treatment or control.")
@@ -158,19 +159,19 @@ def load_snapshot(
     cells = {}
     conditions = {}
     bound = [item.current_run_id for item in eligible if item.current_run_id is not None]
-    if request.response_id is not None and bound:
+    if response_id is not None and bound:
         study = prepare_cohort(
             db,
             workspace_id,
             experiment_id,
             PreparedSelection(
                 run_ids=bound,
-                response_ids=[request.response_id],
+                response_ids=[response_id],
             ),
         )
         for run in study.rows:
             assert run.unit is not None
-            cells[run.unit.id] = response_cell(run, request.response_id)
+            cells[run.unit.id] = response_cell(run, response_id)
             conditions[run.unit.id] = run.unit.conditions
     conditions.update(
         read_unit_conditions(

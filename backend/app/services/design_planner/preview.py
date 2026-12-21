@@ -145,8 +145,8 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         raise invalid_design("Include at least two non-center runs.")
     axes = request.factors
     ids = [axis.factor_id for axis in axes]
-    interaction = tuple(ids.index(identity) for identity in request.interaction_factor_ids)
-    term = tuple(sorted(ids.index(identity) for identity in request.term))
+    interaction = request.term_indices(request.interaction_factor_ids)
+    term = request.term_indices(request.term)
     terms = model_terms(len(axes), request.model, interaction)
     column = 1 + terms.index(term)
     grid = prediction_points(len(axes), request.model)
@@ -251,7 +251,7 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         proposals.append(
             PlannerProposal(
                 key=key,
-                runs=run_sheet(request, points),
+                runs=run_sheet(request, points, range(runs + 1, request.count + 1)),
                 metrics=stats,
                 efficiency=bounds,
                 shared_settings=shared,

@@ -45,6 +45,9 @@ Require `existing_count + count + reserve ≤ capacity ≤ 500` and a storable
 joint midpoint on the grid for any centers. Initial designs need at least
 two non-center runs. A follow-up can add a single observation or only centers.
 
+Only the reserved center runs carry the center role. Repeats, foldovers and
+repairs keep their treatment role even at the new ranges’ joint midpoint.
+
 Withhold scores if any factor lacks two distinct planned non-center values
 across the original design and additions. Each original model unit must have
 complete planned settings within the requested ranges and use the current

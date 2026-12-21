@@ -26,10 +26,12 @@ from tests.source_file_split_fixtures import _split
 from tests.unit_resolution_support import keyed, mapping_for
 from tests.upload_fixtures import (
     PLAIN_CSV,
+    _approved_revision,
     _ingest,
     _plain_upload,
     _profile,
     _staged,
+    metric_rule,
     other_session,
     other_workspace,
 )
@@ -148,6 +150,36 @@ def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, cli
             .where(MeasurementRaw.data_source_id == source["source_id"])
         ).all()
     assert named and all(column == shown for column, shown in named)
+
+
+def test_only_the_checked_dasgip_mapping_reuses_its_abbreviated_vessel_headers(profiling, client):
+    headers = profiling.session()
+    example, revision, filename, content = _approved_skeleton(client, headers, "dasgip-53-columns")
+    changed = profile_library.entry("dasgip-53-columns").profile.layout.model_dump(mode="json")
+    changed["columns"][2]["series"], changed["columns"][3]["series"] = "MUTs", "FLSCN8_AOX1"
+    _, edited = _approved_revision(
+        client,
+        headers,
+        example,
+        changed,
+        name="Edited assignments",
+        channels={"pH process process value / pHFLSCN11.PV [pH]": metric_rule("ph", "pH")},
+    )
+    later = _staged(client, headers, filename, content + b"\n")
+    inspected = client.get(f"/api/source-files/{later}/inspection", headers=headers)
+    assert {
+        row["profile"]["revision"]["id"]: row["kind"] for row in inspected.json()["matches"]
+    } == {revision: "exact", edited: "series_review"}
+    uploaded = _plain_upload(
+        client,
+        headers=keyed(headers),
+        content=content + b"\n",
+        filename=filename,
+        source_profile_revision_id=revision,
+    )
+    assert uploaded.status_code == 202, uploaded.text
+    _ingest()
+    assert source_state(uploaded.json()["job_id"])["job"] == ("completed", None, None)
 
 
 @pytest.mark.parametrize("series", ["FLSCN11", "FLSCN8_AOX1", "MUTs", "XUMP–"])

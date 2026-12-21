@@ -288,7 +288,10 @@ def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(
     staged_id = _staged(client, one_sheet(sheet), filename="vessels.xlsx")
     layout = {"layout_profile": profile}
     if read_under == "revision":
-        example = _staged(client, one_sheet(example_sheet), filename="example.xlsx")
+        if shape == "labels":
+            example = staged_id
+        else:
+            example = _staged(client, one_sheet(example_sheet), filename="example.xlsx")
         reviewed = {**profile, "series": {"select": "A01"}}
         _, revision_id = _approved_revision(client, {}, example, reviewed)
         layout = {"source_profile_revision_id": revision_id}
