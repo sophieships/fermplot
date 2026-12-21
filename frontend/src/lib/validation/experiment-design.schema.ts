@@ -9,17 +9,18 @@ export const ConditionKindSchema = z.enum(['planned', 'recorded']);
 const PositionSchema = z.number().int().min(1).max(2147483647);
 const ShortTextSchema = z.string().trim().max(120).nullable();
 
-function isConditionDecimal(value: string): boolean {
+/** Integer multiples of 10⁻¹⁸ keep range and increment checks exact. */
+export function scaledConditionDecimal(value: string): bigint | null {
   const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(value);
-  if (!match || value.length > 80) return false;
+  if (!match || value.length > 80) return null;
   const fraction = match[3] ?? match[4] ?? '';
   const coefficient = `${match[2] ?? ''}${fraction}`.replace(/^0+/, '') || '0';
   const exponent = Number(match[5] ?? 0) - fraction.length;
   const fractionalPlaces = Math.max(-exponent, 0);
   const integerPlaces = Math.max(coefficient.length + exponent, 0);
-  return (
-    Number.isFinite(exponent) && fractionalPlaces <= 18 && integerPlaces + fractionalPlaces <= 38
-  );
+  if (!Number.isFinite(exponent) || fractionalPlaces > 18 || integerPlaces + fractionalPlaces > 38)
+    return null;
+  return BigInt(match[1] + coefficient) * BigInt(10) ** BigInt(18 + exponent);
 }
 export const ConditionDecimalSchema = z
   .string()
@@ -27,7 +28,7 @@ export const ConditionDecimalSchema = z
   .min(1)
   .max(80)
   .refine(
-    isConditionDecimal,
+    (value) => scaledConditionDecimal(value) !== null,
     'Use a finite decimal with at most 38 total digits and 18 decimal places.'
   );
 export const PlannedUnitSchema = z.object({

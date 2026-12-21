@@ -373,16 +373,19 @@ class APIClient {
     endpoint: string,
     config: RequestConfig = {}
   ): Promise<ConditionalGetResult<T>> {
+    return this.requestWithEtag<T>(endpoint, { ...config, method: 'GET' });
+  }
+
+  async requestWithEtag<T>(
+    endpoint: string,
+    config: RequestConfig
+  ): Promise<ConditionalGetResult<T>> {
     const { schema, ...rest } = config;
-    return this.send<ConditionalGetResult<T>>(
-      endpoint,
-      { ...rest, method: 'GET' },
-      async (response) => {
-        const etag = strongEntityTag(response.headers.get('etag'));
-        if (response.status === 304) return { notModified: true, etag };
-        return { notModified: false, data: await parseResponse<T>(response, schema), etag };
-      }
-    );
+    return this.send<ConditionalGetResult<T>>(endpoint, rest, async (response) => {
+      const etag = strongEntityTag(response.headers.get('etag'));
+      if (response.status === 304) return { notModified: true, etag };
+      return { notModified: false, data: await parseResponse<T>(response, schema), etag };
+    });
   }
 
   private json<T>(
