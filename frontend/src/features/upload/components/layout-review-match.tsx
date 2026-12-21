@@ -28,10 +28,7 @@ function NewHeaders({ match }: { match: SourceProfileMatch }) {
   );
 }
 
-/**
- * The profiles a staged file matches, all exactly or all in part. One match is offered as
- * it is; of several, a person picks one.
- */
+/** Offer a single matching profile or ask the user to choose among several. */
 export function LayoutReviewMatch({
   matches,
   busy,
@@ -53,7 +50,7 @@ export function LayoutReviewMatch({
 }) {
   const [only] = matches.length === 1 ? matches : [];
   const [picked, setPicked] = useState<SourceProfileMatch | null>(only ?? null);
-  const exact = matches[0]?.kind === 'exact';
+  const exact = (picked ?? matches[0])?.kind === 'exact';
   const { scopeKey } = useCurrentUser();
   const profile = exact ? picked?.profile : undefined;
   const revision = useSourceProfileRevision(profile?.id, profile?.revision.id);
@@ -77,12 +74,17 @@ export function LayoutReviewMatch({
         : previewReason({ preview, unitMissing: null });
 
   function takeMatch() {
-    if (picked?.kind === 'partial') onExtend(picked.profile);
+    if (picked && !exact) onExtend(picked.profile);
     else if (profile && revision.data)
       onUpload(profile.revision.id, fileKindOf(revision.data.layout));
   }
 
-  const heading = exact ? 'Matching profile' : 'Partly matching profile';
+  const review = matches.some((match) => match.kind === 'series_review');
+  const heading = review
+    ? 'Review profile'
+    : exact
+      ? 'Matching profile'
+      : 'Partly matching profile';
   return (
     <section aria-labelledby="layout-match-heading" className="mt-6 space-y-4">
       <h3 id="layout-match-heading" className="text-lg font-medium">
@@ -125,7 +127,15 @@ export function LayoutReviewMatch({
         />
       ) : null}
       <ReasonedButton
-        label={exact ? (busy ? 'Uploading…' : 'Upload') : 'Review new columns'}
+        label={
+          exact
+            ? busy
+              ? 'Uploading…'
+              : 'Upload'
+            : review
+              ? 'Review columns'
+              : 'Review new columns'
+        }
         busy={busy}
         reason={blockedReason ?? reason}
         onClick={takeMatch}

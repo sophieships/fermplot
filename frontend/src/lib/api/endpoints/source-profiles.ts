@@ -22,6 +22,7 @@ export type PinnedSource = Schemas['SourceProfilePinnedSource'];
 /** A layout and channel rules proposed on a staged example file, previewed in its zone. */
 export interface SourceProfileProposal {
   source_file_id: string;
+  sample_order?: Schemas['SampleOrder'] | null;
   timezone: string | null;
   layout: LayoutFields;
   channels: ChannelRules;
