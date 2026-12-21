@@ -33,10 +33,10 @@ from app.services.balance.kernel import (
     RefusalReason,
     Series,
     WeightOverDensity,
+    event_in_window,
     independent_mass_basis,
     mass_closure,
 )
-from app.services.balance.kernel.reading import event_in_window
 from app.services.balance.run_facts import (
     BottleReversal,
     RunFacts,
