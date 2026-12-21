@@ -36,6 +36,12 @@ pytestmark = pytest.mark.integration
 HISTORY = "/design-proposals/history"
 
 
+def _assert_stale_review(result):
+    assert result.status_code == 409, result.text
+    assert result.json()["detail"]["code"] == "inputs_changed"
+    assert "Retry-After" not in result.headers
+
+
 def _no_publication(study, headers):
     assert _etag(study.client, study.experiment_id) == headers["If-Match"]
     assert study.client.get(study.root + HISTORY).json()["total"] == 0
@@ -77,9 +83,7 @@ def test_design_rejects_substitutions_and_requires_the_reviewed_revision(plannin
         {"term": [request["factors"][1]["factor_id"]]},
     ):
         changed = {**body, "request": {**request, **patch}}
-        result = client.post(path, json=changed, headers=headers)
-        assert result.status_code == 409, result.text
-        assert result.json()["detail"]["code"] == "inputs_changed"
+        _assert_stale_review(client.post(path, json=changed, headers=headers))
     assert (
         client.post(path, json=body, headers={"If-Match": headers["If-Match"]}).status_code == 422
     )
@@ -100,16 +104,13 @@ def test_mixed_adoption_requires_the_reviewed_labels_identity_and_direction(plan
     category = request["categorical"]
     reversed_pair = {**request, "categorical": {**category, "pair": ["1", "01"]}}
     changed = client.post(path, json={**body, "request": reversed_pair}, headers=headers)
-    assert changed.status_code == 409
-    assert changed.json()["detail"]["code"] == "inputs_changed"
+    _assert_stale_review(changed)
     edit = {"factors": [{"id": category["factor_id"], "levels": ["1", "01", "2"]}]}
     assert _design_edit(client, experiment, "factors", edit).status_code == 200
     before = _counts(engine)
     assert client.post(path, json=body, headers=headers).status_code == 412
     headers["If-Match"] = _etag(client, experiment)
-    stale = client.post(path, json=body, headers=headers)
-    assert stale.status_code == 409
-    assert stale.json()["detail"]["code"] == "inputs_changed"
+    _assert_stale_review(client.post(path, json=body, headers=headers))
     assert _counts(engine) == before
     assert client.get(f"/api/experiments/{experiment}" + HISTORY).json()["total"] == 0
 
@@ -158,9 +159,7 @@ def test_adoption_rechecks_the_reviewer_and_scopes_history(
     _, _, viewed, _ = _planner_preview(client, experiment, request)
     assert client.post(path, json=body, headers=headers).status_code == 403
     api_client(principal=scalar_fixture.actor, client=client)
-    refused = client.post(path, json=viewed, headers=headers)
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "inputs_changed"
+    _assert_stale_review(client.post(path, json=viewed, headers=headers))
     saved = client.post(path, json=body, headers=headers)
     assert saved.status_code == 200, saved.text
     foreign = _planner_request(client, _planner_experiment(client))
@@ -209,18 +208,24 @@ def test_budget_and_live_role_checked_after_preparation_even_without_results(
 
     monkeypatch.setattr(experiment_planner, "prepare_adoption", intervene)
     refused = client.post(path, json=body, headers=headers)
-    assert refused.status_code == (409 if change == "capacity" else 403), refused.text
+    if change == "capacity":
+        _assert_stale_review(refused)
+    else:
+        assert refused.status_code == 403, refused.text
     assert _etag(client, experiment) == headers["If-Match"]
     assert client.get(f"/api/experiments/{experiment}/design-units").json()["total"] == 0
 
 
 @pytest.mark.core
-def test_response_drift_between_preparation_and_lock_then_republication(study, monkeypatch):
-    study.refresh(study.run_ids)
+@pytest.mark.parametrize(("published", "retry_after"), [(True, "1"), (False, None)])
+def test_run_drift_between_preparation_and_lock_only_hints_retry_for_capture_races(
+    study, monkeypatch, published, retry_after
+):
     client, experiment = study.client, study.experiment_id
-    request = _planner_request(
-        client, experiment, response_id=study.effects()["response_id"], capacity=10
-    )
+    request = _planner_request(client, experiment, capacity=10)
+    if published:
+        study.refresh(study.run_ids)
+        request["response_id"] = study.effects()["response_id"]
     path, headers, body, _ = _planner_preview(client, experiment, request)
     prepare = experiment_planner.prepare_adoption
 
@@ -234,11 +239,12 @@ def test_response_drift_between_preparation_and_lock_then_republication(study, m
         result = client.post(path, json=body, headers=headers)
         assert result.status_code == 409, result.text
         assert result.json()["detail"]["code"] == "inputs_changed"
-        assert result.headers["Retry-After"] == "1"
+        assert result.headers.get("Retry-After") == retry_after
     _no_publication(study, headers)
-    assert client.post(path, json=body, headers=headers).status_code == 409
-    study.refresh(study.run_ids[:1])
-    assert client.post(path, json=body, headers=headers).status_code == 409
+    _assert_stale_review(client.post(path, json=body, headers=headers))
+    if published:
+        study.refresh(study.run_ids[:1])
+        _assert_stale_review(client.post(path, json=body, headers=headers))
     _no_publication(study, headers)
     _, _, refreshed, _ = _planner_preview(client, experiment, request)
     assert client.post(path, json=refreshed, headers=headers).status_code == 200

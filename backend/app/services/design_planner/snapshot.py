@@ -55,6 +55,7 @@ class PlanningSnapshot:
     evidence: DecisionEvidence | None = None
     next_position: int = 1
     categorical_factors: tuple[str, ...] = ()
+    added_model_factors: tuple[str, ...] | None = None
 
 
 def invalid_design(message: str) -> Refusal:
@@ -207,6 +208,7 @@ def load_snapshot(
     categorical = tuple(
         factors[axis.factor_id].name for axis in request.factors if axis.factor_id in categories
     )
+    selected = {item.factor_id for item in codings if item.model_factor}
 
     epoch = read_catalog_epoch(db)
     cells = {}
@@ -282,5 +284,8 @@ def load_snapshot(
         scale,
         evidence,
         active[-1].position + 1 if active else 1,
-        categorical,
+        categorical_factors=categorical,
+        added_model_factors=(
+            tuple(factors[i].name for i in ids if i not in selected) if selected else None
+        ),
     )

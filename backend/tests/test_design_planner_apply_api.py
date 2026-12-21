@@ -28,6 +28,39 @@ pytestmark = pytest.mark.integration
 HISTORY = "/design-proposals/history"
 
 
+@pytest.mark.parametrize("study", ["screening"], indirect=True)
+def test_adoption_explains_and_preserves_the_model_changes_it_makes(study):
+    client, experiment = study.client, study.experiment_id
+    request = _planner_request(client, experiment, capacity=10)
+    dose, feed = [axis["factor_id"] for axis in request["factors"]]
+    document = {
+        "schema_version": 1,
+        "effects_model": "main_effects",
+        "model_factor_ids": [dose],
+        "factor_codings": [{"factor_id": dose, "coding": "categories"}],
+    }
+    study.write("PUT", "/analysis-plan", {"document": document, "reason": "Compare dose levels"})
+    before = _read(client, experiment)["current"]
+    preview = client.post(study.root + "/design-proposals/preview", json=request).json()
+    warnings = preview["warnings"]
+    assert any("Adoption" in w and "numeric" in w and "Dose" in w for w in warnings)
+    assert any("all active factors" in w and "Feed" in w for w in warnings)
+    assert _read(client, experiment)["current"] == before
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    assert body["digest"] == preview["digest"]
+    saved = client.post(path, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    [record] = client.get(study.root + HISTORY).json()["designs"]
+    assert record["warnings"] == warnings
+    current, previous = _read(client, experiment)["revisions"][:2]
+    assert previous == before
+    assert not current["document"].get("model_factor_ids")
+    assert {row["factor_id"]: row["coding"] for row in current["document"]["factor_codings"]} == {
+        dose: "number",
+        feed: "number",
+    }
+
+
 @pytest.mark.core
 def test_initial_sheet_saves_once_with_exact_order_roles_and_precision(planning):
     client, engine, actor = planning

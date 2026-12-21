@@ -192,7 +192,14 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         )
     if snapshot.categorical_factors:
         names = ", ".join(snapshot.categorical_factors)
-        warnings.append(f"Scores assume numeric coding. The plan uses categories for {names}.")
+        warnings.append(
+            f"Adoption switches to numeric coding. The plan uses categories for {names}."
+        )
+    if snapshot.added_model_factors is not None:
+        message = "Adoption replaces the selected model factors with all active factors."
+        if snapshot.added_model_factors:
+            message += f" The model will include {', '.join(snapshot.added_model_factors)}."
+        warnings.append(message)
     ids = request.factor_ids()
     missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
     return PlannerPreview(
