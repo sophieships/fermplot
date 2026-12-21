@@ -3,6 +3,14 @@ import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import type { PreparedBatch } from '../lib/design-drafts';
 import type { useStudyCommand } from './use-study-command';
 
+function affectsControl(batch: DesignBatch) {
+  if ('assignments' in batch) return batch.assignments.some((item) => item.kind === 'planned');
+  if ('factors' in batch) return batch.factors.some((item) => !item.id || 'retire' in item);
+  return batch.units.some(
+    (item) => 'retire' in item || (item.id ? 'sample_role' in item : item.sample_role === 'control')
+  );
+}
+
 /** Captures the draft revision and submits a prepared batch without replacing pending work. */
 export function useDesignBatchEditor<T, TBody extends DesignBatch>(
   command: ReturnType<typeof useStudyCommand<T, TBody>>,
@@ -28,7 +36,8 @@ export function useDesignBatchEditor<T, TBody extends DesignBatch>(
     const fresh = await command.submit(
       command.pending?.body ?? prepared.body!,
       draftEtag,
-      prepared.labels
+      prepared.labels,
+      prepared.body && affectsControl(prepared.body) ? prepared.body : undefined
     );
     if (!fresh) return null;
     setEditing(false);

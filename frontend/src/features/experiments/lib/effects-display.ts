@@ -1,5 +1,10 @@
-import type { ResponseEffects, WithheldReason } from '@/lib/api/endpoints/study-results';
+import type {
+  EffectsFit,
+  ResponseEffects,
+  WithheldReason,
+} from '@/lib/api/endpoints/study-results';
 import { formatMeasurementValue } from '@/lib/format-measurement';
+import { compareLevelOrder } from '@/lib/level-order';
 import { humanizeCode } from '@/lib/status';
 
 export const WITHHELD_TEXT: Record<WithheldReason, string> = {
@@ -31,4 +36,19 @@ export const percent = (fraction: number) => `${formatMeasurementValue(100 * fra
 export function termLabel(factors: readonly string[]) {
   if (factors.length === 2 && factors[0] === factors[1]) return `${factors[0]}²`;
   return factors.length ? factors.join(' × ') : 'Block';
+}
+
+export function settingFactors(fit: EffectsFit) {
+  return fit.setting_factors ?? fit.factors;
+}
+
+export function factorLevels(fit: EffectsFit, factor: string) {
+  const levels = fit.margins.flatMap((margin) =>
+    margin.factor === factor && margin.level !== null ? [margin.level] : []
+  );
+  if (levels.length) return levels;
+  // Excluded factors still define the observed settings for plots and prediction.
+  const index = settingFactors(fit).indexOf(factor);
+  const planned = new Set(fit.design_points.map((point) => point.levels[index]));
+  return [...planned].sort(compareLevelOrder);
 }

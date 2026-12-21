@@ -30,6 +30,9 @@ class ActiveFactor:
     name: str
     version: int
     kind: str = "categorical"
+    version_id: UUID | None = None
+    unit_id: UUID | None = None
+    levels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,9 +336,14 @@ def select_effects_model(
     factors: Sequence[ActiveFactor],
     model: EffectsModel | None,
     factor_strata: Mapping[UUID, FactorStratum] | None = None,
+    model_factor_ids: Collection[UUID] = (),
+    interaction_factor_ids: Collection[UUID] = (),
 ) -> StudyEffectsDesign | None:
     """Select a model on the admitted design units."""
     if design.refusal is not None or design.units is None:
+        return None
+    if (set(model_factor_ids) | set(interaction_factor_ids)) - {factor.id for factor in factors}:
+        design.refusal = EffectsRefusal(reason="model_factor_unavailable")
         return None
     names = [factor.name for factor in factors]
     return StudyEffectsDesign(
@@ -344,6 +352,10 @@ def select_effects_model(
         model,
         numeric_factors=design.numeric_factors,
         shape=design.shape,
+        model_factors=[factor.name for factor in factors if factor.id in model_factor_ids],
+        interaction_factors=[
+            factor.name for factor in factors if factor.id in interaction_factor_ids
+        ],
         factor_strata=(
             {
                 factor.name: factor_strata[factor.id]
@@ -364,13 +376,14 @@ def effects_suggestions(
     codings: Mapping[UUID, FactorCoding],
     *,
     planned_units: Sequence[StudyUnit],
+    model_factor_ids: Collection[UUID],
 ) -> tuple[EffectsModelSuggestion | None, frozenset[str] | None]:
     """Suggest terms and default factor codings from the design units."""
     design = prepare_effects_design(
         runs, factors, unit_symbols, None, codings, planned_units=planned_units
     )
     selection = (
-        select_effects_model(design, factors, None)
+        select_effects_model(design, factors, None, model_factor_ids=model_factor_ids)
         if design.units is not None and len(design.units) > 0
         else None
     )

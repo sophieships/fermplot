@@ -28,6 +28,7 @@ import {
 import { ConditionDraftEditor } from './condition-draft-editor';
 import { ConditionEvidence } from './condition-evidence';
 import { ConditionPaste } from './condition-paste';
+import { ControlChangeReview } from './control-change-review';
 import {
   DesignCommandFeedback,
   DesignPageNav,
@@ -370,6 +371,7 @@ export function DesignConditionsPanel({
                       />
                     )}
                   </DesignCommandFeedback>
+                  <ControlChangeReview review={command.controlReview} />
                   <DesignSaveActions
                     busy={command.busy}
                     pending={Boolean(command.pending)}

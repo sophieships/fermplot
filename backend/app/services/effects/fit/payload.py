@@ -95,6 +95,9 @@ def fit_payload(
         power=effects.power,
         screening=effects.screening,
         factors=list(effects.factors),
+        setting_factors=(
+            list(effects.setting_factors) if effects.setting_factors != effects.factors else []
+        ),
         factor_coding={
             name: coding.model_copy(update={"unit": factor_units[name]})
             if isinstance(coding, EffectsNumericCoding)
@@ -121,6 +124,7 @@ def fit_payload(
             for term in effects.terms
         ],
         omitted_interactions=list(effects.omitted_interactions),
+        omitted_main_effects=list(effects.omitted_main_effects),
         cells=[_cell_payload(cell) for cell in effects.cells],
         interaction_means=[
             EffectsInteractionMeans(

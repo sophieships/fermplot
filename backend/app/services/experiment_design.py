@@ -6,7 +6,7 @@ from typing import Any, NoReturn, cast
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
-from sqlalchemy import func, null
+from sqlalchemy import func, null, select
 from sqlalchemy.orm import Session
 
 from app.auth import workspace_not_found
@@ -21,7 +21,8 @@ from app.models.domain import (
     FactorDefinitionVersion,
     Unit,
 )
-from app.services.analysis_plans import ensure_analysis_plan
+from app.models.effects_captures import ExperimentConfirmation
+from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_delegated_draft,
@@ -154,7 +155,9 @@ def _capacity(
         raise Refusal(RefusalKind.CONFLICT, "experiment_capacity_exceeded", limit=maximum)
 
 
-def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+def edit_factors(
+    db: Session, context: CommandContext, experiment_id: UUID, capture: CaptureControl
+) -> CommandResult:
     """Apply explicit factor upserts and retirements, preserving pinned versions."""
     experiment = _locked_experiment(db, context, experiment_id)
     items = context.request.body["factors"]
@@ -242,6 +245,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
     if conflicting is not None:
         _batch_error("/factors", "duplicate_name")
     change_id = uuid4()
+    control = capture(experiment) if changes else None
     now = utc_now()
     # The partial name index is immediate; temporary retirement permits atomic name swaps.
     for row, _, _ in changes:
@@ -280,7 +284,9 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
             db.add(version)
         after[str(row.id)] = {**content, "position": position, "version_id": str(version.id)}
     if after:
-        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
+        ensure_analysis_plan(
+            db, experiment, context.request.operation, change_id=change_id, control_change=control
+        )
     return publish_experiment_change(
         db,
         context,
@@ -291,7 +297,24 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
     )
 
 
-def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
+def check_confirmation_edits(
+    db: Session, experiment: Experiment, ids: set[str], pointer: str
+) -> None:
+    """Keep the execution setting of a committed validation unit fixed."""
+    row = ExperimentConfirmation
+    if ids and db.scalar(
+        select(row.unit_id).where(
+            row.experiment_id == experiment.id,
+            row.workspace_id == experiment.workspace_id,
+            row.unit_id.in_(ids),
+        )
+    ):
+        _batch_error(pointer, "confirmation_frozen", kind=RefusalKind.CONFLICT)
+
+
+def edit_units(
+    db: Session, context: CommandContext, experiment_id: UUID, capture: CaptureControl
+) -> CommandResult:
     """Edit planned slots without assigning executions or inferring scientific roles."""
     experiment = _locked_experiment(db, context, experiment_id)
     items = context.request.body["units"]
@@ -344,6 +367,26 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
     _capacity(
         db, ExperimentDesignUnit, experiment, added, retired, PLANNING_LIMITS["planned_units"]
     )
+    fixed = (
+        "block_label",
+        "whole_plot_label",
+        "replicate_group",
+        "replicate_kind",
+        "sample_role",
+        "design_role",
+    )
+    check_confirmation_edits(
+        db,
+        experiment,
+        {
+            str(row.id)
+            for row, content in changes
+            if content is not None
+            and row in db
+            and any(content[key] != getattr(row, key) for key in fixed)
+        },
+        "/units",
+    )
     placements = [
         content["placement"]
         for _, content in changes
@@ -364,6 +407,7 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
     )
     if conflicting is not None:
         _batch_error("/units", "duplicate_placement")
+    control = capture(experiment) if changes else None
     now = utc_now()
     # Clear affected placements before applying swaps under the immediate partial index.
     for row, content in changes:
@@ -383,7 +427,9 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
             after[str(row.id)] = content
     change_id = uuid4()
     if after:
-        ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
+        ensure_analysis_plan(
+            db, experiment, context.request.operation, change_id=change_id, control_change=control
+        )
     return publish_experiment_change(
         db,
         context,

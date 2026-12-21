@@ -403,7 +403,7 @@ def judge_equivalence(
     for item in targets:
         result = None
         target = item.target
-        if item.factor is not None:
+        if item.factor is not None and item.factor in variables:
             variable = variables[item.factor]
             endpoints = {target.level, target.reference_level}
             supported = endpoints.issubset(design.variables[variable])

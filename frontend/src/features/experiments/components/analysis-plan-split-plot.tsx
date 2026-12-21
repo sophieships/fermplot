@@ -3,31 +3,28 @@ import { z } from 'zod';
 import { LoadError } from '@/components/load-error';
 import { Label } from '@/components/ui/label';
 import type { components } from '@/lib/api/generated/openapi';
-import { useDesignFactors, useDesignUnits } from '../hooks/use-design-pages';
+import { useDesignUnits } from '../hooks/use-design-pages';
 import { factorStratumLabels } from '../lib/analysis-plan-display';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import { DesignPageNav } from './design-controls';
 
 export function AnalysisPlanSplitPlot({
   experimentId,
+  factors,
   strata,
   onChange,
 }: {
   experimentId: string;
+  factors: components['schemas']['AnalysisPlanRead']['model_factors'];
   strata: Readonly<Record<string, components['schemas']['FactorStratum']>>;
   onChange: (id: string, value: components['schemas']['FactorStratum'] | '') => void;
 }) {
   const id = useId();
-  const factors = useDesignFactors(experimentId, 0, false, true);
   const [showLabels, setShowLabels] = useState(false);
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm font-medium">Split-plot design</legend>
-      {factors.isError ? (
-        <LoadError error={factors.error} onRetry={() => void factors.refetch()} />
-      ) : null}
-      {factors.isPending && <p role="status">Loading factors…</p>}
-      {factors.data?.data.factors.map((factor) => (
+      {factors.map((factor) => (
         <div key={factor.id} className="space-y-1">
           <Label htmlFor={`${id}-${factor.id}`}>{factor.name} stratum</Label>
           <select

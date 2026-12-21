@@ -257,9 +257,11 @@ also describes the separate balance evaluator, including `specific_rate:v1` and
 `mean_specific_rate:v1`. Response jobs take scalar version 1 specifications.
 
 `GET /api/experiments/{id}/effects` is a viewer read of the selected active responses.
-The [analysis plan](../../docs/contracts/analysis-plan.md) can set `effects_model` and
-per-factor `factor_codings` for every response. Its read includes the design suggestions
-in `effects_model_suggestion` and `effects_factor_coding_suggestions`.
+The [analysis plan](../../docs/contracts/analysis-plan.md) sets `effects_model`, `factor_codings`,
+`model_factor_ids` and one optional pair in `interaction_factor_ids` across responses.
+A selection requires a reason. The Effects read returns the selected IDs alongside
+all `factor_ids` needed for predictions. The plan read includes `effects_model_suggestion`
+and `effects_factor_coding_suggestions`.
 An explicit two-factor model the design cannot support returns `interaction_not_estimable`
 for each response, with the interaction named in `refusal.factors`.
 
@@ -274,7 +276,7 @@ and both margins of error. It also reports half-normal plot coordinates and flag
 each effect.
 
 Fits with residual degrees of freedom report `comparison_family`, `power`, and `screening`.
-Main-effects fits include `omitted_interactions` with any design-column aliases.
+Main effects and single-pair fits include aliases in `omitted_interactions`.
 Each inferential effect includes its interval, `adjustment`, `resolution_threshold`, and `detectable_effect`.
 
 An optimizing response includes `best_levels`. A leading comparison gives its `priority`.
