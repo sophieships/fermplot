@@ -487,27 +487,31 @@ def test_a_product_change_alone_skips_synthetic_data_tests(cached_backend_graph)
     assert tests == ["backend/tests/test_synth_cho.py"]
 
 
+def test_proposer_change_does_not_select_product_only_synthetic_tests(cached_backend_graph):
+    paths = ["backend/scripts/proposer_score.py", "backend/app/db/corpus/loader.py"]
+    tests, _ = test_changed.select_backend_tests(paths, cached_backend_graph())
+
+    assert [test for test in tests if test.startswith(test_changed.SYNTH_TESTS)] == [
+        "backend/tests/test_synth_proposer.py"
+    ]
+
+
 @pytest.mark.parametrize(
-    "path",
+    ("source", "test"),
     [
-        "backend/scripts/proposer_score.py",
-        "backend/scripts/proposer_cases.py",
-        "backend/tests/synth_layout_fixtures.py",
-        "backend/tests/layout_profile_fixtures.py",
+        ("tests/synth_layout_fixtures.py", "test_synth_layout_profiles.py"),
+        ("tests/workbook_fixtures.py", "test_synth_layouts.py"),
+        ("scripts/proposer_score.py", "test_synth_proposer.py"),
     ],
 )
-def test_proposer_inputs_select_only_their_dependent_synthetic_tests(path):
-    graph = {
-        "scripts.proposer_score": {"scripts.proposer_cases", "tests.layout_profile_fixtures"},
-        "tests.test_synth_proposer": {"scripts.proposer_score", "tests.synth_layout_fixtures"},
-        "tests.test_synth_data": {"app.db.corpus.loader"},
-    }
+def test_proposer_inputs_keep_direct_tests_during_unit_fallback(cached_backend_graph, source, test):
+    paths = [f"backend/{source}", "backend/uv.lock"]
+    _, selected, _, _, fallback = test_changed.gate_plan(paths, cached_backend_graph(), {})
 
-    tests, fallback = test_changed.select_backend_tests(
-        [path, "backend/app/db/corpus/loader.py"], graph
-    )
-
-    assert (tests, fallback) == (["backend/tests/test_synth_proposer.py"], False)
+    assert fallback
+    assert test_changed.classify_paths(paths)[0].synth
+    assert f"backend/tests/{test}" in selected
+    assert "backend/tests/test_synth_data.py" not in selected
 
 
 def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(
