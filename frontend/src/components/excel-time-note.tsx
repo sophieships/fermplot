@@ -1,5 +1,8 @@
 import type { SourceFilePreview } from '@/lib/api/endpoints/source-files';
 
+export const EXCEL_TIME_GUIDANCE =
+  'fermPlot rounds Excel dates to milliseconds. Export the timestamps as CSV or ISO-8601 text to keep the difference.';
+
 export function ExcelTimeNote({
   rows,
   filename,
@@ -17,8 +20,7 @@ export function ExcelTimeNote({
           in <strong className="break-all">{filename}</strong>
         </>
       )}{' '}
-      have timestamps less than 1 millisecond apart. fermPlot rounds Excel dates to milliseconds.
-      Export the timestamps as CSV or ISO-8601 text to keep the difference.
+      have timestamps less than 1 millisecond apart. {EXCEL_TIME_GUIDANCE}
     </p>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ExcelTimeNote } from '@/components/excel-time-note';
+import { EXCEL_TIME_GUIDANCE, ExcelTimeNote } from '@/components/excel-time-note';
 import { LoadError } from '@/components/load-error';
+import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
@@ -13,6 +14,43 @@ import { BATCH_ROW_MESSAGES } from '../lib/batch-rows';
 
 const STATUSES = ['ingested', 'failed', 'skipped', 'ingesting', 'pending'] as const;
 const FILES_SHOWN = 50;
+
+function ExcelTimes({ files }: { files: readonly BatchFile[] }) {
+  const [offset, setOffset] = useState(0);
+  const affected = files.flatMap(({ position, filename, excel_time_rows: rows }) =>
+    rows ? [{ position, filename, rows }] : []
+  );
+  if (!affected.length) return null;
+  if (affected.length === 1) {
+    const [file] = affected;
+    return <ExcelTimeNote rows={file.rows} filename={file.filename} />;
+  }
+  const lastPage = Math.floor((affected.length - 1) / FILES_SHOWN) * FILES_SHOWN;
+  const start = Math.min(offset, lastPage);
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold">Excel timestamps less than 1 millisecond apart</h2>
+      <p className="text-sm">{EXCEL_TIME_GUIDANCE}</p>
+      <TablePagination
+        label="Excel timestamp pages"
+        offset={start}
+        limit={FILES_SHOWN}
+        total={affected.length}
+        onOffsetChange={setOffset}
+      />
+      <ul aria-label="Affected files" className="divide-y rounded-md border text-sm">
+        {affected.slice(start, start + FILES_SHOWN).map(({ position, filename, rows }) => (
+          <li key={position} className="flex flex-wrap justify-between gap-x-4 px-3 py-1">
+            <span className="font-mono [overflow-wrap:anywhere]">{filename}</span>
+            <span className="tabular-nums">
+              Rows {rows[0]} and {rows[1]}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function ReasonLine({ reason, files }: { reason: BatchReason; files: readonly BatchFile[] }) {
   const [open, setOpen] = useState(false);
@@ -90,12 +128,6 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
           </div>
         ))}
       </dl>
-      {batch.files.map(
-        ({ position, excel_time_rows, filename }) =>
-          excel_time_rows && (
-            <ExcelTimeNote key={position} rows={excel_time_rows} filename={filename} />
-          )
-      )}
       <CommandError error={ingest.error} />
       {resume}
       {loadError}
@@ -120,6 +152,7 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
           </ul>
         </section>
       )}
+      <ExcelTimes key={batchId} files={batch.files} />
     </div>
   );
 }
