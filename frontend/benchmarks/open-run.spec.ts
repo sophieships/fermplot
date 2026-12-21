@@ -77,7 +77,18 @@ function trial(arm: Arm, round: number, repeat: number) {
     if (trace) {
       trace.on('Tracing.dataCollected', ({ value }) => {
         for (const e of value) {
-          if (['Paint', 'DrawFrame', 'drawing', 'plot-frame', 'hover', 'usable'].includes(e.name))
+          if (
+            [
+              'Paint',
+              'DrawFrame',
+              'drawing',
+              'curve',
+              'plot-frame',
+              'pointer',
+              'hover',
+              'usable',
+            ].includes(e.name)
+          )
             events.push({ name: e.name, ts: Number(e.ts) });
         }
       });
@@ -124,7 +135,7 @@ test.afterEach(async ({}, info) => {
 test.afterAll(async ({ browser }, info) => {
   const report = !failure && samples.length === 38 ? compare(samples) : null;
   const result = {
-    workload: 'open-run-v1',
+    workload: 'open-run-v2',
     fixture,
     seed,
     failure,

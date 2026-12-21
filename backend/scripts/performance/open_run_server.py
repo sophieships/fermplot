@@ -16,13 +16,14 @@ async def app(scope: Scope, receive: Receive, send: Send) -> None:
         await application(scope, receive, send)
         return
     started = perf_counter()
-    if re.fullmatch(r"/api/runs/[^/]+/data", scope["path"]) and (
-        Headers(scope=scope).get("x-open-run-control") == "server"
-    ):
-        await asyncio.sleep(0.3)
 
     async def timed(message: Message) -> None:
         if message["type"] == "http.response.start":
+            # Sleeping before the handler would remove contention with the other panel reads.
+            if re.fullmatch(r"/api/runs/[^/]+/data", scope["path"]) and (
+                Headers(scope=scope).get("x-open-run-control") == "server"
+            ):
+                await asyncio.sleep(0.3)
             ms = (perf_counter() - started) * 1000
             headers = MutableHeaders(scope=message)
             headers.append("Server-Timing", f'app;dur={ms:.2f};desc="{route_template(scope)}"')

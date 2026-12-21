@@ -47,9 +47,12 @@ async function instrument(page: Page, arm: Arm, path: string, swapped: Data) {
         return result;
       };
 
+      const color = getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim();
       const stroke = CanvasRenderingContext2D.prototype.stroke;
       CanvasRenderingContext2D.prototype.stroke = function (path?: Path2D) {
-        if (this.canvas.closest('[data-testid="metric-panel"]')) {
+        const curve =
+          this.strokeStyle === color && this.canvas.closest('[data-testid="metric-panel"]');
+        if (curve) {
           CanvasRenderingContext2D.prototype.stroke = stroke;
           performance.mark('drawing');
           // Block the real first paint even when the API returns immediately.
@@ -58,6 +61,10 @@ async function instrument(page: Page, arm: Arm, path: string, swapped: Data) {
           performance.mark('resumed');
         }
         Reflect.apply(stroke, this, path ? [path] : []);
+        if (curve) {
+          performance.mark('curve');
+          requestAnimationFrame(() => performance.mark('plot-frame'));
+        }
       };
     },
     {
@@ -68,88 +75,84 @@ async function instrument(page: Page, arm: Arm, path: string, swapped: Data) {
   );
 }
 
-function nextFrame(page: Page, name: string) {
-  return page.evaluate(
-    (mark) =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
-          performance.mark(mark);
-          resolve();
-        })
-      ),
-    name
-  );
-}
-
 async function hoverCurve(page: Page) {
   const handle = await page.waitForFunction(
     () => {
+      if (!performance.getEntriesByName('plot-frame', 'mark').length) return;
       const canvas = document.querySelector<HTMLCanvasElement>(
         '[data-testid="metric-panel"] canvas'
       );
-      const ctx = canvas?.getContext('2d');
-      if (!canvas || !ctx || !canvas.checkVisibility({ opacityProperty: true })) return;
-      const { width, height } = canvas;
+      if (!canvas?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
       const rect = canvas.getBoundingClientRect();
-      if (rect.bottom > innerHeight || rect.top < 0 || !width || !height) return;
-      const color = getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim();
-      const pixels = ctx.getImageData(0, 0, width, height).data;
-      const rgb = Number.parseInt(color.slice(1), 16);
-      const ys: number[] = [];
-      for (let i = 0; i < pixels.length; i += 4) {
-        // Antialiasing blends the line with grid pixels at a crossing.
-        if (
-          pixels[i + 3] >= 120 &&
-          Math.abs(pixels[i] - (rgb >> 16)) < 30 &&
-          Math.abs(pixels[i + 1] - ((rgb >> 8) & 255)) < 30 &&
-          Math.abs(pixels[i + 2] - (rgb & 255)) < 30
-        )
-          ys[(i / 4) % width] = Math.floor(i / 4 / width);
-      }
-      const left = ys.findIndex(Number.isFinite);
-      const right = ys.length - 1;
-      if (
-        left < 0 ||
-        right - left < width * 0.65 ||
-        ys.filter(Number.isFinite).length < (right - left) * 0.85
-      )
-        return;
-      const profile = [0, 1, 2, 3, 4].map((i) => {
-        const column = Math.round(left + ((right - left) * i) / 4);
-        return ys[column] ?? ys[column - 1] ?? ys[column + 1];
-      });
-      performance.mark('curve');
-      return { x: rect.left + (left + right) / 2, y: rect.top + rect.height / 2, profile };
+      if (rect.bottom > innerHeight || rect.top < 0 || !rect.width || !rect.height) return;
+      window.addEventListener(
+        'pointermove',
+        (event) => {
+          if (!event.isTrusted || event.target !== canvas) return;
+          performance.mark('pointer');
+          const observer = new MutationObserver(() => {
+            const value = document.querySelector<HTMLElement>(
+              '[data-testid="metric-hover-card"] [data-testid^="hover-row-value-"]'
+            );
+            if (!value?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
+              return;
+            observer.disconnect();
+            performance.mark('hover');
+            requestAnimationFrame(() =>
+              performance.mark('usable', { detail: value.innerText.replace(/\s+/g, ' ') })
+            );
+          });
+          observer.observe(document.body, { childList: true, attributes: true, subtree: true });
+        },
+        { once: true, capture: true }
+      );
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     },
     undefined,
     { timeout: 5000 }
   );
-  const curve = await handle.jsonValue();
-  if (!curve) throw new Error('Missing curve');
-  const { x, y, profile } = curve;
-  await nextFrame(page, 'plot-frame');
-  await page.mouse.move(x, y);
-  await page.waitForFunction(
-    () => {
-      const card = document.querySelector('[data-testid="metric-hover-card"]');
-      if (!card?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
-      performance.mark('hover');
-      return true;
-    },
+  const point = await handle.jsonValue();
+  if (!point) throw new Error('Missing plot');
+  await page.mouse.move(point.x, point.y);
+  const readout = await page.waitForFunction(
+    () => (performance.getEntriesByName('usable', 'mark')[0] as PerformanceMark)?.detail as string,
     undefined,
     { timeout: 3000 }
   );
-  const readout = await page.evaluate(
-    () =>
-      new Promise<string>((resolve) => {
-        requestAnimationFrame(() => {
-          const value = document.querySelector<HTMLElement>('[data-testid^="hover-row-value-"]');
-          performance.mark('usable');
-          resolve(value?.innerText.replace(/\s+/g, ' ') ?? '');
-        });
-      })
-  );
-  return { profile, readout };
+  return readout.jsonValue();
+}
+
+function readProfile() {
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="metric-panel"] canvas');
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) throw new Error('Missing canvas');
+  const { width, height } = canvas;
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim();
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  const rgb = Number.parseInt(color.slice(1), 16);
+  const ys: number[] = [];
+  for (let i = 0; i < pixels.length; i += 4) {
+    // Antialiasing blends the line with grid pixels at a crossing.
+    if (
+      pixels[i + 3] >= 120 &&
+      Math.abs(pixels[i] - (rgb >> 16)) < 30 &&
+      Math.abs(pixels[i + 1] - ((rgb >> 8) & 255)) < 30 &&
+      Math.abs(pixels[i + 2] - (rgb & 255)) < 30
+    )
+      ys[(i / 4) % width] = Math.floor(i / 4 / width);
+  }
+  const left = ys.findIndex(Number.isFinite);
+  const right = ys.length - 1;
+  if (
+    left < 0 ||
+    right - left < width * 0.65 ||
+    ys.filter(Number.isFinite).length < (right - left) * 0.85
+  )
+    throw new Error('Missing curve');
+  return [0, 1, 2, 3, 4].map((i) => {
+    const column = Math.round(left + ((right - left) * i) / 4);
+    return ys[column] ?? ys[column - 1] ?? ys[column + 1];
+  });
 }
 
 function readTimings(runPath: string) {
@@ -190,7 +193,10 @@ function readTimings(runPath: string) {
     blocked: mark('resumed') - mark('drawing'),
     curve: mark('curve') - start,
     frame: mark('plot-frame') - start,
+    pointer: mark('pointer') - start,
     hover: mark('hover') - start,
+    frameToPointer: mark('pointer') - mark('plot-frame'),
+    pointerToCard: mark('hover') - mark('pointer'),
   };
 }
 
@@ -218,7 +224,8 @@ export async function observe(page: Page, arm: Arm, id: string, swapped: Data) {
     page.waitForResponse((r) => new URL(r.url()).pathname === dataPath),
     row.click(),
   ]);
-  const { profile, readout } = await hoverCurve(page);
+  const readout = await hoverCurve(page);
+  const profile = await page.evaluate(readProfile);
   const timing = await page.evaluate(readTimings, path);
   const detail: components['schemas']['RunDetail'] = await detailResponse.json();
   expect(detail).toMatchObject({ id, name: 'pilot-01', data_revision: '1', status: 'completed' });
