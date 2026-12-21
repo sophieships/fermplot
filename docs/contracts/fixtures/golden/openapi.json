@@ -11370,9 +11370,9 @@
         "required": [
           "estimate",
           "confidence",
+          "support",
           "prediction",
           "one_sided",
-          "support",
           "runs",
           "block"
         ],
@@ -11385,14 +11385,7 @@
         "properties": {
           "blocks": {
             "items": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": "string"
             },
             "title": "Blocks",
             "type": "array"
@@ -11407,6 +11400,7 @@
           },
           "reason": {
             "enum": [
+              "execution_block_required",
               "limited_response_not_fitted",
               "no_feasible_setting",
               "prediction_interval_too_wide",
@@ -11676,8 +11670,7 @@
                   "replicate_group_inconsistent",
                   "prediction_out_of_bounds",
                   "no_current_values",
-                  "execution_block_not_fitted",
-                  "mixed_execution_blocks"
+                  "execution_block_not_fitted"
                 ],
                 "type": "string"
               },
@@ -12852,37 +12845,58 @@
             "type": "object"
           },
           "one_sided": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "One Sided",
-            "type": "array"
+            "title": "One Sided"
           },
           "prediction": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Prediction",
-            "type": "array"
+            "title": "Prediction"
           },
           "runs": {
-            "const": 1,
-            "title": "Runs",
-            "type": "integer"
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs"
           },
           "support": {
             "$ref": "#/components/schemas/EffectsPredictionSupport"
@@ -12891,9 +12905,9 @@
         "required": [
           "estimate",
           "confidence",
+          "support",
           "prediction",
           "one_sided",
-          "support",
           "runs",
           "coded",
           "natural",
