@@ -11299,11 +11299,18 @@
       },
       "EffectsCandidatePrediction": {
         "additionalProperties": false,
-        "description": "Block-averaged prediction and bounds on the reported response scale.",
+        "description": "Prediction and bounds for a candidate in its execution block.",
         "properties": {
           "block": {
-            "title": "Block",
-            "type": "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
           },
           "confidence": {
             "maxItems": 2,
@@ -11374,8 +11381,22 @@
       },
       "EffectsCandidateRefusal": {
         "additionalProperties": false,
-        "description": "Why a constrained search returned no confirmation candidate.",
+        "description": "Why a search returned no candidate for some or all blocks.",
         "properties": {
+          "blocks": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
           "reason": {
             "enum": [
               "limited_response_not_fitted",
@@ -11646,7 +11667,9 @@
                   "undeclared_replicates",
                   "replicate_group_inconsistent",
                   "prediction_out_of_bounds",
-                  "no_current_values"
+                  "no_current_values",
+                  "execution_block_not_fitted",
+                  "mixed_execution_blocks"
                 ],
                 "type": "string"
               },

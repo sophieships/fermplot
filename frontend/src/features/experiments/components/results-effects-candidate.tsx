@@ -20,6 +20,8 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
     'A replicate group of these runs spans settings or blocks, or has the name of a fitted group. Give each group one setting and block, and its own name.',
   prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
   no_current_values: 'No run has a current value.',
+  execution_block_not_fitted: 'These runs do not identify a block used in the fit.',
+  mixed_execution_blocks: 'The current values come from more than one block.',
 };
 
 export function boundsText(bounds: [number, number], unit?: string | null) {
@@ -76,12 +78,20 @@ function PredictionCell({
 function Setting({
   fit,
   setting,
+  block,
 }: {
   fit: EffectsFit;
   setting: Pick<Candidate, 'natural' | 'coded'>;
+  block?: string | null;
 }) {
   return (
     <dl className="flex flex-wrap gap-x-6 gap-y-2 px-3 py-2">
+      {block != null && (
+        <div>
+          <dt className="text-muted-foreground text-xs">Block</dt>
+          <dd className="font-medium wrap-anywhere">{block}</dd>
+        </div>
+      )}
       {fit.factors.map((factor) => {
         const coded = setting.coded[factor];
         const coding = fit.factor_coding[factor];
@@ -102,7 +112,11 @@ function Setting({
   );
 }
 
-function searchMessage({ reason, response_labels }: NonNullable<EffectsFit['candidate_refusal']>) {
+function searchMessage({
+  reason,
+  response_labels,
+  blocks,
+}: NonNullable<EffectsFit['candidate_refusal']>) {
   const labels = response_labels.join(', ') || 'the limited response';
   switch (reason) {
     case 'split_plot_candidate_search':
@@ -112,6 +126,10 @@ function searchMessage({ reason, response_labels }: NonNullable<EffectsFit['cand
     case 'prediction_interval_too_wide':
       return `The prediction interval for one new run cannot fit inside the required range for ${labels}.`;
     case 'no_feasible_setting':
+      if (blocks?.length) {
+        const names = blocks.map((block) => block ?? 'unlabeled').join(', ');
+        return `The search found no supported candidate for ${blocks.length === 1 ? 'block' : 'blocks'} ${names}.`;
+      }
       return `The search found no supported setting that meets the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}.`;
   }
 }
@@ -119,7 +137,7 @@ function searchMessage({ reason, response_labels }: NonNullable<EffectsFit['cand
 type CandidateProps = {
   fit: EffectsFit;
   response: ResponseEffects;
-  onCheck?: (natural: Candidate['natural']) => void;
+  onCheck?: (natural: Candidate['natural'], block: string | null) => void;
 };
 
 function Candidates({ fit, response, onCheck }: CandidateProps) {
@@ -144,21 +162,31 @@ function Candidates({ fit, response, onCheck }: CandidateProps) {
         </p>
       )}
       {candidates.map((candidate) => (
-        <div key={JSON.stringify(candidate.coded)} className="rounded-md border bg-card">
-          <Setting fit={fit} setting={candidate} />
+        <div
+          key={JSON.stringify([candidate.prediction.block, candidate.coded])}
+          className="rounded-md border bg-card"
+        >
+          <Setting fit={fit} setting={candidate} block={candidate.prediction.block} />
           {continuous && onCheck && (
             <Button
               type="button"
               className="mx-3 mb-2"
               size="sm"
               variant="outline"
-              onClick={() => onCheck(candidate.natural)}
+              onClick={() => onCheck(candidate.natural, candidate.prediction.block)}
             >
               Check settings
             </Button>
           )}
           <div className="overflow-x-auto">
-            <table aria-label="Candidate predictions" className="w-full border-t text-left">
+            <table
+              aria-label={
+                candidate.prediction.block === null
+                  ? 'Candidate predictions'
+                  : `Candidate predictions for block ${candidate.prediction.block}`
+              }
+              className="w-full border-t text-left"
+            >
               <thead className="text-muted-foreground border-b text-xs">
                 <tr>
                   {(candidate.limits.length > 0
@@ -245,22 +273,13 @@ function ConfirmationGroup({
 }) {
   const prediction = group.prediction;
   const interval = prediction?.interval;
-  const block =
-    group.block ??
-    (fit.design_points.some((point) => point.block !== null) ? 'Average of blocks' : null);
   const count = group.units;
   const kind = group.grouped_units ? 'unit' : 'run';
   const limit = group.runs[0]?.limits[0];
   return (
     <div className="rounded-md border bg-card">
-      <Setting fit={fit} setting={group} />
+      <Setting fit={fit} setting={group} block={group.block} />
       <dl className="flex flex-wrap gap-x-6 gap-y-2 border-t px-3 py-2">
-        {block !== null && (
-          <div>
-            <dt className="text-muted-foreground text-xs">Block</dt>
-            <dd>{block}</dd>
-          </div>
-        )}
         <div>
           <dt className="text-muted-foreground text-xs">Runs with values</dt>
           <dd className="font-mono tabular-nums">{group.m}</dd>

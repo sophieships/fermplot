@@ -46,17 +46,21 @@ function PredictionResult({
             {confidence} confidence interval for the mean ·{' '}
             {boundsText(prediction.confidence, unit)}
           </p>
-          <p>
-            {confidence} prediction interval for one new run ·{' '}
-            {boundsText(prediction.prediction, unit)}
-          </p>
+          {limit?.bounds === null ? (
+            <p>Choose a block to check the limit for one new run.</p>
+          ) : (
+            <p>
+              {confidence} prediction interval for one new run ·{' '}
+              {boundsText(prediction.prediction, unit)}
+            </p>
+          )}
           <p className={unsupported ? 'font-medium text-destructive' : undefined}>
             {prediction.support.message}
           </p>
         </>
       )}
       {reason && <p>Prediction unavailable · {humanizeCode(reason)}</p>}
-      {limit && (
+      {limit && (!prediction || limit.bounds) && (
         <p>
           {unsupported ? 'Outside model support' : humanizeCode(limit.verdict)} ·{' '}
           {limitText(limit, unit)} · each limit at {confidence} for one new run
@@ -126,10 +130,11 @@ export function EffectsPredict({
     ),
   ];
 
-  function prefill(natural: Record<string, string>) {
+  function prefill(natural: Record<string, string>, block: string | null) {
     const target = form.current!;
     request.reset();
-    target.reset();
+    const blockInput = target.elements.namedItem('block') as HTMLSelectElement;
+    blockInput.value = block ?? '';
     for (const factor of fit.factors) {
       const input = target.elements.namedItem(factorIds[factor]) as
         | HTMLInputElement

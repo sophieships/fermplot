@@ -149,6 +149,7 @@ def named_prediction(
             message="The prediction exceeds the numeric range.",
         ) from exc
     support["message"] = _support_message(support)
+    execution = None if design.blocked and block is None else result
     return EffectsPredictionRead(
         response_id=response.response_id,
         inputs_digest=response.inputs_digest,
@@ -161,6 +162,6 @@ def named_prediction(
                 "coded": coded,
             }
         ),
-        limit=response_limit_verdict(limit, result) if limit is not None else None,
+        limit=response_limit_verdict(limit, execution) if limit is not None else None,
         blocks_differ=block_spread_payload(predictor),
     )

@@ -122,6 +122,20 @@ class EffectsPredictor:
             support["factors"] = tuple(dict.fromkeys([*support.get("factors", ()), *outside]))
 
     @cached_property
+    def fitted_blocks(self) -> frozenset[Level]:
+        return frozenset(label for label, _ in self.settings)
+
+    def has_execution_block(self, block: Level) -> bool:
+        """A missing label cannot select a row in a model with block indicators."""
+        return block in self.fitted_blocks and (block is not None or not self.design.blocked)
+
+    def shares_block(self, other: "EffectsPredictor", block: Level) -> bool:
+        """An unblocked fit can still have a single named block."""
+        if self.design.blocked:
+            return self.has_execution_block(block) and other.has_execution_block(block)
+        return not other.design.blocked and self.fitted_blocks == other.fitted_blocks
+
+    @cached_property
     def region(self) -> "FittedRegion":
         """Reuse fitted support across all constraint evaluations for this response."""
         return FittedRegion(self.design, self.fit, self.settings)
@@ -135,7 +149,7 @@ class EffectsPredictor:
     ) -> SettingEvaluation:
         """Evaluate the prediction row before forming response-scale bounds."""
         design, fit = self.design, self.fit
-        if block is not None and not any(label == block for label, _ in self.settings):
+        if block is not None and block not in self.fitted_blocks:
             raise ValueError(f"Unknown block {block!r}")
         if setting.keys() != set(design.factors):
             raise ValueError("A prediction requires one setting for each factor")
@@ -160,7 +174,7 @@ class EffectsPredictor:
         row = design.row(fixed)
         leverage = fit.prediction_leverage(row)
         estimate, error = fit.estimate(row)
-        support = self.region.support(point, leverage)
+        support = self.region.support(point, leverage, block=block)
         return SettingEvaluation(fit, estimate, error, support, row)
 
     def predict(
@@ -197,10 +211,13 @@ class FittedRegion:
         self.max_leverage = float(fit.leverage.max())
         self.leverage_limit = self.max_leverage * (1 + TOLERANCE)
         self.points: dict[tuple[str, ...], set[tuple[float, ...]]] = {}
-        for _, levels in fitted_settings:
+        self.block_points: dict[tuple[Level, tuple[str, ...]], set[tuple[float, ...]]] = {}
+        for block, levels in fitted_settings:
             category = tuple(levels[i] for i in self.categorical)
             point = tuple(codes[levels[i - design.offset]] for i, codes in design.codes.items())
             self.points.setdefault(category, set()).add(point)
+            if design.blocked:
+                self.block_points.setdefault((block, category), set()).add(point)
         points = (point for group in self.points.values() for point in group)
         self.bounds = tuple((min(axis), max(axis)) for axis in zip(*points, strict=True))
 
@@ -215,7 +232,9 @@ class FittedRegion:
         """Check the box and leverage constraint within a fitted categorical combination."""
         return leverage <= self.leverage_limit and not self._outside_axes(numeric)
 
-    def support(self, point: tuple[str | float, ...], leverage: float) -> SettingSupport:
+    def support(
+        self, point: tuple[str | float, ...], leverage: float, *, block: Level = None
+    ) -> SettingSupport:
         """Classify a coded setting against the fitted response's support."""
         numeric = tuple(float(point[i]) for i in self.numeric)
         category = tuple(str(point[i]) for i in self.categorical)
@@ -233,6 +252,8 @@ class FittedRegion:
             return SettingSupport(
                 status="hidden_extrapolation", leverage=leverage, max_leverage=maximum
             )
+        if self.design.blocked and block is not None:
+            matching = self.block_points.get((block, category), ())
         if any(
             all(
                 abs(value - other) <= TOLERANCE

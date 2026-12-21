@@ -167,6 +167,29 @@ def test_grouped_confirmations_use_the_declared_fitted_block_and_one_new_unit(
 
 
 @pytest.mark.reference
+@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+@pytest.mark.parametrize("block", ["future", None])
+def test_unfitted_confirmation_block_keeps_observed_limits(study, scalar_fixture, block):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    saved = _revise(
+        study.client,
+        study.experiment_id,
+        {**EMPTY, "response_limits": [{"response_id": peak, "upper": 5.3}]},
+    )
+    assert saved.status_code == 200, saved.text
+    refresh_effects_reference(study, "E2")
+    _confirm(study, scalar_fixture.root, [(("1.95", "0.35"), 5.3)], block=block)
+
+    [group] = study.effects()["fit"]["confirmations"]
+    assert group["block"] == block
+    assert group["m"] == group["units"] == 1
+    assert group["mean"] == group["runs"][0]["value"] == 5.3
+    assert group["runs"][0]["limits"][0]["verdict"] == "pass"
+    assert group["prediction"] is group["inside"] is None
+    assert group["reason"] == "execution_block_not_fitted"
+
+
+@pytest.mark.reference
 @pytest.mark.usefixtures("enable_effects_artifacts")
 @pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
 def test_confirmation_block_ignores_stale_and_missing_values_but_keeps_evidence(
@@ -204,8 +227,9 @@ def test_confirmation_block_ignores_stale_and_missing_values_but_keeps_evidence(
     assert _head(study, artifact)["freshness"]["reasons"] == ["result_changed"]
     [both] = study.effects()["fit"]["confirmations"]
     assert both["block"] is None
-    assert both["prediction"]["estimate"] == pytest.approx(5.080167, abs=1e-6)
-    assert both["inside"] is False
+    assert both["mean"] == pytest.approx(5.4)
+    assert both["prediction"] is both["inside"] is None
+    assert both["reason"] == "mixed_execution_blocks"
 
     with Session(study.engine) as db, db.begin():
         for reading in db.scalars(select(Measurement).where(Measurement.run_id == early)):
@@ -306,7 +330,10 @@ def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, con
     groups = study.effects()["fit"]["confirmations"]
     assert len(groups) == (2 if conflict == "settings" else 1)
     for group in groups:
-        assert group["prediction"]["interval"] is None
+        if conflict == "blocks":
+            assert group["prediction"] is None
+        else:
+            assert group["prediction"]["interval"] is None
         assert group["inside"] is None
         assert group["reason"] == "replicate_group_inconsistent"
 

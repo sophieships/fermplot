@@ -139,8 +139,8 @@ def test_e2_named_block_changes_the_estimate_and_leverage(study):
     average = _prediction(study, effects, center)
     assert average["prediction"]["block"] == "Average of blocks"
     assert average["prediction"]["estimate"] == pytest.approx(5.080167, abs=1e-6)
-    assert average["limit"]["verdict"] == "pass"
-    assert average["limit"]["bounds"] == pytest.approx([4.954408320, 5.205925014])
+    assert average["limit"]["verdict"] == "unknown"
+    assert average["limit"]["bounds"] is None
     grid = effects["responses"][0]["fit"]["fitted_grid"]
     x, y = grid["axes"]
     cell = y.index(float(center["B"])) * len(x) + x.index(float(center["A"]))

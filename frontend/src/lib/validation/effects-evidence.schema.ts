@@ -54,7 +54,7 @@ const candidatePrediction = z.strictObject({
   one_sided: bounds,
   support,
   runs: z.literal(1),
-  block: z.null(),
+  block: label,
 });
 const candidate = z.strictObject({
   ...setting,
@@ -98,6 +98,8 @@ const confirmation = z.strictObject({
       'replicate_group_inconsistent',
       'prediction_out_of_bounds',
       'no_current_values',
+      'execution_block_not_fitted',
+      'mixed_execution_blocks',
     ])
     .nullable(),
 });
@@ -292,6 +294,7 @@ const fit = z.strictObject({
         'split_plot_candidate_search',
       ]),
       response_labels: labels,
+      blocks: z.array(label).optional(),
     })
     .optional(),
   confirmations: z.array(confirmation).optional(),

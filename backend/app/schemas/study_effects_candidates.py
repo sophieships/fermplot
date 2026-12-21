@@ -50,9 +50,9 @@ class EffectsPointPrediction(ClosedStrict):
 
 @choice_bearing()
 class EffectsCandidatePrediction(EffectsPointPrediction):
-    """Block-averaged prediction and bounds on the reported response scale."""
+    """Prediction and bounds for a candidate in its execution block."""
 
-    block: Annotated[None, NotAChoice("Uses the block-averaged prediction.")]
+    block: Annotated[str | None, NotAChoice("Names the execution block for a blocked fit.")]
 
 
 @choice_bearing()
@@ -85,7 +85,7 @@ class EffectsCandidate(ClosedStrict):
 
 
 class EffectsCandidateRefusal(ClosedStrict):
-    """Why a constrained search returned no confirmation candidate."""
+    """Why a search returned no candidate for some or all blocks."""
 
     reason: Annotated[
         Literal[
@@ -97,6 +97,9 @@ class EffectsCandidateRefusal(ClosedStrict):
         NotAChoice("Reports why the constrained search found no candidate."),
     ]
     response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
+    blocks: Annotated[
+        list[str | None], NotAChoice("Identifies the blocks without a candidate.")
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 @choice_bearing()

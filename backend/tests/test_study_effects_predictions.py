@@ -112,6 +112,16 @@ def test_planned_axial_level_counts_toward_the_tested_range(predictor):
     _assert_prediction(result, expected["probes"][0])
 
 
+@pytest.mark.reference
+def test_a_setting_tested_in_another_block_is_untested_here(predictor):
+    fit, _, _ = predictor("E2", "quadratic")
+    early = predict_setting(*fit, {"A": 1, "B": 1}, block="early")
+    late = predict_setting(*fit, {"A": 1, "B": 1}, block="late")
+    assert early["support"]["status"] == "tested"
+    assert late["support"]["status"] == "untested"
+    assert late["support"]["leverage"] == pytest.approx(0.6964285714)
+
+
 def test_support_names_the_factors_in_a_missing_categorical_combination(predictor):
     fit, _, _ = predictor("Lost-corner", "main", numeric=False)
     support = predict_setting(*fit, {"A": "34", "B": "7.0"})["support"]

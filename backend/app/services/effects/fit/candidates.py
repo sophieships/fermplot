@@ -19,6 +19,7 @@ from app.schemas.study_effects_candidates import (
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
 from app.services.effects.fit.optimum import (
     ResponseConstraint,
+    SettingOptimum,
     search_optima,
     supports_optimum_search,
 )
@@ -58,7 +59,6 @@ def block_spread_payload(predictor: EffectsPredictor) -> EffectsBlockSpread | No
 
 
 def _prediction_payload(prediction: SettingPrediction) -> EffectsCandidatePrediction:
-    assert prediction["runs"] == 1 and prediction["block"] is None
     return EffectsCandidatePrediction.model_validate(prediction)
 
 
@@ -89,19 +89,37 @@ def response_limit_verdict(
 def _limit_payload(
     limit: AnalysisPlanResponseLimit,
     response: ResponseEffects,
-    prediction: SettingPrediction | None,
+    predictor: EffectsPredictor,
+    limited: EffectsPredictor | None,
+    optimum: SettingOptimum,
 ) -> EffectsCandidateLimit:
+    block = optimum["prediction"]["block"]
+    prediction = None
+    reason = None
+    if limited is None:
+        reason = unavailable_prediction_reason(response)
+    elif not predictor.shares_block(limited, block):
+        reason = "execution_block_not_fitted"
+    elif limited is predictor:
+        prediction = optimum["prediction"]
+    else:
+        prediction = limited.predict(optimum["coded"], block=block)
     verdict = response_limit_verdict(limit, prediction)
+    unsupported = (
+        block is not None
+        and prediction is not None
+        and prediction["support"]["status"] not in ("tested", "untested")
+    )
     return EffectsCandidateLimit(
         response_id=response.response_id,
         label=response.label,
         unit=response.output_unit.symbol if response.output_unit is not None else None,
         lower=limit.lower,
         upper=limit.upper,
-        verdict=verdict.verdict,
+        verdict="unknown" if unsupported else verdict.verdict,
         bounds=verdict.bounds,
         prediction=_prediction_payload(prediction) if prediction is not None else None,
-        reason=unavailable_prediction_reason(response) if prediction is None else None,
+        reason=reason,
     )
 
 
@@ -157,43 +175,53 @@ def report_candidates(
             ),
         )
 
-    optima = search_optima(
-        predictor.design,
-        predictor.fit,
-        predictor.settings,
-        model=fit.model,
-        objective=objective,
-        limits=constraints,
-    )
-    if constraints and not optima:
-        return _candidate_refused(
+    design = predictor.design
+    blocks = design.variables[0] if design.blocked else (None,)
+    unsuccessful = []
+    for block in blocks:
+        if design.blocked and not predictor.has_execution_block(block):
+            unsuccessful.append(block)
+            continue
+        optima = search_optima(
+            design,
+            predictor.fit,
+            predictor.settings,
+            model=fit.model,
+            objective=objective,
+            limits=constraints,
+            block=block,
+        )
+        if not optima:
+            unsuccessful.append(block)
+        for optimum in optima.values():
+            fit.candidates.append(
+                EffectsCandidate(
+                    coded=optimum["coded"],
+                    natural=optimum["natural"],
+                    prediction=_prediction_payload(optimum["prediction"]),
+                    limits=[
+                        _limit_payload(
+                            limits[item.response_id],
+                            item,
+                            predictor,
+                            predictors.get(item.response_id),
+                            optimum,
+                        )
+                        for item in limited
+                    ],
+                    on_leverage_boundary=optimum["on_leverage_boundary"],
+                    on_box_face=optimum["on_box_face"],
+                )
+            )
+    if unsuccessful and (constraints or design.blocked):
+        response = _candidate_refused(
             response,
             fit,
             EffectsCandidateRefusal(
                 reason="no_feasible_setting",
-                response_labels=[item.label for item in limited],
+                response_labels=[item.label for item in limited] if constraints else [],
+                blocks=unsuccessful if design.blocked else [],
             ),
-        )
-    for optimum in optima.values():
-        verdicts = []
-        for item in limited:
-            identity = item.response_id
-            if identity == response.response_id:
-                prediction = optimum["prediction"]
-            elif identity in predictors:
-                prediction = predictors[identity].predict(optimum["coded"])
-            else:
-                prediction = None
-            verdicts.append(_limit_payload(limits[identity], item, prediction))
-        fit.candidates.append(
-            EffectsCandidate(
-                coded=optimum["coded"],
-                natural=optimum["natural"],
-                prediction=_prediction_payload(optimum["prediction"]),
-                limits=verdicts,
-                on_leverage_boundary=optimum["on_leverage_boundary"],
-                on_box_face=optimum["on_box_face"],
-            )
         )
     if fit.candidates:
         search = "SLSQP with response limits" if constraints else "SLSQP"

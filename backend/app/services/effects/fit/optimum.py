@@ -27,7 +27,6 @@ from app.services.effects.fit.predictions import (
     FittedRegion,
     SettingPrediction,
     limit_verdict,
-    predict_setting,
 )
 
 __all__ = ["ResponseConstraint", "SettingOptimum", "search_optima", "supports_optimum_search"]
@@ -88,9 +87,9 @@ class ResponseConstraint:
             return self.predictor.fit.critical
         return self.predictor.one_sided_critical
 
-    def slacks(self, setting: Setting) -> list[float]:
+    def slacks(self, setting: Setting, block: Level) -> list[float]:
         """Keep leverage and each active bound differentiable outside support."""
-        evaluated = self.predictor.evaluate(setting)
+        evaluated = self.predictor.evaluate(setting, block=block)
         support = evaluated.support
         slacks = [support["max_leverage"] - support["leverage"]]
         width = evaluated.prediction_half_width(self.critical)
@@ -111,10 +110,10 @@ class ResponseConstraint:
             slacks.append(slack(high - intercept - change, high))
         return slacks
 
-    def passes(self, setting: Setting) -> bool:
+    def passes(self, setting: Setting, block: Level) -> bool:
         """Check final support and the strict verdict on the reported scale."""
         try:
-            prediction = self.predictor.predict(setting)
+            prediction = self.predictor.predict(setting, block=block)
         except OverflowError:
             return False
         if prediction["support"]["status"] not in ("tested", "untested"):
@@ -159,6 +158,7 @@ def _search(
     bounds: tuple[tuple[float, float], ...],
     coded_setting: Callable[[Iterable[float]], Setting],
     limits: Sequence[ResponseConstraint],
+    block: Level,
 ) -> tuple[float, ...] | None:
     objective_scale = max(np.abs(linear).max(), np.abs(quadratic).max()) or 1.0
     scaled_linear = linear / objective_scale
@@ -175,14 +175,14 @@ def _search(
         if limits:
             setting = coded_setting(point)
             for limit in limits:
-                values.extend(limit.slacks(setting))
+                values.extend(limit.slacks(setting, block))
         return values
 
     def feasible(point: tuple[float, ...]) -> bool:
         if not region.contains(point, leverage(point)):
             return False
         setting = coded_setting(point)
-        return all(limit.passes(setting) for limit in limits)
+        return all(limit.passes(setting, block) for limit in limits)
 
     starts = {*fitted, tuple((low + high) / 2 for low, high in bounds)}
     curvature = sign * np.linalg.eigvalsh(quadratic)
@@ -232,6 +232,7 @@ def search_optima(
     model: EffectsModel,
     objective: ResponseObjective | None,
     limits: Sequence[ResponseConstraint] = (),
+    block: Level = None,
 ) -> dict[tuple[str, ...], SettingOptimum]:
     """Search each fitted categorical combination for a supported response optimum.
 
@@ -240,7 +241,12 @@ def search_optima(
     if not supports_optimum_search(design, model, objective):
         return {}
     sign = -1 if objective == ResponseObjective.MAXIMIZE else 1
-    region = FittedRegion(design, fit, fitted_settings)
+    predictor = EffectsPredictor(design, fit, fitted_settings)
+    if block is not None and not predictor.has_execution_block(block):
+        raise ValueError(f"Unknown block {block!r}")
+    if any(not predictor.shares_block(limit.predictor, block) for limit in limits):
+        return {}
+    region = predictor.region
     regions = [region, *(limit.predictor.region for limit in limits)]
     bounds = tuple(
         (max(low for low, _ in axis), min(high for _, high in axis))
@@ -256,6 +262,8 @@ def search_optima(
     optima = {}
     for category, linear in zip(categories, slopes, strict=True):
         fixed = dict(zip(design.categorical, category, strict=True))
+        if design.blocked and block is not None:
+            fixed[0] = block
 
         def leverage(numeric: Iterable[float], fixed: dict[int, str] = fixed) -> float:
             row = design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
@@ -279,6 +287,7 @@ def search_optima(
             bounds=bounds,
             coded_setting=coded_setting,
             limits=limits,
+            block=block,
         )
         if best is None:
             continue
@@ -291,7 +300,7 @@ def search_optima(
             else:
                 assert isinstance(coding, EffectsNumericCoding)
                 natural[name] = natural_value(coding, value)
-        prediction = predict_setting(design, fit, fitted_settings, coded)
+        prediction = predictor.predict(coded, block=block)
         support = prediction["support"]
         optima[category] = SettingOptimum(
             coded=coded,

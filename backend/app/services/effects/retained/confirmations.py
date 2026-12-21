@@ -161,8 +161,6 @@ def _comparison(
     if not blocks:
         blocks = {member.unit.block_label for member in members}
     block = next(iter(blocks)) if len(blocks) == 1 else None
-    if block not in {label for label, _ in predictor.settings}:
-        block = None
     current = ([value for value in row if value is not None] for row in values.values())
     units = [row for row in current if row]
     count = len(units) if reason is None else None
@@ -175,7 +173,13 @@ def _comparison(
             observed = math.exp(mean(mean(map(math.log, row)) for row in units))
     if reason is None and count == 0:
         reason = "no_current_values"
-    prediction, reason = _prediction(predictor, coded, block, count, reason)
+    prediction = None
+    if len(blocks) > 1:
+        reason = reason or "mixed_execution_blocks"
+    elif not predictor.has_execution_block(block):
+        reason = reason or "execution_block_not_fitted"
+    else:
+        prediction, reason = _prediction(predictor, coded, block, count, reason)
     interval = prediction.interval if prediction is not None else None
     return EffectsConfirmation(
         natural=natural,
