@@ -2,7 +2,7 @@ import type { components } from '../generated/openapi';
 import { openapiVersionedPost } from '../openapi-client';
 import { requireVersionedPage } from './experiment-design';
 
-export type DesignProposalRequest = components['schemas']['PlannerRequest'] & { effect: number };
+export type DesignProposalRequest = components['schemas']['PlannerRequest'];
 export type DesignProposalPreview = components['schemas']['PlannerPreview'];
 export type SizingRequest = components['schemas']['SizingRequest'];
 export type SizingRead = components['schemas']['SizingRead'];

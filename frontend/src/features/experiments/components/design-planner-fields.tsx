@@ -12,8 +12,10 @@ import {
   plannerTermLabel,
   plannerTerms,
   planningContrast,
+  quadraticTooLarge,
   runBudget,
 } from '../lib/planner-draft';
+import { CategoryFields, MixedDirection } from './design-planner-category';
 import { plannerBlock } from './design-planner-table';
 
 type Fields = {
@@ -32,7 +34,7 @@ function FactorSettings({ factors, units, draft, update }: Fields) {
         return (
           <div
             key={id}
-            className="grid grid-cols-3 items-end gap-2 py-3 @min-[36rem]:grid-cols-[minmax(9rem,1.5fr)_repeat(3,minmax(0,1fr))] @min-[36rem]:gap-4"
+            className="grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(6.5rem,1fr)] items-end gap-2 py-3 @min-[36rem]:grid-cols-[minmax(9rem,1.5fr)_repeat(3,minmax(0,1fr))] @min-[36rem]:gap-4"
           >
             <div className="col-span-3 min-w-0 wrap-anywhere @min-[36rem]:col-span-1">
               <span className="mr-2 font-mono text-xs text-muted-foreground">X{index + 1}</span>
@@ -119,6 +121,8 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const unit = scale === 'log' ? 'natural log' : draft.response?.unit_symbol;
   const suffix = unit ? ` · ${unit}` : '';
   const { terms, pairs } = plannerTerms(factors, draft);
+  const { category } = draft;
+  const tooLarge = category && quadraticTooLarge(draft.factors.length, category.levels.length);
   const wholeFamily = factors.length <= 6;
   const contrastId = useId();
   const contrast = planningContrast(draft.term);
@@ -204,7 +208,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
 
   return (
     <>
-      <FactorSettings {...props} />
+      <FactorSettings {...props} factors={factors.filter(({ kind }) => kind === 'numeric')} />
       <div className={grid}>
         <label className="min-w-0 space-y-1">
           <span>Planning model</span>
@@ -227,8 +231,9 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
                   (model !== 'full_quadratic' || wholeFamily)
               )
               .map(([model, title]) => (
-                <option key={model} value={model}>
+                <option key={model} value={model} disabled={model === 'full_quadratic' && tooLarge}>
                   {title}
+                  {model === 'full_quadratic' && tooLarge && ' · exceeds 128 runs'}
                 </option>
               ))}
           </select>
@@ -259,6 +264,9 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
           </select>
         </label>
       </div>
+      {category && (
+        <CategoryFields category={category} factors={factors} term={draft.term} update={update} />
+      )}
       <fieldset className={group}>
         <legend className="max-w-full wrap-anywhere">
           {followUp
@@ -289,7 +297,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
             </select>
           </label>
         )}
-        {draft.sizing && !draft.response && (
+        {(draft.sizing || category) && !draft.response && (
           <label className="mb-3 block space-y-1">
             <span>Analysis scale</span>
             <select
@@ -359,6 +367,11 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
               )}
             </div>
           )
+        ) : category ? (
+          <div className={grid}>
+            {numberField(0, `Noise (residual SD)${suffix}`, 1e-100, 1e100, 'any')}
+            {numberField('change', `Full contrast magnitude${suffix}`, 1e-100, 1e100, 'any')}
+          </div>
         ) : (
           <div className={grid}>
             {numberField(0, `Noise (residual SD)${suffix}`, 0, 1e100, 'any')}
@@ -384,9 +397,15 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
           </div>
         )}
         <div id={contrastId} className="mt-2 text-xs text-muted-foreground">
-          {draft.sizing ? contrast.contrast : contrast.definition} Hold all other factors at their
-          midpoints.
-          {(draft.sizing || followUp) &&
+          {category ? (
+            <MixedDirection category={category} factors={factors} term={draft.term} />
+          ) : (
+            <>
+              {draft.sizing ? contrast.contrast : contrast.definition} Hold all other factors at
+              their midpoints.
+            </>
+          )}
+          {(draft.sizing || followUp || category) &&
             scale === 'log' &&
             ' Differences are natural logs of ratios.'}
         </div>
@@ -467,7 +486,13 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
               minimumRuns,
               128
             )}
-          {!draft.sizing && numberField('centers', 'Center runs', 0, followUp ? 128 : 126)}
+          {!draft.sizing &&
+            numberField(
+              'centers',
+              category ? 'Numeric center runs' : 'Center runs',
+              0,
+              followUp ? 128 : 126
+            )}
           {(!draft.sizing || draft.model === 'full_quadratic') && (
             <label className="min-w-0 space-y-1">
               <span>Center placement</span>

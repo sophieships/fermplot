@@ -15,6 +15,7 @@ export type PlannerDraft = {
   newBlock: string;
   sizing: boolean;
   factors: { factor_id: string; low: string; high: string; step: string }[];
+  category?: NonNullable<DesignProposalRequest['categorical']> & { pair: string[] };
   model: Model;
   interaction: string;
   term: string;
@@ -45,9 +46,14 @@ export function initialDraft(
   planned: PlannedUnit[]
 ): PlannerDraft {
   const plannedCount = planned.length;
+  const category = factors.find(({ kind }) => kind === 'categorical');
+  const levels = category?.active_version.levels;
+  const axes = factors.filter(({ kind }) => kind === 'numeric');
   const model = plan.current?.document.effects_model ?? plan.effects_model_suggestion?.model;
   const supported =
-    factors.length <= 6 && (factors.length > 1 || model !== 'two_factor_interactions');
+    factors.length <= 6 &&
+    (factors.length > 1 || model !== 'two_factor_interactions') &&
+    !(levels && model === 'full_quadratic' && quadraticTooLarge(axes.length, levels.length));
   return {
     plannedCount,
     blocks: [
@@ -58,7 +64,9 @@ export function initialDraft(
     block: '',
     newBlock: '',
     sizing: false,
-    factors: factors.map(({ id }) => {
+    category:
+      category && levels ? { factor_id: category.id, levels, pair: levels.slice(0, 2) } : undefined,
+    factors: axes.map(({ id }) => {
       const levels = plannedCount
         ? plan.equivalence_factors.find((option) => option.id === id)?.levels
         : undefined;
@@ -109,7 +117,10 @@ export function plannerTerms(factors: Factor[], { model, interaction }: PlannerD
   );
   const terms = factors.map(({ id }) => id);
   if (model !== 'main_effects') terms.push(...(interaction ? [interaction] : pairs));
-  if (model === 'full_quadratic') terms.push(...factors.map(({ id }) => [id, id].join(',')));
+  if (model === 'full_quadratic')
+    terms.push(
+      ...factors.filter(({ kind }) => kind === 'numeric').map(({ id }) => [id, id].join(','))
+    );
   return { pairs, terms };
 }
 
@@ -156,6 +167,14 @@ function checkRange(row: PlannerDraft['factors'][number]): string | { allowsCent
   return { allowsCenter: midpoint.replace(/0{1,18}$/, '').length <= 38 };
 }
 
+function crossedComposite(axes: number, labels: number) {
+  return (2 ** axes + 2 * axes) * labels;
+}
+
+export function quadraticTooLarge(axes: number, labels: number) {
+  return crossedComposite(axes, labels) > 128;
+}
+
 export function runBudget(draft: PlannerDraft, width: number) {
   if (draft.sizing) return { capacity: draft.capacity ?? '' };
   const quadratic = draft.model === 'full_quadratic';
@@ -169,8 +188,14 @@ export function runBudget(draft: PlannerDraft, width: number) {
     return typeof check === 'string' || check.allowsCenter;
   });
   const centers = draft.centers ?? (quadratic && centerAllowed && room >= 4 ? '2' : '0');
-  // Multiples of four match standard sheets and leave room for estimating noise.
-  const treatments = Math.max(quadratic ? 4 : 8, Math.ceil((width + (quadratic ? 1 : 2)) / 4) * 4);
+  const axes = draft.factors.length;
+  const labels = draft.category?.levels.length;
+  // Start with room for two copies on one axis or the full composite crossing when it fits.
+  const treatments = labels
+    ? quadratic || crossedComposite(axes, labels) <= maxRuns - Number(centers)
+      ? crossedComposite(axes, labels)
+      : 2 ** axes * labels
+    : Math.max(quadratic ? 4 : 8, Math.ceil((width + (quadratic ? 1 : 2)) / 4) * 4);
   const count =
     draft.count ??
     String(Math.max(draft.plannedCount ? 1 : 2, Math.min(maxRuns, treatments + Number(centers))));
@@ -236,13 +261,19 @@ export function plannerRequest(
       return 'Runs and the confirmation reserve must fit within total capacity.';
     if (count - centers < 2) return 'Include at least two non-center runs.';
   }
+  const { category } = draft;
+  const mixedQuadratic = category && draft.model === 'full_quadratic';
   for (const [index, row] of draft.factors.entries()) {
     const check = checkRange(row);
     const name = factors[index].name;
     if (typeof check === 'string') return `${name} · ${check}`;
+    if (mixedQuadratic && !check.allowsCenter)
+      return `${name} needs an exact midpoint on the grid for a mixed quadratic. Adjust the range or increment.`;
     if (centers && !check.allowsCenter)
       return `${name} needs an exact midpoint on the grid for center runs. Adjust the range or increment, or set center runs to zero.`;
   }
+  if (mixedQuadratic && draft.factors.length === 1 && !centers)
+    return 'Include at least one numeric center to estimate curvature on one axis.';
   const design = {
     factors: draft.factors.map(({ factor_id, low, high, step }) => ({
       factor_id,
@@ -262,8 +293,25 @@ export function plannerRequest(
     const sizing = sizingInputs(draft);
     return typeof sizing === 'string' ? sizing : { ...design, ...sizing };
   }
-  const effect = Number(draft.change) / planningContrast(draft.term).divisor;
   const noise = Number(draft.noise[0]);
+  if (category) {
+    if (!draft.response && !draft.scale) return 'Choose an analysis scale.';
+    const contrast_size = Number(draft.change);
+    if (![noise, contrast_size].every((value) => value >= 1e-100 && value <= 1e100))
+      return 'Use a residual SD and full contrast magnitude from 10⁻¹⁰⁰ to 10¹⁰⁰.';
+    const { factor_id, levels, pair } = category;
+    return {
+      ...design,
+      categorical: design.term.includes(factor_id)
+        ? { factor_id, levels, pair }
+        : { factor_id, levels },
+      contrast_size,
+      noise,
+      count,
+      centers,
+    };
+  }
+  const effect = Number(draft.change) / planningContrast(draft.term).divisor;
   if (!(noise > 0 && noise <= 1e100 && effect > 0 && effect <= 1e100))
     return 'Use positive noise and response change values. Noise and the coded coefficient cannot exceed 10¹⁰⁰.';
   const followUp = draft.plannedCount

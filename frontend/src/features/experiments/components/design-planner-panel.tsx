@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { PreviewRefusalSchema } from '@/lib/validation/response-preview.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
+import { useResponseInputRuns } from '../hooks/use-run-instances';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import { factorUnitLabel } from '../lib/design-utils';
 import {
@@ -66,6 +67,7 @@ function PlannerEditor({
   refresh: () => void;
   onDenied: () => void;
 }) {
+  const sizingReason = useId();
   const [draft, setDraft] = useState(() => initialDraft(factors, plan, planned));
   const followUp = planned.length > 0;
   const responses = plan.response_options.filter((item) => !item.retired);
@@ -88,7 +90,7 @@ function PlannerEditor({
       next.pilotDf = '';
       next.confidence = '';
     }
-    if (resetUnits || draft.term !== next.term) {
+    if (resetUnits || draft.term !== next.term || draft.category?.pair !== next.category?.pair) {
       next.change = '';
       next.halfWidth = '';
       next.margin = '';
@@ -157,19 +159,30 @@ function PlannerEditor({
           {followUp ? 'Plan follow-up runs' : 'Plan independent runs'}
         </h3>
         {!followUp && (
-          <div role="group" aria-label="Planning question" className="flex flex-wrap gap-2">
+          <div
+            role="group"
+            aria-label="Planning question"
+            className="flex flex-wrap items-center gap-2"
+          >
             {[false, true].map((sizing) => (
               <Button
                 key={String(sizing)}
                 type="button"
                 size="sm"
                 variant={draft.sizing === sizing ? 'default' : 'outline'}
+                disabled={sizing && !!draft.category}
+                aria-describedby={sizing && draft.category ? sizingReason : undefined}
                 aria-pressed={draft.sizing === sizing}
                 onClick={() => update({ sizing })}
               >
                 {sizing ? 'How many runs?' : 'Compare a fixed count'}
               </Button>
             ))}
+            {draft.category && (
+              <span id={sizingReason} className="text-xs text-muted-foreground">
+                Run count sizing requires numeric factors only.
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -231,15 +244,29 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
   const definitions = useDesignFactors(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
   const plan = useAnalysisPlan(experiment.id, 0, active);
-  const followUp = experiment.planned_unit_count > 0;
+  const mixed = definitions.data?.data.factors.some(({ kind }) => kind === 'categorical');
+  const initial =
+    experiment.status === 'planned' && !experiment.planned_unit_count && !experiment.run_count;
+  const home = useResponseInputRuns(
+    experiment.id,
+    { include_archived: true, limit: 1 },
+    active && initial
+  );
+  const followUp = experiment.planned_unit_count > 0 && !mixed;
   const selection = useStudyUnitSelection(
     experiment.id,
     null,
     experiment.record_revision,
-    active && followUp,
+    active && followUp && !!definitions.data,
     { keepOnRevisionChange: true }
   );
-  const queries = followUp ? [definitions, catalog, plan, selection] : [definitions, catalog, plan];
+  const queries = [
+    definitions,
+    catalog,
+    plan,
+    ...(followUp ? [selection] : []),
+    ...(initial ? [home] : []),
+  ];
   function refresh() {
     void client.invalidateQueries({ queryKey: experimentKeys.detail(scopeKey, experiment.id) });
     void catalog.refetch();
@@ -252,6 +279,7 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
     !catalog.data ||
     !plan.data ||
     plan.isPlaceholderData ||
+    (initial && !home.data) ||
     (followUp && !selection.data)
   )
     return <p role="status">Loading planner…</p>;
@@ -262,21 +290,57 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
       selection.data?.etag === experimentEtag(experiment) &&
       planned.length === experiment.planned_unit_count);
   if (followUp && !planned.length) return <RefreshDesign refresh={refresh} />;
-  const { factors, total } = definitions.data.data;
+  const homeCurrent =
+    !initial ||
+    (home.data?.study.record_revision === experiment.record_revision &&
+      home.data.study.context_revision === experiment.context_revision);
+  if (initial && homeCurrent && home.data?.total)
+    return (
+      <p role="status" className="text-sm">
+        Initial designs require an experiment with no home runs, including archived runs.
+      </p>
+    );
+  const { factors: activeFactors, total } = definitions.data.data;
+  const axes = activeFactors.filter(({ kind }) => kind === 'numeric');
+  const categories = activeFactors.filter(({ kind }) => kind === 'categorical');
+  const factors = [...axes, ...categories];
   if (
     !total ||
     total > 11 ||
     factors.length !== total ||
-    factors.some(
-      (factor) =>
-        factor.retired_at || factor.kind !== 'numeric' || factor.active_version.kind !== 'numeric'
-    )
+    factors.some((factor) => factor.retired_at || factor.kind !== factor.active_version.kind)
   )
     return (
       <p role="status" className="text-sm">
-        The planner requires 1 to 11 active factors, all numeric. Review Factors to continue.
+        Use 1–11 numeric factors or 1–4 numeric factors with one categorical factor. Review Factors
+        to continue.
       </p>
     );
+  if (categories.length) {
+    const {
+      name,
+      active_version: { levels },
+    } = categories[0];
+    if (!initial)
+      return (
+        <p role="status" className="text-sm">
+          Mixed designs require a planned experiment with no active planned units or home runs,
+          including archived runs. Follow-ups and repairs require numeric factors only.
+        </p>
+      );
+    if (categories.length !== 1 || !axes.length || axes.length > 4)
+      return (
+        <p role="status" className="text-sm">
+          Mixed designs require one categorical factor and 1–4 numeric factors.
+        </p>
+      );
+    if (!levels || levels.length < 2 || levels.length > 6 || new Set(levels).size !== levels.length)
+      return (
+        <p role="status" className="text-sm wrap-anywhere">
+          {name} needs 2–6 distinct levels for a mixed design.
+        </p>
+      );
+  }
   const document = plan.data.data.current?.document;
   if (document?.factor_strata?.some(({ factor_id }) => factors.some(({ id }) => id === factor_id)))
     return (
@@ -287,7 +351,7 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
   const units = catalog.data;
   const labels = factors.map(({ active_version }) => factorUnitLabel(active_version, units));
   if (
-    factors.some(
+    axes.some(
       ({ active_version: version }) =>
         !version.dimensionless && !units.some(({ id }) => id === version.unit_id)
     )
@@ -316,6 +380,7 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
       planned={planned}
       consistent={
         unitsCurrent &&
+        homeCurrent &&
         definitions.data.etag === experimentEtag(experiment) &&
         plan.data.etag === definitions.data.etag
       }

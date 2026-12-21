@@ -5,7 +5,7 @@ import { jsonResponse } from '@/__tests__/json-response';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
-import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { ExperimentDesign } from '../components/experiment-design';
 import { experiment, plan, respond } from './analysis-plan-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
@@ -97,18 +97,27 @@ export function design(row = experiment) {
   return <ExperimentDesign experiment={row} active onAssignRuns={vi.fn()} />;
 }
 
+export function homePage(row = experiment, total = row.run_count) {
+  const { id: experiment_id, record_revision, context_revision } = row;
+  return { study: { experiment_id, record_revision, context_revision }, total };
+}
+
 export async function renderPlanner(
   route: 'preview' | 'sizing',
   preview: () => Response | Promise<Response>,
-  axes = factors,
+  axes: Factor[] = factors,
   {
     study = experiment,
     analysis = plan,
     planned = [],
+    archivedRuns = 0,
+    unavailable,
   }: {
     study?: typeof experiment;
     analysis?: typeof plan;
     planned?: PlannedUnit[];
+    archivedRuns?: number;
+    unavailable?: RegExp;
   } = {}
 ) {
   const requests: RequestInit[] = [];
@@ -117,6 +126,15 @@ export async function renderPlanner(
     vi.fn<typeof fetch>(async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/analysis-plan')) return respond(analysis, snapshot.etag);
+      if (path.endsWith('/response-input-runs')) {
+        const params = new URL(String(input)).searchParams;
+        return jsonResponse(
+          homePage(
+            study,
+            study.run_count + (params.get('include_archived') === 'true' ? archivedRuns : 0)
+          )
+        );
+      }
       if (path.endsWith('/design-units'))
         return jsonResponse(
           { units: planned, total: planned.length, limit: 200, offset: 0 },
@@ -139,7 +157,8 @@ export async function renderPlanner(
   const view = await renderAt('/', design(study), { wrapper: testQueryWrapper(client) });
   const user = userEvent.setup();
   await user.click(await screen.findByRole('tab', { name: 'Planner' }));
-  await screen.findByRole('region', { name: 'Run planner' });
+  if (unavailable) await screen.findByText(unavailable);
+  else await screen.findByRole('region', { name: 'Run planner' });
   return { requests, client, user, ...view };
 }
 

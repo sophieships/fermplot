@@ -9,6 +9,7 @@ import {
   design,
   factors,
   field,
+  homePage,
   pressure,
   proposal,
   renderPlanner,
@@ -324,6 +325,10 @@ it('blocks comparison during staggered reads and keeps compatible inputs', async
   rerender(design({ ...experiment, record_revision: '2' }));
   expect(button).toBeDisabled();
   client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, record_revision: '2' })
+  );
+  client.setQueriesData(
     { queryKey: [...key, 'factors'] },
     { etag, data: { ...snapshot.data, factors, total: 2 } }
   );
@@ -348,6 +353,14 @@ it('withdraws results on experiment and factor changes and rejects a newer previ
   await screen.findByRole('radio');
   rerender(design({ ...experiment, context_revision: '2' }));
   expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Compare designs' })).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, context_revision: '2' })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Compare designs' })).toBeEnabled()
+  );
   compare();
   await screen.findByRole('radio');
   client.setQueriesData(
