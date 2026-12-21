@@ -56,7 +56,7 @@ variable {R : Type} [CommRing R] [LE R] [LT R] [IsLinearOrder R] [LawfulOrderLT 
 
 theorem verifyBox_sound (e : Embedding R) (raw cert : String) (ok : verifyBox raw cert ≠ .reject) :
     ∃ r c tail, tokens cert = tokens raw ++ tail ∧ parse boxRequest (tokens raw) = some r ∧
-      parse boxProof tail = some c ∧ BoxResult e r.study c.model (verifyBox raw cert) := by
+      parse boxProof tail = some c ∧ BoxResult e r.study c.model c.exhibit (verifyBox raw cert) := by
   simp only [verifyBox] at ok ⊢
   split at ok
   · rename_i same
@@ -76,7 +76,7 @@ def Answer.output : Answer → String × UInt32
   | .unresolved _ => ("unresolved", 2)
   | .incomplete => ("incomplete", 3)
   | .unsupported _ => ("unsupported", 4)
-  | .violation _ => ("violation", 5)
+  | .uncleared _ => ("uncleared", 5)
   | .outside => ("outside", 6)
 
 end Spike.Linear

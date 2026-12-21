@@ -39,15 +39,22 @@ private def noisy : IO Unit := do
   test "outside witness" raw "point 1 1 1" .reject
   test "unique peak clears" (tight.replace box "1/2 1/2 0 0 0 0") root .accept
   test "false counterexample" tight point .reject
-  test "nearby supported violation" tight "point 499/1000 0 0" (.violation ⟨499/1000,0,0⟩)
-  test "violation for every multiplier" (raw.replace upper "upper 1009/100 1 2") point (.violation x)
+  test "nearby supported point does not clear" tight "point 499/1000 0 0" (.uncleared ⟨499/1000,0,0⟩)
+  test "uncleared for every multiplier" (raw.replace upper "upper 1009/100 1 2") point (.uncleared x)
+  let ridge := (raw.replace "31/4" "39/4").replace "35/4" "39/4" |>.replace "27/4" "31/4"
+  let line := (ridge.replace upper "upper 2523/250 1 1").replace box "1/2 1/2 0 1 0 0"
+  let tied := model.replace "-1 -1 -1" "-1 0 0"
+  let start := line.replace "1/2 1/2 0 1 0 0" "1/2 1/2 0 0 0 0"
+  expect "ridge start clears" start (start ++ tied ++ root) .accept
+  expect "ridge cover cannot pass" line (line ++ tied ++ root) .incomplete
+  expect "tied maximum does not clear" line (line ++ tied ++ "point 1/2 1 0") (.uncleared ⟨1/2,1,0⟩)
   test "fixed factor and support equality" (face.replace "0 1/2 0 1/2" "0 1 0 1" |>.replace upper
     "upper 12 1 1") root .accept
   test "non-midpoint cut" (face.replace upper "upper 12 1 1") "cover split B 1/3 leaf leaf" .accept
   test "negative margin despite positive square" (single.replace upper "upper 1 1 1") root .incomplete
-  test "wrong side witness" (single.replace upper "upper 1 1 1") point (.violation x)
+  test "wrong side witness" (single.replace upper "upper 1 1 1") point (.uncleared x)
   test "lower passes" (single.replace upper "lower 99/10 1 1") root .accept
-  test "lower too close" (single.replace upper "lower 991/100 1 1") point (.violation x)
+  test "lower too close" (single.replace upper "lower 991/100 1 1") point (.uncleared x)
   test "negative multiplier" (raw.replace upper "upper 11 -1 2") root .reject
   test "reversed multiplier" (raw.replace upper "upper 11 2 1") root .reject
   test "reversed axis" (raw.replace box "0 1 1 0 -1 1") root .reject
@@ -71,7 +78,7 @@ private def noisy : IO Unit := do
   let exact := single.replace "77/8" "39/4" |>.replace "79/8" "39/4"
   let zero := model.replace "1/160" "0"
   let equal := exact.replace upper "upper 10 0 1000"
-  expect "zero noise equality" equal (equal ++ zero ++ point) (.violation x)
+  expect "zero noise equality" equal (equal ++ zero ++ point) (.uncleared x)
   let small := exact.replace upper "upper 1000001/100000 0 1000"
   expect "zero noise narrow pass" small (small ++ zero ++ root) .accept
 
@@ -79,8 +86,8 @@ private def coupled : IO Unit := do
   let (data, proof) ← sample "examples/asymmetric" "examples/coupled"
   expect "cross terms and asymmetric Gram" data (← IO.FS.readFile "examples/coupled") .accept
   let low := data.replace "39/4" "77/8"
-  expect "supported coupled violation" low (low ++ proof.replace "cover leaf" "point 1/2 -1/2 1/2")
-    (.violation ⟨1/2,-1/2,1/2⟩)
+  expect "coupled point does not clear" low (low ++ proof.replace "cover leaf" "point 1/2 -1/2 1/2")
+    (.uncleared ⟨1/2,-1/2,1/2⟩)
   let falseH := proof.replace "15/16" "199/256"
   expect "first training leverage is not maximal" data (data ++ falseH) .reject
   let some r := parse boxRequest (tokens data) | throw (IO.userError "bad example")

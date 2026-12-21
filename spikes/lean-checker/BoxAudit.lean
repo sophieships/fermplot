@@ -12,7 +12,7 @@ private def flat : Model :=
 private def threshold1 : Threshold := ⟨.upper,1,⟨1,1⟩⟩
 
 theorem equality_counterexample :
-    inspectBox cube flat threshold1 (.point ⟨1,1,1⟩) = .violation ⟨1,1,1⟩ := by decide +kernel
+    inspectBox cube flat threshold1 (.point ⟨1,1,1⟩) = .uncleared ⟨1,1,1⟩ := by decide +kernel
 
 theorem bad_split :
     inspectBox cube flat threshold1 (.cover (.split .b 1 .leaf .leaf)) = .reject := by decide +kernel

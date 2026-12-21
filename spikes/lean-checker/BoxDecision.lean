@@ -14,15 +14,15 @@ inductive Answer where
   | incomplete
   | outside
   | unsupported (w : Point Rat)
-  | violation (w : Point Rat)
+  | uncleared (w : Point Rat)
   | unresolved (w : Point Rat)
   deriving DecidableEq
 
 variable {n : Nat}
 
-abbrev Member (b : Box) (w : Point Rat) :=
-  (b.a.lo ≤ w.a ∧ w.a ≤ b.a.hi) ∧ (b.b.lo ≤ w.b ∧ w.b ≤ b.b.hi) ∧
-  (b.c.lo ≤ w.c ∧ w.c ≤ b.c.hi)
+scoped instance (b : Box) (w : Point Rat) : Decidable (Inside id b w) := by
+  unfold Inside id
+  infer_instance
 
 def atPoint (m : Model) (l : Threshold) (w : Point Rat) (t : Rat) :=
   clears (margin l.side l.value (dot (features w) m.b)) t
@@ -34,13 +34,13 @@ def inspectBox (b : Box) (m : Model) (l : Threshold) : Exhibit → Answer
       if covers m l l.t.hi b p then .accept else .incomplete
     else .reject
   | .point w =>
-    if Member b w then
+    if Inside id b w then
       if leverage m.inv.matrix (features w) ≤ m.H then
-        if atPoint m l w l.t.lo then .reject else .violation w
+        if atPoint m l w l.t.lo then .reject else .uncleared w
       else .unsupported w
     else .reject
   | .straddle w p =>
-    if Member b w ∧ wellSplit b p ∧ ¬atPoint m l w l.t.hi then
+    if Inside id b w ∧ wellSplit b p ∧ ¬atPoint m l w l.t.hi then
       if covers m l l.t.lo b p then .unresolved w else .incomplete
     else .reject
 
@@ -54,26 +54,30 @@ def boxCheck (s : Study n) (m : Model) (ex : Exhibit) : Answer :=
 
 variable {R : Type} [CommRing R] [LE R] [LT R] (e : Embedding R)
 
-def BoxClaim (s : Study n) (m : Model) (l : Threshold) : Answer → Prop
+def BoxClaim (s : Study n) (m : Model) (l : Threshold) (ex : Exhibit) : Answer → Prop
   | .accept => ∀ x, Inside e.cast s.box x → InRanges e s x ∧ Supported e m x ∧
       ∀ t, e.cast l.t.lo ≤ t → t ≤ e.cast l.t.hi → ClearsAt e m l x t
   | .outside => ¬∀ x, Inside e.cast s.box x → InRanges e s x
   | .unsupported w => Inside e.cast s.box (w.map e.cast) ∧ ¬Supported e m (w.map e.cast)
-  | .violation w =>
+  | .uncleared w =>
     Inside e.cast s.box (w.map e.cast) ∧ InRanges e s (w.map e.cast) ∧
       Supported e m (w.map e.cast) ∧
       ∀ t, e.cast l.t.lo ≤ t → t ≤ e.cast l.t.hi → ¬ClearsAt e m l (w.map e.cast) t
   | .unresolved w =>
     (∀ x, Inside e.cast s.box x → InRanges e s x ∧ Supported e m x ∧ ClearsAt e m l x (e.cast l.t.lo)) ∧
     Inside e.cast s.box (w.map e.cast) ∧ ¬ClearsAt e m l (w.map e.cast) (e.cast l.t.hi)
-  | .incomplete => ∃ p t, wellSplit s.box p ∧ (t = l.t.lo ∨ t = l.t.hi) ∧ ¬covers m l t s.box p
+  | .incomplete =>
+    match ex with
+    | .cover p => wellSplit s.box p ∧ ¬covers m l l.t.hi s.box p
+    | .straddle _ p => wellSplit s.box p ∧ ¬covers m l l.t.lo s.box p
+    | .point _ => False
   | .reject => False
 
-def BoxResult (s : Study n) (m : Model) (out : Answer) : Prop :=
+def BoxResult (s : Study n) (m : Model) (ex : Exhibit) (out : Answer) : Prop :=
   Proper s.box ∧ FitBox e s m ∧ ∃ l, s.limit = some l ∧
-    0 ≤ e.cast l.t.lo ∧ e.cast l.t.lo ≤ e.cast l.t.hi ∧ BoxClaim e s m l out
+    0 ≤ e.cast l.t.lo ∧ e.cast l.t.lo ≤ e.cast l.t.hi ∧ BoxClaim e s m l ex out
 
-private theorem inside_cast {w : Point Rat} {b : Box} (h : Member b w) :
+private theorem inside_cast {w : Point Rat} {b : Box} (h : Inside id b w) :
     Inside e.cast b (w.map e.cast) :=
   ⟨⟨e.le h.1.1,e.le h.1.2⟩,⟨e.le h.2.1.1,e.le h.2.1.2⟩,⟨e.le h.2.2.1,e.le h.2.2.2⟩⟩
 
@@ -101,7 +105,7 @@ private theorem downward {s : Study n} {m : Model} (fitOk : FitBox e s m)
 private theorem inspect_sound (s : Study n) (m : Model) (l : Threshold) (ex : Exhibit)
     (hw : Proper s.box) (fitOk : FitBox e s m) (ranges : spans s) (lo : 0 ≤ e.cast l.t.lo)
     (ok : inspectBox s.box m l ex ≠ .reject) :
-    BoxClaim e s m l (inspectBox s.box m l ex) := by
+    BoxClaim e s m l ex (inspectBox s.box m l ex) := by
   cases ex with
   | cover p =>
     simp only [inspectBox] at ok ⊢
@@ -113,7 +117,7 @@ private theorem inspect_sound (s : Study n) (m : Model) (l : Threshold) (ex : Ex
         have h := covers_sound e m l _ _ _ hw valid cert x hx
         exact ⟨spans_sound e s ranges x hx, h.1, fun _ a b => downward e fitOk l x (le_trans lo a) b h.2⟩
       · rename_i fail
-        exact ⟨p,_,valid,Or.inr rfl,fail⟩
+        exact ⟨valid,fail⟩
     · grind
   | point w =>
     have hs : Supported e m (w.map e.cast) ↔ leverage m.inv.matrix (features w) ≤ m.H := by
@@ -141,11 +145,11 @@ private theorem inspect_sound (s : Study n) (m : Model) (l : Threshold) (ex : Ex
         refine ⟨fun x hx => ⟨spans_sound e s ranges x hx, covers_sound e m l _ _ _ hw h.2.1 cert x hx⟩,
           inside_cast e h.1, fun bad => h.2.2 ((point_cast e _ _ _ _).mpr bad)⟩
       · rename_i fail
-        exact ⟨p,_,h.2.1,Or.inl rfl,fail⟩
+        exact ⟨h.2.1,fail⟩
     · grind
 
 theorem box_sound (s : Study n) (m : Model) (ex : Exhibit) (ok : boxCheck s m ex ≠ .reject) :
-    BoxResult e s m (boxCheck s m ex) := by
+    BoxResult e s m ex (boxCheck s m ex) := by
   simp only [boxCheck] at ok ⊢
   split at ok
   · contradiction

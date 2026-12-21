@@ -1,4 +1,4 @@
-import Surface
+import Tensor
 
 open Std Lean.Grind
 namespace Spike.Linear
@@ -77,7 +77,7 @@ theorem reflect_le (a b : Rat) : e.cast a ≤ e.cast b ↔ a ≤ b :=
 
 omit [OrderedRing R] in
 theorem spans_needed (s : Study n)
-    (hw : s.box.a.lo ≤ s.box.a.hi ∧ s.box.b.lo ≤ s.box.b.hi ∧ s.box.c.lo ≤ s.box.c.hi)
+    (hw : Proper s.box)
     (h : ∀ x, Inside e.cast s.box x → InRanges e s x) : spans s := by
   have bands := And.intro (e.le hw.1)
     (And.intro (e.le hw.2.1) (e.le hw.2.2))

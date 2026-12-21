@@ -35,7 +35,7 @@ box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
 .build/StudyInput.olean: .build/Surface.olean .build/Input.olean
 .build/GramMain.olean: .build/StudyInput.olean .build/Contrast.olean
 .build/Bernstein.olean: .build/Bounds.olean
-.build/BoxModel.olean: .build/Surface.olean
+.build/BoxModel.olean: .build/Tensor.olean
 .build/Degree.olean: .build/Surface.olean .build/Bernstein.olean
 .build/Tensor.olean: .build/Degree.olean
 .build/BoxCover.olean: .build/Tensor.olean .build/BoxModel.olean
