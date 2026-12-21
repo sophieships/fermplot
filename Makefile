@@ -31,6 +31,7 @@ help:
 	@echo "  make ci-frontend-build     Just the production build and its per-route JavaScript budget"
 	@echo "  make frontend-bundle-budget  Record the build's per-route gzip sizes in frontend/bundle-budget.json"
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
+	@echo "  make perf-smoke            Open a run in Chromium (docs/performance/open-run.md)"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
 	@echo "  make ci-doc-style          Check plain-language documentation"
 	@echo "  make doc-style-prune       Remove the files that now pass from scripts/doc-style-exempt.txt"
@@ -42,6 +43,7 @@ help:
 	@echo "  make pilot-catalogue       Inspect the catalogue or validate an explicit reviewed pilot plan"
 	@echo "  make scientific-readiness  Inventory historical units or apply one reviewed workspace batch"
 	@echo "  make ci-scientific         Run scientific corpus and independent scalar/unit goldens"
+	@echo "  make ci-gf07               Run the sample mean example without a database"
 	@echo "  make ci-scientific-candidate-verify  Check complete candidates for an explicit invocation"
 	@echo "  make ci-scientific-versions BASE_REF=origin/main  Fail when a regression response changed"
 	@echo "                             and neither EVALUATOR_VERSION nor RESOLVER_VERSION moved"
@@ -53,8 +55,8 @@ help:
 	@echo "  make intake-public-set     Download and verify the public intake files into"
 	@echo "                             backend/generated-data/ and report the plain CSV parser and the proposer per file"
 	@echo "                             and the workbook reader per sheet; not in CI"
-	@echo "  make proposer-score        Score the layout proposer against the synthetic layouts'"
-	@echo "                             and stress fixtures' answer profiles; not in CI"
+	@echo "  make proposer-score        Score deterministic or saved drafts and held-out exports"
+	@echo "                             (DRAFTS=JSONL, LEDGER=JSONL, INPUTS=DIR); not in CI"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -197,7 +199,7 @@ intake-public-set:
 
 proposer-score:
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -I scripts/proposer_score.py
+	cd backend && UV_NO_SYNC=1 uv run python -I scripts/proposer_score.py $(if $(DRAFTS),--drafts "$(abspath $(DRAFTS))") $(if $(LEDGER),--ledger "$(abspath $(LEDGER))") $(if $(INPUTS),--inputs "$(abspath $(INPUTS))")
 
 ci-performance:
 	$(BACKEND_SYNC)

@@ -26,7 +26,7 @@ def productivity_balance(
     *,
     first_harvest_reading: Fraction,
     liquid_fraction: float | None = None,
-) -> tuple[SpeciesBalance, float, float] | Refusal | None:
+) -> tuple[SpeciesBalance, float, float | None] | Refusal | None:
     """Return the product balance, volume-time denominator and analytical sample share."""
     (species,) = record.concentrations_g_per_l
     context = record.opening
@@ -81,8 +81,15 @@ def productivity_balance(
             if culture_average
             else closing_volume * (end - start + (parameters.turnaround_hours or 0.0))
         )
-        sample_share = vessel.sampled_litres(inoculation, end) / closing_volume
-        if not isfinite(denominator) or denominator <= 0 or not isfinite(sample_share):
+        sampled = vessel.sampled_litres(inoculation, end)
+        if culture_average and sampled is None:
+            return Refusal(RefusalReason.ANALYTICAL_WITHDRAWAL_MISSING, Channel.SAMPLED_VOLUME)
+        sample_share = sampled / closing_volume if sampled is not None else None
+        if (
+            not isfinite(denominator)
+            or denominator <= 0
+            or (sample_share is not None and not isfinite(sample_share))
+        ):
             return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
         balance = reader.balance(
             start,

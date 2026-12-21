@@ -1,15 +1,20 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactDependency, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
+  boardDetail,
   boardIds,
+  chartItem,
   chartMaterialization,
+  kpiItem,
+  kpiMaterialization,
   narrativeMaterialization,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { renderWithProviders } from '@/__tests__/test-utils';
+import { renderAt } from '@/__tests__/memory-router';
+import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { PublicationDialog } from '@/features/boards/components/publication-dialog';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
@@ -78,13 +83,15 @@ beforeEach(() => {
   });
   vi.mocked(reportsAPI.publish).mockResolvedValue(publishReceipt());
 });
-async function renderDialog() {
-  await renderWithProviders(
-    <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />
+async function renderDialog(client = createTestQueryClient()) {
+  await renderAt(
+    '/',
+    <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />,
+    { wrapper: testQueryWrapper(client) }
   );
 }
-async function openReview() {
-  await renderDialog();
+async function openReview(client = createTestQueryClient()) {
+  await renderDialog(client);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Publish' }));
   await screen.findByRole('listitem', { name: 'Synthetic titer' });
@@ -119,7 +126,11 @@ describe('publication dialog', () => {
   });
 
   it('needs one confirmation and submits the reviewed board ETag and exact pins', async () => {
+    const board = versionedBoard();
+    board.data.board.title = 'Reviewed title';
+    vi.mocked(boardsAPI.get).mockResolvedValueOnce(board);
     const user = await openReview();
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Publish Reviewed title');
     expect(publishButton()).toBeDisabled();
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     await confirm(user);
@@ -130,7 +141,7 @@ describe('publication dialog', () => {
     expect(reportsAPI.publish).toHaveBeenCalledWith(
       boardIds.board,
       {
-        title: 'Strain review',
+        title: 'Reviewed title',
         items: [
           {
             item_key: 'comparison',
@@ -158,6 +169,56 @@ describe('publication dialog', () => {
       },
       expect.stringMatching(/^ui-/),
       `"board:${boardIds.board}:4"`
+    );
+  });
+
+  it('keeps every replacement open until the new pins are confirmed', async () => {
+    const client = createTestQueryClient();
+    const chart = chartItem({ materialization_id: boardIds.refreshedChart });
+    const kpi = kpiItem({ position: 2 });
+    const nextKpi = { ...kpi, materialization_id: boardIds.rewrittenNarrative };
+    vi.mocked(boardsAPI.get)
+      .mockResolvedValueOnce(versionedBoard(boardDetail([chartItem(), kpi])))
+      .mockResolvedValueOnce(versionedBoard(boardDetail([chart, kpi])))
+      .mockResolvedValue(versionedBoard(boardDetail([chart, nextKpi])));
+    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+      id === kpi.materialization_id || id === nextKpi.materialization_id
+        ? { ...kpiMaterialization(), id }
+        : chartMaterialization({ id })
+    );
+    const user = await openReview(client);
+    await confirm(user);
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked());
+    await act(() => client.refetchQueries());
+
+    await waitFor(() => expect(screen.getAllByText('Preview updated evidence')).toHaveLength(2));
+    expect(publishButton()).toBeDisabled();
+    expect(screen.getByRole('heading', { name: /Synthetic artifact titer/ })).toBeVisible();
+    await confirm(user);
+    expect(screen.getAllByText('Preview')).toHaveLength(2);
+    await user.click(publishButton());
+    await screen.findByRole('link', { name: 'Open the published report' });
+    const request = vi.mocked(reportsAPI.publish).mock.calls[0][1];
+    expect(request.items.map((item) => item.materialization_id)).toEqual([
+      boardIds.refreshedChart,
+      boardIds.rewrittenNarrative,
+    ]);
+  });
+
+  it('keeps consent when a refetch resolves the same fixed pin', async () => {
+    const client = createTestQueryClient();
+    const fixed = chartItem({ binding: 'pinned', pinned_version_id: boardIds.chartVersion });
+    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([fixed])));
+    const user = await openReview(client);
+    await confirm(user);
+    await act(() => client.refetchQueries());
+
+    expect(await screen.findByRole('checkbox')).toBeChecked();
+    await user.click(publishButton());
+    await screen.findByRole('link', { name: 'Open the published report' });
+    expect(vi.mocked(reportsAPI.publish).mock.calls[0][1].items[0].materialization_id).toBe(
+      boardIds.chart
     );
   });
 
@@ -392,22 +453,19 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
-  it('reloads changed inputs and asks for the confirmation again', async () => {
+  it.each([
+    [409, 'publication_inputs_changed', 'Reload the board and review every item again'],
+    [409, 'publication_definition_not_current', 'saved from an older definition'],
+    [412, 'precondition_failed', 'This board changed since it was reviewed'],
+  ])('requires a new review after %s %s', async (status, code, message) => {
     vi.mocked(reportsAPI.publish).mockRejectedValueOnce(
-      new APIError(409, 'Conflict', {
-        detail: {
-          code: 'publication_inputs_changed',
-          item_key: 'comparison',
-          reasons: ['run_changed'],
-        },
-      })
+      new APIError(status, 'Refused', { detail: { code } })
     );
     const user = await openReview();
     await confirm(user);
     await user.click(publishButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Reload the board and review every item again'
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getByText('The board changed. Reload it to continue.')).toBeVisible();
     expect(publishButton()).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Reload' }));
@@ -417,7 +475,7 @@ describe('publication dialog', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('replays the same idempotency key after an unconfirmed response', async () => {
+  it('retries the original publication after reopening on a newer board', async () => {
     vi.mocked(reportsAPI.publish)
       .mockRejectedValueOnce(new NetworkError('Lost response'))
       .mockRejectedValueOnce(new APIError(409, 'Busy', { detail: { code: 'command_busy' } }));
@@ -425,14 +483,22 @@ describe('publication dialog', () => {
     await confirm(user);
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry to recover the same command');
+    await user.keyboard('{Escape}');
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(
+        boardDetail([chartItem({ caption: 'Updated caption.' })], { record_revision: 5 })
+      )
+    );
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await screen.findByText('Updated caption.');
+    await confirm(user);
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Another command is still running');
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
     const calls = vi.mocked(reportsAPI.publish).mock.calls;
-    expect(calls[1][2]).toBe(calls[0][2]);
-    expect(calls[2][2]).toBe(calls[0][2]);
-    expect(calls[1][3]).toBe(`"board:${boardIds.board}:4"`);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(calls[2]).toEqual(calls[0]);
   });
 
   it.each([

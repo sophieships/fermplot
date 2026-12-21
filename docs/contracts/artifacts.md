@@ -8,7 +8,7 @@ An **artifact** (`artifacts`) is a workspace-owned identity with immutable `arti
 
 Five closed artifact kinds exist:
 
-- **`timeseries:v1`:** saved `SeriesQuery` overlay with descriptors, sparse series arrays, counts, run labels/conditions, source SHA-256 hashes, and plotted metric catalog scopes.
+- **`timeseries:v1`:** saved `SeriesQuery` overlay with descriptors, sparse series arrays, counts, run labels/conditions, source SHA-256 hashes, and plotted metric catalog scopes. Reads and refreshes preserve an empty `metric_ids` list in stored definitions. New definitions require at least one ID when they specify a metric list. When editing a saved empty list, choose a metric before saving a new version. Leaving the picker empty would change the selection to all metrics.
 - **`response_table:v1`:** frozen `PreparedStudy` matrix page with cohort totals, factor columns, and pinned retained scalar results.
 - **`kpi:v1`:** single descriptive statistic over a prepared response cohort (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`, `candidate_count`, or range count), optional `by_treatment`.
 - **`effects:v1`:** frozen Effects fit or refusal for one active response.
@@ -47,6 +47,10 @@ Starter templates (`run-comparison:v2`, `study-response-review:v4`, `study-revie
 ## Immutable report editions
 
 `POST /api/boards/{board_id}/publish` (human scientist session only — `403 human_publisher_required` for delegated credentials; gated by `reports` capability) freezes a board into an immutable `report_publications` edition. Database triggers forbid `UPDATE`, `DELETE`, and `TRUNCATE` on edition tables; corrections publish a new edition.
+
+The publication dialog binds confirmation to the board ETag and each `(item_key, materialization_id)` pair. The dialog opens the preview of every materialization replaced across refetches and marks those items until confirmation, even when displayed values are unchanged. After an uncertain response, retry sends the original request, ETag and idempotency key even if the board changed or the dialog closed and reopened.
+
+The dialog shows the title from the publication review and opens previews for items that follow the artifact head. If the server refuses a changed board, definition, pin, or input, the publisher must reload the review and confirm again.
 
 Publication requires `Idempotency-Key`, board `If-Match`, exact match to all current board item pins and citations, and all four explicit boolean acknowledgements (`narrative`, `sources_and_quality`, `warnings`, `pins`). Inside the command lock order (board advisory → artifacts → input-vector fence → catalog epoch), publication verifies:
 

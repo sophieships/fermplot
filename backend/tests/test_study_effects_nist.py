@@ -5,6 +5,7 @@ The log relative error floors allow for binary64 rounding and differences betwee
 
 import gzip
 import math
+from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import pytest
 
 from app.services.effects.fit.design import EffectsDesign
 from app.services.effects.fit.ols import EffectsOLS, term_tests
+from tests.high_precision_ols import fit_high_precision_ols
 
 pytestmark = pytest.mark.reference
 
@@ -84,6 +86,15 @@ def test_nist_one_way_anova(name, factor):
     y = np.array([float(Decimal(value) - offset) for _, value in data])
     fit = EffectsOLS(x, y, log_scale=False, test_level=0.05)
 
+    groups = defaultdict(list)
+    for (level, _), value in zip(data, y, strict=True):
+        groups[level].append(value)
+    for level, group in groups.items():
+        mean, _ = fit.estimate(design.row({0: level}))
+        assert mean == pytest.approx(math.fsum(group) / len(group), rel=1e-12, abs=1e-12)
+    expected = [1 / len(groups[level]) for level, _ in data]
+    np.testing.assert_allclose(fit.leverage, expected, rtol=0, atol=1e-12)
+
     (term,) = term_tests(design, fit)
 
     assert term.denominator_df == fit.df
@@ -130,10 +141,24 @@ def test_nist_linear_least_squares(name, degree, intercept, difficulty):
     # Powers of two keep the input columns exact during rescaling.
     _, exponents = np.frexp(np.max(np.abs(x), axis=0))
     scales = np.exp2(exponents - 1)
-    fit = EffectsOLS(x / scales, y, log_scale=False, test_level=0.05)
-
+    x = x / scales
+    fit = EffectsOLS(x, y, log_scale=False, test_level=0.05)
+    reference = fit_high_precision_ols(x.tolist(), y.tolist())
+    # Filip's monomial columns are much closer to dependence than the other examples.
+    np.testing.assert_allclose(
+        fit.leverage,
+        list(map(float, reference.leverage)),
+        rtol=0,
+        atol=1e-7 if name == "Filip" else min(1e-11, 10**-minimum_lre),
+    )
+    np.testing.assert_allclose(
+        fit.beta, list(map(float, reference.beta)), rtol=10**-minimum_lre, atol=0
+    )
     for index, row in enumerate(np.eye(x.shape[1])):
+        weights = row.tolist()
+        exact_se = reference.sd * math.sqrt(reference.covariance(weights, weights))
         beta, se = fit.estimate(row)
+        assert se == pytest.approx(exact_se, rel=10**-minimum_lre, abs=1e-11)
         beta_expected, se_expected = _certified_row(header, f"B{index + start} ")
         _assert_certified(beta / scales[index] / scale, beta_expected, minimum_lre)
         _assert_certified(se / scales[index] / scale, se_expected, minimum_lre)

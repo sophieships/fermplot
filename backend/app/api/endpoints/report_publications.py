@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.auth import (
     active_workspace,
@@ -114,7 +115,7 @@ def get_report_publication(
     response: Response,
     publication_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ReportPublicationDetail:
     """Read one edition exactly as stored, with source-newer status reported separately."""
     detail = service.read_publication(db, actor, publication_id)

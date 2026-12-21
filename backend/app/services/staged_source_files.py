@@ -242,6 +242,16 @@ def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead
     )
 
 
+def staged_example(db: Session, workspace_id: UUID, digest: str) -> UUID | None:
+    """Choose the matching copy that leaves the most time for review."""
+    return db.scalar(
+        select(StagedSourceFile.id)
+        .where(*_listed(db, workspace_id, None), StagedSourceFile.sha256 == digest)
+        .order_by(StagedSourceFile.expires_at.desc(), StagedSourceFile.id)
+        .limit(1)
+    )
+
+
 def staged_duplicates(
     db: Session, workspace_id: UUID, rows: Sequence[StagedSourceFile]
 ) -> dict[UUID, StagedDuplicate]:

@@ -250,9 +250,11 @@ class FakeRemapSession(DatabaseClockDouble):
         raise AssertionError(f"Unexpected query for {model!r}")
 
     def add(self, value):
-        if isinstance(value, CurationAction) and value.id is None:
-            value.id = uuid4()
         if isinstance(value, CurationAction):
+            if value.id is None:
+                value.id = uuid4()
+            if not isinstance(value.created_at, datetime):
+                value.created_at = self.scalar(None)
             self.actions[value.id] = value
         if isinstance(value, IngestionJob) and value.id is None:
             value.id = uuid4()

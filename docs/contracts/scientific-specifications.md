@@ -21,10 +21,34 @@ Every method requires at least one eligible observation (`rate:v1` requires at l
 | Method | Rule |
 | --- | --- |
 | `min:v1`, `max:v1` | Finite extremum. Equal extrema retain the scalar, full tie count, and up to eight origin IDs. Untimed observations are allowed in `all` windows. |
-| `sample_mean:v1` | Equal-weight arithmetic observation mean with exact rational accumulation and one final binary64 rounding (not time-weighted or replicate-averaged). Untimed observations are allowed in `all` windows. |
+| [`sample_mean:v1`](#gf07-mean-concentration) | Equal-weight arithmetic observation mean with exact rational accumulation and one final binary64 rounding (not time-weighted or replicate-averaged). Untimed observations are allowed in `all` windows. |
 | `last:v1` | Observation at maximum native time. Multiple observations at that time are `ambiguous` even when values agree. An untimed eligible observation in an `all` window returns `incompatible`. |
 | `event_value:v1` | Matches relative to an event instant: `exact` (zero tolerance), `prior` (latest `t ≤ t_event`), `next` (earliest `t ≥ t_event`), or `nearest` (minimum `|t − t_event|`). Non-exact tolerances are finite, positive, and inclusive. Ties at the winning instant or distance are `ambiguous`. |
 | `rate:v1` | Ordinary least-squares slope over native hours (`fit: linear` or `log_linear`) with required `input_basis` and catalog rate `output` unit. |
+
+#### GF07 mean concentration
+
+One acquisition has three `good` concentration readings. The `all` window includes all three and excludes none.
+
+| Elapsed time (h) | Concentration (g/L) |
+| ---: | ---: |
+| 0 | 0 |
+| 1 | 10 |
+| 10 | 10 |
+
+**What was the mean of the samples?** `sample_mean:v1` gives each reading equal weight.
+The mean is (0 + 10 + 10) / 3 = **20/3 g/L** (about 6.67 g/L).
+
+**What was the mean over the ten hours?** Assume the concentration changes linearly between readings.
+It averages 5 g/L in the first hour and 10 g/L for the next nine.
+The time-weighted mean is (5 × 1 + 10 × 9) / 10 = **9.5 g/L**.
+The low initial reading gets a third of the weight even though the concentration stays at 10 g/L for nine hours under this assumption.
+Use the first mean to describe a randomly chosen sample and the second to describe a randomly chosen instant if linear interpolation is appropriate.
+
+Run the [marimo example](../../backend/scripts/gf07.py) with `make ci-gf07` from the repository root.
+The target uses uv to install the locked Python test dependencies, including marimo.
+It checks the evaluator against the [GF07 reference](../../backend/tests/test_scientific_methods.py) without a database.
+To view the worked example in a browser, run `uv run --locked --no-dev --group test marimo edit scripts/gf07.py` from `backend`.
 
 ### Windowed rates (`rate:v1`)
 
@@ -86,7 +110,7 @@ The balance kernel and run-fact refusal outcomes are defined in `backend/app/ser
 
 | Outcome | Reason codes |
 | --- | --- |
-| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `gas_source_missing`, `partial_coverage`, `calibration_missing` |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `analytical_withdrawal_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `gas_source_missing`, `partial_coverage`, `calibration_missing` |
 | `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input`, `gas_source_invalid`, `bottle_reversal`, `repeats_disagree`, `non_finite_value` |
 | `ambiguous` | `repeated_time`, `delivered_twice` |
 

@@ -59,7 +59,13 @@ from app.services.balance.kernel.gas_record import (
 )
 from app.services.balance.kernel.mass import MassClosure, independent_mass_basis, mass_closure
 from app.services.balance.kernel.productivity import productivity_balance
-from app.services.balance.kernel.reading import knots, linear, trapezoid_step, window_change
+from app.services.balance.kernel.reading import (
+    event_in_window,
+    knots,
+    linear,
+    trapezoid_step,
+    window_change,
+)
 from app.services.balance.kernel.record import (
     ControllerVolume,
     Density,
@@ -163,6 +169,7 @@ __all__ = [
     "gas_totals_from_composition",
     "gas_totals_from_rates",
     "gas_totals_from_totals",
+    "event_in_window",
     "independent_mass_basis",
     "integrate_feed_rate",
     "knots",

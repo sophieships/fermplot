@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
+from itertools import islice
 from typing import Any
 
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
@@ -406,11 +407,18 @@ class _Execution:
                 record["time_source"] = "projected"
                 record["raw_metadata"] = {"time_source": "projected"}
         header_index = self.table.header_index
+        preamble = (
+            {"row": row + 1, "column": column, "text": echo(text)}
+            for row, column, text in self.table.preamble(20)
+            if text.strip()
+        )
         return {
             "success": True,
             "raw_records": self.records,
             "metadata": {
                 "total_rows": self.table.total_rows,
+                "preamble_sample": list(islice(preamble, 20)),
+                "first_column": self.table.left if isinstance(self.table, SheetTable) else 0,
                 "original_columns": list(self.find),
                 "layout_signature": signature(
                     self.profile, self.table.units, self.table.header_groups()

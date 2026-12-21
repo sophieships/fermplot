@@ -20,6 +20,7 @@ from tests.balance_response_fixtures import (
     _measured_formation,
     _prepare_version,
     _prepared,
+    _write,
     balance_spec,
 )
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
@@ -131,6 +132,26 @@ def test_mass_closure_replays_density_and_evaporation_from_the_measured_source(l
     assert replayed.value == pytest.approx(1)
     assert replayed.mass_closure.measured_end_mass_g == pytest.approx(1980)
     assert replayed.mass_closure.removed_g == pytest.approx(20)
+
+
+def test_mass_closure_retains_the_default_order_for_a_closing_addition(lab):
+    _probe(lab, readings="0,2\n10,2\n")
+    _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
+    feed = _write(lab, "POST", "/solutions", 201, name="Feed", lines=[])
+    _write(
+        lab, "POST", f"/solutions/{feed['id']}/additions", 201, time_hours=10, amount=20, unit="g"
+    )
+    spec = balance_spec("mass_closure:v1")
+    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
+    prepared = _prepared(lab, spec, _activate(lab))
+
+    result = retain_balance_result(prepared.result)
+    assert result.value == 1
+    assert result.sample_order_assumption is not None
+    assert result.sample_order_assumption["coincident_addition_times"] == 1
+    assert [c.value for c in prepared.context.choices if c.key == "sample_order"] == [
+        "reading_before_sample"
+    ]
 
 
 def test_prepare_refuses_overlapping_volume_acquisitions(lab):
