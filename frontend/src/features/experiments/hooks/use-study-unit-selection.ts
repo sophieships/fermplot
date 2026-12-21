@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
-import { APIError, ValidationError } from '@/lib/api/errors';
+import { APIError, isAccessRefusal, ValidationError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 async function* unitPages(id: string, selectedIds: readonly string[] | null, signal: AbortSignal) {
@@ -71,12 +71,21 @@ export function useStudyUnitSelection(
   id: string,
   selectedIds: readonly string[] | null,
   revision: string,
-  enabled: boolean
+  enabled: boolean,
+  { keepOnRevisionChange = false } = {}
 ) {
   const { scopeKey } = useCurrentUser();
   return useQuery({
     queryKey: ['experiment', scopeKey, id, 'design', 'unit-selection', selectedIds, revision],
     queryFn: ({ signal }) => readStudyUnitSelection(id, selectedIds, signal),
+    placeholderData: (previous, query) =>
+      keepOnRevisionChange &&
+      query?.queryKey[1] === scopeKey &&
+      query.queryKey[2] === id &&
+      query.queryKey[5] === selectedIds &&
+      !isAccessRefusal(query.state.error)
+        ? previous
+        : undefined,
     enabled: enabled && (selectedIds === null || selectedIds.length > 0),
     retry: false,
   });

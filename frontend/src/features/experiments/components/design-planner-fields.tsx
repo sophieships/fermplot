@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
+import { countLabel } from '@/lib/count-label';
 import type { PlanResponse } from '../lib/analysis-plan-display';
 import { designSelectClass, factorUnitLabel, UNIT_CAPACITY } from '../lib/design-utils';
 import {
@@ -13,6 +14,7 @@ import {
   planningContrast,
   runBudget,
 } from '../lib/planner-draft';
+import { plannerBlock } from './design-planner-table';
 
 type Fields = {
   factors: Factor[];
@@ -70,8 +72,49 @@ function FactorSettings({ factors, units, draft, update }: Fields) {
 const grid = 'grid min-w-0 items-end gap-3 @min-[28rem]:grid-cols-2 @min-[44rem]:grid-cols-3';
 const group = 'min-w-0 border-t pt-2 [&_legend]:pr-2 [&_legend]:font-medium';
 
+function AdditionBlock({ draft, update }: Pick<Fields, 'draft' | 'update'>) {
+  const { blocks } = draft;
+  return (
+    <>
+      <label className="min-w-0 space-y-1">
+        <span>Block for additions</span>
+        <select
+          className={designSelectClass}
+          value={draft.block === null ? 'new' : blocks.indexOf(draft.block)}
+          onChange={(event) =>
+            update({
+              block: event.target.value === 'new' ? null : blocks[Number(event.target.value)],
+            })
+          }
+        >
+          {blocks.map((label, index) => (
+            <option key={label} value={index}>
+              {label || draft.hasUnlabeledBlock
+                ? plannerBlock(label || null)
+                : 'New unlabeled block'}
+            </option>
+          ))}
+          <option value="new">New block…</option>
+        </select>
+      </label>
+      {draft.block === null && (
+        <label className="min-w-0 space-y-1">
+          <span>New block label</span>
+          <Input
+            required
+            maxLength={120}
+            value={draft.newBlock}
+            onChange={(event) => update({ newBlock: event.target.value })}
+          />
+        </label>
+      )}
+    </>
+  );
+}
+
 export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const { draft, factors, responses, update } = props;
+  const followUp = draft.plannedCount > 0;
   const scale = draft.response?.scale ?? draft.scale;
   const unit = scale === 'log' ? 'natural log' : draft.response?.unit_symbol;
   const suffix = unit ? ` · ${unit}` : '';
@@ -81,7 +124,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const contrast = planningContrast(draft.term);
   const change = Number(draft.change);
   const budget = runBudget(draft, terms.length + 1);
-  const minimumRuns = draft.sizing ? 1 : 2;
+  const minimumRuns = draft.sizing || followUp ? 1 : 2;
   const focusNoise = useRef<number | null>(null);
 
   function resizeNoise(noise: string[], index = noise.length - 1) {
@@ -218,22 +261,28 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
       </div>
       <fieldset className={group}>
         <legend className="max-w-full wrap-anywhere">
-          {responses.length > 1
-            ? 'Planning response'
-            : plannerResponseLabel(draft.response, draft.scale)}
+          {followUp
+            ? 'Baseline and response'
+            : responses.length > 1
+              ? 'Planning response'
+              : plannerResponseLabel(draft.response, draft.scale)}
         </legend>
-        {responses.length > 1 && (
+        {(followUp || responses.length > 1) && (
           <label className="mb-3 block space-y-1">
-            <span className="sr-only">Planning response</span>
+            <span className="sr-only">
+              {followUp ? 'Count toward baseline' : 'Planning response'}
+            </span>
             <select
               className={designSelectClass}
-              value={draft.response?.id}
+              value={draft.response?.id ?? ''}
               onChange={(event) =>
                 update({ response: responses.find((item) => item.id === event.target.value) })
               }
             >
+              {followUp && <option value="">All eligible planned units</option>}
               {responses.map((item) => (
                 <option key={item.id} value={item.id}>
+                  {followUp && 'Current results · '}
                   {plannerResponseLabel(item)}
                 </option>
               ))}
@@ -337,7 +386,9 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
         <div id={contrastId} className="mt-2 text-xs text-muted-foreground">
           {draft.sizing ? contrast.contrast : contrast.definition} Hold all other factors at their
           midpoints.
-          {draft.sizing && scale === 'log' && ' Differences are natural logs of ratios.'}
+          {(draft.sizing || followUp) &&
+            scale === 'log' &&
+            ' Differences are natural logs of ratios.'}
         </div>
       </fieldset>
       {draft.sizing && scale && (
@@ -403,10 +454,20 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
         </fieldset>
       )}
       <fieldset className={group}>
-        <legend>Run budget and order</legend>
+        <legend>
+          Run budget and order
+          {followUp &&
+            ` · ${countLabel(draft.plannedCount, 'active planned unit')} · unassigned runs also count, including archived runs`}
+        </legend>
         <div className={grid}>
-          {!draft.sizing && numberField('count', 'Runs including centers', 2, 128)}
-          {!draft.sizing && numberField('centers', 'Center runs', 0, 126)}
+          {!draft.sizing &&
+            numberField(
+              'count',
+              followUp ? 'Additions including centers' : 'Runs including centers',
+              minimumRuns,
+              128
+            )}
+          {!draft.sizing && numberField('centers', 'Center runs', 0, followUp ? 128 : 126)}
           {(!draft.sizing || draft.model === 'full_quadratic') && (
             <label className="min-w-0 space-y-1">
               <span>Center placement</span>
@@ -425,6 +486,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
           {numberField('capacity', 'Total capacity', minimumRuns, UNIT_CAPACITY)}
           {numberField('reserve', 'Reserve for confirmation', 0, UNIT_CAPACITY - minimumRuns)}
           {numberField('seed', 'Run order seed', 0, 2147483647)}
+          {followUp && <AdditionBlock draft={draft} update={update} />}
         </div>
       </fieldset>
     </>

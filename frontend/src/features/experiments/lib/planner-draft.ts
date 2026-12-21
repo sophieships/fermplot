@@ -1,6 +1,6 @@
 import type { DesignProposalRequest, SizingRequest } from '@/lib/api/endpoints/design-planner';
 import type { AnalysisPlanRead } from '@/lib/api/endpoints/experiment-analysis-plan';
-import type { Factor } from '@/lib/api/endpoints/experiment-design';
+import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { scaledConditionDecimal } from '@/lib/validation/experiment-design.schema';
 import type { PlanResponse } from './analysis-plan-display';
 import { nonblank, UNIT_CAPACITY } from './design-utils';
@@ -8,6 +8,11 @@ import { termLabel } from './effects-display';
 
 type Model = NonNullable<DesignProposalRequest['model']>;
 export type PlannerDraft = {
+  plannedCount: number;
+  blocks: string[];
+  hasUnlabeledBlock: boolean;
+  block: string | null;
+  newBlock: string;
   sizing: boolean;
   factors: { factor_id: string; low: string; high: string; step: string }[];
   model: Model;
@@ -34,17 +39,35 @@ export type PlannerDraft = {
   placement: NonNullable<DesignProposalRequest['placement']>;
 };
 
-export function initialDraft(factors: Factor[], plan: AnalysisPlanRead): PlannerDraft {
+export function initialDraft(
+  factors: Factor[],
+  plan: AnalysisPlanRead,
+  planned: PlannedUnit[]
+): PlannerDraft {
+  const plannedCount = planned.length;
   const model = plan.current?.document.effects_model ?? plan.effects_model_suggestion?.model;
   const supported =
     factors.length <= 6 && (factors.length > 1 || model !== 'two_factor_interactions');
   return {
+    plannedCount,
+    blocks: [
+      '',
+      ...new Set(planned.flatMap(({ block_label }) => (block_label ? [block_label] : []))),
+    ].sort(),
+    hasUnlabeledBlock: planned.some(({ block_label }) => !block_label),
+    block: '',
+    newBlock: '',
     sizing: false,
-    factors: factors.map(({ id }) => ({ factor_id: id, low: '', high: '', step: '' })),
+    factors: factors.map(({ id }) => {
+      const levels = plannedCount
+        ? plan.equivalence_factors.find((option) => option.id === id)?.levels
+        : undefined;
+      return { factor_id: id, low: levels?.[0] ?? '', high: levels?.at(-1) ?? '', step: '' };
+    }),
     model: (supported && model) || 'main_effects',
     interaction: '',
     term: factors[0].id,
-    response: plan.response_options.find((item) => !item.retired),
+    response: plannedCount ? undefined : plan.response_options.find((item) => !item.retired),
     noise: [''],
     change: '',
     scale: '',
@@ -58,8 +81,8 @@ export function initialDraft(factors: Factor[], plan: AnalysisPlanRead): Planner
     pilotDf: '',
     confidence: '',
     count: null,
-    centers: null,
-    capacity: null,
+    centers: plannedCount ? '0' : null,
+    capacity: plannedCount ? String(UNIT_CAPACITY) : null,
     reserve: '0',
     seed: '1',
     placement: 'random',
@@ -136,7 +159,10 @@ function checkRange(row: PlannerDraft['factors'][number]): string | { allowsCent
 export function runBudget(draft: PlannerDraft, width: number) {
   if (draft.sizing) return { capacity: draft.capacity ?? '' };
   const quadratic = draft.model === 'full_quadratic';
-  const maxRuns = Math.min(128, Number(draft.capacity ?? UNIT_CAPACITY) - Number(draft.reserve));
+  const maxRuns = Math.min(
+    128,
+    Number(draft.capacity ?? UNIT_CAPACITY) - draft.plannedCount - Number(draft.reserve)
+  );
   const room = Math.min(maxRuns, Number(draft.count ?? 128));
   const centerAllowed = draft.factors.every((row) => {
     const check = checkRange(row);
@@ -145,7 +171,9 @@ export function runBudget(draft: PlannerDraft, width: number) {
   const centers = draft.centers ?? (quadratic && centerAllowed && room >= 4 ? '2' : '0');
   // Multiples of four match standard sheets and leave room for estimating noise.
   const treatments = Math.max(quadratic ? 4 : 8, Math.ceil((width + (quadratic ? 1 : 2)) / 4) * 4);
-  const count = draft.count ?? String(Math.max(2, Math.min(maxRuns, treatments + Number(centers))));
+  const count =
+    draft.count ??
+    String(Math.max(draft.plannedCount ? 1 : 2, Math.min(maxRuns, treatments + Number(centers))));
   const capacity =
     draft.capacity ?? String(Math.min(UNIT_CAPACITY, Number(count) + Number(draft.reserve)));
   return { count, centers, capacity };
@@ -197,6 +225,12 @@ export function plannerRequest(
   const centers = Number(budget.centers ?? 0);
   if (draft.sizing) {
     if (reserve >= capacity) return 'Leave at least one run after the confirmation reserve.';
+  } else if (draft.plannedCount) {
+    if (draft.plannedCount + count + reserve > capacity)
+      return 'Existing units, additions and the confirmation reserve must fit within total capacity.';
+    if (centers > count) return 'Center runs cannot exceed the number of additions.';
+    if (draft.block === null && draft.blocks.includes(draft.newBlock.trim()))
+      return 'Use a distinct label for the new block or choose an existing block.';
   } else {
     if (count + reserve > capacity)
       return 'Runs and the confirmation reserve must fit within total capacity.';
@@ -232,5 +266,11 @@ export function plannerRequest(
   const noise = Number(draft.noise[0]);
   if (!(noise > 0 && noise <= 1e100 && effect > 0 && effect <= 1e100))
     return 'Use positive noise and response change values. Noise and the coded coefficient cannot exceed 10¹⁰⁰.';
-  return { ...design, noise, effect, count, centers };
+  const followUp = draft.plannedCount
+    ? {
+        response_id: draft.response?.id ?? null,
+        block_label: nonblank(draft.block ?? draft.newBlock),
+      }
+    : {};
+  return { ...design, ...followUp, noise, effect, count, centers };
 }

@@ -6,16 +6,18 @@ import { Button } from '@/components/ui/button';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import { previewDesign, sizeDesign } from '@/lib/api/endpoints/design-planner';
 import type { AnalysisPlanRead } from '@/lib/api/endpoints/experiment-analysis-plan';
-import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
+import type { DesignCatalogUnit, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
-import { problemCode } from '@/lib/api/problem';
+import { problemCode, problemDetail } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { experimentKeys } from '@/lib/experiment-query-keys';
+import { PreviewRefusalSchema } from '@/lib/validation/response-preview.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
+import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import { factorUnitLabel } from '../lib/design-utils';
 import {
   initialDraft,
@@ -24,6 +26,7 @@ import {
   plannerResponseLabel,
   plannerTerms,
 } from '../lib/planner-draft';
+import { previewRefusal } from '../lib/preview-display';
 import { DesignUnavailable } from './design-controls';
 import { PlannerFields } from './design-planner-fields';
 import { PlannerResults } from './design-planner-results';
@@ -46,14 +49,16 @@ function RefreshDesign({ refresh }: { refresh: () => void }) {
 
 function PlannerEditor({
   experiment,
+  active,
+  planned,
   consistent,
   factors,
   units,
   plan,
   refresh,
   onDenied,
-}: {
-  experiment: Experiment;
+}: Props & {
+  planned: PlannedUnit[];
   consistent: boolean;
   factors: Factor[];
   units: DesignCatalogUnit[];
@@ -61,9 +66,12 @@ function PlannerEditor({
   refresh: () => void;
   onDenied: () => void;
 }) {
-  const [draft, setDraft] = useState(() => initialDraft(factors, plan));
+  const [draft, setDraft] = useState(() => initialDraft(factors, plan, planned));
+  const followUp = planned.length > 0;
   const responses = plan.response_options.filter((item) => !item.retired);
-  const response = responses.find((item) => item.id === draft.response?.id) ?? responses[0];
+  const response =
+    responses.find((item) => item.id === draft.response?.id) ??
+    (followUp ? undefined : responses[0]);
   function update(patch: Partial<PlannerDraft>) {
     const next = { ...draft, ...patch };
     if (!plannerTerms(factors, next).terms.includes(next.term)) next.term = factors[0].id;
@@ -89,9 +97,17 @@ function PlannerEditor({
     setDraft(next);
   }
   if (response !== draft.response) update({ response });
-  const current = consistent
-    ? { draft, etag: experimentEtag(experiment), context: experiment.context_revision }
-    : null;
+  // Response refreshes can replace results without changing the experiment revision.
+  const current =
+    consistent && (active || !followUp || !response)
+      ? {
+          draft,
+          etag: experimentEtag(experiment),
+          context: experiment.context_revision,
+          status: experiment.status,
+          runs: experiment.run_count,
+        }
+      : null;
   const preview = useMatchingPreview(current, async (input, signal) => {
     const request = plannerRequest(input.draft, factors);
     if (typeof request === 'string') return { error: request };
@@ -101,35 +117,61 @@ function PlannerEditor({
         return etag === input.etag ? { sizing: data } : { changed: true };
       }
       const { data, etag } = await previewDesign(experiment.id, request, signal);
-      return etag === input.etag ? { data, request } : { changed: true };
+      const ids = new Set(planned.map((unit) => unit.id));
+      if (
+        etag !== input.etag ||
+        (request.response_id && data.response_scale !== input.draft.response?.scale) ||
+        [...data.missing_unit_ids, ...data.pending_unit_ids].some((id) => !ids.has(id))
+      )
+        return { changed: true };
+      return { data, request };
     } catch (error) {
       if (isAccessRefusal(error)) return { denied: true };
-      if (isAPIError(error) && problemCode(error.body) === 'invalid_design_proposal_request')
-        return { error: 'Check the factor limits, increments and run budget.' };
+      if (isAPIError(error)) {
+        if (error.status === 429) {
+          const detail = problemDetail(error.body, PreviewRefusalSchema.shape.detail);
+          return { error: previewRefusal(error.status, detail).text };
+        }
+        if (error.status === 413) return { error: 'This design exceeds the preview size limit.' };
+        if (problemCode(error.body) === 'invalid_design_proposal_request')
+          return { error: 'Check the factor limits, increments and run budget.' };
+      }
       return { error: getApiErrorMessage(error) };
     }
   });
   const result = preview.result;
   if (result?.denied) return <DesignUnavailable onDenied={onDenied} />;
-  if (result?.changed) return <RefreshDesign refresh={refresh} />;
+  if (result?.changed)
+    return (
+      <RefreshDesign
+        refresh={() => {
+          preview.discard();
+          refresh();
+        }}
+      />
+    );
   return (
     <section aria-label="Run planner" className="@container min-w-0 space-y-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium">Plan independent runs</h3>
-        <div role="group" aria-label="Planning question" className="flex flex-wrap gap-2">
-          {[false, true].map((sizing) => (
-            <Button
-              key={String(sizing)}
-              type="button"
-              size="sm"
-              variant={draft.sizing === sizing ? 'default' : 'outline'}
-              aria-pressed={draft.sizing === sizing}
-              onClick={() => update({ sizing })}
-            >
-              {sizing ? 'How many runs?' : 'Compare a fixed count'}
-            </Button>
-          ))}
-        </div>
+        <h3 className="font-medium">
+          {followUp ? 'Plan follow-up runs' : 'Plan independent runs'}
+        </h3>
+        {!followUp && (
+          <div role="group" aria-label="Planning question" className="flex flex-wrap gap-2">
+            {[false, true].map((sizing) => (
+              <Button
+                key={String(sizing)}
+                type="button"
+                size="sm"
+                variant={draft.sizing === sizing ? 'default' : 'outline'}
+                aria-pressed={draft.sizing === sizing}
+                onClick={() => update({ sizing })}
+              >
+                {sizing ? 'How many runs?' : 'Compare a fixed count'}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
       <form
         className="min-w-0 space-y-4"
@@ -169,6 +211,7 @@ function PlannerEditor({
           key={result.data.digest}
           preview={result.data}
           request={result.request}
+          planned={planned}
           responseLabel={plannerResponseLabel(response, draft.scale)}
           factors={factors}
           units={units}
@@ -188,7 +231,15 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
   const definitions = useDesignFactors(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
   const plan = useAnalysisPlan(experiment.id, 0, active);
-  const queries = [definitions, catalog, plan];
+  const followUp = experiment.planned_unit_count > 0;
+  const selection = useStudyUnitSelection(
+    experiment.id,
+    null,
+    experiment.record_revision,
+    active && followUp,
+    { keepOnRevisionChange: true }
+  );
+  const queries = followUp ? [definitions, catalog, plan, selection] : [definitions, catalog, plan];
   function refresh() {
     void client.invalidateQueries({ queryKey: experimentKeys.detail(scopeKey, experiment.id) });
     void catalog.refetch();
@@ -196,8 +247,21 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
   if (denied || queries.some((query) => isAccessRefusal(query.error))) return <DesignUnavailable />;
   const error = queries.find((query) => query.error)?.error;
   if (error) return <LoadError error={error} onRetry={refresh} />;
-  if (!definitions.data || !catalog.data || !plan.data || plan.isPlaceholderData)
+  if (
+    !definitions.data ||
+    !catalog.data ||
+    !plan.data ||
+    plan.isPlaceholderData ||
+    (followUp && !selection.data)
+  )
     return <p role="status">Loading planner…</p>;
+  const planned = followUp ? selection.data!.data : [];
+  const unitsCurrent =
+    !followUp ||
+    (!selection.isPlaceholderData &&
+      selection.data?.etag === experimentEtag(experiment) &&
+      planned.length === experiment.planned_unit_count);
+  if (followUp && !planned.length) return <RefreshDesign refresh={refresh} />;
   const { factors, total } = definitions.data.data;
   if (
     !total ||
@@ -210,7 +274,7 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
   )
     return (
       <p role="status" className="text-sm">
-        Initial designs require 1 to 11 active factors, all numeric. Review Factors to continue.
+        The planner requires 1 to 11 active factors, all numeric. Review Factors to continue.
       </p>
     );
   const document = plan.data.data.current?.document;
@@ -240,9 +304,18 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
     );
   return (
     <PlannerEditor
-      key={JSON.stringify([experiment.id, factors, labels, document?.effects_model])}
+      key={JSON.stringify([
+        experiment.id,
+        factors,
+        labels,
+        document?.effects_model,
+        planned.map(({ id, block_label }) => [id, block_label]),
+      ])}
       experiment={experiment}
+      active={active}
+      planned={planned}
       consistent={
+        unitsCurrent &&
         definitions.data.etag === experimentEtag(experiment) &&
         plan.data.etag === definitions.data.etag
       }
