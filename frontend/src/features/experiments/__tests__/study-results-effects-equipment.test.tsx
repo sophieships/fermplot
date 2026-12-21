@@ -104,6 +104,23 @@ it('submits one block and exact physical decimals, identifies the limiting witne
   expect(form.queryByRole('status')).toBeNull();
 });
 
+it('identifies a tolerance check with no response limits as a check of model support', async () => {
+  const { form, choose, select, fetchMock } = setup();
+  fetchMock.mockResolvedValueOnce(
+    Response.json({
+      ...identity,
+      limited_responses: {},
+      result: { center, tolerance: { status: 'pass', counterexample: null, splits: 0 } },
+    })
+  );
+  await choose('Tolerance');
+  await select('B2');
+  await choose('Check tolerance');
+  const result = await form.findByRole('status');
+  expect(result).toHaveTextContent('Model support only · No response limits');
+  expect(result).toHaveTextContent('Full tolerance passed');
+});
+
 it('distinguishes the best supported setting from the best one passing full tolerance', async () => {
   const { form, choose, edit, select, fetchMock } = setup();
   const grid = {

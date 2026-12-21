@@ -188,7 +188,11 @@ export function EquipmentResults({
         {block && ` · Block ${block}`}
         {grid && ` · ${grid.evaluated_points} of ${grid.total_points} settings checked`}
       </h5>
-      {labels.length > 0 && <p>One-run limits · {labels.join(', ')}</p>}
+      <p>
+        {labels.length
+          ? `One-run limits · ${labels.join(', ')}`
+          : 'Model support only · No response limits'}
+      </p>
       {grid && !complete && (
         <p className="font-medium">
           {grid.pointwise_status === 'unresolved'
