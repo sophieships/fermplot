@@ -1,10 +1,10 @@
 """Requests and reproducible comparisons for quantitative experiment designs."""
 
 from decimal import Decimal, localcontext
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.analysis_plans import EffectsModel
@@ -45,20 +45,15 @@ class PlannerFactor(Closed):
         return self
 
 
-@choice_bearing()
-class PlannerRequest(Closed):
-    """Compare independent runs under a quantitative model and an assumed residual SD."""
+class PlannerDesign(Closed):
+    """Shared quantitative model, budget and run order."""
 
     factors: list[PlannerFactor] = Field(min_length=1, max_length=11)
     model: EffectsModel = "main_effects"
     interaction_factor_ids: list[UUID] = Field(default_factory=list, max_length=2)
     term: list[UUID] = Field(min_length=1, max_length=2)
-    noise: FiniteNumber = Field(gt=0, le=1e100)
-    effect: FiniteNumber = Field(gt=0, le=1e100)
-    count: JsonInteger = Field(ge=1, le=128, strict=True)
     capacity: JsonInteger = Field(ge=1, le=PLANNING_LIMITS["planned_units"], strict=True)
     reserve: JsonInteger = Field(0, ge=0, le=PLANNING_LIMITS["planned_units"], strict=True)
-    centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
     seed: JsonInteger = Field(1, ge=0, le=2147483647, strict=True)
     placement: Literal["random", "spaced"] = "random"
 
@@ -83,6 +78,29 @@ class PlannerRequest(Closed):
             raise ValueError("The chosen coefficient is absent from this model")
         if len(ids) > 6 and self.model != "main_effects" and not pair:
             raise ValueError("Use at most six factors for a whole interaction or quadratic family")
+        return self
+
+    def term_indices(self, factors: list[UUID]) -> tuple[int, ...]:
+        ids = [axis.factor_id for axis in self.factors]
+        return tuple(sorted(ids.index(identity) for identity in factors))
+
+
+@choice_bearing()
+class PlannerRequest(PlannerDesign):
+    """Compare independent runs under a quantitative model and an assumed residual SD."""
+
+    noise: FiniteNumber = Field(gt=0, le=1e100)
+    effect: FiniteNumber = Field(gt=0, le=1e100)
+    count: JsonInteger = Field(ge=1, le=128, strict=True)
+    centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
+    response_id: UUID | None = None
+    block_label: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
+
+    @model_validator(mode="after")
+    def check_centers(self) -> Self:
         if self.centers > self.count:
             raise ValueError("Center runs count toward the proposed runs")
         return self
@@ -103,8 +121,8 @@ class PlannerMetrics(ResponseModel):
     columns: int
     residual_df: int
     estimable: bool
-    worst_loss_estimable: bool
-    worst_loss_full_rank: bool
+    worst_loss_estimable: bool | None
+    worst_loss_full_rank: bool | None
     standard_error: FiniteFloat | None
     power: FiniteFloat | None
     worst_loss_power: FiniteFloat | None
@@ -139,7 +157,10 @@ class PlannerProposal(ResponseModel):
     runs: list[PlannerRun]
     metrics: PlannerMetrics | None
     warnings: list[str]
-    algorithm_version: int = 3
+    shared_settings: int
+    alternative_phase: PlannerMetrics | None
+    alternative_label: str | None
+    algorithm_version: int = 4
     efficiency: PlannerEfficiency | None = None
 
 
@@ -147,6 +168,14 @@ class PlannerPreview(ResponseModel):
     """A comparison pinned to one snapshot of the study and all planner inputs."""
 
     digest: Digest
+    existing_count: int
+    contributing_count: int
+    pending_unit_ids: list[UUID]
+    missing_unit_ids: list[UUID]
+    missing_settings: list[dict[UUID, str]]
+    response_scale: Literal["raw", "log"] | None
+    prediction_block: str | None
+    baseline: PlannerMetrics | None
     remaining_capacity: int
     proposals: list[PlannerProposal]
     warnings: list[str]

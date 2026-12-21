@@ -393,3 +393,19 @@ def _planner_request(client, experiment_id, **overrides):
         "effect": 2,
         **overrides,
     }
+
+
+def _sizing_request(client, experiment_id, **overrides):
+    preview = _planner_request(client, experiment_id)
+    return {
+        "factors": preview["factors"],
+        "term": preview["term"],
+        "model": "two_factor_interactions",
+        "analysis_scale": "raw",
+        "noise": [1, 1.25],
+        "goal": {"kind": "detection", "change": 2},
+        "target": 0.8,
+        "capacity": 19,
+        "reserve": 2,
+        **overrides,
+    }

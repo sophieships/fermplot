@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from app.kernel.refusals import Refusal
 from app.schemas.design_planner import PlannerFactor, PlannerRequest
 from app.services.design_planner.preview import compare_designs
+from app.services.design_planner.snapshot import PlanningRow, PlanningSnapshot
 
 pytestmark = pytest.mark.reference
 IDS = [UUID(int=i) for i in range(1, 13)]
@@ -252,3 +253,131 @@ def test_large_quadratic_search_approaches_the_precision_of_longer_full_exchange
     assert np.exp((logdet - 86.8664) / 21) >= 0.99
     assert plans["i_optimal"].metrics.mean_prediction_se <= 0.4041
     assert plans["targeted"].metrics.standard_error <= 0.09186
+
+
+def _history(settings, blocks, *, lost=(), centers=()):
+    rows = tuple(
+        PlanningRow(
+            unit_id=UUID(int=i + 1),
+            values=(Decimal(value),),
+            block=block,
+            center=i in centers,
+            pending=False,
+            missing=i in lost,
+            result_id=UUID(int=i + 11),
+        )
+        for i, (value, block) in enumerate(zip(settings, blocks, strict=True))
+    )
+    return PlanningSnapshot(len(rows), rows, "raw")
+
+
+def test_followup_capacity_includes_prior_commitments_and_reserve():
+    request = _request(1, 2, capacity=4, reserve=1)
+    with pytest.raises(Refusal, match="capacity"):
+        compare_designs(request, "v1", _history([-1, 1], "AA"))
+
+
+@pytest.mark.parametrize("blocks", ["AABBBBBB", "BBBBAABB"])
+def test_duplicate_repairs_use_the_requested_prediction_block_and_information(blocks):
+    history = _history([-1, 1] * 3 + [1, 1], blocks, lost=(6, 7))
+    request = _request(1, 2, block_label="B", response_id=IDS[2])
+    preview = compare_designs(request, "v1", history)
+    assert preview.baseline is not None
+    assert preview.baseline.mean_prediction_se == pytest.approx(0.596998149579)
+    repair = next(p for p in preview.proposals if p.key == "repair")
+    assert [run.settings for run in repair.runs] == [{IDS[0]: "1"}, {IDS[0]: "1"}]
+    assert repair.shared_settings == 1
+    assert repair.metrics is not None
+    assert repair.metrics.mean_prediction_se == pytest.approx(0.514244958800)
+    assert repair.efficiency is not None
+    assert repair.efficiency.i_efficiency_lower_bound == pytest.approx(0.733333333333)
+
+
+def test_midpoint_treatment_repair_enters_the_common_pool_and_needs_a_non_center_run():
+    history = _history([-1, 1, -1, 1, 0], "AAAAA", lost=(4,))
+    request = _request(1, 1, response_id=IDS[2], block_label="A")
+    preview = compare_designs(request, "v1", history)
+    for item in preview.proposals:
+        assert item.efficiency is not None
+        assert item.efficiency.pool_size == 3
+    repair = next(p for p in preview.proposals if p.key == "repair")
+    assert repair.runs[0].settings == {IDS[0]: "0"}
+    assert not repair.runs[0].center
+    assert repair.efficiency is not None
+    assert repair.efficiency.c_efficiency_lower_bound == pytest.approx(0.8)
+    reserved = compare_designs(request.model_copy(update={"centers": 1}), "v1", history)
+    assert "repair" not in {p.key for p in reserved.proposals}
+    assert any("non-center" in note for note in reserved.warnings)
+    for item in reserved.proposals:
+        assert item.runs[0].center
+        assert item.metrics is not None
+        assert item.metrics.residual_df == 3
+        assert item.efficiency is None
+
+
+def test_missing_centers_require_enough_reserved_runs_at_the_original_midpoint():
+    history = _history([-1, 1, -1, 1, 0, 0], "AAAAAA", lost=(4, 5), centers=(4, 5))
+    request = _request(1, 2, response_id=IDS[2], block_label="A")
+    for centers in (0, 1):
+        preview = compare_designs(request.model_copy(update={"centers": centers}), "v1", history)
+        assert "repair" not in {p.key for p in preview.proposals}
+        assert any("center count of at least 2" in note for note in preview.warnings)
+    reserved = request.model_copy(update={"centers": 2})
+    preview = compare_designs(reserved, "v1", history)
+    repair = next(p for p in preview.proposals if p.key == "repair")
+    assert [(run.settings[IDS[0]], run.center) for run in repair.runs] == [("0", True)] * 2
+    assert repair.metrics is not None
+    assert repair.metrics.residual_df == 4
+    axis = PlannerFactor(factor_id=IDS[0], low="-1", high="3")
+    shifted = compare_designs(request.model_copy(update={"factors": [axis]}), "v1", history)
+    assert "repair" not in {p.key for p in shifted.proposals}
+    assert any("midpoint" in note for note in shifted.warnings)
+
+
+def test_new_block_alternative_uses_the_lexically_first_contributing_label():
+    history = _history([-1, 1, -1, 1], ["Week 2", "Week 2", "Week 10", "Week 10"])
+    preview = compare_designs(_request(1, 1, block_label="Week 11"), "v1", history)
+    assert {item.alternative_label for item in preview.proposals} == {"Same block as Week 10"}
+
+
+def test_loss_of_only_new_block_observation_preserves_the_target_but_loses_rank():
+    history = _history([-1, 1, -1, 1], "AAAA")
+    preview = compare_designs(_request(1, 1, response_id=IDS[2], block_label="B"), "v1", history)
+    assert preview.baseline is not None
+    assert preview.baseline.estimable
+    assert preview.baseline.center_prediction_se is None
+    for item in preview.proposals:
+        assert item.metrics is not None
+        assert item.metrics.worst_loss_estimable
+        assert not item.metrics.worst_loss_full_rank
+        assert item.metrics.worst_loss_power is None
+        assert item.alternative_phase is not None
+        assert item.alternative_phase.worst_loss_power == preview.baseline.power
+
+
+def test_new_execution_block_cannot_cover_an_unobserved_prior_block():
+    history = _history([-1, 1, -1, 1], "AABB", lost=(2, 3))
+    request = _request(1, 2, response_id=IDS[2], block_label="C")
+    preview = compare_designs(request, "v1", history)
+    assert all(item.metrics is None for item in preview.proposals)
+    restored = compare_designs(request.model_copy(update={"block_label": "B"}), "v1", history)
+    repair = next(item for item in restored.proposals if item.key == "repair")
+    assert repair.metrics is not None
+    assert repair.metrics.rank == 3
+    assert repair.metrics.residual_df == 1
+    assert repair.alternative_phase is None
+
+
+def test_off_grid_loss_is_never_rounded_to_a_new_step():
+    history = _history([-1, 1, "0.000000000000000001"], "AAA", lost=(2,))
+    request = _request(1, 1, response_id=IDS[2], block_label="A")
+    request = request.model_copy(
+        update={"factors": [PlannerFactor(factor_id=IDS[0], low="-1", high="1", step="1")]}
+    )
+    preview = compare_designs(request, "v1", history)
+    assert preview.missing_settings == [{IDS[0]: "0.000000000000000001"}]
+    assert "repair" not in {proposal.key for proposal in preview.proposals}
+    for item in preview.proposals:
+        assert item.efficiency is not None
+        assert item.efficiency.pool_size == 2
+        assert item.runs[0].settings[IDS[0]] in {"-1", "1"}

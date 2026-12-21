@@ -1,4 +1,4 @@
-"""Guard initial previews against hidden inputs and prior experiment commitments."""
+"""Guard design previews against hidden inputs and unsupported prior commitments."""
 
 from uuid import uuid4
 
@@ -83,7 +83,7 @@ def test_preview_requires_exactly_the_active_numeric_factor_identities(planning)
 
 
 @pytest.mark.parametrize("existing", ["planned_unit", "unbound_run", "archived_run"])
-def test_prior_commitments_cannot_enter_an_initial_comparison(planning, existing):
+def test_unbound_runs_or_incomplete_units_cannot_supply_a_followup(planning, existing):
     client, engine, _ = planning
     experiment = _planner_experiment(client)
     body = _planner_request(client, experiment, capacity=50)
@@ -115,9 +115,11 @@ def test_reserve_and_center_restrictions_apply_before_search(planning):
         assert word in response.json()["detail"]["message"]
     for patch in (
         {"workspace_id": str(uuid4())},
+        {"run_ids": [str(uuid4())]},
+        {"response_ids": [str(uuid4())]},
         {"count": True},
         {"seed": 1.2},
-        {"block_label": "B"},
+        {"block_label": " "},
         {"max_iterations": 30},
     ):
         response = client.post(path, json={**body, **patch})

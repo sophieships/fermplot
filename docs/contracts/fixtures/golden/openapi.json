@@ -9761,6 +9761,41 @@
         "title": "CorrectionRead",
         "type": "object"
       },
+      "CountRange": {
+        "properties": {
+          "first": {
+            "title": "First",
+            "type": "integer"
+          },
+          "last": {
+            "title": "Last",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "insufficient_df",
+              "two_levels_only",
+              "midpoint_unavailable",
+              "no_layout",
+              "rank_loss",
+              "below_target",
+              "unresolved",
+              "qualified",
+              "after_first_found",
+              "limit_exhausted"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "last",
+          "status"
+        ],
+        "title": "CountRange",
+        "type": "object"
+      },
       "CriterionTrigger": {
         "additionalProperties": false,
         "description": "An event triggered when a metric met a threshold.",
@@ -11274,6 +11309,28 @@
           "end_hours"
         ],
         "title": "DensityFromValue",
+        "type": "object"
+      },
+      "DetectionGoal": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "maximum": 1e+100,
+            "minimum": 1e-100,
+            "title": "Change",
+            "type": "number"
+          },
+          "kind": {
+            "const": "detection",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "change"
+        ],
+        "title": "DetectionGoal",
         "type": "object"
       },
       "DeviationNoteRequest": {
@@ -15454,6 +15511,33 @@
           "levels"
         ],
         "title": "EquivalenceFactorOption",
+        "type": "object"
+      },
+      "EquivalenceGoal": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "equivalence",
+            "title": "Kind",
+            "type": "string"
+          },
+          "margin": {
+            "maximum": 1e+100,
+            "minimum": 1e-100,
+            "title": "Margin",
+            "type": "number"
+          },
+          "true_difference": {
+            "title": "True Difference",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "margin",
+          "true_difference"
+        ],
+        "title": "EquivalenceGoal",
         "type": "object"
       },
       "EvaporationFromRate": {
@@ -23561,6 +23645,29 @@
         "title": "NegativeGasSpan",
         "type": "object"
       },
+      "NoiseScenario": {
+        "properties": {
+          "sd": {
+            "title": "Sd",
+            "type": "number"
+          },
+          "source": {
+            "enum": [
+              "declared",
+              "pilot",
+              "pilot_upper"
+            ],
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "sd"
+        ],
+        "title": "NoiseScenario",
+        "type": "object"
+      },
       "NucleoViewOptions": {
         "additionalProperties": false,
         "description": "The ``assay_reader`` form field that selects this reader.",
@@ -24598,6 +24705,42 @@
         "title": "PilotMetricApproval",
         "type": "object"
       },
+      "PilotNoise": {
+        "additionalProperties": false,
+        "properties": {
+          "assumption": {
+            "const": "independent_transferable_gaussian",
+            "title": "Assumption",
+            "type": "string"
+          },
+          "confidence": {
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.5,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "df": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Df",
+            "type": "integer"
+          },
+          "sd": {
+            "maximum": 1e+100,
+            "minimum": 1e-100,
+            "title": "Sd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "assumption",
+          "sd",
+          "df",
+          "confidence"
+        ],
+        "title": "PilotNoise",
+        "type": "object"
+      },
       "PlannedUnitRead": {
         "description": "One planned unit with retained role, placement and current execution identity.",
         "properties": {
@@ -24970,12 +25113,26 @@
             "title": "Strongest Alias"
           },
           "worst_loss_estimable": {
-            "title": "Worst Loss Estimable",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Estimable"
           },
           "worst_loss_full_rank": {
-            "title": "Worst Loss Full Rank",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Full Rank"
           },
           "worst_loss_power": {
             "anyOf": [
@@ -25027,10 +25184,68 @@
       "PlannerPreview": {
         "description": "A comparison pinned to one snapshot of the study and all planner inputs.",
         "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributing_count": {
+            "title": "Contributing Count",
+            "type": "integer"
+          },
           "digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Digest",
             "type": "string"
+          },
+          "existing_count": {
+            "title": "Existing Count",
+            "type": "integer"
+          },
+          "missing_settings": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "format": "uuid"
+              },
+              "type": "object"
+            },
+            "title": "Missing Settings",
+            "type": "array"
+          },
+          "missing_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Missing Unit Ids",
+            "type": "array"
+          },
+          "pending_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Pending Unit Ids",
+            "type": "array"
+          },
+          "prediction_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Block"
           },
           "proposals": {
             "items": {
@@ -25043,6 +25258,21 @@
             "title": "Remaining Capacity",
             "type": "integer"
           },
+          "response_scale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "raw",
+                  "log"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Scale"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -25053,6 +25283,14 @@
         },
         "required": [
           "digest",
+          "existing_count",
+          "contributing_count",
+          "pending_unit_ids",
+          "missing_unit_ids",
+          "missing_settings",
+          "response_scale",
+          "prediction_block",
+          "baseline",
           "remaining_capacity",
           "proposals",
           "warnings"
@@ -25064,9 +25302,30 @@
         "description": "A complete ordered run sheet and the assumptions for its interpretation.",
         "properties": {
           "algorithm_version": {
-            "default": 3,
+            "default": 4,
             "title": "Algorithm Version",
             "type": "integer"
+          },
+          "alternative_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternative Label"
+          },
+          "alternative_phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "efficiency": {
             "anyOf": [
@@ -25099,6 +25358,10 @@
             "title": "Runs",
             "type": "array"
           },
+          "shared_settings": {
+            "title": "Shared Settings",
+            "type": "integer"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -25112,6 +25375,9 @@
           "runs",
           "metrics",
           "warnings",
+          "shared_settings",
+          "alternative_phase",
+          "alternative_label",
           "algorithm_version",
           "efficiency"
         ],
@@ -25122,6 +25388,19 @@
         "additionalProperties": false,
         "description": "Compare independent runs under a quantitative model and an assumed residual SD.",
         "properties": {
+          "block_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Label"
+          },
           "capacity": {
             "maximum": 500.0,
             "minimum": 1.0,
@@ -25191,6 +25470,18 @@
             "title": "Reserve",
             "type": "integer"
           },
+          "response_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Id"
+          },
           "seed": {
             "default": 1,
             "maximum": 2147483647.0,
@@ -25212,10 +25503,10 @@
         "required": [
           "factors",
           "term",
+          "capacity",
           "noise",
           "effect",
-          "count",
-          "capacity"
+          "count"
         ],
         "title": "PlannerRequest",
         "type": "object"
@@ -25296,6 +25587,28 @@
           "unresolved"
         ],
         "type": "string"
+      },
+      "PrecisionGoal": {
+        "additionalProperties": false,
+        "properties": {
+          "half_width": {
+            "maximum": 1e+100,
+            "minimum": 1e-100,
+            "title": "Half Width",
+            "type": "number"
+          },
+          "kind": {
+            "const": "precision",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "half_width"
+        ],
+        "title": "PrecisionGoal",
+        "type": "object"
       },
       "PreparedAcquisition": {
         "additionalProperties": false,
@@ -43679,6 +43992,394 @@
           "refusal"
         ],
         "title": "SheetRead",
+        "type": "object"
+      },
+      "SizedDesign": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "lack_of_fit_df": {
+            "title": "Lack Of Fit Df",
+            "type": "integer"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/SizingFamily"
+          },
+          "loss_status": {
+            "enum": [
+              "estimable",
+              "no_residual_df",
+              "rank_loss"
+            ],
+            "title": "Loss Status",
+            "type": "string"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/SizingMetric"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "pure_error_df": {
+            "title": "Pure Error Df",
+            "type": "integer"
+          },
+          "remaining_capacity": {
+            "title": "Remaining Capacity",
+            "type": "integer"
+          },
+          "residual_df": {
+            "title": "Residual Df",
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "remaining_capacity",
+          "layout",
+          "runs",
+          "residual_df",
+          "pure_error_df",
+          "lack_of_fit_df",
+          "loss_status",
+          "metrics"
+        ],
+        "title": "SizedDesign",
+        "type": "object"
+      },
+      "SizingFamily": {
+        "properties": {
+          "allocation": {
+            "enum": [
+              "balanced",
+              "extra_centers"
+            ],
+            "title": "Allocation",
+            "type": "string"
+          },
+          "base_count": {
+            "title": "Base Count",
+            "type": "integer"
+          },
+          "family": {
+            "title": "Family",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "base_count",
+          "allocation"
+        ],
+        "title": "SizingFamily",
+        "type": "object"
+      },
+      "SizingMetric": {
+        "description": "Probabilities in scenario order, conditional on this sheet and its coding.",
+        "properties": {
+          "probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability"
+          },
+          "standard_error": {
+            "title": "Standard Error",
+            "type": "number"
+          },
+          "worst_loss_probability": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Probability"
+          },
+          "worst_loss_standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Standard Error"
+          }
+        },
+        "required": [
+          "standard_error",
+          "probability",
+          "worst_loss_standard_error",
+          "worst_loss_probability"
+        ],
+        "title": "SizingMetric",
+        "type": "object"
+      },
+      "SizingRead": {
+        "properties": {
+          "algorithm_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Algorithm Version",
+            "type": "integer"
+          },
+          "alpha": {
+            "default": 0.05,
+            "title": "Alpha",
+            "type": "number"
+          },
+          "any_one_loss": {
+            "$ref": "#/components/schemas/SizingResult"
+          },
+          "coefficient_multiplier": {
+            "title": "Coefficient Multiplier",
+            "type": "integer"
+          },
+          "contrast": {
+            "enum": [
+              "high_minus_low",
+              "difference_of_differences",
+              "endpoint_average_minus_midpoint"
+            ],
+            "title": "Contrast",
+            "type": "string"
+          },
+          "count_limit": {
+            "title": "Count Limit",
+            "type": "integer"
+          },
+          "errors": {
+            "const": "independent_gaussian_common_sd",
+            "default": "independent_gaussian_common_sd",
+            "title": "Errors",
+            "type": "string"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/SizingRequest"
+          },
+          "intact": {
+            "$ref": "#/components/schemas/SizingResult"
+          },
+          "layouts": {
+            "items": {
+              "$ref": "#/components/schemas/SizingFamily"
+            },
+            "title": "Layouts",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/NoiseScenario"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "scope": {
+            "const": "listed_layouts_only",
+            "default": "listed_layouts_only",
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "algorithm_version",
+          "scope",
+          "errors",
+          "alpha",
+          "inputs",
+          "contrast",
+          "coefficient_multiplier",
+          "scenarios",
+          "layouts",
+          "count_limit",
+          "intact",
+          "any_one_loss"
+        ],
+        "title": "SizingRead",
+        "type": "object"
+      },
+      "SizingRequest": {
+        "additionalProperties": false,
+        "description": "Size a physical contrast under each declared residual standard deviation.",
+        "properties": {
+          "analysis_scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Analysis Scale",
+            "type": "string"
+          },
+          "capacity": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerFactor"
+            },
+            "maxItems": 11,
+            "minItems": 1,
+            "title": "Factors",
+            "type": "array"
+          },
+          "goal": {
+            "discriminator": {
+              "mapping": {
+                "detection": "#/components/schemas/DetectionGoal",
+                "equivalence": "#/components/schemas/EquivalenceGoal",
+                "precision": "#/components/schemas/PrecisionGoal"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DetectionGoal"
+              },
+              {
+                "$ref": "#/components/schemas/PrecisionGoal"
+              },
+              {
+                "$ref": "#/components/schemas/EquivalenceGoal"
+              }
+            ],
+            "title": "Goal"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel",
+            "default": "main_effects"
+          },
+          "noise": {
+            "items": {
+              "maximum": 1e+100,
+              "minimum": 1e-100,
+              "type": "number"
+            },
+            "maxItems": 4,
+            "title": "Noise",
+            "type": "array"
+          },
+          "pilot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PilotNoise"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "placement": {
+            "default": "random",
+            "enum": [
+              "random",
+              "spaced"
+            ],
+            "title": "Placement",
+            "type": "string"
+          },
+          "reserve": {
+            "default": 0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Reserve",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 1,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "target": {
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Target",
+            "type": "number"
+          },
+          "term": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Term",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors",
+          "term",
+          "capacity",
+          "analysis_scale",
+          "goal",
+          "target"
+        ],
+        "title": "SizingRequest",
+        "type": "object"
+      },
+      "SizingResult": {
+        "description": "Lowest count found within the listed layouts, without a global minimum claim.",
+        "properties": {
+          "first_found": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SizedDesign"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/CountRange"
+            },
+            "title": "Ranges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "first_found",
+          "ranges"
+        ],
+        "title": "SizingResult",
         "type": "object"
       },
       "SolutionHolds": {
@@ -67753,7 +68454,7 @@
     },
     "/api/experiments/{experiment_id}/design-proposals/preview": {
       "post": {
-        "description": "Compare initial run sheets and sensitivity to a single lost run.",
+        "description": "Compare initial designs, follow-ups and repairs for missing response values.",
         "operationId": "preview_experiment_design",
         "parameters": [
           {
@@ -67815,6 +68516,306 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlannerPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment, response or factor is not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "design_proposal_request_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request or prepared study is too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_design_proposal_request",
+                                      "invalid_dev_persona",
+                                      "invalid_experiment_design",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_experiment_design",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_design_proposal_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Design",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/design-proposals/sizing": {
+      "post": {
+        "description": "Find qualifying run sheets for one prespecified contrast within a finite catalog.",
+        "operationId": "size_experiment_design",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SizingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SizingRead"
                 }
               }
             },
@@ -68025,7 +69026,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Preview Design",
+        "summary": "Size Initial Design",
         "tags": [
           "experiments"
         ]
