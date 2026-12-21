@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.experiment_status import ExperimentStatus
@@ -16,7 +16,6 @@ from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
-    FactorDefinitionVersion,
     Run,
     experiment_editable,
 )
@@ -24,7 +23,7 @@ from app.schemas.design_planner import PlannerRequest
 from app.schemas.design_sizing import SizingRequest
 from app.schemas.prepared_study import PreparedCell, PreparedSelection
 from app.services.analysis_plans import current_analysis_plan
-from app.services.effects.retained.queries import active_factors
+from app.services.experiment_context import active_factor_versions
 from app.services.experiments import visible_experiment
 from app.services.prepared_matrix_values import current_censoring, current_value, response_cell
 from app.services.prepared_study import prepare_cohort, read_unit_conditions
@@ -125,7 +124,7 @@ def load_snapshot(
     """Count each active slot or unbound home run once and load only eligible responses."""
     experiment = visible_experiment(db, workspace_id, experiment_id)
     etag = versioned_etag("experiment", experiment_id, experiment.record_revision)
-    factors = {item.id: item for item in active_factors(db, workspace_id, experiment_id)}
+    factors = {item.factor_id: item for item in db.scalars(active_factor_versions(experiment))}
     ids = [axis.factor_id for axis in request.factors]
     if set(ids) - factors.keys():
         raise NotVisible()
@@ -178,19 +177,6 @@ def load_snapshot(
             db, workspace_id, [item.id for item in eligible if item.id not in conditions]
         )
     )
-    version = FactorDefinitionVersion
-    latest = {
-        identity: unit_id
-        for identity, unit_id in db.execute(
-            select(version.factor_id, version.unit_id).where(
-                version.workspace_id == workspace_id,
-                version.experiment_id == experiment_id,
-                tuple_(version.factor_id, version.version).in_(
-                    [(factor.id, factor.version) for factor in factors.values()]
-                ),
-            )
-        )
-    }
     rows = []
     for item in eligible:
         planned = {c.factor_id: c for c in conditions.get(item.id, ()) if c.kind == "planned"}
@@ -201,7 +187,7 @@ def load_snapshot(
                 raise invalid_design(
                     f"Complete the planned factor settings for unit {item.position}."
                 )
-            if setting.unit_id != latest[identity]:
+            if setting.unit_id != factors[identity].unit_id:
                 raise invalid_design(
                     f"Existing and proposed units of measure differ for {factors[identity].name}."
                 )

@@ -99,6 +99,21 @@ def context_reader(db: Session) -> ContextReader:
     return read
 
 
+def active_factor_versions(experiment: Experiment) -> Select[FactorDefinitionVersion]:
+    """Select the current version of each nonretired factor in this experiment."""
+    return (
+        select(FactorDefinitionVersion)
+        .join(FactorDefinition, FactorDefinition.id == FactorDefinitionVersion.factor_id)
+        .where(
+            FactorDefinition.experiment_id == experiment.id,
+            FactorDefinition.workspace_id == experiment.workspace_id,
+            FactorDefinition.retired_at.is_(None),
+        )
+        .ext(distinct_on(FactorDefinitionVersion.factor_id))
+        .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
+    )
+
+
 def study_context(
     db: Session,
     experiment: Experiment,
@@ -145,17 +160,7 @@ def study_context(
             ConditionAssignment.id,
         )
         version_order = (FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version)
-    latest = (
-        select(FactorDefinitionVersion.id)
-        .join(FactorDefinition, FactorDefinition.id == FactorDefinitionVersion.factor_id)
-        .where(
-            FactorDefinition.experiment_id == experiment.id,
-            FactorDefinition.workspace_id == experiment.workspace_id,
-            FactorDefinition.retired_at.is_(None),
-        )
-        .ext(distinct_on(FactorDefinitionVersion.factor_id))
-        .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
-    )
+    latest = active_factor_versions(experiment).with_only_columns(FactorDefinitionVersion.id)
     pinned = conditions.with_only_columns(ConditionAssignment.factor_version_id).order_by(None)
     context: dict[str, object] = {
         "schema_version": 1,
