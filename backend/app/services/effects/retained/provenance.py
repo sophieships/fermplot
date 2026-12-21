@@ -1,16 +1,20 @@
 """Input digests and design facts attached to Effects fits."""
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from uuid import UUID
 
 from pydantic import JsonValue
 
 from app.core.analysis_choice_types import FactName
 from app.core.digests import ARTIFACT_V1, canonical_digest
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorStratum, ordered_study_levels
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.prepared_study import PreparedResponse, PreparedStudy
-from app.services.effects.fit import Scale, StudyEffectsDesign
+from app.schemas.study_effects import ResponseEffects
+from app.schemas.study_effects_equipment import EffectsEquipmentInputs
+from app.services.effects.fit import EffectsPredictor, Scale, StudyEffectsDesign
 from app.services.effects.retained.confirmations import confirmation_inputs
 from app.services.effects.retained.prepared_design import (
     ActiveFactor,
@@ -90,6 +94,52 @@ def effects_inputs_digest(
         },
         ARTIFACT_V1,
     )
+
+
+def equipment_inputs(
+    study: PreparedStudy,
+    responses: Mapping[UUID, ResponseEffects],
+    predictors: Mapping[UUID, EffectsPredictor],
+    limits: Mapping[UUID, AnalysisPlanResponseLimit],
+    selected: Collection[UUID] | None,
+) -> dict[UUID, EffectsEquipmentInputs]:
+    """Pin the participating fits before candidate searches alter their display digests."""
+    if not limits.keys() <= predictors.keys():
+        return {}
+    equipment = {}
+    for item in study.responses:
+        if selected is not None and item.id not in selected:
+            continue
+        predictor = predictors.get(item.id)
+        if predictor is None or item.objective not in (
+            ResponseObjective.MAXIMIZE,
+            ResponseObjective.MINIMIZE,
+        ):
+            continue
+        design = predictor.design
+        if (
+            not design.codes
+            or design.categorical
+            or any(predictors[key].design.coding != design.coding for key in limits)
+        ):
+            continue
+        participants = {item.id, *limits}
+        digest = canonical_digest(
+            {
+                "experiment": study.experiment_id,
+                "response": item.id,
+                "inputs": {str(key): responses[key].inputs_digest for key in participants},
+                "specs": {
+                    str(r.id): r.spec_version_id for r in study.responses if r.id in participants
+                },
+                "limits": [limit.model_dump(mode="json") for limit in limits.values()],
+            },
+            ARTIFACT_V1,
+        )
+        equipment[item.id] = EffectsEquipmentInputs(
+            inputs_digest=digest, objective=item.objective.value, block_required=design.blocked
+        )
+    return equipment
 
 
 def effects_design_facts(

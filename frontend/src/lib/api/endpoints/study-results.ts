@@ -28,6 +28,10 @@ export type RunStatistics = Schemas['RunStatistics'];
 export type StudyEffectsRead = Schemas['StudyEffectsRead'];
 export type EffectsPredictionQuery =
   operations['get_experiment_effects_prediction']['parameters']['query'];
+export type EffectsEquipmentRequest =
+  operations['check_experiment_effects_equipment']['requestBody']['content']['application/json'];
+export type EffectsEquipmentRead = Schemas['EffectsEquipmentRead'];
+export type EquipmentPoint = Schemas['EquipmentPoint'];
 export type EffectsFit = Schemas['EffectsFit'];
 export type EffectsScreeningFit = Schemas['EffectsScreeningFit'];
 export type EffectsRefusal = Schemas['EffectsRefusal'];
@@ -128,6 +132,17 @@ export const studyResultsAPI = {
         schema: undefined,
         timeout: config.timeout ?? EFFECTS_READ_TIMEOUT_MS,
       }
+    ),
+  effectsEquipment: (
+    experimentId: string,
+    body: EffectsEquipmentRequest,
+    config: RequestConfig = {}
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/effects/equipment',
+      { cache: 'no-store', params: { path: { experiment_id: experimentId } }, body },
+      { ...config, schema: undefined, timeout: config.timeout ?? EFFECTS_READ_TIMEOUT_MS }
     ),
   effectsCapture: (experimentId: string, captureId: string, config: RequestConfig = {}) =>
     openapiRequest(

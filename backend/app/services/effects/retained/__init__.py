@@ -8,6 +8,7 @@ from app.services.effects.retained.captures import (
     prepare_effects,
     prepare_revision_effects,
 )
+from app.services.effects.retained.equipment import check_effects_equipment
 from app.services.effects.retained.inputs import (
     EffectsInputs,
     fit_effects,
@@ -21,6 +22,7 @@ __all__ = [
     "PreparedEffects",
     "capture_effects",
     "capture_revision_effects",
+    "check_effects_equipment",
     "effects_capture_read",
     "fit_effects",
     "load_effects_inputs",

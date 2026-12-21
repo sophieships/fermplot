@@ -3,21 +3,27 @@
 import math
 from collections import deque
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, localcontext
-from fractions import Fraction
+from decimal import Decimal, InvalidOperation, localcontext
 from itertools import islice, product
 from operator import itemgetter
-from typing import Literal, Self, TypedDict
-from uuid import UUID
 
 import numpy as np
-from pydantic import Field, model_validator
 
+from app.core.numeric_cells import PLAIN_DECIMAL
 from app.core.response_objective import ResponseObjective
 from app.core.study_levels import study_level_label
-from app.schemas.common import ClosedStrict
 from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
+from app.schemas.study_effects_equipment import (
+    EQUIPMENT_VALUE_LENGTH,
+    EquipmentAxis,
+    EquipmentCheck,
+    EquipmentGrid,
+    EquipmentInputError,
+    EquipmentPoint,
+    GridStatus,
+    ToleranceCheck,
+)
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
 from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
@@ -29,36 +35,12 @@ __all__ = ["EquipmentAxis", "check_equipment_setting", "search_equipment_grid"]
 _MAX_SPLITS = 128
 _MAX_POINTS = 4096
 _MAX_BOXES = 32
+# A fitted half-range can have 19 fractional places. A binary64 code in
+# decimal can add 324 more, and adding a width can carry one digit.
+_SETTING_PLACES = 19 + 324
+_BOX_PRECISION = 38 + _SETTING_PLACES + 1
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
-type PointReason = Literal[
-    "outside_range",
-    "hidden_extrapolation",
-    "limit_not_passed",
-    "execution_block_not_fitted",
-    "covariance_unresolved",
-]
-type PointStatus = Literal["pass", "violation", "unresolved"]
-
-
-class EquipmentPoint(TypedDict):
-    natural: dict[str, str]
-    coded: dict[str, float]
-    status: PointStatus
-    estimate: float | None
-    reason: PointReason | None
-    response_id: UUID | None
-
-
-class ToleranceCheck(TypedDict):
-    status: Literal["pass", "violation", "unresolved", "budget_exhausted"]
-    counterexample: EquipmentPoint | None
-    splits: int
-
-
-class EquipmentCheck(TypedDict):
-    center: EquipmentPoint
-    tolerance: ToleranceCheck
 
 
 def _replay(
@@ -218,7 +200,7 @@ class _Equipment:
                 splits=0,
             )
         point = tuple(map(Decimal, center["natural"].values()))
-        with localcontext(prec=80):
+        with localcontext(prec=_BOX_PRECISION):
             root = tuple((x - w, x + w) for x, w in zip(point, widths, strict=True))
         for i, (low, high) in enumerate(root):
             if low != high:
@@ -281,8 +263,22 @@ class _Equipment:
 
 def _middle(box: Box) -> Coordinates:
     # Each exact decimal bisection can add one fractional place.
-    with localcontext(prec=80 + _MAX_SPLITS):
+    with localcontext(prec=_BOX_PRECISION + _MAX_SPLITS):
         return tuple((a + b) / 2 for a, b in box)
+
+
+def _setting_decimal(value: str, factor: str) -> Decimal:
+    label = f"Equipment settings for {factor}"
+    if len(value) > EQUIPMENT_VALUE_LENGTH or not PLAIN_DECIMAL.fullmatch(value):
+        raise ValueError(f"{label} must be decimal strings")
+    try:
+        number = Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError(f"{label} must be finite decimals") from exc
+    exponent = number.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent < -_SETTING_PLACES or number.adjusted() >= 38:
+        raise ValueError(f"{label} allow 38 integer digits and {_SETTING_PLACES} fractional places")
+    return number
 
 
 def check_equipment_setting(
@@ -296,52 +292,19 @@ def check_equipment_setting(
     """Check a physical setting and its closed tolerance box against all supplied fits."""
     equipment = _Equipment(predictor, limits, execution_block)
     if setting.keys() != set(equipment.names) or half_widths.keys() != setting.keys():
-        raise ValueError("Supply one physical setting and half-width per factor")
-    for name in equipment.names:
-        stored_decimal(setting[name], "Equipment settings")
-        stored_decimal(half_widths[name], "Equipment half-widths")
+        raise ValueError("Supply one physical setting and tolerance per factor")
+    try:
+        point = tuple(_setting_decimal(setting[name], name) for name in equipment.names)
+        for name in equipment.names:
+            stored_decimal(half_widths[name], f"Tolerances for {name}")
+    except ValueError as exc:
+        raise EquipmentInputError(str(exc)) from exc
     widths = tuple(Decimal(half_widths[name]) for name in equipment.names)
-    if any(width < 0 for width in widths):
-        raise ValueError("Equipment half-widths must be nonnegative")
-    center = equipment.point(tuple(Decimal(setting[name]) for name in equipment.names))
+    for name, width in zip(equipment.names, widths, strict=True):
+        if width < 0:
+            raise EquipmentInputError(f"Enter a nonnegative tolerance for {name}.")
+    center = equipment.point(point)
     return EquipmentCheck(center=center, tolerance=equipment.tolerance(center, widths, _MAX_SPLITS))
-
-
-class EquipmentAxis(ClosedStrict):
-    """Physical increments anchored at the low endpoint, including both endpoints."""
-
-    low: str = Field(max_length=41)
-    high: str = Field(max_length=41)
-    step: str = Field(max_length=41)
-    half_width: str = Field(default="0", max_length=41)
-
-    @model_validator(mode="after")
-    def check_axis(self) -> Self:
-        for value in (self.low, self.high, self.step, self.half_width):
-            stored_decimal(value, "Equipment settings")
-        span, step = Fraction(self.high) - Fraction(self.low), Fraction(self.step)
-        if span < 0 or step <= 0 or span % step:
-            raise ValueError("The positive increment must divide the low-to-high span exactly")
-        if Decimal(self.half_width) < 0:
-            raise ValueError("A physical half-width must be nonnegative")
-        return self
-
-
-type GridStatus = Literal["optimal", "infeasible", "budget_exhausted", "unresolved"]
-
-
-class EquipmentGrid(TypedDict):
-    """Best checked centers and the scope of each decision, in reporting units."""
-
-    total_points: int
-    evaluated_points: int
-    feasible_points: int
-    pointwise_status: GridStatus
-    pointwise: EquipmentCheck | None
-    checked_boxes: int
-    robust_status: GridStatus
-    robust: EquipmentPoint | None
-    robust_bound: float | None
 
 
 def search_equipment_grid(
@@ -362,12 +325,13 @@ def search_equipment_grid(
     if axes.keys() != set(equipment.names):
         raise ValueError("Supply a grid axis for each numeric factor")
     ordered = [axes[name] for name in equipment.names]
+    sizes = [axes[name].point_count(name) for name in equipment.names]
     widths = tuple(Decimal(axis.half_width) for axis in ordered)
-    sizes = [(Fraction(a.high) - Fraction(a.low)) // Fraction(a.step) + 1 for a in ordered]
     total = math.prod(sizes)
     count = min(total, _MAX_POINTS)
     candidates: list[tuple[float, EquipmentPoint]] = []
     unresolved = False
+    rejected = None
     # product materializes its input pools. Even a single axis can exceed sys.maxsize.
     ranges = (range(min(n, count)) for n in sizes)
     for indices in islice(product(*ranges), count):
@@ -379,8 +343,9 @@ def search_equipment_grid(
         if result["status"] == "pass":
             assert result["estimate"] is not None
             candidates.append((result["estimate"], result))
-        elif result["status"] == "unresolved":
-            unresolved = True
+        else:
+            rejected = rejected or result
+            unresolved |= result["status"] == "unresolved"
 
     status: GridStatus
     if count < total:
@@ -396,6 +361,7 @@ def search_equipment_grid(
             feasible_points=0,
             pointwise_status=status,
             pointwise=None,
+            rejected_example=rejected,
             checked_boxes=0,
             robust_status=status,
             robust=None,
@@ -444,6 +410,7 @@ def search_equipment_grid(
         feasible_points=len(candidates),
         pointwise_status=status,
         pointwise=EquipmentCheck(center=winner, tolerance=first),
+        rejected_example=None,
         checked_boxes=checked,
         robust_status=robust_status,
         robust=robust,

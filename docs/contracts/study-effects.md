@@ -146,6 +146,40 @@ The check excludes input identity, factor coding, coefficients, residual varianc
 
 ### Physical equipment settings
 
+The live Effects read provides an `equipment` entry for each selected maximizing
+or minimizing response with an independent numeric fit and compatible current
+fits for every active response limit. A filtered read loads those fits even when
+it omits their response rows. The equipment input digest binds the experiment,
+objective response ID, participating specification versions and Effects input
+digests, and the active limits. It is independent of whether a candidate search
+succeeded or the plan constrained that search.
+
+A workspace viewer can send this digest, response ID and optional execution
+block to `POST /api/experiments/{experiment_id}/effects/equipment`. The private
+read loads one current scientific snapshot, releases the transaction and fits
+the participating responses on the server. It saves no settings or results.
+The request body is limited to 16 KiB and supplies exactly one of these maps,
+keyed by every fitted factor ID in planned units.
+
+- `setting` gives a decimal `value` and a nonnegative `half_width` per factor.
+  The value keeps the full precision of a fitted midpoint or a candidate copied
+  with **Check settings**. It accepts up to 80 characters including an optional
+  sign and exponent. After expansion it allows at most 38 integer digits and
+  343 fractional places, covering a 19-place half-range times a binary64 code.
+- `axes` gives decimal `low`, `high`, `step` and optional `half_width` (zero by
+  default). This search requires a full quadratic objective.
+
+Half-widths and grid coordinates allow up to 38 digits and 18 fractional places.
+
+The equipment read fits the selected response and active limits without running
+the continuous candidate search. An unavailable fit or unsupported objective
+returns `effects_equipment_unavailable` with a prompt to reload Effects.
+A changed digest returns `effects_equipment_stale` and requires a fresh Effects
+read. Invalid coordinates and missing or unknown execution blocks on the objective
+return `invalid_equipment_input`. Grid increment errors name the factor and the
+rule for its physical span. Hidden experiments and responses return the
+generic `not_found` refusal.
+
 Check the prediction covariance of the objective and every limited fit once
 before evaluating settings. If any check is inconclusive, withhold passing
 settings and report `covariance_unresolved` for the point.
@@ -211,6 +245,16 @@ Rank passing centers by their reported estimate. Keep the first setting in grid
 order on an exact tie. Report the best center and its tolerance check separately
 from the best center whose entire tolerance box passes. Both objectives refer to
 the estimate at the center. Every active limit still applies throughout the box.
+
+The read returns the total count as decimal text. When no checked center passes,
+`rejected_example` gives the first failed or unresolved setting. It explains
+only that setting.
+
+In the Box–Behnken reference F, minimizing over the three
+tested levels on each axis gives 19 supported centers out of 27. The lowest
+estimate is 2.940875 at (0.65, −1.45, 3.75). With ±0.1 on every axis the first
+factor can reach 0.55, outside the fitted range. The best setting passing the
+full tolerance is (1.95, 0.35, 3.75).
 
 Check up to 4,096 centers. An incomplete scan or an unresolved point leaves the
 best observed settings provisional and withholds the overall bound. Check up to

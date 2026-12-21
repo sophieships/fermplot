@@ -3,7 +3,6 @@
 import math
 
 import pytest
-from pydantic import ValidationError
 
 from app.core.response_objective import ResponseObjective
 from app.services.effects.fit.equipment import EquipmentAxis, search_equipment_grid
@@ -154,8 +153,9 @@ def test_failed_prediction_replay_prevents_an_optimum_even_after_a_passing_point
 
 @pytest.mark.parametrize("step", ["0", "-0.1", "0.300000000000000001"])
 def test_grid_rejects_inexact_or_nonpositive_increments(step):
-    with pytest.raises(ValidationError, match="divide"):
-        EquipmentAxis(low="30.1", high="33.7", step=step)
+    axes = {"A": EquipmentAxis(low="30.1", high="33.7", step=step)}
+    with pytest.raises(ValueError, match="increment for A that divides"):
+        search_equipment_grid(_curve(lambda x: x), [], axes, objective=MAX)
 
 
 def test_single_setting_failing_its_own_limit_excludes_the_whole_grid():
