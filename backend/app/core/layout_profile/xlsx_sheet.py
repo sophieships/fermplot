@@ -102,6 +102,13 @@ def _column(letters: str) -> int:
     return column - 1
 
 
+def _matches_export(serial: float, millis: int, fmt: str) -> bool:
+    # Converting Unix seconds to days before adding the Excel epoch can round
+    # to the adjacent float before the writer formats the decimal value.
+    days = millis / _MS_PER_DAY
+    return any(serial == float(format(v, fmt)) for v in (days, math.nextafter(days, serial)))
+
+
 @dataclass
 class SheetFacts:
     """What the sheet's XML says that calamine's values do not.
@@ -150,8 +157,7 @@ class SheetFacts:
         # to match the same whole-millisecond export format (openpyxl uses 16 digits).
         start, end = round(a * _MS_PER_DAY), round(b * _MS_PER_DAY)
         return abs(end - start) != 1 or not any(
-            a == float(format(start / _MS_PER_DAY, fmt))
-            and b == float(format(end / _MS_PER_DAY, fmt))
+            _matches_export(a, start, fmt) and _matches_export(b, end, fmt)
             for fmt in (".15g", ".16g")
         )
 

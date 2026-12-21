@@ -40,13 +40,27 @@ def test_whole_millisecond_dates_remain_quiet_after_openpyxl_writes_them():
     assert result["metadata"]["accounting"].get("excel_time_rows") is None
 
 
-def test_a_shortened_decimal_export_of_an_exact_step_stays_quiet():
-    data = one_sheet(
-        [HEADER, [Cell(46030.4270833681, DATETIME), 7], [Cell(46030.4270833796, DATETIME), 7]]
-    )
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (46030.4270833681, 46030.4270833796),
+        (46030.42708343751, 46030.42708344907),
+        (46030.4270834491, 46030.4270834606),
+    ],
+    ids=["whole-ms", "unix-seconds-16-digits", "decimal-15-digits"],
+)
+def test_a_shortened_decimal_export_of_an_exact_step_stays_quiet(start, end):
+    data = one_sheet([HEADER, [Cell(start, DATETIME), 7], [Cell(end, DATETIME), 7]])
     result = read_ok(data, PROFILE, "UTC")
 
     assert result["metadata"]["accounting"].get("excel_time_rows") is None
+
+
+@pytest.mark.parametrize(("start", "end"), [(0, 995), (200, 1199)])
+def test_a_resolvable_near_millisecond_step_still_names_the_rows(start, end):
+    result = read_ok(one_sheet([HEADER, [_at(start), 7], [_at(end), 7.1]]), PROFILE, "UTC")
+
+    assert result["metadata"]["accounting"]["excel_time_rows"] == (2, 3)
 
 
 def test_an_identical_excel_date_has_the_ordinary_duplicate_message():
