@@ -19,7 +19,9 @@ Ordinary least squares (Householder QR in binary64, with units sorted by ID for 
 3. two-factor interactions in factor order;
 4. quadratic squares of numerically coded factors in factor order.
 
-For independent and split-plot models, Effects checks the design matrix through each term in order, including the intercept. For the rank check alone, it divides each nonzero column by its Euclidean norm. The first term that introduces a zero column or brings the smallest singular value of the normalized matrix to or below `10⁻¹²` times its largest is rank deficient (`rank_deficient`). Numerical rank follows Golub and Van Loan, [*Matrix Computations*, 4th ed., section 5.4.1](https://www.press.jhu.edu/books/title/10678/matrix-computations).
+For independent and split-plot models, Effects checks the design matrix through each term in order, including the intercept. For the rank check alone, it divides each nonzero column by its Euclidean norm. The first term that introduces a zero column or brings the smallest singular value of the normalized matrix to or below `10⁻¹²` times its largest is rank deficient (`rank_deficient`).
+
+Column scaling follows Belsley, Kuh and Welsch (1980), [as illustrated by Wicklin](https://blogs.sas.com/content/iml/2020/01/29/collinearity-diagnostics-centering.html). The threshold is the Effects numerical policy. When interactions are requested and the main terms have residual degrees of freedom, identify a deficient main term before testing interactions. Numerical rank follows Golub and Van Loan, [*Matrix Computations*, 4th ed., section 5.4.1](https://www.press.jhu.edu/books/title/10678/matrix-computations).
 
 ### Factor coding and design suggestion
 
