@@ -11,7 +11,7 @@ from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.run_opening_amounts import RunOpeningAmountRead
-from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.evaluator import evaluate_balance_spec, retain_balance_result
 from app.services.balance.kernel import OpeningContext
 from app.services.balance.run_facts import sample_withdrawals
 from app.services.balance.run_facts.terms import SampleFacts
@@ -22,7 +22,7 @@ from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.retained_balance_fixtures import _activate, _online, _post_preview, _probe, _upload
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.scientific_balance_fixtures import RUN, UNIT, balance_value, run_input, vessel_facts
+from tests.scientific_balance_fixtures import NET, RUN, UNIT, balance_value, run_input, vessel_facts
 
 METHOD = "volumetric_productivity:v1"
 EVENT = {"policy": "unique_event_kind:v1", "event_kind": "final_harvest"}
@@ -80,6 +80,10 @@ LATE_OPENING = (
     [(0, 2), (0.5, 2.1), (30, 2.4)],
     [(0.5, 0.6, 0, "analytical_sample"), (30, 12, 2.4, "final_harvest")],
 )
+INCOMPLETE_FED_BATCH = (
+    FED_BATCH[0],
+    [FED_BATCH[1][0], (10, 2, None, "analytical_sample"), *FED_BATCH[1][2:]],
+)
 
 
 def _spec(metric, variant, *, matrix="broth"):
@@ -98,6 +102,7 @@ def _evaluate(
     case,
     variant="final_pre_harvest",
     *,
+    method=METHOD,
     opening=None,
     operation_mode="batch",
     harvest=True,
@@ -111,7 +116,11 @@ def _evaluate(
 ):
     volume, samples = case
     end = volume[-1][0] if closing_hours is None else closing_hours
-    spec = _spec(UNIT, variant, matrix=matrix)
+    spec = (
+        _spec(UNIT, variant, matrix=matrix)
+        if method == METHOD
+        else api_balance_spec(method, concentration=UNIT)
+    )
     spec["inputs"]["concentration"]["source_kind"] = source
     if delivered is not None:
         spec["inputs"]["delivered"] = {
@@ -124,7 +133,9 @@ def _evaluate(
             "source_kind": "measurements",
         }
     sample_facts = tuple(
-        SampleFacts(uuid4(), str(i), t, litres * 1000, WithdrawalKind(kind))
+        SampleFacts(
+            uuid4(), str(i), t, None if litres is None else litres * 1000, WithdrawalKind(kind)
+        )
         for i, (t, _, litres, kind) in enumerate(samples)
     )
     facts, channels = vessel_facts(
@@ -133,6 +144,7 @@ def _evaluate(
         volume,
         opening=opening or OpeningContext(RUN, 0),
         operation_mode=operation_mode,
+        samples=sample_facts,
         withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=False),
         channel_withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=True),
     )
@@ -252,6 +264,57 @@ def test_productivity_reports_missing_run_evidence(changes, reason):
     assert _evaluate(FED_BATCH, **changes).reason == reason
 
 
+@pytest.mark.reference
+def test_missing_analytical_volume_keeps_the_recorded_harvests_in_net_formation():
+    case = (
+        [(0, 2.0), (1, 2.0), (2, 1.5), (3, 1.5)],
+        [
+            (0, 10, 0, "analytical_sample"),
+            (1, 10, 0.5, "partial_harvest"),
+            (2, 10, None, "analytical_sample"),
+            (3, 10, 1.5, "final_harvest"),
+        ],
+    )
+
+    result = _evaluate(case, method=NET)
+
+    assert balance_value(result) == 0.0
+    assert result.withdrawal_source == "not_supplied"
+    assert result.actual_end_hours == 3
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("variant", "expected"),
+    [("final_pre_harvest", 0.386458), ("production_phase", 0.463889), ("whole_cycle", 0.336051)],
+)
+def test_harvest_productivity_retains_no_share_for_an_incomplete_sample_list(variant, expected):
+    result = retain_balance_result(_evaluate(INCOMPLETE_FED_BATCH, variant))
+    assert result.value == pytest.approx(expected, abs=5e-7)
+    assert result.withdrawal_source == "not_supplied"
+    assert result.productivity is not None
+    assert result.productivity.sample_share is None
+    if variant == "production_phase":
+        assert result.productivity.start_event_id == INDUCTION_ID
+
+
+@pytest.mark.reference
+def test_culture_average_requires_complete_draws_or_a_sampling_channel():
+    result = _evaluate(INCOMPLETE_FED_BATCH, "culture_average")
+    assert (result.outcome, result.value, result.reason, result.role) == (
+        "missing",
+        None,
+        "analytical_withdrawal_missing",
+        "sampled_volume",
+    )
+    assert result.productivity is None
+    supplied = _evaluate(
+        INCOMPLETE_FED_BATCH, "culture_average", sampled_volume=[(0, 0), (20, 0), (40, 0)]
+    )
+    assert balance_value(supplied) == pytest.approx(0.419221, abs=5e-7)
+    assert supplied.productivity.sample_share == 0
+
+
 def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():
     volume, samples = FED_BATCH
     # Only the final withdrawal is at 40 h; the last eligible concentration is at 36 h.
@@ -302,7 +365,7 @@ def test_authoring_refuses_invalid_productivity_windows_and_turnaround(
     [
         (BATCH, 20, {"final_pre_harvest": 0.500000, "culture_average": 0.500000}),
         (
-            FED_BATCH,
+            INCOMPLETE_FED_BATCH,
             40,
             {
                 "final_pre_harvest": 0.386458,
@@ -386,3 +449,17 @@ def test_responses_api_previews_productivity_reference_runs(lab, case, end, expe
         assert result["productivity"]["sample_share"] == pytest.approx(
             0.250000 if end == 20 else 0.125000, abs=5e-7
         )
+
+        # The assay upload leaves the opening draw blank. Only the channel covers it.
+        listed = _post_preview(lab, _spec(lab.metrics["lactate_conc"][0], variant))
+        assert listed.status_code == 200, listed.text
+        result = listed.json()["result"]
+        if variant == "culture_average":
+            assert (result["outcome"], result["reason"], result["value"]) == (
+                "missing",
+                "analytical_withdrawal_missing",
+                None,
+            )
+        else:
+            assert result["value"] == pytest.approx(value, abs=5e-7)
+            assert result["productivity"]["sample_share"] is None

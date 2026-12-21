@@ -216,7 +216,7 @@ def fitted_margins(
             ranked = sorted(
                 (i for i in indices if levels[i] in observed),
                 key=lambda i: float(rows[i] @ fit.beta),
-                reverse=plan.objective is ResponseObjective.MAXIMIZE,
+                reverse=plan.objective == ResponseObjective.MAXIMIZE,
             )
             if ranked:
                 best = ranked[0]
@@ -295,7 +295,7 @@ def fitted_margins(
                     criticals.hsu_criticals(comparison.family)
                     if isinstance(comparison.family, HsuFamilies)
                     else [0.0] * len(levels),
-                    minimize=plan.objective is ResponseObjective.MINIMIZE,
+                    minimize=plan.objective == ResponseObjective.MINIMIZE,
                 )
             )
             continue

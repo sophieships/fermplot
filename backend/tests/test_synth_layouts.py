@@ -4,8 +4,7 @@ import ast
 import operator
 import re
 import xml.etree.ElementTree as ElementTree
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -15,105 +14,12 @@ from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import LayoutProfile
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.models import SyntheticRunManifest
-from scripts.synth_data.run_table import Clock, RunTable, split_unit
-from tests.synth_layout_fixtures import PREVIEW_DIR
+from scripts.synth_data.run_table import Clock, RunTable
+from tests.synth_layout_fixtures import KEYS, PREVIEW_DIR, Readings, expected_readings
 from tests.synth_layout_fixtures import preview as preview
 from tests.workbook_fixtures import MAIN, part
 
 pytestmark = pytest.mark.synth
-
-Readings = dict[tuple[str, str | None], list[tuple[float | datetime, float]]]
-
-
-@dataclass(frozen=True)
-class Key:
-    """What one layout's file reads back to, declared apart from its writer.
-
-    The writer keeps its own copy of these choices, so a writer bug cannot move the
-    expectation with it.
-
-    Attributes:
-        hours_per_unit: The hours one number of the elapsed time column stands for, or None
-            where the file writes timestamps, which are compared as UTC instants.
-        label: A column's name from a metric's name and its unit as written; a metric
-            with no unit is named by its name alone.
-        named: The name a metric's column gives it, from the metric's name, the run's and
-            the vessel's number, its place among the runs of its file counted from 1.
-        units: The run's units the file spells differently.
-        clock: The metric whose clock is the only one the file writes; None for every clock.
-        reading: The suffix a column of a metric's own readings adds to its name.
-        setpoints: The metrics whose recorded setpoint the file writes as ``<name>.SP``.
-        outputs: The metrics the file writes as ``<loop>.Out``, with the loop of each.
-    """
-
-    hours_per_unit: float | None
-    label: str = "{name} ({unit})"
-    named: str = "{name}"
-    units: Mapping[str, str] = field(default_factory=dict)
-    clock: str | None = None
-    reading: str = ""
-    setpoints: tuple[str, ...] = ()
-    outputs: Mapping[str, str] = field(default_factory=dict)
-
-
-KEYS = {
-    Layout.TIDY: Key(hours_per_unit=1),
-    Layout.EUROPEAN: Key(hours_per_unit=None, units={"C": "°C", "um": "µm"}),
-    Layout.PREAMBLE_UNITS_ROW: Key(hours_per_unit=1, label="{name}"),
-    Layout.TAB_UTF16: Key(hours_per_unit=1, label="{name} [{unit}]"),
-    Layout.LONG: Key(hours_per_unit=None, label="{name}"),
-    Layout.ELAPSED_DAYS: Key(hours_per_unit=24),
-    Layout.ELAPSED_SECONDS: Key(hours_per_unit=1 / 3600),
-    Layout.VENDOR: Key(
-        hours_per_unit=None,
-        label="{name} [{unit}]",
-        clock="Temperature (C)",
-        reading=".PV",
-        setpoints=("Temperature (C)", "pH", "DO (%)"),
-        outputs={"Base Weight (kg)": "pH", "Agitation (RPM)": "DO (%)"},
-    ),
-    Layout.STACKED: Key(hours_per_unit=1),
-    Layout.VESSELS_SIDE_BY_SIDE: Key(hours_per_unit=1, named="{name} {run}"),
-    Layout.VESSEL_BLOCKS: Key(
-        hours_per_unit=24,
-        label="{name} [{unit}]",
-        named="Unit {vessel}.{name}",
-        units={"C": "°C"},
-        reading=".PV",
-        setpoints=("Temperature (C)", "pH", "DO (%)"),
-    ),
-    Layout.WORKBOOK_TITLE_BLOCK: Key(hours_per_unit=1),
-    Layout.WORKBOOK_MERGED_HEADER: Key(hours_per_unit=1, label="Readings ({unit}) / {name}"),
-    Layout.WORKBOOK_TYPED_DATES: Key(hours_per_unit=None),
-    Layout.WORKBOOK_TYPED_DURATIONS: Key(hours_per_unit=1),
-    Layout.WORKBOOK_SHEETS: Key(hours_per_unit=1),
-    Layout.WORKBOOK_FORMULAS: Key(hours_per_unit=1),
-}
-
-
-def _expected(run: RunTable, key: Key, *, written: bool = False, vessel: int = 1) -> Readings:
-    def when(hours: float) -> float | datetime:
-        if key.hours_per_unit is None:
-            return run.instant(hours)
-        return hours / key.hours_per_unit if written else hours
-
-    expected: Readings = {}
-    for clock in run.clocks if key.clock is None else (run.clock_of(key.clock),):
-        for metric in clock.metrics:
-            name, unit = split_unit(metric)
-            spelled = None if unit is None else key.units.get(unit, unit)
-            named = key.named.format(name=name, run=run.name, vessel=vessel)
-            columns = [(named + key.reading, clock.readings(metric))]
-            if metric in key.outputs:
-                columns = [(split_unit(key.outputs[metric])[0] + ".Out", clock.readings(metric))]
-            elif metric in key.setpoints:
-                setpoints = [(hours, run.setpoint(metric, hours)) for hours in clock.times]
-                columns.append((named + ".SP", setpoints))
-            for column, points in columns:
-                label = column if spelled is None else key.label.format(name=column, unit=spelled)
-                if points:
-                    expected[(label, spelled)] = sorted((when(h), value) for h, value in points)
-    return expected
 
 
 def _observed(data: bytes, profile: LayoutProfile, timezone: str | None) -> Readings:
@@ -157,7 +63,7 @@ def test_layout_reads_back_to_the_runs_known_values(
         data = render(held, layout)
         for vessel, answer in enumerate(answers(held, layout), start=1):
             observed = _observed(data, answer.profile, answer.timezone)
-            _assert_reads_back(observed, _expected(answer.run, KEYS[layout], vessel=vessel))
+            _assert_reads_back(observed, expected_readings(answer.run, KEYS[layout], vessel=vessel))
 
 
 LATE_START = RunTable(
@@ -189,7 +95,7 @@ def test_workbook_layout_reads_back_clocks_that_start_after_hour_zero(layout: La
     data = render([LATE_START], layout)
     (answer,) = answers([LATE_START], layout)
     observed = _observed(data, answer.profile, answer.timezone)
-    _assert_reads_back(observed, _expected(LATE_START, KEYS[layout]))
+    _assert_reads_back(observed, expected_readings(LATE_START, KEYS[layout]))
 
 
 def _arithmetic(node: ast.expr) -> float:
@@ -233,7 +139,7 @@ def test_elapsed_layout_counts_time_in_its_own_unit(
         data = render(held, layout)
         for vessel, answer in enumerate(answers(held, layout), start=1):
             observed = _observed(data, _in_hours(answer.profile), answer.timezone)
-            expected = _expected(answer.run, KEYS[layout], written=True, vessel=vessel)
+            expected = expected_readings(answer.run, KEYS[layout], written=True, vessel=vessel)
             _assert_reads_back(observed, expected)
 
 

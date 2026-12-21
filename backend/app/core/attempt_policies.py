@@ -231,6 +231,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "report_value_unexpected": MALFORMED_INPUT,
         # A failed remap must never apply later, even if its cause was transient.
         "remap_metric_reprocess_failed": MALFORMED_INPUT,
+        "curation_remap_superseded": MALFORMED_INPUT,
         # Retries read the same immutable payload, so these refusals never self-resolve.
         "curation_failed": MALFORMED_INPUT,
         "invalid_worker_payload": MALFORMED_INPUT,

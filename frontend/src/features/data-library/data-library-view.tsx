@@ -3,6 +3,7 @@ import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback } from 'react';
 import { useDebounce } from 'use-debounce';
 import { EmptyState } from '@/components/empty-state';
+import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
@@ -20,7 +21,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { IngestionStatus } from '@/features/upload/components/ingestion-status';
 import { JobOutput } from '@/features/upload/components/job-output';
 import { INGESTION_PAGE_SIZE, useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 import { useQueryWriter } from '@/hooks/use-query-writer';

@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { Button } from '@/components/ui/button';
 import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
@@ -23,6 +24,10 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
 
 export function boundsText(bounds: [number, number], unit?: string | null) {
   return `${formatMeasurementValue(bounds[0])} to ${formatMeasurement(bounds[1], unit)}`;
+}
+
+export function outsideSupport(support: Prediction['support']) {
+  return support.status === 'hidden_extrapolation' || support.status === 'outside_range';
 }
 
 function supportText(support: Prediction['support']) {
@@ -83,11 +88,11 @@ function Setting({
         return (
           <div key={factor}>
             <dt className="text-muted-foreground text-xs">{factor}</dt>
-            <dd className="font-mono tabular-nums">
+            <dd className="font-mono tabular-nums wrap-anywhere">
               {coded === undefined
                 ? setting.natural[factor]
                 : coding.kind === 'numeric'
-                  ? `${formatMeasurement(Number(setting.natural[factor]), coding.unit)} (${formatMeasurementValue(Number(coded))} coded)`
+                  ? `${setting.natural[factor]}${coding.unit ? ` ${coding.unit}` : ''} (${formatMeasurementValue(Number(coded))} coded)`
                   : coded}
             </dd>
           </div>
@@ -97,24 +102,40 @@ function Setting({
   );
 }
 
-function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffects }) {
+function searchMessage({ reason, response_labels }: NonNullable<EffectsFit['candidate_refusal']>) {
+  const labels = response_labels.join(', ') || 'the limited response';
+  switch (reason) {
+    case 'split_plot_candidate_search':
+      return 'Candidate search is unavailable for split plots.';
+    case 'limited_response_not_fitted':
+      return `Could not fit ${labels} for the candidate search.`;
+    case 'prediction_interval_too_wide':
+      return `The prediction interval for one new run cannot fit inside the required range for ${labels}.`;
+    case 'no_feasible_setting':
+      return `The search found no supported setting that meets the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}.`;
+  }
+}
+
+type CandidateProps = {
+  fit: EffectsFit;
+  response: ResponseEffects;
+  onCheck?: (natural: Candidate['natural']) => void;
+};
+
+function Candidates({ fit, response, onCheck }: CandidateProps) {
   const heading = useId();
   const { candidates = [], candidate_refusal: refusal } = fit;
   if (!candidates.length && !refusal) return null;
-  const limitedResponses = refusal?.response_labels.join(', ') || 'the limited response';
-  const limitLabel = (refusal?.response_labels.length ?? 0) > 1 ? 'limits' : 'limit';
+  const continuous = fit.factors.some((factor) => fit.factor_coding[factor].kind === 'numeric');
   return (
     <section aria-labelledby={heading} className="space-y-2 text-sm">
       <h4 id={heading} className="font-medium">
         Candidate for confirmation
       </h4>
-      {refusal && (
-        <p className="text-muted-foreground">
-          {refusal.reason === 'split_plot_candidate_search'
-            ? 'Candidate search is unavailable for split plots.'
-            : refusal.reason === 'limited_response_not_fitted'
-              ? `Could not fit ${limitedResponses} for the candidate search.`
-              : `No setting within the tested region meets the ${limitLabel} for ${limitedResponses}.`}
+      {refusal && <p className="text-muted-foreground">{searchMessage(refusal)}</p>}
+      {!!candidates.length && continuous && (
+        <p>
+          Recheck rounded settings before running. Rounding can change support or limit verdicts.
         </p>
       )}
       {candidates.some((candidate) => candidate.limits.length > 0) && (
@@ -125,6 +146,17 @@ function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffe
       {candidates.map((candidate) => (
         <div key={JSON.stringify(candidate.coded)} className="rounded-md border bg-card">
           <Setting fit={fit} setting={candidate} />
+          {continuous && onCheck && (
+            <Button
+              type="button"
+              className="mx-3 mb-2"
+              size="sm"
+              variant="outline"
+              onClick={() => onCheck(candidate.natural)}
+            >
+              Check settings
+            </Button>
+          )}
           <div className="overflow-x-auto">
             <table aria-label="Candidate predictions" className="w-full border-t text-left">
               <thead className="text-muted-foreground border-b text-xs">
@@ -180,7 +212,11 @@ function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffe
                       {limitText(limit, limit.unit)}
                     </td>
                     <td className="px-3 py-2">
-                      <div className="capitalize">{limit.verdict}</div>
+                      <div className="capitalize">
+                        {limit.prediction && outsideSupport(limit.prediction.support)
+                          ? 'Outside model support'
+                          : limit.verdict}
+                      </div>
                       {limit.bounds && (
                         <div className="font-mono tabular-nums">
                           {boundsText(limit.bounds, limit.unit)}
@@ -312,17 +348,11 @@ function ConfirmationGroup({
   );
 }
 
-export function EffectsCandidates({
-  fit,
-  response,
-}: {
-  fit: EffectsFit;
-  response: ResponseEffects;
-}) {
+export function EffectsCandidates({ fit, response, onCheck }: CandidateProps) {
   const heading = useId();
   return (
     <>
-      <Candidates fit={fit} response={response} />
+      <Candidates fit={fit} response={response} onCheck={onCheck} />
       {!!fit.confirmations?.length && (
         <section aria-labelledby={heading} className="space-y-2 text-sm">
           <h4 id={heading} className="font-medium">

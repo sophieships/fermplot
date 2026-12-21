@@ -90,7 +90,7 @@ def harvest_titer_metric() -> ColumnElement[bool]:
 def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
     """Take FOR NO KEY UPDATE on the metric before counting harvest-titer responses.
 
-    Ensures concurrent authoring finishes before product-role removal is checked.
+    Ensures concurrent authoring finishes before a role or quantity kind change is checked.
 
     Raises:
         Refusal: ``metric_role_in_use`` (409) when stored harvest titer responses use it.
@@ -106,7 +106,7 @@ def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
             METRIC_ROLE_IN_USE,
             message=(
                 f"Stored harvest titer responses using this metric ({response_count}) "
-                "require the product role."
+                "require its current quantity kind and product role."
             ),
             response_count=response_count,
         )

@@ -9,6 +9,7 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, FiniteFloat
 
 _SCREENING_CONTRAST = NotAChoice("Reports a fitted contrast on the named scale.")
+_ALIAS = NotAChoice("Reports the sensitivity of the fitted design to an omitted interaction.")
 
 
 class EffectsAlias(ClosedStrict):
@@ -32,13 +33,39 @@ class EffectsAlias(ClosedStrict):
     ]
 
 
-class EffectsOmittedInteraction(ClosedStrict):
+class EffectsAliasShift(ClosedStrict):
+    """Coefficient change per unit of the omitted coded interaction."""
+
+    factor: Annotated[str | None, _ALIAS]
+    level: Annotated[str | None, _ALIAS]
+    coefficient: Annotated[FiniteFloat, _ALIAS]
+    correlation: Annotated[FiniteFloat | None, _ALIAS]
+
+
+class EffectsAliasProjection(ClosedStrict):
+    """One omitted column projected onto the intercept, blocks and main effects."""
+
+    levels: Annotated[list[str | None], _ALIAS] = Field(min_length=2, max_length=2)
+    exactly_confounded: Annotated[bool, _ALIAS]
+    shifts: list[EffectsAliasShift]
+
+
+class EffectsAliasDiagnostics(ClosedStrict):
+    """Pairwise aliases and conditional projections on one set of units."""
+
+    aliases: list[EffectsAlias]
+    projections: list[EffectsAliasProjection] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+
+class EffectsOmittedInteraction(EffectsAliasDiagnostics):
     """A two-factor interaction assumed absent from a main-effects fit."""
 
     factors: Annotated[
         list[str], NotAChoice("Reports a value or identifier from the fitted model.")
     ] = Field(min_length=2, max_length=2)
-    aliases: list[EffectsAlias]
+    planned: EffectsAliasDiagnostics | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EffectsScreeningEffect(ClosedStrict):
@@ -75,6 +102,12 @@ class EffectsScreeningFit(ClosedStrict):
         Literal[0], NotAChoice("Reports the model's residual degrees of freedom.")
     ]
     effect_count: Annotated[int, NotAChoice("Counts fitted effects outside the block term.")]
+    planned_units: Annotated[int | None, _ALIAS] = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    fitted_units: Annotated[int | None, _ALIAS] = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     pseudo_df: FiniteFloat
     pse: FiniteFloat
     me: FiniteFloat

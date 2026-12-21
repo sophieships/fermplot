@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
 from app.auth import (
     active_workspace,
@@ -134,7 +135,7 @@ def get_board(
     response: Response,
     board_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> BoardDetail:
     """Read one board, the evidence each item shows and the state of every citation."""
     detail = service.read_board(db, actor, board_id)

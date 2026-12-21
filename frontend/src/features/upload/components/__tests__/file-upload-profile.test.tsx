@@ -140,7 +140,8 @@ afterEach(() => {
 it('queues a staged file under the profile it matches exactly and names it', async () => {
   const match = profileMatch('exact');
   sourceFiles.inspect.mockResolvedValue(inspection({ matches: [match] }));
-  profiles.revision.mockResolvedValue({ layout: { target: 'samples' } });
+  answerProfileCommands(profiles, { target: 'samples' });
+  sourceFiles.preview.mockResolvedValue(previewOf({ accounting: previewAccounting() }));
   plainUpload.mockResolvedValue({ ...accepted, source_profile: match.profile });
   await reviewLayout();
   await act(async () => {
@@ -151,7 +152,7 @@ it('queues a staged file under the profile it matches exactly and names it', asy
   expect(formData.get('staged_file_id')).toBe(STAGED);
   expect(formData.get('source_profile_revision_id')).toBe(match.profile.revision.id);
   expect(formData.get('file_kind')).toBe('assay');
-  expect(sourceFiles.preview).not.toHaveBeenCalled();
+
   expect(screen.getByText('Upload queued')).toBeInTheDocument();
   expect(screen.getByText('Profile Bioreactor export, revision 1')).toBeInTheDocument();
   const { id, revision: read } = match.profile;

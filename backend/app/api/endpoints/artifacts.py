@@ -3,10 +3,9 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.api.admission import PreparationSlot, admitted_preparation
+from app.api.admission import PreparationSlot, admitted_preparation, get_scientific_db
 from app.api.command_routes import (
     no_store_route,
     run_prepared_command,
@@ -43,6 +42,7 @@ from app.schemas.artifacts import (
     ArtifactVersionCreate,
     ArtifactVersionPage,
     TimeseriesSpec,
+    read_stored_artifact_spec,
 )
 from app.schemas.auth import Principal
 from app.schemas.result_review import DraftReview, ResultReview, SavedReview
@@ -55,8 +55,6 @@ from app.services.command_receipts import (
     CommandRequest,
 )
 from app.services.result_review import review_result
-
-_SPECS = TypeAdapter(ArtifactSpec)
 
 
 def _definition_spec(spec: ArtifactSpec) -> ArtifactSpec:
@@ -259,7 +257,7 @@ def get_artifact(
     response: Response,
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ArtifactDetail:
     """Read one artifact with its head definition and head evidence resolved."""
     detail = service.read_artifact(db, actor, artifact_id)
@@ -426,7 +424,7 @@ def post_artifact_refresh(
     if artifact.head_version_id is None:
         raise HTTPException(409, detail={"code": "artifact_has_no_definition"})
     version = db.get_one(ArtifactVersion, artifact.head_version_id)
-    spec = _spec_of(version)
+    spec = read_stored_artifact_spec(version.spec)
     command = CommandRequest(
         operation="artifacts.refresh",
         idempotency_key=idempotency_key,
@@ -476,11 +474,6 @@ def post_artifact_refresh(
         minimum_role="technician",
     )
     return _receipt(response, outcome)
-
-
-def _spec_of(version: ArtifactVersion) -> ArtifactSpec:
-    """Reconstruct the definition a refresh must re-materialize."""
-    return _SPECS.validate_python(version.spec)
 
 
 @router.post(

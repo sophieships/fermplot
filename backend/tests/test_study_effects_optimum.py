@@ -1,14 +1,23 @@
 """Verify the supported Effects search against the independent reference."""
 
+from dataclasses import replace
 from decimal import Decimal
+from uuid import UUID, uuid4
 
 import numpy as np
 import pytest
 
 from app.core.response_objective import ResponseObjective
-from app.services.effects.fit.optimum import search_optima
-from app.services.effects.fit.predictions import predict_setting
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.schemas.study_effects import EffectsFit
+from app.services.effects.fit.optimum import ResponseConstraint, search_optima
+from app.services.effects.fit.prediction_read import named_prediction
+from app.services.effects.fit.predictions import EffectsPredictor, predict_setting
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import ordered_labels
+from tests.prepared_study_fixtures import EFFECTS_PLAN
+from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_effects_reference import _compare
 from tests.test_effects_reference_optima import _plant
 from tests.test_study_effects_reference import FIXTURES, _fixture
@@ -93,6 +102,7 @@ def test_optima_match_every_reference_fixture(effects_prediction_fit, name, mode
 
 @pytest.mark.reference
 @pytest.mark.parametrize("response_scale", [1, 1e-12])
+@pytest.mark.parametrize("objective_type", [str, ResponseObjective])
 @pytest.mark.parametrize(
     ("objective", "coded", "estimate"),
     [
@@ -101,18 +111,96 @@ def test_optima_match_every_reference_fixture(effects_prediction_fit, name, mode
     ],
 )
 def test_box_behnken_optimum_lies_on_the_leverage_boundary(
-    effects_prediction_fit, objective, coded, estimate, response_scale
+    effects_prediction_fit, objective_type, objective, coded, estimate, response_scale
 ):
-    inputs = _fixture("F")["inputs"] | {"objective": objective}
+    inputs = _fixture("F")["inputs"]
     for unit in inputs["units"]:
         unit["response"] *= response_scale
-    optimum = _search(effects_prediction_fit, inputs)[()]
+    fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    optimum = search_optima(*fit, model="full_quadratic", objective=objective_type(objective))[()]
+    _check_support(optimum)
 
     assert tuple(optimum["coded"].values()) == pytest.approx(coded, abs=1e-6)
     assert optimum["prediction"]["estimate"] / response_scale == pytest.approx(estimate, abs=1e-6)
     assert optimum["prediction"]["support"]["leverage"] == pytest.approx(0.75, abs=1e-6)
     assert optimum["on_leverage_boundary"]
     assert not optimum["on_box_face"]
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(("constrain", "code"), [(False, -5 / 3), (True, -5 / 9)])
+def test_check_settings_preserves_the_exact_fitted_face(prepared_studies, constrain, code):
+    factors = [ActiveFactor(uuid4(), name, 1, "numeric") for name in "AB"]
+    primary = prepared_studies.response("Yield")
+    other = prepared_studies.response("Acetate").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE, "is_primary": False, "position": 2}
+    )
+    points = [(a, b) for a in (12, 18) for b in (-3, 3)]
+    points += [(10, 0), (20, 0), (15, -5), (15, 5), (15, 0)]
+    if constrain:
+        points += [(6, 0), (24, 0)]
+    runs = [
+        prepared_studies.run(
+            {primary.id: float(30 - a - b**2), other.id: 1.0 if 10 <= a <= 20 else None},
+            {factors[0].id: str(a), factors[1].id: str(b)},
+            id=UUID(int=i),
+        )
+        for i, (a, b) in enumerate(points, 1)
+    ]
+    study = prepared_studies.study([primary, other], runs)
+    limits = {other.id: AnalysisPlanResponseLimit(response_id=other.id, upper=2)}
+    plan = replace(
+        EFFECTS_PLAN, model="full_quadratic", response_limits=limits, constrain_candidates=constrain
+    )
+    result, predictors, _ = study_effects(study, factors, prepared_studies.raw(study), plan)
+    fit = result.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    [candidate] = fit.model_dump(mode="json")["candidates"]
+    [limit] = candidate["limits"]
+    assert candidate["coded"]["A"] == code
+    assert candidate["natural"]["A"] == "10"
+    assert candidate["on_box_face"]
+    setting = [f"{f.id}:{candidate['natural'][f.name]}" for f in factors]
+    for response, expected in zip(
+        result.responses, [candidate["prediction"], limit["prediction"]], strict=True
+    ):
+        key = response.response_id
+        checked = named_prediction(
+            response, predictors[key], limits.get(key), result.factor_ids, setting, None
+        ).model_dump(mode="json")
+        prediction = checked["prediction"]
+        assert prediction["coded"] == candidate["coded"]
+        assert prediction["support"]["status"] == expected["support"]["status"]
+        assert prediction["support"]["status"] in ("tested", "untested")
+        if key == other.id:
+            assert checked["limit"]["verdict"] == limit["verdict"] == "pass"
+            assert checked["limit"]["bounds"] == limit["bounds"]
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("multiplier", [1.0, 1e-12])
+def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
+    effects_prediction_fit, multiplier
+):
+    inputs = _fixture("F")["inputs"]
+    primary = _plant(inputs, lambda x: (x[0] + 0.75) ** 2 + x[1] ** 2 + x[2] ** 2)
+    limited = _plant(inputs, lambda x: multiplier * x[0])
+    fit, _ = effects_prediction_fit(primary, model="full_quadratic")
+    other, _ = effects_prediction_fit(limited, model="full_quadratic")
+    constraint = ResponseConstraint(
+        EffectsPredictor(*other), AnalysisPlanResponseLimit(response_id=uuid4(), lower=0)
+    )
+    result = search_optima(
+        *fit,
+        model="full_quadratic",
+        objective=ResponseObjective.MINIMIZE,
+        limits=[constraint],
+    )[()]
+    assert not constraint.passes({"A": 0.0, "B": 0.0, "C": 0.0})
+    assert constraint.passes(result["coded"])
+    assert 0 < float(result["coded"]["A"]) < 1e-6
+    assert Decimal(result["natural"]["A"]) > Decimal("1.95")
+    assert result["prediction"]["estimate"] == pytest.approx(0.5625, abs=1e-6)
 
 
 def test_box_optimum_is_outside_the_supported_region(effects_prediction_fit):

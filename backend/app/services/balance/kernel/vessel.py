@@ -250,11 +250,10 @@ class Vessel:
             return None
         return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density)
 
-    def volume_at(self, time: float, *, pre_draw_litres: float = 0.0) -> float:
-        """Return positive working volume on the declared basis at this time."""
+    def _volume_terms(self, time: float) -> tuple[float, float]:
         volume = online(self.series, Channel.VOLUME, None, time, self.gap)
         if self.density is not None:
-            volume /= _density(self.density, time)
+            return volume, _density(self.density, time)
         if self.rebuilt is not None:
             correction = self.volume_correction(time)
             if correction is None:
@@ -265,6 +264,12 @@ class Vessel:
                     - correction.oxygen_in_g
                     + correction.evaporation_g
                 ) / correction.density_g_per_l
+        return volume, 1.0
+
+    def volume_at(self, time: float, *, pre_draw_litres: float = 0.0) -> float:
+        """Return positive working volume on the declared basis at this time."""
+        numerator, denominator = self._volume_terms(time)
+        volume = numerator / denominator
         if pre_draw_litres:
             times = self.series.times_hours
             right = bisect_left(times, time)
@@ -279,6 +284,12 @@ class Vessel:
             raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
         return volume
 
+    def _inverse_volume_terms(self, time: float) -> tuple[float, float]:
+        numerator, denominator = self._volume_terms(time)
+        if numerator <= 0:
+            raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, time=time)
+        return denominator, numerator
+
     def integrated_volume(self, start: float, end: float, end_volume: float) -> float:
         """Integrate the recorded working volume through the supplied closing reading."""
         check_span(self.series, Channel.VOLUME, None, start, end, self.gap)
@@ -286,13 +297,15 @@ class Vessel:
         readings = [self.volume_at(time) for time in clock[:-1]]
         return trapezoid(Series(clock, [*readings, end_volume]))[-1]
 
-    def sampled_litres(self, start: float, end: float) -> float:
-        """Read the analytical sample volume over the interval."""
+    def sampled_litres(self, start: float, end: float) -> float | None:
+        """Read the analytical sample volume, or None for an incomplete list."""
         if self.sampled is not None:
             check_span(self.sampled, Channel.SAMPLED_VOLUME, None, start, end, self.gap)
             check_counter(self.sampled, Channel.SAMPLED_VOLUME, None, start, end)
             return linear(self.sampled, end) - linear(self.sampled, start)
-        pairs = event_pairs(self.record.withdrawals or (), start, end, self.record.sample_order)
+        if self.record.withdrawals is None:
+            return None
+        pairs = event_pairs(self.record.withdrawals, start, end, self.record.sample_order)
         check_steps(pairs, Channel.SAMPLED_VOLUME)
         return math.fsum(litres for _, litres in pairs)
 
@@ -348,7 +361,7 @@ class Vessel:
         check_span(self.series, Channel.VOLUME, None, times[0], times[-1], self.gap)
         check_span(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1], self.gap)
         check_counter(sampled, Channel.SAMPLED_VOLUME, None, times[0], times[-1])
-        cumulative = dilution(times, sampled, self.clock, self.volume_at)
+        cumulative = dilution(times, sampled, self.clock, self._inverse_volume_terms)
         return [a + b for a, b in zip(listed, cumulative, strict=True)]
 
 

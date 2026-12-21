@@ -63,6 +63,9 @@ def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
 
     corner = dict(zip("ABCDEF", ("34", "7", "0.6", "4.1", "2.15", "3.7"), strict=True))
     high = _prediction(study, effects, corner)["prediction"]
+    beyond = _prediction(study, effects, {**corner, "A": "34.000000000000000001"})["prediction"]
+    assert beyond["support"]["status"] == "outside_range"
+    assert beyond["support"]["factors"] == ["A"]
     assert high["coded"] == dict.fromkeys("ABCDEF", 1)
     assert high["support"]["leverage"] == pytest.approx(0.5833333333333333)
     assert high["support"]["max_leverage"] == pytest.approx(0.5833333333333333)

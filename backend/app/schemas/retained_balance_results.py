@@ -118,7 +118,9 @@ class RetainedSampleShare(ClosedStrict):
 class ProductivityEvidence(ClosedStrict):
     """The sampling share, turnaround convention and selected production start."""
 
-    sample_share: Annotated[FiniteFloat, NotAChoice("Reports the analytical sample fraction.")]
+    sample_share: Annotated[
+        FiniteFloat | None, NotAChoice("Reports the analytical sample fraction when known.")
+    ]
     turnaround_label: Annotated[
         Literal["excludes turnaround"] | None, NotAChoice("Repeats the variant's time basis.")
     ] = None

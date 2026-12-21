@@ -27,8 +27,8 @@ import { humanizeCode } from '@/lib/status';
 import * as storage from '@/lib/storage';
 import {
   ArtifactKindNameSchema,
-  ArtifactSpecSchema,
   RENDERER_PROFILE,
+  StoredArtifactSpecSchema,
 } from '@/lib/validation/artifacts.schema';
 import { CountSchema, UuidSchema } from '@/lib/validation/common.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
@@ -220,7 +220,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const artifact = detail.artifact;
   const archived = artifact.state === 'archived';
   const kind = ArtifactKindNameSchema.safeParse(artifact.kind);
-  const spec = ArtifactSpecSchema.safeParse(detail.head_version?.spec);
+  const spec = StoredArtifactSpecSchema.safeParse(detail.head_version?.spec);
   const readOnly = artifact.state !== 'active';
 
   function setQueuedCommand(queued: z.infer<typeof QueuedCommandSchema>) {

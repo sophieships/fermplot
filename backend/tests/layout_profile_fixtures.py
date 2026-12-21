@@ -14,7 +14,7 @@ from app.core.layout_profile.proposal import Answer, Proposal, Question, answer,
 from app.core.layout_profile.proposer import propose
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.workbook_proposer import propose_workbook
-from app.core.layout_profile.workbook_survey import Survey
+from app.core.layout_profile.workbook_survey import Survey, survey_workbook
 
 STRESS_FIXTURES = Path(__file__).parent / "fixtures" / "intake_stress"
 HOURS = {"role": "time", "time": {"kind": "elapsed", "unit": "h"}}
@@ -229,6 +229,7 @@ class Score:
     asked: int
     answerable: int
     outcome: str
+    resolved: LayoutProfile | None = None
 
 
 def answer_from(question: Question, target: Mapping[str, Any]) -> Answer | None:
@@ -249,8 +250,13 @@ def answer_from(question: Question, target: Mapping[str, Any]) -> Answer | None:
     return None
 
 
-def score(proposal: Proposal | LayoutRefusal, profile: LayoutProfile | None) -> Score:
-    """Return how a proposal, or the proposer's refusal, fared against an answer profile."""
+def score(
+    proposal: Proposal | LayoutRefusal,
+    profile: LayoutProfile | None,
+    *,
+    supplied: Mapping[str, Answer] | None = None,
+) -> Score:
+    """Score with the supplied answers, or with answers from the key when omitted."""
     target = {} if profile is None else profile_fields(profile)
     if isinstance(proposal, LayoutRefusal):
         return Score(0, 0, len(target), 0, 0, "flagged" if profile is None else "missed")
@@ -261,27 +267,35 @@ def score(proposal: Proposal | LayoutRefusal, profile: LayoutProfile | None) -> 
     right = sum(settled.get(path, _ABSENT) == value for path, value in target.items())
     wrong = sum(target.get(path, _ABSENT) != value for path, value in settled.items() if target)
     answers = {q.id: given for q in questions if (given := answer_from(q, target)) is not None}
+    given = answers if supplied is None else supplied
+    resolved = None
+    if all(q.id in given for q in questions):
+        try:
+            resolved = answer(proposal, given)
+        except LayoutRefusal:
+            resolved = None
     if not questions:
         exact = profile is not None and right == len(target) and not wrong
         outcome = "right" if exact else "silent"
     elif profile is None:
         outcome = "flagged"
-    elif len(answers) < len(questions):
-        outcome = "missed"
     else:
-        try:
-            answered = profile_fields(answer(proposal, answers)) == target
-        except LayoutRefusal:
-            answered = False
-        outcome = "answered" if answered else "missed"
+        outcome = "answered" if resolved == profile else "missed"
     open_fields = sum(path not in settled for path in target)
-    return Score(right, wrong, open_fields, len(questions), len(answers), outcome)
+    return Score(right, wrong, open_fields, len(questions), len(answers), outcome, resolved)
 
 
 def attempt(data: bytes) -> Proposal | LayoutRefusal:
     """Return the proposal for a file's bytes, or the refusal the proposer raised."""
     try:
         return propose(data)
+    except LayoutRefusal as refusal:
+        return refusal
+
+
+def attempt_survey(data: bytes) -> Survey | LayoutRefusal:
+    try:
+        return survey_workbook(data)
     except LayoutRefusal as refusal:
         return refusal
 

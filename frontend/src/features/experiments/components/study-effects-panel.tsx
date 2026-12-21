@@ -99,18 +99,18 @@ export default function StudyEffectsPanel({
   return !captureId && effects ? (
     <EffectsView
       effects={effects}
-      responsePrediction={(response) =>
-        response.fit &&
-        !('kind' in response.fit) &&
-        !response.fit.whole_plot_error && (
+      responseSettings={(response) =>
+        response.fit && !('kind' in response.fit) && !response.fit.whole_plot_error ? (
           <EffectsPredict
-            key={response.inputs_digest}
-            experimentId={experiment.id}
-            factorIds={effects.factor_ids}
+            key={JSON.stringify([
+              response.response_id,
+              effects.responses.map((item) => [item.response_id, item.inputs_digest]),
+            ])}
+            effects={effects}
             response={response}
             fit={response.fit}
           />
-        )
+        ) : null
       }
       responseAction={(response) =>
         response.outcome !== 'withheld' && (

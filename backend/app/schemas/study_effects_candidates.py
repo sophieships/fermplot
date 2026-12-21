@@ -89,11 +89,17 @@ class EffectsCandidateRefusal(ClosedStrict):
 
     reason: Annotated[
         Literal[
-            "limited_response_not_fitted", "no_feasible_setting", "split_plot_candidate_search"
+            "limited_response_not_fitted",
+            "no_feasible_setting",
+            "prediction_interval_too_wide",
+            "split_plot_candidate_search",
         ],
         NotAChoice("Reports why the constrained search found no candidate."),
     ]
     response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
+    limited_response_ids: Annotated[
+        list[UUID], NotAChoice("Identifies every response to check at a manually entered setting.")
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 @choice_bearing()

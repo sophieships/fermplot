@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
@@ -9,6 +10,25 @@ vi.mock('@/hooks/use-analysis-choices', () => ({
 }));
 
 describe('Effects comparisons', () => {
+  it('shows log-scale effects as ratios', async () => {
+    await renderAt('/', <EffectsView effects={effectsPayload} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+    const panel = screen.getByRole('region', { name: 'Effects of Titer (log)' });
+    const effects = within(panel).getByRole('region', { name: 'Effects for Titer (log)' });
+    expect(within(effects).getByRole('columnheader', { name: 'Difference test' })).toBeVisible();
+    const temperature = within(within(effects).getByRole('row', { name: /^Temperature/ }));
+    expect(temperature.getByRole('cell', { name: '×0.9781 to ×1.089' })).toBeVisible();
+    expect(temperature.getByRole('cell', { name: 'Not detected' })).toBeVisible();
+    expect(effects).toHaveTextContent(
+      'Equivalence · Not assessed — no equivalence margin declared'
+    );
+    const iptg = within(effects).getByRole('row', { name: /^IPTG/ });
+    expect(iptg).toHaveTextContent('0.5 vs 0.1×1.53×1.45 to ×1.614');
+    expect(iptg).toHaveTextContent('×1.055×1.078');
+    expect(within(iptg).getByRole('cell', { name: 'Detected' })).toBeVisible();
+    expect(panel).toHaveTextContent('Log scale');
+  });
+
   it('leads with the Hsu interval and shows its best-level call', async () => {
     const payload = structuredClone(effectsPayload);
     const fit = payload.responses[0].fit!;

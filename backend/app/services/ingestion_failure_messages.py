@@ -66,6 +66,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "csv_parse_invalid": "The file could not be read as CSV.",
         "csv_time_column_missing": "The file has no 'Time (h)' or 'Timestamp' column.",
         "curation_failed": "A curation step could not be completed.",
+        "curation_remap_superseded": "A newer mapping change prevents this reversal.",
         "duplicate_timestamp": ("The file reports one metric twice at the same instant."),
         "upload_destination_unavailable": (
             "The planned destination or upload authority changed. "

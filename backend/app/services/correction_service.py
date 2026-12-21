@@ -18,7 +18,7 @@ from app.services.audit_snapshots import (
     MeasurementSnapshot,
     coerce_uuid,
 )
-from app.services.curation.actions import record_curation_action
+from app.services.curation.actions import load_curation_action, record_curation_action
 from app.services.curation.points import (
     CurationPoint,
     lock_cell_sources,
@@ -26,6 +26,7 @@ from app.services.curation.points import (
     refuse_changed_channel,
 )
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
+from app.services.curation.remap_reversal import remap_reversal_target
 from app.services.curation.reversal_targets import reversal_targets
 from app.services.curation_errors import (
     CurationConflictError,
@@ -199,19 +200,7 @@ class CorrectionService:
         )
 
     def load_action(self, action_id: str | UUID, *, for_update: bool = False) -> CurationAction:
-        """Return the workspace's curation action, or refuse it as not found."""
-        query = self._db.query(CurationAction).filter(
-            CurationAction.id == coerce_uuid(action_id),
-            CurationAction.workspace_id == self._workspace_id,
-        )
-        if for_update:
-            # FOR NO KEY UPDATE: a reprocess holding a source this action targets references the
-            # action by foreign key, and FOR UPDATE would deadlock it against the source lock.
-            query = query.with_for_update(key_share=True).populate_existing()
-        action = query.first()
-        if action is None:
-            raise CurationNotFoundError("CurationAction", str(action_id))
-        return action
+        return load_curation_action(self._db, self._workspace_id, action_id, for_update=for_update)
 
     def reverse_action(
         self,
@@ -236,7 +225,7 @@ class CorrectionService:
                 f"CurationAction {action_id} is not applied", "curation_action_not_applied"
             )
         if action.action_type == "remap_metric":
-            RemapHandler(self._db, workspace_id=self._workspace_id).reversal_target(action)
+            remap_reversal_target(self._db, self._workspace_id, action)
             if queued_by is None:
                 raise ValueError("A remap reversal is queued, so it needs who queues it")
             return enqueue_reverse_remap_job(

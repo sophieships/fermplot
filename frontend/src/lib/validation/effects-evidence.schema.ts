@@ -102,6 +102,34 @@ const confirmation = z.strictObject({
     .nullable(),
 });
 
+const aliases = z.strictObject({
+  aliases: z.array(
+    z.strictObject({
+      levels: z.array(label).length(2),
+      with_factors: labels,
+      with_levels: z.array(label),
+      correlation: number,
+      kind: z.enum(['full', 'partial']),
+    })
+  ),
+  projections: z
+    .array(
+      z.strictObject({
+        levels: z.array(label).length(2),
+        exactly_confounded: z.boolean(),
+        shifts: z.array(
+          z.strictObject({
+            factor: label,
+            level: label,
+            coefficient: number,
+            correlation: number.nullable(),
+          })
+        ),
+      })
+    )
+    .optional(),
+});
+
 const fit = z.strictObject({
   model_version: integer,
   model: z.enum(['main_effects', 'two_factor_interactions', 'full_quadratic']),
@@ -141,18 +169,7 @@ const fit = z.strictObject({
     })
   ),
   omitted_interactions: z.array(
-    z.strictObject({
-      factors: labels.length(2),
-      aliases: z.array(
-        z.strictObject({
-          levels: z.array(label).length(2),
-          with_factors: labels,
-          with_levels: z.array(label),
-          correlation: number,
-          kind: z.enum(['full', 'partial']),
-        })
-      ),
-    })
+    aliases.extend({ factors: labels.length(2), planned: aliases.optional() })
   ),
   cells: z.array(cell),
   interaction_means: z.array(z.strictObject({ factors: labels.length(2), cells: z.array(cell) })),
@@ -271,9 +288,11 @@ const fit = z.strictObject({
       reason: z.enum([
         'limited_response_not_fitted',
         'no_feasible_setting',
+        'prediction_interval_too_wide',
         'split_plot_candidate_search',
       ]),
       response_labels: labels,
+      limited_response_ids: z.array(UuidSchema).optional(),
     })
     .optional(),
   confirmations: z.array(confirmation).optional(),
@@ -298,6 +317,8 @@ const screeningFit = fit
     kind: z.literal('exploratory'),
     residual_df: z.literal(0),
     effect_count: integer,
+    planned_units: integer.optional(),
+    fitted_units: integer.optional(),
     pseudo_df: number,
     pse: number,
     me: number,

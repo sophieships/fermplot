@@ -17,7 +17,7 @@ from typing import Mapping
 from app.core.attempt_policies import UNCLASSIFIED_FAILURE_CODE, RetryPolicy, policy_for
 from app.models.domain import IngestionJob
 from app.services.audit_snapshots import WorkerFailureSnapshot
-from app.services.curation_errors import CodedCurationError
+from app.services.curation_errors import CodedCurationError, RemapSupersededError
 from app.services.ingestion_pipeline import CodedIngestionInputError
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ def capture_failure_envelope(
         for key, value in detail.items()
         if key not in _ENVELOPE_KEYS and key not in PRIVATE_CONTEXT_KEYS
     }
-    if isinstance(exc, (CodedCurationError, CodedIngestionInputError)):
+    if isinstance(exc, (CodedCurationError, CodedIngestionInputError, RemapSupersededError)):
         if code is None or code == "":
             code = exc.code
         for key, value in getattr(exc, "context", {}).items():

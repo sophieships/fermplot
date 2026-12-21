@@ -8,6 +8,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    TypeAdapter,
     model_serializer,
     model_validator,
 )
@@ -45,6 +46,7 @@ from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
+    SELECTION_MAX_METRICS,
     CompareCapture,
     QueryMissingSeries,
     QueryRevision,
@@ -193,10 +195,32 @@ class MarkdownSpec(Closed, ResponseModel):
     blocks: list[NarrativeBlock] = Field(min_length=1, max_length=128)
 
 
+class StoredSeriesQuery(SeriesQuery):
+    """Stored series query preserving legacy empty metric_ids lists on read."""
+
+    metric_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_METRICS)
+
+
+class StoredTimeseriesSpec(TimeseriesSpec):
+    """Stored timeseries artifact definition allowing legacy empty metric selections."""
+
+    query: StoredSeriesQuery
+
+
 ArtifactSpec = Annotated[
     TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec | EffectsSpec,
     Field(discriminator="kind"),
 ]
+StoredArtifactSpec = Annotated[
+    StoredTimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec | EffectsSpec,
+    Field(discriminator="kind"),
+]
+_STORED_SPECS = TypeAdapter(StoredArtifactSpec)
+
+
+def read_stored_artifact_spec(document: object) -> StoredArtifactSpec:
+    """Read a saved definition while preserving its original selection and hash."""
+    return _STORED_SPECS.validate_python(document)
 
 
 class RunConditionEvidence(Closed):
@@ -373,7 +397,7 @@ class ArtifactVersionRead(Closed):
     version_number: int = Field(ge=1)
     title: str
     definition_hash: Digest
-    spec: ArtifactSpec
+    spec: StoredArtifactSpec
     author: ArtifactAttribution
     created_at: datetime
 

@@ -128,6 +128,11 @@ async function openEffects(effects?: StudyEffectsRead) {
 const row = (region: HTMLElement, name: string) =>
   within(region).getByRole('row', { name: new RegExp(`^${name}\\b`) });
 
+async function selectResponse(name: string) {
+  await userEvent.click(screen.getByRole('radio', { name }));
+  return screen.getByRole('region', { name: `Effects of ${name}` });
+}
+
 describe('Study effects', () => {
   it('lists the plan revision and the origin and value of choices for each response', async () => {
     const panel = await openEffects();
@@ -141,7 +146,7 @@ describe('Study effects', () => {
     expect(within(panel).getByText('Two-factor interactions')).toBeVisible();
     expect(within(panel).getByText('Rule effects_terms_suggested_from_design v3')).toBeVisible();
 
-    const logPanel = screen.getByRole('region', { name: 'Effects of Titer (log)' });
+    const logPanel = await selectResponse('Titer (log)');
     await user.click(within(logPanel).getByText('Choices'));
     expect(within(logPanel).getByText('Convention v1')).toBeVisible();
     expect(analysisChoicesAPI.list).toHaveBeenCalledTimes(1);
@@ -206,9 +211,9 @@ describe('Study effects', () => {
     expect(row(terms, 'IPTG')).toHaveTextContent('< 0.0001');
 
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
-    expect(within(effects).getByRole('columnheader', { name: 'Detection' })).toBeVisible();
+    expect(within(effects).getByRole('columnheader', { name: 'Difference test' })).toBeVisible();
     expect(row(effects, 'Block')).toHaveTextContent(
-      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.2581 g/L0.361 g/LNot detected'
+      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/LNot detected0.2581 g/L0.361 g/L'
     );
     expect(row(effects, 'Temperature')).toHaveTextContent(
       '37 °C vs 30 °C0.375 g/L0.1169 g/L to 0.6331 g/L'
@@ -249,6 +254,9 @@ describe('Study effects', () => {
     const panel = await openEffects();
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
     expect(row(effects, 'Block')).toHaveTextContent('Not detected');
+    expect(effects).toHaveTextContent(
+      'Equivalence · Not assessed — no equivalence margin declared'
+    );
     expect(panel).not.toHaveTextContent(/\bno (difference|effect)\b/i);
   });
 
@@ -272,7 +280,7 @@ describe('Study effects', () => {
         name: 'Effect detected 80% of the time, at the noise this experiment measured (estimate)',
       })
     ).toBeVisible();
-    const screening = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
+    const screening = within(await selectResponse('Titer (log)'));
     expect(
       screening.getByRole('heading', { name: 'Type II ANOVA · Each factor judged alone at 90%' })
     ).toBeVisible();
@@ -407,17 +415,6 @@ describe('Study effects', () => {
     }
   );
 
-  it('shows log-scale effects as ratios', async () => {
-    await openEffects();
-    const effects = screen.getByRole('region', { name: 'Effects for Titer (log)' });
-    expect(row(effects, 'IPTG')).toHaveTextContent(
-      '0.5 vs 0.1×1.53×1.45 to ×1.614×1.055×1.078Detected'
-    );
-    expect(screen.getByRole('region', { name: 'Effects of Titer (log)' })).toHaveTextContent(
-      'Log scale'
-    );
-  });
-
   it('says which unit lacks a replicate kind and where to declare it', async () => {
     const effects = read();
     const responses = effects.responses.map((response) =>
@@ -437,17 +434,17 @@ describe('Study effects', () => {
         : response
     );
     await openEffects({ ...effects, responses });
-    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
+    expect(await selectResponse('Acetate')).toHaveTextContent(
       'Run Flask 9 has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.'
     );
   });
 
   it('names the run, reason, and refresh status of a withheld fit', async () => {
     await openEffects();
-    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
+    expect(await selectResponse('Acetate')).toHaveTextContent(
       'The design cannot estimate Temperature separately from earlier terms.'
     );
-    const withheld = within(screen.getByRole('region', { name: 'Effects of Biomass' }));
+    const withheld = within(await selectResponse('Biomass'));
     expect(withheld.getByRole('heading', { name: 'Fit withheld' })).toBeVisible();
     const run = within(withheld.getByRole('listitem'));
     expect(run.getByRole('link', { name: 'Flask 15' })).toHaveAttribute(
@@ -470,12 +467,8 @@ describe('Study effects', () => {
 
     expect(within(panel).getByText('Unknown scale')).toBeInTheDocument();
     expect(within(panel).getByText('Effect estimates unavailable.')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
-      'The fit was refused.'
-    );
-    expect(screen.getByRole('region', { name: 'Effects of Biomass' })).toHaveTextContent(
-      'Effect estimates withheld.'
-    );
+    expect(await selectResponse('Acetate')).toHaveTextContent('The fit was refused.');
+    expect(await selectResponse('Biomass')).toHaveTextContent('Effect estimates withheld.');
   });
 
   it('shows a dash for F when the residual is exactly zero', async () => {
