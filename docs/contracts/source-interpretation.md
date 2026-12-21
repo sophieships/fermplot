@@ -49,7 +49,8 @@ A UTF-8 byte order mark and surrounding whitespace are ignored. A unique active 
 code and a compatible catalog unit symbol or controlled alias bind exactly, with case preserved.
 Duplicate headers, repeated metrics, missing or incompatible units and ambiguous names block upload.
 
-A suggested correction needs a click. For metric names and codes, the shorter spelling must have
+A suggested correction needs a click. A unique capitalization difference such as `pH` for
+`ph` qualifies even for a short metric code. For other typos, the shorter spelling must have
 at least four characters. Allow one insertion, deletion, substitution or adjacent transposition,
 or two when both spellings have at least ten characters. Keep short tokens, numbers and setpoint
 roles intact. A tie between metrics gives no recommendation.

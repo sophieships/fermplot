@@ -4,11 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import {
   previewOf,
   STAGED_ID,
   stagedReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { unitsAPI } from '@/lib/api/endpoints/units';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
@@ -256,4 +258,29 @@ it('requires one source file before staging', async () => {
   expect(upload()).toHaveAccessibleDescription('Select one file for a specified schema.');
   expect(upload()).toBeDisabled();
   expect(sourceFilesAPI.stage).not.toHaveBeenCalled();
+});
+
+it('shows a catalog header without changing the file or accepting a correction', async () => {
+  vi.spyOn(metricsAPI, 'list').mockResolvedValue({
+    metrics: [metricFixture('lactate_conc', 'Lactate concentration', { default_unit_id: 'grams' })],
+    total: 1,
+  });
+  vi.mocked(unitsAPI.list).mockResolvedValue([
+    unitFixture({
+      id: 'grams',
+      name: 'Grams per liter',
+      symbol: 'g/L',
+      unit_type: 'mass',
+      base_unit_id: null,
+    }),
+  ]);
+  review.mockResolvedValueOnce(jsonResponse(typo));
+  await select('export.csv');
+  await correction();
+  fireEvent.click(screen.getByText('Header format'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Look up a column header' }));
+  fireEvent.click(await screen.findByText('Lactate concentration'));
+  expect(await screen.findByText('lactate_conc [g/L]')).toBeVisible();
+  expect(upload()).toBeDisabled();
+  expect(review).toHaveBeenCalledTimes(1);
 });

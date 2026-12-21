@@ -172,7 +172,9 @@ when the caller supplies them. The Quality tab reads one metric's readings from 
 
 Choose **Specified schema** for a time series exported by Python, Excel or Google Sheets.
 Use a UTF-8, comma-separated CSV or an XLSX workbook. In Sheets, download the sheet as
-CSV or the workbook as Excel. Choose a worksheet if the workbook has several.
+CSV or the workbook as Excel. Choose a worksheet if the workbook has several. The upload
+form accepts one file for a new standalone run. Review covers up to 5 MiB of CSV or 3 MiB
+of XLSX and up to 300,000 readings.
 
 Place the headers in row 1. Each row after that holds readings at one time. This example
 puts the time in the middle. Reordering whole columns on the next export is fine.
@@ -187,8 +189,8 @@ Temperature [°C],Time [min],ph [pH]
   numeric elapsed times. Use `Timestamp` for ISO-8601 timestamps or real Excel date cells.
   Select the time zone used for timestamps that have no offset.
 - Use the exact active catalog name or code followed by its unit for each measurement.
-  The catalog must have a canonical unit for that metric. For example, `Temperature [°C]`
-  and `temperature [C]` both identify the same metric. Use one column per metric.
+  Open **Header format** to look up a metric code and its canonical unit. Use one column
+  per metric. For example, `Temperature [°C]` and `temperature [C]` identify the same metric.
   Keep capitalization and use a decimal point. Parentheses around units are also accepted.
 - Review each suggested correction. A click applies it to this file only. If there is no
   clear match, correct the header in your export and upload it again.

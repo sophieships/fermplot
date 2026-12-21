@@ -1,14 +1,43 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
+import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
+import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type SpecifiedSchemaUpload, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useStagedFile } from '../hooks/use-staged-file';
 import { boundRefusal, CommandError, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { SELECT_CLASS } from './upload-read-options';
+
+function HeaderExample() {
+  const [metric, setMetric] = useState<MetricListItem | null>(null);
+  const units = useUnitCatalogue();
+  const symbol = metric?.default_unit_id && units.symbols.get(metric.default_unit_id);
+  return (
+    <div className="mt-2 grid max-w-sm gap-2">
+      <MetricPicker
+        ariaLabel="Look up a column header"
+        placeholder="Look up a column header"
+        label={metric?.display_name}
+        onSelect={setMetric}
+      />
+      {metric &&
+        (units.error ? (
+          <LoadError error={units.error} onRetry={units.refetch} />
+        ) : symbol ? (
+          <code className="select-all break-all">
+            {metric.code} [{symbol}]
+          </code>
+        ) : !units.loading ? (
+          <p>This metric needs a catalog unit before upload.</p>
+        ) : null)}
+    </div>
+  );
+}
 
 export function SpecifiedSchemaReview({
   file,
@@ -29,6 +58,7 @@ export function SpecifiedSchemaReview({
   const stage = useStagedFile(file, blockedReason === null);
   const { stagedId } = stage;
   const [worksheet, setWorksheet] = useState<{ name: string; choices: string[] } | null>(null);
+  const [showFormat, setShowFormat] = useState(false);
   const [corrections, setCorrections] = useState<Record<string, string>>({});
   const sheet = worksheet?.name ?? null;
   const request = { sheet, timezone, corrections };
@@ -62,14 +92,15 @@ export function SpecifiedSchemaReview({
       <h3 id="schema-heading" className="text-lg font-medium">
         Review time series
       </h3>
-      <details className="text-sm">
+      <details className="text-sm" onToggle={(event) => setShowFormat(event.currentTarget.open)}>
         <summary className="cursor-pointer font-medium">Header format</summary>
         <p className="mt-1 text-muted-foreground">
           For CSV or Excel (.xlsx), including Google Sheets exports, put headers in row 1 in any
           order. Use one <code>Timestamp</code>, <code>Time [h]</code>, <code>Time [min]</code>,{' '}
           <code>Time [s]</code> or <code>Time [d]</code> column. Give each measurement its catalog
-          name and unit, such as <code>Temperature [°C]</code>.
+          name or code and unit, such as <code>Temperature [°C]</code> or <code>ph [pH]</code>.
         </p>
+        {showFormat && <HeaderExample />}
       </details>
       {stage.uncertain && !blockedReason ? (
         <LoadError error={stage.error} onRetry={stage.retry} />

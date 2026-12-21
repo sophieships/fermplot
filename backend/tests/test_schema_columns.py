@@ -61,9 +61,18 @@ def test_a_missing_or_incompatible_unit_never_uses_the_default_or_changes_metric
     ) == [None, None, None, None, None]
 
 
-def test_short_labels_wavelengths_and_metric_aliases_are_not_guessed():
-    adopt_default_units({"ph": "pH", "od_600": "AU", "temperature": "C"})
-    assert _bindings("pH [pH]", "od_650 [AU]", "Temp [C]") == [None, None, None]
+def test_short_codes_offer_case_corrections_only_for_a_single_catalog_match():
+    adopt_default_units({"ph": "pH", "do": "%", "od_600": "AU", "temperature": "C"})
+    assert _bindings("pH [pH]", "DO [%]", "OD [%]", "od_650 [AU]", "Temp [C]") == [
+        ("ph", "pH", "Acidity (pH) [pH]"),
+        ("do", "%", "Dissolved oxygen [%]"),
+        None,
+        None,
+        None,
+    ]
+    create_metric("second_probe", name="PH")
+    adopt_default_units({"second_probe": "pH"})
+    assert _bindings("pH [pH]", "ph [pH]") == [None, ("ph", "pH", None)]
 
 
 def test_duplicate_display_names_and_equidistant_typos_have_no_winner():

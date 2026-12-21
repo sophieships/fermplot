@@ -35,6 +35,12 @@ def _protected_tokens(name: str) -> list[str]:
 
 
 def _nearest(name: str, terms: dict[str, set[MeasurementType]]) -> set[MeasurementType]:
+    folded = name.casefold()
+    capitalization = {
+        metric for term, metrics in terms.items() if term.casefold() == folded for metric in metrics
+    }
+    if capitalization:
+        return capitalization
     candidates: set[MeasurementType] = set()
     best = 3
     for term, metrics in terms.items():
