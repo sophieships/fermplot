@@ -257,8 +257,13 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         setError(
           `This experiment changed. Your draft is preserved. Load the latest ${subject} and review it before saving.`
         );
-      } else if (detail?.code === 'inputs_changed' || detail?.code === 'command_busy') {
-        setError(SHARED_REFUSALS[detail.code]);
+      } else if (detail?.code === 'command_busy') {
+        setError(SHARED_REFUSALS.command_busy);
+      } else if (
+        detail?.code === 'inputs_changed' ||
+        detail?.code === 'scientific_catalogue_changed'
+      ) {
+        setError(SHARED_REFUSALS.inputs_changed);
       } else if (isAPIError(failure) && failure.status < 500) {
         setPending(null);
         setError(

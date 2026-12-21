@@ -1,0 +1,77 @@
+"""Exact natural settings and reproducible run order for experimental designs."""
+
+from decimal import Decimal
+from random import Random
+
+from app.core.study_levels import study_level_label
+from app.schemas.design_planner import PlannerFactor, PlannerRequest, PlannerRun
+from app.schemas.experiment_design import stored_decimal
+
+
+def allowed(axis: PlannerFactor, value: Decimal) -> bool:
+    """Check the declared grid and the exact database representation."""
+    if not Decimal(axis.low) <= value <= Decimal(axis.high):
+        return False
+    if axis.step is not None and (value - Decimal(axis.low)) % Decimal(axis.step):
+        return False
+    try:
+        stored_decimal(study_level_label(value), "Design settings")
+    except ValueError:
+        return False
+    return True
+
+
+def middle(axis: PlannerFactor) -> Decimal:
+    """Return the exact midpoint before testing its representability."""
+    return (Decimal(axis.low) + Decimal(axis.high)) / 2
+
+
+def coded_value(axis: PlannerFactor, value: Decimal) -> float:
+    """Center the stored decimal before conversion to binary64."""
+    center = middle(axis)
+    return float((value - center) / (Decimal(axis.high) - center))
+
+
+def interior_levels(axis: PlannerFactor, *, single_axis: bool) -> dict[float, Decimal]:
+    """Keep a quadratic search on the exact equipment grid and honor reserved centers."""
+    low, high = Decimal(axis.low), Decimal(axis.high)
+    center = middle(axis)
+    if not single_axis and allowed(axis, center):
+        return {0.0: center}
+    if axis.step is None:
+        offset = (high - low) / 4
+    else:
+        step = Decimal(axis.step)
+        intervals = (high - low) // step
+        # Take the nearest noncentral pair, including on a grid with an odd interval count.
+        offset = ((intervals - 1) // 2) * step
+    return {
+        coded_value(axis, value): value
+        for value in (low + offset, high - offset)
+        if low < value < high and allowed(axis, value)
+    }
+
+
+def run_sheet(request: PlannerRequest, rows: list[tuple[Decimal, ...]]) -> list[PlannerRun]:
+    """Randomize proposed rows, spacing exact joint centers when requested."""
+    result = []
+    for index, row in enumerate(rows, 1):
+        result.append(
+            PlannerRun(
+                standard_order=index,
+                settings={
+                    axis.factor_id: study_level_label(value)
+                    for axis, value in zip(request.factors, row, strict=True)
+                },
+                center=index > len(rows) - request.centers,
+            )
+        )
+    Random(request.seed).shuffle(result)
+    if request.placement == "spaced":
+        centers = [row for row in result if row.center]
+        rest = [row for row in result if not row.center]
+        for i, center in enumerate(centers):
+            position = ((2 * i + 1) * len(rows)) // (2 * len(centers))
+            rest.insert(position, center)
+        return rest
+    return result

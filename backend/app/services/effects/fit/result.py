@@ -19,7 +19,7 @@ from app.schemas.study_effects import (
 )
 from app.schemas.study_effects_anova import EffectsWholePlotError
 from app.schemas.study_effects_candidates import EffectsCanonicalAnalysis
-from app.schemas.study_effects_screening import EffectsOmittedInteraction
+from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsOmittedMainEffect
 from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.contrasts import Effect, LevelMean
 from app.services.effects.fit.design import StudyUnit
@@ -133,6 +133,7 @@ class StudyEffects:
     residual_sum_of_squares: float
     terms: tuple[TermTest, ...]
     omitted_interactions: tuple[EffectsOmittedInteraction, ...]
+    omitted_main_effects: tuple[EffectsOmittedMainEffect, ...]
     cells: tuple[CellMean, ...]
     interaction_means: dict[tuple[str, str], tuple[CellMean, ...]]
     margins: tuple[LevelMean, ...]

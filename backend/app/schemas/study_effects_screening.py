@@ -9,7 +9,7 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, FiniteFloat
 
 _SCREENING_CONTRAST = NotAChoice("Reports a fitted contrast on the named scale.")
-_ALIAS = NotAChoice("Reports the sensitivity of the fitted design to an omitted interaction.")
+_ALIAS = NotAChoice("Reports the sensitivity of the fitted design to an omitted term.")
 
 
 class EffectsAlias(ClosedStrict):
@@ -34,7 +34,7 @@ class EffectsAlias(ClosedStrict):
 
 
 class EffectsAliasShift(ClosedStrict):
-    """Coefficient change per unit of the omitted coded interaction."""
+    """Coefficient change per unit of the omitted coded term."""
 
     factor: Annotated[str | None, _ALIAS]
     level: Annotated[str | None, _ALIAS]
@@ -51,7 +51,7 @@ class EffectsAliasShift(ClosedStrict):
 class EffectsAliasProjection(ClosedStrict):
     """One omitted column projected onto the fitted model, including intercept and blocks."""
 
-    levels: Annotated[list[str | None], _ALIAS] = Field(min_length=2, max_length=2)
+    levels: Annotated[list[str | None], _ALIAS] = Field(min_length=1, max_length=2)
     exactly_confounded: Annotated[bool, _ALIAS]
     shifts: list[EffectsAliasShift]
 
@@ -63,6 +63,13 @@ class EffectsAliasDiagnostics(ClosedStrict):
     projections: list[EffectsAliasProjection] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+
+
+class EffectsOmittedMainEffect(EffectsAliasDiagnostics):
+    """An excluded factor's contribution to the selected model."""
+
+    factors: Annotated[list[str], _ALIAS] = Field(min_length=1, max_length=1)
+    planned: EffectsAliasDiagnostics | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EffectsOmittedInteraction(EffectsAliasDiagnostics):

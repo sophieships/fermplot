@@ -103,6 +103,24 @@ const confirmation = z.strictObject({
     .nullable(),
 });
 
+const projection = z.strictObject({
+  levels: z.array(label).length(2),
+  exactly_confounded: z.boolean(),
+  shifts: z.array(
+    z.strictObject({
+      factor: label,
+      level: label,
+      second_factor: label.optional(),
+      second_level: label.optional(),
+      coefficient: number,
+      correlation: number.nullable(),
+    })
+  ),
+});
+const mainAliases = z.strictObject({
+  aliases: z.tuple([]),
+  projections: z.array(projection.extend({ levels: z.array(label).length(1) })).optional(),
+});
 const aliases = z.strictObject({
   aliases: z.array(
     z.strictObject({
@@ -113,24 +131,7 @@ const aliases = z.strictObject({
       kind: z.enum(['full', 'partial']),
     })
   ),
-  projections: z
-    .array(
-      z.strictObject({
-        levels: z.array(label).length(2),
-        exactly_confounded: z.boolean(),
-        shifts: z.array(
-          z.strictObject({
-            factor: label,
-            level: label,
-            second_factor: label.optional(),
-            second_level: label.optional(),
-            coefficient: number,
-            correlation: number.nullable(),
-          })
-        ),
-      })
-    )
-    .optional(),
+  projections: z.array(projection).optional(),
 });
 
 const fit = z.strictObject({
@@ -172,6 +173,9 @@ const fit = z.strictObject({
       resolved: z.boolean(),
     })
   ),
+  omitted_main_effects: z
+    .array(mainAliases.extend({ factors: labels.length(1), planned: mainAliases.optional() }))
+    .optional(),
   omitted_interactions: z.array(
     aliases.extend({ factors: labels.length(2), planned: aliases.optional() })
   ),

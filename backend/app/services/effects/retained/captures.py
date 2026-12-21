@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeIs, get_args
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -20,7 +20,7 @@ from app.kernel.refusals import Refusal
 from app.kernel.wire import versioned_etag
 from app.models.domain import Experiment, ExperimentResponseDefinition, Run
 from app.models.effects_captures import ExperimentEffectsCapture
-from app.schemas.analysis_plans import AnalysisPlanRevise
+from app.schemas.analysis_plans import AnalysisPlanRevise, EffectsCapacityRefusal
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import (
@@ -116,11 +116,11 @@ def capture_effects(
 
 def _capture_selection(
     db: Session, experiment: Experiment, scope: RevisionCaptureScope
-) -> PreparedSelection | None:
+) -> tuple[UUID, ...]:
     if not (scope.affected or scope.candidate_dependents):
-        return None
+        return ()
     definition = ExperimentResponseDefinition
-    ids = list(
+    return tuple(
         db.scalars(
             select(definition.id)
             .where(
@@ -138,7 +138,6 @@ def _capture_selection(
             .order_by(definition.position, definition.id)
         )
     )
-    return PreparedSelection(response_ids=ids) if ids else None
 
 
 def _control_scope(
@@ -194,38 +193,63 @@ def prepare_control_changes(
     return capture
 
 
-_CAPACITY_REFUSALS = {
-    "prepared_payload_too_large",
-    "prepared_cohort_incomplete",
-    "prepared_cohort_over_capacity",
-}
-
-type IndividualOutcomes = dict[UUID, PreparedEffects | str]
+def _capacity_refusal(code: str) -> TypeIs[EffectsCapacityRefusal]:
+    return code in get_args(EffectsCapacityRefusal)
 
 
-def _prepare_individually(
-    bind: Engine | Connection, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
-) -> IndividualOutcomes:
-    """Recover the responses that fit individually when a joint read exceeds capacity."""
-    assert selection.response_ids is not None
-    outcomes: IndividualOutcomes = {}
-    for identity in selection.response_ids:
-        single = PreparedSelection(response_ids=[identity])
+@dataclass(frozen=True, slots=True)
+class _RevisionFit:
+    inputs_digest: str
+    reads: tuple[StudyEffectsRead, ...]
+    refusals: dict[UUID, EffectsCapacityRefusal]
+
+
+type _RevisionOutcomes = dict[tuple[UUID, ...], _RevisionFit | EffectsCapacityRefusal]
+
+
+def _load_batches(
+    db: Session, experiment: Experiment, ids: tuple[UUID, ...], *, control: bool
+) -> dict[tuple[UUID, ...], EffectsInputs | EffectsCapacityRefusal]:
+    """Partition only oversized input loads, keeping the entire read in one snapshot."""
+    try:
+        inputs = load_effects_inputs(
+            db, experiment.workspace_id, experiment.id, PreparedSelection(response_ids=list(ids))
+        )
+    except ExperimentRefused as exc:
+        if not control or not _capacity_refusal(exc.code):
+            raise
+        if len(ids) == 1 or exc.code != "prepared_payload_too_large":
+            return {ids: exc.code}
+    else:
+        return {ids: inputs}
+    middle = len(ids) // 2
+    return _load_batches(db, experiment, ids[:middle], control=True) | _load_batches(
+        db, experiment, ids[middle:], control=True
+    )
+
+
+def _fit_batch(inputs: EffectsInputs, *, control: bool) -> _RevisionFit:
+    """If the output exceeds capacity, reuse the inputs and their single digest."""
+    ids = inputs.response_ids
+    assert ids is not None
+    digest = inputs.digest()
+    try:
+        return _RevisionFit(digest, (fit_effects(inputs).effects,), {})
+    except ExperimentRefused as exc:
+        if not control or not _capacity_refusal(exc.code):
+            raise
+        if len(ids) == 1 or exc.code != "prepared_payload_too_large":
+            return _RevisionFit(digest, (), dict.fromkeys(ids, exc.code))
+    reads = []
+    refusals: dict[UUID, EffectsCapacityRefusal] = {}
+    for identity in ids:
         try:
-            with scientific_read_session(bind) as snapshot:
-                inputs = load_effects_inputs(snapshot, workspace_id, experiment_id, single)
+            reads.append(fit_effects(inputs.for_response(identity)).effects)
         except ExperimentRefused as exc:
-            if exc.code not in _CAPACITY_REFUSALS:
+            if not _capacity_refusal(exc.code):
                 raise
-            outcomes[identity] = exc.code
-            continue
-        try:
-            outcomes[identity] = prepare_effects(inputs)
-        except ExperimentRefused as exc:
-            if exc.code not in _CAPACITY_REFUSALS:
-                raise
-            outcomes[identity] = PreparedEffects(exc, inputs.digest())
-    return outcomes
+            refusals[identity] = exc.code
+    return _RevisionFit(digest, tuple(reads), refusals)
 
 
 def prepare_revision_effects(
@@ -236,7 +260,7 @@ def prepare_revision_effects(
     precondition: str | None,
     *,
     admit: Callable[[], None],
-) -> PreparedEffects | IndividualOutcomes | None:
+) -> _RevisionOutcomes | None:
     """Load a snapshot of the prior Effects inputs and fit after closing it."""
     workspace_id = active_workspace(actor).id
     with scientific_read_session(bind) as snapshot:
@@ -252,47 +276,41 @@ def prepare_revision_effects(
         except (Refusal, HTTPException):
             # The locked command decides whether to refuse the proposed revision.
             return None
-        selection = _capture_selection(snapshot, experiment, scope) if scope else None
-        if selection is None:
+        ids = _capture_selection(snapshot, experiment, scope) if scope else ()
+        if not ids:
             return None
         admit()
-        try:
-            inputs = load_effects_inputs(snapshot, workspace_id, experiment_id, selection)
-        except ExperimentRefused as exc:
-            if isinstance(body, AnalysisPlanRevise) or exc.code not in _CAPACITY_REFUSALS:
-                raise
-            inputs = None
-    if inputs is not None:
-        try:
-            return prepare_effects(inputs)
-        except ExperimentRefused as exc:
-            if isinstance(body, AnalysisPlanRevise) or exc.code not in _CAPACITY_REFUSALS:
-                raise
-    return _prepare_individually(bind, workspace_id, experiment_id, selection)
+        control = not isinstance(body, AnalysisPlanRevise)
+        batches = _load_batches(snapshot, experiment, ids, control=control)
+    return {
+        batch: inputs if isinstance(inputs, str) else _fit_batch(inputs, control=control)
+        for batch, inputs in batches.items()
+    }
 
 
-def _verified_outcome(
-    db: Session,
-    experiment: Experiment,
-    selection: PreparedSelection,
-    prepared: PreparedEffects | str,
-) -> StudyEffectsRead | str:
-    try:
-        inputs = load_effects_inputs(db, experiment.workspace_id, experiment.id, selection)
-    except ExperimentRefused as exc:
-        if exc.code not in _CAPACITY_REFUSALS:
-            raise
-        if prepared != exc.code:
-            raise InputsChanged() from exc
-        return exc.code
-    if isinstance(prepared, str):
-        raise InputsChanged()
-    assert inputs.study.catalogue_epoch is not None
-    fence_catalog_epoch(db, int(inputs.study.catalogue_epoch))
-    try:
-        return prepared.checked(inputs)
-    except ExperimentRefused as exc:
-        return exc.code
+def _verify_batches(db: Session, experiment: Experiment, prepared: _RevisionOutcomes) -> None:
+    """Recheck the same loads under lock and fence their shared catalogue epoch."""
+    epoch = None
+    for ids, prior in prepared.items():
+        try:
+            inputs = load_effects_inputs(
+                db,
+                experiment.workspace_id,
+                experiment.id,
+                PreparedSelection(response_ids=list(ids)),
+            )
+        except ExperimentRefused as exc:
+            if not _capacity_refusal(exc.code):
+                raise
+            if prior != exc.code:
+                raise InputsChanged() from exc
+            continue
+        if isinstance(prior, str) or inputs.digest() != prior.inputs_digest:
+            raise InputsChanged()
+        assert inputs.study.catalogue_epoch is not None
+        epoch = int(inputs.study.catalogue_epoch)
+    if epoch is not None:
+        fence_catalog_epoch(db, epoch)
 
 
 def lock_effects_inputs(db: Session, experiment: Experiment) -> None:
@@ -310,40 +328,43 @@ def capture_revision_effects(
     db: Session,
     experiment: Experiment,
     scope: RevisionCaptureScope,
-    prepared: PreparedEffects | IndividualOutcomes | None,
+    prepared: _RevisionOutcomes | None,
 ) -> dict[UUID, UUID]:
     """Retain affected outcomes only when their locked inputs match the prepared load."""
-    selection = _capture_selection(db, experiment, scope)
-    if (selection is None) != (prepared is None):
-        raise InputsChanged()
-    if selection is None or prepared is None:
-        return {}
-    lock_effects_inputs(db, experiment)
-    if isinstance(prepared, dict):
-        if selection.response_ids != list(prepared):
+    ids = _capture_selection(db, experiment, scope)
+    if prepared is None:
+        if ids:
             raise InputsChanged()
-        captures = {}
-        for identity, outcome in prepared.items():
-            single = PreparedSelection(response_ids=[identity])
-            prior = _verified_outcome(db, experiment, single, outcome)
-            if isinstance(prior, str):
-                evidence = scope.evidence[str(identity)]
-                assert isinstance(evidence, dict)
-                evidence["effects_refusal"] = prior
-            else:
-                captures.update(capture_effects(db, experiment, prior, "plan_revision"))
-        return captures
-    effects = _verified_outcome(db, experiment, selection, prepared)
-    assert isinstance(effects, StudyEffectsRead)
-    retained = [
-        response
-        for response in effects.responses
-        if response.response_id in scope.affected
-        or (isinstance(response.fit, EffectsFit) and response.fit.candidates)
-    ]
-    return capture_effects(
-        db, experiment, effects.model_copy(update={"responses": retained}), "plan_revision"
-    )
+        return {}
+    if ids != tuple(key for batch in prepared for key in batch):
+        raise InputsChanged()
+    lock_effects_inputs(db, experiment)
+    _verify_batches(db, experiment, prepared)
+    captures = {}
+    for batch, prior in prepared.items():
+        refusals = dict.fromkeys(batch, prior) if isinstance(prior, str) else prior.refusals
+        for identity, code in refusals.items():
+            evidence = scope.evidence[str(identity)]
+            assert isinstance(evidence, dict)
+            evidence["effects_refusal"] = code
+        if isinstance(prior, str):
+            continue
+        for effects in prior.reads:
+            retained = [
+                response
+                for response in effects.responses
+                if response.response_id in scope.affected
+                or (isinstance(response.fit, EffectsFit) and response.fit.candidates)
+            ]
+            captures.update(
+                capture_effects(
+                    db,
+                    experiment,
+                    effects.model_copy(update={"responses": retained}),
+                    "plan_revision",
+                )
+            )
+    return captures
 
 
 def effects_capture_read(row: ExperimentEffectsCapture) -> EffectsCaptureRead:

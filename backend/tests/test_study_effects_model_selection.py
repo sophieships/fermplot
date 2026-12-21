@@ -249,3 +249,74 @@ def test_split_plot_subset_requires_all_factors_even_with_complete_strata():
     )
     assert isinstance(result, Refusal)
     assert result.reason == "split_plot_requires_all_factors"
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("plackett", [False, True])
+def test_suggest_main_effects_when_excluded_factors_explain_the_interaction(plackett):
+    points = (
+        plackett_burman(12)
+        if plackett
+        else [(a, b, c, a * b, a * c, b * c, a * b * c) for a, b, c in product((-1, 1), repeat=3)]
+    )
+    names = tuple("ABCDEFGHIJK"[: len(points[0])])
+    units = [
+        StudyUnit(str(i), None, dict(zip(names, map(str, row), strict=True)), [i], True)
+        for i, row in enumerate(points)
+    ]
+
+    def fit(model=None):
+        return fit_study_effects(
+            units,
+            names,
+            Scale.RAW,
+            test_level=0.05,
+            power=0.8,
+            model=model,
+            model_factors=("A", "B"),
+        )
+
+    result = fit()
+    assert isinstance(result, StudyEffects)
+    assert result.model == "main_effects"
+    explicit = fit("two_factor_interactions")
+    assert isinstance(explicit, Refusal)
+    assert explicit.reason == "omitted_factor_confounded"
+    assert explicit.factors == (tuple("CDEFGHIJK") if plackett else ("D",))
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("numeric", [(), ("A", "B", "C")])
+def test_missing_response_exposes_partial_alias_of_excluded_main_effect(numeric):
+    names = ("A", "B", "C")
+    units = [
+        StudyUnit(
+            str(i),
+            None,
+            dict(zip(names, map(str, row), strict=True)),
+            [10 * row[2] if i < 15 else None],
+            True,
+        )
+        for i, row in enumerate(list(product((-1, 1), repeat=3)) * 2)
+    ]
+    result = fit_study_effects(
+        units,
+        names,
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        model_factors=("A", "B"),
+        declared_numeric=numeric,
+    )
+    assert isinstance(result, StudyEffects)
+    [excluded] = result.omitted_main_effects
+    assert excluded.factors == ["C"]
+    assert excluded.planned is not None
+    assert excluded.planned.projections[0].shifts == []
+    [projection] = excluded.projections
+    assert not projection.exactly_confounded
+    shifts = {shift.factor: shift for shift in projection.shifts}
+    for name in ("A", "B"):
+        assert shifts[name].coefficient == pytest.approx(-0.0769230769230769)
+        assert shifts[name].correlation == pytest.approx(-0.0714285714285714)

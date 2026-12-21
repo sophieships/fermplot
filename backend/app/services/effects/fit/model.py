@@ -174,7 +174,7 @@ def fit_effects_design(
                     model_version=INDEPENDENT_MODEL_VERSION,
                     scale=scale.value,
                     test_level=test_level,
-                    omitted_interactions=aliases,
+                    omitted_interactions=aliases.interactions,
                     planned_units=len(selection.units),
                 )
         return selection.deferred_interaction_refusal or x
@@ -275,7 +275,8 @@ def fit_effects_design(
         )
         if split_fit
         else term_tests(design, fit),
-        omitted_interactions=aliases,
+        omitted_interactions=aliases.interactions,
+        omitted_main_effects=aliases.mains,
         cells=cell_means,
         interaction_means=interaction_means,
         margins=tuple(margins),

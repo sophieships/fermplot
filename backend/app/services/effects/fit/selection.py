@@ -8,8 +8,12 @@ import numpy as np
 
 from app.core.study_levels import FactorStratum
 from app.schemas.analysis_plans import EffectsModel
-from app.schemas.study_effects_screening import EffectsOmittedInteraction
-from app.services.effects.fit.aliases import omitted_interactions
+from app.services.effects.fit.aliases import (
+    OmittedTerms,
+    confounded_mains,
+    omitted_mains,
+    omitted_terms,
+)
 from app.services.effects.fit.design import (
     EffectsDesign,
     EffectsDesignShape,
@@ -99,7 +103,30 @@ class StudyEffectsDesign:
             quadratic_matrix = model_matrix(quadratic, cells)
             if not isinstance(quadratic_matrix, Refusal):
                 self.suggestion = "full_quadratic"
+
+        # Original settings determine repeated points, support and confirmations,
+        # even when only a subset contributes columns to the selected model.
+        def settings_for(choice: EffectsModel) -> EffectsDesign:
+            return EffectsDesign(
+                self.planned,
+                names,
+                numeric_factors,
+                factorial_levels=basis,
+                model_factors=modeled,
+                interaction_factors=interaction_factors,
+                interactions=choice != "main_effects",
+                quadratic=choice == "full_quadratic",
+            )
+
         self.model = self.suggestion if model is None else model
+        settings = settings_for(self.model) if self.uses_subset else None
+        if settings is not None and model is None and not split and self.model != "main_effects":
+            candidate = quadratic_matrix if self.model == "full_quadratic" else matrix
+            assert not isinstance(candidate, Refusal)
+            points = [settings.values(*point) for point in self.planned]
+            if confounded_mains(settings, candidate, omitted_mains(settings, points)):
+                self.suggestion = self.model = "main_effects"
+                settings = settings_for(self.model)
         self.default_quadratic = model is None and self.model == "full_quadratic"
         self.design = full
         if self.model == "main_effects" or interaction_factors:
@@ -116,22 +143,7 @@ class StudyEffectsDesign:
             assert quadratic is not None
             self.design = quadratic
             matrix = quadratic_matrix
-        # Distinct original settings can coincide on a subset. Only the complete
-        # settings determine repeated points, prediction support and confirmations.
-        self.settings_design = (
-            self.design
-            if not self.uses_subset
-            else EffectsDesign(
-                self.planned,
-                names,
-                numeric_factors,
-                factorial_levels=basis,
-                model_factors=modeled,
-                interaction_factors=interaction_factors,
-                interactions=self.model != "main_effects",
-                quadratic=self.model == "full_quadratic",
-            )
-        )
+        self.settings_design = settings if settings is not None else self.design
         self.interaction_refusal: Refusal | None = None
         self.deferred_interaction_refusal: Refusal | None = None
         if not split and model == "two_factor_interactions" and isinstance(matrix, Refusal):
@@ -174,16 +186,16 @@ class StudyEffectsDesign:
 
     def aliases(
         self, cells: list[tuple[Level, ...]], matrix: np.ndarray | None
-    ) -> tuple[EffectsOmittedInteraction, ...] | Refusal:
-        """Compare omitted interactions on planned and contributing units."""
+    ) -> OmittedTerms | Refusal:
+        """Compare omitted terms on planned and contributing units."""
         if not self.uses_subset and self.model != "main_effects" and not self.interaction_factors:
-            return ()
+            return OmittedTerms()
         planned = (
             cells
             if len(cells) == len(self.planned)
             else [self.settings_design.values(*point) for point in self.planned]
         )
-        return omitted_interactions(self.settings_design, planned, cells, matrix)
+        return omitted_terms(self.settings_design, planned, cells, matrix)
 
 
 def effects_coding_defaults(

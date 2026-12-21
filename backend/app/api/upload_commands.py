@@ -45,7 +45,7 @@ from app.services.command_receipts import (
     CommandResult,
     replay_retry,
 )
-from app.services.source_profiles import approved_layout
+from app.services.source_profiles import check_upload_revision
 from app.services.staged_source_files import claim_staged_file, new_run_name
 
 logger = logging.getLogger(__name__)
@@ -202,7 +202,9 @@ def queue_plain_upload(
     def handler(context: CommandContext) -> CommandResult:
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
         if staged.source_profile_revision_id is not None:
-            approved_layout(db, workspace_id, staged.source_profile_revision_id, hold=True)
+            check_upload_revision(
+                db, workspace_id, staged.source_profile_revision_id, staged.checksum
+            )
         run: Run | None = None
         if run_id is not None:
             run = (
