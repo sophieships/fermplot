@@ -42,7 +42,7 @@ function answer(result: EffectsEquipmentRead['result']) {
   return Response.json({ ...identity, limited_responses: { [limited]: 'Acetate' }, result });
 }
 
-function setup(candidates: EffectsFit['candidates'] = []) {
+function setup(candidates: EffectsFit['candidates'] = [], blocked = true) {
   const effects = structuredClone(effectsPayload);
   const [response] = effects.responses;
   effects.responses = [response];
@@ -50,11 +50,15 @@ function setup(candidates: EffectsFit['candidates'] = []) {
     [target]: {
       inputs_digest: identity.inputs_digest,
       objective: 'maximize',
-      block_required: true,
+      block_required: blocked,
     },
   };
   const fit = response.fit!;
   fit.model = 'full_quadratic';
+  if (!blocked) {
+    fit.terms = fit.terms.filter((term) => term.factors.length > 0);
+    fit.design_points = fit.design_points.map((point) => ({ ...point, block: 'B1' }));
+  }
   fit.candidates = candidates;
   fit.factor_coding = {
     Temperature: { kind: 'numeric', center: '33.5', half_range: '3.5', unit: '°C' },
@@ -77,6 +81,23 @@ function setup(candidates: EffectsFit['candidates'] = []) {
     user.selectOptions(form.getByRole('combobox', { name: 'Block' }), block);
   return { form, choose, edit, select, fetchMock, user };
 }
+
+it('keeps a single named batch out of an unblocked tolerance check', async () => {
+  const { form, choose, fetchMock } = setup([], false);
+  fetchMock.mockResolvedValueOnce(
+    Response.json({
+      ...identity,
+      execution_block: null,
+      limited_responses: {},
+      result: { center, tolerance: { status: 'pass', splits: 0, counterexample: null } },
+    })
+  );
+  await choose('Tolerance');
+  await choose('Check tolerance');
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).execution_block).toBeNull();
+  expect(form.queryByRole('combobox', { name: 'Block' })).toBeNull();
+  expect(await form.findByRole('status')).toHaveTextContent('Full tolerance passed');
+});
 
 it('submits one block and exact physical decimals, identifies the limiting witness and clears it on edits', async () => {
   const { form, choose, edit, select, fetchMock } = setup();

@@ -148,6 +148,7 @@ export function EffectsPredict({
     },
   });
   const confidence = percent(1 - fit.test_level);
+  const blocked = fit.terms.some((term) => term.factors.length === 0);
   const fittedUnits = new Set(fit.units.map((item) => item.unit_id));
   const blocks = [
     ...new Set(
@@ -287,17 +288,16 @@ export function EffectsPredict({
                 </div>
               );
             })}
-            <div className="min-w-0 basis-44 space-y-1" hidden={checking && !blocks.length}>
+            <div className="min-w-0 basis-44 space-y-1" hidden={!blocked}>
               <Label htmlFor={`${id}-block`}>Block</Label>
               <select
                 id={`${id}-block`}
                 name="block"
                 className={designSelectClass}
+                disabled={!blocked}
                 required={checking && binding?.block_required}
               >
-                {(!checking || binding?.block_required) && (
-                  <option value="">{checking ? 'Choose a block' : 'Average of blocks'}</option>
-                )}
+                <option value="">{checking ? 'Choose a block' : 'Average of blocks'}</option>
                 {blocks.map((block) => (
                   <option key={block} value={block}>
                     {block}
