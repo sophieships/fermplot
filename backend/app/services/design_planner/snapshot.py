@@ -49,10 +49,18 @@ class PlanningSnapshot:
     existing_count: int = 0
     rows: tuple[PlanningRow, ...] = ()
     response_scale: Scale | None = None
+    categorical_factors: tuple[str, ...] = ()
 
 
 def invalid_design(message: str) -> Refusal:
     return Refusal(RefusalKind.INVALID, "invalid_experiment_design", message=message)
+
+
+def free_slots(request: PlannerRequest, existing: int) -> int:
+    left = request.capacity - existing - request.count - request.reserve
+    if left < 0:
+        raise invalid_design("Increase capacity or reduce the proposed runs or reserve.")
+    return left
 
 
 def _missing(cell: PreparedCell, scale: Scale) -> bool:
@@ -98,8 +106,8 @@ def _model_units(
     active = db.scalars(planned.order_by(unit.position, unit.id)).all()
     home = {identity: state for identity, state in db.execute(runs.limit(request.capacity + 1))}
     existing = len(home) + sum(item.current_run_id is None for item in active)
-    if existing + request.count + request.reserve > request.capacity:
-        raise invalid_design("Increase capacity or reduce the proposed runs or reserve.")
+    # The limited home map can omit bound runs only when over capacity. Refuse before lookup.
+    free_slots(request, existing)
     eligible = [
         item
         for item in active
@@ -162,14 +170,17 @@ def load_snapshot(
             raise invalid_design("Supply every current category label exactly once.")
     existing, eligible = _model_units(db, experiment, request)
     plan = current_analysis_plan(db, experiment)
-    if plan is not None and any(
-        item.stratum and item.factor_id in ids for item in plan.factor_codings
-    ):
+    codings = plan.factor_codings if plan is not None else ()
+    if any(item.stratum and item.factor_id in ids for item in codings):
         raise invalid_design("A split-plot analysis plan requires a separate whole-plot design.")
+    categories = {item.factor_id for item in codings if item.coding == "categories"}
+    categorical = tuple(
+        factors[axis.factor_id].name for axis in request.factors if axis.factor_id in categories
+    )
     if not eligible:
         if existing or experiment.status != ExperimentStatus.PLANNED:
             raise invalid_design("A follow-up requires an existing treatment or control.")
-        return etag, PlanningSnapshot(response_scale=scale)
+        return etag, PlanningSnapshot(response_scale=scale, categorical_factors=categorical)
 
     cells = {}
     conditions = {}
@@ -225,4 +236,4 @@ def load_snapshot(
                 result_id=result_id,
             )
         )
-    return etag, PlanningSnapshot(existing, tuple(rows), scale)
+    return etag, PlanningSnapshot(existing, tuple(rows), scale, categorical)
