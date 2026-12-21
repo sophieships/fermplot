@@ -45285,7 +45285,7 @@
                   "format": "uuid",
                   "type": "string"
                 },
-                "maxItems": 200,
+                "maxItems": 64,
                 "type": "array"
               },
               {

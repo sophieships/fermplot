@@ -46,6 +46,7 @@ from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
+    SELECTION_MAX_METRICS,
     CompareCapture,
     QueryMissingSeries,
     QueryRevision,
@@ -197,7 +198,7 @@ class MarkdownSpec(Closed, ResponseModel):
 class StoredSeriesQuery(SeriesQuery):
     """Stored series query preserving legacy empty metric_ids lists on read."""
 
-    metric_ids: list[UUID] | None = Field(default=None, max_length=200)
+    metric_ids: list[UUID] | None = Field(default=None, max_length=SELECTION_MAX_METRICS)
 
 
 class StoredTimeseriesSpec(TimeseriesSpec):
@@ -214,7 +215,6 @@ StoredArtifactSpec = Annotated[
     StoredTimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec | EffectsSpec,
     Field(discriminator="kind"),
 ]
-_SPECS = TypeAdapter(ArtifactSpec)
 _STORED_SPECS = TypeAdapter(StoredArtifactSpec)
 
 
