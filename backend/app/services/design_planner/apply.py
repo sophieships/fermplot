@@ -1,7 +1,7 @@
 """Adopt a reviewed proposal, retaining the previous design and Effects in the same command."""
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 from pydantic_core import to_jsonable_python
@@ -183,7 +183,7 @@ def apply_design(
     etag, inputs = _reload(db, experiment, context.actor.id, request)
     evidence = inputs.evidence
     assert evidence is not None
-    fence_catalog_epoch(db, evidence.catalogue_epoch)
+    fence_catalog_epoch(db, evidence["catalogue_epoch"])
     if comparison_digest(request, etag, inputs, preview.proposals) != command.digest:
         raise InputsChanged()
 
@@ -205,7 +205,7 @@ def apply_design(
         context,
         experiment,
         {
-            **to_jsonable_python(asdict(evidence)),
+            **to_jsonable_python(evidence),
             "selected_results": {
                 str(row.unit_id): str(row.result_id) for row in inputs.rows if row.result_id
             },

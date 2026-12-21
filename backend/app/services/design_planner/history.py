@@ -1,7 +1,7 @@
 """Evidence for an adoption, independent of later changes to the experiment."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from typing import TypedDict
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -26,8 +26,7 @@ from app.services.pilot_plan_selection import active_plan
 from app.services.response_spec_versions import latest_spec_versions
 
 
-@dataclass(frozen=True, slots=True)
-class DecisionEvidence:
+class DecisionEvidence(TypedDict):
     actor_id: UUID
     workspace_id: UUID
     prior_revision_id: UUID
