@@ -26,6 +26,7 @@ from app.services.curation.points import (
     refuse_changed_channel,
 )
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
+from app.services.curation.remap_reversal import remap_reversal_target
 from app.services.curation.reversal_targets import reversal_targets
 from app.services.curation_errors import (
     CurationConflictError,
@@ -236,7 +237,7 @@ class CorrectionService:
                 f"CurationAction {action_id} is not applied", "curation_action_not_applied"
             )
         if action.action_type == "remap_metric":
-            RemapHandler(self._db, workspace_id=self._workspace_id).reversal_target(action)
+            remap_reversal_target(self._db, self._workspace_id, action)
             if queued_by is None:
                 raise ValueError("A remap reversal is queued, so it needs who queues it")
             return enqueue_reverse_remap_job(

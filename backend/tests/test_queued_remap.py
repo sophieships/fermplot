@@ -24,7 +24,7 @@ from app.models.domain import (
     UnitAlias,
 )
 from app.services import audit_snapshots, metric_mapping_commands
-from app.services.curation_errors import RemapMetricError
+from app.services.curation_errors import CurationConflictError, RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, IngestionWorker
@@ -132,12 +132,16 @@ def _applied_remap(env, **changes) -> dict:
     return _job(env, response)
 
 
-def _reverse_remap(env, action_id) -> dict:
-    response = env.client.post(
+def _request_reversal(env, action_id):
+    return env.client.post(
         f"/api/curation/actions/{action_id}/reverse",
         json={"reason": "Restore the prior mapping"},
         headers=keyed(env.headers),
     )
+
+
+def _reverse_remap(env, action_id) -> dict:
+    response = _request_reversal(env, action_id)
     _accepted(response)
     _run_worker()
     return _job(env, response)
@@ -186,6 +190,68 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
         assert reversal.actor == remap_job["actor"]
         remap = db.get_one(CurationAction, UUID(remap_job["curation_action_id"]))
         assert remap.reversed_by_action_id == reversal.id
+
+
+def test_reversal_refuses_a_direct_metric_edit_before_queueing(remap_env):
+    env = remap_env
+    action_id = _applied_remap(env)["curation_action_id"]
+    response = env.client.patch(
+        f"/api/metric-mappings/{mapping_for(env.run_id, 'pH').id}",
+        json={"measurement_type_code": "glucose"},
+        headers=keyed(env.headers),
+    )
+    assert response.status_code == 200, response.text
+    counts = _counts(env)
+
+    refused = _request_reversal(env, action_id)
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "curation_remap_superseded"
+    assert _counts(env) == counts
+    assert _state(env)["metric"] == "glucose"
+
+
+def test_remaps_must_be_reversed_newest_first_even_when_the_metric_matches_again(remap_env):
+    env = remap_env
+    first = _applied_remap(env)["curation_action_id"]
+    second = _applied_remap(env, measurement_type_code="glucose")["curation_action_id"]
+    third = _applied_remap(env)["curation_action_id"]
+    assert _state(env)["metric"] == "temperature"
+
+    refused = _request_reversal(env, first)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "curation_remap_superseded"
+    for action, metric in [(third, "glucose"), (second, "temperature"), (first, "ph")]:
+        assert _reverse_remap(env, action)["status"] == "completed"
+        assert _state(env)["metric"] == metric
+
+
+@pytest.mark.parametrize("symbol", ["mg/L", "g/L"])
+def test_queued_reversal_preserves_a_later_operator_unit(remap_env, symbol):
+    env = remap_env
+    column = "Glucose (g/L)"
+    remap = _applied_remap(env, column_name=column, measurement_type_code="glucose")
+    reverse = _request_reversal(env, remap["curation_action_id"])
+    _accepted(reverse)
+    response = env.client.patch(
+        f"/api/metric-mappings/{mapping_for(env.run_id, column).id}",
+        json={"unit_symbol": symbol},
+        headers=keyed(env.headers),
+    )
+    assert response.status_code == 200, response.text
+    before = _state(env)
+
+    with pytest.raises(CurationConflictError) as refused:
+        _run_worker()
+
+    assert isinstance(refused.value.detail, dict)
+    assert refused.value.detail["code"] == "curation_remap_superseded"
+    assert _job(env, reverse)["status"] == "dead_letter"
+    assert _state(env) == before
+    mapping = mapping_for(env.run_id, column)
+    assert mapping.unit_origin == "mapping"
+    with SessionLocal() as db:
+        assert db.get_one(Unit, mapping.unit_id).symbol == symbol
 
 
 @pytest.mark.parametrize("remap_env", ["gram per liter"], indirect=True)
