@@ -134,6 +134,16 @@ For each declared [equivalence target](analysis-plan.md), `tost_interval:v1` com
   - If no run contributes in an otherwise valid group, Effects reports the block's point prediction and `no_current_values` without an interval or verdict.
 - **Unresolved confirmation blocks.** A confirmation must match the exact fitted block label, even for a single named block. Unlabeled confirmations can use only a fit with no block labels. For a missing or unseen block, keep the observed results, inclusive limit verdicts, unit count and available mean. Withhold the predicted value, interval and comparison (`execution_block_not_fitted`). Replicate and missing-value reasons take precedence.
 
+### Independent check of prediction covariance
+
+For a fixed independent-unit design `X`, let `G = XᵀX` and let `U = R⁻¹` be the stored inverse triangular factor from QR. The check compares the unscaled covariance `UUᵀ` with `G⁻¹` even at zero residual SD. It clears power-of-two denominators of the binary64 entries and computes `ε = ‖UᵀGU − I‖∞` (maximum absolute row sum) exactly with integers.
+
+By Gershgorin’s theorem, the eigenvalues of `UᵀGU` lie in `[1 − ε, 1 + ε]`. The two Gram matrices of `G¹ᐟ²U` have the same eigenvalues, so `‖G¹ᐟ²(UUᵀ − G⁻¹)G¹ᐟ²‖₂ ≤ ε`. For any rows `u, v`, the absolute covariance error is therefore at most `ε √(h(u) h(v))`, where `h(u) = u G⁻¹ uᵀ`. With `u = v` this bounds relative leverage error for every nonzero row, including untested settings. See Horn and Johnson, [*Matrix Analysis*, 2nd ed., sections 1.3 and 6.1](https://doi.org/10.1017/CBO9781139020411).
+
+Return the bound only for finite matrices, positive residual degrees of freedom, full numerical rank and `ε ≤ 10⁻⁸`. Limit `X` to 32 columns and 200,000 entries. Its column count times the largest integer bit length after clearing denominators must be at most 4,096. Zero means exact agreement. An unavailable bound withholds agreement.
+
+The check excludes input identity, factor coding, coefficients, residual variance, stored training leverages, rounding in query evaluation and decisions about support or limits.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
