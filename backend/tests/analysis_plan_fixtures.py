@@ -170,7 +170,6 @@ def study(scalar_fixture, api_client, request):
     )
     assert created.status_code == 201, created.text
     experiment_id = UUID(created.json()["result"]["id"])
-    root = f"/api/experiments/{experiment_id}"
     with Session(fixture.engine) as db:
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
         db.get_one(Run, fixture.run_id).experiment_id = experiment_id
@@ -195,19 +194,10 @@ def study(scalar_fixture, api_client, request):
         run_ids = [fixture.run_id, *(flask.id for flask in flasks)]
         reference_id = reference.id
 
-    def write(method, path, body, status=200):
-        answered = client.request(
-            method,
-            root + path,
-            json=body,
-            headers={
-                "Idempotency-Key": str(uuid4()),
-                "If-Match": _etag(client, experiment_id),
-            },
-        )
-        assert answered.status_code == status, answered.text
-
-    write(
+    api = study_api(fixture, client, experiment_id)
+    api.run_ids = run_ids
+    api.reference_id = reference_id
+    api.write(
         "POST",
         "/runs",
         {
@@ -227,7 +217,7 @@ def study(scalar_fixture, api_client, request):
         },
     )
     if absent is not None:
-        write(
+        api.write(
             "PUT",
             "/design-units",
             {
@@ -242,7 +232,7 @@ def study(scalar_fixture, api_client, request):
                 ]
             },
         )
-    write(
+    api.write(
         "PUT",
         "/factors",
         {
@@ -260,8 +250,8 @@ def study(scalar_fixture, api_client, request):
             ]
         },
     )
-    factors = client.get(root + "/factors").json()["factors"]
-    write(
+    factors = client.get(api.root + "/factors").json()["factors"]
+    api.write(
         "PUT",
         "/conditions",
         {
@@ -277,22 +267,28 @@ def study(scalar_fixture, api_client, request):
                     ),
                 }
                 for unit in client.get(
-                    root + "/design-units", params={"limit": len(settings)}
+                    api.root + "/design-units", params={"limit": len(settings)}
                 ).json()["units"]
                 for factor, level in zip(factors, settings[unit["position"] - 1], strict=True)
             ]
         },
     )
-    write(
+    api.write(
         "POST",
         "/reference-runs",
         {"run_id": str(reference_id), "label": "Reference", "position": 1},
     )
+    scale = "log" if variant in ("log", "lenth-log") else "raw"
+    define_peak(api, fixture, objective, scale)
+    return api
+
+
+def define_peak(api, fixture, objective, scale):
     spec = fixture.spec.model_dump(mode="json")
     spec["calculation"]["method"] = "max:v1"
     defined = _put_responses(
-        client,
-        experiment_id,
+        api.client,
+        api.experiment_id,
         {
             "responses": [
                 {
@@ -301,12 +297,28 @@ def study(scalar_fixture, api_client, request):
                     "is_primary": True,
                     "objective": objective,
                     "spec": spec,
-                    "analysis_scale": "log" if variant in ("log", "lenth-log") else "raw",
+                    "analysis_scale": scale,
                 },
             ]
         },
     )
     assert defined.status_code == 200, defined.text
+
+
+def study_api(fixture, client, experiment_id):
+    root = f"/api/experiments/{experiment_id}"
+
+    def write(method, path, body, status=200):
+        answered = client.request(
+            method,
+            root + path,
+            json=body,
+            headers={
+                "Idempotency-Key": str(uuid4()),
+                "If-Match": _etag(client, experiment_id),
+            },
+        )
+        assert answered.status_code == status, answered.text
 
     def queue_refresh(runs, label="Peak"):
         version_id = _versions(client, experiment_id)[label]["active_spec"]["id"]
@@ -337,8 +349,6 @@ def study(scalar_fixture, api_client, request):
         engine=fixture.engine,
         experiment_id=experiment_id,
         root=root,
-        run_ids=run_ids,
-        reference_id=reference_id,
         write=write,
         queue_refresh=queue_refresh,
         refresh=refresh,
