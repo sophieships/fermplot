@@ -141,8 +141,11 @@ resource "aws_cloudtrail" "audit" {
     }
 
     field_selector {
-      field       = "resources.ARN"
-      starts_with = ["arn:${data.aws_partition.current.partition}:s3:::${local.backup_bucket}/alpha/"]
+      field = "resources.ARN"
+      starts_with = [
+        "arn:${data.aws_partition.current.partition}:s3:::${local.backup_bucket}/alpha/",
+        "arn:${data.aws_partition.current.partition}:s3:::${local.backup_bucket}/gce-check/",
+      ]
     }
   }
 

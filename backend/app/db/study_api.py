@@ -37,6 +37,7 @@ class StudyApi:
         """Return a successful JSON response or refuse with the server's bounded diagnostic."""
         deadline = time.monotonic() + 120
         delay = 1.0
+        retried_read = False
         while True:
             response = self.session.request(
                 method,
@@ -45,7 +46,18 @@ class StudyApi:
                 headers=headers,
                 timeout=60,
             )
-            if response.status_code != 429 or time.monotonic() >= deadline:
+            if time.monotonic() >= deadline:
+                break
+            if (
+                method == "GET"
+                and not retried_read
+                and response.status_code == 503
+                and response.headers.get("Retry-After") == "1"
+            ):
+                retried_read = True
+                time.sleep(1)
+                continue
+            if response.status_code != 429:
                 break
             if method != "GET" and (headers is None or "Idempotency-Key" not in headers):
                 break
@@ -80,8 +92,9 @@ class StudyApi:
             self.session.close()
 
     def wait_batch(self, experiment_id: str, batch_id: str, expected: int) -> list[dict[str, Any]]:
-        """Await one bounded batch before revoking its session or admitting another batch."""
+        """Wait for the batch while jobs finish, retaining the session if progress stalls."""
         deadline = time.monotonic() + 600
+        finished = 0
         delay = 2
         while True:
             jobs = self.page(
@@ -89,11 +102,17 @@ class StudyApi:
             )
             if len(jobs) != expected:
                 raise RuntimeError("Response batch cardinality differs from the admitted selection")
-            if all(job["state"] in {"succeeded", "failed", "cancelled"} for job in jobs):
+            terminal = sum(job["state"] in {"succeeded", "failed", "cancelled"} for job in jobs)
+            if terminal == expected:
                 self.pending_jobs = False
                 return jobs
-            if time.monotonic() >= deadline:
-                raise RuntimeError("Response batch still active after 600s; session retained")
+            if terminal > finished:
+                finished = terminal
+                deadline = time.monotonic() + 600
+            elif time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Response batch stalled at {finished}/{expected} for 600s; session retained"
+                )
             time.sleep(delay)
             delay = min(delay * 2, 15)
 
