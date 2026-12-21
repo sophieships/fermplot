@@ -209,6 +209,7 @@ def test_block_average_and_substitutions_cannot_be_committed(study):
     center = {"A": "1.95", "B": "0.35"}
     average, request, headers = _review(study, **center)
     assert average["confirmation"] is None
+    assert average["confirmation_reason"] == "execution_block_required"
     refused = study.client.post(path, json=request, headers=headers)
     assert refused.json()["detail"]["code"] == "confirmation_unavailable"
     reviewed, body, headers = _review(study, **center, block="late")
@@ -377,23 +378,21 @@ def test_recorded_deviation_or_replaced_response_never_judges_the_saved_predicti
     run = _draft(study)
     _bind(study, item["unit_id"], run)
     _publish(study, scalar_fixture.root, run, 0)
-    assert _history(study)[0]["observed"] == 0
-    dose = original["confirmation"]["factor_values"][0]
-    study.write(
-        "PUT",
-        "/conditions",
-        {
-            "assignments": [
-                {
-                    "unit_id": item["unit_id"],
-                    "factor_id": dose["factor_id"],
-                    "kind": "recorded",
-                    "value_numeric": "6.000000000000000001",
-                    "provenance": "Instrument",
-                }
-            ]
-        },
-    )
+    [compared] = _history(study)
+    assert compared["observed"] == 0
+    factor_id = original["confirmation"]["factor_values"][0]["factor_id"]
+    study.write("PUT", "/factors", {"factors": [{"id": factor_id, "name": "Amount"}]})
+    recorded = {
+        "unit_id": item["unit_id"],
+        "factor_id": factor_id,
+        "kind": "recorded",
+        "value_numeric": "6",
+        "provenance": "Instrument",
+    }
+    study.write("PUT", "/conditions", {"assignments": [recorded]})
+    assert _history(study) == [compared]
+    corrected = {**recorded, "value_numeric": "6.000000000000000001", "reason": "Full precision"}
+    study.write("PUT", "/conditions", {"assignments": [corrected]})
     [changed] = _history(study)
     assert changed["reason"] == "setting_changed" and changed["inside"] is None
     spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
@@ -413,6 +412,9 @@ def test_prediction_must_be_exactly_storable_in_the_active_factor_units(study):
         read, body, headers = _review(study, Dose=dose)
         assert read["prediction"]["runs"] == 1
         assert read["confirmation"] is None
+        assert read["confirmation_reason"] == (
+            "factor_units_differ" if dose == "6" else "unsupported_precision"
+        )
         refused = study.client.post(path, json=body, headers=headers)
         assert refused.json()["detail"]["code"] == "confirmation_unavailable"
         if dose != "6":

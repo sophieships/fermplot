@@ -20,6 +20,7 @@ from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.study_effects import EffectsFit
 from app.schemas.study_effects_prediction import (
     ConfirmationReview,
+    ConfirmationUnavailable,
     EffectsNamedPrediction,
     EffectsPredictionRead,
 )
@@ -42,7 +43,7 @@ from app.services.scientific_catalog import fence_catalog_epoch
 
 def _planned_values(
     inputs: EffectsInputs, fit: EffectsFit, point: EffectsNamedPrediction
-) -> list[TreatmentFactorValue] | None:
+) -> list[TreatmentFactorValue] | ConfirmationUnavailable:
     # The fit rejects mixed units. Compare one contributing row with today's definitions
     # by unit ID, since a new factor version may have changed units since planning.
     run_id = fit.units[0].run_ids[0]
@@ -53,16 +54,16 @@ def _planned_values(
     for factor in inputs.factors:
         assert factor.version_id is not None
         if planned[factor.id].unit_id != factor.unit_id:
-            return None
+            return "factor_units_differ"
         value = str(point.natural[factor.name])
         numeric = factor.kind == "numeric"
         if numeric:
             try:
                 value = stored_decimal(value, "Numeric values")
             except ValueError:
-                return None
+                return "unsupported_precision"
         elif value not in factor.levels:
-            return None
+            return "undeclared_level"
         values.append(
             TreatmentFactorValue(
                 factor_id=factor.id,
@@ -97,14 +98,16 @@ def predict_effects(
         setting,
         block,
     )
-    if predictor is None or not predictor.has_execution_block(block):
+    if predictor is None:
         return read
+    if not predictor.has_execution_block(block):
+        return read.model_copy(update={"confirmation_reason": "execution_block_required"})
     point, fit = read.prediction, response.fit
     assert point is not None and point.prediction is not None and point.runs == 1
     assert isinstance(fit, EffectsFit) and plan is not None
     values = _planned_values(inputs, fit, point)
-    if values is None:
-        return read
+    if isinstance(values, str):
+        return read.model_copy(update={"confirmation_reason": values})
     version = next(
         item.spec_version_id for item in inputs.study.responses if item.id == response_id
     )

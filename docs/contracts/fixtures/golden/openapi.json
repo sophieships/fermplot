@@ -9355,10 +9355,12 @@
                 "enum": [
                   "unit_retired",
                   "binding_closed",
+                  "response_retired",
                   "response_changed",
                   "run_archived",
                   "setting_changed",
                   "result_not_current",
+                  "censored_result",
                   "no_numeric_result",
                   "non_positive_response"
                 ],
@@ -14256,6 +14258,16 @@
                 "type": "null"
               }
             ]
+          },
+          "confirmation_reason": {
+            "enum": [
+              "execution_block_required",
+              "factor_units_differ",
+              "unsupported_precision",
+              "undeclared_level"
+            ],
+            "title": "Confirmation Reason",
+            "type": "string"
           },
           "inputs_digest": {
             "anyOf": [
@@ -24920,6 +24932,15 @@
               }
             ],
             "title": "Block Label"
+          },
+          "confirmation_status": {
+            "enum": [
+              "awaiting_run",
+              "bound",
+              "closed"
+            ],
+            "title": "Confirmation Status",
+            "type": "string"
           },
           "current_run_id": {
             "anyOf": [

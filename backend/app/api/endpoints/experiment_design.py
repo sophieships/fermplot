@@ -57,6 +57,7 @@ from app.services.experiment_design import (
     edit_factors,
     edit_units,
 )
+from app.services.experiment_membership import confirmation_bindings
 from app.services.experiment_treatments import resolve_treatments
 
 router = APIRouter(route_class=batch_validation_route())
@@ -376,12 +377,23 @@ def get_units(
         .limit(limit)
         .all()
     )
-    return UnitListResponse(
-        units=[PlannedUnitRead.model_validate(row) for row in rows],
-        total=total,
-        limit=limit,
-        offset=offset,
+    checks = confirmation_bindings(
+        db, workspace_id, [row.id for row in rows if row.design_role == "validation"]
     )
+    units = []
+    for row in rows:
+        unit = PlannedUnitRead.model_validate(row)
+        if check := checks.get(unit.id):
+            state = (
+                "bound"
+                if unit.current_run_id
+                else "closed"
+                if check.used or unit.retired_at
+                else "awaiting_run"
+            )
+            unit = unit.model_copy(update={"confirmation_status": state})
+        units.append(unit)
+    return UnitListResponse(units=units, total=total, limit=limit, offset=offset)
 
 
 @router.get(
