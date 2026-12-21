@@ -27,7 +27,7 @@ import {
 import { DesignUnavailable } from './design-controls';
 import { PlannerFields } from './design-planner-fields';
 import { PlannerResults } from './design-planner-results';
-import { SizingResults } from './design-sizing-results';
+import { SizingAnnouncement, SizingResults } from './design-sizing-results';
 
 type Props = { experiment: Experiment; active: boolean };
 
@@ -147,6 +147,7 @@ function PlannerEditor({
         />
         {!consistent && <RefreshDesign refresh={refresh} />}
         <div className="flex justify-end border-t pt-3">
+          {draft.sizing && <SizingAnnouncement sizing={result?.sizing} />}
           <Button type="submit" disabled={!consistent || preview.busy}>
             {draft.sizing
               ? preview.busy

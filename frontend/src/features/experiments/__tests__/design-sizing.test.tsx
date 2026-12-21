@@ -109,6 +109,7 @@ const reference: SizingRead = {
 it('sizes the four-cell endpoint contrast and shows each qualifying allocation in execution order', async () => {
   const { requests, user } = await renderPlanner('sizing', () => response());
   detect();
+  const status = within(screen.getByRole('region', { name: 'Run planner' })).getByRole('status');
   submit();
   const counts = await screen.findByRole('region', { name: 'Run counts' });
   expect(JSON.parse(String(requests[0].body))).toEqual({
@@ -130,23 +131,24 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
     placement: 'random',
   });
   expect(counts).toHaveTextContent(/Target 80%.*4 reserved for confirmation/);
-  expect(counts).toHaveTextContent(/All runs intact · 12 runs planned.*4 settings × 3 runs/);
+  expect(status).toHaveTextContent(/All runs intact.*12 runs.*Any one run missing.*13 runs/);
+  expect(counts).toHaveTextContent(/All runs intact · First found · 12 runs.*4 settings × 3 runs/);
   expect(counts).toHaveTextContent(
-    /Any one run missing · 13 runs planned.*4 settings × 3 runs \+ 1 extra run/
+    /Any one run missing · First found · 13 runs.*4 settings × 3 runs \+ 1 extra run/
   );
   expect(counts).toHaveTextContent(
     /residual 9 · pure error 9 · lack of fit 0 · residual after one loss 8/
   );
   const tables = within(counts).getAllByRole('table', { name: /contrast by residual SD/ });
   expect(cells(within(tables[0]).getAllByRole('row')[1])).toEqual([
-    '85.729%',
-    '79.9112%',
+    '85.73%',
+    '79.91%',
     '0.5774',
     '0.6124',
   ]);
   expect(cells(within(tables[1]).getAllByRole('row')[1])).toEqual([
-    '88.8255%',
-    '83.6268%',
+    '88.83%',
+    '83.63%',
     '0.559',
     '0.5951',
   ]);
@@ -155,6 +157,38 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
   expect(cells(within(sheet).getAllByRole('row')[1])).toEqual(['9', '-1', '-1', 'No']);
   field(/Residual SD 1/, '1.25');
   expect(counts).not.toBeInTheDocument();
+  expect(status).toBeEmptyDOMElement();
+});
+
+it('bounds extreme probabilities without rounding an entered target to certainty', async () => {
+  await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      inputs: { ...reference.inputs, target: 0.9999999 },
+      intact: found(
+        [5, 3, 1, 6, 4, 2],
+        [
+          {
+            standard_error: 0.1,
+            probability: 0.99999999,
+            worst_loss_standard_error: 10,
+            worst_loss_probability: 0.00000001,
+          },
+        ]
+      ),
+      any_one_loss: {
+        first_found: null,
+        ranges: [{ first: 6, last: 60, status: 'below_target' }],
+      },
+    })
+  );
+  detect();
+  field(/Target power/, '99.99999');
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('Target 99.99999%');
+  const table = within(counts).getByRole('table', { name: /contrast by residual SD/ });
+  expect(cells(within(table).getAllByRole('row')[1])).toEqual(['> 99.99%', '< 0.01%', '0.1', '10']);
 });
 
 it('reports an unresolved comparison separately from counts outside the catalog', async () => {
@@ -180,8 +214,34 @@ it('reports an unresolved comparison separately from counts outside the catalog'
   submit();
   const counts = await screen.findByRole('region', { name: 'Run counts' });
   expect(counts).toHaveTextContent(/All runs intact · No qualifying count found/);
+  expect(counts).toHaveTextContent(
+    /5–127 · No listed layout met all probability and rank requirements/
+  );
   expect(counts).toHaveTextContent(/128 · Numerically unresolved/);
   expect(counts).toHaveTextContent(/129–130 · Unchecked beyond the catalog limit/);
+});
+
+it('limits the midpoint requirement to the catalog layouts', async () => {
+  const result: SizingRead['intact'] = {
+    first_found: null,
+    ranges: [{ first: 7, last: 60, status: 'midpoint_unavailable' }],
+  };
+  await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      inputs: { ...reference.inputs, model: 'full_quadratic' },
+      layouts: [],
+      intact: result,
+      any_one_loss: result,
+    })
+  );
+  detect();
+  field(/Planning model/, 'full_quadratic');
+  field(/Temperature High/, '2');
+  field(/Temperature Increment/, '1');
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('The grid excludes a midpoint required by the catalog layouts');
 });
 
 it('uses an explicit pilot assumption, one-sided confidence and a separate upper SD scenario', async () => {
@@ -266,7 +326,7 @@ it('uses an explicit pilot assumption, one-sided confidence and a separate upper
   });
   const rows = within(loss).getAllByRole('row');
   expect(rows[3]).toHaveTextContent(/1.258.*Pilot upper limit \(80%\)/);
-  expect(cells(rows[3])).toEqual(['85.3916%', '81.8548%', '0.6132', '0.6395']);
+  expect(cells(rows[3])).toEqual(['85.39%', '81.85%', '0.6132', '0.6395']);
   field(/Pilot residual df/, '8');
   expect(loss).not.toBeInTheDocument();
 });
@@ -302,6 +362,22 @@ it('requires a scale, an interior equivalence alternative and room after confirm
     analysis_scale: 'log',
     noise: [0.5],
   });
+});
+
+it('keeps keyboard focus on the residual SD inputs when adding or removing scenarios', async () => {
+  const { user } = await renderPlanner('sizing', () => response());
+  detect();
+  for (const index of [2, 3, 4]) {
+    screen.getByRole('button', { name: 'Add SD' }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText(`Residual SD ${index}`)).toHaveFocus();
+  }
+  for (const index of [4, 3, 2]) {
+    await user.tab();
+    expect(screen.getByRole('button', { name: `Remove SD ${index}` })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByLabelText(`Residual SD ${index - 1}`)).toHaveFocus();
+  }
 });
 
 it('sends a precision target for curvature on the selected response scale and clears incompatible assumptions', async () => {

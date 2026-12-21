@@ -3,8 +3,14 @@ import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-d
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { PlanResponse } from '../lib/analysis-plan-display';
+import { percent } from '../lib/effects-display';
 import { plannerResponseLabel, plannerTermLabel } from '../lib/planner-draft';
-import { OrderedSettings, PlannerTable, proposalLabel } from './design-planner-table';
+import {
+  OrderedSettings,
+  PlannerTable,
+  plannerProbability,
+  proposalLabel,
+} from './design-planner-table';
 
 type Sheet = NonNullable<SizingRead['intact']['first_found']>;
 type Range = SizingRead['intact']['ranges'][number];
@@ -13,20 +19,46 @@ type Settings = { factors: Factor[]; units: DesignCatalogUnit[] };
 const reasons: Record<Range['status'], string> = {
   insufficient_df: 'Too few runs to estimate residual variance with this model',
   two_levels_only: 'Only two levels available for a factor with a squared term',
-  midpoint_unavailable: 'A required midpoint is unavailable on the grid',
+  midpoint_unavailable: 'The grid excludes a midpoint required by the catalog layouts',
   no_layout: 'No listed layout fits',
-  rank_loss: 'Every eligible layout loses rank after some single-run loss',
-  below_target: 'No layout met all probability and rank requirements',
+  rank_loss: 'Every eligible catalog layout loses rank after some single-run loss',
+  below_target: 'No listed layout met all probability and rank requirements',
   unresolved: 'Numerically unresolved',
   qualified: 'Met all requirements',
   after_first_found: 'Search stopped after the first qualifying count',
   limit_exhausted: 'Unchecked beyond the catalog limit',
 };
 
-const probability = new Intl.NumberFormat('en-US', {
-  style: 'percent',
-  maximumFractionDigits: 4,
-});
+const questions = [
+  ['intact', 'All runs intact'],
+  ['any_one_loss', 'Any one run missing'],
+] as const;
+
+function resultLabel(title: string, sheet: Sheet | null) {
+  const outcome = sheet
+    ? `First found · ${countLabel(sheet.count, 'run')}`
+    : 'No qualifying count found';
+  return `${title} · ${outcome}`;
+}
+
+export function SizingAnnouncement({ sizing }: { sizing?: SizingRead }) {
+  return (
+    <div role="status" className="sr-only">
+      {sizing && (
+        <>
+          Results for the listed layouts.{' '}
+          {questions.map(([key, title]) => resultLabel(title, sizing[key].first_found)).join('. ')}
+        </>
+      )}
+    </div>
+  );
+}
+
+function inputPercent(value: number) {
+  return value > 0.9999
+    ? value.toLocaleString('en-US', { style: 'percent', maximumSignificantDigits: 17 })
+    : percent(value);
+}
 
 function goalLabel({ goal }: SizingRead['inputs']) {
   switch (goal.kind) {
@@ -91,18 +123,18 @@ function ScenarioTable({
                 {sources[source]}
                 {source === 'pilot_upper' &&
                   sizing.inputs.pilot &&
-                  ` (${probability.format(sizing.inputs.pilot.confidence)})`}
+                  ` (${inputPercent(sizing.inputs.pilot.confidence)})`}
               </span>
             </th>
             <td>
               {row.probability === null
                 ? 'Numerically unresolved'
-                : probability.format(row.probability)}
+                : plannerProbability(row.probability)}
             </td>
             <td>
               {row.worst_loss_probability === null
                 ? lossReason
-                : probability.format(row.worst_loss_probability)}
+                : plannerProbability(row.worst_loss_probability)}
             </td>
             <td>{formatMeasurementValue(row.standard_error)}</td>
             <td>
@@ -128,9 +160,7 @@ function SearchResult({
   return (
     <section aria-label={title} className="min-w-0 space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h5 className="font-medium" aria-live="polite">
-          {title} · {sheet ? `${sheet.count} runs planned` : 'No qualifying count found'}
-        </h5>
+        <h5 className="font-medium">{resultLabel(title, sheet)}</h5>
         {sheet && <span>{countLabel(sheet.remaining_capacity, 'slot')} left</span>}
       </div>
       {visible.length > 0 && (
@@ -194,21 +224,17 @@ export function SizingResults({
         {plannerTermLabel(inputs.term, settings.factors)} · {goalLabel(inputs)}
       </div>
       <div>
-        Target {probability.format(inputs.target)} at every residual SD · {inputs.reserve} reserved
-        for confirmation · {inputs.capacity} total slots
+        Target {inputPercent(inputs.target)} at every residual SD · {inputs.reserve} reserved for
+        confirmation · {inputs.capacity} total slots
       </div>
       <div className="text-xs text-muted-foreground">
         Catalog limit {sizing.count_limit} runs
         {layouts.length > 0 &&
           ` · ${Array.from(new Set(layouts.map(({ family }) => proposalLabel(family)))).join(', ')}`}
       </div>
-      <SearchResult title="All runs intact" result={sizing.intact} sizing={sizing} {...settings} />
-      <SearchResult
-        title="Any one run missing"
-        result={sizing.any_one_loss}
-        sizing={sizing}
-        {...settings}
-      />
+      {questions.map(([key, title]) => (
+        <SearchResult key={key} title={title} result={sizing[key]} sizing={sizing} {...settings} />
+      ))}
     </section>
   );
 }

@@ -3,6 +3,7 @@ import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { humanizeCode } from '@/lib/status';
 import { factorUnitLabel } from '../lib/design-utils';
+import { percent } from '../lib/effects-display';
 
 const designs: Record<string, string> = {
   three_level: 'Three-level design',
@@ -18,6 +19,12 @@ const designs: Record<string, string> = {
 
 export function proposalLabel(key: string) {
   return Object.hasOwn(designs, key) ? designs[key] : humanizeCode(key);
+}
+
+export function plannerProbability(value: number) {
+  if (value < 0.0001) return '< 0.01%';
+  if (value > 0.9999) return '> 99.99%';
+  return percent(value);
 }
 
 export function PlannerTable({

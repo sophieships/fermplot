@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
@@ -82,6 +82,12 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const change = Number(draft.change);
   const budget = runBudget(draft, terms.length + 1);
   const minimumRuns = draft.sizing ? 1 : 2;
+  const focusNoise = useRef<number | null>(null);
+
+  function resizeNoise(noise: string[], index = noise.length - 1) {
+    focusNoise.current = Math.min(index, noise.length - 1);
+    update({ noise });
+  }
 
   function numberField(
     key:
@@ -108,6 +114,12 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
       <label className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         <span>{title}</span>
         <Input
+          ref={(input) => {
+            if (input && key === focusNoise.current) {
+              focusNoise.current = null;
+              input.focus();
+            }
+          }}
           className="font-mono"
           type="number"
           min={min}
@@ -347,7 +359,12 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
                     size="sm"
                     variant="ghost"
                     aria-label={`Remove SD ${index + 1}`}
-                    onClick={() => update({ noise: draft.noise.filter((_, i) => i !== index) })}
+                    onClick={() =>
+                      resizeNoise(
+                        draft.noise.filter((_, i) => i !== index),
+                        index
+                      )
+                    }
                   >
                     Remove
                   </Button>
@@ -360,7 +377,7 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
                 size="sm"
                 variant="outline"
                 className="justify-self-start"
-                onClick={() => update({ noise: [...draft.noise, ''] })}
+                onClick={() => resizeNoise([...draft.noise, ''])}
               >
                 Add SD
               </Button>

@@ -6,9 +6,13 @@ import type {
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { percent } from '../lib/effects-display';
 import { plannerTermLabel, planningContrast } from '../lib/planner-draft';
-import { OrderedSettings, PlannerTable, proposalLabel } from './design-planner-table';
+import {
+  OrderedSettings,
+  PlannerTable,
+  plannerProbability,
+  proposalLabel,
+} from './design-planner-table';
 
 type Proposal = DesignProposalPreview['proposals'][number];
 type Metrics = NonNullable<Proposal['metrics']>;
@@ -29,7 +33,7 @@ function PowerCells({ metrics }: { metrics: Metrics | null }) {
     <>
       <td className="font-medium">
         {power !== null
-          ? percent(power)
+          ? plannerProbability(power)
           : !estimable
             ? 'Not estimable'
             : residual_df === 0
@@ -38,7 +42,7 @@ function PowerCells({ metrics }: { metrics: Metrics | null }) {
       </td>
       <td>
         {worst_loss_power !== null
-          ? percent(worst_loss_power)
+          ? plannerProbability(worst_loss_power)
           : !worst_loss_estimable
             ? 'Not estimable'
             : !worst_loss_full_rank

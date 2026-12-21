@@ -232,6 +232,26 @@ it('keeps manual budgets across models and checks increments, center feasibility
   });
 });
 
+it('shows bounds for saturated and near-certain power in fixed-count comparisons', async () => {
+  await openPlanner(() =>
+    response([
+      {
+        ...proposal,
+        metrics: {
+          ...proposal.metrics!,
+          power: 1,
+          worst_loss_full_rank: true,
+          worst_loss_power: 0.99999999,
+        },
+      },
+    ])
+  );
+  fill();
+  compare();
+  const table = await screen.findByRole('table', { name: 'Power and single-run loss' });
+  expect(cells(within(table).getAllByRole('row')[1]).slice(0, 2)).toEqual(['> 99.99%', '> 99.99%']);
+});
+
 it('distinguishes lost model rank, missing power, partial precision and unavailable scores', async () => {
   const { user } = await openPlanner(() =>
     response([
