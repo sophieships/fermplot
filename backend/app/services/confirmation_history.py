@@ -27,6 +27,16 @@ from app.services.prepared_study import prepare_cohort
 from app.services.response_spec_versions import latest_spec_versions
 
 
+def meets_original_limit(original: EffectsPredictionRead, observed: float) -> bool | None:
+    """Compare an observation in reporting units with the limits at commitment."""
+    limit = original.limit
+    if limit is None:
+        return None
+    return (limit.lower is None or observed >= limit.lower) and (
+        limit.upper is None or observed <= limit.upper
+    )
+
+
 def _compare(item: ConfirmationRead, run: PreparedRun) -> None:
     point = item.original.prediction
     review = item.original.confirmation
@@ -82,11 +92,7 @@ def _compare(item: ConfirmationRead, run: PreparedRun) -> None:
     item.status = "compared"
     item.observed = value
     item.inside = point.prediction[0] <= value <= point.prediction[1]
-    limit = item.original.limit
-    if limit is not None:
-        item.meets_original_limit = (limit.lower is None or value >= limit.lower) and (
-            limit.upper is None or value <= limit.upper
-        )
+    item.meets_original_limit = meets_original_limit(item.original, value)
 
 
 def confirmation_history(
