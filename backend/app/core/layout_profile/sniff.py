@@ -27,7 +27,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
-from app.core.layout_profile.units import time_unit
+from app.core.layout_profile.units import marks_units_row
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -171,7 +171,7 @@ def _chosen(lines: list[str], char: str, row: int) -> tuple[int, int]:
 def _unit_like(cells: list[str]) -> bool:
     tokens = [cell.strip() for cell in cells if cell.strip()]
     plain = all(len(token) <= UNIT_TOKEN_CHARS and not looks_valued(token) for token in tokens)
-    return bool(tokens) and plain and any(time_unit(token) for token in tokens)
+    return bool(tokens) and plain and any(marks_units_row(token) for token in tokens)
 
 
 def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int, int | None]:

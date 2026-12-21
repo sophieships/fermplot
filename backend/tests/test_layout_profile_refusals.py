@@ -458,7 +458,10 @@ def test_elapsed_units_allow_aliases_but_refuse_unknown_units():
     )
 
 
-@pytest.mark.parametrize("header", ["Time D", "Time H", "Time S", "Time of day", "Time (hour(s))"])
+@pytest.mark.parametrize(
+    "header",
+    ["Time D", "Time H", "Time S", "Time of day", "Time-of-day", "Time_of_day", "Time (hour(s))"],
+)
 def test_a_time_label_does_not_override_the_reviewed_hours(header):
     layout = profile([header, "pH"], [HOURS, value()])
     parsed = execute(f"{header},pH\n1.5,7\n".encode(), layout, timezone=None)

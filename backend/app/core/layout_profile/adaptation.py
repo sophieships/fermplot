@@ -105,16 +105,16 @@ def _adapt_clocks(
         if reviewed in unread:
             continue
         name = header[position]
-        if name != layout.header.find[reviewed]:
-            unit = header_unit(name)
-        elif (
+        unit = header_unit(name) if name != layout.header.find[reviewed] else None
+        if (
             layout.units == "row_below_header"
             and units is not None
             and not is_missing(units[position], missing)
         ):
-            unit = time_unit(units[position])
-        else:
-            continue
+            stated = time_unit(units[position])
+            if unit is not None and stated != unit:
+                continue
+            unit = stated
         if unit is None or unit == column.time.unit:
             continue
         if header_conflict(name, unit, layout) is None:
@@ -155,19 +155,20 @@ def _adapted(
 def only_clock_units_changed(layout: LayoutProfile, header: Sequence[str]) -> bool:
     """Require identical table structure and clock labels apart from explicit unit suffixes."""
     original = layout.header.find
-    if len(header) != len(original) or layout.units == "row_below_header":
+    if len(header) != len(original):
         return False
     changed = False
     for index, name in enumerate(header):
         if name == original[index]:
             continue
         column = layout.columns[index]
+        unit = header_unit(name)
         if (
             not isinstance(column, TimeColumn)
             or not isinstance(column.time, Elapsed)
-            or header_unit(original[index]) != column.time.unit
-            or header_unit(name) is None
-            or clock_name(name) != clock_name(original[index])
+            or unit is None
+            or header_unit(original[index]) not in (None, column.time.unit)
+            or clock_name(name, unit) != clock_name(original[index], column.time.unit)
         ):
             return False
         changed = True
@@ -187,7 +188,7 @@ def adapt(
     A column the layout reads keeps its role, its time column moved to where the file
     holds it; one whose time column the file lacks, and every new column, takes the role
     ``drafted`` gives it. A selected elapsed clock takes a new unit for review when the
-    units row states it and the header allows it. ``unread_rows`` names its column where
+    header or units row states it and the two agree. ``unread_rows`` names its column where
     the file holds it. Other fields keep the reviewed values except the header and sheet.
     """
     pairs = {i: i for i in range(len(header))} if same_clocks else pair(layout.header.find, header)

@@ -46,6 +46,11 @@ def time_unit(text: str) -> ElapsedUnit | None:
     return "h" if name in {"std", "stunde", "stunden"} else TIME_UNITS.get(name)
 
 
+def marks_units_row(text: str) -> bool:
+    """A bare Std can mean standard deviation until we know which column holds time."""
+    return text.strip().casefold().removesuffix(".") != "std" and time_unit(text) is not None
+
+
 def elapsed_unit_name(text: str) -> str | None:
     unit = time_unit(text)
     return UNIT_LABELS[unit].lower() if unit else None
@@ -53,7 +58,7 @@ def elapsed_unit_name(text: str) -> str | None:
 
 def header_unit(header: str) -> ElapsedUnit | None:
     """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
-    words = re.sub(r"\btime\s+of\s+day\b", "", header, flags=re.IGNORECASE)
+    words = re.sub(r"\btime[\s_-]+of[\s_-]+day\b", "", header, flags=re.IGNORECASE)
     for token in _BRACKETED.findall(header):
         unit = time_unit(token)
         if unit is not None:
@@ -65,11 +70,15 @@ def header_unit(header: str) -> ElapsedUnit | None:
     return None
 
 
-def clock_name(header: str) -> str:
-    """Keep the clock label when only its final bracketed scale changed."""
-    return _BRACKETED.sub(
-        lambda part: "" if part.end() == len(header) and time_unit(part[1]) else part[0], header
-    ).rstrip()
+def clock_name(header: str, scale: ElapsedUnit) -> str:
+    """Remove a final scale from a clock label for comparison during revision review."""
+    for part in _BRACKETED.finditer(header):
+        if part.end() == len(header) and time_unit(part[1]) == scale:
+            return header[: part.start()].rstrip()
+    name, _, word = header.rpartition(" ")
+    if word == scale or (len(word) > 1 and header_unit(header) == time_unit(word) == scale):
+        return name.rstrip()
+    return header
 
 
 def wide_units(

@@ -147,18 +147,22 @@ def test_an_explicit_revision_supplies_only_a_missing_elapsed_unit(profiling, cl
             ).all() == [0, 0.5]
 
 
-def test_a_changed_clock_can_be_reviewed_and_approved_on_the_original_profile(profiling, client):
+@pytest.mark.parametrize(("old_name", "name"), [("Elapsed", "Elapsed"), ("Time (h)", "Time (min)")])
+def test_a_changed_clock_can_be_reviewed_and_approved_on_the_original_profile(
+    profiling, client, old_name, name
+):
     headers = profiling.session()
-    layout = document(["Elapsed", "pH"], [HOURS, value()], units="row_below_header")
-    example = _staged(client, headers, "first.csv", b"Elapsed,pH\nh,pH\n0,7\n1,6\n2,5\n")
+    layout = document([old_name, "pH"], [HOURS, value()], units="row_below_header")
+    first = f"{old_name},pH\nh,pH\n0,7\n1,6\n2,5\n".encode()
+    example = _staged(client, headers, "first.csv", first)
     profile_id, old = _approved_revision(client, headers, example, layout)
-    content = b"Elapsed,pH\nmin,pH\n0,7\n30,6\n60,5\n"
+    content = f"{name},pH\nmin,pH\n0,7\n30,6\n60,5\n".encode()
     staged = _staged(client, headers, "later.csv", content)
     inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers)
     (match,) = inspection.json()["matches"]
     assert match["kind"] == "partial"
     assert match["time_unit_changes"] == [
-        "Table column 1 (Elapsed) uses minutes. The approved profile uses hours."
+        f"Table column 1 ({name}) uses minutes. The approved profile uses hours."
     ]
     draft = match["next_revision"]
     same, approved = _approved_revision(
