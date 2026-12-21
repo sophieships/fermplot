@@ -4,7 +4,7 @@ from decimal import Decimal, localcontext
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, StringConstraints, model_validator
+from pydantic import MISSING, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.analysis_plans import EffectsModel
@@ -117,7 +117,24 @@ class PlannerRequest(PlannerDesign):
 
     categorical: PlannerCategory | None = Field(None, exclude_if=lambda value: value is None)
     noise: FiniteNumber = Field(gt=0, le=1e100)
-    effect: FiniteNumber = Field(gt=0, le=1e100)
+    effect: FiniteNumber | MISSING = Field(
+        MISSING,
+        gt=0,
+        le=1e100,
+        description=(
+            "Coded coefficient magnitude on the analysis scale. "
+            "Required for numeric previews. Omit for mixed previews."
+        ),
+    )
+    contrast_size: FiniteNumber | MISSING = Field(
+        MISSING,
+        ge=1e-100,
+        le=1e100,
+        description=(
+            "Magnitude of the full target contrast on the analysis scale. "
+            "Required for mixed previews, even for a numeric target. Omit for numeric previews."
+        ),
+    )
     count: JsonInteger = Field(ge=1, le=128, strict=True)
     centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
     response_id: UUID | None = None
@@ -140,14 +157,18 @@ class PlannerRequest(PlannerDesign):
         if self.centers > self.count:
             raise ValueError("Center runs count toward the proposed runs")
         if category := self.categorical:
+            if self.contrast_size is MISSING or self.effect is not MISSING:
+                raise ValueError("Mixed previews require contrast_size and cannot include effect")
             if self.response_id is not None or self.block_label is not None:
                 raise ValueError("Mixed previews cannot select a response or execution block")
-            if len(self.factors) > 4 or min(self.noise, self.effect) < 1e-100:
-                raise ValueError("Use up to four numeric axes and magnitudes of at least 1e-100")
+            if len(self.factors) > 4 or self.noise < 1e-100:
+                raise ValueError("Use up to four numeric axes and noise of at least 1e-100")
             if self.term.count(category.factor_id) != int(category.pair is not None):
                 raise ValueError(
                     "Supply one ordered pair exactly when the target uses the category"
                 )
+        elif self.effect is MISSING or self.contrast_size is not MISSING:
+            raise ValueError("Numeric previews require effect and cannot include contrast_size")
         return self
 
 

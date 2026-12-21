@@ -22,7 +22,7 @@ def _request(axes=(X,), levels=("A", "B", "C"), pair=("C", "A"), **changes):
         "term": [LABEL, X],
         "model": "two_factor_interactions",
         "noise": 0.7071067811865476,
-        "effect": 2,
+        "contrast_size": 2,
         "capacity": 128,
         "count": 12,
     }
@@ -99,7 +99,7 @@ def test_one_real_center_restores_rank_with_hidden_extrapolation(levels, pair):
 
 
 def test_extreme_signal_power_is_available_after_one_loss():
-    metrics = _sheet(effect=10, noise=1e-9).mixed
+    metrics = _sheet(contrast_size=10, noise=1e-9).mixed
     assert metrics.intact.target_pointwise_power == 1
     assert _loss(metrics, "C").one_run.target_pointwise_power == 1
 
@@ -200,9 +200,34 @@ def test_catalog_requires_a_complete_crossing_and_permits_a_saturated_fit():
 
 
 @pytest.mark.parametrize(
+    ("mixed", "sizes"),
+    [
+        (False, {}),
+        (False, {"effect": None}),
+        (False, {"contrast_size": 2}),
+        (False, {"effect": 1, "contrast_size": 2}),
+        (True, {}),
+        (True, {"contrast_size": None}),
+        (True, {"effect": 1}),
+        (True, {"effect": 1, "contrast_size": 2}),
+    ],
+)
+def test_numeric_target_requires_the_size_for_its_design(mixed, sizes):
+    request = _request(term=[X], pair=None, model="main_effects")
+    body = request.model_dump(exclude={"contrast_size"})
+    if not mixed:
+        del body["categorical"]
+    with pytest.raises(ValidationError, match="contrast_size" if mixed else "effect"):
+        PlannerRequest.model_validate({**body, **sizes})
+
+
+@pytest.mark.parametrize(
     "change",
     [
         {"response_id": W},
+        {"noise": 1e-101},
+        {"contrast_size": 1e-101},
+        {"contrast_size": 1e101},
         {"block_label": "A"},
         {"pair": None},
         {"pair": ["A", "A"]},

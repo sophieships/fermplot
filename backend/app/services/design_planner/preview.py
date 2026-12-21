@@ -4,6 +4,7 @@ from dataclasses import asdict
 from decimal import Decimal, localcontext
 
 import numpy as np
+from pydantic import MISSING
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.study_levels import study_level_label
@@ -165,6 +166,22 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
             "Pointwise power assumes one prespecified comparison and independent runs.",
             "Crossed layouts omit search, efficiency, alias and prediction scores.",
         ]
+        if request.categorical.pair is not None:
+            if len(request.term) == 2:
+                warnings.append("Effects does not test this pair of slopes separately.")
+            elif len(request.categorical.levels) > 2:
+                warnings.append(
+                    "Effects adjusts for multiple label comparisons. This power does not."
+                )
+        if any(
+            loss.all_runs.rank < item.mixed.columns
+            for item in proposals
+            if item.mixed is not None
+            for loss in item.mixed.losses
+        ):
+            warnings.append(
+                "Effects cannot fit this model after rank loss, even if a contrast survives."
+            )
         if not proposals:
             warnings.append("No complete crossed layout fits. Increase the non-center count.")
     else:
@@ -252,6 +269,7 @@ def _numeric_proposals(
         alternate = Blocks(blocks.prior, phase)
 
     def metrics(rows: np.ndarray, layout: Blocks) -> PlannerMetrics:
+        assert request.effect is not MISSING
         return score(rows, terms, column, predictions, request.noise, request.effect, layout)
 
     sheets, candidates = _sheets(
