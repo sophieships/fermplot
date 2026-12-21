@@ -82,6 +82,10 @@ it('keeps author prose separate from native values and only widens the selection
   const current = await screen.findByRole('table', { name: 'Current · Whole study' });
   expect(within(current).getAllByText('Effects').length).toBeGreaterThan(0);
   expect(screen.getByText(/A · Value · Unresolved/)).toBeInTheDocument();
+  const panel = { name: `Effects of ${effectsPayload.responses[0].label}` };
+  expect(screen.queryByRole('region', panel)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Model, exclusions and analysis choices' }));
+  expect(await screen.findByRole('region', panel)).toBeVisible();
 });
 
 it('offers a whole-study preview only when planned conditions are available there', async () => {

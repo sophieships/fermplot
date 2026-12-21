@@ -1,8 +1,8 @@
-import { useState } from 'react';
 import { z } from 'zod';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   Table,
   TableBody,
@@ -296,20 +296,17 @@ function Results({ kpi, effects, title }: ResultProps) {
         </div>
       )}
       {effects && !fit && <EffectsView effects={{ responses: [effects] }} />}
-      {effects && fit && <ModelDetails effects={effects} />}
+      {effects && fit && (
+        <Collapsible>
+          <CollapsibleTrigger className="py-1 text-sm font-medium underline underline-offset-4">
+            Model, exclusions and analysis choices
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <EffectsView effects={{ responses: [effects] }} />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </section>
-  );
-}
-
-function ModelDetails({ effects }: { effects: ResponseEffects }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer py-1 text-sm font-medium">
-        Model, exclusions and analysis choices
-      </summary>
-      {open && <EffectsView effects={{ responses: [effects] }} />}
-    </details>
   );
 }
 
