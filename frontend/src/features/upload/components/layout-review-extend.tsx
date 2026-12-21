@@ -16,7 +16,7 @@ import { LayoutReviewSeries, type SeriesAssignments, seriesReview } from './layo
 /**
  * Reviews selected channels in the next revision of an existing profile.
  */
-export function LayoutReviewExtend({
+export default function LayoutReviewExtend({
   stagedId,
   reviewSeries,
   sampleOrder,
