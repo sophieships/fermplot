@@ -15,6 +15,7 @@ import {
   type ResponsePage,
 } from '@/lib/api/endpoints/experiment-responses';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
+import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
@@ -454,6 +455,11 @@ function ResponsesPanel({
             >
               <ResponseEditor
                 experimentId={experiment.id}
+                plannedUnitCount={
+                  (command.latest?.etag ?? draftEtag) === experimentEtag(experiment)
+                    ? experiment.planned_unit_count
+                    : undefined
+                }
                 cohortHasGasSources={snapshot.data.cohort_has_gas_sources}
                 drafts={drafts}
                 metrics={metricChoices}

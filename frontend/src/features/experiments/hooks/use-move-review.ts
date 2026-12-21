@@ -8,8 +8,9 @@ import { APIError, ValidationError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type MoveDraft, type MoveReview, moveParentIds } from '../lib/move-drafts';
+import { readBoundChecks } from './use-study-unit-selection';
 
-export async function readMoveReview(rows: MoveDraft[], signal: AbortSignal): Promise<MoveReview> {
+export async function readMoveReview(rows: MoveDraft[], signal: AbortSignal) {
   const ids = moveParentIds(rows);
   const result: MoveReview = { parents: [], runs: [], units: [], references: {} };
   for (let offset = 0; offset < ids.length; offset += 4) {
@@ -33,12 +34,22 @@ export async function readMoveReview(rows: MoveDraft[], signal: AbortSignal): Pr
       throw new APIError(404, 'Move selection unavailable');
     result.runs.push(...page.runs);
   }
-  const destinations = [
-    ...new Set(rows.flatMap((row) => (row.experimentId ? [row.experimentId] : []))),
-  ].sort();
-  for (const id of destinations) {
-    const parent = result.parents.find((row) => row.id === id)!;
-    const etag = experimentEtag({ id, record_revision: parent.record_revision });
+  const confirmationRuns: string[] = [];
+  for (const parent of result.parents) {
+    const { id } = parent;
+    const etag = experimentEtag(parent);
+    const outgoing = result.runs.filter((run) => run.experiment_id === id);
+    if (outgoing.length) {
+      const checks = await readBoundChecks(
+        id,
+        outgoing.map((run) => run.id),
+        signal
+      );
+      if (checks.etag !== etag)
+        throw new ValidationError('The source changed while loading planned units.', null);
+      confirmationRuns.push(...checks.data);
+    }
+    if (!rows.some((row) => row.experimentId === id)) continue;
     const references = await experimentActionsAPI.references(id, 0, false, { signal });
     if (references.etag !== etag || references.data.total !== references.data.references.length)
       throw new ValidationError('The destination changed while loading references.', null);
@@ -73,7 +84,7 @@ export async function readMoveReview(rows: MoveDraft[], signal: AbortSignal): Pr
     )
       throw new ValidationError('The experiments changed while loading the move review.', null);
   }
-  return result;
+  return { ...result, confirmationRuns };
 }
 export function useMoveReview(rows: MoveDraft[], latestRevisionKey: string, enabled: boolean) {
   const { scopeKey } = useCurrentUser();

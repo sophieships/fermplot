@@ -15,6 +15,19 @@ export const UNIT_CAPACITY = 500;
 export const REFERENCE_CAPACITY = 12;
 export const designSelectClass =
   'border-input bg-background focus-visible:ring-ring h-9 w-full rounded-md border px-2 text-sm focus-visible:ring-2 disabled:opacity-60';
+export const confirmationBindingRefusals = {
+  confirmation_already_bound:
+    'This confirmation unit cannot accept another run. Choose a different unit.',
+  confirmation_response_changed:
+    'The response changed or was retired. Review a new prediction before assigning a run.',
+  confirmation_requires_fresh_run:
+    'A prediction check requires an unused draft run created after the prediction was saved, with no observations or results.',
+};
+export const confirmationStatus = {
+  awaiting_run: 'Prediction check awaiting a run',
+  bound: 'Prediction check assigned',
+  closed: 'Prediction check closed',
+};
 export const designFieldLabels: Record<string, string> = {
   name: 'Name',
   kind: 'Type',
