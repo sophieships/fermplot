@@ -51,8 +51,11 @@ Duplicate headers, repeated metrics, missing or incompatible units and ambiguous
 A suggested correction needs a click. A unique capitalization difference such as `pH` for
 `ph` qualifies even for a short metric code. Other corrections can change one alphabetic word
 of at least four letters. Allow one insertion, deletion, substitution or adjacent transposition,
-or two when both words have at least ten letters. Preserve separators, numbers, setpoint roles
-and words that match a catalog species code or name. A tie between metrics gives no recommendation.
+or two when both words have at least ten letters.
+
+Preserve separators, numbers, setpoint roles and recognized species words.
+Only a swap of two adjacent letters can suggest a spelling
+correction to a species word. A tie between metrics gives no recommendation.
 
 Unit suggestions are limited to
 common Celsius spellings and a lowercase liter denominator. Suggest `Timestamp` or `Time` only when one

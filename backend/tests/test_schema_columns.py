@@ -84,6 +84,23 @@ def test_unchanged_words_do_not_raise_the_edit_limit_for_a_typo():
     ]
 
 
+def test_similar_names_cannot_suggest_a_different_compound():
+    adopt_default_units({"ethanol_conc": "g/L", "methanol_conc": "g/L", "lactose_conc": "g/L"})
+    assert _bindings(
+        "Ethanal concentration [g/L]",
+        "Methanal concentration [g/L]",
+        "Lactone concentration [g/L]",
+        "Ethaonl concentration [g/L]",
+        "Ethanol concentration [g/L]",
+    ) == [
+        None,
+        None,
+        None,
+        ("ethanol_conc", "g/L", "Ethanol concentration [g/L]"),
+        ("ethanol_conc", "g/L", None),
+    ]
+
+
 def test_a_missing_or_incompatible_unit_never_uses_the_default_or_changes_metric():
     adopt_default_units({"temperature": "C", "glucose": "g/L"})
     assert _bindings(

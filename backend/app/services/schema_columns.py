@@ -29,17 +29,36 @@ class ColumnMatch:
     suggestion: str | None = None
 
 
-def _species_words(db: Session, names: set[str]) -> set[str]:
-    words = {word.lower() for name in names for word in _WORD.findall(name) if len(word) >= 4}
-    if not words:
+def _species_words(
+    db: Session, names: list[str], terms: dict[str, set[MeasurementType]]
+) -> set[str]:
+    if all(name in terms for name in names):
         return set()
+    words = {
+        word.lower()
+        for name in set(names).union(terms)
+        for word in _WORD.findall(name)
+        if len(word) >= 4
+    }
+    words.update(
+        code
+        for metrics in terms.values()
+        for metric in metrics
+        for code in (metric.species, metric.reported_as)
+        if code is not None
+    )
     supplied = any_(literal(list(words), ARRAY(String)))
     rows = db.execute(
-        select(Species.code, Species.name).where(
+        select(Species.code, Species.name, Species.alternative_names).where(
             (Species.code == supplied) | (func.lower(Species.name) == supplied)
         )
     )
-    return {word.lower() for row in rows for word in row}
+    return {
+        word.lower()
+        for code, name, aliases in rows
+        for label in (code, name, *aliases)
+        for word in _WORD.findall(label)
+    }
 
 
 def _safe_edit(name: str, term: str, distance: int, species: set[str]) -> bool:
@@ -50,7 +69,9 @@ def _safe_edit(name: str, term: str, distance: int, species: set[str]) -> bool:
     if len(changes) != 1:
         return False
     original, proposed = changes[0]
-    # Even one edit can change ethanol to methanol, or O2 to CO2.
+    # A substitution can turn ethanal into ethanol even when only ethanol is cataloged.
+    if proposed.lower() in species and (distance != 1 or sorted(original) != sorted(proposed)):
+        return False
     return (
         original.isalpha()
         and proposed.isalpha()
@@ -140,7 +161,7 @@ def match_columns(db: Session, headers: list[str]) -> list[ColumnMatch]:
     units = load_unit_resolver(db)
     headers = [header.strip().lstrip(BOM).strip() for header in headers]
     names = [TRAILING_HEADER_UNIT.sub("", header) for header in headers]
-    species = _species_words(db, set(names) - terms.keys())
+    species = _species_words(db, names, terms)
     return [
         _match(header, name, terms, units, species)
         for header, name in zip(headers, names, strict=True)
