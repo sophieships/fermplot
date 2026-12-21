@@ -358,7 +358,7 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
     )
 
 
-@pytest.mark.parametrize(("flow_basis", "flow"), [("dry", 4), ("wet", 4.444444444444444)])
+@pytest.mark.parametrize("flow_basis,flow", [("dry", 4), ("wet", 4.444444444444444)])
 def test_measured_outlet_uses_its_flow_and_converts_fractions(
     client, gas_flow_ingest_env, flow_basis, flow
 ):

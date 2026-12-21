@@ -60,7 +60,7 @@ def test_rq_oxygen_drop_threshold():
     assert "our" not in points
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("inlet_basis", "outlet_basis", "outlet_flow_basis"),
     [(DRY, DRY, DRY), (WET, DRY, DRY), (DRY, WET, WET), (WET, WET, DRY)],

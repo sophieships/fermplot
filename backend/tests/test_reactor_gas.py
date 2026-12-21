@@ -232,7 +232,7 @@ def test_an_outlet_with_no_conserved_gas_left_is_refused_at_that_time():
         )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize("path", ["lines.air", "outlet"])
 @pytest.mark.parametrize("flow_basis", [DRY, WET])
 def test_a_wet_composition_that_sums_above_one_is_refused(path, flow_basis):

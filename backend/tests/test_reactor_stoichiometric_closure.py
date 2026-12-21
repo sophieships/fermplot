@@ -23,7 +23,7 @@ from app.services.balance.kernel import (
 )
 
 
-@pytest.mark.core
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("biomass_g", "carbon_ratio", "carbon_deficit", "electron_ratio", "electron_deficit"),
     [
