@@ -288,3 +288,67 @@ def test_slope_error_in_the_initial_solve_does_not_reach_the_contrast(monkeypatc
     assert (effect.estimate, effect.low, effect.high) == pytest.approx(
         (2, -4.08486984459331, 8.08486984459331), rel=1e-12
     )
+
+
+@pytest.mark.parametrize("model", ["main_effects", "two_factor_interactions"])
+def test_additive_decimal_readings_have_no_interaction_or_residual(model):
+    readings = ((0, 0, 0.1), (0, 1, 0.2), (1, 0, 0.2), (1, 1, 0.3))
+    units = [
+        StudyUnit(str(i), None, {"A": str(a), "B": str(b)}, [value], True)
+        for i, (a, b, value) in enumerate(readings * 2)
+    ]
+    result = fit_study_effects(
+        units, ["A", "B"], Scale.RAW, test_level=0.05, power=0.8, model=model
+    )
+    assert isinstance(result, StudyEffects)
+    assert result.residual_sd == 0
+    assert result.outlier_test == "zero_residual_sum_of_squares"
+    if model == "two_factor_interactions":
+        interaction = next(term for term in result.terms if term.factors == ("A", "B"))
+        assert (interaction.sum_of_squares, interaction.f_statistic, interaction.resolved) == (
+            0,
+            0,
+            False,
+        )
+
+
+@pytest.mark.parametrize("gap", [1e-5, 1e-11])
+@pytest.mark.parametrize("error", [0, 1])
+def test_nearly_collinear_numeric_fit_recognizes_exact_responses_and_deleted_fits(gap, error):
+    points = [
+        (-1, -1),
+        (-0.5, -0.5 + gap),
+        (0, 0),
+        (0.5, 0.5),
+        (1, 1),
+        (-0.5, -0.5),
+        (0.5, 0.5 - gap),
+    ]
+    units = [
+        StudyUnit(str(i), None, {"A": str(a), "B": str(b)}, [5 + 3 * a + error * (i == 2)], True)
+        for i, (a, b) in enumerate(points)
+    ]
+    result = fit_study_effects(
+        units,
+        ["A", "B"],
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        declared_numeric=["A", "B"],
+    )
+    assert isinstance(result, StudyEffects)
+    if error:
+        assert result.outlier_test == "exact_fit_without_one_unit"
+        return
+    assert result.residual_sd == 0
+    assert result.terms[0].resolved and not result.terms[1].resolved
+    contrasts = [effect for effect in result.effects if effect.factor == "B"]
+    assert contrasts and all(effect.estimate == 0 and not effect.resolved for effect in contrasts)
+    assert result.predictor is not None
+    assert result.predictor.predict({"A": 1.0, "B": 1.0})["estimate"] == pytest.approx(8)
+
+
+def test_distant_first_log_group_keeps_represented_differences_near_one():
+    fit = _two_groups([1e-8, 1e-8, 1, 1 + 2**-50], Scale.LOG)
+    assert fit.residual_sd == pytest.approx(4.440892098500624e-16, rel=1e-12, abs=0)

@@ -90,7 +90,11 @@ def _responses(
         used.append((unit, math.fsum(analysed) / len(values), len(values)))
     if not groups:
         return used, left_out, np.empty(0), 0.0
-    reference = min(groups[0]) if scale is Scale.LOG else response_origin(np.concatenate(groups))
+    readings = np.concatenate(groups)
+    if scale is Scale.LOG:
+        reference = max(float(readings.min()), min(1.0, float(readings.max())))
+    else:
+        reference = response_origin(readings)
     origin = math.log(reference) if scale is Scale.LOG else reference
 
     def difference(value: float) -> float:
