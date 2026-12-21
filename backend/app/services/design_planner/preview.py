@@ -142,6 +142,11 @@ def compare_designs(
 
 def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> PlannerPreview:
     left = free_slots(request, snapshot.existing_count)
+    scale = snapshot.response_scale
+    if request.analysis_scale is not MISSING:
+        if snapshot.rows or snapshot.existing_count:
+            raise invalid_design("Only an initial design can assume an analysis scale.")
+        scale = request.analysis_scale
     if not snapshot.rows and request.count - request.centers < 2:
         raise invalid_design("Include at least two non-center runs.")
     center_allowed = all(allowed(axis, middle(axis)) for axis in request.factors)
@@ -154,7 +159,7 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
     )
     prior = [point for _, point in contributing]
     if request.categorical:
-        if snapshot.rows or snapshot.existing_count or snapshot.response_scale is not None:
+        if snapshot.rows or snapshot.existing_count:
             raise invalid_design("Mixed previews require an initial design without prior data.")
         if request.model == "full_quadratic" and not center_allowed:
             raise invalid_design("Mixed quadratic layouts require storable numeric midpoints.")
@@ -190,6 +195,9 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         proposals, baseline, warnings = _numeric_proposals(
             request, snapshot, prior, blocks, center_allowed
         )
+    if scale == "log":
+        target = "contrast size" if request.categorical else "coefficient size"
+        warnings.append(f"Enter noise and {target} on the natural-log response scale.")
     warnings.extend(snapshot.adoption_warnings)
     ids = request.factor_ids()
     missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
@@ -203,7 +211,7 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
             {identity: study_level_label(v) for identity, v in zip(ids, point, strict=True)}
             for point in sorted(missing)
         ],
-        response_scale=snapshot.response_scale,
+        response_scale=scale,
         prediction_block=request.block_label,
         baseline=baseline,
         remaining_capacity=left,
@@ -234,12 +242,10 @@ def _numeric_proposals(
     warnings = [
         "Searches can miss better designs. Power assumes independent runs and the stated noise.",
     ]
-    if request.response_id is not None:
+    if snapshot.rows and request.response_id is not None:
         warnings.append("Only current numeric results count toward prior information.")
     elif snapshot.rows:
         warnings.append("All planned model units count, including units awaiting results.")
-    if snapshot.response_scale == "log":
-        warnings.append("Enter noise and coefficient size on the natural-log response scale.")
     if prior and blocks.phase not in blocks.prior:
         warnings.append("A new block assumes an additive shift shared by every setting.")
 

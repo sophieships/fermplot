@@ -157,6 +157,9 @@ class PlannerRequest(PlannerDesign):
     count: JsonInteger = Field(ge=1, le=128, strict=True)
     centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
     response_id: UUID | None = None
+    analysis_scale: Literal["raw", "log"] | MISSING = Field(
+        MISSING, description="Assumed scale for an initial design without a selected response."
+    )
     block_label: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
         | None
@@ -175,11 +178,13 @@ class PlannerRequest(PlannerDesign):
     def check_preview(self) -> Self:
         if self.centers > self.count:
             raise ValueError("Center runs count toward the proposed runs")
+        if self.response_id is not None and self.analysis_scale is not MISSING:
+            raise ValueError("Omit analysis_scale when selecting a response")
         if category := self.categorical:
             if self.contrast_size is MISSING or self.effect is not MISSING:
                 raise ValueError("Mixed previews require contrast_size and cannot include effect")
-            if self.response_id is not None or self.block_label is not None:
-                raise ValueError("Mixed previews cannot select a response or execution block")
+            if self.block_label is not None:
+                raise ValueError("Mixed previews cannot select an execution block")
             if len(self.factors) > 4 or self.noise < 1e-100:
                 raise ValueError("Use up to four numeric axes and noise of at least 1e-100")
             if self.term.count(category.factor_id) != int(category.pair is not None):
