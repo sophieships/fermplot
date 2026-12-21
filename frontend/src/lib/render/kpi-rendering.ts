@@ -47,10 +47,14 @@ function contributorLabel(contributor: KpiPayload['contributors'][number]): stri
   return contributor.run_label ?? contributor.run_id;
 }
 
-export function kpiValue(payload: KpiPayload): RenderKpi {
-  const unit = COUNTING_STATISTICS.includes(payload.statistic)
+export function kpiUnit(payload: Pick<KpiPayload, 'statistic' | 'unit_symbol'>) {
+  return COUNTING_STATISTICS.includes(payload.statistic)
     ? null
     : formatUnitSymbol(payload.unit_symbol);
+}
+
+export function kpiValue(payload: KpiPayload): RenderKpi {
+  const unit = kpiUnit(payload);
   const format = (value: number | null) =>
     value === null
       ? NO_VALUE

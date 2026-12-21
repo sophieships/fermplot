@@ -87,6 +87,27 @@ function choiceEvidence(resultId: string): ArtifactChoiceEvidence {
 }
 
 describe('saved artifact choices', () => {
+  it.each(['planned', 'recorded', undefined])(
+    'only offers review for a planned treatment statistic (source %s)',
+    async (condition_kind) => {
+      const payload = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
+      const saved = materializationRead({ payload: { ...payload, treatments: [] } });
+      saved.input_manifest.selection = { cohort_complete: true, selection: { condition_kind } };
+      read.mockResolvedValue(
+        versionedDetail({
+          artifact: artifactRead({ kind: payload.kind }),
+          head_materialization: saved,
+        })
+      );
+      await render();
+      await screen.findByText(/^Captured/);
+      const action = { name: 'Check this result' };
+      if (condition_kind === 'planned')
+        expect(await screen.findByRole('button', action)).toBeVisible();
+      else expect(screen.queryByRole('button', action)).toBeNull();
+    }
+  );
+
   it('shows per-treatment values and their eligible counts in capture order', async () => {
     const payload = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
     read.mockResolvedValue(

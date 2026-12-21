@@ -19,17 +19,12 @@ import {
   type ResponseHistoryEntry,
 } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
-import { formatTimestamp } from '@/lib/format-timestamp';
-import {
-  balanceDisplay,
-  FRESHNESS_REASON_LABELS,
-  scalarDisplay,
-  valueChangeDetail,
-} from '@/lib/results-display';
+import { valueChangeDetail } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass } from '../lib/design-utils';
 import { previewWindowSummary } from '../lib/preview-display';
+import { executionLabel } from '../lib/response-history-labels';
 import { RateEvidence } from './rate-evidence';
 
 export type ResponseHistoryTarget = {
@@ -37,25 +32,9 @@ export type ResponseHistoryTarget = {
   runName: string;
   responseId: string;
   responseLabel: string;
+  originalExecutionId?: string | null;
+  reviewedExecutionId?: string | null;
 };
-
-function publicationLabel({ publication }: ResponseHistoryEntry): string {
-  if (publication === null) return '';
-  if (!publication.freshness_reasons.length) return ' · Current';
-  return ` · Published · stale: ${publication.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'unknown reason')).join(', ')}`;
-}
-
-function executionLabel(entry: ResponseHistoryEntry): string {
-  const science = entry.science;
-  const display =
-    'output_unit' in science
-      ? scalarDisplay(science.scalar, {
-          symbol: science.output_unit?.symbol ?? null,
-          dimensionless: science.spec.output.dimensionless,
-        })
-      : balanceDisplay(science.scalar);
-  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
-}
 
 function changeLabel(path: string): string {
   const labels: Array<[string, string]> = [
@@ -177,18 +156,28 @@ export function ResponseHistory({
   const register = useAnalysisChoices(
     entries.some(({ science }) => 'choices' in science && Boolean(science.choices?.length))
   );
-  const from = chosen?.from ?? entries[1]?.analysis_run_id ?? '';
-  const to = chosen?.to ?? entries[0]?.analysis_run_id ?? '';
   const choices = [
     ...new Map(
       [...pinnedEntries, ...entries].map((entry) => [entry.analysis_run_id, entry])
     ).values(),
   ];
+  const reviewedId = target.reviewedExecutionId;
+  const originalId = target.originalExecutionId ?? reviewedId;
+  const markers = new Map<string, string>();
+  if (originalId) markers.set(originalId, 'Original');
+  if (reviewedId) markers.set(reviewedId, 'Reviewed');
+  const known = (id?: string | null) =>
+    choices.find((entry) => entry.analysis_run_id === id)?.analysis_run_id ?? '';
+  const latest = offset === 0 ? entries[0] : pinnedEntries[0];
+  const after = reviewedId && reviewedId !== originalId ? reviewedId : latest?.analysis_run_id;
+  const before = originalId && originalId !== after ? originalId : entries[1]?.analysis_run_id;
+  const to = chosen?.to || known(after);
+  const from = chosen?.from || known(before);
   function page(nextOffset: number) {
     setPinnedEntries(
       choices.filter((entry) => entry.analysis_run_id === from || entry.analysis_run_id === to)
     );
-    setChosen({ from, to });
+    if (from && to) setChosen({ from, to });
     setOffset(nextOffset);
   }
   const diff = useQuery({
@@ -265,15 +254,26 @@ export function ResponseHistory({
                 history.data && (
                   <>
                     <p className="text-muted-foreground text-sm">
+                      {reviewedId && 'Live history · '}
                       {history.data.total} retained executions
                     </p>
+                    {Array.from(markers, ([id, label]) =>
+                      entries.some((entry) => entry.analysis_run_id === id) ? null : (
+                        <p key={id} role="status" className="text-sm break-all">
+                          {label} execution {id} is{' '}
+                          {entries.length === history.data?.total
+                            ? 'unavailable for this run.'
+                            : 'not on this page.'}
+                        </p>
+                      )
+                    )}
                     {!entries.length && (
                       <p className="text-sm">No successful execution has been retained.</p>
                     )}
                     <ol className="space-y-2">
                       {entries.map((entry) => (
                         <li key={entry.analysis_run_id} className="rounded-md border p-3 text-sm">
-                          <p>{executionLabel(entry)}</p>
+                          <p>{executionLabel(entry, markers)}</p>
                           {entry.value_change && (
                             <p className="text-muted-foreground mt-1 text-xs">
                               Changed · {valueChangeDetail(entry.value_change)}
@@ -381,16 +381,19 @@ export function ResponseHistory({
                           value={side === 'from' ? from : to}
                           onChange={(event) => setChosen({ from, to, [side]: event.target.value })}
                         >
+                          <option value="" disabled>
+                            Choose an execution
+                          </option>
                           {choices.map((entry) => (
                             <option key={entry.analysis_run_id} value={entry.analysis_run_id}>
-                              {executionLabel(entry)}
+                              {executionLabel(entry, markers)}
                             </option>
                           ))}
                         </select>
                       </label>
                     ))}
                   </div>
-                  {from === to ? (
+                  {!from || !to || from === to ? (
                     <p className="text-sm">Choose two different executions.</p>
                   ) : diff.isPending ? (
                     <p role="status" className="text-sm">

@@ -22,9 +22,7 @@ def main() -> None:
     try:
         if args.command == "validate":
             draft = Draft.read(args.draft)
-            print(
-                f"Valid draft for {draft.selection.response_id}. Preview both requests in fermPlot."
-            )
+            print(f"Valid draft for {draft.selection.response_id}. Results → Open analysis draft.")
             return
         study = Study.read(args.matrix)
         matrix = study.matrix
@@ -46,7 +44,7 @@ def main() -> None:
                 "catalogue_epoch": matrix.catalogue_epoch,
                 "active_plan_id": str(matrix.active_plan_id) if matrix.active_plan_id else None,
                 "active_plan_digest": matrix.active_plan_digest,
-                "scale": "Resolve at Effects preview",
+                "scale": "Check Effects during review",
                 "responses": responses,
             },
             sys.stdout,

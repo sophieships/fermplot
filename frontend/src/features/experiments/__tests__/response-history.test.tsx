@@ -8,6 +8,7 @@ import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
+import { ReviewRuns } from '../components/review-runs';
 import { balanceResult, historyEntry, ids } from './study-results-fixtures';
 
 vi.mock('@/lib/api/endpoints/analysis-choices', () => ({
@@ -55,6 +56,146 @@ async function executionLabelFor(overrides: Partial<ReturnType<typeof historyEnt
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+async function openReviewedHistory(replacements: number, originalId: string | null = null) {
+  const user = userEvent.setup();
+  const entries = Array.from({ length: replacements }, (_, i) =>
+    historyEntry({ analysis_run_id: `replacement-${i}`, analysis_result_id: `result-${i}` })
+  );
+  const reviewed = historyEntry();
+  entries.push(reviewed);
+  if (originalId) {
+    entries.push(historyEntry({ analysis_run_id: 'intermediate' }));
+    entries.push(historyEntry({ analysis_run_id: 'original' }));
+  }
+  const scope = { experiment_id: ids.experiment, response_id: ids.response, run_id: ids.run };
+  vi.mocked(experimentResponsesAPI.history).mockImplementation(async (_, __, ___, offset) => ({
+    ...scope,
+    entries: entries.slice(offset, offset + 20),
+    total: entries.length,
+    limit: 20,
+    offset,
+  }));
+  vi.mocked(experimentResponsesAPI.diff).mockResolvedValue({
+    ...scope,
+    before: reviewed,
+    after: entries[0],
+    scientific_changed: false,
+    scientific_changes: [],
+    metadata_changes: [],
+  });
+  await renderWithProviders(
+    <ReviewRuns
+      review={{
+        experiment_id: ids.experiment,
+        experiment_name: 'Study',
+        response_id: ids.response,
+        response_label: 'Peak',
+        note: null,
+        changes: [],
+        original: [ids.run],
+        outside: {},
+        missing: [],
+        whole_current: false,
+        condition_kind: 'planned',
+        kpi: null,
+        effects: null,
+        effects_factor_version_ids: {},
+        runs: [
+          {
+            run_id: ids.run,
+            name: 'Run A',
+            replicate: null,
+            group: null,
+            draft_declaration: null,
+            block: null,
+            role: null,
+            exclusion: null,
+            freshness: 'current',
+            reasons: [],
+            original_analysis_run_id: originalId,
+            analysis_run_id: ids.analysisRun,
+            analysis_result_id: ids.analysisResult,
+            input_manifest_id: ids.manifest,
+            changes: [],
+          },
+        ],
+      }}
+    />
+  );
+  await user.click(screen.getByText('Trace'));
+  if (originalId) expect(screen.getByText(`Original execution · ${originalId}`)).toBeVisible();
+  expect(screen.getByText(`Reviewed execution · ${ids.analysisRun}`)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Response history' }));
+  return { user, entries };
+}
+
+it('compares the original with the reviewed execution even after a later rerun', async () => {
+  await openReviewedHistory(1, 'original');
+  const before = await screen.findByLabelText('Before execution');
+  expect(before).toHaveValue('original');
+  expect(before).toHaveDisplayValue(/Original/);
+  expect(screen.getByLabelText('After execution')).toHaveDisplayValue(/Reviewed/);
+  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls[0].slice(3, 5)).toEqual([
+    'original',
+    ids.analysisRun,
+  ]);
+});
+
+it('pins the reviewed execution until history returns the original on another page', async () => {
+  const { user } = await openReviewedHistory(18, 'original');
+  await screen.findByText('Original execution original is not on this page.');
+  expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Older executions' }));
+  expect(await screen.findByLabelText('Before execution')).toHaveValue('original');
+  expect(screen.getByLabelText('After execution')).toHaveValue(ids.analysisRun);
+});
+
+it('lets the reviewer choose a known execution when the draft ID is outside this run', async () => {
+  const { user } = await openReviewedHistory(0, 'foreign');
+  await screen.findByText('Original execution foreign is unavailable for this run.');
+  expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  const before = screen.getByLabelText('Before execution');
+  expect(before).toHaveValue('');
+  await user.selectOptions(before, 'intermediate');
+  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls.map((call) => call.slice(3, 5))).toEqual(
+    [['intermediate', ids.analysisRun]]
+  );
+});
+
+it('compares the reviewed execution with the latest of two equal-valued replacements', async () => {
+  await openReviewedHistory(2);
+  const before = await screen.findByLabelText('Before execution');
+  expect(before).toHaveValue(ids.analysisRun);
+  expect(before).toHaveDisplayValue(/Reviewed/);
+  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls[0].slice(3, 5)).toEqual([
+    ids.analysisRun,
+    'replacement-0',
+  ]);
+  expect(screen.getByLabelText('After execution')).toHaveValue('replacement-0');
+  expect(screen.getByText(`Execution ${ids.analysisRun}`).closest('li')).toHaveTextContent(
+    'Reviewed'
+  );
+});
+
+it('waits for the reviewed execution on an older page before comparing', async () => {
+  const { user, entries } = await openReviewedHistory(40);
+  await screen.findByText('1–20 of 41');
+  expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  expect(screen.getByText(/Reviewed execution .* is not on this page/)).toHaveTextContent(
+    ids.analysisRun
+  );
+  await user.click(screen.getByRole('button', { name: 'Older executions' }));
+  await screen.findByText('21–40 of 41');
+  entries.unshift(historyEntry({ analysis_run_id: 'newest', analysis_result_id: 'newest-result' }));
+  await user.click(screen.getByRole('button', { name: 'Newer executions' }));
+  await screen.findByText('1–20 of 42');
+  await user.click(screen.getByRole('button', { name: 'Older executions' }));
+  await screen.findByText('21–40 of 42');
+  await user.click(screen.getByRole('button', { name: 'Older executions' }));
+  expect(await screen.findByLabelText('Before execution')).toHaveValue(ids.analysisRun);
+  expect(screen.getByLabelText('After execution')).toHaveValue('newest');
 });
 
 describe('Response history execution label', () => {

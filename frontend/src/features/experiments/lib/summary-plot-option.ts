@@ -12,7 +12,7 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
-import { compareLevelOrder, type LevelOrder } from '@/lib/level-order';
+import { compareLevelOrder, decimalKey, type LevelOrder } from '@/lib/level-order';
 import type { NiceAxisExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { coincidentPointOffset, plotExtent } from './factor-plot';
@@ -23,22 +23,6 @@ const MISSING = 'missing';
 
 function versionKey(condition: SummaryPlotCondition): string {
   return JSON.stringify([condition.factor_version_id, condition.unit_id, condition.dimensionless]);
-}
-
-// Decimal strings retain authored precision; only equivalent spellings share a level.
-function decimalKey(value: string): string {
-  const [mantissa, exponent = '0'] = value.toLowerCase().split('e');
-  const negative = mantissa.startsWith('-');
-  const unsigned = mantissa.replace(/^[+-]/, '');
-  const [integer, fraction = ''] = unsigned.split('.');
-  let digits = `${integer}${fraction}`.replace(/^0+/, '');
-  if (!digits) return '0';
-  let power = Number(exponent) - fraction.length;
-  while (digits.endsWith('0')) {
-    digits = digits.slice(0, -1);
-    power += 1;
-  }
-  return `${negative ? '-' : ''}${digits}e${power}`;
 }
 
 export function levelKey(condition: SummaryPlotCondition | null): string {

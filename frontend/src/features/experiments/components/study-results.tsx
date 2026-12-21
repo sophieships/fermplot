@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
+import { FeatureErrorBoundary } from '@/components/feature-error-boundary';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   canSaveResultsSelection,
@@ -31,7 +33,7 @@ import {
 } from '../hooks/use-study-results';
 import { DesignUnavailable } from './design-controls';
 import { MatrixFilterReport } from './matrix-filter-report';
-import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
+import type { ResponseHistoryTarget } from './response-history';
 import { ResponseJobsPanel } from './response-jobs';
 import { ResultsExport } from './results-export';
 import {
@@ -43,6 +45,12 @@ import {
   MatrixTable,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
+
+const loading = () => <Skeleton className="h-8 w-36" />;
+const CheckResult = dynamic(() => import('./check-result').then((m) => m.CheckResult), { loading });
+const ResponseHistory = dynamic(() => import('./response-history').then((m) => m.ResponseHistory), {
+  loading,
+});
 
 const StudyEffectsPanel = dynamic(() => import('./study-effects-panel'), {
   loading: () => (
@@ -167,7 +175,14 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
 
   return (
     <section aria-label="Prepared results" className="min-w-0 space-y-4">
-      <h2 className="text-base font-medium">Prepared results</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-medium">Prepared results</h2>
+        {active && capabilities.can('artifacts.preview') && (
+          <FeatureErrorBoundary featureName="Result review" minHeightClassName="min-h-8">
+            <CheckResult experimentId={experiment.id} />
+          </FeatureErrorBoundary>
+        )}
+      </div>
       {refresh.updated.size > 0 && (
         <p role="status" className="text-success text-sm">
           Results updated.
