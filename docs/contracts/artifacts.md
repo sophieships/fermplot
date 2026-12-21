@@ -25,21 +25,26 @@ not set the study design. The server accepts up to 256 KiB of draft JSON.
 A draft must pin `selection.condition_kind` to `planned`. Without an explicit selection,
 `Study.compare` accepts a matrix with planned assignments. It refuses recorded selections
 and matrices without planned assignments. Rebuild older drafts that lack this field.
+Draft parsing errors return `422 invalid_review_draft`. Feedback can name a recognized field,
+but never quotes the draft.
 
 Effects always uses the planned design. Review reads a saved treatment statistic's original
 condition source from its frozen selection, even when missing runs prevent replay.
-A recorded or unknown original source prevents review in either scope. A current selection
-without planned conditions also returns `409 review_conditions_unsupported`.
+A recorded or unknown original source prevents review in either scope. Saved evidence
+offers review only for a complete cohort and, for a treatment statistic, a planned source.
+A current selection without planned conditions also returns `409 review_conditions_unsupported`.
 
 The refusal sets `detail.can_preview_whole` to true only when the original source was planned and the
 whole current study still has planned conditions. The reviewer can then explicitly request
 `whole_current`. The Results summary supports recorded conditions separately.
 
 One read-only snapshot supplies the treatment statistic and the inputs to Effects. A saved
-statistic keeps its block and role limits. The fit uses the whole current study. When run
-membership differs, the default preview keeps the original selection for the statistic and
-omits the fit. Missing runs prevent replay. An explicit `whole_current` request previews
-today's membership separately.
+statistic keeps its block and role limits. The fit uses the whole current study.
+
+When run membership differs, the default preview keeps the original selection for the statistic and
+omits the fit. Missing runs prevent replay. In that case the review identifies the current
+study's condition source. An explicit `whole_current` request previews today's membership
+separately.
 
 A draft carries no original computed values. For a planned categorical design with one
 version per factor, the draft records immutable factor version IDs in export order. Each citation pairs its levels
@@ -54,10 +59,15 @@ only for unique matches on the same versions and categorical levels. Numerically
 Effects factors must also match on the fitted center and its unit. A review creates no
 saved evidence.
 
-Response history opens a separate live read. It marks the reviewed execution by
-`analysis_run_id` and includes it in the default comparison even when values match.
-If that execution is outside the page, history identifies the missing ID and waits
-for its page before comparing.
+For a run present in both a saved and a current Effects fit, review compares the sets
+of runs in its fitted unit. A change identifies the saved members. The fit alone cannot
+establish a prior replicate declaration.
+
+Response history opens a separate live read. It compares the draft or saved execution
+(`original_analysis_run_id`) with the execution seen during review (`analysis_run_id`),
+even when newer executions exist or values match. When both IDs match or the source lacks
+a pin, it compares the reviewed execution with the latest one if newer. History waits
+until the authorized run and response pages have returned both executions before comparing.
 
 ### Canonical JSON and freshness
 

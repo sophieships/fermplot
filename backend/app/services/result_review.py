@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
 from app.db.database import engine, scientific_read_session
@@ -42,11 +42,15 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
         try:
             draft = Draft.parse_bytes(request.draft_json.encode())
         except (ValueError, RecursionError) as exc:
-            raise Refusal(
-                RefusalKind.INVALID,
-                "invalid_review_draft",
-                message=f"Rebuild the draft with study.compare(). {COMPARISON_GUIDANCE}",
-            ) from exc
+            message = "Choose a valid JSON draft up to 256 KiB without duplicate fields."
+            if isinstance(exc, ValidationError):
+                location = exc.errors(include_input=False)[0]["loc"]
+                message = "Rebuild the draft with study.compare()."
+                if location == ("selection", "condition_kind"):
+                    message += f" {COMPARISON_GUIDANCE}"
+                elif location and location[0] in Draft.model_fields:
+                    message = f"Check the draft’s {location[0]} field. {message}"
+            raise Refusal(RefusalKind.INVALID, "invalid_review_draft", message=message) from exc
         selection = draft.selection
         if selection.source.experiment_id != request.experiment_id:
             raise Refusal(
@@ -168,6 +172,7 @@ def _run(row: PreparedRun, source: _Source, included: set[UUID]) -> ReviewRun:
         exclusion=exclusion,
         freshness=cell.freshness,
         reasons=list(cell.freshness_reasons),
+        original_analysis_run_id=pin.analysis_run_id if pin else None,
         analysis_run_id=cell.analysis_run_id,
         analysis_result_id=cell.analysis_result_id,
         input_manifest_id=cell.input_manifest_id,
@@ -180,39 +185,30 @@ def review_result(actor: Principal, request: DraftReview | SavedReview) -> Resul
     with scientific_read_session(engine) as db:
         source = _source(db, actor, request)
         spec = source.kpi
-        query = spec.query.model_copy(
-            update={
-                "response_ids": [spec.response_id],
-                "run_ids": None,
-                "sort_response_id": None,
-            }
-        )
-        current, _ = build_prepared_study_and_cohort(
-            db, actor, query, by_treatment=True, whole_cohort=True
-        )
+
+        def prepare(run_ids: list[UUID] | None) -> PreparedStudy:
+            query = spec.query.model_copy(
+                update={
+                    "response_ids": [spec.response_id],
+                    "run_ids": run_ids,
+                    "sort_response_id": None,
+                }
+            )
+            return build_prepared_study_and_cohort(
+                db, actor, query, by_treatment=True, whole_cohort=True
+            )[0]
+
+        current = prepare(None)
         original = set(source.original)
         outside = {row.id: row.name for row in current.rows if row.id not in original}
         missing = sorted(original.difference(current.resolved_run_ids))
-        study = None
-        if request.whole_current or not (missing or outside):
-            study = current
-        elif not missing:
+        study = current
+        if not request.whole_current and (missing or outside):
             selected = [
                 row.id for row in current.rows if row.id in original and row.membership == "home"
             ]
-            if selected:
-                study, _ = build_prepared_study_and_cohort(
-                    db,
-                    actor,
-                    query.model_copy(update={"run_ids": selected}),
-                    by_treatment=True,
-                    whole_cohort=True,
-                )
-        if (
-            study is not None
-            and not request.whole_current
-            and set(study.resolved_run_ids) != original
-        ):
+            study = prepare(selected) if selected and not missing else None
+        if study and not request.whole_current and set(study.resolved_run_ids) != original:
             raise Refusal(RefusalKind.CONFLICT, "review_selection_incomplete")
         current_kind = (study or current).selection.condition_kind
         if source.condition_kind != "planned" or current_kind != "planned":
@@ -257,7 +253,7 @@ def review_result(actor: Principal, request: DraftReview | SavedReview) -> Resul
         outside=outside,
         missing=missing,
         whole_current=request.whole_current,
-        condition_kind=study.selection.condition_kind if study else None,
+        condition_kind=current_kind,
         runs=[_run(row, source, included) for row in study.rows] if study else [],
         kpi=kpi,
         effects=effects,

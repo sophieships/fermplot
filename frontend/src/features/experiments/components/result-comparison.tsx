@@ -34,10 +34,9 @@ function fitted(response: ResponseEffects | null) {
   return fit && 'cells' in fit ? fit : null;
 }
 
-function treatmentKey(
-  versions: string[],
-  levels: (string | { center: string; unit: string | null })[]
-) {
+type Level = string | { center: string; unit: string | null };
+
+function treatmentKey(versions: string[], levels: Level[]) {
   if (
     !versions?.length ||
     versions.length !== levels.length ||
@@ -78,12 +77,8 @@ function effectsIndex(effects: ResponseEffects | null, versions: Record<string, 
         ? levels[i++]
         : { center: decimalKey(coding.center), unit: coding.unit };
     });
-    return i === levels.length
-      ? treatmentKey(
-          fit.factors.map((name) => versions[name]),
-          values
-        )
-      : null;
+    const ids = fit.factors.map((name) => versions[name]);
+    return i === levels.length ? treatmentKey(ids, values) : null;
   });
 }
 
@@ -146,9 +141,7 @@ function Scope({ review, switchScope }: { review: ResultReview; switchScope: () 
   const outside = Object.values(review.outside);
   const changed = outside.length > 0 || review.missing.length > 0;
   const changedRuns = review.runs.filter((run) => run.changes.length);
-  const changes = review.changes.map((change) =>
-    change.includes('_') ? humanizeCode(change) : change
-  );
+  const changes = review.changes.map(humanizeCode);
   if (changedRuns.length)
     changes.push(
       countLabel(changedRuns.length, 'run with changed inputs', 'runs with changed inputs')
@@ -226,25 +219,14 @@ function treatmentRows(kpi: Kpi | null, effects: ResponseEffects | null) {
       value: row.estimate,
       unit: effects?.output_unit?.symbol,
       count: row.run ? countLabel(row.units, 'unit') : 'Predicted',
-      interval:
-        interval +
-        ' · ' +
-        formatMeasurementValue(row.low) +
-        ' to ' +
-        formatMeasurementValue(row.high),
+      interval: `${interval} · ${formatMeasurementValue(row.low)} to ${formatMeasurementValue(row.high)}`,
     })),
   ];
 }
 
-function Results({
-  kpi,
-  effects,
-  title,
-}: {
-  kpi: Kpi | null;
-  effects: ResponseEffects | null;
-  title: string;
-}) {
+type ResultProps = Pick<ResultReview, 'kpi' | 'effects'> & { title: string };
+
+function Results({ kpi, effects, title }: ResultProps) {
   const rows = treatmentRows(kpi, effects);
   const fit = fitted(effects);
   return (
@@ -365,10 +347,7 @@ export default function ResultComparison({
       <div>
         <h2 className="text-lg font-semibold">{review.response_label}</h2>
         <div className="text-sm">
-          {review.experiment_name} ·{' '}
-          {review.condition_kind
-            ? humanizeCode(review.condition_kind) + ' conditions'
-            : 'No treatment conditions'}
+          {review.experiment_name} · {humanizeCode(review.condition_kind)} conditions
         </div>
       </div>
       <Scope review={review} switchScope={switchScope} />
@@ -396,7 +375,9 @@ export default function ResultComparison({
         </div>
       )}
       {review.note && <DraftNote note={review.note} review={review} />}
-      {review.runs.length > 0 && <ReviewRuns review={review} />}
+      {review.runs.length > 0 && (
+        <ReviewRuns review={review} savedUnits={fitted(savedEffects)?.units} />
+      )}
     </div>
   );
 }

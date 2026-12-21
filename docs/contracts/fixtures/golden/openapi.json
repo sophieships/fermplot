@@ -30863,15 +30863,9 @@
             "type": "array"
           },
           "condition_kind": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Condition Kind"
+            "const": "planned",
+            "title": "Condition Kind",
+            "type": "string"
           },
           "effects": {
             "anyOf": [
@@ -33272,6 +33266,18 @@
             "title": "Name",
             "type": "string"
           },
+          "original_analysis_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Analysis Run Id"
+          },
           "reasons": {
             "items": {
               "type": "string"
@@ -33318,6 +33324,7 @@
           "exclusion",
           "freshness",
           "reasons",
+          "original_analysis_run_id",
           "analysis_run_id",
           "analysis_result_id",
           "input_manifest_id",

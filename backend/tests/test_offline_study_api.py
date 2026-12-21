@@ -75,6 +75,7 @@ def test_export_to_example_to_native_previews(study, tmp_path):
         "/api/artifacts/review", json={**body, "draft_json": json.dumps(document)}
     )
     assert refused.status_code == 422
+    assert refused.json()["detail"]["message"] == "Rebuild the draft with study.compare()."
 
 
 def _planned_draft(study, *, factor_version_ids=None, **options):
@@ -94,6 +95,53 @@ def _review(study, body):
     result = study.client.post("/api/artifacts/review", json=body)
     assert result.status_code == 200, result.text
     return result.json()
+
+
+def test_reviews_keep_the_original_execution_after_two_reruns(study):
+    study.refresh(study.run_ids)
+    draft = _planned_draft(study)
+    spec = json.loads(draft["draft_json"])["requests"]["means"]["spec"]
+    saved = _detail(study, _created_artifact(study, spec))["head_materialization"]
+    run = study.run_ids[0]
+    for _ in range(2):
+        with Session(study.engine) as db, db.begin():
+            db.get_one(Run, run).data_revision += 1
+        study.refresh([run])
+
+    history = study.client.get(
+        study.root + f"/responses/{spec['response_id']}/history", params={"run_id": str(run)}
+    )
+    current, _, original = history.json()["entries"]
+    for request in (draft, {"materialization_id": saved["id"]}):
+        review = _review(study, request)
+        row = next(row for row in review["runs"] if row["run_id"] == str(run))
+        assert row["original_analysis_run_id"] == original["analysis_run_id"]
+        assert row["analysis_run_id"] == current["analysis_run_id"]
+        assert "Retained result" in row["changes"]
+
+
+def test_unavailable_original_run_keeps_the_current_condition_source(study):
+    study.refresh(study.run_ids)
+    draft = _planned_draft(study)
+    study.write("POST", f"/runs/{study.run_ids[-1]}/unassign", {"reason": "Wrong execution"})
+    review = _review(study, draft)
+    assert review["missing"] == [str(study.run_ids[-1])]
+    assert review["condition_kind"] == "planned"
+    assert review["kpi"] is None
+
+
+def test_invalid_draft_feedback_does_not_echo_file_contents(study):
+    draft = _planned_draft(study)
+    document = json.loads(draft["draft_json"])
+    document["narrative"] = [{"request": "private request"}]
+    for text, hint in [
+        (json.dumps(document), "Check the draft’s narrative field"),
+        ('{"private key": 1, "private key": 2}', "valid JSON draft"),
+    ]:
+        result = study.client.post("/api/artifacts/review", json={**draft, "draft_json": text})
+        assert result.status_code == 422
+        assert hint in result.json()["detail"]["message"]
+        assert "private" not in result.text
 
 
 @pytest.mark.parametrize("study", ["replicate-review"], indirect=True)

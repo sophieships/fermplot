@@ -37,6 +37,7 @@ export type ResponseHistoryTarget = {
   runName: string;
   responseId: string;
   responseLabel: string;
+  originalExecutionId?: string | null;
   reviewedExecutionId?: string | null;
 };
 
@@ -46,7 +47,7 @@ function publicationLabel({ publication }: ResponseHistoryEntry): string {
   return ` · Published · stale: ${publication.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'unknown reason')).join(', ')}`;
 }
 
-function executionLabel(entry: ResponseHistoryEntry, reviewedId?: string | null): string {
+function executionLabel(entry: ResponseHistoryEntry, markers: Map<string, string>): string {
   const science = entry.science;
   const display =
     'output_unit' in science
@@ -55,8 +56,8 @@ function executionLabel(entry: ResponseHistoryEntry, reviewedId?: string | null)
           dimensionless: science.spec.output.dimensionless,
         })
       : balanceDisplay(science.scalar);
-  const label = entry.analysis_run_id === reviewedId ? 'Reviewed · ' : '';
-  return `${label}${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
+  const label = markers.get(entry.analysis_run_id);
+  return `${label ? label + ' · ' : ''}${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
 }
 
 function changeLabel(path: string): string {
@@ -185,18 +186,24 @@ export function ResponseHistory({
     ).values(),
   ];
   const reviewedId = target.reviewedExecutionId;
-  const reviewed = entries.find((entry) => entry.analysis_run_id === reviewedId);
+  const originalId = target.originalExecutionId ?? reviewedId;
+  const markers = new Map<string, string>();
+  if (originalId) markers.set(originalId, 'Original');
+  if (reviewedId) markers.set(reviewedId, 'Reviewed');
+  const known = (id?: string | null) =>
+    choices.find((entry) => entry.analysis_run_id === id)?.analysis_run_id ?? '';
   const latest = offset === 0 ? entries[0] : pinnedEntries[0];
-  const to = chosen?.to ?? latest?.analysis_run_id ?? '';
-  const baseline = reviewedId && reviewedId !== to ? reviewed : entries[1];
-  const from = chosen?.from ?? baseline?.analysis_run_id ?? '';
+  const after = reviewedId && reviewedId !== originalId ? reviewedId : latest?.analysis_run_id;
+  const before = originalId && originalId !== after ? originalId : entries[1]?.analysis_run_id;
+  const to = chosen?.to ?? known(after);
+  const from = chosen?.from ?? known(before);
   function pin(pair: { from: string; to: string }) {
     setPinnedEntries(
       choices.filter(
         (entry) => entry.analysis_run_id === pair.from || entry.analysis_run_id === pair.to
       )
     );
-    if (pair.from) setChosen(pair);
+    if (pair.from && pair.to) setChosen(pair);
   }
   function page(nextOffset: number) {
     pin({ from, to });
@@ -279,10 +286,12 @@ export function ResponseHistory({
                       {reviewedId && 'Live history · '}
                       {history.data.total} retained executions
                     </p>
-                    {reviewedId && !reviewed && (
-                      <p role="status" className="text-sm break-all">
-                        Reviewed execution {reviewedId} is not on this page.
-                      </p>
+                    {Array.from(markers, ([id, label]) =>
+                      entries.some((entry) => entry.analysis_run_id === id) ? null : (
+                        <p key={id} role="status" className="text-sm break-all">
+                          {label} execution {id} is not on this page.
+                        </p>
+                      )
                     )}
                     {!entries.length && (
                       <p className="text-sm">No successful execution has been retained.</p>
@@ -290,7 +299,7 @@ export function ResponseHistory({
                     <ol className="space-y-2">
                       {entries.map((entry) => (
                         <li key={entry.analysis_run_id} className="rounded-md border p-3 text-sm">
-                          <p>{executionLabel(entry, reviewedId)}</p>
+                          <p>{executionLabel(entry, markers)}</p>
                           {entry.value_change && (
                             <p className="text-muted-foreground mt-1 text-xs">
                               Changed · {valueChangeDetail(entry.value_change)}
@@ -386,7 +395,7 @@ export function ResponseHistory({
                   </>
                 )
               )}
-              {choices.length > 1 && from && (
+              {choices.length > 1 && from && to && (
                 <section aria-label="Compare executions" className="space-y-4 border-t pt-4">
                   <h3 className="text-sm font-medium">Compare exact results</h3>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -400,7 +409,7 @@ export function ResponseHistory({
                         >
                           {choices.map((entry) => (
                             <option key={entry.analysis_run_id} value={entry.analysis_run_id}>
-                              {executionLabel(entry, reviewedId)}
+                              {executionLabel(entry, markers)}
                             </option>
                           ))}
                         </select>

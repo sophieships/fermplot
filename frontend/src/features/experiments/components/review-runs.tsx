@@ -10,14 +10,16 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { ResultReview } from '@/lib/api/endpoints/artifacts';
+import type { EffectsFit } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { ResponseHistory } from './response-history';
 
 type Run = ResultReview['runs'][number];
+type RunProps = { review: ResultReview; savedUnits?: EffectsFit['units'] };
 
-export function ReviewRuns({ review }: { review: ResultReview }) {
+export function ReviewRuns({ review, savedUnits }: RunProps) {
   const [history, setHistory] = useState<Run | null>(null);
   const { kpi, effects } = review;
   const fit = effects?.fit;
@@ -29,6 +31,7 @@ export function ReviewRuns({ review }: { review: ResultReview }) {
     )
   );
   const byRun = new Map(units.flatMap((unit) => unit.run_ids.map((id) => [id, unit] as const)));
+  const names = new Map(review.runs.map((row) => [row.run_id, row.name]));
   return (
     <section className="min-w-0 space-y-2">
       <h3 className="font-medium">
@@ -51,6 +54,7 @@ export function ReviewRuns({ review }: { review: ResultReview }) {
         <TableBody>
           {review.runs.map((row) => {
             const unit = byRun.get(row.run_id);
+            const prior = savedUnits?.find((item) => item.run_ids.includes(row.run_id))?.run_ids;
             const contributor = contributors.get(row.run_id);
             return (
               <TableRow key={row.run_id}>
@@ -84,6 +88,12 @@ export function ReviewRuns({ review }: { review: ResultReview }) {
                 <TableCell>
                   {row.replicate ? humanizeCode(row.replicate) : 'Unplanned'}
                   {row.group && ' · ' + row.group}
+                  {prior && unit && prior.toSorted().join() !== unit.run_ids.toSorted().join() && (
+                    <div className="text-warning max-w-60 text-xs whitespace-normal">
+                      Fitted unit changed · Saved with{' '}
+                      {prior.map((id) => names.get(id) ?? id).join(', ')}
+                    </div>
+                  )}
                   {row.draft_declaration && (
                     <div className="text-muted-foreground text-xs">
                       Draft · {humanizeCode(row.draft_declaration.kind)}{' '}
@@ -111,7 +121,11 @@ export function ReviewRuns({ review }: { review: ResultReview }) {
                     <details>
                       <summary className="cursor-pointer py-1">Trace</summary>
                       <div className="w-48 space-y-1 text-xs whitespace-normal">
-                        <div>Execution · {row.analysis_run_id}</div>
+                        {row.original_analysis_run_id &&
+                          row.original_analysis_run_id !== row.analysis_run_id && (
+                            <div>Original execution · {row.original_analysis_run_id}</div>
+                          )}
+                        <div>Reviewed execution · {row.analysis_run_id}</div>
                         <div>Result · {row.analysis_result_id}</div>
                         <div>Inputs · {row.input_manifest_id ?? 'Unavailable'}</div>
                         <Button size="sm" variant="outline" onClick={() => setHistory(row)}>
@@ -134,6 +148,7 @@ export function ReviewRuns({ review }: { review: ResultReview }) {
           target={{
             runId: history.run_id,
             runName: history.name,
+            originalExecutionId: history.original_analysis_run_id,
             reviewedExecutionId: history.analysis_run_id,
             responseId: review.response_id,
             responseLabel: review.response_label,

@@ -49,6 +49,8 @@ const CheckResult = dynamic(
   }
 );
 
+const PlannedSelection = z.object({ condition_kind: z.literal('planned') });
+
 const DETAIL_RENDER: EvidenceRenderOptions = {
   width: 880,
   height: EVIDENCE_CHART_HEIGHT_PX,
@@ -89,11 +91,12 @@ function SavedEvidence({
 
   return (
     <div className="space-y-4">
-      {(materialization.payload.kind === 'effects:v1' ||
-        (materialization.payload.kind === 'kpi:v1' &&
-          Array.isArray(materialization.payload.treatments))) && (
-        <CheckResult key={materialization.id} saved={materialization} />
-      )}
+      {materialization.input_manifest.selection.cohort_complete === true &&
+        (materialization.payload.kind === 'effects:v1' ||
+          (materialization.payload.kind === 'kpi:v1' &&
+            Array.isArray(materialization.payload.treatments) &&
+            PlannedSelection.safeParse(materialization.input_manifest.selection.selection)
+              .success)) && <CheckResult key={materialization.id} saved={materialization} />}
       <ArtifactEvidence
         rendering={rendered.rendering}
         render={DETAIL_RENDER}

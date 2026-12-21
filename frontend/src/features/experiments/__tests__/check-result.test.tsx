@@ -181,6 +181,77 @@ it('keeps both citations on the original factor versions after a swap', async ()
   }
 });
 
+function savedEffects(effects: ReturnType<typeof comparison>['effects']) {
+  return materializationRead({
+    input_manifest: {
+      ...materializationRead().input_manifest,
+      selection: { effects_factor_version_ids: versions },
+    },
+    payload: {
+      kind: 'effects:v1',
+      schema_version: 1,
+      capture_id: ids.manifest,
+      cause: 'artifact',
+      analysis_plan_revision: effects.analysis_plan_revision,
+      convention_version: effects.convention_version,
+      model_version: effectsPayload.model_version,
+      inputs_digest: effects.inputs_digest,
+      response: effects,
+    },
+  });
+}
+
+it('identifies changed fitted units only when both fits show their membership', async () => {
+  const review = comparison(false, 10);
+  const { effects } = review;
+  const [first, second] = effects.fit.units;
+  const pair = [ids.run, ids.secondRun];
+  const saved = savedEffects({
+    ...effects,
+    fit: { ...effects.fit, units: [{ ...first, run_ids: pair, value_count: 2 }] },
+  });
+  const runs = pair.map((run_id, index) => ({
+    run_id,
+    name: index ? 'Beta' : 'Alpha',
+    replicate: 'independent',
+    group: null,
+    draft_declaration: null,
+    block: null,
+    role: null,
+    exclusion: null,
+    freshness: 'current',
+    reasons: [],
+    original_analysis_run_id: null,
+    analysis_run_id: null,
+    analysis_result_id: null,
+    input_manifest_id: null,
+    changes: [],
+  }));
+  const show = (units: typeof effects.fit.units) => (
+    <ResultComparison
+      saved={saved}
+      review={{
+        ...review,
+        runs,
+        note: null,
+        effects: { ...effects, fit: { ...effects.fit, units } },
+      }}
+      switchScope={vi.fn()}
+    />
+  );
+  const { rerender } = await renderWithProviders(
+    show([
+      { ...first, run_ids: [ids.run] },
+      { ...second, run_ids: [ids.secondRun] },
+    ])
+  );
+  expect(screen.getAllByText(/Fitted unit changed · Saved with Alpha, Beta/)).toHaveLength(2);
+  rerender(show([{ ...first, run_ids: [...pair].reverse() }]));
+  expect(screen.queryByText(/Fitted unit changed/)).toBeNull();
+  rerender(show([]));
+  expect(screen.queryByText(/Fitted unit changed/)).toBeNull();
+});
+
 it('compares saved values across a swap only at matching levels and numeric centers', async () => {
   function mixed(reversed: boolean, value: number, current = versions, center = '1', unit = '°C') {
     const review = comparison(reversed, value, current);
@@ -193,26 +264,7 @@ it('compares saved values across a swap only at matching levels and numeric cent
     return review;
   }
   const { kpi, effects } = mixed(false, 10);
-  const saved = [
-    materializationRead({ payload: kpi }),
-    materializationRead({
-      input_manifest: {
-        ...materializationRead().input_manifest,
-        selection: { effects_factor_version_ids: versions },
-      },
-      payload: {
-        kind: 'effects:v1',
-        schema_version: 1,
-        capture_id: ids.manifest,
-        cause: 'artifact',
-        analysis_plan_revision: effects.analysis_plan_revision,
-        convention_version: effects.convention_version,
-        model_version: effectsPayload.model_version,
-        inputs_digest: effects.inputs_digest,
-        response: effects,
-      },
-    }),
-  ];
+  const saved = [materializationRead({ payload: kpi }), savedEffects(effects)];
   const show = (value: number, current = versions, center = '1', unit = '°C') => {
     const review = mixed(true, value, current, center, unit);
     return (

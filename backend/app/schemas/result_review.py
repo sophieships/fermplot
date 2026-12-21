@@ -40,6 +40,7 @@ class ReviewRun(Closed):
     exclusion: str | None
     freshness: str
     reasons: list[str]
+    original_analysis_run_id: UUID | None
     analysis_run_id: UUID | None
     analysis_result_id: UUID | None
     input_manifest_id: UUID | None
@@ -57,7 +58,7 @@ class ResultReview(Closed, ResponseModel):
     outside: dict[UUID, str]
     missing: list[UUID]
     whole_current: bool
-    condition_kind: str | None
+    condition_kind: Literal["planned"]
     runs: list[ReviewRun]
     kpi: KpiPayload | None
     effects: ResponseEffects | None
