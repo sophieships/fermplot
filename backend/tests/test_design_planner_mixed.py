@@ -38,6 +38,15 @@ def _loss(metrics, label, x="1"):
     return next(item for item in metrics.losses if item.settings == {LABEL: label, X: x})
 
 
+def test_two_labels_use_the_single_interaction_test_in_effects():
+    preview = compare_designs(_request(levels=("A", "C"), count=8), "v1")
+    [sheet] = preview.proposals
+    assert sheet.mixed is not None
+    assert sheet.mixed.columns == 4
+    assert sheet.mixed.intact.target_pointwise_power is not None
+    assert not any("pair of slopes" in warning for warning in preview.warnings)
+
+
 def test_named_comparisons_survive_independently_of_rank():
     metrics = _sheet().mixed
     assert (metrics.columns, metrics.intact.rank, metrics.intact.residual_df) == (6, 6, 6)

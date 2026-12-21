@@ -164,9 +164,13 @@ def load_snapshot(
     if set(ids) != factors.keys() or any(
         factors[axis.factor_id].kind != "numeric" for axis in request.factors
     ):
+        if any(factor.kind == "categorical" for factor in factors.values()):
+            raise invalid_design(
+                "Supply categorical labels for an initial design. "
+                "Follow-ups require numeric factors only."
+            )
         raise invalid_design(
-            "Select all active factors. Supply ranges only for numeric factors. "
-            "Follow-ups require numeric factors only."
+            "Select all active factors and supply ranges only for numeric factors."
         )
     if isinstance(request, PlannerRequest) and (category := request.categorical):
         current = factors[category.factor_id]

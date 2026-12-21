@@ -229,8 +229,9 @@ coefficient, taking shifts through 10⁻¹² as zero and breaking ties within
 
 Target standard error is σ√(cᵀM⁺c) when estimable. Assuming independent
 normal errors, power sums both noncentral t tails outside the central
-two-sided 5% test limits. Noncentrality equals `effect` divided by standard
-error. Withhold power without positive residual degrees of freedom or a finite
+two-sided 5% test limits. Divide `effect` by the coefficient SE for numeric
+designs or `contrast_size` by the full contrast SE for mixed designs to get
+the noncentrality. Withhold power without positive residual degrees of freedom or a finite
 calculation. See Montgomery, *Design and Analysis of Experiments*, eighth
 edition, chapters 3 and 10.
 
@@ -392,9 +393,10 @@ its own midpoint mean.
   of freedom and finite power. Assume a correct model and independent normal
   errors of common SD. The diagnostic pairs carry no tests, family thresholds
   or simultaneous coverage. Power excludes selection and joint success.
-  Effects adjusts comparisons across three or more labels and does not
-  report a separate test for a specific pair of slopes. The pointwise
-  calculation does not predict the power of those adjusted comparisons.
+- With two labels, the one-degree-of-freedom interaction test compares
+  the two slopes. With three or more, Effects tests the interaction as a
+  group. Adjusted label comparisons can omit the chosen pair under a
+  control or best-condition plan. Pointwise power omits those adjustments.
 - For each distinct `settings` map, `one_run` drops one replicate and
   `all_runs` drops the whole group. They coincide for a singleton. Keep
   the original columns, coding, label weights and target throughout.
