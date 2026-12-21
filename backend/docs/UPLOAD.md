@@ -90,6 +90,12 @@ CSV, plain text, or `text/tab-separated-values`. A `workbook` profile accepts an
 file that opens as a ZIP archive. If it does not open as a ZIP archive, the route
 returns `415`.
 
+For a recurring export, `source_profile_revision_id` names an approved layout and its
+channel rules. If a value header repeats or the layout cannot verify its series labels,
+the revision applies only to its reviewed file. A different file returns
+`409 source_profile_series_review_required`. Stage that file, check the series columns
+in the preview, and approve a revision for those bytes.
+
 The following errors create no data source.
 
 - The route returns `422 layout_profile_invalid` if the profile fails validation or its

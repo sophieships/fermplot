@@ -311,6 +311,7 @@ class AccountingRead(Closed, ResponseModel):
 
     total_rows: int
     preamble_rows: int
+    first_column: int
     preamble_sample: list[SourceCellRead]
     selected_sample: list[SourceCellRead]
     header_row: int

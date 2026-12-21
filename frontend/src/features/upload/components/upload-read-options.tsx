@@ -35,7 +35,7 @@ export const COMMON_TIMEZONES = [
   { value: 'Australia/Sydney', label: 'Sydney (AEST/AEDT)' },
 ];
 
-const SELECT_CLASS =
+export const SELECT_CLASS =
   'w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 
 export function UploadReadOptions({

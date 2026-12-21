@@ -382,6 +382,7 @@ export function previewAccounting(
   return {
     total_rows: 3,
     preamble_rows: 0,
+    first_column: 0,
     preamble_sample: [],
     selected_sample: [],
     header_row: 1,

@@ -25,8 +25,9 @@ from app.services.source_profile_tables import (
     read_candidate,
     reads_table,
     record_approved_tables,
+    reviewed_files,
+    revision_layout,
 )
-from app.services.source_profiles import revision_layout
 from app.services.staged_source_files import lock_staged_layouts
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers import job_queue
@@ -72,7 +73,11 @@ def _scan(db: Session, claim: JobClaim) -> tuple[LayoutProfile, str, list[UUID]]
             SourceProfileScanProgress.workspace_id == claim.workspace_id,
         )
     )
-    files = eligible_files(claim.workspace_id, layout).with_only_columns(StagedSourceFile.id)
+    files = (
+        eligible_files(claim.workspace_id, layout)
+        .where(reviewed_files(revision, layout))
+        .with_only_columns(StagedSourceFile.id)
+    )
     if after is not None:
         files = files.where(StagedSourceFile.id > after)
     return (

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.auth import assert_record_revision
 from app.core.clock import transaction_time
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile import LayoutProfile, fingerprint_layout, parse_profile
+from app.core.layout_profile import LayoutProfile, fingerprint_layout
 from app.core.sample_order import SampleOrder
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
@@ -30,7 +30,11 @@ from app.services.channel_rules import Rules, refuse_stale, revision_rules, rule
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 from app.services.source_profile_examples import Example, read_example
-from app.services.source_profile_tables import queue_approved_tables
+from app.services.source_profile_tables import (
+    queue_approved_tables,
+    requires_series_review,
+    revision_layout,
+)
 from app.services.staged_source_files import visible_staged_file
 
 PROFILE_KIND = "source_profile"
@@ -47,11 +51,6 @@ def _body(layout: LayoutProfile, rules: Rules, sample_order: SampleOrder | None)
     if sample_order is not None:
         body["sample_order"] = sample_order.value
     return canonical_bytes(body, UTF8_COMPACT).decode()
-
-
-def revision_layout(revision: SourceProfileRevision) -> LayoutProfile:
-    """Return the layout profile a revision's body holds."""
-    return parse_profile(canonical_bytes(json.loads(revision.body)["layout"], UTF8_COMPACT))
 
 
 def revision_sample_order(revision: SourceProfileRevision) -> SampleOrder | None:
@@ -158,11 +157,18 @@ def approved_revision(
     return revision
 
 
-def approved_layout(
-    db: Session, workspace_id: UUID, revision_id: UUID, *, hold: bool = False
-) -> LayoutProfile:
-    """Return the layout of the revision :func:`approved_revision` returns."""
-    return revision_layout(approved_revision(db, workspace_id, revision_id, hold=hold))
+def check_upload_revision(
+    db: Session, workspace_id: UUID, revision_id: UUID, checksum: str
+) -> SourceProfileRevision:
+    """Check the uploaded bytes against a live approval and hold it through publication."""
+    revision = approved_revision(db, workspace_id, revision_id, hold=True)
+    if revision.example_sha256 != checksum and requires_series_review(revision_layout(revision)):
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "source_profile_series_review_required",
+            message="Review the series columns and approve a revision for this file.",
+        )
+    return revision
 
 
 def check_proposal(

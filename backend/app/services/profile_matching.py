@@ -34,7 +34,8 @@ from app.schemas.source_profile_matches import (
     SourceProfileRevisionRef,
 )
 from app.services.channel_rules import revision_rules
-from app.services.source_profiles import revision_layout, revision_sample_order
+from app.services.source_profile_tables import requires_series_review, revision_layout
+from app.services.source_profiles import revision_sample_order
 from app.services.staged_source_files import TableLayout
 
 MATCHED_REVISIONS = 64
@@ -66,7 +67,7 @@ class FileMatches:
     Attributes:
         layout_fingerprint: The fingerprint of the first exact match, else of the drafted
             table; absent when there is neither.
-        matches: Exact matches, then partial ones, each by profile name.
+        matches: Exact matches and tables needing series review, then partial matches.
         limited: True when more profiles were left out than ``MATCHED_REVISIONS`` allows.
         tables: The table each exact match reads, and a delimited file's drafted table.
             Staging adds each table a workbook's sheets were surveyed to hold.
@@ -178,31 +179,30 @@ def match_staged_file(
         TableLayout(_sheet(layouts[key].container), fingerprint_layout(found.exact[key]))
         for key in exact
     }
-    reads = [
-        SourceProfileMatchRead(
-            kind="exact",
-            profile=reviewed[key].reference(),
-            sheet=_sheet(layouts[key].container),
-            known=list(found.exact[key]["header"]),
-            new=[],
-            absent=[],
-            next_revision=None,
+    reads = []
+    for key in [*exact, *_by_name(found.partial, reviewed)]:
+        layout = layouts[key]
+        adapted = found.partial.get(key)
+        candidate = layout if adapted is None else adapted.layout
+        review = (
+            candidate is not None
+            and (adapted is not None or row.sha256 != reviewed[key].revision.example_sha256)
+            and requires_series_review(candidate)
         )
-        for key in exact
-    ]
-    reads.extend(
-        SourceProfileMatchRead(
-            kind="partial",
-            profile=reviewed[key].reference(),
-            sheet=_sheet(layouts[key].container),
-            known=list(found.partial[key].known),
-            new=list(found.partial[key].new),
-            absent=list(found.partial[key].absent),
-            next_revision=_next_revision(row, reviewed[key], found.partial[key]),
-            time_unit_changes=list(found.partial[key].time_unit_changes),
+        if review and adapted is None:
+            adapted = Adaptation(layout.header.find, (), (), layout)
+        reads.append(
+            SourceProfileMatchRead(
+                kind="series_review" if review else "partial" if adapted else "exact",
+                profile=reviewed[key].reference(),
+                sheet=_sheet(layout.container),
+                known=list(adapted.known if adapted else found.exact[key]["header"]),
+                new=list(adapted.new) if adapted else [],
+                absent=list(adapted.absent) if adapted else [],
+                time_unit_changes=list(adapted.time_unit_changes) if adapted else [],
+                next_revision=_next_revision(row, reviewed[key], adapted) if adapted else None,
+            )
         )
-        for key in _by_name(found.partial, reviewed)
-    )
     drafted = None
     if draft is not None:
         drafted = fingerprint_layout(

@@ -22,6 +22,7 @@ import {
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import type { components } from '@/lib/api/generated/openapi';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -173,6 +174,121 @@ it('shows the preview limit and uploads an exact match using the loaded revision
   expect(within(await screen.findByRole('alert')).getByText('300,001')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
   expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'assay');
+});
+
+const loggerLayout: LayoutFields = {
+  target: 'timeseries',
+  header: { find: ['Timestamp', 'pH', 'Timestamp', 'pH'] },
+  columns: [
+    { role: 'time' },
+    { role: 'value', time_column: 0, series: 'A' },
+    { role: 'time' },
+    { role: 'value', time_column: 2, series: 'B' },
+  ],
+  series: { select: 'A' },
+};
+
+it('requires the series assignments and approves the preview of the corrected columns', async () => {
+  api.preview
+    .mockResolvedValueOnce(
+      previewOf({
+        accounting: previewAccounting({
+          first_column: 1,
+          preamble_sample: [
+            { row: 1, column: 2, text: 'B' },
+            { row: 1, column: 4, text: 'A' },
+          ],
+          selected_sample: [{ row: 4, column: 2, text: '7.2' }],
+        }),
+        preview_digest: 'e'.repeat(64),
+      })
+    )
+    .mockResolvedValue(
+      previewOf({
+        accounting: previewAccounting({
+          first_column: 1,
+          selected_sample: [{ row: 4, column: 4, text: '6.2' }],
+        }),
+        preview_digest: PREVIEW_DIGEST,
+      })
+    );
+  openReview([profileMatch('series_review', { layout: loggerLayout })]);
+  expect(await screen.findByText('R1C3 B')).toBeVisible();
+  expect(screen.queryByText('R4C3 7.2')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  expect(approve).toBeDisabled();
+  const first = screen.getByLabelText(/Column 3 · pH/);
+  const second = screen.getByLabelText(/Column 5 · pH/);
+  expect(first).toHaveValue('');
+  expect(second).toHaveValue('');
+  fireEvent.change(first, { target: { value: 'B' } });
+  fireEvent.change(second, { target: { value: 'B' } });
+  expect(approve).toBeDisabled();
+  fireEvent.change(second, { target: { value: 'A' } });
+  expect(await screen.findByText('R4C5 6.2')).toBeVisible();
+  fireEvent.click(approve);
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
+  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
+    { role: 'time' },
+    { role: 'value', time_column: 0, series: 'B' },
+    { role: 'time' },
+    { role: 'value', time_column: 2, series: 'A' },
+  ]);
+  expect(profiles.approve.mock.calls[0][2].preview_digest).toBe(PREVIEW_DIGEST);
+});
+
+it('keeps a reviewable duplicate header available alongside an exact match', async () => {
+  const layout: LayoutFields = {
+    header: { find: ['Time (h)', 'pH', 'pH'] },
+    columns: [
+      { role: 'time' },
+      { role: 'value', time_column: 0 },
+      { role: 'unread', reason: 'other' },
+    ],
+  };
+  openReview([
+    profileMatch('exact', { profileId: OTHER_PROFILE, name: 'Another sheet' }),
+    profileMatch('series_review', { layout }),
+  ]);
+  const choice = await screen.findByRole('radio', { name: 'Bioreactor export, revision 1' });
+  expect(choice).not.toBeChecked();
+  fireEvent.click(choice);
+  fireEvent.click(screen.getByRole('button', { name: 'Review columns' }));
+  const picker = await screen.findByRole('combobox', { name: 'pH' });
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  expect(approve).toBeDisabled();
+  fireEvent.change(picker, { target: { value: '2' } });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
+  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
+    { role: 'time' },
+    { role: 'unread', reason: 'other' },
+    { role: 'value', time_column: 0 },
+  ]);
+});
+
+it('does not offer an upload when series review exceeds the preview limit', async () => {
+  api.preview.mockRejectedValueOnce(
+    new APIError(413, 'Content Too Large', {
+      detail: {
+        code: 'preview_bound_exceeded',
+        message: 'Too many readings.',
+        bound: 'records',
+        limit: 300000,
+        found: 300001,
+      },
+    })
+  );
+  openReview([profileMatch('series_review', { layout: loggerLayout })]);
+  await screen.findByRole('alert');
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
 });
 
 it('leaves the choice between two exact matches to the person', async () => {

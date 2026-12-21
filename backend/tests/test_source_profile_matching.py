@@ -8,7 +8,13 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db.database import engine
-from app.models.domain import DataSource, IngestionJob, MeasurementType, SourceProfileRevision
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    MeasurementRaw,
+    MeasurementType,
+    SourceProfileRevision,
+)
 from app.services import profile_matching
 from tests.layout_profile_fixtures import HOURS, document, labelled, value
 from tests.unit_resolution_support import keyed
@@ -16,6 +22,7 @@ from tests.upload_fixtures import (
     _approved_revision,
     _decide,
     _ingest,
+    _plain_upload,
     _previewed,
     _profile,
     _propose,
@@ -110,7 +117,7 @@ def test_a_later_file_of_a_reviewed_layout_matches_exactly_and_ingests_under_it(
     assert inspection["layout_fingerprint"] == revision_fingerprint == source_fingerprint
 
 
-def test_preview_shows_swapped_logger_ids_beside_the_selected_columns(profiling, client):
+def test_swapped_loggers_require_column_review_before_profile_reuse(profiling, client):
     headers = profiling.session()
     layout = document(
         ["Time (h)", "pH"] * 2,
@@ -120,10 +127,17 @@ def test_preview_shows_swapped_logger_ids_beside_the_selected_columns(profiling,
     header = b"Time (h),pH,Time (h),pH\n"
     example = b"Logger ID,A,Logger ID,B\n" + header + b"0,6.1,0,7.1\n"
     swapped = b"Logger ID,B,Logger ID,A\n" + header + b"1,7.2,1,6.2\n"
-    _approved_revision(client, headers, _staged(client, headers, "first.csv", example), layout)
+    first = _staged(client, headers, "first.csv", example)
+    profile, revision = _approved_revision(client, headers, first, layout)
     later = _staged(client, headers, "later.csv", swapped)
 
-    assert _matched(_inspect(client, headers, later)) == [("exact", "Plate reader", 1)]
+    inspection = _inspect(client, headers, later)
+    assert _matched(inspection) == [("series_review", "Plate reader", 1)]
+    refused = _upload(client, headers, later, revision)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (
+        409,
+        "source_profile_series_review_required",
+    )
     evidence = _previewed(client, headers, later, layout, "UTC")["accounting"]
     assert evidence["preamble_sample"] == [
         {"row": 1, "column": 0, "text": "Logger ID"},
@@ -135,6 +149,80 @@ def test_preview_shows_swapped_logger_ids_beside_the_selected_columns(profiling,
         {"row": 3, "column": 0, "text": "1"},
         {"row": 3, "column": 1, "text": "7.2"},
     ]
+
+    reviewed = inspection["matches"][0]["next_revision"]["layout"]
+    reviewed["columns"][1]["series"] = "B"
+    reviewed["columns"][3]["series"] = "A"
+    _, new_revision = _approved_revision(client, headers, later, reviewed, profile_id=profile)
+    assert _matched(_inspect(client, headers, later)) == [("exact", "Plate reader", 2)]
+    upload = _upload(client, headers, later, new_revision)
+    assert upload.status_code == 202, upload.text
+    _ingest()
+    with Session(engine) as db:
+        values = db.scalars(
+            select(MeasurementRaw.value_numeric).where(
+                MeasurementRaw.job_id == UUID(upload.json()["job_id"])
+            )
+        )
+        assert list(values) == [6.2]
+
+
+@pytest.mark.parametrize(
+    ("one", "two", "match"),
+    [
+        ("pH A", "pH B", "exact"),
+        ("pH A01", "pH B", "series_review"),
+        ("pH A B", "pH B", "series_review"),
+        ("pH (A)", "pH (B)", "series_review"),
+        ("Left", "Right", "series_review"),
+    ],
+)
+def test_direct_reuse_requires_unambiguous_series_ids_in_value_headers(
+    profiling, client, one, two, match
+):
+    headers = profiling.session()
+    layout = document(["Time (h)", one, two], [HOURS, labelled("A"), labelled("B")], series="A")
+    header = f"Time (h),{one},{two}\n".encode()
+    example = header + b"0,6.1,7.1\n"
+    later = header + b"0,6.2,7.2\n"
+    _, revision = _approved_revision(
+        client,
+        headers,
+        _staged(client, headers, "example.csv", example),
+        layout,
+        channels={one: metric_rule("ph", "pH")} if one != "pH (A)" else {},
+    )
+    staged = _staged(client, headers, "later.csv", later)
+    assert _matched(_inspect(client, headers, staged)) == [(match, "Plate reader", 1)]
+    sent = _plain_upload(
+        client, headers=keyed(headers), content=later, source_profile_revision_id=revision
+    )
+    if match == "exact":
+        assert sent.status_code == 202, sent.text
+        _ingest()
+        return
+    assert (sent.status_code, sent.json()["detail"]["code"]) == (
+        409,
+        "source_profile_series_review_required",
+    )
+    copy = _plain_upload(
+        client, headers=keyed(headers), content=example, source_profile_revision_id=revision
+    )
+    assert copy.status_code == 202, copy.text
+
+
+def test_skipping_one_of_two_identical_headers_still_needs_series_review(profiling, client):
+    headers = profiling.session()
+    layout = document(
+        ["Time (h)", "pH", "pH"], [HOURS, value(), {"role": "unread", "reason": "other"}]
+    )
+    example = _staged(client, headers, "first.csv", b"Time (h),pH,pH\n0,7.0,6.0\n")
+    _, revision = _approved_revision(client, headers, example, layout)
+    later = _staged(client, headers, "later.csv", b"Time (h),pH,pH\n0,6.0,7.0\n")
+
+    assert _matched(_inspect(client, headers, later)) == [("series_review", "Plate reader", 1)]
+    refused = _upload(client, headers, later, revision)
+    assert refused.json()["detail"]["code"] == "source_profile_series_review_required"
 
 
 def test_two_profiles_that_read_a_file_exactly_are_both_listed_for_a_person_to_choose(

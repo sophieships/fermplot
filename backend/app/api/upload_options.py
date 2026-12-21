@@ -38,7 +38,8 @@ from app.core.vi_cell_xr import ViCellXrOptions
 from app.db.database import get_db
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.schemas.auth import Principal
-from app.services.source_profiles import revision_layout, workspace_revision
+from app.services.source_profile_tables import revision_layout
+from app.services.source_profiles import workspace_revision
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
