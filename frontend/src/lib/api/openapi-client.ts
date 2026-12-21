@@ -109,3 +109,13 @@ export function openapiConditional<P extends Route<'get'>>(
     apiClient.getConditional<Data<'get', P>>(endpoint, init)
   );
 }
+
+export function openapiVersionedPost<P extends Route<'post'>>(
+  path: P,
+  init: Init<'post', NoInfer<P>>,
+  config: RequestConfig
+) {
+  return withClient('post', path, init, config, (endpoint, init) =>
+    apiClient.requestWithEtag<Data<'post', P>>(endpoint, init)
+  );
+}
