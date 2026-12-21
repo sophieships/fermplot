@@ -6,6 +6,7 @@ lost response can be recovered by repeating the same command with the same key.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -46,6 +47,7 @@ class CommandJournal:
     """In-memory journal of draft commands for the life of one adapter process."""
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self._entries: dict[str, DraftCommand] = {}
 
     def open(self, key: str, operation: str, arguments: dict[str, Any]) -> DraftCommand:
@@ -56,32 +58,34 @@ class CommandJournal:
                 operation or with a different body; a refused command may be reissued
                 with new arguments.
         """
-        existing = self._entries.get(key)
-        if existing is not None and existing.status != "refused":
-            if existing.identity != command_identity(operation, arguments):
-                raise DraftKeyReused(key)
-            existing.attempts += 1
-            return existing
-        entry = DraftCommand(key=key, operation=operation, arguments=arguments)
-        self._entries[key] = entry
-        return entry
+        with self._lock:
+            existing = self._entries.get(key)
+            if existing is not None and existing.status != "refused":
+                if existing.identity != command_identity(operation, arguments):
+                    raise DraftKeyReused(key)
+                existing.attempts += 1
+                return existing
+            entry = DraftCommand(key=key, operation=operation, arguments=arguments)
+            self._entries[key] = entry
+            return entry
 
-    def commit(self, key: str, receipt: dict[str, Any], *, replayed: bool) -> DraftCommand:
-        """Record the receipt the API returned for a draft command."""
-        entry = self._entries[key]
-        entry.status = "committed"
-        entry.receipt = receipt
-        entry.replayed = replayed
-        entry.refusal = None
-        return entry
+    def commit(self, entry: DraftCommand, receipt: dict[str, Any], *, replayed: bool) -> None:
+        """Record the API receipt if the command still owns its key."""
+        with self._lock:
+            if self._entries.get(entry.key) is entry:
+                entry.status = "committed"
+                entry.receipt = receipt
+                entry.replayed = replayed
+                entry.refusal = None
 
-    def refuse(self, key: str, refusal: dict[str, Any]) -> DraftCommand:
-        """Record that the API refused the command, so the key may be reissued."""
-        entry = self._entries[key]
-        entry.status = "refused"
-        entry.refusal = refusal
-        return entry
+    def refuse(self, entry: DraftCommand, refusal: dict[str, Any]) -> None:
+        """Release the key if the refused command still owns it and has no receipt."""
+        with self._lock:
+            if self._entries.get(entry.key) is entry and entry.receipt is None:
+                entry.refusal = refusal
+                entry.status = "refused"
 
     def get(self, key: str) -> DraftCommand | None:
         """Return the command the key names, if this process issued it."""
-        return self._entries.get(key)
+        with self._lock:
+            return self._entries.get(key)

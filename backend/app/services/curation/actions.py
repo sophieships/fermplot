@@ -17,7 +17,25 @@ from app.services.audit_snapshots import (
     JsonValue,
 )
 from app.services.curation.points import CurationPoint
+from app.services.curation_errors import CurationConflictError
 from app.services.curation_target_identity import TargetIdentity, cell_target_identities
+
+
+def require_latest_remap(db: Session, action: CurationAction) -> None:
+    """Refuse reversal if a later applied remap owns the same source column."""
+    candidates = db.query(CurationAction).filter(
+        CurationAction.workspace_id == action.workspace_id,
+        CurationAction.action_type == "remap_metric",
+        CurationAction.status == "applied",
+        CurationAction.target_identity == action.target_identity,
+        CurationAction.created_at >= action.created_at,
+    )
+    action_order = (action.created_at, action.id)
+    if any((candidate.created_at, candidate.id) > action_order for candidate in candidates.all()):
+        raise CurationConflictError(
+            "Reverse the newer remap on this column before reversing this action.",
+            "curation_remap_superseded",
+        )
 
 
 def record_curation_action(
