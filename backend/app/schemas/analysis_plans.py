@@ -140,19 +140,19 @@ class AnalysisPlanFieldChange(ResponseModel):
     after: JsonValue
 
 
+EffectsCapacityRefusal = Literal[
+    "prepared_payload_too_large",
+    "prepared_cohort_incomplete",
+    "prepared_cohort_over_capacity",
+]
+
+
 class AnalysisPlanResultEvidence(ResponseModel):
     """Time and count of the published results of one response at the revision."""
 
     first_result_at: datetime
     result_count: int
-    effects_refusal: (
-        Literal[
-            "prepared_payload_too_large",
-            "prepared_cohort_incomplete",
-            "prepared_cohort_over_capacity",
-        ]
-        | None
-    ) = None
+    effects_refusal: EffectsCapacityRefusal | None = None
 
 
 class ControlFactor(ResponseModel):

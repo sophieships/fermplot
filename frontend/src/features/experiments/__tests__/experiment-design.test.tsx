@@ -95,44 +95,47 @@ beforeEach(() => {
     result: { kind: 'experiment', id, record_revision: '1', context_revision: '1' },
   });
 });
-it('reviews the whole control change before writing the role and reuses the reviewed batch on retry', async () => {
-  const user = userEvent.setup();
-  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
-    etag: snapshot.etag,
-    data: { total: 21, limit: 20, offset: 0, units: [plannedUnit] },
-  });
-  const control = { factor_id: factor.id, factor_name: factor.name };
-  vi.mocked(experimentDesignAPI.controlPreview).mockResolvedValue({
-    before: { status: 'identified', factors: [{ ...control, value: '28' }] },
-    after: { status: 'ambiguous', factors: [{ ...control, value: null }] },
-    changed: true,
-  });
-  vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(
-    new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
-  );
-  await renderWithProviders(<DesignUnitsPanel experimentId={id} active readOnlyReason={null} />);
-  await user.click(await screen.findByRole('button', { name: 'Edit Selected unit' }));
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'control');
-  const save = () => user.click(screen.getByRole('button', { name: 'Save changes' }));
-  await save();
-  const dialog = within(await screen.findByRole('alertdialog'));
-  expect(dialog.getByText('Temperature = 28')).toBeVisible();
-  expect(dialog.getByText(/Ambiguous/)).toBeVisible();
-  await user.click(dialog.getByRole('button', { name: 'Back to editing' }));
-  expect(experimentDesignAPI.save).not.toHaveBeenCalled();
-  await save();
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' })
-  );
-  expect(await screen.findByText('The data changed. Retry the save.')).toBeVisible();
-  await user.click(await screen.findByRole('button', { name: 'Retry saved batch' }));
-  await screen.findByText('Design changes saved.');
-  expect(experimentDesignAPI.controlPreview).toHaveBeenCalledTimes(2);
-  const [first, retry] = vi.mocked(experimentDesignAPI.save).mock.calls;
-  expect(first[2]).toEqual({ units: [{ id: plannedUnit.id, sample_role: 'control' }] });
-  expect(first[2]).toEqual(vi.mocked(experimentDesignAPI.controlPreview).mock.calls[1][1]);
-  expect(retry.slice(2, 5)).toEqual(first.slice(2, 5));
-});
+it.each(['inputs_changed', 'scientific_catalogue_changed'])(
+  'reviews the control change before writing the role and reuses the reviewed batch after %s',
+  async (code) => {
+    const user = userEvent.setup();
+    vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+      etag: snapshot.etag,
+      data: { total: 21, limit: 20, offset: 0, units: [plannedUnit] },
+    });
+    const control = { factor_id: factor.id, factor_name: factor.name };
+    vi.mocked(experimentDesignAPI.controlPreview).mockResolvedValue({
+      before: { status: 'identified', factors: [{ ...control, value: '28' }] },
+      after: { status: 'ambiguous', factors: [{ ...control, value: null }] },
+      changed: true,
+    });
+    vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', { detail: { code } })
+    );
+    await renderWithProviders(<DesignUnitsPanel experimentId={id} active readOnlyReason={null} />);
+    await user.click(await screen.findByRole('button', { name: 'Edit Selected unit' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'control');
+    const save = () => user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await save();
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByText('Temperature = 28')).toBeVisible();
+    expect(dialog.getByText(/Ambiguous/)).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Back to editing' }));
+    expect(experimentDesignAPI.save).not.toHaveBeenCalled();
+    await save();
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' })
+    );
+    expect(await screen.findByText('The data changed. Retry the save.')).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Retry saved batch' }));
+    await screen.findByText('Design changes saved.');
+    expect(experimentDesignAPI.controlPreview).toHaveBeenCalledTimes(2);
+    const [first, retry] = vi.mocked(experimentDesignAPI.save).mock.calls;
+    expect(first[2]).toEqual({ units: [{ id: plannedUnit.id, sample_role: 'control' }] });
+    expect(first[2]).toEqual(vi.mocked(experimentDesignAPI.controlPreview).mock.calls[1][1]);
+    expect(retry.slice(2, 5)).toEqual(first.slice(2, 5));
+  }
+);
 
 const unknownKinds = ['__proto__', 'ordinal'] as const;
 

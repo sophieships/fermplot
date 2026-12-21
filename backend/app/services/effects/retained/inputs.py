@@ -1,8 +1,9 @@
 """Load a study's Effects inputs and fit or predict from those values."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from operator import attrgetter
+from typing import Self
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -46,6 +47,14 @@ from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_study
 
 
+def _required_responses(
+    requested: list[UUID], optimizers: set[UUID], plan: EffectsPlan | None
+) -> list[UUID]:
+    if plan is not None and optimizers.intersection(requested):
+        return list(dict.fromkeys([*requested, *plan.response_limits]))
+    return requested
+
+
 @dataclass(frozen=True, slots=True)
 class EffectsInputs:
     """The prepared study and the choices and design inputs for its fit."""
@@ -59,6 +68,22 @@ class EffectsInputs:
     unit_symbols: Mapping[UUID, str]
     control_levels: Mapping[UUID, str]
     response_ids: tuple[UUID, ...] | None
+
+    def for_response(self, identity: UUID) -> Self:
+        """Select one response and the limit dependencies needed for its fit."""
+        by_id = {item.id: item for item in self.study.responses}
+        optimizers = {
+            item.id
+            for item in self.study.responses
+            if item.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        }
+        ids = _required_responses([identity], optimizers, self.plan)
+        responses = [by_id[key] for key in ids]
+        return replace(
+            self,
+            study=self.study.model_copy(update={"responses": responses}),
+            response_ids=(identity,),
+        )
 
     def digest(self) -> str:
         """Hash all loaded inputs, including the presentation and choice provenance."""
@@ -244,9 +269,7 @@ def load_effects_inputs(
             factor_strata={item.factor_id: item.stratum for item in document.factor_strata},
         )
     requested = selection.response_ids
-    ids = requested or list(scales)
-    if plan is not None and optimizers.intersection(ids):
-        ids = list(dict.fromkeys([*ids, *plan.response_limits]))
+    ids = _required_responses(requested or list(scales), optimizers, plan)
     study = (
         prepared
         if prepared is not None
