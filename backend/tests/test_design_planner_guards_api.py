@@ -13,9 +13,11 @@ from tests.planning_fixtures import (
     _counts,
     _design_edit,
     _execution_rows,
+    _mixed_preview,
     _planner_experiment,
     _planner_request,
     _planning_role,
+    _sizing_request,
 )
 from tests.planning_fixtures import planning as planning
 from tests.test_scientific_queries import _hold_preparation_slots
@@ -24,14 +26,18 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("mixed", [False, True])
 def test_viewer_preview_is_private_and_does_not_change_the_experiment(
-    planning, api_client, principal_factory
+    planning, api_client, principal_factory, mixed
 ):
     client, engine, actor = planning
-    experiment = _planner_experiment(client)
+    if mixed:
+        experiment, body = _mixed_preview(client)
+    else:
+        experiment = _planner_experiment(client)
+        body = _planner_request(client, experiment)
     root = f"/api/experiments/{experiment}"
     path = root + "/design-proposals/preview"
-    body = _planner_request(client, experiment)
     before = _counts(engine)
     plan = client.get(root + "/analysis-plan").json()
     etag = client.get(root).headers["ETag"]
@@ -154,3 +160,48 @@ def test_initial_search_shares_the_interactive_preparation_limit(planning):
     response = client.post(path, json=body)
     assert response.status_code == 429
     assert response.json()["detail"]["code"] == "preparation_concurrency_exceeded"
+
+
+def test_category_requires_the_latest_visible_labels_and_identity(planning):
+    client, _, _ = planning
+    experiment, body = _mixed_preview(client)
+    path = f"/api/experiments/{experiment}/design-proposals/preview"
+    category = body["categorical"]
+    first = client.post(path, json=body)
+    assert first.status_code == 200, first.text
+    _, other = _mixed_preview(client)
+    foreign = client.post(
+        path,
+        json={
+            **body,
+            "categorical": other["categorical"],
+            "term": body["term"][:1] + other["term"][1:],
+        },
+    )
+    assert foreign.status_code == 404
+    assert foreign.json() == {"detail": {"code": "not_found"}}
+    for labels in (["01", "1"], ["01", "1", "11"], ["01", "1", "10", "11"]):
+        response = client.post(path, json={**body, "categorical": {**category, "levels": labels}})
+        assert response.status_code == 422
+        assert "current" in response.json()["detail"]["message"]
+    identity = category["factor_id"]
+    change = {"id": identity, "levels": ["1", "01", "2"]}
+    assert _design_edit(client, experiment, "factors", {"factors": [change]}).status_code == 200
+    assert client.post(path, json=body).status_code == 422
+    category["levels"] = change["levels"]
+    current = client.post(path, json=body)
+    assert current.status_code == 200, current.text
+    assert current.headers["ETag"] != first.headers["ETag"]
+    assert current.json()["digest"] != first.json()["digest"]
+    retire = {"id": identity, "retire": True}
+    assert _design_edit(client, experiment, "factors", {"factors": [retire]}).status_code == 200
+    assert client.post(path, json=body).status_code == 404
+
+
+def test_sizing_refuses_an_experiment_with_a_categorical_factor(planning):
+    client, _, _ = planning
+    experiment, _ = _mixed_preview(client)
+    path = f"/api/experiments/{experiment}/design-proposals/sizing"
+    response = client.post(path, json=_sizing_request(client, experiment))
+    assert response.status_code == 422
+    assert "only numeric" in response.json()["detail"]["message"]

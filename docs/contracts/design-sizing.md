@@ -3,10 +3,14 @@
 A workspace viewer can request
 `POST /api/experiments/{experiment_id}/design-proposals/sizing`.
 Use the [initial design](design-planner.md) rules for experiment eligibility,
-factor identities, model, steps, run order, and refusals. The same private read
-limit of 16 KiB applies. The read releases its scientific snapshot before it
-takes a preparation slot and returns the strong experiment ETag. It saves
-no settings, planned units, analysis plan or results.
+numeric factor identities, model, steps, run order, and refusals.
+Sizing accepts only experiments whose active factors are all numeric.
+Use the [mixed preview](design-planner.md#mixed-design-catalog) for a fixed count
+with one categorical factor.
+
+The same private read limit of 16 KiB applies. The read releases its
+scientific snapshot before it takes a preparation slot and returns the strong
+experiment ETag. It saves no settings, planned units, analysis plan or results.
 
 ## Question
 

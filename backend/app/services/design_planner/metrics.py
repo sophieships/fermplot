@@ -49,6 +49,14 @@ def detection_power(df: int, delta: np.ndarray) -> np.ndarray:
     return stats.nct.sf(critical, df, delta) + stats.nct.sf(critical, df, -delta)
 
 
+def pointwise_power(df: int, effect: float, se: float) -> float | None:
+    """Power for a single prespecified contrast when noise can be estimated."""
+    if not df:
+        return None
+    power = float(detection_power(df, np.asarray(effect / se)))
+    return power if math.isfinite(power) else None
+
+
 class Precision:
     """Identify estimable contrasts and their standard errors from the design SVD."""
 
@@ -73,10 +81,11 @@ class Precision:
         se = noise * float(np.linalg.norm(self.weights[column]))
         if not se:
             return None, None
-        if not self.df:
-            return se, None
-        power = float(detection_power(self.df, np.asarray(effect / se)))
-        return se, power if math.isfinite(power) else None
+        return se, pointwise_power(self.df, effect, se)
+
+    def estimable(self, rows: np.ndarray) -> np.ndarray:
+        """Check contrasts against the null space even when the full fit is deficient."""
+        return np.linalg.norm(rows @ self.null, axis=1) <= TOLERANCE
 
     def aliases(
         self, x: np.ndarray, terms: list[Term], column: int
@@ -103,7 +112,7 @@ class Precision:
     ) -> tuple[float | None, float | None, float | None, float | None, float | None]:
         """Summarize the mean-response SE only over a fully estimable planning grid."""
         errors = noise * np.linalg.norm(rows @ self.weights, axis=1)
-        reportable = (errors > 0) & (np.linalg.norm(rows @ self.null, axis=1) <= TOLERANCE)
+        reportable = (errors > 0) & self.estimable(rows)
         if not reportable.all():
             return None, None, None, None, float(errors[-1]) if reportable[-1] else None
         median, p90 = np.quantile(errors, (0.5, 0.9), method="linear")

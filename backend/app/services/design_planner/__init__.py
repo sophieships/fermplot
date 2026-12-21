@@ -1,1 +1,1 @@
-"""Compare initial numeric experiment designs."""
+"""Compare initial experiment designs."""

@@ -10,6 +10,7 @@ from app.schemas.design_planner import PlannerPreview, PlannerProposal, PlannerR
 from app.services.design_planner.certificates import efficiency
 from app.services.design_planner.generate import generate
 from app.services.design_planner.metrics import design_matrix, model_terms, prediction_points, score
+from app.services.design_planner.mixed import mixed_proposals
 from app.services.design_planner.settings import (
     allowed,
     coded_value,
@@ -36,14 +37,52 @@ def _compare(request: PlannerRequest, etag: str) -> PlannerPreview:
         raise invalid_design(f"Add {-left} slots or reduce the proposed runs or reserve.")
     if request.count - request.centers < 2:
         raise invalid_design("Include at least two non-center runs.")
+    center_allowed = all(allowed(axis, middle(axis)) for axis in request.factors)
+    if request.centers and not center_allowed:
+        raise invalid_design("The center cannot be stored on this grid. Adjust limits or steps.")
+    if request.categorical:
+        if request.model == "full_quadratic" and not center_allowed:
+            raise invalid_design("Mixed quadratic layouts require storable numeric midpoints.")
+        if request.model == "full_quadratic" and len(request.factors) == 1 and not request.centers:
+            raise invalid_design("Reserve a center to estimate curvature on one numeric axis.")
+        proposals = mixed_proposals(request, request.categorical, center_allowed)
+        warnings = [
+            "Pointwise power assumes one prespecified comparison and independent runs.",
+            "Crossed layouts omit search, efficiency, alias and prediction scores.",
+        ]
+        if not proposals:
+            warnings.append("No complete crossed layout fits. Increase the non-center count.")
+    else:
+        proposals = _numeric_proposals(request, center_allowed)
+        warnings = [
+            "Searches can miss better designs. Power assumes independent runs and the stated noise."
+        ]
+        if not any(
+            item.metrics and item.metrics.rank == item.metrics.columns for item in proposals
+        ):
+            warnings.append("No sheet found supports the full model. Other designs may exist.")
+    digest = canonical_digest(
+        {
+            "experiment": etag,
+            "request": request.model_dump(mode="json"),
+            "proposals": [item.model_dump(mode="json") for item in proposals],
+        },
+        ARTIFACT_V1,
+    )
+    return PlannerPreview(
+        digest=digest,
+        remaining_capacity=left,
+        proposals=proposals,
+        warnings=warnings,
+    )
+
+
+def _numeric_proposals(request: PlannerRequest, center_allowed: bool) -> list[PlannerProposal]:
     axes = request.factors
     interaction = request.term_indices(request.interaction_factor_ids)
     term = request.term_indices(request.term)
     terms = model_terms(len(axes), request.model, interaction)
     column = 1 + terms.index(term)
-    center_allowed = all(allowed(axis, middle(axis)) for axis in axes)
-    if request.centers and not center_allowed:
-        raise invalid_design("The center cannot be stored on this grid. Adjust limits or steps.")
     interiors = [
         interior_levels(axis, single_axis=len(axes) == 1)
         if request.model == "full_quadratic"
@@ -117,22 +156,4 @@ def _compare(request: PlannerRequest, etag: str) -> PlannerPreview:
                 warnings=notes,
             )
         )
-    warnings = [
-        "Searches can miss better designs. Power assumes independent runs and the stated noise."
-    ]
-    if not any(item.metrics and item.metrics.rank == item.metrics.columns for item in proposals):
-        warnings.append("No sheet found supports the full model. Other designs may exist.")
-    digest = canonical_digest(
-        {
-            "experiment": etag,
-            "request": request.model_dump(mode="json"),
-            "proposals": [item.model_dump(mode="json") for item in proposals],
-        },
-        ARTIFACT_V1,
-    )
-    return PlannerPreview(
-        digest=digest,
-        remaining_capacity=left,
-        proposals=proposals,
-        warnings=warnings,
-    )
+    return proposals

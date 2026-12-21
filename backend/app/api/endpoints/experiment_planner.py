@@ -1,4 +1,4 @@
-"""Read-only comparison of initial quantitative experiment designs."""
+"""Read-only comparison of initial experiment designs."""
 
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from app.schemas.design_sizing import SizingRead, SizingRequest
 from app.services.analysis_plans import current_analysis_plan
 from app.services.design_planner.preview import compare_designs, invalid_design
 from app.services.design_planner.sizing import size_design
+from app.services.experiment_design import _latest_version
 from app.services.experiments import visible_experiment
 
 router = APIRouter(
@@ -46,11 +47,23 @@ def _initial_design(
             )
         )
     }
-    requested = {axis.factor_id for axis in body.factors}
+    requested = set(body.factor_ids())
     if requested - factors.keys():
         raise NotVisible()
-    if requested != factors.keys() or any(kind != "numeric" for kind in factors.values()):
-        raise invalid_design("Select all active factors. Each must be numeric.")
+    if isinstance(body, SizingRequest) and "categorical" in factors.values():
+        raise invalid_design(
+            "Sizing supports only numeric experiments. Use preview for mixed designs."
+        )
+    if requested != factors.keys() or any(factors[a.factor_id] != "numeric" for a in body.factors):
+        raise invalid_design(
+            "Select all active factors and supply ranges only for numeric factors."
+        )
+    if isinstance(body, PlannerRequest) and (category := body.categorical):
+        if factors[category.factor_id] != "categorical":
+            raise invalid_design("Choose a categorical factor for the declared labels.")
+        current = _latest_version(db, category.factor_id).levels
+        if not current or sorted(category.levels) != sorted(current):
+            raise invalid_design("Supply every current category label exactly once.")
     planned = select(ExperimentDesignUnit).where(
         ExperimentDesignUnit.workspace_id == workspace_id,
         ExperimentDesignUnit.experiment_id == experiment_id,
@@ -109,7 +122,7 @@ def preview_design(
     db: Session = Depends(get_db),
     slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> PlannerPreview:
-    """Compare initial run sheets and sensitivity to a single lost run."""
+    """Compare initial run sheets and sensitivity to lost runs."""
     etag = _prepare(db, actor, experiment_id, body, response, slot)
     return compare_designs(body, etag)
 

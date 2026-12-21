@@ -409,3 +409,17 @@ def _sizing_request(client, experiment_id, **overrides):
         "reserve": 2,
         **overrides,
     }
+
+
+def _mixed_preview(client):
+    experiment = _planner_experiment(client, ("X",))
+    category = {"name": "Label", "kind": "categorical", "position": 2, "levels": ["1", "10", "01"]}
+    saved = _design_edit(client, experiment, "factors", {"factors": [category]})
+    assert saved.status_code == 200, saved.text
+    body = _planner_request(
+        client, experiment, count=12, capacity=14, model="two_factor_interactions"
+    )
+    identity = body["factors"].pop()["factor_id"]
+    body["categorical"] = {"factor_id": identity, "levels": ["10", "01", "1"], "pair": ["01", "1"]}
+    body["term"].append(identity)
+    return experiment, body

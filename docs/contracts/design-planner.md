@@ -14,11 +14,13 @@ Use a planned experiment with no active planned units or home runs.
 Even an unbound or archived home run counts. Reference runs stay outside
 the design. An active split-plot declaration precludes this independent-run model.
 
-The request must name every active factor exactly once. All must be numeric.
+The request must name every active factor exactly once. Supply numeric axes
+in `factors`. The [mixed design catalog](#mixed-design-catalog) also accepts
+one active categorical factor in `categorical`.
 A hidden experiment or unknown, retired or foreign factor returns `404 not_found`.
 The request body limit is 16 KiB.
 
-Each factor supplies a decimal `low`, a greater `high` and an optional positive
+Each numeric axis supplies a decimal `low`, a greater `high` and an optional positive
 `step` that divides the span exactly. Steps start at the low endpoint.
 Planned factor values must fit the storage limits of 38 digits and 18 fractional
 places. Subtract the midpoint and divide by the half-range in decimal before
@@ -32,6 +34,8 @@ Require `count + reserve ≤ capacity ≤ 500`, at least two non-center runs
 and a storable joint midpoint on the grid for any centers.
 The preview withholds scores if any factor lacks two distinct values
 among the non-center runs.
+
+## Numeric designs
 
 The model includes an intercept and quantitative main effects in request order
 (X1, X2, …). The default is `main_effects`.
@@ -50,7 +54,7 @@ For a square hold the other factors at their midpoints and use the absolute gap
 between the midpoint response and the average endpoint response. The positive
 `noise` is the assumed residual standard deviation σ on the same scale.
 
-## Sheets and order
+### Sheets and order
 
 Match the requested count and center allocation to two-level factorials,
 Plackett–Burman screens, face-centered central composites and three-factor
@@ -104,7 +108,7 @@ only shuffles execution order. Each run retains its one-based `standard_order`.
 For `placement = spaced`, place m centers in n positions at zero-based
 floor((2i + 1)n / (2m)) for i from 0 through m − 1.
 
-## Precision and loss
+### Precision and loss
 
 Use singular values above the largest times machine epsilon times the larger
 dimension of X. Residual degrees of freedom equal n minus rank.
@@ -144,7 +148,7 @@ For a 3 × 3 grid at −1, 0 and 1 plus one extra center, use the full quadratic
 Independent noncentral F calculations give power 0.41710973 and worst
 single-loss power 0.27465943.
 
-## Common-pool efficiency bounds
+### Common-pool efficiency bounds
 
 Every proposal uses the union of the search grid and all nonreserved settings
 offered by any sheet. The `pool` label names the base grid and `pool_size`
@@ -173,3 +177,157 @@ downward. Withhold bounds without full rank or positive definite information.
 Also withhold them when p² times the combined design, pool and prediction
 row count exceeds 1,000,000 or p times the maximum scaled design or pool
 entry bit length exceeds 2,048.
+
+## Mixed design catalog
+
+Supply one through four numeric axes and a `categorical` object with its
+`factor_id` and all two through six current `levels` in allocation order.
+Labels are unique, exact strings. For example, `"01"` and `"1"` denote distinct
+levels. A changed label set requires a fresh request. A missing or retired
+factor has the same visibility rules as a numeric axis.
+
+Version 1 compares complete crossings of standard layouts with the labels.
+See the [NIST design catalog](https://www.itl.nist.gov/div898/handbook/pri/section3/pri33.htm)
+and [mixed factors in JMP](https://www.jmp.com/content/dam/jmp/documents/en/support/jmp161/doe-guide.pdf#page=92).
+The numeric range, capacity, reserve, center count, seed and placement rules
+above apply. Each row represents one independent unit.
+
+- `crossed_factorial` uses every numeric corner. For a quadratic, use this
+  layout only on one numeric axis and require at least one center.
+- `crossed_face_centered_ccd` uses all corners followed by positive and
+  negative axial points on two or more numeric axes.
+- `crossed_box_behnken` uses the 12 edge midpoints on three numeric axes
+  when the request includes centers.
+
+The last two layouts require all numeric midpoints to be legal and storable.
+Mixed quadratics require them too. Visit corners and edges in lexicographic
+order with the label changing fastest. Require a full non-center crossing,
+then cycle the same order to fill the non-center budget. Cycle labels from
+the start again for the reserved centers. Each center uses the exact numeric
+midpoints and one real label already present in non-center runs.
+
+Order affects the allocation when a cycle is incomplete. Shuffle execution
+only after assigning the settings. An empty proposal list means no catalog
+crossing fits the budget. Other allocations can exist.
+
+### Model and target
+
+Use the [Effects treatment rows](study-effects.md#linear-model-coding-and-model-selection)
+for the proposed settings with explicit numeric coding and an intercept.
+The reference label follows the Effects level order. For interactions include
+all two-factor products or just the selected pair, keeping every column for
+that pair. The full quadratic adds all interactions and one shared square
+per numeric axis. It has no category squares or category-specific curvature.
+
+Choose one comparison before observing responses. Supply `categorical.pair`
+exactly when `term` includes the categorical ID. Its two distinct labels give
+the first level minus the second. Hold other numeric axes at their midpoints.
+Average numeric contrasts equally across all labels, even after loss, following
+[Searle, Speed and Milliken (1980)](https://doi.org/10.1080/00031305.1980.10483031).
+
+| IDs in `term` | Signed contrast |
+| --- | --- |
+| Numeric X | High X minus low X |
+| Numeric X and Y | X change at high Y minus X change at low Y |
+| Numeric X twice | Average endpoint mean minus midpoint mean |
+| Category | First label mean minus second label mean at numeric midpoints |
+| Category and numeric X | X change for the first label minus X change for the second |
+
+For mixed designs `effect` is the magnitude of the entire contrast in the table.
+Use the same analysis scale for this difference and residual SD `noise`.
+A log-scale difference is a log ratio. Both magnitudes range from 10⁻¹⁰⁰
+through 10¹⁰⁰. With fitted rows xᵢ and signed weights wᵢ, form c = Σ wᵢ xᵢ.
+Changing the reference leaves its variance invariant since the model rows
+and contrast transform together.
+
+### Reading a mixed sheet
+
+Read `mixed` on the proposal. The numeric-only `metrics` and `efficiency` are null.
+This catalog omits exchange searches, optimality bounds, alias and variance
+inflation scores and prediction summaries. In particular, each category has
+its own midpoint mean.
+
+- `comparisons[0]` identifies the target. Its `target_points` give labels,
+  numeric codes and signed weights. Codes −1, 0 and +1 denote low, midpoint
+  and high, including model evaluations between legal steps.
+- Other comparisons diagnose estimability and precision. Empty `levels` use
+  equal label weights. One label gives its own numeric change. Two labels give
+  a directed difference. The target pair keeps its requested direction.
+  Other pairs subtract the earlier label in allocation order from the later one.
+- The `at` map fixes one numeric axis low or high for a category
+  difference. An empty map leaves all unused axes at midpoint.
+- `intact` and each loss assessment give rank, residual degrees of freedom
+  and `standard_errors` in comparison order. Use the
+  [SVD and SE rules](#precision-and-loss) with the full contrast vector c.
+  Null marks a non-estimable contrast. A contrast can survive a rank loss.
+- `target_pointwise_power` uses the two-sided 5% noncentral t test above
+  only for the prespecified target, with full rank, positive residual degrees
+  of freedom and finite power. Assume a correct model and independent normal
+  errors of common SD. The diagnostic pairs carry no tests, family thresholds
+  or simultaneous coverage. Power excludes selection and joint success.
+- For each distinct `settings` map, `one_run` drops one replicate and
+  `all_runs` drops the whole group. They coincide for a singleton. Keep
+  the original columns, coding, label weights and target throughout.
+- Read `target_support` in target point order and
+  `support_after_all_runs_lost` for the removed setting. A mean outside
+  the row space is `not_estimable`. Otherwise use the
+  [Effects support rule](study-effects.md#response-surfaces-predictions-and-confirmation-runs).
+  Every label and both global endpoints remain after one setting loss.
+  Leverage above the retained maximum times (1 + 10⁻⁹) marks
+  `hidden_extrapolation`. Other means are `tested` or `untested` according
+  to presence in the retained rows.
+
+The 128-run limit bounds each sheet to 129 SVDs including the intact fit.
+Each distinct setting costs one deletion plus a second only for repeated
+settings. At most three sheets fit, each with at most 36 model columns and
+229 comparisons. The preview saves no coding or model. Reproducing a sheet
+in Effects requires explicit numeric coding and a matching model. A selected
+single product within a larger family has no matching Effects declaration.
+
+Loss describes missing observations under fixed assumptions. For an executed
+unit with a current but missing response value, Effects omits the value and
+can refuse the full fit for rank loss. Stale or uncomputed responses withhold
+the read. An unexecuted planned setting without a contributing match can
+instead trigger `empty_cell` before fitting, even if a midpoint restores rank.
+
+### Independent reference
+
+Cross A, B and C with X at −1 and +1 twice. Fit label, X and their interaction.
+Use σ = √0.5 and effect 2 for the C minus A difference of X changes.
+The [reference tests](../../backend/tests/test_design_planner_mixed.py)
+also reorder and rename A, B and C to `"1"`, `"10"` and `"01"`.
+
+| Rows retained | Rank | Residual df | Target SE | Pointwise power |
+| --- | ---: | ---: | ---: | ---: |
+| All 12 | 6 | 6 | 1 | 0.39106067 |
+| Lose one C high | 6 | 5 | 1.11803399 | 0.30712717 |
+| Lose both C high | 5 | 5 | Unavailable | Unavailable |
+| Also include one C midpoint | 6 | 5 | 1.87082869 | 0.14158698 |
+
+Without C high or a midpoint, the B minus A change and C minus A at low
+survive. The C change and C minus A at high fail. With the midpoint,
+C high requires extrapolation. To reproduce the four cases in base R,
+use the original treatment columns, append the contrast for the rank check
+and compute power from the equivalent one-degree-of-freedom noncentral F test.
+
+```r
+d <- expand.grid(rep=1:2, x=c(-1,1), g=factor(c("A","B","C")))
+X <- model.matrix(~g*x, d)
+w <- X[12,] - X[10,] - X[4,] + X[2,]
+mid <- (X[12,] + X[10,])/2
+for (M in list(X, X[-12,], X[1:10,], rbind(X[1:10,], mid))) {
+  r <- qr(M)$rank
+  df <- nrow(M) - r
+  se <- power <- NA
+  if (qr(rbind(M, w))$rank == r) {
+    keep <- qr(M)$pivot[seq_len(r)]
+    se <- sqrt(0.5 * drop(crossprod(w[keep], solve(crossprod(M[,keep]), w[keep]))))
+    if (r == ncol(M)) power <- pf(qf(.95,1,df), 1, df, (2/se)^2, lower.tail=FALSE)
+  }
+  print(c(rank=r, df=df, se=se, power=power))
+}
+```
+
+For a one-axis quadratic with two runs at each of low, high and midpoint
+per label, set σ = 1. The curvature SE is 0.5. Removing one C midpoint
+gives 0.53708616 and removing both gives 0.61237244.
