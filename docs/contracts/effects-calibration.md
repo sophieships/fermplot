@@ -37,6 +37,16 @@ uses t₅(1 − 0.05/26) for two responses at 13 distinct settings. It applies o
 to this finite menu. R 4.4.2 gives the count references from the same draws
 using `lm.fit`, the diagonal of X(XᵀX)⁻¹Xᵀ and `qt`.
 
+To repeat the R check, export the NumPy draws with `numpy.savetxt` at its
+default precision. Write one row per trial with 15 training values followed
+by the fresh value. Stack the primary rows above the secondary rows.
+
+Read the file with `d <- as.matrix(read.table(file))`. For the 15-row design
+matrix X, use `fit <- lm.fit(X, t(d[, 1:15]))` and column residual norms
+divided by √5. Get the selected rows with
+`max.col(t(fit$fitted.values[, 1:4096]), "first")` and apply those rows to
+both responses. The future values in `d[, 16]` enter only the coverage check.
+
 ## Continuous choice and confirmation
 
 For start i use spawn keys (i, 0) for training and (i, 1) for confirmation

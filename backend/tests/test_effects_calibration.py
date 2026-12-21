@@ -100,9 +100,9 @@ def _forecast(values, setting, named, limit, column):
         assert prediction.one_sided == pytest.approx(single, abs=1e-11), "one-sided bounds"
         assert prediction.prediction == pytest.approx((mean - two, mean + two), abs=1e-11)
     for reported in (named.limit, limit):
-        assert (reported.lower, reported.upper) == declared, "declared limits"
         assert reported.bounds == pytest.approx(single, abs=1e-11)
         assert reported.verdict == expected["verdict"], "predicted verdict"
+        assert (reported.lower, reported.upper) == declared, "declared limits"
     prediction = named.prediction
     return Forecast(prediction.estimate, prediction.one_sided, prediction.prediction)
 
@@ -198,6 +198,7 @@ def test_enforcing_both_limits_moves_the_continuous_choice(selected):
     ("cubic", "second", "covers"), [(False, 0.56039539, True), (True, 2.78848462, False)]
 )
 def test_invisible_interaction_changes_only_the_confirmation(starts, cubic, second, covers):
+    assert not POINTS.prod(axis=1).any()
     study, selected = starts[0]
     observed = confirmation(0, selected.setting, cubic=cubic)
     assert observed == pytest.approx((0.47155947, second), abs=1e-5)
@@ -269,11 +270,14 @@ def test_exact_reference_rejects_common_error_in_candidate_and_named_bound(monke
         _select(training(0))
 
 
-def test_checker_rejects_changed_limit_even_if_verdict_still_passes(selected):
-    assert selected.accepted
-    relaxed = LIMITS | {SECONDARY.id: AnalysisPlanResponseLimit(response_id=SECONDARY.id, upper=3)}
+def test_checker_rejects_changed_limit_even_if_verdict_still_passes(starts):
+    _, selected = starts[1]
+    assert selected.accepted and selected.secondary.one_sided[1] < 1.2
+    stricter = LIMITS | {
+        SECONDARY.id: AnalysisPlanResponseLimit(response_id=SECONDARY.id, upper=1.8)
+    }
     with pytest.raises(AssertionError, match="declared limits"):
-        _select(training(0), replace(PLAN, response_limits=relaxed))
+        _select(training(1), replace(PLAN, response_limits=stricter))
 
 
 def test_confirmation_rejects_misreported_score(starts):
