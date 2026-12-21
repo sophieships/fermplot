@@ -2,6 +2,7 @@ import {
   type ConditionBatch,
   type ConditionKind,
   ConditionPageValuesSchema,
+  type DesignBatch,
   type FactorBatch,
   type UnitBatch,
 } from '@/lib/validation/experiment-design.schema';
@@ -104,6 +105,13 @@ export const experimentDesignAPI = {
         unit_type,
         base_unit_id,
       }))
+    ),
+  controlPreview: (id: string, body: DesignBatch, signal: AbortSignal) =>
+    openapiRequest(
+      'post',
+      '/api/experiments/{experiment_id}/analysis-plan/control-preview',
+      { body, params: { path: { experiment_id: id } } },
+      { signal }
     ),
   save: (id: string, ...[resource, body, key, etag, config = {}]: SaveArgs) => {
     const params = {

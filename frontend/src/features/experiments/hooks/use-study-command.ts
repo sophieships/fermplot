@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import type { VersionedDesign } from '@/lib/api/endpoints/experiment-design';
+import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
@@ -73,6 +73,11 @@ const diagnosticMessages: Record<string, string> = {
 
 export type RoleDiagnostic = { label: string; role: string; message: string };
 
+export type ControlReview = {
+  change: Awaited<ReturnType<typeof experimentDesignAPI.controlPreview>>;
+  decide: (save: boolean) => void;
+};
+
 type PendingCommand<TBody> = {
   body: TBody;
   key: string;
@@ -101,6 +106,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     pendingRef.current = value;
     setPendingState(value);
   }, []);
+  const [controlReview, setControlReview] = useState<ControlReview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
@@ -144,7 +150,8 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
   async function submit(
     body: TBody,
     etag: string,
-    labels: string[]
+    labels: string[],
+    designEdit?: DesignBatch
   ): Promise<VersionedDesign<T> | null> {
     if (controller.current || conflict) return null;
     if (
@@ -161,7 +168,6 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       labels,
       committed: false,
     };
-    setPending(command);
     setBusy(true);
     setError(null);
     setDiagnostics([]);
@@ -170,6 +176,23 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     const request = new AbortController();
     controller.current = request;
     try {
+      if (!pendingRef.current && designEdit) {
+        const change = await experimentDesignAPI.controlPreview(
+          experimentId,
+          designEdit,
+          request.signal
+        );
+        if (request.signal.aborted) return null;
+        if (change.changed) {
+          const accepted = await new Promise<boolean>((decide) => {
+            setControlReview({ change, decide });
+            request.signal.addEventListener('abort', () => decide(false), { once: true });
+          });
+          setControlReview(null);
+          if (!accepted || request.signal.aborted) return null;
+        }
+      }
+      setPending(command);
       if (!command.committed) {
         await write(command.body, command.key, command.etag, request.signal);
         if (!mounted.current || request.signal.aborted) return null;
@@ -215,6 +238,10 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       if (!mounted.current || request.signal.aborted) return null;
       if (isAccessRefusal(failure)) {
         deny();
+        return null;
+      }
+      if (!pendingRef.current) {
+        setError('Could not check the control. No changes were saved. Try again.');
         return null;
       }
       if (command.committed) {
@@ -331,6 +358,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
   }
   return {
     pending,
+    controlReview,
     busy,
     error,
     diagnostics,

@@ -13,6 +13,7 @@ import { ConditionDraftEditor } from '../components/condition-draft-editor';
 import { DesignConditionsPanel } from '../components/design-conditions-panel';
 import { DesignFactorsPanel } from '../components/design-factors-panel';
 import { DesignUnitPaste } from '../components/design-unit-paste';
+import { DesignUnitsPanel } from '../components/design-units-panel';
 import { ExperimentDesign } from '../components/experiment-design';
 import { UnitDraftEditor } from '../components/unit-draft-editor';
 import * as designDrafts from '../lib/design-drafts';
@@ -33,6 +34,7 @@ vi.mock(
       experimentDesignAPI: {
         factors: vi.fn(),
         catalogUnits: vi.fn(),
+        controlPreview: vi.fn(),
         save: vi.fn(),
         units: vi.fn(),
         conditions: vi.fn(),
@@ -78,6 +80,11 @@ beforeEach(() => {
   vi.mocked(experimentsAPI.get).mockReset();
   vi.mocked(experimentDesignAPI.factors).mockResolvedValue(snapshot);
   vi.mocked(experimentDesignAPI.catalogUnits).mockResolvedValue([]);
+  vi.mocked(experimentDesignAPI.controlPreview).mockResolvedValue({
+    before: { status: 'none', factors: [] },
+    after: { status: 'none', factors: [] },
+    changed: false,
+  });
   vi.mocked(experimentsAPI.get).mockResolvedValue(experiment);
   vi.mocked(experimentDesignAPI.save).mockResolvedValue({
     receipt_id: id,
@@ -88,6 +95,42 @@ beforeEach(() => {
     result: { kind: 'experiment', id, record_revision: '1', context_revision: '1' },
   });
 });
+it('reviews the whole control change before writing the role and reuses the reviewed batch on retry', async () => {
+  const user = userEvent.setup();
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    etag: snapshot.etag,
+    data: { total: 21, limit: 20, offset: 0, units: [plannedUnit] },
+  });
+  const control = { factor_id: factor.id, factor_name: factor.name };
+  vi.mocked(experimentDesignAPI.controlPreview).mockResolvedValue({
+    before: { status: 'identified', factors: [{ ...control, value: '28' }] },
+    after: { status: 'ambiguous', factors: [{ ...control, value: null }] },
+    changed: true,
+  });
+  vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(new NetworkError('Lost response'));
+  await renderWithProviders(<DesignUnitsPanel experimentId={id} active readOnlyReason={null} />);
+  await user.click(await screen.findByRole('button', { name: 'Edit Selected unit' }));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'control');
+  const save = () => user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await save();
+  const dialog = within(await screen.findByRole('alertdialog'));
+  expect(dialog.getByText('Temperature = 28')).toBeVisible();
+  expect(dialog.getByText(/Ambiguous/)).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Back to editing' }));
+  expect(experimentDesignAPI.save).not.toHaveBeenCalled();
+  await save();
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' })
+  );
+  await user.click(await screen.findByRole('button', { name: 'Retry saved batch' }));
+  await screen.findByText('Design changes saved.');
+  expect(experimentDesignAPI.controlPreview).toHaveBeenCalledTimes(2);
+  const [first, retry] = vi.mocked(experimentDesignAPI.save).mock.calls;
+  expect(first[2]).toEqual({ units: [{ id: plannedUnit.id, sample_role: 'control' }] });
+  expect(first[2]).toEqual(vi.mocked(experimentDesignAPI.controlPreview).mock.calls[1][1]);
+  expect(retry.slice(2, 5)).toEqual(first.slice(2, 5));
+});
+
 const unknownKinds = ['__proto__', 'ordinal'] as const;
 
 describe.each(unknownKinds)('factor kind %s', (unknown) => {
@@ -447,4 +490,30 @@ it('validates pasted conditions using the selected planned unit identity', async
   ]);
   expect(screen.getByRole('button', { name: 'Apply preview to draft' })).toBeEnabled();
   prepare.mockRestore();
+});
+
+it('keeps a planned value editable when the control preview fails before submission', async () => {
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    etag: snapshot.etag,
+    data: { total: 1, limit: 20, offset: 0, units: [{ ...plannedUnit, sample_role: 'control' }] },
+  });
+  vi.mocked(experimentDesignAPI.conditions).mockResolvedValue({
+    etag: snapshot.etag,
+    data: { assignments: [], total: 0, limit: 2, offset: 0 },
+  });
+  vi.mocked(experimentDesignAPI.controlPreview).mockRejectedValueOnce(new NetworkError('Offline'));
+  const user = userEvent.setup();
+  await renderWithProviders(
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+  );
+  await user.selectOptions(await screen.findByLabelText('Planned unit'), plannedUnit.id);
+  await user.click(await screen.findByRole('button', { name: 'Edit planned conditions' }));
+  const value = screen.getByLabelText(/Planned value ·/);
+  await user.type(value, '28');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText(/Could not check the control/)).toBeVisible();
+  expect(value).toBeEnabled();
+  expect(value).toHaveValue('28');
+  expect(experimentDesignAPI.save).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: 'Retry saved batch' })).toBeNull();
 });

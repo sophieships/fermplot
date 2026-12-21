@@ -16,7 +16,7 @@ import {
   runBindingLabel,
 } from '../lib/binding-drafts';
 import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
-import { BindingNewUnitFields } from './binding-new-unit-fields';
+import { BindingNewUnitFields, NewControlNotice } from './binding-new-unit-fields';
 import { BindingReview } from './binding-review';
 import { BindingRunSelection, BindingUnitSelection } from './binding-selection';
 import { DesignCommandFeedback, DesignPageNav } from './design-controls';
@@ -319,6 +319,9 @@ export function ExperimentRunBinding({
               )}
             </fieldset>
           )}
+          {drafts.some(
+            (row) => row.destination === 'new' && row.newUnit.sample_role === 'control'
+          ) && <NewControlNotice experimentId={experiment.id} />}
           <DesignCommandFeedback command={command} subject="assignments" canAccept={canAccept}>
             {latest && <BindingReview review={latest} />}
           </DesignCommandFeedback>
