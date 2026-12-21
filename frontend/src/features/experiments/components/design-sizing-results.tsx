@@ -4,7 +4,7 @@ import { countLabel } from '@/lib/count-label';
 import type { PlannerAdoption, SizedEvidence } from '../hooks/use-planner-adoption';
 import { plannerResponseLabel } from '../lib/planner-draft';
 import { ReviewButton } from './design-planner-adoption';
-import { plannerColumns, proposalLabel, SheetSettings } from './design-planner-table';
+import { plannerColumns, SheetSettings } from './design-planner-table';
 import { CountRanges, policyLabels, SizedSheet, SizingQuestion } from './design-sizing-evidence';
 
 const policies = ['intact', 'any_one_loss'] as const;
@@ -47,6 +47,7 @@ export function SizingResults({
   const {
     inputs,
     layouts,
+    count_limit,
     response_label,
     response_unit_symbol,
     algorithm_version,
@@ -67,13 +68,8 @@ export function SizingResults({
         request={inputs}
         columns={columns}
         responseLabel={responseLabel}
-        version={algorithm_version}
+        catalog={sizing}
       />
-      <div className="text-xs text-muted-foreground">
-        Catalog limit {sizing.count_limit} runs
-        {layouts.length > 0 &&
-          ` · ${Array.from(new Set(layouts.map(({ family }) => proposalLabel(family)))).join(', ')}`}
-      </div>
       {policies.map((policy) => {
         const title = policyLabels[policy];
         const { first_found: sheet, ranges, digest } = sizing[policy];
@@ -81,6 +77,8 @@ export function SizingResults({
           policy,
           request: inputs,
           proposal: sheet,
+          layouts,
+          count_limit,
           algorithm_version,
           scenarios,
           warnings,

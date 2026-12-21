@@ -21,7 +21,15 @@ type FixedEvidence = Pick<
 >;
 export type SizedEvidence = Pick<
   SizingRecord,
-  'request' | 'proposal' | 'policy' | 'warnings' | 'algorithm_version' | 'scenarios' | 'ranges'
+  | 'request'
+  | 'proposal'
+  | 'policy'
+  | 'warnings'
+  | 'algorithm_version'
+  | 'scenarios'
+  | 'ranges'
+  | 'layouts'
+  | 'count_limit'
 >;
 
 export type ReviewEvidence = (FixedEvidence | SizedEvidence) & {

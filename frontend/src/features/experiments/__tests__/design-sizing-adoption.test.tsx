@@ -57,6 +57,9 @@ it('recovers only the reviewed loss-protected allocation after a lost receipt', 
   );
   expect(dialog).toHaveTextContent('Adoption sets numeric coding.');
   expect(dialog).toHaveTextContent(/One contrast.*prediction limits.*optimum/);
+  expect(dialog).toHaveTextContent('Catalog limit 128 runs · Full factorial');
+  await user.click(within(dialog).getByText('Run count search'));
+  expect(within(dialog).getByText('13 · Met all requirements')).toBeVisible();
   const sheet = within(dialog).getByRole('table', { name: 'Settings to adopt' });
   expect(cells(within(sheet).getAllByRole('row')[1])).toEqual(['9', 'Non-center', '-1', '-1']);
   field(/Reason for adoption/, reason);
@@ -198,7 +201,11 @@ it('reads original signed equivalence and pilot assumptions from the saved decis
         },
       ],
     },
-    ranges: reference.any_one_loss.ranges,
+    ranges: [
+      { first: 5, last: 10, status: 'below_target' },
+      { first: 11, last: 12, status: 'unresolved' },
+      ...reference.any_one_loss.ranges,
+    ],
     added_unit_ids: Array.from({ length: 13 }, (_, index) => 'unit-' + index),
     preview_digest: 'f'.repeat(64),
     prior_revision_id: 'old-plan',
@@ -221,6 +228,9 @@ it('reads original signed equivalence and pilot assumptions from the saved decis
     /Independent Gaussian pilot · SD 0.5 · 6 residual df · 80% one-sided/
   );
   expect(history).toHaveTextContent(/Sizing v1/);
+  expect(history).toHaveTextContent('Catalog limit 128 runs · Full factorial');
+  expect(within(history).getByText(/11–12 · Numerically unresolved/)).toBeVisible();
+  expect(within(history).getByText(/5–10 · No listed layout met/)).toBeVisible();
   expect(within(history).getByRole('row', { name: /Pilot upper limit/ })).toHaveTextContent('91%');
   expect(within(history).getByRole('table', { name: 'Adopted settings' })).toHaveTextContent(
     'unit-12'

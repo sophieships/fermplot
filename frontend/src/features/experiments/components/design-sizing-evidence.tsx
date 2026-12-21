@@ -56,12 +56,12 @@ export function SizingQuestion({
   request,
   columns,
   responseLabel,
-  version,
+  catalog: { algorithm_version, count_limit, layouts },
 }: {
   request: SizingRead['inputs'];
   columns: PlannerColumn[];
   responseLabel: string;
-  version: number;
+  catalog: Pick<SizedEvidence, 'algorithm_version' | 'count_limit' | 'layouts'>;
 }) {
   const { term, pilot } = request;
   return (
@@ -83,8 +83,13 @@ export function SizingQuestion({
         </div>
       )}
       <div className="text-xs text-muted-foreground">
-        Sizing v{version} · One contrast under the stated model with independent Gaussian errors and
-        a common SD. No assurance for prediction limits or an optimum.
+        Sizing v{algorithm_version} · One contrast under the stated model with independent Gaussian
+        errors and a common SD. No assurance for prediction limits or an optimum.
+      </div>
+      <div className="text-xs text-muted-foreground">
+        Catalog limit {count_limit} runs
+        {layouts.length > 0 &&
+          ` · ${Array.from(new Set(layouts.map(({ family }) => proposalLabel(family)))).join(', ')}`}
       </div>
     </div>
   );

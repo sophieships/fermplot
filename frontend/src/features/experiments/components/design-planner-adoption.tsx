@@ -173,11 +173,14 @@ export function AdoptionEvidence(evidence: ReviewEvidence) {
         <>
           <SizingQuestion
             request={evidence.request}
-            version={evidence.algorithm_version}
+            catalog={evidence}
             columns={columns}
             responseLabel={responseLabel}
           />
-          <CountRanges ranges={evidence.ranges} found />
+          <details open={evidence.ranges.some(({ status }) => status === 'unresolved')}>
+            <summary className="cursor-pointer py-1 text-xs font-medium">Run count search</summary>
+            <CountRanges ranges={evidence.ranges} found={false} />
+          </details>
           <SizedSheet {...evidence} />
         </>
       ) : (
@@ -248,8 +251,8 @@ export function AdoptionDialog({
             {!!request.reserve && (
               <>
                 {' '}
-                The comparison sets aside {countLabel(request.reserve, 'slot')} for confirmation
-                without creating units or predictions.
+                The plan sets aside {countLabel(request.reserve, 'slot')} for confirmation without
+                creating units or predictions.
               </>
             )}
           </div>

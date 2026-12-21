@@ -222,7 +222,7 @@ function PlannerEditor({
           {draft.sizing && <SizingAnnouncement sizing={result?.sizing} />}
           {adoption.pending && (
             <span className="text-xs" id={recoveryReason}>
-              Select “Recover adoption” above before comparing designs again.
+              Select “Recover adoption” above before planning again.
             </span>
           )}
           <Button
