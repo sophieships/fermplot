@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import get_scientific_db
 from app.api.command_routes import run_command, run_scoped_command, versioned_command_response
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.auth import (
@@ -42,6 +43,7 @@ router = APIRouter()
 _Viewer = Annotated[Principal, Depends(require_workspace_viewer)]
 _Scientist = Annotated[Principal, Depends(require_workspace_scientist)]
 _Db = Annotated[Session, Depends(get_db)]
+_ScientificDb = Annotated[Session, Depends(get_scientific_db, scope="function")]
 _OptionalKey = Annotated[str | None, Depends(optional_idempotency_key)]
 _PRECONDITIONS = {
     **refusal_responses(
@@ -111,7 +113,7 @@ def read_vessel(
     response: Response,
     vessel_id: UUID,
     actor: _Viewer,
-    db: _Db,
+    db: _ScientificDb,
 ) -> VesselRead:
     """Read a vessel with its editable record ETag."""
     row = vessels.visible_vessel(db, active_workspace(actor).id, vessel_id)

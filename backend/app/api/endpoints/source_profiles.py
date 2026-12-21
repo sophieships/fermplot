@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
+from app.api.admission import get_scientific_db
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
@@ -296,7 +297,7 @@ def get_source_profile(
     response: Response,
     profile_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> SourceProfileRead:
     """Read one profile with every revision and its latest approved revision."""
     profile = source_profile_reads.read_profile(db, active_workspace(actor).id, profile_id)

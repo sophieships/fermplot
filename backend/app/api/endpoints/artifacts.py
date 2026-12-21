@@ -6,7 +6,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Requ
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
-from app.api.admission import PreparationSlot, admitted_preparation
+from app.api.admission import PreparationSlot, admitted_preparation, get_scientific_db
 from app.api.command_routes import (
     no_store_route,
     run_prepared_command,
@@ -231,7 +231,7 @@ def get_artifact(
     response: Response,
     artifact_id: UUID,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ArtifactDetail:
     """Read one artifact with its head definition and head evidence resolved."""
     detail = service.read_artifact(db, actor, artifact_id)
