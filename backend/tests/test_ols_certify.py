@@ -103,6 +103,8 @@ def test_saturated_or_excessive_designs_withhold_agreement(intercept_fit, rows, 
         ("x", np.ones(4)),
         ("x", np.array([[1.0], [np.nan]])),
         ("r_inv", np.eye(2)),
+        ("r_inv", np.array([[0.5]], dtype=object)),
+        ("r_inv", np.array([[0.5]], dtype=complex)),
         ("r_inv", np.array([[np.inf]])),
         ("r_inv", np.zeros((1, 1))),
     ],
@@ -110,6 +112,14 @@ def test_saturated_or_excessive_designs_withhold_agreement(intercept_fit, rows, 
 def test_invalid_design_or_inverse_cannot_verify(intercept_fit, field, matrix):
     setattr(intercept_fit, field, matrix)
     assert prediction_covariance_error_bound(intercept_fit) is None
+
+
+def test_underflow_in_column_scaling_withholds_agreement():
+    # The column norm rounds to two, so normalization loses the smallest entry.
+    x = np.array([[1.0]] * 4 + [[np.finfo(float).smallest_subnormal]])
+    fit = EffectsOLS(x, np.zeros(5), log_scale=False, test_level=0.05)
+    with np.errstate(under="ignore"):
+        assert prediction_covariance_error_bound(fit) is None
 
 
 def test_unresolved_numerical_rank_withholds_agreement(intercept_fit, monkeypatch):
