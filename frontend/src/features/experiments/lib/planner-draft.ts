@@ -2,6 +2,7 @@ import type { DesignProposalRequest } from '@/lib/api/endpoints/design-planner';
 import type { AnalysisPlanRead } from '@/lib/api/endpoints/experiment-analysis-plan';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import { scaledConditionDecimal } from '@/lib/validation/experiment-design.schema';
+import type { PlanResponse } from './analysis-plan-display';
 import { nonblank, UNIT_CAPACITY } from './design-utils';
 import { termLabel } from './effects-display';
 
@@ -11,6 +12,7 @@ export type PlannerDraft = {
   model: Model;
   interaction: string;
   term: string;
+  response: PlanResponse | undefined;
   change: string;
   noise: string;
   count: string | null;
@@ -30,6 +32,7 @@ export function initialDraft(factors: Factor[], plan: AnalysisPlanRead): Planner
     model: (supported && model) || 'main_effects',
     interaction: '',
     term: factors[0].id,
+    response: plan.response_options.find((item) => !item.retired),
     noise: '',
     change: '',
     count: null,
@@ -39,6 +42,12 @@ export function initialDraft(factors: Factor[], plan: AnalysisPlanRead): Planner
     seed: '1',
     placement: 'random',
   };
+}
+
+export function plannerResponseLabel(response: PlanResponse | undefined) {
+  if (!response) return 'Assumed response on the analysis scale';
+  const unit = response.unit_symbol ? ` (${response.unit_symbol})` : '';
+  return `${response.label}${unit} · ${response.scale === 'log' ? 'natural log' : 'raw'} scale`;
 }
 
 export function plannerTermLabel(ids: string[], factors: Factor[]) {

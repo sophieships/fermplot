@@ -155,6 +155,7 @@ function compare() {
 
 it('compares the entered count as a viewer and preserves the exact grid and run order', async () => {
   const { requests } = await openPlanner();
+  expect(screen.getByRole('group', { name: /Assumed response/ })).toBeVisible();
   fill();
   field(/Reserve for confirmation/, '2');
   field(/Run order seed/, '43');
@@ -188,6 +189,51 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
   const first = within(sheet).getAllByRole('row')[1];
   expect(within(first).getByRole('rowheader')).toHaveTextContent('1');
   expect(cells(first)).toEqual(['2', '2', '100000000.000000000000000002', 'No']);
+});
+
+it('keeps ranges but clears assumptions when the response or its units change', async () => {
+  const { client, requests } = await openPlanner();
+  const titer = { id, label: 'Titer', scale: 'raw', unit_symbol: 'g/L', retired: false } as const;
+  const yieldRate = { ...titer, id: pressure, label: 'Yield', scale: 'log', unit_symbol: '%' };
+  const queryKey = ['experiment', 'viewer', id, 'design', 'analysis-plan'];
+  client.setQueriesData(
+    { queryKey },
+    {
+      etag: snapshot.etag,
+      data: {
+        ...plan,
+        response_options: [{ ...titer, id: unit, retired: true }, titer, yieldRate],
+      },
+    }
+  );
+  const select = await screen.findByRole('combobox', { name: 'Planning response' });
+  expect(within(select).getAllByRole('option')).toHaveLength(2);
+  expect(select).toHaveDisplayValue('Titer (g/L) · raw scale');
+  fill();
+  expect(screen.getByLabelText(/Noise .*g\/L/)).toHaveValue(2);
+  compare();
+  expect(await screen.findByText(/Titer .*raw scale .*residual SD 2/)).toBeVisible();
+  field(/Planning response/, pressure);
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByLabelText(/Noise .*natural log/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Meaningful .*natural log/)).toHaveValue(null);
+  field(/Noise/, '0.2');
+  field(/Meaningful/, '0.6');
+  compare();
+  expect(await screen.findByText(/Yield .*natural log scale .*residual SD 0.2/)).toBeVisible();
+  expect(JSON.parse(String(requests[1].body))).toMatchObject({ noise: 0.2, effect: 0.3 });
+  client.setQueriesData(
+    { queryKey },
+    {
+      etag: snapshot.etag,
+      data: { ...plan, response_options: [{ ...yieldRate, unit_symbol: 'g/g' }] },
+    }
+  );
+  await screen.findByRole('group', { name: 'Yield (g/g) · natural log scale' });
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Meaningful/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Temperature Low/)).toHaveValue('1');
 });
 
 it('uses difference of differences for one interaction and the midpoint gap for a square', async () => {
@@ -322,6 +368,50 @@ it('ignores late answers after editing and clears the selection on a new preview
   expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
 });
 
+it('keeps a running comparison and selected sheet across tab switches', async () => {
+  const pending = Promise.withResolvers<Response>();
+  const { requests, user } = await openPlanner(() => pending.promise);
+  fill();
+  compare();
+  const tab = (name: string) => user.click(screen.getByRole('tab', { name }));
+  await tab('Factors');
+  expect(requests[0].signal?.aborted).toBe(false);
+  await act(async () => pending.resolve(response([proposal, { ...proposal, key: 'd_optimal' }])));
+  await tab('Planner');
+  await user.click(await screen.findByRole('radio', { name: 'D-optimal search' }));
+  await tab('Factors');
+  await tab('Planner');
+  expect(screen.getByRole('radio', { name: 'D-optimal search' })).toBeChecked();
+});
+
+it('blocks comparison during staggered reads and keeps compatible inputs', async () => {
+  const etag = `"experiment:${id}:2"`;
+  const { client, requests, rerender } = await openPlanner(() =>
+    response([proposal], requests.length === 1 ? snapshot.etag : etag)
+  );
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  const key = ['experiment', 'viewer', id, 'design'];
+  client.setQueriesData({ queryKey: [...key, 'analysis-plan'] }, { etag, data: plan });
+  await screen.findByRole('button', { name: 'Refresh design' });
+  expect(screen.queryByRole('radio')).toBeNull();
+  const button = screen.getByRole('button', { name: 'Compare designs' });
+  expect(button).toBeDisabled();
+  rerender(design({ ...experiment, record_revision: '2' }));
+  expect(button).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: [...key, 'factors'] },
+    { etag, data: { ...snapshot.data, factors, total: 2 } }
+  );
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(2);
+  expect(screen.getByLabelText(/Pressure Increment/)).toHaveValue('0.000000000000000001');
+  expect(screen.queryByRole('radio')).toBeNull();
+  compare();
+  await screen.findByRole('radio');
+});
+
 it('withdraws results on experiment and factor changes and rejects a newer preview revision', async () => {
   const { client, rerender } = await openPlanner(
     vi
@@ -387,8 +477,10 @@ it('restricts larger models to one pair and starts with room for residual error'
   expect(screen.getByLabelText('Target term')).toHaveDisplayValue('Factor 2 × Factor 11');
 });
 
-it('keeps initial comparison out of an experiment with committed planned units', async () => {
+it('restricts initial comparison to empty planned experiments', async () => {
   const { rerender } = await openPlanner();
+  rerender(design({ ...experiment, status: 'active', run_count: 0 }));
+  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
   rerender(design({ ...experiment, planned_unit_count: 1 }));
   expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Factors' })).toHaveAttribute('aria-selected', 'true');

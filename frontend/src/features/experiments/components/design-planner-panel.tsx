@@ -17,7 +17,13 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { factorUnitLabel } from '../lib/design-utils';
-import { initialDraft, plannerRequest, plannerTerms } from '../lib/planner-draft';
+import {
+  initialDraft,
+  type PlannerDraft,
+  plannerRequest,
+  plannerResponseLabel,
+  plannerTerms,
+} from '../lib/planner-draft';
 import { DesignUnavailable } from './design-controls';
 import { PlannerFields } from './design-planner-fields';
 import { PlannerResults } from './design-planner-results';
@@ -39,13 +45,15 @@ function RefreshDesign({ refresh }: { refresh: () => void }) {
 
 function PlannerEditor({
   experiment,
-  active,
+  consistent,
   factors,
   units,
   plan,
   refresh,
   onDenied,
-}: Props & {
+}: {
+  experiment: Experiment;
+  consistent: boolean;
   factors: Factor[];
   units: DesignCatalogUnit[];
   plan: AnalysisPlanRead;
@@ -53,7 +61,24 @@ function PlannerEditor({
   onDenied: () => void;
 }) {
   const [draft, setDraft] = useState(() => initialDraft(factors, plan));
-  const current = active
+  const responses = plan.response_options.filter((item) => !item.retired);
+  const response = responses.find((item) => item.id === draft.response?.id) ?? responses[0];
+  function update(patch: Partial<PlannerDraft>) {
+    const next = { ...draft, ...patch };
+    if (!plannerTerms(factors, next).terms.includes(next.term)) next.term = factors[0].id;
+    if (draft.term !== next.term) next.change = '';
+    if (
+      draft.response?.id !== next.response?.id ||
+      draft.response?.scale !== next.response?.scale ||
+      draft.response?.unit_symbol !== next.response?.unit_symbol
+    ) {
+      next.noise = '';
+      next.change = '';
+    }
+    setDraft(next);
+  }
+  if (response !== draft.response) update({ response });
+  const current = consistent
     ? { draft, etag: experimentEtag(experiment), context: experiment.context_revision }
     : null;
   const preview = useMatchingPreview(current, async (input, signal) => {
@@ -71,15 +96,7 @@ function PlannerEditor({
   });
   const result = preview.result;
   if (result?.denied) return <DesignUnavailable onDenied={onDenied} />;
-  if (result?.changed)
-    return (
-      <RefreshDesign
-        refresh={() => {
-          preview.discard();
-          refresh();
-        }}
-      />
-    );
+  if (result?.changed) return <RefreshDesign refresh={refresh} />;
   return (
     <section aria-label="Run planner" className="@container min-w-0 space-y-4 text-sm">
       <h3 className="font-medium">Compare initial designs</h3>
@@ -94,18 +111,12 @@ function PlannerEditor({
           factors={factors}
           units={units}
           draft={draft}
-          update={(patch) => {
-            const next = { ...draft, ...patch };
-            if (!plannerTerms(factors, next).terms.includes(next.term)) next.term = factors[0].id;
-            if (draft.term !== next.term) next.change = '';
-            setDraft(next);
-          }}
+          responses={responses}
+          update={update}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-          <span className="text-muted-foreground text-xs">
-            Compare designs at the run count you enter. No planned units are saved.
-          </span>
-          <Button type="submit" disabled={preview.busy}>
+        {!consistent && <RefreshDesign refresh={refresh} />}
+        <div className="flex justify-end border-t pt-3">
+          <Button type="submit" disabled={!consistent || preview.busy}>
             {preview.busy ? 'Comparing designs…' : 'Compare designs'}
           </Button>
         </div>
@@ -120,6 +131,7 @@ function PlannerEditor({
           key={result.data.digest}
           preview={result.data}
           request={result.request}
+          responseLabel={plannerResponseLabel(response)}
           factors={factors}
           units={units}
         />
@@ -167,11 +179,6 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
         The analysis plan specifies a split plot. This comparison requires independent runs.
       </p>
     );
-  if (
-    definitions.data.etag !== experimentEtag(experiment) ||
-    plan.data.etag !== definitions.data.etag
-  )
-    return <RefreshDesign refresh={refresh} />;
   const units = catalog.data;
   const labels = factors.map(({ active_version }) => factorUnitLabel(active_version, units));
   if (
@@ -194,7 +201,10 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
     <PlannerEditor
       key={JSON.stringify([experiment.id, factors, labels, document?.effects_model])}
       experiment={experiment}
-      active={active}
+      consistent={
+        definitions.data.etag === experimentEtag(experiment) &&
+        plan.data.etag === definitions.data.etag
+      }
       factors={factors}
       units={units}
       plan={plan.data.data}

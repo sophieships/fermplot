@@ -2,9 +2,11 @@ import { useId } from 'react';
 import { Input } from '@/components/ui/input';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
+import type { PlanResponse } from '../lib/analysis-plan-display';
 import { designSelectClass, factorUnitLabel, UNIT_CAPACITY } from '../lib/design-utils';
 import {
   type PlannerDraft,
+  plannerResponseLabel,
   plannerTermLabel,
   plannerTerms,
   planningContrast,
@@ -67,8 +69,10 @@ function FactorSettings({ factors, units, draft, update }: Fields) {
 const grid = 'grid min-w-0 items-end gap-3 @min-[28rem]:grid-cols-2 @min-[44rem]:grid-cols-3';
 const group = 'min-w-0 border-t pt-2 [&_legend]:pr-2 [&_legend]:font-medium';
 
-export function PlannerFields(props: Fields) {
-  const { draft, factors, update } = props;
+export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
+  const { draft, factors, responses, update } = props;
+  const unit = draft.response?.scale === 'log' ? 'natural log' : draft.response?.unit_symbol;
+  const suffix = unit ? ` · ${unit}` : '';
   const { terms, pairs } = plannerTerms(factors, draft);
   const wholeFamily = factors.length <= 6;
   const contrastId = useId();
@@ -169,18 +173,38 @@ export function PlannerFields(props: Fields) {
         </label>
       </div>
       <fieldset className={group}>
-        <legend>Response on the analysis scale</legend>
+        <legend className="max-w-full wrap-anywhere">
+          {responses.length > 1 ? 'Planning response' : plannerResponseLabel(draft.response)}
+        </legend>
+        {responses.length > 1 && (
+          <label className="mb-3 block space-y-1">
+            <span className="sr-only">Planning response</span>
+            <select
+              className={designSelectClass}
+              value={draft.response?.id}
+              onChange={(event) =>
+                update({ response: responses.find((item) => item.id === event.target.value) })
+              }
+            >
+              {responses.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {plannerResponseLabel(item)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className={grid}>
-          {numberField('noise', 'Noise (residual SD)', 0, 1e100, 'any')}
+          {numberField('noise', `Noise (residual SD)${suffix}`, 0, 1e100, 'any')}
           {numberField(
             'change',
-            `Meaningful ${contrast.label}`,
+            `Meaningful ${contrast.label}${suffix}`,
             0,
             contrast.divisor * 1e100,
             'any'
           )}
           <label className="min-w-0 space-y-1">
-            <span>Coded coefficient magnitude</span>
+            <span>Coded coefficient magnitude{suffix}</span>
             <output className="flex min-h-9 items-center rounded-md bg-muted px-3 py-1 font-mono wrap-anywhere">
               {change > 0
                 ? contrast.divisor === 1

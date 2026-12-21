@@ -128,9 +128,11 @@ function measure(value: number | null) {
 function ComparisonDetails({
   proposals,
   quadratic,
+  responseLabel,
 }: {
   proposals: Proposal[];
   quadratic: boolean;
+  responseLabel: string;
 }) {
   const shared = proposals.find(({ efficiency }) => efficiency)?.efficiency;
   const summary =
@@ -139,8 +141,8 @@ function ComparisonDetails({
     <>
       <details className="space-y-2">
         <summary className={summary}>Coefficient and mean-response precision</summary>
-        <div className="text-muted-foreground text-xs">
-          Standard errors (SE) on the analysis scale. Fitted means exclude future run noise. The
+        <div className="text-muted-foreground text-xs wrap-anywhere">
+          Standard errors (SE) · {responseLabel}. Fitted means exclude future run noise. The
           prediction grid gives equal weight to the corners
           {quadratic ? ', center and distinct axial points' : ' and center'}, even between
           increments.
@@ -253,11 +255,13 @@ function ComparisonDetails({
 export function PlannerResults({
   preview,
   request,
+  responseLabel,
   factors,
   units,
 }: {
   preview: DesignProposalPreview;
   request: DesignProposalRequest;
+  responseLabel: string;
   factors: Factor[];
   units: DesignCatalogUnit[];
 }) {
@@ -284,8 +288,8 @@ export function PlannerResults({
         </span>
       </div>
       <div className="wrap-anywhere">
-        {target} · {contrast.label} {request.effect * contrast.divisor} · residual SD{' '}
-        {request.noise} · two-sided 5% test
+        {responseLabel} · {target} · {contrast.label} {request.effect * contrast.divisor} · residual
+        SD {request.noise} · two-sided 5% test
       </div>
       <ul className="space-y-1 text-xs">
         {preview.warnings.map((warning) => (
@@ -332,7 +336,11 @@ export function PlannerResults({
               </tr>
             ))}
           </PlannerTable>
-          <ComparisonDetails proposals={proposals} quadratic={request.model === 'full_quadratic'} />
+          <ComparisonDetails
+            proposals={proposals}
+            quadratic={request.model === 'full_quadratic'}
+            responseLabel={responseLabel}
+          />
           <h4 className="border-t pt-3 font-medium">Run sheet · {proposalLabel(sheet.key)}</h4>
           <PlannerTable
             key={sheet.key}
