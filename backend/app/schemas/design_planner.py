@@ -1,10 +1,10 @@
 """Requests and reproducible comparisons for quantitative experiment designs."""
 
 from decimal import Decimal, localcontext
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.analysis_plans import EffectsModel
@@ -93,6 +93,11 @@ class PlannerRequest(PlannerDesign):
     effect: FiniteNumber = Field(gt=0, le=1e100)
     count: JsonInteger = Field(ge=1, le=128, strict=True)
     centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
+    response_id: UUID | None = None
+    block_label: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
 
     @model_validator(mode="after")
     def check_centers(self) -> Self:
@@ -116,8 +121,8 @@ class PlannerMetrics(ResponseModel):
     columns: int
     residual_df: int
     estimable: bool
-    worst_loss_estimable: bool
-    worst_loss_full_rank: bool
+    worst_loss_estimable: bool | None
+    worst_loss_full_rank: bool | None
     standard_error: FiniteFloat | None
     power: FiniteFloat | None
     worst_loss_power: FiniteFloat | None
@@ -152,7 +157,10 @@ class PlannerProposal(ResponseModel):
     runs: list[PlannerRun]
     metrics: PlannerMetrics | None
     warnings: list[str]
-    algorithm_version: int = 3
+    shared_settings: int
+    alternative_phase: PlannerMetrics | None
+    alternative_label: str | None
+    algorithm_version: int = 4
     efficiency: PlannerEfficiency | None = None
 
 
@@ -160,6 +168,14 @@ class PlannerPreview(ResponseModel):
     """A comparison pinned to one snapshot of the study and all planner inputs."""
 
     digest: Digest
+    existing_count: int
+    contributing_count: int
+    pending_unit_ids: list[UUID]
+    missing_unit_ids: list[UUID]
+    missing_settings: list[dict[UUID, str]]
+    response_scale: Literal["raw", "log"] | None
+    prediction_block: str | None
+    baseline: PlannerMetrics | None
     remaining_capacity: int
     proposals: list[PlannerProposal]
     warnings: list[str]

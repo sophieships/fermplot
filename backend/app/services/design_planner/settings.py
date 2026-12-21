@@ -1,5 +1,6 @@
 """Exact natural settings and reproducible run order for experimental designs."""
 
+from collections.abc import Collection
 from decimal import Decimal
 from random import Random
 
@@ -52,9 +53,10 @@ def interior_levels(axis: PlannerFactor, *, single_axis: bool) -> dict[float, De
     }
 
 
-def run_sheet(request: PlannerDesign, rows: list[tuple[Decimal, ...]]) -> list[PlannerRun]:
-    """Randomize proposed rows, spacing exact joint centers when requested."""
-    origin = tuple(middle(axis) for axis in request.factors)
+def run_sheet(
+    request: PlannerDesign, rows: list[tuple[Decimal, ...]], center_orders: Collection[int]
+) -> list[PlannerRun]:
+    """Space designated centers separately from treatments repeated at the same values."""
     result = []
     for index, row in enumerate(rows, 1):
         result.append(
@@ -64,7 +66,7 @@ def run_sheet(request: PlannerDesign, rows: list[tuple[Decimal, ...]]) -> list[P
                     axis.factor_id: study_level_label(value)
                     for axis, value in zip(request.factors, row, strict=True)
                 },
-                center=row == origin,
+                center=index in center_orders,
             )
         )
     Random(request.seed).shuffle(result)
