@@ -6,7 +6,9 @@ import type {
   RunEventSummary,
 } from '@/lib/api/endpoints/runs';
 import { gapAwareSeries } from '@/lib/chart-rules';
+import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatCount } from '@/lib/format-number';
 import { formatTimestampIn } from '@/lib/format-timestamp';
 import {
   assignRunColorSlots,
@@ -400,6 +402,10 @@ const FRAME_LABELS: Record<SeriesEvidence['frame'], string> = {
   absolute: 'Clock time',
 };
 
+function retainedPointLabel(payload: SeriesPayload): string {
+  return `${formatCount(payload.retained_point_count)} of ${countLabel(payload.original_point_count, 'eligible point')}`;
+}
+
 export function seriesFacts(payload: SeriesPayload): RenderFact[] {
   const frames = [...new Set(payload.series.map((series) => FRAME_LABELS[series.frame]))];
   const units = [
@@ -423,7 +429,7 @@ export function seriesFacts(payload: SeriesPayload): RenderFact[] {
     { label: 'Quality filter', value: payload.quality_filter.join(', ') },
     {
       label: 'Points',
-      value: `${payload.retained_point_count} retained of ${payload.original_point_count}, ${payload.excluded_point_count} excluded`,
+      value: `${retainedPointLabel(payload)} retained`,
     },
     {
       label: 'Process phases',
@@ -454,16 +460,9 @@ export function seriesNotices(payload: SeriesPayload): RenderNotice[] {
   }
   if (payload.excluded_point_count > 0) {
     notices.push({
-      code: 'points_excluded',
-      status: cautionStatus('Excluded'),
-      message: `${payload.excluded_point_count} of ${payload.original_point_count} observations were excluded by the quality filter or the requested interval.`,
-    });
-  }
-  if (payload.retained_point_count < payload.original_point_count - payload.excluded_point_count) {
-    notices.push({
       code: 'reduced',
       status: neutralStatus('Reduced'),
-      message: `The chart draws ${payload.retained_point_count} points reduced by ${payload.reduction_algorithm} v${payload.reduction_version}; every scientific value was computed before this reduction.`,
+      message: `Downsampling with ${payload.reduction_algorithm} v${payload.reduction_version} retained ${retainedPointLabel(payload)} and omitted ${formatCount(payload.excluded_point_count)}.`,
     });
   }
   for (const missing of payload.missing_series) {
