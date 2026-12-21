@@ -1,9 +1,25 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { testQueryWrapper } from '@/__tests__/query-client';
+import { renderAt } from '@/__tests__/memory-router';
+import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { EffectsPredict } from '../components/results-effects-predict';
+import StudyEffectsPanel from '../components/study-effects-panel';
+import { experiment } from './study-results-fixtures';
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { role: 'scientist' } },
+  }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: (name: string) => name === 'experiments.design.write',
+    retains: () => false,
+  }),
+}));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -142,6 +158,51 @@ function candidateEffects() {
   ];
   return { effects, response, limited, fit, prediction };
 }
+
+it('keeps the entered setting but withdraws confirmation after an unrelated study edit', async () => {
+  const { effects, response, fit, prediction } = candidateEffects();
+  for (const item of effects.responses) item.choices = [];
+  fit.cells = [];
+  fit.candidates = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      if (String(input).endsWith('/effects')) return Response.json(effects);
+      return Response.json(
+        {
+          response_id: response.response_id,
+          inputs_digest: response.inputs_digest,
+          prediction,
+          confirmation: { review_digest: 'c'.repeat(64) },
+        },
+        { headers: { etag: `"experiment:${experiment.id}:${effects.record_revision}"` } }
+      );
+    })
+  );
+  const client = createTestQueryClient();
+  await renderAt('/', <StudyEffectsPanel experiment={experiment} />, {
+    wrapper: testQueryWrapper(client),
+  });
+  const user = userEvent.setup();
+  const temperature = await screen.findByLabelText('Temperature (°C)');
+  await user.clear(temperature);
+  await user.type(temperature, '30.2');
+  await user.selectOptions(screen.getByLabelText('IPTG'), '0.5');
+  await user.selectOptions(screen.getByLabelText('Block'), 'B2');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  const review = { name: 'Review confirmation run' };
+  expect(await screen.findByRole('button', review)).toBeVisible();
+
+  effects.record_revision = '8';
+  await act(() => client.refetchQueries());
+  await waitFor(() => expect(screen.queryByText('Estimate 6.8 g/L')).toBeNull());
+  expect(screen.queryByRole('button', review)).toBeNull();
+  expect(screen.getByLabelText('Temperature (°C)')).toHaveDisplayValue('30.2');
+  expect(screen.getByLabelText('IPTG')).toHaveDisplayValue('0.5');
+  expect(screen.getByLabelText('Block')).toHaveDisplayValue('B2');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  expect(await screen.findByRole('button', review)).toBeVisible();
+});
 
 it('checks the edited settings against the objective and each limited response', async () => {
   const { effects, response, limited, fit, prediction } = candidateEffects();

@@ -93,9 +93,14 @@ def _model_units(
         Run.workspace_id == experiment.workspace_id,
         Run.experiment_id == experiment.id,
     )
-    if isinstance(request, SizingRequest):
+    if isinstance(request, SizingRequest) or request.categorical is not None:
         occupied = db.execute(select(planned.exists() | runs.exists())).scalar_one()
         if experiment.status != ExperimentStatus.PLANNED or occupied:
+            if isinstance(request, PlannerRequest):
+                raise invalid_design(
+                    "Follow-ups require numeric factors only. Mixed designs require a planned "
+                    "experiment without active planned units or home runs."
+                )
             raise invalid_design(
                 "Use a planned experiment without active planned units or home runs."
             )
@@ -133,7 +138,7 @@ def load_snapshot(
     experiment = visible_experiment(db, workspace_id, experiment_id)
     etag = versioned_etag("experiment", experiment_id, experiment.record_revision)
     factors = {item.factor_id: item for item in db.scalars(active_factor_versions(experiment))}
-    ids = [axis.factor_id for axis in request.factors]
+    ids = request.factor_ids()
     if set(ids) - factors.keys():
         raise NotVisible()
     response_id = request.response_id if isinstance(request, PlannerRequest) else None
@@ -150,15 +155,38 @@ def load_snapshot(
         )
         if scale is None:
             raise NotVisible()
-    if set(ids) != factors.keys() or any(item.kind != "numeric" for item in factors.values()):
-        raise invalid_design("Select all active factors. Each must be numeric.")
+    if isinstance(request, SizingRequest) and any(
+        factor.kind == "categorical" for factor in factors.values()
+    ):
+        raise invalid_design(
+            "Sizing supports only numeric experiments. Use preview for mixed designs."
+        )
+    if set(ids) != factors.keys() or any(
+        factors[axis.factor_id].kind != "numeric" for axis in request.factors
+    ):
+        if any(factor.kind == "categorical" for factor in factors.values()):
+            raise invalid_design(
+                "Supply categorical labels for an initial design. "
+                "Follow-ups require numeric factors only."
+            )
+        raise invalid_design(
+            "Select all active factors and supply ranges only for numeric factors."
+        )
+    if isinstance(request, PlannerRequest) and (category := request.categorical):
+        current = factors[category.factor_id]
+        if current.kind != "categorical":
+            raise invalid_design("Choose a categorical factor for the declared labels.")
+        if not current.levels or sorted(category.levels) != sorted(current.levels):
+            raise invalid_design("Supply every current category label exactly once.")
     existing, eligible = _model_units(db, experiment, request)
     plan = current_analysis_plan(db, experiment)
     codings = plan.factor_codings if plan is not None else ()
     if any(item.stratum and item.factor_id in ids for item in codings):
         raise invalid_design("A split-plot analysis plan requires a separate whole-plot design.")
     categories = {item.factor_id for item in codings if item.coding == "categories"}
-    categorical = tuple(factors[i].name for i in ids if i in categories)
+    categorical = tuple(
+        factors[axis.factor_id].name for axis in request.factors if axis.factor_id in categories
+    )
     if not eligible:
         if existing or experiment.status != ExperimentStatus.PLANNED:
             raise invalid_design("A follow-up requires an existing treatment or control.")

@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import {
   responseSaveReceipt as receipt,
+  selectedMetricFixture,
   yieldResponseDefinition,
 } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/__tests__/test-utils';
@@ -13,12 +14,12 @@ import {
   experimentResponsesAPI,
   type ScalarResponseDefinition as ResponseDefinition,
 } from '@/lib/api/endpoints/experiment-responses';
-import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { ExperimentResponses } from '../components/experiment-responses';
+import { ids, spec as peakSpec } from './study-results-fixtures';
 
 const access = vi.hoisted(() => ({ write: true }));
 vi.mock(
@@ -77,11 +78,9 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-const id = 'ffffffff-1111-4222-8333-444444444444';
-const metric = 'aaaaaaaa-1111-4222-8333-444444444444';
-const unit = 'bbbbbbbb-1111-4222-8333-444444444444';
+const { experiment: id, metric, unit } = ids;
 const definition: ResponseDefinition = {
-  id: 'eeeeeeee-1111-4222-8333-444444444444',
+  id: ids.response,
   label: 'Peak titer',
   position: 1,
   objective: 'target',
@@ -93,24 +92,9 @@ const definition: ResponseDefinition = {
   quantity: null,
   retired_at: null,
   active_spec: {
-    id: 'dddddddd-1111-4222-8333-444444444444',
+    id: ids.specVersion,
     version: 2,
-    spec: {
-      schema_version: 1,
-      input: {
-        metric_id: metric,
-        source_kind: 'measurements',
-        acquisition_selection: { policy: 'unique_eligible_acquisition:v1' },
-        assay_method: null,
-      },
-      selection: {
-        window: { kind: 'all' },
-        quality: ['good'],
-        missing_policy: 'no_result_with_reason',
-      },
-      calculation: { method: 'max:v1', parameters: {} },
-      output: { unit_id: unit, dimensionless: false },
-    },
+    spec: peakSpec,
     spec_digest: 'a'.repeat(64),
     method: 'max:v1',
     metric_id: metric,
@@ -119,9 +103,7 @@ const definition: ResponseDefinition = {
     created_at: '2026-09-05T00:00:00Z',
   },
 };
-const experiment: ExperimentDetail = experimentFixture({
-  id,
-});
+const experiment = experimentFixture({ id, planned_unit_count: 1 });
 const page = (revision = '1') => ({
   data: { responses: [definition], total: 1, limit: 20, offset: 0 },
   etag: `"experiment:${id}:${revision}"`,
@@ -169,28 +151,25 @@ beforeEach(() => {
   vi.mocked(responseInputAPI.metrics).mockResolvedValue({
     catalogue_epoch: '1',
     metrics: [
-      {
+      selectedMetricFixture({
         id: metric,
-        code: 'titer',
-        display_name: 'Titer',
-        measurement_category: null,
         default_unit_id: unit,
-        method: null,
-        basis: null,
-        wavelength: null,
-        assay_type: null,
-        is_timeseries: true,
-        is_active: true,
-        is_reviewed: false,
         updated_at: experiment.updated_at,
-      },
+      }),
     ],
   });
   save.mockResolvedValue(receipt);
 });
 
-function render() {
-  return renderWithProviders(<ExperimentResponses experiment={experiment} active />);
+function render(study = experiment) {
+  return renderWithProviders(<ExperimentResponses experiment={study} active />);
+}
+
+async function editPeakTiter(study = experiment) {
+  const user = userEvent.setup();
+  await render(study);
+  await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+  return user;
 }
 
 it('shows an unknown definition window and objective without enabling edits', async () => {
@@ -283,11 +262,10 @@ describe('Responses section', () => {
         ],
       },
     });
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    const user = await editPeakTiter();
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer revised');
+    expect(screen.queryByText(/prediction checks/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     expect(save.mock.calls[0][1]).toEqual({
@@ -395,10 +373,9 @@ describe('Responses section', () => {
   });
 
   it('saves a context-only edit without resending the spec', async () => {
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    const user = await editPeakTiter();
     await user.selectOptions(screen.getByLabelText('Objective'), 'descriptive');
+    expect(screen.queryByText(/prediction checks/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     expect(save).toHaveBeenCalledTimes(1);
@@ -410,11 +387,33 @@ describe('Responses section', () => {
     expect(etag).toBe(`"experiment:${id}:1"`);
   });
 
+  it.each([
+    { revision: '1', warn: false },
+    { revision: '2', warn: true },
+  ])('checks a zero unit count against response revision $revision', async ({ revision, warn }) => {
+    vi.mocked(experimentResponsesAPI.list).mockResolvedValue(page(revision));
+    const user = await editPeakTiter(experimentFixture({ id, planned_unit_count: 0 }));
+    await user.click(screen.getByLabelText('Retire this response'));
+    expect(Boolean(screen.queryByText(/prediction checks/))).toBe(warn);
+  });
+
+  it('warns before retirement and clears the warning on undo', async () => {
+    const user = await editPeakTiter();
+    const retire = screen.getByLabelText('Retire this response');
+    await user.click(retire);
+    expect(
+      screen.getByText(/closes any prediction checks awaiting a run for Peak titer/)
+    ).toBeVisible();
+    await user.click(retire);
+    expect(screen.queryByText(/prediction checks/)).toBeNull();
+  });
+
   it('sends the full effective spec when the calculation changes', async () => {
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    const user = await editPeakTiter();
     await user.click(screen.getByLabelText('Include suspect observations'));
+    expect(screen.getByText(/prediction checks/)).toHaveTextContent(
+      /comparisons become unavailable/
+    );
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     const [, body] = save.mock.calls[0];
@@ -433,9 +432,7 @@ describe('Responses section', () => {
 
   it('retains a conflicted draft until the latest revision is reviewed, then sends a fresh key', async () => {
     save.mockRejectedValueOnce(new APIError(412, 'Precondition failed'));
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    const user = await editPeakTiter();
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer (72 h)');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -458,9 +455,7 @@ describe('Responses section', () => {
 
   it('replays an uncertain batch with the same body, key and revision', async () => {
     save.mockRejectedValueOnce(new NetworkError('Lost response'));
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    const user = await editPeakTiter();
     await user.selectOptions(screen.getByLabelText('Objective'), 'minimize');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Close and recover later' }));
@@ -484,6 +479,7 @@ describe('Responses section', () => {
     await user.click(screen.getAllByLabelText('Metric')[1]);
     await user.click(await screen.findByRole('option', { name: /Titer/ }));
     await user.selectOptions(screen.getAllByLabelText('Output unit')[1], unit);
+    expect(screen.queryByText(/prediction checks/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     const [, body] = save.mock.calls[0];
@@ -510,9 +506,7 @@ describe('Responses section', () => {
 
   it('drops a private draft when the study is no longer visible', async () => {
     save.mockRejectedValueOnce(new APIError(404, 'Not found'));
-    const user = userEvent.setup();
-    await render();
-    await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
+    const user = await editPeakTiter();
     await user.selectOptions(screen.getByLabelText('Objective'), 'minimize');
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.queryByLabelText('Objective')).toBeNull());

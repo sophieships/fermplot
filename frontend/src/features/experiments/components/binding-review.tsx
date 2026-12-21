@@ -4,7 +4,7 @@ import { StatusBadge } from '@/components/ui/badge';
 import { isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import type { MembershipReview } from '../hooks/use-binding-reads';
 import { runBindingLabel } from '../lib/binding-drafts';
-import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
+import { confirmationStatus, DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
 import { DesignPageNav } from './design-controls';
 
 export function BindingReview({ review }: { review: MembershipReview }) {
@@ -41,11 +41,13 @@ export function BindingReview({ review }: { review: MembershipReview }) {
                 Chosen unit: {plannedUnitLabel(unit)} ·{' '}
                 {unit.retired_at
                   ? 'Retired'
-                  : unit.current_run_id
-                    ? unit.current_run_id === run.id
-                      ? 'Assigned to this run'
-                      : 'Assigned to another run'
-                    : 'Available'}
+                  : unit.confirmation_status
+                    ? confirmationStatus[unit.confirmation_status]
+                    : unit.current_run_id
+                      ? unit.current_run_id === run.id
+                        ? 'Assigned to this run'
+                        : 'Assigned to another run'
+                      : 'Available'}
               </p>
             )}
           </li>

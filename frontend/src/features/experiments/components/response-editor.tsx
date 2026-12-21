@@ -15,6 +15,7 @@ import { balanceDraft, changeBalanceMethod } from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
 import {
+  changedSpec,
   moveDraft,
   OBJECTIVE_LABELS,
   type ResponseDraft,
@@ -28,6 +29,7 @@ import { ResponseSpecFields } from './response-spec-fields';
 
 export function ResponseEditor({
   experimentId,
+  plannedUnitCount,
   drafts,
   metrics,
   units,
@@ -42,6 +44,7 @@ export function ResponseEditor({
   roleDiagnostics = [],
 }: {
   experimentId: string;
+  plannedUnitCount?: number;
   drafts: ResponseDraft[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
@@ -58,6 +61,13 @@ export function ResponseEditor({
   const toleranceDefaults = authoring?.event_tolerance;
   const update = (key: string, patch: Partial<ResponseDraft>) =>
     onChange(drafts.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  const affectedResponses = drafts.flatMap((draft) =>
+    plannedUnitCount !== 0 &&
+    draft.original &&
+    (draft.retire || changedSpec(draft, metrics, balanceMethods, closureCatalog, []))
+      ? [draft.original.label]
+      : []
+  );
   // One preview for the whole editor: a second draft cannot take a preparation slot while
   // another draft's preview is still in flight. `disabled` carries the caller's
   // `responses.write` check, so a preview needs the same authority as authoring.
@@ -323,6 +333,13 @@ export function ResponseEditor({
           </fieldset>
         );
       })}
+      {affectedResponses.length > 0 && (
+        <p role="alert" className="text-sm text-warning wrap-anywhere">
+          Saving permanently closes any prediction checks awaiting a run for{' '}
+          {affectedResponses.join(', ')}. Existing run assignments remain, but their comparisons
+          become unavailable.
+        </p>
+      )}
     </div>
   );
 }

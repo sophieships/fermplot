@@ -4,6 +4,7 @@ from dataclasses import asdict
 from decimal import Decimal, localcontext
 
 import numpy as np
+from pydantic import MISSING
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.study_levels import study_level_label
@@ -24,6 +25,7 @@ from app.services.design_planner.metrics import (
     prediction_points,
     score,
 )
+from app.services.design_planner.mixed import mixed_proposals
 from app.services.design_planner.settings import (
     allowed,
     coded_value,
@@ -51,6 +53,7 @@ def _sheets(
     terms: list[Term],
     column: int,
     grid: np.ndarray,
+    center_allowed: bool,
     warnings: list[str],
 ) -> tuple[dict[str, list[Point]], np.ndarray]:
     axes = request.factors
@@ -59,9 +62,6 @@ def _sheets(
     def feasible(point: Point) -> bool:
         return all(allowed(axis, v) for axis, v in zip(axes, point, strict=True))
 
-    center_allowed = feasible(center)
-    if request.centers and not center_allowed:
-        raise invalid_design("The center cannot be stored on this grid. Adjust limits or steps.")
     original = {row.values for row in snapshot.rows}
     for point in original:
         if any(
@@ -142,36 +142,110 @@ def compare_designs(
 
 def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> PlannerPreview:
     left = free_slots(request, snapshot.existing_count)
-    runs = request.count - request.centers
-    if not snapshot.rows and runs < 2:
+    if not snapshot.rows and request.count - request.centers < 2:
         raise invalid_design("Include at least two non-center runs.")
-    axes = request.factors
-    ids = [axis.factor_id for axis in axes]
-    interaction = request.term_indices(request.interaction_factor_ids)
-    term = request.term_indices(request.term)
-    terms = model_terms(len(axes), request.model, interaction)
-    column = 1 + terms.index(term)
-    grid = prediction_points(len(axes), request.model)
-    predictions = design_matrix(grid, terms)
+    center_allowed = all(allowed(axis, middle(axis)) for axis in request.factors)
+    if request.centers and not center_allowed:
+        raise invalid_design("The center cannot be stored on this grid. Adjust limits or steps.")
     contributing = sorted(
         (row.block, row.values)
         for row in snapshot.rows
         if not row.missing and (not row.pending or request.response_id is None)
     )
     prior = [point for _, point in contributing]
+    if request.categorical:
+        if snapshot.rows or snapshot.existing_count or snapshot.response_scale is not None:
+            raise invalid_design("Mixed previews require an initial design without prior data.")
+        if request.model == "full_quadratic" and not center_allowed:
+            raise invalid_design("Mixed quadratic layouts require storable numeric midpoints.")
+        if request.model == "full_quadratic" and len(request.factors) == 1 and not request.centers:
+            raise invalid_design("Reserve a center to estimate curvature on one numeric axis.")
+        proposals = mixed_proposals(request, request.categorical, center_allowed)
+        baseline = None
+        warnings = [
+            "Pointwise power assumes one prespecified comparison and independent runs.",
+            "Crossed layouts omit search, efficiency, alias and prediction scores.",
+        ]
+        if request.categorical.pair is not None and len(request.categorical.levels) > 2:
+            if len(request.term) == 2:
+                warnings.append("Effects does not test this pair of slopes separately.")
+            else:
+                warnings.append(
+                    "Effects adjusts for multiple label comparisons and may omit this pair. "
+                    "This power is for the pair alone."
+                )
+        if any(
+            loss.all_runs.rank < item.mixed.columns
+            for item in proposals
+            if item.mixed is not None
+            for loss in item.mixed.losses
+        ):
+            warnings.append(
+                "Effects cannot fit this model after rank loss, even if a contrast survives."
+            )
+        if not proposals:
+            warnings.append("No complete crossed layout fits. Increase the non-center count.")
+    else:
+        blocks = Blocks(tuple(block for block, _ in contributing), request.block_label or "")
+        proposals, baseline, warnings = _numeric_proposals(
+            request, snapshot, prior, blocks, center_allowed
+        )
+    if snapshot.categorical_factors:
+        names = ", ".join(snapshot.categorical_factors)
+        warnings.append(f"Scores assume numeric coding. The plan uses categories for {names}.")
+    ids = request.factor_ids()
+    missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
+    digest = canonical_digest(
+        {
+            "experiment": etag,
+            "snapshot": asdict(snapshot),
+            "request": request.model_dump(mode="json"),
+            "proposals": [item.model_dump(mode="json") for item in proposals],
+        },
+        ARTIFACT_V1,
+    )
+    return PlannerPreview(
+        digest=digest,
+        existing_count=snapshot.existing_count,
+        contributing_count=len(prior),
+        pending_unit_ids=[row.unit_id for row in snapshot.rows if row.pending],
+        missing_unit_ids=[row.unit_id for row in snapshot.rows if row.missing],
+        missing_settings=[
+            {identity: study_level_label(v) for identity, v in zip(ids, point, strict=True)}
+            for point in sorted(missing)
+        ],
+        response_scale=snapshot.response_scale,
+        prediction_block=request.block_label,
+        baseline=baseline,
+        remaining_capacity=left,
+        proposals=proposals,
+        warnings=warnings,
+    )
+
+
+def _numeric_proposals(
+    request: PlannerRequest,
+    snapshot: PlanningSnapshot,
+    prior: list[Point],
+    blocks: Blocks,
+    center_allowed: bool,
+) -> tuple[list[PlannerProposal], PlannerMetrics | None, list[str]]:
+    runs = request.count - request.centers
+    axes = request.factors
+    interaction = request.term_indices(request.interaction_factor_ids)
+    term = request.term_indices(request.term)
+    terms = model_terms(len(axes), request.model, interaction)
+    column = 1 + terms.index(term)
+    grid = prediction_points(len(axes), request.model)
+    predictions = design_matrix(grid, terms)
     x = _coded(request, prior)
-    blocks = Blocks(tuple(block for block, _ in contributing), request.block_label or "")
     uncovered = {row.block for row in snapshot.rows} - set(blocks.prior)
     pending = {row.values for row in snapshot.rows if row.pending} - set(prior)
-    missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
     original = [row.values for row in snapshot.rows if not row.center]
     warnings = [
         "Searches can miss better designs. Power assumes independent runs and the stated noise.",
         "Use numeric coding to reproduce these scores. Effects can default to categories.",
     ]
-    if snapshot.categorical_factors:
-        names = ", ".join(snapshot.categorical_factors)
-        warnings.append(f"Scores assume numeric coding. The plan uses categories for {names}.")
     if request.response_id is not None:
         warnings.append("Only current numeric results count toward prior information.")
     elif snapshot.rows:
@@ -197,9 +271,12 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         alternate = Blocks(blocks.prior, phase)
 
     def metrics(rows: np.ndarray, layout: Blocks) -> PlannerMetrics:
+        assert request.effect is not MISSING
         return score(rows, terms, column, predictions, request.noise, request.effect, layout)
 
-    sheets, candidates = _sheets(request, snapshot, x, blocks, terms, column, grid, warnings)
+    sheets, candidates = _sheets(
+        request, snapshot, x, blocks, terms, column, grid, center_allowed, warnings
+    )
     proposals = []
     efficiencies: dict[tuple[Point, ...], PlannerEfficiency | None] = {}
     for key, points in sheets.items():
@@ -257,7 +334,7 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         proposals.append(
             PlannerProposal(
                 key=key,
-                runs=run_sheet(request, points, range(runs + 1, request.count + 1)),
+                runs=run_sheet(request, points, request.center_orders()),
                 metrics=stats,
                 efficiency=bounds,
                 shared_settings=shared,
@@ -268,29 +345,4 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         )
     if not any(item.metrics and item.metrics.rank == item.metrics.columns for item in proposals):
         warnings.append("No sheet found supports the full model. Other designs may exist.")
-    digest = canonical_digest(
-        {
-            "experiment": etag,
-            "snapshot": asdict(snapshot),
-            "request": request.model_dump(mode="json"),
-            "proposals": [item.model_dump(mode="json") for item in proposals],
-        },
-        ARTIFACT_V1,
-    )
-    return PlannerPreview(
-        digest=digest,
-        existing_count=snapshot.existing_count,
-        contributing_count=len(prior),
-        pending_unit_ids=[row.unit_id for row in snapshot.rows if row.pending],
-        missing_unit_ids=[row.unit_id for row in snapshot.rows if row.missing],
-        missing_settings=[
-            {identity: study_level_label(v) for identity, v in zip(ids, point, strict=True)}
-            for point in sorted(missing)
-        ],
-        response_scale=snapshot.response_scale,
-        prediction_block=request.block_label,
-        baseline=metrics(x, blocks) if prior else None,
-        remaining_capacity=left,
-        proposals=proposals,
-        warnings=warnings,
-    )
+    return proposals, metrics(x, blocks) if prior else None, warnings
