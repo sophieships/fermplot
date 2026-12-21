@@ -284,6 +284,7 @@ class PlannedUnitRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     current_run_id: UUID | None
+    confirmation_status: Literal["awaiting_run", "bound", "closed"] | MISSING = MISSING
     label: str | None
     position: int
     sample_role: str
