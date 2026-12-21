@@ -14,12 +14,12 @@ import {
   experimentResponsesAPI,
   type ScalarResponseDefinition as ResponseDefinition,
 } from '@/lib/api/endpoints/experiment-responses';
-import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { ExperimentResponses } from '../components/experiment-responses';
+import { ids, spec as peakSpec } from './study-results-fixtures';
 
 const access = vi.hoisted(() => ({ write: true }));
 vi.mock(
@@ -78,11 +78,9 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 
-const id = 'ffffffff-1111-4222-8333-444444444444';
-const metric = 'aaaaaaaa-1111-4222-8333-444444444444';
-const unit = 'bbbbbbbb-1111-4222-8333-444444444444';
+const { experiment: id, metric, unit } = ids;
 const definition: ResponseDefinition = {
-  id: 'eeeeeeee-1111-4222-8333-444444444444',
+  id: ids.response,
   label: 'Peak titer',
   position: 1,
   objective: 'target',
@@ -94,24 +92,9 @@ const definition: ResponseDefinition = {
   quantity: null,
   retired_at: null,
   active_spec: {
-    id: 'dddddddd-1111-4222-8333-444444444444',
+    id: ids.specVersion,
     version: 2,
-    spec: {
-      schema_version: 1,
-      input: {
-        metric_id: metric,
-        source_kind: 'measurements',
-        acquisition_selection: { policy: 'unique_eligible_acquisition:v1' },
-        assay_method: null,
-      },
-      selection: {
-        window: { kind: 'all' },
-        quality: ['good'],
-        missing_policy: 'no_result_with_reason',
-      },
-      calculation: { method: 'max:v1', parameters: {} },
-      output: { unit_id: unit, dimensionless: false },
-    },
+    spec: peakSpec,
     spec_digest: 'a'.repeat(64),
     method: 'max:v1',
     metric_id: metric,
@@ -120,9 +103,7 @@ const definition: ResponseDefinition = {
     created_at: '2026-09-05T00:00:00Z',
   },
 };
-const experiment: ExperimentDetail = experimentFixture({
-  id,
-});
+const experiment = experimentFixture({ id, planned_unit_count: 1 });
 const page = (revision = '1') => ({
   data: { responses: [definition], total: 1, limit: 20, offset: 0 },
   etag: `"experiment:${id}:${revision}"`,
@@ -180,13 +161,13 @@ beforeEach(() => {
   save.mockResolvedValue(receipt);
 });
 
-function render() {
-  return renderWithProviders(<ExperimentResponses experiment={experiment} active />);
+function render(study = experiment) {
+  return renderWithProviders(<ExperimentResponses experiment={study} active />);
 }
 
-async function editPeakTiter() {
+async function editPeakTiter(study = experiment) {
   const user = userEvent.setup();
-  await render();
+  await render(study);
   await user.click(await screen.findByRole('button', { name: 'Edit response Peak titer' }));
   return user;
 }
@@ -404,6 +385,16 @@ describe('Responses section', () => {
     });
     expect(key).toMatch(/^ui-/);
     expect(etag).toBe(`"experiment:${id}:1"`);
+  });
+
+  it.each([
+    { revision: '1', warn: false },
+    { revision: '2', warn: true },
+  ])('checks a zero unit count against response revision $revision', async ({ revision, warn }) => {
+    vi.mocked(experimentResponsesAPI.list).mockResolvedValue(page(revision));
+    const user = await editPeakTiter(experimentFixture({ id, planned_unit_count: 0 }));
+    await user.click(screen.getByLabelText('Retire this response'));
+    expect(Boolean(screen.queryByText(/prediction checks/))).toBe(warn);
   });
 
   it('warns before retirement and clears the warning on undo', async () => {

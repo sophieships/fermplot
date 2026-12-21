@@ -124,17 +124,17 @@ export default function StudyEffectsPanel({
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <Button
-          ref={historyButton}
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!!dialog}
-          onClick={() => setDialog({ offer: null })}
-        >
-          Saved predictions
-        </Button>
-        {dialog && (
+        {!dialog ? (
+          <Button
+            ref={historyButton}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setDialog({ offer: null })}
+          >
+            Saved predictions
+          </Button>
+        ) : (
           <ConfirmationDialog
             offer={dialog.offer}
             experimentId={experiment.id}

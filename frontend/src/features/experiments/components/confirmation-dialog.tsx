@@ -102,8 +102,8 @@ export function ConfirmationDialog({
   const checkHistory = command.uncertain && !command.busy && !allowed;
   const history = !offer || !!command.receipt || checkHistory;
   function close() {
-    if (locked && !history) setOpen(false);
-    else onDismiss(command.conflict || !!command.receipt || checkHistory);
+    if (locked && !command.receipt) setOpen(false);
+    else onDismiss(command.conflict || !!command.receipt);
   }
   function commit() {
     if (!offer?.result.confirmation || !allowed || command.conflict || command.receipt) return;
@@ -127,7 +127,11 @@ export function ConfirmationDialog({
           size="sm"
           onClick={() => setOpen(true)}
         >
-          {command.receipt ? 'View saved prediction' : 'Recover confirmation run'}
+          {command.receipt
+            ? 'View saved prediction'
+            : checkHistory
+              ? 'Saved predictions'
+              : 'Recover confirmation run'}
         </Button>
       )}
       <Dialog

@@ -249,6 +249,32 @@ it('reviews a single named block and retries the exact locked setting after a lo
   expect(second.body).toBe(first.body);
 });
 
+it('keeps the same retry key across temporary loss of write access and closing history', async () => {
+  const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);
+  const posts = vi
+    .fn<() => Response>()
+    .mockImplementationOnce(() => jsonResponse({}, { status: 502 }))
+    .mockImplementationOnce(() => jsonResponse(receipt));
+  const writes = serve({ posts });
+  const { user, rerender } = await review();
+  await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
+  await screen.findByRole('button', { name: 'Retry saved request' });
+  access.canWrite = false;
+  rerender(<StudyEffectsPanel experiment={experiment} />);
+  await screen.findByText('Awaiting result');
+  await user.keyboard('{Escape}');
+  expect(writes).toHaveLength(1);
+  access.canWrite = true;
+  rerender(<StudyEffectsPanel experiment={experiment} />);
+  await user.click(screen.getByRole('button', { name: 'Recover confirmation run' }));
+  await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1].body).toBe(writes[0].body);
+  const keys = writes.map((request) => new Headers(request.headers).get('Idempotency-Key'));
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
 it('opens history without another write if the save reply was lost before edits closed', async () => {
   const writes = serve({
     posts: () => {
@@ -262,7 +288,8 @@ it('opens history without another write if the save reply was lost before edits 
   expect(await screen.findByText('Awaiting result')).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent(/save could not be confirmed/i);
   await user.keyboard('{Escape}');
-  expect(await screen.findByRole('button', { name: 'Saved predictions' })).toBeEnabled();
+  await user.click(await screen.findByRole('button', { name: 'Saved predictions' }));
+  expect(await screen.findByText('Awaiting result')).toBeVisible();
   expect(writes).toHaveLength(1);
 });
 

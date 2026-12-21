@@ -29,6 +29,7 @@ import { ResponseSpecFields } from './response-spec-fields';
 
 export function ResponseEditor({
   experimentId,
+  plannedUnitCount,
   drafts,
   metrics,
   units,
@@ -43,6 +44,7 @@ export function ResponseEditor({
   roleDiagnostics = [],
 }: {
   experimentId: string;
+  plannedUnitCount?: number;
   drafts: ResponseDraft[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
@@ -60,6 +62,7 @@ export function ResponseEditor({
   const update = (key: string, patch: Partial<ResponseDraft>) =>
     onChange(drafts.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   const affectedResponses = drafts.flatMap((draft) =>
+    plannedUnitCount !== 0 &&
     draft.original &&
     (draft.retire || changedSpec(draft, metrics, balanceMethods, closureCatalog, []))
       ? [draft.original.label]
