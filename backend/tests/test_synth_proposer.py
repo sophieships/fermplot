@@ -5,12 +5,13 @@ from dataclasses import replace
 
 import pytest
 
-from app.core.layout_profile import Proposal
+from app.core.layout_profile import Known, Proposal
 from scripts.proposer_cases import Case, Pilot, Reading, Selection, generated, pilot_cases
-from scripts.proposer_score import Draft, _drafts, evaluate, report
+from scripts.proposer_score import Draft, _drafts, evaluate, main, report
 from scripts.synth_data.layouts import Layout
 from scripts.synth_data.run_table import EPOCH, Clock, RunTable
 from tests.layout_profile_fixtures import (
+    DAYS,
     HOURS,
     STRESS_ANSWERS,
     attempt,
@@ -34,6 +35,8 @@ def test_every_vessel_on_both_exports(layout: Layout, preview: list[RunTable]) -
         wrong = Draft(file=first.file, vessel=first.vessel, layout=other.layout)
         mismatch = evaluate(first, wrong)
         assert mismatch.outcome == "partial" and not mismatch.second
+        wrong_vessel = evaluate(replace(first, layout=other.layout), wrong)
+        assert wrong_vessel.layout and wrong_vessel.compatible and not wrong_vessel.second
         outcomes = [
             evaluate(case, Draft(file=case.file, vessel=case.vessel, layout=case.layout))
             for case in cases
@@ -41,6 +44,78 @@ def test_every_vessel_on_both_exports(layout: Layout, preview: list[RunTable]) -
     else:
         outcomes = [evaluate(case) for case in cases]
     assert all(row.layout and row.second and row.units and row.unread for row in outcomes)
+
+
+def test_a_previous_approval_does_not_hide_a_refused_workbook() -> None:
+    previous = sheet_profile(["Time (h)", "Mass (g)"], [HOURS, value()], sheet="A")
+    case = Case(
+        "a.xlsx",
+        1,
+        "workbook",
+        workbook({"A": Sheet([["text"]])}),
+        None,
+        previous=Known("prior", previous, "d" * 64),
+    )
+    result = evaluate(case)
+    assert result.mode == "refused" and result.outcome == "flagged"
+
+
+def test_saved_drafters_get_only_the_example_and_previous_approval(tmp_path, monkeypatch) -> None:
+    prior = profile(["Time (h)", "Mass (g)"], [HOURS, value()])
+    layout = profile(["Time (h)", "Weight (g)"], [HOURS, value()])
+    example = b"Time (h),Weight (g)\n0,1\n"
+    (tmp_path / "a.csv").write_bytes(example)
+    (tmp_path / "b.csv").write_bytes(b"Time (h),Weight (g)\n0,2\n")
+    case = Pilot(
+        file="a.csv",
+        vessel=1,
+        source="site",
+        software="reader",
+        version="1",
+        layout=layout,
+        held_out="b.csv",
+        previous=Known("prior", prior, "f" * 64),
+    )
+    ledger = tmp_path / "private.jsonl"
+    ledger.write_text(case.model_dump_json())
+    inputs = tmp_path / "inputs"
+    monkeypatch.setattr(
+        "sys.argv", ["proposer_score", "--inputs", str(inputs), "--ledger", str(ledger)]
+    )
+    assert main() == 0
+    assert sorted(p.name for p in inputs.iterdir()) == ["a.csv", "cases.jsonl"]
+    assert (inputs / "a.csv").read_bytes() == example
+    index = json.loads((inputs / "cases.jsonl").read_text())
+    assert set(index) == {"file", "vessel", "previous"}
+    assert index["previous"]["layout"]["header"]["find"] == ["Time (h)", "Mass (g)"]
+
+
+def test_key_matches_elapsed_hours_by_physical_cell_in_any_order() -> None:
+    layout = profile(
+        ["Time (d)", "Mass (g)", "pH"], [{"role": "time", "time": DAYS}, value(), value()]
+    )
+    first = b"Time (d),Mass (g),pH\n0,2,7\n"
+    key = Selection(
+        sheet=None,
+        unread=[],
+        readings=[
+            Reading(2, 3, 1, "pH", None, 2.4, 6),
+            Reading(2, 2, 1, "Mass (g)", "g", 2.4, 3),
+        ],
+    )
+    case = Case(
+        "a.csv",
+        1,
+        "days",
+        first,
+        layout,
+        held_out=b"Time (d),Mass (g),pH\n0.1,3,6\n",
+        held_out_key=key,
+    )
+    draft = Draft(file=case.file, vessel=1, layout=layout)
+    assert evaluate(case, draft).second
+    changed = replace(case, held_out=b"Time (d),Mass (g),pH\n0.100000001,3,6\n")
+    assert evaluate(changed, draft).second is False
 
 
 def test_saved_answers_and_missing_drafts_stay_in_the_denominator(tmp_path, capsys) -> None:

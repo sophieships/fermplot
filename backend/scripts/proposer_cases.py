@@ -3,8 +3,6 @@
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
@@ -67,18 +65,9 @@ class Case:
     held_out_key: Selection | None = None
 
 
-def _twin_time(run: RunTable, layout: Layout, hours: float) -> float | datetime:
-    if KEYS[layout].hours_per_unit is None:
-        return run.instant(hours)
-    # The block writer converts binary hours to days. The delimited writer converts
-    # decimal hours before rounding to binary64. Both can shift the last digit.
-    if layout is Layout.VESSEL_BLOCKS:
-        return hours / 24 * 24
-    if layout is Layout.ELAPSED_DAYS:
-        return float(Decimal(str(hours)) / 24) * 24
-    if layout is Layout.ELAPSED_SECONDS:
-        return float(Decimal(str(hours)) * 3600) / 3600
-    return hours
+def _example_name(identity: str, suffix: str = ".csv") -> str:
+    """Name synthetic files consistently without revealing the layout or expected outcome."""
+    return sha256_hex(identity.encode())[:16] + suffix
 
 
 def _block_times(run: RunTable) -> list[float]:
@@ -88,7 +77,7 @@ def _block_times(run: RunTable) -> list[float]:
 def _twin_key(
     held: list[RunTable], layout: Layout, vessel: int, profile: LayoutProfile
 ) -> Selection:
-    """Locate the twin's known points in source order without reading either export."""
+    """Locate the twin's known points without reading either export."""
     run = twin(held[vessel - 1])
     key = KEYS[layout]
     channels = expected_channels(run, key, vessel)
@@ -135,9 +124,8 @@ def _twin_key(
             axis = run.clocks[positions.index(clock)]
             rows = [i for i, row in enumerate(axis.rows, first) if row[pos - clock - 1] is not None]
         for row, (hours, numeric) in zip(rows, values, strict=True):
-            when = _twin_time(run, layout, hours)
+            when = run.instant(hours) if key.hours_per_unit is None else hours
             readings.append(Reading(row, pos + 1, clock + 1, name, unit, when, numeric))
-    readings.sort(key=lambda reading: (reading.row, reading.column))
     sheet = None
     if layout in WORKBOOK_LAYOUTS:
         sheet = run.name if layout is Layout.WORKBOOK_SHEETS else "Data"
@@ -147,7 +135,7 @@ def _twin_key(
 def generated(runs: list[RunTable], layout: Layout) -> Iterator[Case]:
     for number, held in enumerate(files(runs, layout), 1):
         data, second = twin_files(held, layout)
-        name = f"{list(Layout).index(layout) + 1:02}-{number:02}{Path(filename(layout)).suffix}"
+        name = _example_name(f"{layout.value}-{number}", Path(filename(layout)).suffix)
         for vessel, key in enumerate(answers(held, layout), 1):
             channels = list(expected_channels(key.run, KEYS[layout], vessel))
             yield Case(
@@ -166,19 +154,19 @@ def generated(runs: list[RunTable], layout: Layout) -> Iterator[Case]:
 
 
 def examples() -> Iterator[Case]:
-    for number, (name, profiles) in enumerate(STRESS_ANSWERS.items(), 1):
+    for name, profiles in STRESS_ANSWERS.items():
         for vessel, expected in enumerate(profiles or (None,), 1):
             yield Case(
-                f"stress-{number:02}.csv",
+                _example_name(name),
                 vessel,
                 name,
                 stress_bytes(name),
                 expected,
                 unread=[] if expected else None,
             )
-    yield Case("text.csv", 1, "unsupported", b"no table\x00", None)
+    yield Case(_example_name("unsupported"), 1, "unsupported", b"no table\x00", None)
     yield Case(
-        "rows.csv",
+        _example_name("unread"),
         1,
         "unread rows",
         b"Event,Time (h),Mass (g)\nA,0,3\nFeed,,2\nB,1,4\n",
@@ -201,7 +189,7 @@ def examples() -> Iterator[Case]:
     changed = [renamed(run) for run in held]
     revision = next(generated(changed, Layout.TIDY))
     yield Case(
-        "revision.csv",
+        _example_name("revision"),
         1,
         "partial match",
         revision.data,

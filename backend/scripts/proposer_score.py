@@ -7,6 +7,8 @@ import sys
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
+from math import isclose
 from pathlib import Path
 from typing import Literal
 
@@ -45,6 +47,12 @@ from tests.synth_layout_fixtures import matched
 type Index = tuple[str, int]
 type Attempt = Proposal | LayoutRefusal
 type Mark = bool | None
+
+
+class Example(BaseModel):
+    file: str
+    vessel: PositiveInt
+    previous: Known[str] | None
 
 
 class Draft(BaseModel, extra="forbid"):
@@ -106,23 +114,30 @@ def _matches_reading(record: RawRecord, expected: Reading) -> bool:
             return False
     elif source["column"] != column_letters(expected.column - 1):
         return False
+    if isinstance(expected.time, datetime):
+        same_time = record["ts_utc"] == expected.time
+    else:
+        same_time = record["ts_utc"] is None and isclose(
+            record["time_hours"], expected.time, rel_tol=0, abs_tol=1e-10
+        )
     return (
         record["row_index"] + 1 == expected.row
         and record["time_column_position"] - position == expected.time_column - expected.column
         and _channel(record) == (expected.channel, expected.unit)
-        and (record["ts_utc"] or record["time_hours"]) == expected.time
+        and same_time
         and record["value_numeric"] == expected.value
     )
 
 
 def _matches_key(read: ParseResult, key: Selection) -> bool:
     rows = read["raw_records"]
+    expected = sorted(key.readings, key=lambda point: (point.row, point.column))
     accounting = read["metadata"]["accounting"]
     return (
         accounting.get("sheet") == key.sheet
         and accounting["unread_row_numbers"] == key.unread
-        and len(rows) == len(key.readings)
-        and all(_matches_reading(row, point) for row, point in zip(rows, key.readings, strict=True))
+        and len(rows) == len(expected)
+        and all(_matches_reading(row, point) for row, point in zip(rows, expected, strict=True))
     )
 
 
@@ -317,14 +332,16 @@ def main() -> int:
     cases = pilot_cases(args.ledger) if args.ledger else examples()
     if args.inputs:
         args.inputs.mkdir(parents=True)
+        index = []
+        for case in cases:
+            path = args.inputs / case.file
+            if path.exists() and path.read_bytes() != case.data:
+                raise ValueError(f"Conflicting examples for {case.file}")
+            path.write_bytes(case.data)
+            index.append(Example(file=case.file, vessel=case.vessel, previous=case.previous))
         with (args.inputs / "cases.jsonl").open("x") as stream:
-            for case in cases:
-                path = args.inputs / case.file
-                if path.exists() and path.read_bytes() != case.data:
-                    raise ValueError(f"Conflicting examples for {case.file}")
-                path.write_bytes(case.data)
-                index = Draft(file=case.file, vessel=case.vessel)
-                print(index.model_dump_json(exclude_unset=True), file=stream)
+            for example in sorted(index, key=lambda item: (item.file, item.vessel)):
+                print(example.model_dump_json(), file=stream)
         return 0
     return report(cases, _drafts(args.drafts) if args.drafts else None)
 

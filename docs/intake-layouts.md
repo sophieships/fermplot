@@ -49,8 +49,13 @@ The command exits nonzero if any layout case fails.
 
 To evaluate a saved set of candidates, run `make proposer-score INPUTS=<new-directory>`.
 Give the drafter only that directory. It contains the example files and a
-`cases.jsonl` index with `file` and a one-based `vessel` number. Return one JSON
-object per line with those two fields and one of the following.
+`cases.jsonl` index with `file`, `vessel` and `previous`. For a first revision
+`previous` is null. Otherwise it supplies the same prior approval the deterministic
+proposer receives.
+
+Number vessels from one in file order, by first appearance
+for stacked rows, left to right for column groups and in tab order for sheets.
+Return one JSON object per line with `file`, `vessel` and one of the following.
 
 - `layout` holds a complete grammar 1 layout.
 - `proposal` holds the proposer's fields, questions, and evidence. Supply the
@@ -86,8 +91,9 @@ file. Optional fields are as follows.
   and file units. A match alone cannot verify the intended source.
 - `held_out_key` supplies the independent answer for **Second**. Without a key,
   Second is unscored. A keyed pair requires an exact example layout, a matching
-  fingerprint, and a successful read of exactly the keyed observations in source
-  order, including the expected sheet and unread rows.
+  fingerprint, and a successful read of exactly the keyed observations, including
+  the expected sheet and unread rows. You can list readings in any order. The
+  scorer compares them by physical row and column.
 - `corrections` records the reviewer's count of changes. Time to approval is the
   difference in seconds between `proposed_at` and `approved_at`, both ISO 8601
   timestamps with offsets. Omit measurements that were never collected.
@@ -105,8 +111,11 @@ blank rows, other series, and whole blocks declared in `blocks.unread`.
 
 Each entry in `readings` identifies the value and time columns, the full source
 header (or tag for a long table) and the stated unit (null if absent).
-Supply the numeric value or null for a recorded missing value.
-Give time in elapsed hours or as an ISO 8601 timestamp with an offset.
+Supply the numeric value or null for a recorded missing time-series value.
+Omit missing analyte cells in sample sheets because they produce no reading.
+
+Give time in elapsed hours or as an ISO 8601 timestamp with an offset. Elapsed
+times allow an absolute difference of 0.0000000001 hours for unit conversion.
 Timestamps are compared as instants at microsecond precision. Supply at most
 six fractional digits.
 For example, this key selects C4 and C6 using times in B4 and B6.

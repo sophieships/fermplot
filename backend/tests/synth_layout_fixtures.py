@@ -63,12 +63,15 @@ def filename(layout: Layout) -> str:
 def matched(data: bytes, known: list[Known], *, workbook: bool) -> Matches:
     """Match a file to reviewed layouts with the draft an inspection would give it.
 
-    A delimited file the proposer finds no table in is matched exactly only, as an
-    inspection that refuses the draft matches it.
+    An inspection that refuses the draft can still identify an exact match.
     """
     if workbook:
-        survey = survey_workbook(data)
-        drafted = propose_workbook(data, survey, None, None)
+        survey = None
+        try:
+            survey = survey_workbook(data)
+            drafted = propose_workbook(data, survey, None, None)
+        except LayoutRefusal:
+            return match(data, known, survey=survey) if survey else Matches()
         return match(data, known, survey=survey, draft=drafted.table, proposal=drafted.proposal)
     try:
         draft = read_sheet(data)
