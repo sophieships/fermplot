@@ -3,7 +3,6 @@ import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-d
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { PlanResponse } from '../lib/analysis-plan-display';
-import { percent } from '../lib/effects-display';
 import { plannerResponseLabel, plannerTermLabel } from '../lib/planner-draft';
 import {
   OrderedSettings,
@@ -55,9 +54,9 @@ export function SizingAnnouncement({ sizing }: { sizing?: SizingRead }) {
 }
 
 function inputPercent(value: number) {
-  return value > 0.9999
-    ? value.toLocaleString('en-US', { style: 'percent', maximumSignificantDigits: 17 })
-    : percent(value);
+  const percentage = value * 100;
+  const rounded = Number(percentage.toPrecision(15));
+  return `${rounded === 100 ? percentage : rounded}%`;
 }
 
 function goalLabel({ goal }: SizingRead['inputs']) {
@@ -129,12 +128,12 @@ function ScenarioTable({
             <td>
               {row.probability === null
                 ? 'Numerically unresolved'
-                : plannerProbability(row.probability)}
+                : plannerProbability(row.probability, sizing.inputs.target)}
             </td>
             <td>
               {row.worst_loss_probability === null
                 ? lossReason
-                : plannerProbability(row.worst_loss_probability)}
+                : plannerProbability(row.worst_loss_probability, sizing.inputs.target)}
             </td>
             <td>{formatMeasurementValue(row.standard_error)}</td>
             <td>
@@ -161,7 +160,7 @@ function SearchResult({
     <section aria-label={title} className="min-w-0 space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h5 className="font-medium">{resultLabel(title, sheet)}</h5>
-        {sheet && <span>{countLabel(sheet.remaining_capacity, 'slot')} left</span>}
+        {sheet && <span>Would leave {countLabel(sheet.remaining_capacity, 'slot')}</span>}
       </div>
       {visible.length > 0 && (
         <ul aria-label="Run counts" className="space-y-1 text-xs">

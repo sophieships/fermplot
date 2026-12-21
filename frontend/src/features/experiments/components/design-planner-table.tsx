@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
+import { formatMeasurementBounds } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { factorUnitLabel } from '../lib/design-utils';
 import { percent } from '../lib/effects-display';
@@ -21,10 +22,15 @@ export function proposalLabel(key: string) {
   return Object.hasOwn(designs, key) ? designs[key] : humanizeCode(key);
 }
 
-export function plannerProbability(value: number) {
-  if (value < 0.0001) return '< 0.01%';
-  if (value > 0.9999) return '> 99.99%';
-  return percent(value);
+export function plannerProbability(value: number, target?: number) {
+  const bound = value < 0.0001 ? '< 0.01%' : value > 0.9999 ? '> 99.99%' : null;
+  if (bound) return target !== undefined && value < target ? `${bound} · Below target` : bound;
+  const label = percent(value);
+  if (target !== undefined && value !== target && label === percent(target)) {
+    const [distinct] = formatMeasurementBounds(value * 100, target * 100);
+    return `${distinct}%`;
+  }
+  return label;
 }
 
 export function PlannerTable({

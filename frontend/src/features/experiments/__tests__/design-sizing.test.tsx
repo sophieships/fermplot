@@ -57,6 +57,10 @@ function response(read = reference, etag = snapshot.etag) {
   return jsonResponse(read, { headers: { ETag: 'W/' + etag } });
 }
 
+function requestedInputs([request]: RequestInit[]): SizingRead['inputs'] {
+  return JSON.parse(String(request.body));
+}
+
 const reference: SizingRead = {
   algorithm_version: 1,
   alpha: 0.05,
@@ -112,7 +116,7 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
   const status = within(screen.getByRole('region', { name: 'Run planner' })).getByRole('status');
   submit();
   const counts = await screen.findByRole('region', { name: 'Run counts' });
-  expect(JSON.parse(String(requests[0].body))).toEqual({
+  expect(requestedInputs(requests)).toEqual({
     factors: [
       { factor_id: id, low: '-1', high: '1', step: null },
       { factor_id: pressure, low: '-1', high: '1', step: null },
@@ -133,6 +137,9 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
   expect(counts).toHaveTextContent(/Target 80%.*4 reserved for confirmation/);
   expect(status).toHaveTextContent(/All runs intact.*12 runs.*Any one run missing.*13 runs/);
   expect(counts).toHaveTextContent(/All runs intact · First found · 12 runs.*4 settings × 3 runs/);
+  expect(within(counts).getByRole('region', { name: 'All runs intact' })).toHaveTextContent(
+    'Would leave 48 slots'
+  );
   expect(counts).toHaveTextContent(
     /Any one run missing · First found · 13 runs.*4 settings × 3 runs \+ 1 extra run/
   );
@@ -160,11 +167,14 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
   expect(status).toBeEmptyDOMElement();
 });
 
-it('bounds extreme probabilities without rounding an entered target to certainty', async () => {
-  await renderPlanner('sizing', () =>
+it.each([
+  ['95.125', 'Target 95.125%'],
+  ['99.999', 'Target 99.999%'],
+])('bounds extreme estimates and preserves an entered %s%% target', async (target, expected) => {
+  const { requests } = await renderPlanner('sizing', () =>
     response({
       ...reference,
-      inputs: { ...reference.inputs, target: 0.9999999 },
+      inputs: requestedInputs(requests),
       intact: found(
         [5, 3, 1, 6, 4, 2],
         [
@@ -183,12 +193,39 @@ it('bounds extreme probabilities without rounding an entered target to certainty
     })
   );
   detect();
-  field(/Target power/, '99.99999');
+  field(/Target power/, target);
   submit();
   const counts = await screen.findByRole('region', { name: 'Run counts' });
-  expect(counts).toHaveTextContent('Target 99.99999%');
+  expect(counts).toHaveTextContent(expected);
   const table = within(counts).getByRole('table', { name: /contrast by residual SD/ });
-  expect(cells(within(table).getAllByRole('row')[1])).toEqual(['> 99.99%', '< 0.01%', '0.1', '10']);
+  expect(cells(within(table).getAllByRole('row')[1])).toEqual([
+    '> 99.99%',
+    '< 0.01% · Below target',
+    '0.1',
+    '10',
+  ]);
+});
+
+it('keeps worst-loss power just below the target distinct from the target', async () => {
+  const intact = reference.intact.first_found!;
+  await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      intact: {
+        ...reference.intact,
+        first_found: {
+          ...intact,
+          metrics: [{ ...intact.metrics[0], worst_loss_probability: 0.79996 }],
+        },
+      },
+    })
+  );
+  detect();
+  submit();
+  const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('Target 80%');
+  const table = within(counts).getByRole('table', { name: /All runs intact · contrast/ });
+  expect(cells(within(table).getAllByRole('row')[1])[1]).toBe('79.996%');
 });
 
 it('reports an unresolved comparison separately from counts outside the catalog', async () => {
@@ -201,18 +238,20 @@ it('reports an unresolved comparison separately from counts outside the catalog'
       { first: 129, last: 130, status: 'limit_exhausted' },
     ],
   };
-  await renderPlanner('sizing', () =>
+  const { requests } = await renderPlanner('sizing', () =>
     response({
       ...reference,
-      inputs: { ...reference.inputs, capacity: 134 },
+      inputs: requestedInputs(requests),
       intact: result,
       any_one_loss: result,
     })
   );
   detect();
+  field(/Target power/, '99.99999999999999');
   field(/Total capacity/, '134');
   submit();
   const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(counts).toHaveTextContent('Target 99.99999999999999%');
   expect(counts).toHaveTextContent(/All runs intact · No qualifying count found/);
   expect(counts).toHaveTextContent(
     /5–127 · No listed layout met all probability and rank requirements/
@@ -245,16 +284,10 @@ it('limits the midpoint requirement to the catalog layouts', async () => {
 });
 
 it('uses an explicit pilot assumption, one-sided confidence and a separate upper SD scenario', async () => {
-  const pilot = {
-    assumption: 'independent_transferable_gaussian',
-    sd: 0.9,
-    df: 6,
-    confidence: 0.8,
-  } as const;
   const { requests, user } = await renderPlanner('sizing', () =>
     response({
       ...reference,
-      inputs: { ...reference.inputs, pilot },
+      inputs: requestedInputs(requests),
       scenarios: [
         ...reference.scenarios,
         { source: 'pilot', sd: 0.9 },
@@ -317,15 +350,20 @@ it('uses an explicit pilot assumption, one-sided confidence and a separate upper
   field(/One-sided confidence/, '50');
   submit();
   expect(await screen.findByRole('alert')).toHaveTextContent(/strictly between 50% and 100%/);
-  field(/One-sided confidence/, '80');
+  field(/One-sided confidence/, '80.000001');
   submit();
   const loss = await screen.findByRole('region', { name: 'Any one run missing' });
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requestedInputs(requests)).toMatchObject({
     noise: [1],
-    pilot: { assumption: 'independent_transferable_gaussian', sd: 0.9, df: 6, confidence: 0.8 },
+    pilot: {
+      assumption: 'independent_transferable_gaussian',
+      sd: 0.9,
+      df: 6,
+      confidence: 0.80000001,
+    },
   });
   const rows = within(loss).getAllByRole('row');
-  expect(rows[3]).toHaveTextContent(/1.258.*Pilot upper limit \(80%\)/);
+  expect(rows[3]).toHaveTextContent(/1.258.*Pilot upper limit \(80.000001%\)/);
   expect(cells(rows[3])).toEqual(['85.39%', '81.85%', '0.6132', '0.6395']);
   field(/Pilot residual df/, '8');
   expect(loss).not.toBeInTheDocument();
@@ -355,7 +393,7 @@ it('requires a scale, an interior equivalence alternative and room after confirm
   field(/Total capacity/, '64');
   submit();
   await waitFor(() => expect(requests).toHaveLength(1));
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requestedInputs(requests)).toMatchObject({
     interaction_factor_ids: [id, pressure],
     term: [id, pressure],
     goal: { kind: 'equivalence', margin: 1, true_difference: -0.25 },
@@ -411,7 +449,7 @@ it('sends a precision target for curvature on the selected response scale and cl
   expect(screen.queryByRole('button', { name: 'Add SD' })).toBeNull();
   submit();
   await waitFor(() => expect(requests).toHaveLength(1));
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requestedInputs(requests)).toMatchObject({
     term: [id, id],
     model: 'full_quadratic',
     analysis_scale: 'raw',
@@ -473,7 +511,7 @@ it('allows pilot-only sizing and rejects an unversioned answer', async () => {
   field(/One-sided confidence/, '80');
   submit();
   expect(await screen.findByRole('alert')).toHaveTextContent(/current experiment revision/);
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requestedInputs(requests)).toMatchObject({
     noise: [],
     pilot: { sd: 0.9, df: 6, confidence: 0.8 },
   });
@@ -491,7 +529,7 @@ it('keeps the entered interaction change across questions and clears it when swi
   expect(screen.getByLabelText(/Change to detect/)).toHaveValue(4);
   submit();
   await screen.findByRole('alert');
-  expect(JSON.parse(String(requests[0].body))).toMatchObject({
+  expect(requestedInputs(requests)).toMatchObject({
     goal: { kind: 'detection', change: 4 },
     term: [id, pressure],
     noise: [1],
