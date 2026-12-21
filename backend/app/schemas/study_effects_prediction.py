@@ -3,8 +3,17 @@
 from typing import Literal
 from uuid import UUID
 
+from pydantic import MISSING, ConfigDict
+
 from app.schemas.analysis_plans import EffectsModel
-from app.schemas.common import ClosedStrict, DecimalRead, Digest, FiniteFloat, ResponseModel
+from app.schemas.common import (
+    ClosedStrict,
+    DecimalRead,
+    Digest,
+    FiniteFloat,
+    ResponseModel,
+    allow_omitted_response_fields,
+)
 from app.schemas.experiment_design import TreatmentFactorValue
 from app.schemas.retained_balance_results import BalanceBasis, BalanceUnit
 from app.schemas.retained_inputs import RetainedUnit
@@ -17,6 +26,9 @@ PredictionUnavailable = (
     | WithheldReason
     | Literal["exploratory_screening", "split_plot_prediction"]
 )
+ConfirmationUnavailable = Literal[
+    "execution_block_required", "factor_units_differ", "unsupported_precision", "undeclared_level"
+]
 
 
 class EffectsNamedPrediction(EffectsPointPrediction):
@@ -65,6 +77,10 @@ class ConfirmationReview(ClosedStrict):
 class EffectsPredictionRead(ClosedStrict, ResponseModel):
     """The named prediction or the Effects reason it is unavailable."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("confirmation_reason")
+    )
+
     response_id: UUID
     inputs_digest: Digest | None
     reason: PredictionUnavailable | None
@@ -72,3 +88,4 @@ class EffectsPredictionRead(ClosedStrict, ResponseModel):
     limit: EffectsPredictionLimit | None
     blocks_differ: EffectsBlockSpread | None
     confirmation: ConfirmationReview | None = None
+    confirmation_reason: ConfirmationUnavailable | MISSING = MISSING

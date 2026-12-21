@@ -1,7 +1,8 @@
 """Atomic home execution binding with retained planned units and interval evidence."""
 
-from collections.abc import Sequence
-from typing import NotRequired, TypedDict
+from collections.abc import Collection, Sequence
+from datetime import datetime
+from typing import NamedTuple, NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
@@ -76,15 +77,18 @@ def _binding_conflict(pointer: str, code: str) -> None:
     )
 
 
-def check_confirmation_bindings(
-    db: Session,
-    workspace_id: UUID,
-    destinations: dict[UUID, tuple[Run, str]],
-) -> None:
-    """Admit a fresh run once, before any result, under the experiment and run locks."""
+class ConfirmationBinding(NamedTuple):
+    created_at: datetime
+    used: bool
+
+
+def confirmation_bindings(
+    db: Session, workspace_id: UUID, unit_ids: Collection[UUID]
+) -> dict[UUID, ConfirmationBinding]:
+    """Include past bindings so a withdrawn run cannot reopen a prospective check."""
     row, binding = ExperimentConfirmation, ExperimentUnitBinding
-    if not destinations:
-        return
+    if not unit_ids:
+        return {}
     committed = db.execute(
         select(
             row.unit_id,
@@ -92,15 +96,25 @@ def check_confirmation_bindings(
             select(binding.id).where(binding.unit_id == row.unit_id).exists(),
         )
         .join(ExperimentDesignUnit, ExperimentDesignUnit.id == row.unit_id)
-        .where(row.workspace_id == workspace_id, row.unit_id.in_(destinations))
+        .where(row.workspace_id == workspace_id, row.unit_id.in_(unit_ids))
     )
-    for unit_id, created_at, already_bound in committed:
+    return {identity: ConfirmationBinding(created, used) for identity, created, used in committed}
+
+
+def check_confirmation_bindings(
+    db: Session,
+    workspace_id: UUID,
+    destinations: dict[UUID, tuple[Run, str]],
+) -> None:
+    """Admit a fresh run once, before any result, under the experiment and run locks."""
+    binding = ExperimentUnitBinding
+    for unit_id, check in confirmation_bindings(db, workspace_id, destinations).items():
         run, pointer = destinations[unit_id]
-        if already_bound:
+        if check.used:
             _binding_conflict(f"{pointer}/unit_id", "confirmation_already_bound")
         if (
             run.status != RunStatus.DRAFT
-            or run.created_at <= created_at
+            or run.created_at <= check.created_at
             or has_curated_generation(db, run.id)
             or db.scalar(select(binding.id).where(binding.run_id == run.id))
             or db.scalar(

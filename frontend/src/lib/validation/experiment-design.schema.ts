@@ -33,6 +33,7 @@ export const ConditionDecimalSchema = z
 export const PlannedUnitSchema = z.object({
   id: UuidSchema,
   current_run_id: UuidSchema.nullable(),
+  confirmation_status: z.enum(['awaiting_run', 'bound', 'closed']).optional(),
   label: z.string().nullable(),
   position: PositionSchema,
   sample_role: z.union([SampleRoleSchema, z.literal('unclassified')]),

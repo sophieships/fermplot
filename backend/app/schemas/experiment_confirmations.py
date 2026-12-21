@@ -36,10 +36,12 @@ class ConfirmationRead(ResponseModel):
         Literal[
             "unit_retired",
             "binding_closed",
+            "response_retired",
             "response_changed",
             "run_archived",
             "setting_changed",
             "result_not_current",
+            "censored_result",
             "no_numeric_result",
             "non_positive_response",
         ]

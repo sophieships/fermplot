@@ -13,7 +13,7 @@ from app.auth import (
 )
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.study_limits import PLANNING_LIMITS
-from app.kernel.refusals import PreconditionFailedError
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import versioned_etag
 from app.models.domain import (
     DataSource,
@@ -29,7 +29,7 @@ from app.schemas.upload_destination import BoundUploadDestination, UploadDestina
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.curation_errors import CodedCurationError
-from app.services.experiment_membership import bind_executions
+from app.services.experiment_membership import bind_executions, confirmation_bindings
 from app.services.experiments import assert_experiment_editable, visible_experiment
 from app.services.initiating_authority import (
     INITIATING_AUTHORITY_FIELDS,
@@ -134,6 +134,10 @@ def lock_destination(
         raise HTTPException(409, detail={"code": "unit_retired"})
     if unit.current_run_id is not None:
         raise HTTPException(409, detail={"code": "unit_bound"})
+    if unit.design_role == "validation":
+        check = confirmation_bindings(db, workspace_id, [unit.id]).get(unit.id)
+        if check is not None and check.used:
+            raise Refusal(RefusalKind.CONFLICT, "confirmation_already_bound")
     count = (
         db.query(func.count(Run.id))
         .filter(
@@ -213,7 +217,7 @@ def prepare_upload_destination(
             run_id=run_id,
             data_source_id=intent.data_source_id,
         )
-    except (HTTPException, PreconditionFailedError) as exc:
+    except (HTTPException, Refusal) as exc:
         raise UploadDestinationError("Upload destination is unavailable") from exc
     context = CommandContext(
         receipt_id=intent.receipt_id,

@@ -26,8 +26,10 @@ exact planned values, model, units and `review_digest`.
 
 A null object means the prediction cannot be committed. The fit must supply a
 one-run interval in that exact block, even for a single named block.
-Block averages have no such interval. Values must fit the planning decimal
-precision, use the fitted units and match any declared categorical levels.
+If a successful prediction cannot be committed, `confirmation_reason` identifies
+a missing execution block, a factor unit change, unsupported decimal precision
+or a level outside the current declaration. An unavailable prediction keeps
+its own `reason`.
 
 #### Commit the setting
 
@@ -59,6 +61,11 @@ rule. Unassignment closes the check permanently. The planned values, block,
 roles and replicate declarations stay fixed. Scientists can record deviations
 and retire unbound units.
 
+The design-units read includes `confirmation_status` on committed units.
+Use `awaiting_run` to offer assignment of a fresh draft or a new upload.
+A `bound` unit already has a run. A `closed` unit cannot be reused.
+The destination check rejects a closed commitment before queuing another upload.
+
 Workspace viewers can read `GET /api/experiments/{experiment_id}/effects/confirmations`
 in descending commit order with `offset` and `limit` (1–10). Each entry returns
 the original named prediction, even if the experiment can no longer fit that
@@ -78,10 +85,18 @@ different questions.
 A retired unit, closed binding, archived run, changed response specification,
 mismatched setting, stale or nonnumeric result, unresolved censoring or
 nonpositive log response gives `unavailable` with a reason and no verdict.
-Check recorded values when present against their exact planned values and
-factor versions. Missing recorded values remain missing. A later model can
-supply a separate prediction for the same setting. The live Effects
-confirmation groups continue to use their current model and group sizes.
+A retired response has reason `response_retired` and a changed specification
+has `response_changed`. An unresolved reporting limit has `censored_result`.
+
+The original prediction retains the planned factor versions. Compare any
+recorded values by factor identity, exact value, unit and dimensionless status.
+A rename or added category alone leaves that comparison intact. Missing
+recorded values remain missing.
+
+The comparison uses the latest published result and returns its
+`analysis_result_id`. A corrected result can change the verdict. The original
+prediction remains fixed even when a newer model predicts the same setting.
+Live Effects confirmation groups use the current model and group sizes.
 
 ## Organization analysis conventions
 
