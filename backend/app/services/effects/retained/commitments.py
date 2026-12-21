@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from pydantic import MISSING
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
@@ -195,7 +196,12 @@ def prepare_confirmation(
         )
     prediction = predict_effects(inputs, body.response_id, body.setting, body.block)
     if prediction.confirmation is None:
-        raise Refusal(RefusalKind.CONFLICT, "confirmation_unavailable")
+        reason = prediction.confirmation_reason
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            "confirmation_unavailable",
+            reason=prediction.reason if reason is MISSING else reason,
+        )
     if prediction.confirmation.review_digest != body.review_digest:
         raise InputsChanged()
     return PreparedConfirmation(prediction, inputs.digest())

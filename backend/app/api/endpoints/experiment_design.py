@@ -388,7 +388,7 @@ def get_units(
                 "bound"
                 if unit.current_run_id
                 else "closed"
-                if check.used or unit.retired_at
+                if check.refusal is not None or unit.retired_at
                 else "awaiting_run"
             )
             unit = unit.model_copy(update={"confirmation_status": state})

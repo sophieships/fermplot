@@ -212,6 +212,7 @@ def test_block_average_and_substitutions_cannot_be_committed(study):
     assert average["confirmation_reason"] == "execution_block_required"
     refused = study.client.post(path, json=request, headers=headers)
     assert refused.json()["detail"]["code"] == "confirmation_unavailable"
+    assert refused.json()["detail"]["reason"] == "execution_block_required"
     reviewed, body, headers = _review(study, **center, block="late")
     changed = [body["setting"][0].split(":")[0] + ":1.950000000000000001", body["setting"][1]]
     for edit in ({"setting": changed}, {"block": "early"}):

@@ -262,7 +262,7 @@ def list_confirmations(
             coded_refusal("experiment_capacity_exceeded", limit=INTEGER),
             coded_refusal("scientific_catalogue_changed"),
             coded_refusal("inputs_changed"),
-            coded_refusal("confirmation_unavailable"),
+            coded_refusal("confirmation_unavailable", reason=TEXT),
         ),
         **refusal_responses(
             412,
