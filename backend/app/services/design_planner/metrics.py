@@ -68,7 +68,12 @@ def _term_label(term: Term) -> str:
 def detection_power(df: int, delta: np.ndarray) -> np.ndarray:
     """Sum both noncentral t tails for a two-sided 5% test."""
     critical = stats.t.isf(0.025, df)
-    return stats.nct.sf(critical, df, delta) + stats.nct.sf(critical, df, -delta)
+    # Beyond this bound, failing to reject requires a >10 SD normal error or
+    # a residual SD over 10σ. Their combined probability is below half an ulp.
+    rounds_to_one = np.isfinite(delta) & (np.abs(delta) >= 10 * (1 + critical))
+    finite_tail = np.where(rounds_to_one, 0.0, delta)
+    power = stats.nct.sf(critical, df, finite_tail) + stats.nct.sf(critical, df, -finite_tail)
+    return np.where(rounds_to_one, 1.0, power)
 
 
 class Precision:

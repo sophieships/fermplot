@@ -214,6 +214,14 @@ error. Withhold power without positive residual degrees of freedom or a finite
 calculation. See Montgomery, *Design and Analysis of Experiments*, eighth
 edition, chapters 3 and 10.
 
+For a finite absolute noncentrality of at least 10(1 + t), with t the
+positive critical value, power rounds to one in binary64. Failing to reject
+then requires a standard normal deviation of at least 10 against the signal
+or a residual SD above 10σ. With d ≥ 1 residual degrees of freedom, the
+chi-square moment generating function bounds the latter probability by
+(100 exp(−99))^(d/2). Adding the normal tail gives less than 4 × 10⁻²¹.
+This bound avoids evaluating noncentral t tails outside their numeric range.
+
 Refit after losing each single proposed run, including a center. Keep all
 prior rows, the original coding and every block column through each deletion.
 Equivalent deletions of replicates share a calculation.
