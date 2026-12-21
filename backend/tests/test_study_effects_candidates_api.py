@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 @pytest.mark.reference
 @pytest.mark.parametrize("study", [("replicated-quadratic", "maximize")], indirect=True)
 @pytest.mark.parametrize("offset", [0, 2**40])
-@pytest.mark.parametrize(("upper", "verdict"), [(6, "unknown"), (12, "pass")])
+@pytest.mark.parametrize(("upper", "verdict"), [(6, "unknown"), (8.5, "unknown"), (12, "pass")])
 def test_shifting_responses_and_limit_preserves_prediction_and_search(
     study, offset, upper, verdict
 ):
@@ -31,7 +31,7 @@ def test_shifting_responses_and_limit_preserves_prediction_and_search(
         "response_limits": [{"response_id": peak, "upper": offset + upper}],
     }
     study.write("PUT", "/analysis-plan", {"document": plan})
-    refresh_effects_values(study, [offset + value for value in (3, 5, 4, 6, 3, 5)])
+    refresh_effects_values(study, [offset + value for value in (2, 4, 4, 6, 2, 4)])
 
     effects = _effects(study)
     fit = effects["responses"][0]["fit"]
@@ -42,19 +42,32 @@ def test_shifting_responses_and_limit_preserves_prediction_and_search(
     limit = center["limit"]
     assert limit["verdict"] == verdict
     assert limit["bounds"] == pytest.approx([offset + 0.923855, offset + 9.076145], abs=1e-6)
-    if verdict == "pass":
-        [candidate] = fit["candidates"]
-        assert candidate["coded"]["Dose"] == pytest.approx(0, abs=1e-12)
-        assert candidate["limits"][0]["verdict"] == "pass"
-    else:
+    if upper == 6:
         assert not fit.get("candidates")
         assert fit["candidate_refusal"]["reason"] == "no_feasible_setting"
+        return
+
+    [candidate] = fit["candidates"]
+    [at_candidate] = candidate["limits"]
+    assert at_candidate["verdict"] == "pass"
+    if verdict == "pass":
+        assert candidate["coded"]["Dose"] == pytest.approx(0, abs=1e-12)
+        assert at_candidate["bounds"] == limit["bounds"]
+    else:
+        # The equal boundary solutions favor the smaller setting after rounding inward.
+        assert candidate["coded"]["Dose"] == pytest.approx(-0.451313, abs=3e-4)
+        assert offset + upper - 0.001 < at_candidate["bounds"][1] < offset + upper
 
 
 @pytest.mark.reference
 @pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
-@pytest.mark.parametrize(("lower", "upper", "verdict"), [(5.46, 5.86, "fail"), (5, 6.4, "pass")])
-def test_candidate_range_judges_each_block_even_when_the_average_fits(study, lower, upper, verdict):
+@pytest.mark.parametrize(
+    ("lower", "upper", "first", "second"),
+    [(5.46, 5.86, "fail", "fail"), (5.46, 6.4, "fail", "pass"), (5, 6.4, "pass", "pass")],
+)
+def test_candidate_range_judges_each_block_even_when_the_average_fits(
+    study, lower, upper, first, second
+):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     saved = _revise(
         study.client,
@@ -70,7 +83,7 @@ def test_candidate_range_judges_each_block_even_when_the_average_fits(study, low
     assert average["prediction"]["prediction"] is average["prediction"]["one_sided"] is None
     assert average["limit"]["verdict"] == "unknown"
     assert average["limit"]["bounds"] is None
-    for candidate, block in [(early, "early"), (late, "late")]:
+    for candidate, block, verdict in [(early, "early", first), (late, "late", second)]:
         prediction = candidate["prediction"]
         [limit] = candidate["limits"]
         assert prediction["block"] == block
@@ -84,9 +97,10 @@ def test_candidate_range_judges_each_block_even_when_the_average_fits(study, low
         if verdict == "pass":
             low, high = limit["bounds"]
             assert lower < low < high < upper
-    if verdict == "fail":
-        assert early["limits"][0]["bounds"][1] < lower
-        assert late["limits"][0]["bounds"][0] > upper
+        elif block == "early":
+            assert limit["bounds"][1] < lower
+        else:
+            assert limit["bounds"][0] > upper
 
 
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
