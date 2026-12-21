@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping, Sequence
+from decimal import Decimal, localcontext
 from itertools import combinations
 
 import numpy as np
@@ -60,22 +61,13 @@ INDEPENDENT_MODEL_VERSION = 36
 STUDY_MODEL_VERSION = 37
 
 
-def _log_ratio(value: float, reference: float) -> float:
-    if reference / 2 <= value <= 2 * reference:
-        return math.log1p((value - reference) / reference)
-    # Separating powers of two avoids ratio overflow and cancellation of large logs.
-    mantissa, exponent = math.frexp(value)
-    base, shift = math.frexp(reference)
-    return math.log(mantissa / base) + (exponent - shift) * math.log(2)
-
-
 def _responses(
     units: Sequence[StudyUnit], responses: Sequence[Sequence[float | None]], scale: Scale
 ) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit], np.ndarray, float] | Refusal:
     for unit in units:
         if not unit.replicates_declared:
             return Refusal(RefusalReason.UNDECLARED_REPLICATES, unit_id=unit.unit_id)
-    used, left_out, groups = [], [], []
+    kept, left_out, groups = [], [], []
     for unit, row in zip(units, responses, strict=True):
         values = [value for value in row if value is not None]
         if not all(map(math.isfinite, values)):
@@ -86,22 +78,32 @@ def _responses(
             left_out.append(LeftOutUnit(unit.unit_id, LeftOutReason.MISSING_RESPONSE))
             continue
         groups.append(values)
-        analysed = map(math.log, values) if scale is Scale.LOG else values
-        used.append((unit, math.fsum(analysed) / len(values), len(values)))
+        kept.append(unit)
     if not groups:
-        return used, left_out, np.empty(0), 0.0
-    readings = np.concatenate(groups)
+        return [], left_out, np.empty(0), 0.0
     if scale is Scale.LOG:
-        reference = max(float(readings.min()), min(1.0, float(readings.max())))
+        # Group first: an extreme replicate must not move the origin when the
+        # unit mean is unchanged. Keep the low bits of differences of large logs.
+        with localcontext(prec=50):
+            means = [
+                sum((Decimal.from_float(v).ln() for v in group), Decimal(0)) / len(group)
+                for group in groups
+            ]
+            # Drop guard digits so equivalent geometric means do not acquire
+            # variance from the final rounding of the individual logarithms.
+            means = [value.quantize(Decimal("1e-40")) for value in means]
+            reference = max(min(means), min(Decimal(0), max(means)))
+            centered = [float(value - reference) for value in means]
+            origin = float(reference)
+            reported = list(map(float, means))
     else:
-        reference = response_origin(readings)
-    origin = math.log(reference) if scale is Scale.LOG else reference
-
-    def difference(value: float) -> float:
-        return _log_ratio(value, reference) if scale is Scale.LOG else value - reference
-
-    # A group mean can lose a fractional step if rounded at the original level.
-    centered = [math.fsum(map(difference, group)) / len(group) for group in groups]
+        origin = response_origin(np.concatenate(groups))
+        # A group mean can lose a fractional step if rounded at the original level.
+        centered = [math.fsum(v - origin for v in group) / len(group) for group in groups]
+        reported = [math.fsum(group) / len(group) for group in groups]
+    used = [
+        (unit, value, len(group)) for unit, value, group in zip(kept, reported, groups, strict=True)
+    ]
     return used, left_out, np.array(centered), origin
 
 

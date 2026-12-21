@@ -291,8 +291,10 @@ def test_slope_error_in_the_initial_solve_does_not_reach_the_contrast(monkeypatc
 
 
 @pytest.mark.parametrize("model", ["main_effects", "two_factor_interactions"])
-def test_additive_decimal_readings_have_no_interaction_or_residual(model):
-    readings = ((0, 0, 0.1), (0, 1, 0.2), (1, 0, 0.2), (1, 1, 0.3))
+@pytest.mark.parametrize("offset", [0, 2, 6, 12, 1000, 10**9])
+def test_additive_decimal_readings_have_no_interaction_or_residual(model, offset):
+    low, mid, high = (float(f"{offset}.{digit}") for digit in (1, 2, 3))
+    readings = ((0, 0, low), (0, 1, mid), (1, 0, mid), (1, 1, high))
     units = [
         StudyUnit(str(i), None, {"A": str(a), "B": str(b)}, [value], True)
         for i, (a, b, value) in enumerate(readings * 2)
@@ -310,6 +312,37 @@ def test_additive_decimal_readings_have_no_interaction_or_residual(model):
             0,
             False,
         )
+
+
+def test_equal_decimal_margins_in_an_exact_interaction_fit():
+    values = (1000000000.1, 1000000000.3, 1000000000.2, 1000000000.2)
+    units = [
+        StudyUnit(str(i), None, {"A": str(i % 4 // 2), "B": str(i % 2)}, [v], True)
+        for i, v in enumerate(values * 2)
+    ]
+    result = fit_study_effects(
+        units, ["A", "B"], Scale.RAW, test_level=0.05, power=0.8, model="two_factor_interactions"
+    )
+    assert isinstance(result, StudyEffects)
+    effect = next(item for item in result.effects if item.factor == "A")
+    assert effect.estimate == 0 and not effect.resolved
+    assert [term.factors for term in result.terms if term.resolved] == [("B",), ("A", "B")]
+
+
+@pytest.mark.parametrize("offset", [0, 2**40])
+def test_a_represented_interaction_survives_a_shift_even_at_one_step(offset):
+    values = (0.0, 0.25, 0.25, 0.5 + 2**-12)
+    units = [
+        StudyUnit(str(i), None, {"A": str(i % 4 // 2), "B": str(i % 2)}, [offset + v], True)
+        for i, v in enumerate(values * 2)
+    ]
+    fit = fit_study_effects(
+        units, ["A", "B"], Scale.RAW, test_level=0.05, power=0.8, model="two_factor_interactions"
+    )
+    assert isinstance(fit, StudyEffects)
+    interaction = next(term for term in fit.terms if term.factors == ("A", "B"))
+    assert interaction.sum_of_squares == pytest.approx(2**-25, rel=1e-12, abs=0)
+    assert interaction.resolved
 
 
 @pytest.mark.parametrize("gap", [1e-5, 1e-11])
@@ -352,3 +385,16 @@ def test_nearly_collinear_numeric_fit_recognizes_exact_responses_and_deleted_fit
 def test_distant_first_log_group_keeps_represented_differences_near_one():
     fit = _two_groups([1e-8, 1e-8, 1, 1 + 2**-50], Scale.LOG)
     assert fit.residual_sd == pytest.approx(4.440892098500624e-16, rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize("low, high, single", [(2, 8, 4), (1, 9, 3)])
+def test_equal_geometric_means_do_not_introduce_variation(low, high, single):
+    units = [
+        StudyUnit(str(i), None, {"A": str(i // 2)}, row, True)
+        for i, row in enumerate(([low, high], [single], [single], [single]))
+    ]
+    fit = fit_study_effects(units, ["A"], Scale.LOG, test_level=0.05, power=0.8)
+    assert isinstance(fit, StudyEffects)
+    assert fit.residual_sd == 0
+    assert fit.terms[0].sum_of_squares == 0
+    assert not fit.effects[0].resolved
