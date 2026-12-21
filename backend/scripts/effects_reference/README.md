@@ -85,3 +85,46 @@ at the coded fit's optimum.
 - Jones and Nachtsheim (2011) give the definitive screening design properties. Schuirmann (1987) gives the two one-sided tests. [DOI 10.1080/00224065.2011.11917841](https://doi.org/10.1080/00224065.2011.11917841), [DOI 10.1007/BF01068419](https://doi.org/10.1007/BF01068419).
 - The SciPy noncentral t and noncentral F definitions establish the squared-statistic identity for two-sided power. [Noncentral t](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.nct.html), [noncentral F](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.ncf.html).
 - The evidence files give the methods for surface designs, equivalence, support, prediction intervals, and optimization. [Effects reference evidence](../../../docs/evidence/2026-12-05-effects-reference.md), [prediction evidence](../../../docs/evidence/2026-12-07-effects-reference-predictions.md).
+
+## Constrained Box–Behnken reference
+
+The candidate tests use a synthetic yield surface and an acetate upper limit of 0.64.
+R 4.4.2 gives a boundary yield of 5.985182477 where leverage reaches 0.75 and the
+one-sided upper bound reaches 0.64. Strict containment requires a point just inside.
+Solve for B on the branch B ≤ C at each A, then maximize yield along this intersection.
+The upper endpoint of a central 90% prediction interval is the one-sided 95% bound.
+
+```r
+d <- subset(expand.grid(A=-1:1,B=-1:1,C=-1:1), A^2+B^2+C^2==2)
+d <- rbind(d, data.frame(A=rep(0,3),B=0,C=0))
+y <- lm(5 - 2*A + B + C + A*B ~ (A+B+C)^2 + I(A^2)+I(B^2)+I(C^2), d)
+z <- update(y, 3+A+B+C+c(rep(0,12),-.1,0,.1) ~ .)
+V <- solve(crossprod(model.matrix(z)))
+h <- function(a,b,c) {
+  u <- c(1,a,b,c,a*a,b*b,c*c,a*b,a*c,b*c)
+  drop(u %*% V %*% u)
+}
+stopifnot(all.equal(as.numeric(hatvalues(z)),mapply(h,d$A,d$B,d$C)))
+m <- max(hatvalues(z))
+s <- .64-3-qt(.95,df.residual(z))*sigma(z)*sqrt(1+m)
+bc <- function(a) {
+  b <- uniroot(function(b) h(a,b,s-a-b)-m, c(-1,(s-a)/2),tol=1e-13)$root
+  c(a,b,s-a-b)
+}
+yield <- function(p) predict(y,data.frame(A=p[1],B=p[2],C=p[3]))
+a <- optimize(function(a) yield(bc(a)),c(-.9198,-.91),maximum=T,tol=1e-11)$maximum
+p <- bc(a)
+options(digits=14)
+print(p)
+check <- function(p) {
+  x <- data.frame(A=p[1],B=p[2],C=p[3])
+  c(p,estimate=yield(p),h=h(p[1],p[2],p[3]),predict(z,x,interval="prediction",level=.90))
+}
+print(rbind(check(p),check(round(p,1)),check(round(p,2)),check(round(p,3))))
+print(2*qt(.975,df.residual(z))*sigma(z)*sqrt(1+1/nrow(d)))
+```
+
+Rounding all three factors to tenths gives an upper bound of 0.667107841 at
+leverage 0.719343750. Rounding to hundredths gives 0.638654489 at leverage
+0.751317418, beyond the supported region. The minimum two-sided width bound
+is 0.335819405.

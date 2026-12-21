@@ -250,10 +250,10 @@ function WithheldFit({ response }: { response: ResponseEffects }) {
 
 function ResponseOutcome({
   response,
-  prediction,
+  settings,
 }: {
   response: ResponseEffects;
-  prediction?: ReactNode;
+  settings?: ReactNode;
 }) {
   switch (response.outcome) {
     case 'fitted': {
@@ -276,8 +276,7 @@ function ResponseOutcome({
             </h4>
             <TermsTable fit={fit} label={response.label} />
             <FitChecksDetail fit={fit} unit={unit} />
-            <EffectsCandidates fit={fit} response={response} />
-            {prediction}
+            {settings ?? <EffectsCandidates fit={fit} response={response} />}
             {fit.canonical_analysis && (
               <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
             )}
@@ -313,13 +312,13 @@ function ResponsePanel({
   register,
   plotsOpen,
   action,
-  prediction,
+  settings,
 }: {
   response: ResponseEffects;
   register?: AnalysisChoicesRead;
   plotsOpen: boolean;
   action?: ReactNode;
-  prediction?: ReactNode;
+  settings?: ReactNode;
 }) {
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
@@ -351,7 +350,7 @@ function ResponsePanel({
           {unexecuted} unexecuted {unexecuted === 1 ? 'unit' : 'units'}
         </p>
       )}
-      <ResponseOutcome response={response} prediction={prediction} />
+      <ResponseOutcome response={response} settings={settings} />
       {register && response.choices.length > 0 && (
         <ChoiceDetails
           choices={response.choices}
@@ -374,11 +373,11 @@ function ResponsePanel({
 export function EffectsView({
   effects,
   responseAction,
-  responsePrediction,
+  responseSettings,
 }: {
   effects: Pick<StudyEffectsRead, 'responses'>;
   responseAction?: (response: ResponseEffects) => ReactNode;
-  responsePrediction?: (response: ResponseEffects) => ReactNode;
+  responseSettings?: (response: ResponseEffects) => ReactNode;
 }) {
   const { responses } = effects;
   const register = useAnalysisChoices(responses.some((response) => response.choices.length > 0));
@@ -470,7 +469,7 @@ export function EffectsView({
         register={register.data}
         plotsOpen={responses.length <= 3}
         action={responseAction?.(response)}
-        prediction={responsePrediction?.(response)}
+        settings={responseSettings?.(response)}
       />
     </div>
   );

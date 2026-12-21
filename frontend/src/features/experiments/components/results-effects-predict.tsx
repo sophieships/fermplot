@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { type FormEvent, useId } from 'react';
+import { type FormEvent, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -7,6 +7,7 @@ import {
   type EffectsFit,
   type EffectsPredictionQuery,
   type ResponseEffects,
+  type StudyEffectsRead,
   studyResultsAPI,
 } from '@/lib/api/endpoints/study-results';
 import { getApiErrorMessage } from '@/lib/error-utils';
@@ -14,27 +15,108 @@ import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurem
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
 import { percent } from '../lib/effects-display';
-import { boundsText, limitText } from './results-effects-candidate';
+import {
+  boundsText,
+  EffectsCandidates,
+  limitText,
+  outsideSupport,
+} from './results-effects-candidate';
+
+type NamedPrediction = Awaited<ReturnType<typeof studyResultsAPI.effectsPrediction>>;
+
+function PredictionResult({
+  response,
+  result,
+  confidence,
+}: {
+  response: ResponseEffects;
+  result: NamedPrediction;
+  confidence: string;
+}) {
+  const { prediction, reason, limit, blocks_differ: spread } = result;
+  const unit = response.output_unit?.symbol;
+  const unsupported = prediction && outsideSupport(prediction.support);
+  return (
+    <div className="space-y-1 rounded-md border bg-card p-3">
+      <h5 className="font-medium">{response.label}</h5>
+      {prediction && (
+        <>
+          <p>Estimate {formatMeasurement(prediction.estimate, unit)}</p>
+          <p>
+            {confidence} confidence interval for the mean ·{' '}
+            {boundsText(prediction.confidence, unit)}
+          </p>
+          <p>
+            {confidence} prediction interval for one new run ·{' '}
+            {boundsText(prediction.prediction, unit)}
+          </p>
+          <p className={unsupported ? 'font-medium text-destructive' : undefined}>
+            {prediction.support.message}
+          </p>
+        </>
+      )}
+      {reason && <p>Prediction unavailable · {humanizeCode(reason)}</p>}
+      {limit && (
+        <p>
+          {unsupported ? 'Outside model support' : humanizeCode(limit.verdict)} ·{' '}
+          {limitText(limit, unit)} · each limit at {confidence} for one new run
+          {limit.bounds && ` · ${boundsText(limit.bounds, unit)}`}
+        </p>
+      )}
+      {spread && (
+        <p>
+          Blocks differ by{' '}
+          {spread.ratio === null
+            ? formatMeasurement(spread.difference, unit)
+            : `a factor of ${formatMeasurementValue(spread.ratio)}`}
+          {spread.residual_sd_multiple === null
+            ? ' with zero residual variation'
+            : ` (${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD)`}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function EffectsPredict({
-  experimentId,
-  factorIds,
+  effects,
   response,
   fit,
 }: {
-  experimentId: string;
-  factorIds: Record<string, string>;
+  effects: StudyEffectsRead;
   response: ResponseEffects;
   fit: EffectsFit;
 }) {
   const id = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const { factor_ids: factorIds } = effects;
   const request = useMutation({
-    mutationFn: (query: EffectsPredictionQuery) =>
-      studyResultsAPI.effectsPrediction(experimentId, query),
+    mutationFn: (query: Omit<EffectsPredictionQuery, 'response_id'>) => {
+      const limits = new Set(
+        fit.candidates?.flatMap((candidate) => candidate.limits.map((limit) => limit.response_id))
+      );
+      const ids = new Set([response.response_id, ...limits]);
+      return Promise.all(
+        [...ids].map(async (response_id) => {
+          const target = effects.responses.find((item) => item.response_id === response_id);
+          const result = await studyResultsAPI.effectsPrediction(effects.experiment_id, {
+            ...query,
+            response_id,
+          });
+          if (
+            !target ||
+            result.response_id !== response_id ||
+            result.inputs_digest !== target.inputs_digest ||
+            (limits.has(response_id) && !result.limit)
+          ) {
+            throw new Error('The analysis changed. Reload Effects before checking these settings.');
+          }
+          return { response: target, result };
+        })
+      );
+    },
   });
-  const { prediction, reason, limit, blocks_differ: spread } = request.data ?? {};
   const confidence = percent(1 - fit.test_level);
-  const unit = response.output_unit?.symbol;
   const fittedUnits = new Set(fit.units.map((item) => item.unit_id));
   const blocks = [
     ...new Set(
@@ -43,6 +125,19 @@ export function EffectsPredict({
       )
     ),
   ];
+
+  function prefill(natural: Record<string, string>) {
+    const target = form.current!;
+    request.reset();
+    target.reset();
+    for (const factor of fit.factors) {
+      const input = target.elements.namedItem(factorIds[factor]) as
+        | HTMLInputElement
+        | HTMLSelectElement;
+      input.value = natural[factor];
+    }
+    target.querySelector('input')?.focus();
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,112 +149,89 @@ export function EffectsPredict({
     });
     const block = data.get('block');
     request.mutate({
-      response_id: response.response_id,
       setting,
       block: typeof block === 'string' && block ? block : undefined,
     });
   }
 
   return (
-    <section aria-labelledby={id} className="space-y-2 text-sm">
-      <h4 id={id} className="font-medium">
-        Predict at a setting
-      </h4>
-      <form onSubmit={submit} onChange={() => request.reset()}>
-        <fieldset className="flex flex-wrap items-end gap-3">
-          {fit.factors.map((factor) => {
-            const coding = fit.factor_coding[factor];
-            const field = factorIds[factor];
-            const inputId = `${id}-${field}`;
-            return (
-              <div key={field} className="min-w-0 basis-36 space-y-1">
-                <Label htmlFor={inputId}>
-                  {factor}
-                  {coding.kind === 'numeric' && coding.unit && ` (${coding.unit})`}
-                </Label>
-                {coding.kind === 'numeric' ? (
-                  <Input
-                    id={inputId}
-                    name={field}
-                    type="number"
-                    step="any"
-                    defaultValue={coding.center}
-                    required
-                  />
-                ) : (
-                  <select id={inputId} name={field} className={designSelectClass}>
-                    {fit.margins.map(
-                      ({ factor: name, level }) =>
-                        name === factor &&
-                        level !== null && (
-                          <option key={level} value={level}>
-                            {level}
-                          </option>
-                        )
-                    )}
-                  </select>
-                )}
-              </div>
-            );
-          })}
-          <div className="min-w-0 basis-44 space-y-1">
-            <Label htmlFor={`${id}-block`}>Block</Label>
-            <select id={`${id}-block`} name="block" className={designSelectClass}>
-              <option value="">Average of blocks</option>
-              {blocks.map((block) => (
-                <option key={block} value={block}>
-                  {block}
-                </option>
-              ))}
-            </select>
+    <>
+      <EffectsCandidates fit={fit} response={response} onCheck={prefill} />
+      <section aria-labelledby={id} className="space-y-2 text-sm">
+        <h4 id={id} className="font-medium">
+          Predict at a setting
+        </h4>
+        <form ref={form} onSubmit={submit} onChange={() => request.reset()}>
+          <fieldset className="flex flex-wrap items-end gap-3">
+            {fit.factors.map((factor) => {
+              const coding = fit.factor_coding[factor];
+              const field = factorIds[factor];
+              const inputId = `${id}-${field}`;
+              return (
+                <div key={field} className="min-w-0 basis-56 space-y-1">
+                  <Label htmlFor={inputId}>
+                    {factor}
+                    {coding.kind === 'numeric' && coding.unit && ` (${coding.unit})`}
+                  </Label>
+                  {coding.kind === 'numeric' ? (
+                    <Input
+                      id={inputId}
+                      name={field}
+                      type="number"
+                      step="any"
+                      defaultValue={coding.center}
+                      required
+                    />
+                  ) : (
+                    <select id={inputId} name={field} className={designSelectClass}>
+                      {fit.margins.map(
+                        ({ factor: name, level }) =>
+                          name === factor &&
+                          level !== null && (
+                            <option key={level} value={level}>
+                              {level}
+                            </option>
+                          )
+                      )}
+                    </select>
+                  )}
+                </div>
+              );
+            })}
+            <div className="min-w-0 basis-44 space-y-1">
+              <Label htmlFor={`${id}-block`}>Block</Label>
+              <select id={`${id}-block`} name="block" className={designSelectClass}>
+                <option value="">Average of blocks</option>
+                {blocks.map((block) => (
+                  <option key={block} value={block}>
+                    {block}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button type="submit" aria-disabled={request.isPending}>
+              {request.isPending ? 'Predicting…' : 'Predict'}
+            </Button>
+          </fieldset>
+        </form>
+        {request.isError && (
+          <p role="alert" className="text-destructive">
+            {getApiErrorMessage(request.error)}
+          </p>
+        )}
+        {request.data && (
+          <div role="status" className="space-y-2">
+            {request.data.map(({ response: target, result }) => (
+              <PredictionResult
+                key={target.response_id}
+                response={target}
+                result={result}
+                confidence={confidence}
+              />
+            ))}
           </div>
-          <Button type="submit" aria-disabled={request.isPending}>
-            {request.isPending ? 'Predicting…' : 'Predict'}
-          </Button>
-        </fieldset>
-      </form>
-      {request.isError && (
-        <p role="alert" className="text-destructive">
-          {getApiErrorMessage(request.error)}
-        </p>
-      )}
-      {request.data && (
-        <div role="status" className="space-y-1 rounded-md border bg-card p-3">
-          {prediction && (
-            <>
-              <p>Estimate {formatMeasurement(prediction.estimate, unit)}</p>
-              <p>
-                {confidence} confidence interval for the mean ·{' '}
-                {boundsText(prediction.confidence, unit)}
-              </p>
-              <p>
-                {confidence} prediction interval for one new run ·{' '}
-                {boundsText(prediction.prediction, unit)}
-              </p>
-              <p>{prediction.support.message}</p>
-            </>
-          )}
-          {reason && <p>Prediction unavailable · {humanizeCode(reason)}</p>}
-          {limit && (
-            <p>
-              {humanizeCode(limit.verdict)} · {limitText(limit, unit)} · each limit at {confidence}{' '}
-              for one new run
-              {limit.bounds && ` · ${boundsText(limit.bounds, unit)}`}
-            </p>
-          )}
-          {spread && (
-            <p>
-              Blocks differ by{' '}
-              {spread.ratio === null
-                ? formatMeasurement(spread.difference, unit)
-                : `a factor of ${formatMeasurementValue(spread.ratio)}`}
-              {spread.residual_sd_multiple === null
-                ? ' with zero residual variation'
-                : ` (${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD)`}
-            </p>
-          )}
-        </div>
-      )}
-    </section>
+        )}
+      </section>
+    </>
   );
 }

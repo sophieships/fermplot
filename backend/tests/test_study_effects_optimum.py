@@ -1,13 +1,15 @@
 """Verify the supported Effects search against the independent reference."""
 
 from decimal import Decimal
+from uuid import uuid4
 
 import numpy as np
 import pytest
 
 from app.core.response_objective import ResponseObjective
-from app.services.effects.fit.optimum import search_optima
-from app.services.effects.fit.predictions import predict_setting
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.services.effects.fit.optimum import ResponseConstraint, search_optima
+from app.services.effects.fit.predictions import EffectsPredictor, predict_setting
 from scripts.effects_reference.designs import ordered_labels
 from tests.test_effects_reference import _compare
 from tests.test_effects_reference_optima import _plant
@@ -116,6 +118,31 @@ def test_box_behnken_optimum_lies_on_the_leverage_boundary(
     assert optimum["prediction"]["support"]["leverage"] == pytest.approx(0.75, abs=1e-6)
     assert optimum["on_leverage_boundary"]
     assert not optimum["on_box_face"]
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("multiplier", [1.0, 1e-12])
+def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
+    effects_prediction_fit, multiplier
+):
+    inputs = _fixture("F")["inputs"]
+    primary = _plant(inputs, lambda x: (x[0] + 0.75) ** 2 + x[1] ** 2 + x[2] ** 2)
+    limited = _plant(inputs, lambda x: multiplier * x[0])
+    fit, _ = effects_prediction_fit(primary, model="full_quadratic")
+    other, _ = effects_prediction_fit(limited, model="full_quadratic")
+    constraint = ResponseConstraint(
+        EffectsPredictor(*other), AnalysisPlanResponseLimit(response_id=uuid4(), lower=0)
+    )
+    result = search_optima(
+        *fit,
+        model="full_quadratic",
+        objective=ResponseObjective.MINIMIZE,
+        limits=[constraint],
+    )[()]
+    assert not constraint.passes({"A": 0.0, "B": 0.0, "C": 0.0})
+    assert constraint.passes(result["coded"])
+    assert 0 < float(result["coded"]["A"]) < 1e-6
+    assert result["prediction"]["estimate"] == pytest.approx(0.5625, abs=1e-6)
 
 
 def test_box_optimum_is_outside_the_supported_region(effects_prediction_fit):

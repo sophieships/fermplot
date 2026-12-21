@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import cached_property
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
@@ -78,6 +79,7 @@ class SettingEvaluation:
     estimate: float
     error: float
     support: SettingSupport
+    row: np.ndarray
 
     def bounds(self, width: float) -> Bounds:
         """Back-transform the endpoints of a symmetric analysis-scale interval."""
@@ -99,6 +101,25 @@ class EffectsPredictor:
     design: EffectsDesign
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
+
+    def physical_bounds(self, axis: int) -> tuple[Decimal, Decimal]:
+        """Range of contributed decimal levels before rounding to coded binary64."""
+        levels = [Decimal(row[axis]) for _, row in self.settings]
+        return min(levels), max(levels)
+
+    def check_physical_range(
+        self, support: SettingSupport, natural: Mapping[str, str | Decimal]
+    ) -> None:
+        """Reject out-of-range decimals even if their coded values round onto an endpoint."""
+        outside = []
+        for axis in self.region.numeric:
+            name = self.design.factors[axis]
+            low, high = self.physical_bounds(axis)
+            if not low <= Decimal(natural[name]) <= high:
+                outside.append(name)
+        if outside:
+            support["status"] = "outside_range"
+            support["factors"] = tuple(dict.fromkeys([*support.get("factors", ()), *outside]))
 
     @cached_property
     def region(self) -> "FittedRegion":
@@ -140,7 +161,7 @@ class EffectsPredictor:
         leverage = fit.prediction_leverage(row)
         estimate, error = fit.estimate(row)
         support = self.region.support(point, leverage)
-        return SettingEvaluation(fit, estimate, error, support)
+        return SettingEvaluation(fit, estimate, error, support, row)
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1

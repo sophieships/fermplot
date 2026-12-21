@@ -56,29 +56,59 @@ class ResponseConstraint:
         return low, high
 
     def interval_too_wide(self) -> bool:
-        """Test the minimum one-run interval width at zero leverage."""
+        """Refuse only ranges narrower than a conservative one-run width."""
         low, high = self.bounds
         if not math.isfinite(low) or not math.isfinite(high):
             return False
         fit = self.predictor.fit
-        return high - low < 2 * fit.critical * fit.sd
+        # The first QR coordinate of every prediction is 1/R₁₁. Use the
+        # smaller of its represented magnitude and the exact intercept bound.
+        intercept = min(abs(float(fit.r_inv[0, 0])), 1 / math.sqrt(len(fit.y)))
+        error = math.nextafter(fit.sd * math.nextafter(intercept, 0.0), 0.0)
+        width = math.nextafter(fit.critical * math.hypot(error, fit.sd), 0.0)
+        if fit.log_scale:
+            # Allow for the rounding of both exp endpoints in the reported verdict.
+            assert self.limit.lower is not None and self.limit.upper is not None
+            lower = math.nextafter(self.limit.lower, 0.0)
+            if lower == 0:
+                return False
+            low = math.nextafter(math.log(lower), -math.inf)
+            high = math.nextafter(math.log(math.nextafter(self.limit.upper, math.inf)), math.inf)
+        return math.nextafter(high - low, math.inf) < 2 * width
+
+    @cached_property
+    def scale(self) -> float:
+        """Measure variation in the fitted mean and prediction width in analysis units."""
+        fit = self.predictor.fit
+        return max(surface_scale(self.predictor.design, fit.beta), fit.sd) or 1.0
+
+    @cached_property
+    def critical(self) -> float:
+        if self.limit.lower is not None and self.limit.upper is not None:
+            return self.predictor.fit.critical
+        return self.predictor.one_sided_critical
 
     def slacks(self, setting: Setting) -> list[float]:
         """Keep leverage and each active bound differentiable outside support."""
         evaluated = self.predictor.evaluate(setting)
         support = evaluated.support
         slacks = [support["max_leverage"] - support["leverage"]]
-        critical = (
-            self.predictor.fit.critical
-            if self.limit.lower is not None and self.limit.upper is not None
-            else self.predictor.one_sided_critical
-        )
-        width = evaluated.prediction_half_width(critical)
+        width = evaluated.prediction_half_width(self.critical)
+        # Center before adding the varying terms so that finite differences
+        # survive a change of origin. Only the final verdict uses the zero floor.
+        beta = evaluated.fit.beta
+        intercept = float(beta[0])
+        change = float(evaluated.row[1:] @ beta[1:])
+
+        def slack(distance: float, bound: float) -> float:
+            # Allow for rounding the fitted mean and the endpoint after a large shift.
+            return (distance - width) / self.scale - max(1e-9, 2 * math.ulp(bound) / self.scale)
+
         low, high = self.bounds
         if math.isfinite(low):
-            slacks.append((evaluated.estimate - width - low) / max(1, abs(low)) - 1e-9)
+            slacks.append(slack(intercept - low + change, low))
         if math.isfinite(high):
-            slacks.append((high - (evaluated.estimate + width)) / max(1, abs(high)) - 1e-9)
+            slacks.append(slack(high - intercept - change, high))
         return slacks
 
     def passes(self, setting: Setting) -> bool:
