@@ -147,13 +147,13 @@ def test_sub_ulp_range_violation_has_a_physical_witness_even_at_the_same_code():
     assert _check(predictor, [], "34.000000000000000001", "0")["center"]["status"] == "violation"
 
 
-def test_inconclusive_bound_on_an_unsplittable_coded_interval_stays_unresolved():
+def test_entire_physical_interval_has_one_passing_code():
     predictor = _curve(lambda x: 5 + x)
     endpoint = predictor.predict({"A": 0.1})["one_sided"][1]
     limit = _limit(predictor, upper=math.nextafter(endpoint, math.inf))
     result = _check(predictor, [limit], "32.2", "0.000000000000000001")
     assert result["center"]["status"] == "pass"
-    assert result["tolerance"]["status"] == "unresolved"
+    assert result["tolerance"]["status"] == "pass"
     assert result["tolerance"]["counterexample"] is None
 
 

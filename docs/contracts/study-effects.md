@@ -174,16 +174,17 @@ chapter 3. Allow 4(p + 4) times binary64 epsilon times the absolute product sum
 plus an underflow allowance for p columns, covering both reductions. Assume
 gradual underflow and platform math functions accurate to one unit in the last place.
 
-A box passes only when the bounds cover every point or a zero-width box passes
-at its single setting. Bisect in physical units along the axis retaining the
+A box passes only when the bounds cover every point or a passing probe represents
+the single coded setting of an in-range box. Bisect in physical units along the axis retaining the
 largest fraction of its original span. Break ties by coded width and keep both
 halves. A failing probe must replay inside the physical box. An inconclusive
-bound after 128 splits returns budget exhaustion. If all coded spans have
-collapsed and the enclosure still overlaps a limit, the result is unresolved.
+bound after 128 splits returns budget exhaustion.
 
-These checks apply to the fitted coefficients, inverse QR factor, residual SD
-and critical values. The intervals are pointwise. They provide no simultaneous
-or post-selection coverage guarantee.
+These checks use the stored coefficients, inverse QR factor, residual SD and
+critical values. The covariance check can withhold a result. It does not widen
+bounds for the difference between the stored factor and exact covariance.
+Intervals are pointwise and provide no simultaneous or post-selection coverage
+guarantee.
 
 ### Equipment increments
 
@@ -207,8 +208,8 @@ budget rounded up and the last box the remainder.
 For a complete point scan, the best center score still possible after excluding
 boxes with a violating point bounds the best setting that tolerates the full
 variation. This is an upper bound when maximizing and a lower bound when
-minimizing. A better unresolved or unchecked box prevents declaring the choice
-optimal. Only a complete exclusion supports infeasibility.
+minimizing. An unresolved or unchecked box ranked ahead of the choice,
+including an earlier tie, prevents declaring the choice optimal. Only a complete exclusion supports infeasibility.
 
 ## Refusals and scope exclusions
 
