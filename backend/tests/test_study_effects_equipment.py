@@ -9,7 +9,7 @@ import pytest
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
-from app.schemas.study_effects_equipment import EquipmentValue
+from app.schemas.study_effects_equipment import EquipmentInputError, EquipmentValue
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.equipment import check_equipment_setting
 from app.services.effects.fit.model import fit_study_effects
@@ -93,11 +93,16 @@ def test_equipment_preserves_the_last_place_at_an_outside_endpoint():
 
 
 @pytest.mark.parametrize(
-    "value", ["NaN", "1_0", "1e", "1e999999999999999999999", "1e1000000", "1e-1000000"]
+    "value", ["NaN", "1_0", "1e", "1e999999999999999999999", "1e38", "1e1000000", "1e-1000000"]
 )
 def test_equipment_refuses_malformed_or_unbounded_settings(value):
-    with pytest.raises(ValueError, match="Equipment settings"):
+    with pytest.raises(EquipmentInputError, match="Equipment settings for A"):
         _check(_curve(lambda x: x), [], value, "0")
+
+
+def test_equipment_names_the_factor_with_negative_tolerance():
+    with pytest.raises(EquipmentInputError, match="nonnegative tolerance for A"):
+        _check(_curve(lambda x: x), [], "32", "-1")
 
 
 @pytest.mark.parametrize("width", ["0.15", "0.5"])

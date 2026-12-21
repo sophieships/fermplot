@@ -267,18 +267,17 @@ def _middle(box: Box) -> Coordinates:
         return tuple((a + b) / 2 for a, b in box)
 
 
-def _setting_decimal(value: str) -> Decimal:
+def _setting_decimal(value: str, factor: str) -> Decimal:
+    label = f"Equipment settings for {factor}"
     if len(value) > EQUIPMENT_VALUE_LENGTH or not PLAIN_DECIMAL.fullmatch(value):
-        raise ValueError("Equipment settings must be decimal strings")
+        raise ValueError(f"{label} must be decimal strings")
     try:
         number = Decimal(value)
     except InvalidOperation as exc:
-        raise ValueError("Equipment settings must be finite decimals") from exc
+        raise ValueError(f"{label} must be finite decimals") from exc
     exponent = number.as_tuple().exponent
     if not isinstance(exponent, int) or exponent < -_SETTING_PLACES or number.adjusted() >= 38:
-        raise ValueError(
-            f"Equipment settings allow 38 integer digits and {_SETTING_PLACES} fractional places"
-        )
+        raise ValueError(f"{label} allow 38 integer digits and {_SETTING_PLACES} fractional places")
     return number
 
 
@@ -293,16 +292,17 @@ def check_equipment_setting(
     """Check a physical setting and its closed tolerance box against all supplied fits."""
     equipment = _Equipment(predictor, limits, execution_block)
     if setting.keys() != set(equipment.names) or half_widths.keys() != setting.keys():
-        raise ValueError("Supply one physical setting and half-width per factor")
+        raise ValueError("Supply one physical setting and tolerance per factor")
     try:
-        point = tuple(_setting_decimal(setting[name]) for name in equipment.names)
+        point = tuple(_setting_decimal(setting[name], name) for name in equipment.names)
         for name in equipment.names:
             stored_decimal(half_widths[name], f"Tolerances for {name}")
     except ValueError as exc:
         raise EquipmentInputError(str(exc)) from exc
     widths = tuple(Decimal(half_widths[name]) for name in equipment.names)
-    if any(width < 0 for width in widths):
-        raise EquipmentInputError("Equipment half-widths must be nonnegative")
+    for name, width in zip(equipment.names, widths, strict=True):
+        if width < 0:
+            raise EquipmentInputError(f"Enter a nonnegative tolerance for {name}.")
     center = equipment.point(point)
     return EquipmentCheck(center=center, tolerance=equipment.tolerance(center, widths, _MAX_SPLITS))
 
