@@ -3,10 +3,11 @@ import type {
   DesignProposalPreview,
   DesignProposalRequest,
 } from '@/lib/api/endpoints/design-planner';
-import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
+import type { DesignCatalogUnit, Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { plannerTermLabel, planningContrast } from '../lib/planner-draft';
+import { PlannerBaseline } from './design-planner-baseline';
 import {
   OrderedSettings,
   PlannerTable,
@@ -16,6 +17,30 @@ import {
 
 type Proposal = DesignProposalPreview['proposals'][number];
 type Metrics = NonNullable<Proposal['metrics']>;
+type ScoreRow = {
+  label: string;
+  metrics: Proposal['metrics'];
+  proposal?: Proposal;
+  shared?: number;
+};
+
+function scoreRows(preview: DesignProposalPreview, proposals: Proposal[], alternatives: boolean) {
+  const rows: ScoreRow[] = [];
+  if (preview.existing_count) rows.push({ label: 'Baseline', metrics: preview.baseline });
+  for (const proposal of proposals) {
+    const label = proposalLabel(proposal.key);
+    const shared = proposal.shared_settings;
+    rows.push({ label, metrics: proposal.metrics, proposal, shared });
+    if (alternatives && proposal.alternative_phase) {
+      rows.push({
+        label: `${label} · ${proposal.alternative_label}`,
+        metrics: proposal.alternative_phase,
+        shared,
+      });
+    }
+  }
+  return rows;
+}
 
 function PowerCells({ metrics }: { metrics: Metrics | null }) {
   if (!metrics) return <td colSpan={7}>Scores unavailable</td>;
@@ -41,15 +66,17 @@ function PowerCells({ metrics }: { metrics: Metrics | null }) {
               : 'Unavailable'}
       </td>
       <td>
-        {worst_loss_power !== null
-          ? plannerProbability(worst_loss_power)
-          : !worst_loss_estimable
-            ? 'Not estimable'
-            : !worst_loss_full_rank
-              ? 'Rank deficient'
-              : residual_df <= 1
-                ? 'No residual df'
-                : 'Unavailable'}
+        {worst_loss_estimable === null
+          ? '—'
+          : worst_loss_power !== null
+            ? plannerProbability(worst_loss_power)
+            : !worst_loss_estimable
+              ? 'Not estimable'
+              : !worst_loss_full_rank
+                ? 'Rank deficient'
+                : residual_df <= 1
+                  ? 'No residual df'
+                  : 'Unavailable'}
       </td>
       <td>
         {rank} / {columns}
@@ -57,8 +84,10 @@ function PowerCells({ metrics }: { metrics: Metrics | null }) {
       </td>
       <td>{residual_df}</td>
       <td>{estimable ? 'Yes' : 'No'}</td>
-      <td className="border-l">{worst_loss_estimable ? 'Yes' : 'No'}</td>
-      <td>{worst_loss_full_rank ? 'Yes' : 'No'}</td>
+      <td className="border-l">
+        {worst_loss_estimable === null ? '—' : worst_loss_estimable ? 'Yes' : 'No'}
+      </td>
+      <td>{worst_loss_full_rank === null ? '—' : worst_loss_full_rank ? 'Yes' : 'No'}</td>
     </>
   );
 }
@@ -76,10 +105,12 @@ function measure(value: number | null) {
 
 function ComparisonDetails({
   proposals,
+  rows,
   quadratic,
   responseLabel,
 }: {
   proposals: Proposal[];
+  rows: ScoreRow[];
   quadratic: boolean;
   responseLabel: string;
 }) {
@@ -108,9 +139,11 @@ function ComparisonDetails({
             'Worst SE',
           ]}
         >
-          {proposals.map(({ key, metrics: m }) => (
-            <tr key={key} className="bg-card">
-              <th scope="row">{proposalLabel(key)}</th>
+          {rows.map(({ label, metrics: m }) => (
+            <tr key={label} className="bg-card">
+              <th scope="row" className="max-w-48 whitespace-pre-wrap wrap-anywhere">
+                {label}
+              </th>
               {m ? (
                 <>
                   <td>{m.estimable ? measure(m.standard_error) : 'Not estimable'}</td>
@@ -137,9 +170,11 @@ function ComparisonDetails({
             'Max target shift per unit omitted coefficient',
           ]}
         >
-          {proposals.map(({ key, metrics: m }) => (
-            <tr key={key} className="bg-card">
-              <th scope="row">{proposalLabel(key)}</th>
+          {rows.map(({ label, metrics: m }) => (
+            <tr key={label} className="bg-card">
+              <th scope="row" className="max-w-48 whitespace-pre-wrap wrap-anywhere">
+                {label}
+              </th>
               {m ? (
                 <>
                   <td>{measure(m.max_vif)}</td>
@@ -167,7 +202,7 @@ function ComparisonDetails({
           <div className="text-xs text-muted-foreground">
             Shared pool of {shared.pool_size} settings from the{' '}
             {shared.pool === 'corners' ? 'corners' : 'quadratic grid'} and all proposed non-center
-            settings. {countLabel(shared.fixed_count, 'center')} fixed ·{' '}
+            settings. {countLabel(shared.fixed_count, 'run')} fixed (baseline and centers) ·{' '}
             {countLabel(shared.added_count, 'run')} to allocate. Lower bounds alone cannot rank
             designs.
           </div>
@@ -204,19 +239,27 @@ function ComparisonDetails({
 export function PlannerResults({
   preview,
   request,
+  planned,
   responseLabel,
   factors,
   units,
 }: {
   preview: DesignProposalPreview;
   request: DesignProposalRequest;
+  planned: PlannedUnit[];
   responseLabel: string;
   factors: Factor[];
   units: DesignCatalogUnit[];
 }) {
   const group = useId();
-  const { proposals, remaining_capacity } = preview;
+  const { remaining_capacity } = preview;
+  const proposals = preview.proposals.toSorted(
+    (a, b) => Number(b.key === 'repair') - Number(a.key === 'repair')
+  );
+  const followUp = planned.length > 0;
   const [selected, setSelected] = useState(proposals[0]?.key);
+  const [alternatives, setAlternatives] = useState(false);
+  const rows = scoreRows(preview, proposals, alternatives);
   const sheet = proposals.find(({ key }) => key === selected);
   const target = plannerTermLabel(request.term, factors);
   const contrast = planningContrast(request.term.join(','));
@@ -229,18 +272,23 @@ export function PlannerResults({
     <section aria-label="Design comparison" className="min-w-0 space-y-3 border-t pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2" aria-live="polite">
         <h4 className="font-medium">
-          {countLabel(proposals.length, 'design')} · {request.count} runs each
+          {countLabel(proposals.length, 'design')} ·{' '}
+          {countLabel(request.count, followUp ? 'addition' : 'run')} each
         </h4>
         <span className="text-sm tabular-nums">
+          {followUp && `${preview.existing_count} of ${request.capacity} slots committed · `}
           {countLabel(request.centers ?? 0, 'center')} included · {request.reserve} reserved for
           confirmation · {countLabel(remaining_capacity, 'slot')} left
         </span>
       </div>
+      {followUp && (
+        <PlannerBaseline preview={preview} planned={planned} factors={factors} units={units} />
+      )}
       <div className="wrap-anywhere">
         {responseLabel} · {target} · {contrast.label} {request.effect * contrast.divisor} · residual
         SD {request.noise} · two-sided 5% test
       </div>
-      <ul className="space-y-1 text-xs">
+      <ul className="space-y-1 text-xs wrap-anywhere">
         {preview.warnings.map((warning) => (
           <li key={warning}>{warning}</li>
         ))}
@@ -253,6 +301,24 @@ export function PlannerResults({
       </ul>
       {sheet && (
         <>
+          {followUp && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-medium">
+                Baseline plus additions · loss of any one proposed run, including centers
+              </h4>
+              {proposals.some(({ alternative_phase }) => alternative_phase) && (
+                <label className="flex min-h-6 items-center gap-2">
+                  <input
+                    type="checkbox"
+                    className="accent-primary"
+                    checked={alternatives}
+                    onChange={(event) => setAlternatives(event.target.checked)}
+                  />
+                  Compare alternative blocks
+                </label>
+              )}
+            </div>
+          )}
           <PlannerTable
             title="Power and single-run loss"
             headers={[
@@ -264,34 +330,53 @@ export function PlannerResults({
               'Target estimable',
               'Target estimable after any one loss',
               'Full rank after any one loss',
+              ...(followUp ? ['Settings shared with baseline'] : []),
             ]}
           >
-            {proposals.map(({ key, metrics }) => (
-              <tr key={key} className={key === selected ? 'bg-accent' : 'bg-card'}>
-                <th scope="row">
-                  <label className="flex min-h-6 min-w-28 cursor-pointer items-center gap-2 @min-[44rem]:min-w-40">
-                    <input
-                      type="radio"
-                      name={group}
-                      value={key}
-                      checked={key === selected}
-                      onChange={() => setSelected(key)}
-                      className="shrink-0 accent-primary"
-                    />
-                    {proposalLabel(key)}
-                  </label>
+            {rows.map(({ label, metrics, proposal, shared }) => (
+              <tr key={label} className={proposal?.key === selected ? 'bg-accent' : 'bg-card'}>
+                <th scope="row" className="max-w-48 whitespace-pre-wrap wrap-anywhere">
+                  {proposal ? (
+                    <label className="flex min-h-6 min-w-28 cursor-pointer items-center gap-2 @min-[44rem]:min-w-40">
+                      <input
+                        type="radio"
+                        name={group}
+                        value={proposal.key}
+                        checked={proposal.key === selected}
+                        onChange={() => setSelected(proposal.key)}
+                        className="shrink-0 accent-primary"
+                      />
+                      {label}
+                    </label>
+                  ) : (
+                    label
+                  )}
                 </th>
-                <PowerCells metrics={metrics} />
+                {!metrics && !proposal ? (
+                  <td colSpan={7}>No contributing units</td>
+                ) : (
+                  <PowerCells metrics={metrics} />
+                )}
+                {followUp && <td>{shared ?? '—'}</td>}
               </tr>
             ))}
           </PlannerTable>
           <ComparisonDetails
             proposals={proposals}
+            rows={rows}
             quadratic={request.model === 'full_quadratic'}
             responseLabel={responseLabel}
           />
-          <h4 className="border-t pt-3 font-medium">Run sheet · {proposalLabel(sheet.key)}</h4>
-          <OrderedSettings key={sheet.key} runs={sheet.runs} factors={factors} units={units} />
+          <h4 className="border-t pt-3 font-medium">
+            {followUp ? 'Proposed additions' : 'Run sheet'} · {proposalLabel(sheet.key)}
+          </h4>
+          <OrderedSettings
+            key={sheet.key}
+            runs={sheet.runs}
+            factors={factors}
+            units={units}
+            additions={followUp ? request : undefined}
+          />
         </>
       )}
     </section>
