@@ -240,6 +240,12 @@ export const ArtifactSpecSchema = z
     }
   });
 
+export const StoredArtifactSpecSchema = ArtifactSpecSchema.or(
+  TimeseriesSpecSchema.extend({
+    query: SeriesQuerySchema.safeExtend({ metric_ids: z.tuple([]) }),
+  })
+);
+
 const SeriesEvidenceSchema = z
   .object({
     series_id: SeriesIdSchema,

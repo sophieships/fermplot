@@ -41,6 +41,9 @@ ADMIN_ROLE_ID = ROLE_IDS["admin"]
 # matters is that the double notices when the production code stops asking.
 _SUPPORTED_OPERATORS = {
     operator.eq: operator.eq,
+    operator.ge: lambda actual, expected: (
+        actual is not None and expected is not None and actual >= expected
+    ),
     operator.ne: operator.ne,
     sql_operators.is_: operator.eq,
     sql_operators.is_not: operator.ne,
