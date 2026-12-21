@@ -177,6 +177,7 @@ def test_initial_adoption_retains_the_selected_response_before_results(
     request["response_id"] = identity
     named = client.post(root + "/preview", json=request).json()
     assert named["response_scale"] == assumed["response_scale"] == "log"
+    assert any("target change" in note and "natural-log" in note for note in named["warnings"])
     assert named["digest"] != assumed["digest"]
     assert named["proposals"] == assumed["proposals"]
     assert not any("prior information" in warning for warning in named["warnings"])

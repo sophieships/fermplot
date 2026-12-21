@@ -196,8 +196,7 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
             request, snapshot, prior, blocks, center_allowed
         )
     if scale == "log":
-        target = "contrast size" if request.categorical else "coefficient size"
-        warnings.append(f"Enter noise and {target} on the natural-log response scale.")
+        warnings.append("Noise and the target change use the natural-log response scale.")
     warnings.extend(snapshot.adoption_warnings)
     ids = request.factor_ids()
     missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
