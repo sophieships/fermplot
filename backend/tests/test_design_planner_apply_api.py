@@ -10,6 +10,8 @@ from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _counts,
+    _design_edit,
+    _mixed_preview,
     _planner_experiment,
     _planner_preview,
     _planner_request,
@@ -84,6 +86,68 @@ def test_initial_sheet_saves_once_with_exact_order_roles_and_precision(planning)
         _refused(engine, "DELETE FROM experiment_changes WHERE id = :id", {"id": change["id"]})[0]
         == "23514"
     )
+
+
+@pytest.mark.core
+def test_mixed_adoption_retains_typed_settings_and_named_contrast(planning):
+    client, _, _ = planning
+    experiment, request = _mixed_preview(client, ("X", "Y"))
+    root = f"/api/experiments/{experiment}"
+    x, category = request["term"]
+    y = request["factors"][1]["factor_id"]
+    request.update(
+        count=15, capacity=17, centers=3, placement="spaced", interaction_factor_ids=[x, category]
+    )
+    version = {"factors": [{"id": category, "name": "Lot"}]}
+    assert _design_edit(client, experiment, "factors", version).status_code == 200
+    factors = client.get(root + "/factors").json()["factors"]
+    versions = {item["id"]: item["active_version"]["id"] for item in factors}
+    prior = _read(client, experiment)["current"]
+    path, headers, body, reviewed = _planner_preview(client, experiment, request)
+    saved = client.post(path, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    units = client.get(root + "/design-units").json()["units"]
+    cells = client.get(root + "/conditions").json()["assignments"]
+    assert len(cells) == 45
+    assert all(cell["kind"] == "planned" for cell in cells)
+    assert all(c["factor_version"]["id"] == versions[c["factor_id"]] for c in cells)
+    change = client.get(root + "/activity").json()["changes"][0]
+    assert change["before"]["factor_versions"] == versions
+    assert [u["position"] for u in units if u["design_role"] == "center_point"] == [3, 8, 13]
+    for unit, run in zip(units, reviewed["runs"], strict=True):
+        row = {c["factor_id"]: c for c in cells if c["unit_id"] == unit["id"]}
+        assert row[category]["value_numeric"] is None
+        assert row[category]["value_categorical"] == run["settings"][category]
+        for axis in (x, y):
+            assert row[axis]["value_categorical"] is None
+            assert row[axis]["value_numeric"] == run["settings"][axis]
+    analysis = _read(client, experiment)
+    current, previous = analysis["revisions"]
+    assert previous == prior
+    plan = current["document"]
+    assert plan["effects_model"] == "two_factor_interactions"
+    assert plan["interaction_factor_ids"] == sorted([x, category])
+    assert {c["factor_id"]: c["coding"] for c in plan["factor_codings"]} == {
+        x: "number",
+        y: "number",
+        category: "categories",
+    }
+    labels = next(f for f in analysis["equivalence_factors"] if f["id"] == category)
+    assert labels["levels"] == ["01", "1", "10"]
+    edit = {"factors": [{"id": category, "name": "Renamed"}]}
+    assert _design_edit(client, experiment, "factors", edit).status_code == 200
+    replay = client.post(path, json=body, headers=headers)
+    assert replay.json() == saved.json()
+    (record,) = client.get(root + HISTORY).json()["designs"]
+    assert record["preview_digest"] == body["digest"]
+    assert record["factor_labels"][category] == "Lot"
+    assert record["request"]["categorical"]["levels"] == ["10", "01", "1"]
+    assert record["proposal"] == reviewed
+    assert record["proposal"]["mixed"]["comparisons"][0] == {
+        "term": [x, category],
+        "levels": ["01", "1"],
+        "at": {},
+    }
 
 
 @pytest.mark.reference

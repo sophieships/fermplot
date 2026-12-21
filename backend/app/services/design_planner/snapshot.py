@@ -25,7 +25,7 @@ from app.schemas.design_sizing import SizingRequest
 from app.schemas.prepared_study import PreparedCell, PreparedSelection
 from app.services.analysis_plans import current_analysis_plan
 from app.services.design_planner.history import DecisionEvidence, decision_evidence
-from app.services.effects.retained.queries import active_factors
+from app.services.experiment_context import active_factor_versions
 from app.services.experiments import visible_experiment
 from app.services.prepared_matrix_values import current_censoring, current_value, response_cell
 from app.services.prepared_study import prepare_cohort, read_unit_conditions
@@ -92,7 +92,7 @@ def _model_units(
         Run.workspace_id == experiment.workspace_id,
         Run.experiment_id == experiment.id,
     )
-    if isinstance(request, SizingRequest):
+    if isinstance(request, SizingRequest) or request.categorical is not None:
         occupied = db.execute(select(planned.exists() | runs.exists())).scalar_one()
         if experiment.status != ExperimentStatus.PLANNED or occupied:
             raise invalid_design(
@@ -138,8 +138,8 @@ def load_snapshot(
     """Count each active slot or unbound home run once and load only eligible responses."""
     experiment = visible_experiment(db, workspace_id, experiment_id)
     etag = versioned_etag("experiment", experiment_id, experiment.record_revision)
-    factors = {item.id: item for item in active_factors(db, workspace_id, experiment_id)}
-    ids = [axis.factor_id for axis in request.factors]
+    factors = {item.factor_id: item for item in db.scalars(active_factor_versions(experiment))}
+    ids = request.factor_ids()
     if set(ids) - factors.keys():
         raise NotVisible()
     response_id = request.response_id if isinstance(request, PlannerRequest) else None
@@ -156,8 +156,24 @@ def load_snapshot(
         )
         if scale is None:
             raise NotVisible()
-    if set(ids) != factors.keys() or any(item.kind != "numeric" for item in factors.values()):
-        raise invalid_design("Select all active factors. Each must be numeric.")
+    if isinstance(request, SizingRequest) and any(
+        factor.kind == "categorical" for factor in factors.values()
+    ):
+        raise invalid_design(
+            "Sizing supports only numeric experiments. Use preview for mixed designs."
+        )
+    if set(ids) != factors.keys() or any(
+        factors[axis.factor_id].kind != "numeric" for axis in request.factors
+    ):
+        raise invalid_design(
+            "Select all active factors and supply ranges only for numeric factors."
+        )
+    if isinstance(request, PlannerRequest) and (category := request.categorical):
+        current = factors[category.factor_id]
+        if current.kind != "categorical":
+            raise invalid_design("Choose a categorical factor for the declared labels.")
+        if not current.levels or sorted(category.levels) != sorted(current.levels):
+            raise invalid_design("Supply every current category label exactly once.")
     existing, eligible, active, home = _model_units(db, experiment, request)
     plan = current_analysis_plan(db, experiment)
     if plan is not None and any(

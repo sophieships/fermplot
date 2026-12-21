@@ -58,7 +58,7 @@ def check_design_references(
         FactorDefinition,
         workspace_id,
         experiment_id,
-        {str(axis.factor_id) for axis in request.factors},
+        {str(identity) for identity in request.factor_ids()},
     )
     if request.response_id is not None:
         _visible_rows(
@@ -103,11 +103,7 @@ def prepare_adoption(
     if preview.digest != command.digest:
         raise InputsChanged()
     proposal = next((item for item in preview.proposals if item.key == command.key), None)
-    if (
-        proposal is None
-        or proposal.metrics is None
-        or proposal.metrics.rank < proposal.metrics.columns
-    ):
+    if proposal is None or not proposal.full_rank():
         raise invalid_design("Select a scored sheet that separates all model terms.")
     return PreparedAdoption(preview, proposal, batches.fit())
 
@@ -119,7 +115,7 @@ def _analysis_plan(previous: AnalysisPlanV1, request: PlannerRequest) -> Analysi
             "effects_model": request.model,
             "model_factor_ids": [],
             "interaction_factor_ids": request.interaction_factor_ids,
-            "factor_codings": [axis.coding() for axis in request.factors],
+            "factor_codings": [axis.coding() for axis in request.all_factors()],
         }
     )
 
@@ -162,7 +158,7 @@ def _stage_sheet(
         [
             axis.assignment(UUID(unit_id), run.settings[axis.factor_id]).model_dump(mode="json")
             for unit_id, run in zip(units, sheet.runs, strict=True)
-            for axis in request.factors
+            for axis in request.all_factors()
         ],
         lambda _: None,
     )

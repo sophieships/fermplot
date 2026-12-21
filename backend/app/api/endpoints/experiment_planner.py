@@ -1,4 +1,4 @@
-"""Compare, adopt and revisit quantitative experiment designs."""
+"""Compare, adopt and revisit experiment designs."""
 
 from uuid import UUID
 

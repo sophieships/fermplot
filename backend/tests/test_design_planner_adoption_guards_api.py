@@ -20,6 +20,7 @@ from tests.planning_fixtures import (
     _counts,
     _design_edit,
     _execution_rows,
+    _mixed_preview,
     _planner_experiment,
     _planner_preview,
     _planner_request,
@@ -90,6 +91,41 @@ def test_design_rejects_substitutions_and_requires_the_reviewed_revision(plannin
     assert _design_edit(client, experiment, "factors", edit).status_code == 200
     assert client.post(path, json=body, headers=headers).status_code == 412
     assert client.get(f"/api/experiments/{experiment}" + HISTORY).json()["total"] == 0
+
+
+def test_mixed_adoption_requires_the_reviewed_labels_identity_and_direction(planning):
+    client, engine, _ = planning
+    experiment, request = _mixed_preview(client)
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    category = request["categorical"]
+    reversed_pair = {**request, "categorical": {**category, "pair": ["1", "01"]}}
+    changed = client.post(path, json={**body, "request": reversed_pair}, headers=headers)
+    assert changed.status_code == 409
+    assert changed.json()["detail"]["code"] == "inputs_changed"
+    edit = {"factors": [{"id": category["factor_id"], "levels": ["1", "01", "2"]}]}
+    assert _design_edit(client, experiment, "factors", edit).status_code == 200
+    before = _counts(engine)
+    assert client.post(path, json=body, headers=headers).status_code == 412
+    headers["If-Match"] = _etag(client, experiment)
+    stale = client.post(path, json=body, headers=headers)
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "inputs_changed"
+    assert _counts(engine) == before
+    assert client.get(f"/api/experiments/{experiment}" + HISTORY).json()["total"] == 0
+
+    category["levels"] = edit["factors"][0]["levels"]
+    _, headers, body, _ = _planner_preview(client, experiment, request)
+    saved = client.post(path, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    _, other = _mixed_preview(client)
+    foreign = {
+        **request,
+        "categorical": other["categorical"],
+        "term": [request["term"][0], other["categorical"]["factor_id"]],
+    }
+    hidden = client.post(path, json={**body, "request": foreign}, headers=headers)
+    assert hidden.status_code == 404
+    assert hidden.json() == {"detail": {"code": "not_found"}}
 
 
 def test_rank_deficient_diagnostic_is_not_an_adoptable_sheet(planning):

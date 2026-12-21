@@ -14,6 +14,7 @@ from app.models.domain import (
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentResponseResult,
+    FactorDefinitionVersion,
     Unit,
 )
 from app.models.effects_captures import ExperimentConfirmation
@@ -21,7 +22,6 @@ from app.schemas.design_planner import PlannerHistory, PlannerRecord
 from app.schemas.experiment_design import PlannedUnitRead
 from app.schemas.prepared_study import PreparedCell, PreparedCondition
 from app.services.analysis_plan_responses import response_options
-from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.pilot_plan_selection import active_plan
 from app.services.response_spec_versions import latest_spec_versions
 
@@ -37,7 +37,7 @@ class DecisionEvidence:
     prior_units: list[dict[str, JsonValue]]
     confirmations: dict[str, str]
     factor_labels: dict[str, str]
-    factor_versions: dict[str, UUID | None]
+    factor_versions: dict[str, UUID]
     response_labels: dict[str, str]
     response_unit_symbol: str | None
     response_specs: dict[str, str]
@@ -51,7 +51,7 @@ def decision_evidence(
     actor_id: UUID,
     revision_id: UUID,
     epoch: int,
-    factors: Mapping[UUID, ActiveFactor],
+    factors: Mapping[UUID, FactorDefinitionVersion],
     units: Sequence[ExperimentDesignUnit],
     runs: dict[UUID, tuple[str, int]],
     conditions: Mapping[UUID, list[PreparedCondition]],
@@ -107,10 +107,10 @@ def decision_evidence(
             )
         },
         factor_labels={
-            str(axis.id): f"{axis.name} ({symbols[axis.unit_id]})" if axis.unit_id else axis.name
-            for axis in factors.values()
+            str(key): f"{axis.name} ({symbols[axis.unit_id]})" if axis.unit_id else axis.name
+            for key, axis in factors.items()
         },
-        factor_versions={str(axis.id): axis.version_id for axis in factors.values()},
+        factor_versions={str(key): axis.id for key, axis in factors.items()},
         response_labels={str(key): responses[key].label for key in active},
         response_unit_symbol=responses[response_id].unit_symbol if response_id else None,
         response_specs={

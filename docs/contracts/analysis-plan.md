@@ -159,8 +159,11 @@ The preview neither saves the design nor validates unrelated design rules.
 
 Adopting a [reviewed run sheet](design-planner.md#adopt-a-reviewed-sheet)
 adds one revision even when the declarations match the previous revision.
-The revision uses the reviewed model family, all active factors, numeric
-coding and the selected interaction pair, if present. It carries the
+The revision uses the reviewed model family, all active factors and the
+selected interaction pair, if present. It explicitly codes numeric axes as
+`number` and the categorical factor of a mixed design as `categories`.
+The [decision history](design-planner.md#read-prior-decisions) retains the
+target and its directed label pair when specified. The revision carries the
 convention pin, primary question, equivalence targets, response limits,
 candidate constraints and the original timing of those declarations.
 The control comes from the combined design.

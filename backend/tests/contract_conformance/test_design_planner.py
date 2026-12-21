@@ -5,7 +5,12 @@ from uuid import uuid4
 import pytest
 
 from tests.contract_conformance._harness import authorized_headers, check_case, registered, schema
-from tests.planning_fixtures import _planner_experiment, _planner_preview, _planner_request
+from tests.planning_fixtures import (
+    _mixed_preview,
+    _planner_experiment,
+    _planner_preview,
+    _planner_request,
+)
 from tests.planning_fixtures import planning as planning
 
 pytestmark = pytest.mark.integration
@@ -30,6 +35,27 @@ def test_initial_design_comparison(operation, planning):
     assert factorial["efficiency"]["d_efficiency_lower_bound"] == 1
 
 
+@pytest.mark.parametrize("operation", [registered(schema[PATH]["post"])])
+def test_mixed_design_comparison(operation, planning):
+    client, _, actor = planning
+    experiment, body = _mixed_preview(client)
+    case = operation.Case(
+        path_parameters={"experiment_id": experiment},
+        body=body,
+        media_type="application/json",
+        headers=authorized_headers(actor),
+    )
+    result = check_case(case, client)
+    assert result.status_code == 200, result.text
+    [sheet] = result.json()["proposals"]
+    identity = body["categorical"]["factor_id"]
+    assert {run["settings"][identity] for run in sheet["runs"]} == {"1", "10", "01"}
+    metrics = sheet["mixed"]
+    assert metrics["comparisons"][0]["levels"] == ["01", "1"]
+    assert len(metrics["losses"]) == 6
+    assert metrics["intact"]["standard_errors"][0] == pytest.approx(1.414213562373)
+
+
 @pytest.mark.parametrize(
     "operation",
     [
@@ -37,12 +63,15 @@ def test_initial_design_comparison(operation, planning):
         registered(schema[PATH.replace("/preview", "/history")]["get"]),
     ],
 )
-def test_adopt_and_read_design(operation, planning):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_adopt_and_read_design(operation, planning, mixed):
     client, _, actor = planning
-    experiment = _planner_experiment(client)
-    path, key, body, reviewed = _planner_preview(
-        client, experiment, _planner_request(client, experiment)
-    )
+    if mixed:
+        experiment, request = _mixed_preview(client)
+    else:
+        experiment = _planner_experiment(client)
+        request = _planner_request(client, experiment)
+    path, key, body, reviewed = _planner_preview(client, experiment, request)
     headers = authorized_headers(actor)
     args = {}
     if operation.method == "get":
