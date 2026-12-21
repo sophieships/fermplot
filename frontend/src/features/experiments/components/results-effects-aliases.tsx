@@ -102,7 +102,14 @@ export function OmittedInteractions({ fit }: { fit: EffectsFit | EffectsScreenin
           {projections.length} fitted
           {original.length > 0 &&
             ` · ${original.filter((p) => p.exactly_confounded).length} of ${original.length} planned`}
-          <div>Coefficient sensitivity to a hypothetical +1 coded interaction</div>
+          <div>Coefficient shifts per +1 omitted interaction coefficient · {fit.scale} scale</div>
+          <div>Two-level comparison (−1 to +1) · 2 × coefficient shift</div>
+          {interactions.some((term) => (term.projections?.length ?? 0) > 1) && (
+            <div>
+              K categories (K − 1 at the named level, −1 elsewhere) · Shift vs first level = K ×
+              coefficient shift
+            </div>
+          )}
         </div>
       )}
       <div className="divide-y rounded-md border bg-card px-3">

@@ -87,13 +87,13 @@ def _diagnostics(
     cells: list[tuple[Level, ...]],
     matrix: np.ndarray | None,
 ) -> dict[tuple[str, str], EffectsAliasDiagnostics]:
-    """Use centered contrasts for Pearson r and the fitted coding for coefficient shifts."""
-    exploratory = matrix is None
-    x = design_matrix(design, cells) if exploratory else matrix
+    """Compute correlations and shifts in the same centered factor coordinates."""
+    x = design_matrix(design, cells) if matrix is None else matrix
     exact, contrasts, labels = [], [], []
     columns: list[tuple[Level, Level]] = [(None, None)]
     if design.blocked:
         columns.extend((None, level) for level in design.variables[0][1:])
+    intercept_and_blocks = x[:, : len(columns)]
     for index, name in enumerate(design.factors, start=design.offset):
         coding = design.coding[name]
         values = design.variables[index]
@@ -103,15 +103,15 @@ def _diagnostics(
             contrasts.append(x[:, indices])
             labels.append((None,))
         else:
+            # Center over planned levels so missing responses cannot redefine an interaction.
             indicators = x[:, indices].astype(int) * len(values) - 1
             exact.append(indicators)
             contrasts.append(indicators)
             labels.append(values[1:])
-            if exploratory:
-                x[:, indices] = indicators
         columns.extend((name, level) for level in labels[-1])
-    main = _normalize(np.column_stack(contrasts))
-    projection = _Projection(x, columns)
+    model = np.column_stack([intercept_and_blocks, *contrasts])
+    projection = _Projection(model, columns)
+    main = _normalize(model[:, projection.first :])
     groups: dict[tuple[int, ...], list[tuple[tuple[str, str], list[Level], int]]] = defaultdict(
         list
     )
@@ -126,7 +126,6 @@ def _diagnostics(
             full = np.abs(correlations) >= 1 - ROUNDING
             correlations[full] = np.sign(correlations[full])
             exact_products = exact[a][:, i, None] * exact[b]
-            left = design.columns(a + design.offset)[i]
             for j, level_b in enumerate(labels[b]):
                 pair = [level_a, level_b]
                 for index in np.flatnonzero(correlations[:, j]):
@@ -141,10 +140,9 @@ def _diagnostics(
                             kind="full" if full[index, j] else "partial",
                         )
                     )
-                right = design.columns(b + design.offset)[j]
                 result = projection.project(
                     pair,
-                    x[:, left] * x[:, right],
+                    products[:, j],
                     correlations[:, j] if np.ptp(products[:, j]) > 0 else None,
                 )
                 if result is not None:
@@ -183,9 +181,7 @@ def omitted_interactions(
     observed = _diagnostics(design, fitted, matrix)
     baseline = {}
     if len(planned) != len(fitted):
-        baseline = _diagnostics(
-            design, planned, design_matrix(design, planned) if matrix is not None else None
-        )
+        baseline = _diagnostics(design, planned, None)
     return tuple(
         EffectsOmittedInteraction(
             factors=list(names),

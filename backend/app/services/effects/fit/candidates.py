@@ -136,6 +136,7 @@ def report_candidates(
             fit,
             EffectsCandidateRefusal(
                 reason="limited_response_not_fitted",
+                limited_response_ids=list(limits),
                 response_labels=[item.label for item in limited if item.response_id in missing],
             ),
         )
@@ -153,7 +154,9 @@ def report_candidates(
             response,
             fit,
             EffectsCandidateRefusal(
-                reason="prediction_interval_too_wide", response_labels=too_wide
+                reason="prediction_interval_too_wide",
+                limited_response_ids=list(limits),
+                response_labels=too_wide,
             ),
         )
 
@@ -171,6 +174,7 @@ def report_candidates(
             fit,
             EffectsCandidateRefusal(
                 reason="no_feasible_setting",
+                limited_response_ids=list(limits),
                 response_labels=[item.label for item in limited],
             ),
         )

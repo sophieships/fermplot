@@ -44,3 +44,27 @@ it('compares retained planned and fitted shifts even where pairwise correlation 
   expect(planned.getByRole('row', { name: 'X4 (linear) 0.3333 0.3333' })).toBeVisible();
   expect(fitted.getByRole('row', { name: 'X3 (linear) 0 -0.3333' })).toBeVisible();
 });
+
+it('labels the scale and relates centered coefficient shifts to level comparisons', () => {
+  const fit = structuredClone(effectsPayload.responses[1].fit!);
+  fit.model = 'main_effects';
+  fit.omitted_interactions = [
+    {
+      factors: ['Temperature', 'IPTG'],
+      aliases: [],
+      projections: [
+        { levels: ['32', '0.5'], exactly_confounded: false, shifts: [] },
+        {
+          levels: ['37', '0.5'],
+          exactly_confounded: true,
+          shifts: [{ factor: 'Temperature', level: '37', correlation: -0.5, coefficient: -1 }],
+        },
+      ],
+    },
+  ];
+  render(<OmittedInteractions fit={fit} />);
+
+  expect(screen.getByText(/per \+1 omitted interaction coefficient · log scale/)).toBeVisible();
+  expect(screen.getByText(/Two-level comparison .* 2 × coefficient shift/)).toBeVisible();
+  expect(screen.getByText(/Shift vs first level = K × coefficient shift/)).toBeVisible();
+});

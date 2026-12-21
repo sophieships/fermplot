@@ -11376,6 +11376,14 @@
         "additionalProperties": false,
         "description": "Why a constrained search returned no confirmation candidate.",
         "properties": {
+          "limited_response_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Limited Response Ids",
+            "type": "array"
+          },
           "reason": {
             "enum": [
               "limited_response_not_fitted",

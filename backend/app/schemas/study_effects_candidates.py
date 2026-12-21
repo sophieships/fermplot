@@ -97,6 +97,9 @@ class EffectsCandidateRefusal(ClosedStrict):
         NotAChoice("Reports why the constrained search found no candidate."),
     ]
     response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
+    limited_response_ids: Annotated[
+        list[UUID], NotAChoice("Identifies every response to check at a manually entered setting.")
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 @choice_bearing()

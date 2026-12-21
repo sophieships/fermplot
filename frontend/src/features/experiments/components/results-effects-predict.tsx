@@ -93,7 +93,8 @@ export function EffectsPredict({
   const request = useMutation({
     mutationFn: (query: Omit<EffectsPredictionQuery, 'response_id'>) => {
       const limits = new Set(
-        fit.candidates?.flatMap((candidate) => candidate.limits.map((limit) => limit.response_id))
+        fit.candidate_refusal?.limited_response_ids ??
+          fit.candidates?.flatMap((candidate) => candidate.limits.map((limit) => limit.response_id))
       );
       const ids = new Set([response.response_id, ...limits]);
       return Promise.all(
