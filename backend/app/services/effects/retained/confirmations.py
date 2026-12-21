@@ -142,12 +142,13 @@ def _comparison(
     reason = _replicate_reason(members, conflicts)
     values: dict[str | UUID, list[float | None]] = defaultdict(list)
     runs = []
-    blocks = set()
+    blocks: set[str | None] = set()
     for member in members:
         run = member.run
-        blocks.add(member.unit.block_label)
         group = member.replicate_group
         value = current_value(response_cell(run, response_id))
+        if value is not None:
+            blocks.add(member.unit.block_label)
         values[group if group is not None else member.unit.id].append(value)
         runs.append(
             EffectsConfirmationRun(
@@ -157,6 +158,8 @@ def _comparison(
                 limits=[_observed_limit(limit, value)] if limit is not None else [],
             )
         )
+    if not blocks:
+        blocks = {member.unit.block_label for member in members}
     block = next(iter(blocks)) if len(blocks) == 1 else None
     if block not in {label for label, _ in predictor.settings}:
         block = None
