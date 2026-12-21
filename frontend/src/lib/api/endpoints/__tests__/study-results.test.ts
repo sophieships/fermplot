@@ -15,14 +15,15 @@ beforeEach(() => {
 });
 
 it.each([
-  ['Effects', () => studyResultsAPI.effects(id)],
+  ['Effects', 'request', () => studyResultsAPI.effects(id)],
   [
     'prediction',
+    'getConditional',
     () => studyResultsAPI.effectsPrediction(id, { response_id: other, setting: [`${id}:2`] }),
   ],
-])('gives the %s read a 90-second request timeout', async (_name, read) => {
+] as const)('gives the %s read a 90-second request timeout', async (_name, method, read) => {
   mockFetch.mockResolvedValue(json({}));
-  const request = vi.spyOn(apiClient, 'request');
+  const request = vi.spyOn(apiClient, method);
   try {
     await read();
     expect(request).toHaveBeenCalledWith(

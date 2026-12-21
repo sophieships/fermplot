@@ -7,7 +7,7 @@ import {
   ExecutionMoveBatchSchema,
 } from '@/lib/validation/experiment-actions.schema';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
-import { type BindingDraft, prepareBindings } from './binding-drafts';
+import { type BindingDraft, confirmationBindingError, prepareBindings } from './binding-drafts';
 import type { PreparedBatch } from './design-drafts';
 
 export type MoveDraft = BindingDraft & {
@@ -54,6 +54,8 @@ export function prepareMoves(
       const unit = review.units.find((item) => item.id === row.unit!.id);
       if (!unit || unit.retired_at)
         errors.push(`${row.run.name}: Choose an active destination unit.`);
+      const error = unit && current && confirmationBindingError(unit, current);
+      if (error) errors.push(`${row.run.name}: ${error}`);
       if (unit?.current_run_id && unit.current_run_id !== row.run.id) {
         const outgoing = rows.find((item) => item.run.id === unit.current_run_id);
         if (!outgoing || (outgoing.destination === 'existing' && outgoing.unit?.id === unit.id))

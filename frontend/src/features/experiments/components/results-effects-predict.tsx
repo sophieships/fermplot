@@ -2,14 +2,17 @@ import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { requireVersionedPage } from '@/lib/api/endpoints/experiment-design';
 import {
   type EffectsEquipmentRequest,
   type EffectsFit,
+  type EffectsPrediction,
   type EffectsPredictionQuery,
   type ResponseEffects,
   type StudyEffectsRead,
   studyResultsAPI,
 } from '@/lib/api/endpoints/study-results';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
@@ -31,18 +34,37 @@ const action: Record<Mode, string> = {
   'Equipment increments': 'Search settings',
 };
 
-type NamedPrediction = Awaited<ReturnType<typeof studyResultsAPI.effectsPrediction>>;
+type Setting = Omit<EffectsPredictionQuery, 'response_id'> & { setting: string[] };
+
+export type ConfirmationOffer = {
+  query: Setting & { response_id: string };
+  etag: string;
+  result: EffectsPrediction;
+};
+
+const confirmationUnavailable: Record<
+  NonNullable<EffectsPrediction['confirmation_reason']>,
+  string
+> = {
+  execution_block_required: 'Choose an execution block.',
+  factor_units_differ: 'Current factor units differ from the fitted design.',
+  unsupported_precision: 'Use at most 38 digits and 18 decimal places per factor value.',
+  undeclared_level: 'A factor level is no longer declared.',
+};
 
 function PredictionResult({
   response,
   result,
   confidence,
+  primary,
 }: {
   response: ResponseEffects;
-  result: NamedPrediction;
+  result: EffectsPrediction;
   confidence: string;
+  primary: boolean;
 }) {
   const { prediction, reason, limit, blocks_differ: spread } = result;
+  const confirmationReason = primary && result.confirmation_reason;
   const unit = response.output_unit?.symbol;
   const unsupported = prediction && outsideSupport(prediction.support);
   return (
@@ -55,9 +77,7 @@ function PredictionResult({
             {confidence} confidence interval for the mean ·{' '}
             {boundsText(prediction.confidence, unit)}
           </p>
-          {prediction.prediction === null ? (
-            <p>Choose a block to predict one new run.</p>
-          ) : (
+          {prediction.prediction && (
             <p>
               {confidence} prediction interval for one new run ·{' '}
               {boundsText(prediction.prediction, unit)}
@@ -66,6 +86,11 @@ function PredictionResult({
           <p className={unsupported ? 'font-medium text-destructive' : undefined}>
             {prediction.support.message}
           </p>
+          {confirmationReason ? (
+            <p>Confirmation unavailable · {confirmationUnavailable[confirmationReason]}</p>
+          ) : (
+            prediction.prediction === null && <p>Choose a block to predict one new run.</p>
+          )}
         </>
       )}
       {reason && <p>Prediction unavailable · {humanizeCode(reason)}</p>}
@@ -95,13 +120,18 @@ export function EffectsPredict({
   effects,
   response,
   fit,
+  onReview,
+  onDenied,
 }: {
   effects: StudyEffectsRead;
   response: ResponseEffects;
   fit: EffectsFit;
+  onReview?: (offer: ConfirmationOffer, finish: (discard: boolean) => void) => void;
+  onDenied?: () => void;
 }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const { factor_ids: factorIds } = effects;
   const factors = settingFactors(fit);
   const binding = effects.equipment?.[response.response_id];
@@ -122,7 +152,16 @@ export function EffectsPredict({
     },
   });
   const request = useMutation({
-    mutationFn: (query: Omit<EffectsPredictionQuery, 'response_id'>) => {
+    mutationKey: [
+      'effects-prediction',
+      effects.experiment_id,
+      response.response_id,
+      effects.record_revision,
+    ],
+    onError: (error) => {
+      if (isAccessRefusal(error)) onDenied?.();
+    },
+    mutationFn: (setting: Setting) => {
       const limits = new Set(
         fit.candidate_refusal?.limited_response_ids ??
           fit.candidates?.flatMap((candidate) => candidate.limits.map((limit) => limit.response_id))
@@ -131,25 +170,34 @@ export function EffectsPredict({
       return Promise.all(
         [...ids].map(async (response_id) => {
           const target = effects.responses.find((item) => item.response_id === response_id);
-          const result = await studyResultsAPI.effectsPrediction(effects.experiment_id, {
-            ...query,
-            response_id,
-          });
+          const query = { ...setting, response_id };
+          const read = await studyResultsAPI.effectsPrediction(effects.experiment_id, query);
           if (
+            read.notModified ||
             !target ||
-            result.response_id !== response_id ||
-            result.inputs_digest !== target.inputs_digest ||
-            (limits.has(response_id) && !result.limit)
+            read.data.response_id !== response_id ||
+            read.data.inputs_digest !== target.inputs_digest ||
+            (limits.has(response_id) && !read.data.limit)
           ) {
             throw new Error('The analysis changed. Reload Effects before checking these settings.');
           }
-          return { response: target, result };
+          const { data: result, etag } = read;
+          const offer =
+            response_id === response.response_id &&
+            etag &&
+            result.confirmation &&
+            result.prediction?.prediction &&
+            result.prediction.runs === 1 &&
+            result.prediction.block === (query.block ?? null)
+              ? { result, query, etag: requireVersionedPage(effects.experiment_id, read).etag }
+              : null;
+          return { response: target, result, offer };
         })
       );
     },
   });
   const confidence = percent(1 - fit.test_level);
-  const blocked = fit.terms.some((term) => term.factors.length === 0);
+  const offer = request.data?.[0].offer;
   const fittedUnits = new Set(fit.units.map((item) => item.unit_id));
   const blocks = [
     ...new Set(
@@ -158,6 +206,8 @@ export function EffectsPredict({
       )
     ),
   ];
+  const blocked = fit.terms.some((term) => term.factors.length === 0);
+  const showBlock = blocked || (!checking && blocks.length > 0);
 
   const active = checking ? equipment : request;
   function reset() {
@@ -169,8 +219,8 @@ export function EffectsPredict({
     const target = form.current!;
     reset();
     if (grid) setMode('Tolerance');
-    const blockInput = target.elements.namedItem('block') as HTMLSelectElement;
-    blockInput.value = block ?? '';
+    const blockInput = target.elements.namedItem('block') as HTMLSelectElement | null;
+    if (blockInput) blockInput.value = block ?? (blocked ? '' : (blocks[0] ?? ''));
     for (const factor of factors) {
       const input = target.elements.namedItem(factorIds[factor]) as
         | HTMLInputElement
@@ -285,23 +335,26 @@ export function EffectsPredict({
                 </div>
               );
             })}
-            <div className="min-w-0 basis-44 space-y-1" hidden={!blocked}>
-              <Label htmlFor={`${id}-block`}>Block</Label>
-              <select
-                id={`${id}-block`}
-                name="block"
-                className={designSelectClass}
-                disabled={!blocked}
-                required={checking && binding?.block_required}
-              >
-                <option value="">{checking ? 'Choose a block' : 'Average of blocks'}</option>
-                {blocks.map((block) => (
-                  <option key={block} value={block}>
-                    {block}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {showBlock && (
+              <div className="min-w-0 basis-44 space-y-1">
+                <Label htmlFor={`${id}-block`}>Block</Label>
+                <select
+                  id={`${id}-block`}
+                  name="block"
+                  className={designSelectClass}
+                  required={checking && binding?.block_required}
+                >
+                  {blocked && (
+                    <option value="">{checking ? 'Choose a block' : 'Average of blocks'}</option>
+                  )}
+                  {blocks.map((block) => (
+                    <option key={block} value={block}>
+                      {block}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <Button type="submit" aria-disabled={active.isPending}>
               {active.isPending ? (checking ? 'Checking…' : 'Predicting…') : action[mode]}
             </Button>
@@ -321,9 +374,30 @@ export function EffectsPredict({
                 response={target}
                 result={result}
                 confidence={confidence}
+                primary={target.response_id === response.response_id}
               />
             ))}
           </div>
+        )}
+        {offer && onReview && (
+          <Button
+            type="button"
+            size="sm"
+            ref={reviewButton}
+            onClick={() =>
+              onReview(offer, (discard) => {
+                if (discard) request.reset();
+                requestAnimationFrame(() => {
+                  const trigger = discard
+                    ? form.current?.querySelector('button')
+                    : reviewButton.current;
+                  trigger?.focus();
+                });
+              })
+            }
+          >
+            Review confirmation run
+          </Button>
         )}
       </section>
     </>

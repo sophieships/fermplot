@@ -10,8 +10,13 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { humanizeCode } from '@/lib/status';
 import { useUnassignedRuns } from '../hooks/use-binding-reads';
 import { useDesignUnits } from '../hooks/use-design-pages';
-import { runBindingLabel } from '../lib/binding-drafts';
-import { DESIGN_PAGE_SIZE, plannedUnitLabel } from '../lib/design-utils';
+import { confirmationBindingError, runBindingLabel } from '../lib/binding-drafts';
+import {
+  confirmationBindingRefusals,
+  confirmationStatus,
+  DESIGN_PAGE_SIZE,
+  plannedUnitLabel,
+} from '../lib/design-utils';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 export function BindingRunSelection({
@@ -133,6 +138,7 @@ export function BindingRunSelection({
 }
 export function BindingUnitSelection({
   experimentId,
+  run,
   selected,
   usedIds,
   disabled,
@@ -141,6 +147,7 @@ export function BindingUnitSelection({
   allowOccupiedBy = [],
 }: {
   experimentId: string;
+  run: RunSummary;
   selected: PlannedUnit | null;
   usedIds: readonly string[];
   disabled: boolean;
@@ -169,11 +176,15 @@ export function BindingUnitSelection({
       )}
       {query.data && (
         <>
+          {query.data.data.units.some((unit) => unit.confirmation_status === 'awaiting_run') && (
+            <p className="text-sm">{confirmationBindingRefusals.confirmation_requires_fresh_run}</p>
+          )}
           {query.data.data.units.length ? (
             <ul className="divide-y rounded-md border">
               {query.data.data.units.map((unit) => {
                 const unavailable = Boolean(
-                    (unit.current_run_id && !allowOccupiedBy.includes(unit.current_run_id)) ||
+                    confirmationBindingError(unit, run) ||
+                      (unit.current_run_id && !allowOccupiedBy.includes(unit.current_run_id)) ||
                       unit.retired_at ||
                       usedIds.includes(unit.id)
                   ),
@@ -187,7 +198,9 @@ export function BindingUnitSelection({
                       <p className="break-words text-sm font-medium">{plannedUnitLabel(unit)}</p>
                       <p className="text-muted-foreground text-xs">
                         Order {unit.position} · {humanizeCode(unit.sample_role)}
-                        {unit.current_run_id
+                        {unit.confirmation_status &&
+                          ` · ${confirmationStatus[unit.confirmation_status]}`}
+                        {unit.current_run_id && !unit.confirmation_status
                           ? allowOccupiedBy.includes(unit.current_run_id)
                             ? ' · Occupied by a selected move'
                             : ' · Already assigned'

@@ -13,10 +13,12 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
+import { ExperimentMove } from '../components/experiment-move';
 import { ExperimentRunBinding } from '../components/experiment-run-binding';
 import { ExperimentRunUnassign } from '../components/experiment-run-unassign';
 import { readMembershipReview } from '../hooks/use-binding-reads';
 import { bindingDraft, prepareBindings } from '../lib/binding-drafts';
+import { type MoveDraft, prepareMoves } from '../lib/move-drafts';
 import { initial, plan } from './analysis-plan-fixtures';
 
 vi.mock(
@@ -55,7 +57,15 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { role: 'scientist' } },
+  }),
+}));
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
+}));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const runId = (index: number) => `aaaaaaaa-1111-4222-8333-${String(index).padStart(12, '0')}`;
 const unit: PlannedUnit = {
@@ -76,6 +86,19 @@ const experiment: ExperimentDetail = experimentFixture({
   id,
   planned_unit_count: 1,
 });
+const check: PlannedUnit = {
+  ...unit,
+  design_role: 'validation',
+  sample_role: 'treatment',
+  replicate_kind: 'independent',
+  confirmation_status: 'awaiting_run',
+};
+function offerUnits(...units: PlannedUnit[]) {
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    data: { units, total: units.length, limit: 20, offset: 0 },
+    etag: `"experiment:${id}:1"`,
+  });
+}
 function run(index = 1): RunListItem {
   return {
     timezone: null,
@@ -205,14 +228,54 @@ it('warns that a new control unit has no planned values before assigning the run
   expect(screen.queryByText(/makes the control ambiguous/)).not.toBeInTheDocument();
   expect(experimentMembershipAPI.bind).not.toHaveBeenCalled();
 });
-async function chooseExistingUnit() {
+async function openUnitPicker() {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Assign existing runs' }));
   await user.click(await screen.findByRole('button', { name: 'Select Execution 1' }));
   await user.click(screen.getByRole('button', { name: 'Use existing planned unit' }));
+  return user;
+}
+async function chooseExistingUnit() {
+  const user = await openUnitPicker();
   await user.click(await screen.findByRole('button', { name: 'Choose unit Feed slot' }));
   return user;
 }
+it('allows an ordinary validation unit but disables prediction checks for a running run', async () => {
+  offerUnits(check, { ...unit, id: runId(2), design_role: 'validation', label: 'Reserved' });
+  await renderWithProviders(
+    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+  );
+  await openUnitPicker();
+  expect(await screen.findByRole('button', { name: 'Choose unit Feed slot' })).toBeDisabled();
+  expect(screen.getByText(/unused draft run created after the prediction/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Choose unit Reserved' })).toBeEnabled();
+});
+it('offers a draft for an awaiting check and blocks reuse after a stale review', async () => {
+  const draft = { ...run(), status: RunStatus.DRAFT };
+  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [draft], total: 1, offset: 0, limit: 20 });
+  offerUnits(check, { ...check, id: runId(2), label: 'Withdrawn', confirmation_status: 'closed' });
+  vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new APIError(412, 'Changed'));
+  await renderWithProviders(
+    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+  );
+  const user = await chooseExistingUnit();
+  expect(screen.getByRole('button', { name: 'Choose unit Withdrawn' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Assign 1 run' }));
+  await screen.findByText(/This experiment changed/);
+  expect(vi.mocked(experimentMembershipAPI.bind).mock.calls[0][1]).toEqual({
+    bindings: [{ run_id: runId(1), unit_id: id }],
+  });
+  vi.mocked(experimentsAPI.get).mockResolvedValue({ ...experiment, record_revision: '2' });
+  vi.mocked(experimentDesignAPI.units).mockResolvedValue({
+    data: { units: [{ ...check, confirmation_status: 'closed' }], total: 1, offset: 0, limit: 200 },
+    etag: `"experiment:${id}:2"`,
+  });
+  await user.click(screen.getByRole('button', { name: 'Load latest assignments' }));
+  expect(await screen.findByText(/Chosen unit: Feed slot · Prediction check closed/)).toBeVisible();
+  expect(
+    screen.getByRole('button', { name: 'Use reviewed revision for my changes' })
+  ).toBeDisabled();
+});
 it('allows a running unhomed run and safely replays the exact saved binding after closing', async () => {
   vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new NetworkError('Lost response'));
   await renderWithProviders(
@@ -257,12 +320,7 @@ it('preserves a stale binding draft and refuses an occupied latest unit', async 
   );
   expect(experimentMembershipAPI.bind).toHaveBeenCalledTimes(1);
 });
-it('requires a reason and recovers an unassignment without creating a second command', async () => {
-  vi.mocked(experimentMembershipAPI.unassign).mockRejectedValueOnce(
-    new NetworkError('Lost response')
-  );
-  const closed = vi.fn();
-  const user = userEvent.setup();
+async function openUnassignment(closed = vi.fn()) {
   await renderWithProviders(
     <ExperimentRunUnassign
       experiment={experiment}
@@ -274,6 +332,32 @@ it('requires a reason and recovers an unassignment without creating a second com
       onUnassigned={vi.fn()}
     />
   );
+}
+it('skips the closure warning for a run on an ordinary unit', async () => {
+  offerUnits(
+    { ...unit, current_run_id: runId(1) },
+    {
+      ...check,
+      id: runId(3),
+      current_run_id: runId(2),
+      confirmation_status: 'bound',
+    }
+  );
+  await openUnassignment();
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Unassign run' })).toBeEnabled());
+  expect(screen.queryByText(/permanently closes/)).toBeNull();
+});
+it('warns before closing a check and recovers an unassignment without a second command', async () => {
+  vi.mocked(experimentMembershipAPI.unassign).mockRejectedValueOnce(
+    new NetworkError('Lost response')
+  );
+  const closed = vi.fn();
+  const user = userEvent.setup();
+  offerUnits({ ...check, current_run_id: runId(1), confirmation_status: 'bound' });
+  await openUnassignment(closed);
+  expect(
+    await screen.findByText(/Unassigning this run permanently closes its prediction check/)
+  ).toBeVisible();
   await user.type(screen.getByLabelText('Reason'), 'Wrong execution assigned during setup');
   await user.click(screen.getByRole('button', { name: 'Unassign run' }));
   await screen.findByText(/result could not be confirmed/);
@@ -285,4 +369,44 @@ it('requires a reason and recovers an unassignment without creating a second com
   const [first, retry] = vi.mocked(experimentMembershipAPI.unassign).mock.calls;
   expect(retry.slice(0, 5)).toEqual(first.slice(0, 5));
   expect(first[2]).toEqual({ reason: 'Wrong execution assigned during setup' });
+});
+it('rejects a move when the destination closes after the draft was selected', () => {
+  const draft: MoveDraft = {
+    ...bindingDraft({ ...run(), status: RunStatus.DRAFT }),
+    destination: 'existing',
+    unit: check,
+    experimentId: id,
+    experimentName: experiment.name,
+    acknowledgeReference: false,
+  };
+  const review = { parents: [experiment], runs: [draft.run], units: [check], references: {} };
+  expect(prepareMoves([draft], 'Assign execution', review).ok).toBe(true);
+  expect(
+    prepareMoves([draft], 'Assign execution', {
+      ...review,
+      units: [{ ...check, confirmation_status: 'closed' }],
+    })
+  ).toMatchObject({ ok: false, errors: [expect.stringContaining('prediction check is closed')] });
+});
+it('warns before moving a run bound to a prediction check on a later unit page', async () => {
+  const outgoing = { ...run(), status: RunStatus.DRAFT, experiment_id: id };
+  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [outgoing], total: 1, limit: 20, offset: 0 });
+  vi.mocked(experimentDesignAPI.units).mockImplementation(async (_id, params) => ({
+    data: {
+      units: params?.offset
+        ? [{ ...check, current_run_id: runId(1), confirmation_status: 'bound' }]
+        : Array.from({ length: 200 }, (_, index) => ({ ...unit, id: runId(index + 2) })),
+      total: 201,
+      offset: params?.offset ?? 0,
+      limit: 200,
+    },
+    etag: `"experiment:${id}:1"`,
+  }));
+  await renderWithProviders(<ExperimentMove experiment={experiment} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Move runs between experiments' }));
+  await user.click(await screen.findByRole('button', { name: 'Select Execution 1' }));
+  expect(
+    await screen.findByText(/Moving this run permanently closes its prediction check/)
+  ).toBeVisible();
 });
