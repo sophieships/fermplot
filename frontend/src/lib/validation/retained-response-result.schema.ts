@@ -251,6 +251,7 @@ export const RetainedBalanceResultSchema = z
     sample_order_assumption: z
       .strictObject({
         coincident_sample_times: CountSchema,
+        coincident_addition_times: CountSchema.optional(),
         rule_id: z.string(),
         rule_version: CountSchema,
       })
@@ -266,7 +267,7 @@ export const RetainedBalanceResultSchema = z
     gas: EvidenceRecordSchema.nullable(),
     productivity: z
       .strictObject({
-        sample_share: z.number().min(0),
+        sample_share: z.number().min(0).nullable(),
         turnaround_label: z.literal('excludes turnaround').nullable().optional(),
         start_event_id: UuidSchema.nullable().optional(),
         start_event_kind: z.string().nullable().optional(),

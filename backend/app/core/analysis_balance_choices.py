@@ -232,7 +232,7 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         frozenset({"response_results", "display"}),
         SAMPLE_ORDER_DEFAULT_RULE,
         SAMPLE_ORDER_DEFAULT_VERSION,
-        "A volume reading precedes any sample at its time unless the source declares otherwise.",
+        "A volume reading precedes samples and additions at its time unless declared otherwise.",
         "tests/test_run_balance_order.py::test_balance_reads_sample_order_from_the_volume_profile",
         schema_paths=("SourceProfileProposal.sample_order", "SourceProfileCreate.sample_order"),
     ),

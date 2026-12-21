@@ -204,7 +204,6 @@ def mass_closure(
     absent: Collection[str],
     evaporation: Series | float = 0.0,
     unmeasured_partial_harvests: tuple[float | None, ...] = (),
-    withdrawal_source: WithdrawalSource | None = None,
     density: Density | None = None,
     max_bracket_gap_hours: float,
 ) -> MassClosure | Refusal:
@@ -264,7 +263,7 @@ def mass_closure(
         sampled_g=sampled,
         removed_g=removed,
         measured_end_mass_g=measured_end_mass,
-        withdrawal_source=withdrawal_source or record.withdrawal_source,
+        withdrawal_source=record.withdrawal_source,
         volume_source=volume.source,
         missing_outflow_terms=missing,
     )

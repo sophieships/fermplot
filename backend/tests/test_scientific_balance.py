@@ -156,7 +156,17 @@ def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(
     assert _value(result) == pytest.approx(0.25, rel=1e-12)
 
 
-def test_sampling_a_constant_mass_at_rising_density_does_not_look_like_growth():
+@pytest.mark.parametrize(
+    ("end_mass", "end_density", "concentrations"),
+    [
+        (2000, 2000, [(0, 5), (1, 7.5 * math.exp(-0.125)), (2, 10 * math.exp(-0.300))]),
+        # With 0.2 L/h sampled and no growth, n(t) = 10 exp(−∫ 0.2 ρ/M dt).
+        (2005, 1100, [(0, 5), (1, 4.732924914516268), (2, 4.44827967538489)]),
+    ],
+)
+def test_sampling_at_rising_density_does_not_look_like_growth(
+    end_mass, end_density, concentrations
+):
     density_id, sampled_id = UUID(int=10), UUID(int=11)
     volume = RunVolumeSourceDeclare(
         source="weight_over_density",
@@ -164,8 +174,6 @@ def test_sampling_a_constant_mass_at_rising_density_does_not_look_like_growth():
         broth_mass_tared=True,
         density={"form": "series", "metric_id": density_id},
     )
-    # rho(t) = 1000 + 500t and dVs/dt = 0.2 give a correction of 0.1t + 0.025t².
-    concentrations = [(0, 5), (1, 7.5 * math.exp(-0.125)), (2, 10 * math.exp(-0.300))]
     inputs = {"concentration": _input(concentrations), "sampled_volume": _input([(0, 0), (2, 0.4)])}
     spec = balance_spec(GROWTH, inputs, gap=2)
     spec.inputs["sampled_volume"] = spec.inputs["sampled_volume"].model_copy(
@@ -181,10 +189,13 @@ def test_sampling_a_constant_mass_at_rising_density_does_not_look_like_growth():
         },
         {},
         facts=RunFacts(OpeningContext(RUN, 0), volume=volume),
-        channels={UNIT: Series((0, 2), (2000, 2000)), density_id: Series((0, 2), (1000, 2000))},
+        channels={
+            UNIT: Series((0, 2), (2000, end_mass)),
+            density_id: Series((0, 2), (1000, end_density)),
+        },
     )
 
-    assert _value(result) == pytest.approx(0.0, abs=1e-12)
+    assert _value(result) == pytest.approx(0.0, abs=1e-14)
     assert result.fit is not None
     assert result.fit.standard_error == pytest.approx(0.0, abs=1e-12)
 

@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
-from app.core.withdrawal_kinds import WithdrawalKind
+from app.core.withdrawal_kinds import HARVEST_KINDS, WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity, balance_role_problems
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.gas_specs import CompositionGas
@@ -31,8 +31,10 @@ from app.services.balance.kernel import (
     ReactorRecord,
     Refusal,
     RefusalReason,
+    SampleOrderAssumption,
     Series,
     WeightOverDensity,
+    WithdrawalSource,
     event_in_window,
     independent_mass_basis,
     mass_closure,
@@ -187,11 +189,31 @@ def _reduce(
         absent=spec.absent_gases,
         evaporation=evaporation,
         unmeasured_partial_harvests=unmeasured_harvests,
-        withdrawal_source=withdrawals.source,
         density=density,
         max_bracket_gap_hours=gap,
     )
     return closure, gas
+
+
+def _order_assumption(facts: RunFacts, closure: MassClosure) -> SampleOrderAssumption | None:
+    """Only events at the ledger boundaries can move into or out of the interval."""
+    bounds = {closure.start_hours, closure.end_hours}
+    samples = {
+        sample.sample_time_hours
+        for sample in facts.samples
+        if sample.sample_time_hours in bounds
+        and (
+            sample.withdrawal_kind in HARVEST_KINDS
+            or closure.withdrawal_source is WithdrawalSource.SAMPLES
+        )
+    }
+    additions = {
+        time
+        for solution in facts.solutions
+        for time, _, _ in solution.addition_amounts
+        if time in bounds
+    }
+    return facts.order_assumption(len(samples), len(additions))
 
 
 def _refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
@@ -258,6 +280,7 @@ def evaluate_mass(
         gas=gas,
         actual_start_hours=closure.start_hours,
         actual_end_hours=closure.end_hours,
+        sample_order_assumption=_order_assumption(facts, closure),
     )
     if closure.coverage is Coverage.PARTIAL:
         return replace(result, reason=BalanceReason.PARTIAL_COVERAGE)

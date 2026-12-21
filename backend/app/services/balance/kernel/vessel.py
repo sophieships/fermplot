@@ -297,13 +297,15 @@ class Vessel:
         readings = [self.volume_at(time) for time in clock[:-1]]
         return trapezoid(Series(clock, [*readings, end_volume]))[-1]
 
-    def sampled_litres(self, start: float, end: float) -> float:
-        """Read the analytical sample volume over the interval."""
+    def sampled_litres(self, start: float, end: float) -> float | None:
+        """Read the analytical sample volume, or None for an incomplete list."""
         if self.sampled is not None:
             check_span(self.sampled, Channel.SAMPLED_VOLUME, None, start, end, self.gap)
             check_counter(self.sampled, Channel.SAMPLED_VOLUME, None, start, end)
             return linear(self.sampled, end) - linear(self.sampled, start)
-        pairs = event_pairs(self.record.withdrawals or (), start, end, self.record.sample_order)
+        if self.record.withdrawals is None:
+            return None
+        pairs = event_pairs(self.record.withdrawals, start, end, self.record.sample_order)
         check_steps(pairs, Channel.SAMPLED_VOLUME)
         return math.fsum(litres for _, litres in pairs)
 

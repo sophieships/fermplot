@@ -25177,8 +25177,15 @@
         "description": "The sampling share, turnaround convention and selected production start.",
         "properties": {
           "sample_share": {
-            "title": "Sample Share",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Share"
           },
           "start_event_id": {
             "anyOf": [
@@ -32066,6 +32073,11 @@
         "additionalProperties": false,
         "description": "The default sample order rule used for coincident readings.",
         "properties": {
+          "coincident_addition_times": {
+            "minimum": 0.0,
+            "title": "Coincident Addition Times",
+            "type": "integer"
+          },
           "coincident_sample_times": {
             "minimum": 0.0,
             "title": "Coincident Sample Times",

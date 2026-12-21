@@ -232,6 +232,12 @@ def test_stated_additions_count_inside_the_window():
     result = _evaluate(solutions=(solution,))
     assert result.mass_closure.delivered_g == {"solutions.Feed": 100}
     assert result.value == pytest.approx(1.157895, abs=5e-7)
+    assert result.sample_order_assumption == {
+        "coincident_sample_times": 0,
+        "coincident_addition_times": 2,
+        "rule_id": "sample_order_default",
+        "rule_version": 1,
+    }
 
 
 @pytest.mark.reference
@@ -253,6 +259,7 @@ def test_coincident_additions_close_mass_in_the_declared_order(order, readings, 
     assert result.mass_closure.delivered_g == {"solutions.Feed": delivered}
     assert result.mass_closure.unaccounted_g == 0.0
     assert result.value == 1.0
+    assert result.sample_order_assumption is None
 
 
 def test_an_undeclared_carbon_dioxide_term_keeps_evidence_with_no_value():

@@ -109,6 +109,8 @@ Volumetric productivity (`volumetric_productivity:v1`, in `g/(L·h)`) follows Do
 
 All variants except `whole_cycle` carry the label *"excludes turnaround."* Continuous and perfusion runs return `productivity_outflow_missing`. Missing final harvest gives `event_missing`; missing positive timed final withdrawal gives `final_harvest_withdrawal_missing`; a `supernatant` matrix without a run liquid fraction gives `liquid_fraction_missing`.
 
+Sample share is the analytical volume withdrawn from inoculation to final harvest divided by `V_final`. A cumulative sampled-volume channel replaces the listed analytical draws. Without that channel, a draw missing its time or volume makes the share unknown. The three variants that count only harvests retain their values with `sample_share: null`. The `culture_average` numerator needs the withdrawn product mass, so the result is `missing` with `analytical_withdrawal_missing` for `sampled_volume`. A complete empty list or a channel recording no withdrawals gives a share of zero.
+
 *Reference cases.*
 - **Batch:** `1.000 L`, `0` initial product, `+0.5 g/(L·h)` for `20 h`, four `0.050 L` samples at `4, 8, 12, 16 h` (`V_final = 0.800 L`) → `final_pre_harvest = 0.500000 g/(L·h)` and `culture_average = 9.0 / 18.0 = 0.500000 g/(L·h)`.
 - **Fed-batch:** opening product `0.50 g`; `0.10 L` samples at `10, 20, 30 h` (`2, 6, 10 g/L`); `0.40 L` partial harvest at `30 h` (`4.0 g`); `V_final = 2.40 L` at `40 h` (`14.0 g/L`). Pre/post-draw volume readings `(0, 2.00)`, `(10, 2.10)`, `(10+1/60, 2.00)`, `(20, 2.20)`, `(20+1/60, 2.10)`, `(30, 2.70)`, `(30+1/60, 2.20)`, `(40, 2.40)` give `final_pre_harvest = 37.1 / 96 = 0.386458 g/(L·h)` and `culture_average = 38.9 / 88.4975 = 0.439560 g/(L·h)`. Sample share is `12.5%`, `production_phase` from `10 h` is `33.4 / 72 = 0.463889 g/(L·h)`, and `whole_cycle` with `6 h` turnaround is `37.1 / 110.4 = 0.336051 g/(L·h)`.
@@ -124,6 +126,8 @@ y(t) = ln n(t) + Σ [−ln(1 − v_k / V_before,k)] + ∫ dVs / V
 summing over listed withdrawals (`v_k < V_before,k`, returning `non_positive_volume` otherwise) and integrating continuous sampling channels from the first fitted observation. This follows `dn/dt = μ n − (n / V) dVs/dt`: feed dilution does not mask growth and sampling does not mimic death, while liquid fraction `φ` cancels in `v / V`. Nonpositive observations are excluded; fewer than three positive observations refuse. Delivered biomass is not subtracted (cell recycle or seed transfer reads as apparent growth).
 
 For `weight_over_density`, the continuous correction integrates `(ρ(t) / M(t)) dVs(t)` using the independently linear mass and density on the merged mass, density, and sampling clocks.
+
+*Reference case.* With `M(t) = 2000 + 2.5t` g, `ρ(t) = 1000 + 50t` g/L, and `Vs(t) = 0.2t` L, the integrated correction at 2 h is `0.2097337804079392`. Concentrations of `5`, `4.732924914516268`, and `4.44827967538489` g/L at 0, 1, and 2 h give zero corrected growth.
 
 ### Specific rates and viable-cell integrals
 

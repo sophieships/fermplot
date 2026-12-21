@@ -72,6 +72,8 @@ unaccounted_mass    = calculated_end_mass − measured_end_mass
 
 Start and end broth masses must be positive. A complete mass closure publishes the ratio; a partial closure returns `missing` (`partial_coverage`) while retaining the ledger and signed unaccounted mass.
 
+When the volume source leaves event order unspecified, a listed withdrawal or stated addition at either end of the mass interval records the `sample_order_default:v1` choice. The retained `sample_order_assumption` counts distinct withdrawal times and, when present, distinct addition times at those boundaries separately. Interior additions and initial charges do not depend on this choice.
+
 ## Refusals
 
 Elemental closures propagate all [species balance refusals](reactor-balance.md) for participating species and add `non_positive_input` when total `in ≤ 0`. Gas input conflicts with a run's declared gas source return `run_fact_gas_conflict`.

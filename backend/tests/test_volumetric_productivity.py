@@ -11,9 +11,9 @@ from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.run_opening_amounts import RunOpeningAmountRead
-from app.services.balance.evaluator import evaluate_balance_spec
-from app.services.balance.kernel import OpeningContext, WithdrawalSource
-from app.services.balance.run_facts import Withdrawals, sample_withdrawals
+from app.services.balance.evaluator import evaluate_balance_spec, retain_balance_result
+from app.services.balance.kernel import OpeningContext
+from app.services.balance.run_facts import sample_withdrawals
 from app.services.balance.run_facts.terms import SampleFacts
 from app.services.scientific_methods import ResolvedEventInstant, ResolvedInterval
 from tests.balance_response_fixtures import _define, _inoculate, _write
@@ -80,6 +80,10 @@ LATE_OPENING = (
     [(0, 2), (0.5, 2.1), (30, 2.4)],
     [(0.5, 0.6, 0, "analytical_sample"), (30, 12, 2.4, "final_harvest")],
 )
+INCOMPLETE_FED_BATCH = (
+    FED_BATCH[0],
+    [FED_BATCH[1][0], (10, 2, None, "analytical_sample"), *FED_BATCH[1][2:]],
+)
 
 
 def _spec(metric, variant, *, matrix="broth"):
@@ -108,7 +112,6 @@ def _evaluate(
     matrix="broth",
     delivered=None,
     sampled_volume=None,
-    withdrawals=None,
     source="assay_results",
 ):
     volume, samples = case
@@ -142,7 +145,7 @@ def _evaluate(
         opening=opening or OpeningContext(RUN, 0),
         operation_mode=operation_mode,
         samples=sample_facts,
-        withdrawals=withdrawals or sample_withdrawals(sample_facts, has_sampled_volume=False),
+        withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=False),
         channel_withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=True),
     )
     if liquid_fraction is not None:
@@ -262,20 +265,7 @@ def test_productivity_reports_missing_run_evidence(changes, reason):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("method", [NET, METHOD])
-@pytest.mark.parametrize(
-    "withdrawals",
-    [
-        pytest.param(None, id="current-facts"),
-        pytest.param(
-            Withdrawals(
-                WithdrawalSource.NOT_SUPPLIED, None, without_volume=("2",), final_harvest_hours=3
-            ),
-            id="retained-facts",
-        ),
-    ],
-)
-def test_missing_analytical_volume_keeps_the_recorded_harvests(method, withdrawals):
+def test_missing_analytical_volume_keeps_the_recorded_harvests_in_net_formation():
     case = (
         [(0, 2.0), (1, 2.0), (2, 1.5), (3, 1.5)],
         [
@@ -286,11 +276,43 @@ def test_missing_analytical_volume_keeps_the_recorded_harvests(method, withdrawa
         ],
     )
 
-    result = _evaluate(case, method=method, withdrawals=withdrawals)
+    result = _evaluate(case, method=NET)
 
     assert balance_value(result) == 0.0
     assert result.withdrawal_source == "not_supplied"
     assert result.actual_end_hours == 3
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("variant", "expected"),
+    [("final_pre_harvest", 0.386458), ("production_phase", 0.463889), ("whole_cycle", 0.336051)],
+)
+def test_harvest_productivity_retains_no_share_for_an_incomplete_sample_list(variant, expected):
+    result = retain_balance_result(_evaluate(INCOMPLETE_FED_BATCH, variant))
+    assert result.value == pytest.approx(expected, abs=5e-7)
+    assert result.withdrawal_source == "not_supplied"
+    assert result.productivity is not None
+    assert result.productivity.sample_share is None
+    if variant == "production_phase":
+        assert result.productivity.start_event_id == INDUCTION_ID
+
+
+@pytest.mark.reference
+def test_culture_average_requires_complete_draws_or_a_sampling_channel():
+    result = _evaluate(INCOMPLETE_FED_BATCH, "culture_average")
+    assert (result.outcome, result.value, result.reason, result.role) == (
+        "missing",
+        None,
+        "analytical_withdrawal_missing",
+        "sampled_volume",
+    )
+    assert result.productivity is None
+    supplied = _evaluate(
+        INCOMPLETE_FED_BATCH, "culture_average", sampled_volume=[(0, 0), (20, 0), (40, 0)]
+    )
+    assert balance_value(supplied) == pytest.approx(0.419221, abs=5e-7)
+    assert supplied.productivity.sample_share == 0
 
 
 def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():
@@ -343,7 +365,7 @@ def test_authoring_refuses_invalid_productivity_windows_and_turnaround(
     [
         (BATCH, 20, {"final_pre_harvest": 0.500000, "culture_average": 0.500000}),
         (
-            FED_BATCH,
+            INCOMPLETE_FED_BATCH,
             40,
             {
                 "final_pre_harvest": 0.386458,
@@ -427,3 +449,17 @@ def test_responses_api_previews_productivity_reference_runs(lab, case, end, expe
         assert result["productivity"]["sample_share"] == pytest.approx(
             0.250000 if end == 20 else 0.125000, abs=5e-7
         )
+
+        # The assay upload leaves the opening draw blank. Only the channel covers it.
+        listed = _post_preview(lab, _spec(lab.metrics["lactate_conc"][0], variant))
+        assert listed.status_code == 200, listed.text
+        result = listed.json()["result"]
+        if variant == "culture_average":
+            assert (result["outcome"], result["reason"], result["value"]) == (
+                "missing",
+                "analytical_withdrawal_missing",
+                None,
+            )
+        else:
+            assert result["value"] == pytest.approx(value, abs=5e-7)
+            assert result["productivity"]["sample_share"] is None

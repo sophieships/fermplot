@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
 from itertools import pairwise
-from typing import Annotated, ClassVar, TypedDict
+from typing import Annotated, ClassVar, NotRequired, TypedDict
 from uuid import UUID
 
 from app.core.feed_rates import RateBasis
@@ -217,6 +217,9 @@ class SampleOrderAssumption(TypedDict):
     """Evidence that sample order was assumed for a run with coincident readings."""
 
     coincident_sample_times: Annotated[int, NotAChoice("Counts distinct recorded sample times.")]
+    coincident_addition_times: NotRequired[
+        Annotated[int, NotAChoice("Counts distinct stated addition times.")]
+    ]
     rule_id: Annotated[str, NotAChoice("Identifies the default rule that was applied.")]
     rule_version: Annotated[int, NotAChoice("Identifies the version of the applied rule.")]
 
@@ -258,8 +261,6 @@ class ReactorRecord:
     ``volume`` is the working volume in the form that declares its source, ``None`` for a
     run without one. Analytical sampling is a cumulative ``sampled_volume_l`` channel
     or a list of ``withdrawals``. The ``harvested`` pairs hold partial and final harvests.
-    ``withdrawal_source_override`` preserves the run's reported analytical sampling source
-    when the only listed withdrawals are harvests.
     The ``final_harvest_hours`` bounds the balance window. ``sample_order`` places a
     reading relative to withdrawals and additions at its time.
     ``delivered_g`` holds per species the cumulative mass delivered or one (time, grams)
@@ -292,7 +293,6 @@ class ReactorRecord:
     ignored_delivered_species: tuple[str, ...] = ()
     operation_mode: str | None = None
     cell_densities_per_l: Mapping[str, Series] = field(default_factory=dict)
-    withdrawal_source_override: WithdrawalSource | None = None
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.
@@ -332,9 +332,7 @@ class ReactorRecord:
         """How this record counts sampling."""
         if self.sampled_volume_l is not None:
             return WithdrawalSource.CHANNEL
-        if self.withdrawal_source_override is not None:
-            return self.withdrawal_source_override
-        if self.withdrawals is None and not self.harvested:
+        if self.withdrawals is None:
             return WithdrawalSource.NOT_SUPPLIED
         return WithdrawalSource.SAMPLES
 

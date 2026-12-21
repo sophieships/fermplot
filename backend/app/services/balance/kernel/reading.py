@@ -138,7 +138,12 @@ def _mean_linear_ratio(start: tuple[float, float], end: tuple[float, float]) -> 
         weight = 0.5 + change * (-1 / 6 + change * (1 / 12 + change * (-1 / 20 + change / 30)))
     else:
         delta = 1 - ratio
-        log_ratio = math.log(denominator_b) - math.log(denominator_a)
+        # For widely separated masses delta can round to one.
+        log_ratio = (
+            -math.log1p(-delta)
+            if ratio >= 0.5
+            else math.log(denominator_b) - math.log(denominator_a)
+        )
         weight = ratio * (log_ratio - delta) / (delta * delta)
     return weight * (numerator_a / denominator_a) + (1 - weight) * (numerator_b / denominator_b)
 
