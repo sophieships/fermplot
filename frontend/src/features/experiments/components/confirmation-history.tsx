@@ -21,7 +21,7 @@ import { modelSelectionLabel } from '../lib/analysis-plan-display';
 import { plannedUnitLabel } from '../lib/design-utils';
 import { percent } from '../lib/effects-display';
 import { DesignUnavailable } from './design-controls';
-import { boundsText, outsideSupport } from './results-effects-candidate';
+import { boundsText, limitText, outsideSupport } from './results-effects-candidate';
 
 const unavailable: Record<NonNullable<Confirmation['reason']>, string> = {
   unit_retired: 'Planned unit retired',
@@ -112,7 +112,7 @@ export function PredictionFacts({
 }
 
 function outcome(item: Confirmation) {
-  const { confirmation } = item.original;
+  const { confirmation, limit } = item.original;
   if (item.status === 'awaiting_result') return 'Awaiting result';
   if (
     item.status === 'compared' &&
@@ -120,7 +120,20 @@ function outcome(item: Confirmation) {
     item.inside !== null &&
     confirmation
   ) {
-    return `Current observation ${formatMeasurement(item.observed, responseUnit(confirmation))} · ${item.inside ? 'Inside' : 'Outside'} original interval`;
+    const unit = responseUnit(confirmation);
+    return (
+      <>
+        Current observation {formatMeasurement(item.observed, unit)} ·{' '}
+        {item.inside ? 'Inside' : 'Outside'} original interval
+        {limit && item.meets_original_limit !== null && (
+          <span className="block">
+            {item.meets_original_limit ? 'Met' : 'Did not meet'} original{' '}
+            {limit.lower !== null && limit.upper !== null ? 'limits' : 'limit'} (
+            {limitText(limit, unit, true)})
+          </span>
+        )}
+      </>
+    );
   }
   return item.reason ? `Unavailable · ${unavailable[item.reason]}` : 'Comparison unavailable';
 }

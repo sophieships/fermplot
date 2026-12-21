@@ -82,6 +82,11 @@ def _compare(item: ConfirmationRead, run: PreparedRun) -> None:
     item.status = "compared"
     item.observed = value
     item.inside = point.prediction[0] <= value <= point.prediction[1]
+    limit = item.original.limit
+    if limit is not None:
+        item.meets_original_limit = (limit.lower is None or value >= limit.lower) and (
+            limit.upper is None or value <= limit.upper
+        )
 
 
 def confirmation_history(
