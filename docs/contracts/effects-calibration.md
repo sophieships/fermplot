@@ -155,6 +155,11 @@ at start 1. At start 3, the largest supported lower bound is 26.933470 by the
 same R calculation. Both paths abstain. This rules out only the 27 checked
 points under the fitted rule. An unresolved grid stops the simulation.
 
+At start 27, just one setting qualifies. Its lower bound is 27.093128.
+With 22 ABC the observed value of 26.468657 is inside the original
+two-sided interval [26.279912, 33.285352] and below the required minimum
+of 27. Both paths must report coverage and a failed confirmation together.
+
 Each start costs 15 slots plus one for an accepted setting. Count an
 observation below 27 as a failure. Divide failures by all starts and
 separately by acceptances. Among acceptances check coverage of the original

@@ -164,9 +164,9 @@ def _grid(study, effects):
     return grid
 
 
-def _select_and_commit(study, effects, position):
+def _select_and_commit(study, effects, position, feasible):
     grid = _grid(study, effects)
-    assert grid["feasible_points"] == 2
+    assert grid["feasible_points"] == feasible
     assert grid["pointwise_status"] == "optimal"
     best = grid["pointwise"]["center"]
     reviewed, command, headers = _review(study, **best["natural"])
@@ -223,15 +223,24 @@ def test_no_qualified_grid_point_leaves_the_confirmation_unused(api_client, scal
 
 
 @pytest.mark.parametrize(
-    ("interaction", "regret", "covered", "false_acceptance"),
-    [(0, 0, True, False), (22, 2.5, True, False), (48, 9, False, True)],
-    ids=["quadratic", "between-bounds", "invisible-interaction"],
+    ("index", "interaction", "regret", "covered", "false_acceptance"),
+    [
+        pytest.param(1, 0, 0, True, False, id="quadratic"),
+        pytest.param(1, 22, 2.5, True, False, id="between-bounds"),
+        pytest.param(1, 48, 9, False, True, id="invisible-interaction"),
+        pytest.param(27, 22, 2.5, True, True, id="covered-below-minimum"),
+    ],
 )
 def test_selected_setting_is_scored_against_its_prospective_forecast(
-    api_client, scalar_fixture, interaction, regret, covered, false_acceptance
+    api_client, scalar_fixture, index, interaction, regret, covered, false_acceptance
 ):
-    study, record, plan, effects, retained = _training_study(api_client, scalar_fixture, 1)
-    item = _select_and_commit(study, effects, len(record["added_unit_ids"]) + 1)
+    study, record, plan, effects, retained = _training_study(api_client, scalar_fixture, index)
+    # Number of qualifying points and forecast interval from an independent R enumeration.
+    feasible, interval = {
+        1: (2, (26.94791309455, 32.88820708124)),
+        27: (1, (26.27991234003, 33.28535181122)),
+    }[index]
+    item = _select_and_commit(study, effects, len(record["added_unit_ids"]) + 1, feasible)
     assert item["plan_revision_id"] == plan["id"]
     original = item["original"]
     prediction = original["prediction"]
@@ -239,9 +248,8 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     reference = _oracle(retained)
     assert reference is not None
     point, forecast = reference
-    # Independently enumerate the supported settings with R's lm.fit and qt.
     assert point == (0.5, -0.5, 0.5)
-    assert forecast.interval == pytest.approx((26.94791309455, 32.88820708124), abs=1e-9)
+    assert forecast.interval == pytest.approx(interval, abs=1e-9)
     assert selected == point
     assert prediction["runs"] == 1 and prediction["support"]["status"] == "untested"
     assert prediction["estimate"] == pytest.approx(forecast.estimate, abs=1e-9)
@@ -269,9 +277,11 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     assert all(truth(row) == quadratic_mean(row) for row in POINTS)
     selected_mean = truth(tuple(map(float, selected)))
     assert max(map(truth, MENU)) - selected_mean == regret
-    noise, _ = confirmation(1, selected)
+    noise, _ = confirmation(index, selected)
     observed = selected_mean + noise
-    if interaction == 22:
+    if index == 27:
+        assert forecast.interval[0] < observed < MINIMUM < forecast.one_sided[0]
+    elif interaction == 22:
         assert forecast.interval[0] < MINIMUM < observed < forecast.one_sided[0]
     _publish(study, scalar_fixture.root, run, observed)
     [result] = _history(study)
@@ -297,7 +307,7 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     accepted = original["limit"]["verdict"] == "pass"
     assert (accepted and limit["verdict"] == "fail") is false_acceptance
 
-    fast = paired_start(1)[interaction]
+    fast = paired_start(index)[interaction]
     assert fast is not None and fast.setting == selected
     assert fast.forecast.estimate == pytest.approx(prediction["estimate"], abs=1e-9)
     assert fast.forecast.one_sided == pytest.approx(original["limit"]["bounds"], abs=1e-9)
@@ -307,4 +317,5 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     outcomes = score(fast)
     assert outcomes["accepted"] is accepted
     assert outcomes["failure_given_acceptance"] is (limit["verdict"] == "fail")
+    assert outcomes["lower_coverage"] is (result["observed"] >= original["limit"]["bounds"][0])
     assert outcomes["two_sided_coverage"] is result["inside"]
