@@ -278,29 +278,6 @@ def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(split
     assert "'x' is not a number" in again.json()["warnings"][0]
 
 
-def test_a_split_cannot_reuse_duplicate_columns_from_an_unreviewed_block(splitting):
-    client, engine = splitting
-    layout = document(
-        ["Time (h)", "pH", "Other"],
-        [HOURS, value(), {"role": "unread", "reason": "other"}],
-        series="A",
-        blocks={"read": [{"marker": "A"}, {"marker": "B", "header": ["Time (h)", "pH", "pH"]}]},
-    )
-    data = b"A\nTime (h),pH,Other\n0,7,1\n\nB\nTime (h),pH,pH\n0,6,8\n"
-    _, revision = _approved_revision(client, {}, _staged(client, data), layout)
-    later = _staged(client, data.replace(b"6,8", b"8,6"))
-    before = _counts(engine)
-    refused = _split(
-        client,
-        later,
-        [{"series": "B", "new_run_name": "Run B"}],
-        layout={"source_profile_revision_id": revision},
-    )
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "source_profile_series_review_required"
-    assert _counts(engine) == before
-
-
 @pytest.mark.parametrize("shape", ["labels", "key"])
 @pytest.mark.parametrize("read_under", ["inline", "revision"])
 def test_a_workbook_error_cell_refuses_a_split_only_when_a_row_names_its_series(

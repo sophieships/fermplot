@@ -44,12 +44,18 @@ def _repeated_measurements(layout: LayoutProfile, headers: tuple[str, ...]) -> b
 
 
 def unreviewed_block(layout: LayoutProfile, selected: set[str]) -> bool:
-    """A split can select a different header from the block used for approval."""
+    """Blocks share column assignments, including moves made for the reviewed block."""
+    if layout.blocks is None:
+        return False
     reviewed = layout.read_block()
-    return layout.blocks is not None and any(
+    reviewed_has_repeats = _repeated_measurements(layout, layout.read_header())
+    return any(
         block.label in selected
         and block != reviewed
-        and _repeated_measurements(layout, block.header or layout.header.find)
+        and (
+            reviewed_has_repeats
+            or _repeated_measurements(layout, block.header or layout.header.find)
+        )
         for block in layout.blocks.read
     )
 
