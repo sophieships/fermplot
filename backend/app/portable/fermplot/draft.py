@@ -114,6 +114,10 @@ class EffectsCitation(Closed):
 Paragraph = Text | Annotated[MeanCitation | EffectsCitation, Field(discriminator="request")]
 
 
+class DraftScopeError(ValueError):
+    """A fixed explanation safe to show without disclosing draft content."""
+
+
 class Draft(Closed):
     """One whole-study comparison. The server resolves the current plan and cited levels."""
 
@@ -127,24 +131,26 @@ class Draft(Closed):
     @model_validator(mode="after")
     def check_scope(self) -> Self:
         if len({p.run_id for p in self.selection.runs}) != len(self.selection.runs):
-            raise ValueError("Duplicate run in selection. Export the full current matrix again.")
+            raise DraftScopeError(
+                "Duplicate run in selection. Export the full current matrix again."
+            )
         versions = self.selection.factor_version_ids
         if len(set(versions)) != len(versions):
-            raise ValueError("Duplicate factor version in selection.")
+            raise DraftScopeError("Duplicate factor version in selection.")
         for item in self.narrative:
             if not isinstance(item, str) and len(item.levels) != len(versions):
-                raise ValueError("Cite one level per pinned categorical factor version.")
+                raise DraftScopeError("Cite one level per pinned categorical factor version.")
         if self.intent == "planned" and (
             self.selection.active_plan_id is None or not bool(self.selection.active_plan_digest)
         ):
-            raise ValueError("Planned intent requires an active analysis plan.")
+            raise DraftScopeError("Planned intent requires an active analysis plan.")
         means = self.requests.get("means", {}).get("spec")
         if (
             self.requests != self.selection.requests()
             or not isinstance(means, dict)
             or means.get("by_treatment") is not True
         ):
-            raise ValueError(
+            raise DraftScopeError(
                 "Rebuild requests with study.compare(). Supply neither answers nor run subsets."
             )
         return self

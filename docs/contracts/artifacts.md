@@ -25,8 +25,8 @@ not set the study design. The server accepts up to 256 KiB of draft JSON.
 A draft must pin `selection.condition_kind` to `planned`. Without an explicit selection,
 `Study.compare` accepts a matrix with planned assignments. It refuses recorded selections
 and matrices without planned assignments. Rebuild older drafts that lack this field.
-Draft parsing errors return `422 invalid_review_draft`. Feedback can name a recognized field,
-but never quotes the draft.
+Draft parsing errors return `422 invalid_review_draft`. Feedback can name a recognized
+field or explain a selection or citation error without quoting draft content.
 
 Effects always uses the planned design. Review reads a saved treatment statistic's original
 condition source from its frozen selection, even when missing runs prevent replay.
@@ -68,6 +68,7 @@ Response history opens a separate live read. It compares the draft or saved exec
 even when newer executions exist or values match. When both IDs match or the source lacks
 a pin, it compares the reviewed execution with the latest one if newer. History waits
 until the authorized run and response pages have returned both executions before comparing.
+If an execution is missing, the reviewer can choose another pair from the returned history.
 
 ### Canonical JSON and freshness
 

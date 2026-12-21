@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db.database import engine, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import ArtifactVersion
-from app.portable.fermplot.draft import Draft, RunPin, comparison_requests
+from app.portable.fermplot.draft import Draft, DraftScopeError, RunPin, comparison_requests
 from app.portable.fermplot.study import COMPARISON_GUIDANCE
 from app.schemas.artifacts import KpiSpec
 from app.schemas.auth import Principal
@@ -44,9 +44,13 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
         except (ValueError, RecursionError) as exc:
             message = "Choose a valid JSON draft up to 256 KiB without duplicate fields."
             if isinstance(exc, ValidationError):
-                location = exc.errors(include_input=False)[0]["loc"]
+                error = exc.errors(include_input=False)[0]
+                location = error["loc"]
+                cause = error.get("ctx", {}).get("error")
                 message = "Rebuild the draft with study.compare()."
-                if location == ("selection", "condition_kind"):
+                if isinstance(cause, DraftScopeError):
+                    message = str(cause)
+                elif location == ("selection", "condition_kind"):
                     message += f" {COMPARISON_GUIDANCE}"
                 elif location and location[0] in Draft.model_fields:
                     message = f"Check the draft’s {location[0]} field. {message}"

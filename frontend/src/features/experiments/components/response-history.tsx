@@ -19,17 +19,12 @@ import {
   type ResponseHistoryEntry,
 } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
-import { formatTimestamp } from '@/lib/format-timestamp';
-import {
-  balanceDisplay,
-  FRESHNESS_REASON_LABELS,
-  scalarDisplay,
-  valueChangeDetail,
-} from '@/lib/results-display';
+import { valueChangeDetail } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass } from '../lib/design-utils';
 import { previewWindowSummary } from '../lib/preview-display';
+import { executionLabel } from '../lib/response-history-labels';
 import { RateEvidence } from './rate-evidence';
 
 export type ResponseHistoryTarget = {
@@ -40,25 +35,6 @@ export type ResponseHistoryTarget = {
   originalExecutionId?: string | null;
   reviewedExecutionId?: string | null;
 };
-
-function publicationLabel({ publication }: ResponseHistoryEntry): string {
-  if (publication === null) return '';
-  if (!publication.freshness_reasons.length) return ' · Current';
-  return ` · Published · stale: ${publication.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'unknown reason')).join(', ')}`;
-}
-
-function executionLabel(entry: ResponseHistoryEntry, markers: Map<string, string>): string {
-  const science = entry.science;
-  const display =
-    'output_unit' in science
-      ? scalarDisplay(science.scalar, {
-          symbol: science.output_unit?.symbol ?? null,
-          dimensionless: science.spec.output.dimensionless,
-        })
-      : balanceDisplay(science.scalar);
-  const label = markers.get(entry.analysis_run_id);
-  return `${label ? label + ' · ' : ''}${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
-}
 
 function changeLabel(path: string): string {
   const labels: Array<[string, string]> = [
@@ -195,18 +171,13 @@ export function ResponseHistory({
   const latest = offset === 0 ? entries[0] : pinnedEntries[0];
   const after = reviewedId && reviewedId !== originalId ? reviewedId : latest?.analysis_run_id;
   const before = originalId && originalId !== after ? originalId : entries[1]?.analysis_run_id;
-  const to = chosen?.to ?? known(after);
-  const from = chosen?.from ?? known(before);
-  function pin(pair: { from: string; to: string }) {
-    setPinnedEntries(
-      choices.filter(
-        (entry) => entry.analysis_run_id === pair.from || entry.analysis_run_id === pair.to
-      )
-    );
-    if (pair.from && pair.to) setChosen(pair);
-  }
+  const to = chosen?.to || known(after);
+  const from = chosen?.from || known(before);
   function page(nextOffset: number) {
-    pin({ from, to });
+    setPinnedEntries(
+      choices.filter((entry) => entry.analysis_run_id === from || entry.analysis_run_id === to)
+    );
+    if (from && to) setChosen({ from, to });
     setOffset(nextOffset);
   }
   const diff = useQuery({
@@ -289,7 +260,10 @@ export function ResponseHistory({
                     {Array.from(markers, ([id, label]) =>
                       entries.some((entry) => entry.analysis_run_id === id) ? null : (
                         <p key={id} role="status" className="text-sm break-all">
-                          {label} execution {id} is not on this page.
+                          {label} execution {id} is{' '}
+                          {entries.length === history.data?.total
+                            ? 'unavailable for this run.'
+                            : 'not on this page.'}
                         </p>
                       )
                     )}
@@ -395,7 +369,7 @@ export function ResponseHistory({
                   </>
                 )
               )}
-              {choices.length > 1 && from && to && (
+              {choices.length > 1 && (
                 <section aria-label="Compare executions" className="space-y-4 border-t pt-4">
                   <h3 className="text-sm font-medium">Compare exact results</h3>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -405,8 +379,11 @@ export function ResponseHistory({
                         <select
                           className={`${designSelectClass} w-full min-w-0`}
                           value={side === 'from' ? from : to}
-                          onChange={(event) => pin({ from, to, [side]: event.target.value })}
+                          onChange={(event) => setChosen({ from, to, [side]: event.target.value })}
                         >
+                          <option value="" disabled>
+                            Choose an execution
+                          </option>
                           {choices.map((entry) => (
                             <option key={entry.analysis_run_id} value={entry.analysis_run_id}>
                               {executionLabel(entry, markers)}
@@ -416,7 +393,7 @@ export function ResponseHistory({
                       </label>
                     ))}
                   </div>
-                  {from === to ? (
+                  {!from || !to || from === to ? (
                     <p className="text-sm">Choose two different executions.</p>
                   ) : diff.isPending ? (
                     <p role="status" className="text-sm">

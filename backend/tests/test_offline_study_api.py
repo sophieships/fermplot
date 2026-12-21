@@ -75,7 +75,7 @@ def test_export_to_example_to_native_previews(study, tmp_path):
         "/api/artifacts/review", json={**body, "draft_json": json.dumps(document)}
     )
     assert refused.status_code == 422
-    assert refused.json()["detail"]["message"] == "Rebuild the draft with study.compare()."
+    assert "Supply neither answers nor run subsets" in refused.json()["detail"]["message"]
 
 
 def _planned_draft(study, *, factor_version_ids=None, **options):
@@ -133,9 +133,12 @@ def test_unavailable_original_run_keeps_the_current_condition_source(study):
 def test_invalid_draft_feedback_does_not_echo_file_contents(study):
     draft = _planned_draft(study)
     document = json.loads(draft["draft_json"])
+    citation = {"request": "means", "field": "value", "levels": ["private level"]}
+    unpinned = {**document, "narrative": [citation]}
     document["narrative"] = [{"request": "private request"}]
     for text, hint in [
         (json.dumps(document), "Check the draft’s narrative field"),
+        (json.dumps(unpinned), "Cite one level per pinned categorical factor version"),
         ('{"private key": 1, "private key": 2}', "valid JSON draft"),
     ]:
         result = study.client.post("/api/artifacts/review", json={**draft, "draft_json": text})
@@ -150,6 +153,9 @@ def test_five_runs_keep_their_means_when_two_replicates_change_kind(study):
     draft = _planned_draft(study)
     original = _review(study, draft)
     original_fit = original["effects"]["fit"]
+    saved = _detail(study, _created_artifact(study, effects_artifact_spec(study)))
+    retained = saved["head_materialization"]
+    assert retained["payload"]["response"]["fit"] == original_fit
     assert len(original_fit["units"]) == 5
     assert {c["levels"][0]: c["estimate"] for c in original_fit["cells"]} == pytest.approx(
         {"A": 9, "B": 8.1}
@@ -173,6 +179,8 @@ def test_five_runs_keep_their_means_when_two_replicates_change_kind(study):
     declare_pair("grouped", "Pair")
     review = _review(study, draft)
     assert len(review["runs"]) == 5
+    for run in review["runs"]:
+        assert run["original_analysis_run_id"] == run["analysis_run_id"] is not None
     pair = {str(study.run_ids[0]), str(study.run_ids[1])}
     changed = [run for run in review["runs"] if run["changes"]]
     assert {run["run_id"] for run in changed} == pair
@@ -186,6 +194,8 @@ def test_five_runs_keep_their_means_when_two_replicates_change_kind(study):
         "B": 8.1,
     }
     fit = review["effects"]["fit"]
+    replay = _review(study, {"materialization_id": retained["id"]})
+    assert replay["effects"]["fit"] == fit
     assert len(fit["units"]) == 4
     grouped = next(unit for unit in fit["units"] if set(unit["run_ids"]) == pair)
     assert (grouped["value_count"], grouped["response"]) == (2, 12)

@@ -152,10 +152,16 @@ it('pins the reviewed execution until history returns the original on another pa
   expect(screen.getByLabelText('After execution')).toHaveValue(ids.analysisRun);
 });
 
-it('does not request a diff for a draft ID outside this run’s history', async () => {
-  await openReviewedHistory(0, 'foreign');
-  await screen.findByText('Original execution foreign is not on this page.');
+it('lets the reviewer choose a known execution when the draft ID is outside this run', async () => {
+  const { user } = await openReviewedHistory(0, 'foreign');
+  await screen.findByText('Original execution foreign is unavailable for this run.');
   expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  const before = screen.getByLabelText('Before execution');
+  expect(before).toHaveValue('');
+  await user.selectOptions(before, 'intermediate');
+  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls.map((call) => call.slice(3, 5))).toEqual(
+    [['intermediate', ids.analysisRun]]
+  );
 });
 
 it('compares the reviewed execution with the latest of two equal-valued replacements', async () => {
