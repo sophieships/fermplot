@@ -46,19 +46,23 @@ function AliasFindings({
                   </tr>
                 </thead>
                 <tbody>
-                  {shifts.map(({ factor, level, correlation, coefficient }) => (
-                    <tr key={JSON.stringify([factor, level])}>
-                      <th scope="row" className="py-1 text-left font-normal">
-                        {factor == null
-                          ? level == null
-                            ? 'Intercept'
-                            : `Block (${level})`
-                          : columnLabel([factor], [level])}
-                      </th>
-                      <td className="px-2 font-mono">{formatMeasurementValue(correlation)}</td>
-                      <td className="font-mono">{formatMeasurementValue(coefficient)}</td>
-                    </tr>
-                  ))}
+                  {shifts.map(
+                    ({ factor, level, second_factor, second_level, correlation, coefficient }) => (
+                      <tr key={JSON.stringify([factor, level, second_factor, second_level])}>
+                        <th scope="row" className="py-1 text-left font-normal">
+                          {factor == null
+                            ? level == null
+                              ? 'Intercept'
+                              : `Block (${level})`
+                            : second_factor != null
+                              ? columnLabel([factor, second_factor], [level, second_level ?? null])
+                              : columnLabel([factor], [level])}
+                        </th>
+                        <td className="px-2 font-mono">{formatMeasurementValue(correlation)}</td>
+                        <td className="font-mono">{formatMeasurementValue(coefficient)}</td>
+                      </tr>
+                    )
+                  )}
                 </tbody>
               </table>
             ) : (
@@ -82,16 +86,23 @@ function AliasFindings({
   );
 }
 
-export function OmittedInteractions({ fit }: { fit: EffectsFit | EffectsScreeningFit }) {
-  const interactions = fit.omitted_interactions;
+export function OmittedTerms({ fit }: { fit: EffectsFit | EffectsScreeningFit }) {
+  const mains = 'kind' in fit ? [] : (fit.omitted_main_effects ?? []);
+  const terms = [...mains, ...fit.omitted_interactions];
+  if (!terms.length) return null;
+  const heading = !mains.length
+    ? 'Interactions'
+    : fit.omitted_interactions.length
+      ? 'Main effects and interactions'
+      : 'Main effects';
   const fitted = 'kind' in fit ? fit.fitted_units : fit.units.length;
   const planned = 'kind' in fit ? fit.planned_units : fit.design_points.length;
   const missing = 'kind' in fit ? [] : fit.left_out.map((unit) => unit.unit_name);
-  const projections = interactions.flatMap((term) => term.projections ?? []);
-  const original = interactions.flatMap((term) => term.planned?.projections ?? []);
+  const projections = terms.flatMap((term) => term.projections ?? []);
+  const original = terms.flatMap((term) => term.planned?.projections ?? []);
   return (
     <div className="space-y-2 text-sm">
-      <h4 className="font-medium">Interactions assumed absent</h4>
+      <h4 className="font-medium">{heading} assumed absent</h4>
       <div className="wrap-anywhere">
         Fitted rows{fitted != null && planned != null && ` (${fitted} of ${planned} planned units)`}
         {missing.length > 0 && ` · Missing response for ${missing.join(', ')}`}
@@ -102,9 +113,12 @@ export function OmittedInteractions({ fit }: { fit: EffectsFit | EffectsScreenin
           {projections.length} fitted
           {original.length > 0 &&
             ` · ${original.filter((p) => p.exactly_confounded).length} of ${original.length} planned`}
-          <div>Coefficient shifts per +1 omitted interaction coefficient · {fit.scale} scale</div>
+          <div>
+            Coefficient shifts per +1 omitted {mains.length ? 'term' : 'interaction'} coefficient ·{' '}
+            {fit.scale} scale
+          </div>
           <div>Two-level comparison (−1 to +1) · 2 × coefficient shift</div>
-          {interactions.some((term) => (term.projections?.length ?? 0) > 1) && (
+          {terms.some((term) => (term.projections?.length ?? 0) > 1) && (
             <div>
               K categories (K − 1 at the named level, −1 elsewhere) · Shift vs first level = K ×
               coefficient shift
@@ -113,11 +127,11 @@ export function OmittedInteractions({ fit }: { fit: EffectsFit | EffectsScreenin
         </div>
       )}
       <div className="divide-y rounded-md border bg-card px-3">
-        {interactions.map((term) => (
+        {terms.map((term) => (
           <details
             key={JSON.stringify(term.factors)}
             className="wrap-anywhere"
-            open={interactions.length === 1 || !term.projections}
+            open={term.factors.length === 1 || terms.length === 1 || !term.projections}
           >
             <summary className="cursor-pointer rounded py-2 font-medium focus-visible:outline-2 focus-visible:outline-ring">
               {termLabel(term.factors)}

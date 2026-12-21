@@ -83,6 +83,7 @@ class ExperimentAnalysisPlanRevision(Base):
     convention_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("analysis_convention_versions.id", ondelete="RESTRICT")
     )
+    has_control: Mapped[bool | None]
     cause: Mapped[AnalysisPlanCause] = mapped_column(Text)
     first_use_operation: Mapped[str | None] = mapped_column(Text)
     after_results: Mapped[bool]
@@ -98,6 +99,7 @@ class ExperimentAnalysisPlanRevision(Base):
     factor_codings: Mapped[list[ExperimentAnalysisPlanFactorCoding]] = relationship(
         viewonly=True, order_by="ExperimentAnalysisPlanFactorCoding.factor_id"
     )
+    interaction: Mapped[ExperimentAnalysisPlanInteraction | None] = relationship(viewonly=True)
     equivalence_targets: Mapped[list[ExperimentAnalysisPlanEquivalenceTarget]] = relationship(
         viewonly=True
     )
@@ -134,7 +136,10 @@ class ExperimentAnalysisPlanFactorCoding(Base):
             "coding IN ('number', 'categories')", name="chk_analysis_plan_factor_coding"
         ),
         CheckConstraint(
-            "(coding IS NOT NULL OR stratum IS NOT NULL) AND stratum IN ('whole_plot', 'sub_plot')",
+            "(coding IS NOT NULL OR stratum IS NOT NULL OR control_name IS NOT NULL "
+            "OR model_factor) "
+            "AND (control_name IS NOT NULL OR control_value IS NULL) "
+            "AND stratum IN ('whole_plot', 'sub_plot')",
             name="chk_analysis_plan_factor_stratum",
         ),
     )
@@ -143,8 +148,50 @@ class ExperimentAnalysisPlanFactorCoding(Base):
     factor_id: Mapped[UUID] = mapped_column(primary_key=True)
     experiment_id: Mapped[UUID]
     workspace_id: Mapped[UUID]
+    control_name: Mapped[str | None] = mapped_column(Text)
+    control_value: Mapped[str | None] = mapped_column(Text)
     coding: Mapped[FactorCoding | None] = mapped_column(Text)
     stratum: Mapped[FactorStratum | None] = mapped_column(Text)
+    model_factor: Mapped[bool] = mapped_column(server_default=text("false"))
+
+
+class ExperimentAnalysisPlanInteraction(Base):
+    """An unordered pair of modeled factors selected for one immutable plan revision."""
+
+    __tablename__ = "experiment_analysis_plan_interactions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_revision_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_analysis_plan_revisions.id",
+                "experiment_analysis_plan_revisions.experiment_id",
+                "experiment_analysis_plan_revisions.workspace_id",
+            ],
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+            name="fk_analysis_plan_interaction_revision",
+        ),
+        *(
+            ForeignKeyConstraint(
+                [f"{side}_factor_id", "experiment_id", "workspace_id"],
+                [
+                    "factor_definitions.id",
+                    "factor_definitions.experiment_id",
+                    "factor_definitions.workspace_id",
+                ],
+                name=f"fk_analysis_plan_interaction_{side}",
+            )
+            for side in ("first", "second")
+        ),
+        CheckConstraint("first_factor_id < second_factor_id", name="chk_analysis_plan_interaction"),
+    )
+
+    plan_revision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    first_factor_id: Mapped[UUID]
+    second_factor_id: Mapped[UUID]
+    experiment_id: Mapped[UUID]
+    workspace_id: Mapped[UUID]
 
 
 class ExperimentAnalysisPlanEquivalenceTarget(Base):

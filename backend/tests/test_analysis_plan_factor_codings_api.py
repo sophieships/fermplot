@@ -147,9 +147,7 @@ def test_invalid_number_codings_explain_which_factor_and_why(planning):
     assert _read(client, experiment)["current"]["document"] == EMPTY
 
 
-def test_factor_codings_refuse_foreign_factors_and_protect_the_revision(planning):
-    client, engine, _ = planning
-    experiment, (own, spare), _ = _design_seed(client)
+def _foreign_factor_ids(client, engine):
     other = _new_experiment(client)
     edited = _design_edit(client, other, "factors", FACTORS)
     assert edited.status_code == 200, edited.text
@@ -169,7 +167,14 @@ def test_factor_codings_refuse_foreign_factors_and_protect_the_revision(planning
             )
         )
         db.commit()
-    for factor_id in (foreign["id"], str(outside_factor)):
+    return foreign["id"], str(outside_factor)
+
+
+def test_factor_codings_refuse_foreign_factors_and_protect_the_revision(planning):
+    client, engine, _ = planning
+    experiment, (own, spare), _ = _design_seed(client)
+    foreign, outside = _foreign_factor_ids(client, engine)
+    for factor_id in (foreign, outside):
         refused = _revise(
             client,
             experiment,
@@ -190,10 +195,7 @@ def test_factor_codings_refuse_foreign_factors_and_protect_the_revision(planning
         VALUES (:revision, :factor, :experiment, :workspace, 'categories')
     """
     scope = {"experiment": experiment, "workspace": DEVELOPMENT_SANDBOX_ID}
-    assert (
-        _refused(engine, insert, {**scope, "revision": uuid4(), "factor": foreign["id"]})[0]
-        == "23503"
-    )
+    assert _refused(engine, insert, {**scope, "revision": uuid4(), "factor": foreign})[0] == "23503"
     assert (
         _refused(engine, insert, {**scope, "revision": current["id"], "factor": spare["id"]})[0]
         == "23514"

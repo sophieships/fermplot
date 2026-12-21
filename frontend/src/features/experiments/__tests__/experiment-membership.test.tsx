@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/__tests__/test-utils';
+import { experimentAnalysisPlanAPI } from '@/lib/api/endpoints/experiment-analysis-plan';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';
@@ -16,6 +17,15 @@ import { ExperimentRunBinding } from '../components/experiment-run-binding';
 import { ExperimentRunUnassign } from '../components/experiment-run-unassign';
 import { readMembershipReview } from '../hooks/use-binding-reads';
 import { bindingDraft, prepareBindings } from '../lib/binding-drafts';
+import { initial, plan } from './analysis-plan-fixtures';
+
+vi.mock(
+  '@/lib/api/endpoints/experiment-analysis-plan',
+  () =>
+    ({ experimentAnalysisPlanAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiment-analysis-plan')
+    >
+);
 
 vi.mock(
   '@/lib/api/endpoints/experiment-design',
@@ -166,6 +176,34 @@ it('reviews 500 selected assignments in bounded chunks and rejects a changing st
   await expect(
     readMembershipReview(id, drafts.slice(0, 1), new AbortController().signal)
   ).rejects.toThrow('experiment changed');
+});
+it('warns that a new control unit has no planned values before assigning the run', async () => {
+  vi.mocked(experimentAnalysisPlanAPI.get).mockResolvedValue({
+    etag: `"experiment:${id}:1"`,
+    data: {
+      ...plan,
+      current: {
+        ...initial,
+        control: {
+          status: 'identified',
+          factors: [{ factor_id: id, factor_name: 'Feed', value: 'A' }],
+        },
+      },
+    },
+  });
+  await renderWithProviders(
+    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Assign existing runs' }));
+  await user.click(await screen.findByRole('button', { name: 'Select Execution 1' }));
+  await user.click(screen.getByRole('button', { name: 'Create a new planned unit' }));
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'control');
+  expect(await screen.findByText('Current control · Feed = A')).toBeVisible();
+  expect(screen.getByText(/makes the control ambiguous/)).toBeVisible();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'treatment');
+  expect(screen.queryByText(/makes the control ambiguous/)).not.toBeInTheDocument();
+  expect(experimentMembershipAPI.bind).not.toHaveBeenCalled();
 });
 async function chooseExistingUnit() {
   const user = userEvent.setup();

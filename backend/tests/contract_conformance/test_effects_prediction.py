@@ -55,3 +55,43 @@ def test_effects_equipment_scope(operation, study, scalar_fixture):
     result = check_case(case, study.client)
     assert result.status_code == 200, result.text
     assert result.json()["result"]["tolerance"]["status"] == "pass"
+
+
+CONFIRMATIONS = "/api/experiments/{experiment_id}/effects/confirmations"
+
+
+@pytest.mark.parametrize(
+    "operation", [registered(schema[CONFIRMATIONS][method]) for method in ("post", "get")]
+)
+def test_confirmation_scope(operation, study, scalar_fixture):
+    study.refresh(study.run_ids)
+    effects = study.client.get(study.root + "/effects").json()
+    query = {
+        "response_id": effects["responses"][0]["response_id"],
+        "setting": [f"{effects['factor_ids']['Dose']}:6"],
+    }
+    read = study.client.get(study.root + "/effects/prediction", params=query)
+    headers = authorized_headers(scalar_fixture.actor)
+    command = {
+        "body": {
+            **query,
+            "review_digest": read.json()["confirmation"]["review_digest"],
+            "position": 5,
+        },
+        "media_type": "application/json",
+    }
+    key = {"Idempotency-Key": str(uuid4()), "If-Match": read.headers["ETag"]}
+    if operation.method == "get":
+        saved = study.client.post(
+            study.root + "/effects/confirmations", headers=key, json=command["body"]
+        )
+        assert saved.status_code == 200, saved.text
+        command = {}
+    else:
+        headers.update(key)
+    for identity, expected in ((uuid4(), 404), (study.experiment_id, 200)):
+        case = operation.Case(
+            path_parameters={"experiment_id": str(identity)}, headers=headers, **command
+        )
+        result = check_case(case, study.client)
+        assert result.status_code == expected, result.text

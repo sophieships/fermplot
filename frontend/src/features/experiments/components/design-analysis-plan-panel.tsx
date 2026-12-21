@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useId, useState } from 'react';
+import { lazy, Suspense, useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import type { AnalysisPlanRevision } from '@/lib/api/endpoints/experiment-analysis-plan';
@@ -7,20 +7,29 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { effectsModelLabels } from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { cn } from '@/lib/utils';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
+  controlLabel,
   effectsSuggestionLabel,
   factorCodingLabels,
   factorCodingSuggestionLabel,
   firstUseLabel,
+  modelSelectionLabel,
   type PlanResponse,
   planChangeLabel,
   planResponseLabel,
   primaryQuestionLabels,
   responseLimitLabel,
 } from '../lib/analysis-plan-display';
-import { AnalysisPlanRevisionDialog } from './analysis-plan-revision-dialog';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
+
+function controlTone(control: AnalysisPlanRevision['control']) {
+  if (control?.status === 'ambiguous') return 'text-warning';
+  return control?.status === 'identified' ? undefined : 'text-muted-foreground';
+}
+
+const AnalysisPlanRevisionDialog = lazy(() => import('./analysis-plan-revision-dialog'));
 
 function RevisionEntry({
   revision,
@@ -70,12 +79,33 @@ function RevisionEntry({
               .join(', ')}`}
         </p>
       )}
+      {!revision.changed_fields.some(({ path }) => path === '/control') && (
+        <p className={controlTone(revision.control)}>Control: {controlLabel(revision.control)}</p>
+      )}
       {revision.changed_fields.length > 0 && (
         <ul className="space-y-1">
           {revision.changed_fields.map((field) => (
-            <li key={field.path}>{planChangeLabel(field, factorNames, responses)}</li>
+            <li
+              key={field.path}
+              className={field.path === '/control' ? controlTone(revision.control) : undefined}
+            >
+              {planChangeLabel(field, factorNames, responses)}
+            </li>
           ))}
         </ul>
+      )}
+      {Object.entries(revision.results_evidence).map(([responseId, evidence]) =>
+        evidence.effects_refusal ? (
+          <p key={responseId} className="text-warning">
+            {planResponseLabel(responses.get(responseId))} Effects before revision{' '}
+            {revision.revision} unavailable ·{' '}
+            {evidence.effects_refusal === 'prepared_payload_too_large'
+              ? 'Result exceeded the size limit'
+              : evidence.effects_refusal === 'prepared_cohort_over_capacity'
+                ? 'Too many runs'
+                : 'Incomplete set of runs'}
+          </p>
+        ) : null
       )}
       {Object.entries(revision.effects_captures).map(([responseId, captureId]) => (
         <Link
@@ -109,14 +139,10 @@ export function DesignAnalysisPlanPanel({
   const snapshot = query.error ? undefined : query.data;
   const plan = snapshot?.data;
   const current = plan?.current;
-  const factorNames = new Map([
-    ...(plan?.effects_factor_coding_suggestions.map(
-      ({ factor_id, name }) => [factor_id, name] as const
-    ) ?? []),
-    ...(plan?.equivalence_factors.map(({ id, name }) => [id, name] as const) ?? []),
-  ]);
+  const factorNames = new Map(plan?.model_factors.map(({ id, name }) => [id, name]));
   const responses = new Map(plan?.response_options.map((item) => [item.id, item]));
   const limits = current?.document.response_limits ?? [];
+  const selection = current && modelSelectionLabel(current.document, factorNames);
   const availableVersion =
     plan && current && plan.current_convention_version > current.convention_version
       ? plan.current_convention_version
@@ -134,22 +160,29 @@ export function DesignAnalysisPlanPanel({
             </Badge>
           )}
         </div>
-        <AnalysisPlanRevisionDialog
-          experimentId={experimentId}
-          target={
-            snapshot && current && !readOnlyReason && !query.isPlaceholderData && !query.isFetching
-              ? {
-                  etag: snapshot.etag,
-                  document: current.document,
-                  availableVersion,
-                  effectsSuggestion: plan.effects_model_suggestion,
-                  codingSuggestions: plan.effects_factor_coding_suggestions,
-                  equivalence_factors: plan.equivalence_factors,
-                  response_options: plan.response_options,
-                }
-              : undefined
-          }
-        />
+        <Suspense>
+          <AnalysisPlanRevisionDialog
+            experimentId={experimentId}
+            target={
+              snapshot &&
+              current &&
+              !readOnlyReason &&
+              !query.isPlaceholderData &&
+              !query.isFetching
+                ? {
+                    etag: snapshot.etag,
+                    document: current.document,
+                    factors: plan.model_factors,
+                    availableVersion,
+                    effectsSuggestion: plan.effects_model_suggestion,
+                    codingSuggestions: plan.effects_factor_coding_suggestions,
+                    equivalence_factors: plan.equivalence_factors,
+                    response_options: plan.response_options,
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
       </div>
       {isAccessRefusal(query.error) ? (
         <DesignUnavailable />
@@ -180,6 +213,7 @@ export function DesignAnalysisPlanPanel({
                 {current.document.effects_model
                   ? effectsModelLabels[current.document.effects_model]
                   : effectsSuggestionLabel(plan.effects_model_suggestion)}
+                {selection && <div className="wrap-anywhere">{selection}</div>}
               </dd>
             </div>
             <div>
@@ -189,6 +223,12 @@ export function DesignAnalysisPlanPanel({
                 {availableVersion !== null && (
                   <Badge variant="outline">Version {availableVersion} available</Badge>
                 )}
+              </dd>
+            </div>
+            <div className="col-span-full [overflow-wrap:anywhere]">
+              <dt className="text-muted-foreground text-xs">Control</dt>
+              <dd className={cn('mt-1', controlTone(current.control))}>
+                {controlLabel(current.control)}
               </dd>
             </div>
             {plan.effects_factor_coding_suggestions.map(({ factor_id, name, coding }) => {

@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
-import { percent } from '../lib/effects-display';
+import { percent, settingFactors } from '../lib/effects-display';
 
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Prediction = Candidate['prediction'];
@@ -91,7 +91,7 @@ function Setting({
           <dd className="font-medium wrap-anywhere">{block}</dd>
         </div>
       )}
-      {fit.factors.map((factor) => {
+      {settingFactors(fit).map((factor) => {
         const coded = setting.coded[factor];
         const coding = fit.factor_coding[factor];
         return (
@@ -127,6 +127,8 @@ function searchMessage({
       return ['Give unlabeled runs a block label to predict one new run.', failedSearch]
         .filter(Boolean)
         .join(' ');
+    case 'exploratory_model':
+      return 'Automatic candidate search requires all factors in the model.';
     case 'split_plot_candidate_search':
       return 'Candidate search is unavailable for split plots.';
     case 'limited_response_not_fitted':

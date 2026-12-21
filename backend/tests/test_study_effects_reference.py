@@ -13,12 +13,9 @@ from app.services.effects.fit import model as study_effects
 from app.services.effects.fit.contrasts import EquivalenceContrast
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.matrix import Refusal, RefusalReason
-from app.services.effects.fit.model import (
-    StudyEffectsDesign,
-    fit_effects_design,
-    fit_study_effects,
-)
+from app.services.effects.fit.model import fit_effects_design, fit_study_effects
 from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.fit.selection import StudyEffectsDesign
 
 pytestmark = pytest.mark.reference
 
