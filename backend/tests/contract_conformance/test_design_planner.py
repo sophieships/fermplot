@@ -10,6 +10,8 @@ from tests.planning_fixtures import (
     _planner_experiment,
     _planner_preview,
     _planner_request,
+    _sizing_preview,
+    _sizing_request,
 )
 from tests.planning_fixtures import planning as planning
 
@@ -63,15 +65,22 @@ def test_mixed_design_comparison(operation, planning):
         registered(schema[PATH.replace("/preview", "/history")]["get"]),
     ],
 )
-@pytest.mark.parametrize("mixed", [False, True])
-def test_adopt_and_read_design(operation, planning, mixed):
+@pytest.mark.parametrize("source", ["numeric", "mixed", "sizing"])
+def test_adopt_and_read_design(operation, planning, source):
     client, _, actor = planning
-    if mixed:
-        experiment, request = _mixed_preview(client)
-    else:
+    if source == "sizing":
         experiment = _planner_experiment(client)
-        request = _planner_request(client, experiment)
-    path, key, body, reviewed = _planner_preview(client, experiment, request)
+        path, key, body, read = _sizing_preview(
+            client, experiment, _sizing_request(client, experiment)
+        )
+        reviewed = read["any_one_loss"]["first_found"]
+    else:
+        if source == "mixed":
+            experiment, request = _mixed_preview(client)
+        else:
+            experiment = _planner_experiment(client)
+            request = _planner_request(client, experiment)
+        path, key, body, reviewed = _planner_preview(client, experiment, request)
     headers = authorized_headers(actor)
     args = {}
     if operation.method == "get":

@@ -18,7 +18,7 @@ from app.models.domain import (
     Unit,
 )
 from app.models.effects_captures import ExperimentConfirmation
-from app.schemas.design_planner import PlannerHistory, PlannerRecord
+from app.schemas.design_adoption import PlannerHistory
 from app.schemas.experiment_design import PlannedUnitRead
 from app.schemas.prepared_study import PreparedCell, PreparedCondition
 from app.services.analysis_plan_responses import response_options
@@ -153,13 +153,9 @@ def design_history(
         .limit(limit)
     )
     records = [
-        PlannerRecord.model_validate(
-            {
-                **row,
-                **row["decision"],
-                "record_revision": str(row["record_revision"]),
-            }
-        )
+        {**row, **row["decision"], "record_revision": str(row["record_revision"])}
         for row in db.execute(query).mappings()
     ]
-    return PlannerHistory(designs=records, total=total or 0, limit=limit, offset=offset)
+    return PlannerHistory.model_validate(
+        {"designs": records, "total": total or 0, "limit": limit, "offset": offset}
+    )

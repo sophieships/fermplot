@@ -96,7 +96,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
     ),
     "design_sizing_inputs": ChoiceEntry(
         "declaration",
-        "Fixed design, contrast, target probability, noise and confirmation reserve",
+        "Fixed design, response, contrast, target probability, noise and confirmation reserve",
         _VIEW,
         _COMPARE,
         schema_paths=(
@@ -111,6 +111,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
             "SizingRequest.reserve",
             "SizingRequest.seed",
             "SizingRequest.placement",
+            "SizingRequest.response_id",
             "SizingRequest.analysis_scale",
             "SizingRequest.goal[detection].kind",
             "SizingRequest.goal[detection].change",

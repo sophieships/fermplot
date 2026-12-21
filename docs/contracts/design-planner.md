@@ -484,8 +484,8 @@ gives 0.53708616 and removing both gives 0.61237244.
 
 A workspace scientist can send
 `POST /api/experiments/{experiment_id}/design-proposals/apply`.
-Send the preview ETag in `If-Match` and supply an `Idempotency-Key`.
-The body has four fields.
+Send the preview or sizing ETag in `If-Match` and supply an `Idempotency-Key`.
+For a fixed count, send these four fields.
 
 | Field | Value |
 | --- | --- |
@@ -498,8 +498,14 @@ The server regenerates the comparison from a new snapshot. It accepts a
 sheet only when its scored matrix has full column rank. A saturated sheet
 can still lack a noise estimate. Diagnostic sheets without scores or full
 rank return `422 invalid_experiment_design`. The command accepts no rows or
-overrides. A [sizing result](design-sizing.md) has a separate search and
-cannot serve as a reviewed comparison.
+overrides.
+
+For [a qualified sizing result](design-sizing.md#review-and-adopt-a-qualifying-count),
+send the sizing `request`, the selected `policy` in place of `key`, its `digest`
+and the same kind of `reason`. Regeneration uses the sizing catalog and the
+original goal. It runs outside the write locks. Under lock the server checks
+the reviewed selection against the reloaded snapshot before staging the
+ordered runs. Both commands share the transaction and replay rules below.
 
 For a mixed initial design, compare the rank in `mixed.intact` with
 `mixed.columns`. The server verifies every current category label and
@@ -557,6 +563,11 @@ actor, reason, previous and new plan IDs and links to prior Effects captures.
 History retains the selected response’s label, output unit and scale at
 adoption, or the assumed scale when supplied without a response.
 Mixed sheets keep the original labels, named comparisons and loss assessments.
+
+A sizing decision carries `policy`, the sizing `request` with its analysis
+scale, and the exact `first_found` sheet as `proposal`. It retains the
+algorithm version, full contrast, assumptions, scenarios, catalog and
+selected count ranges. Read the proposal metrics in scenario order.
 Use the matching record revision in experiment activity for the earlier
 planned values, membership and selected result IDs.
 

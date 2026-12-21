@@ -445,3 +445,18 @@ def _planner_preview(client, experiment_id, request, *, key=None):
         "reason": "Estimate the planned contrast",
     }
     return path + "/apply", headers, body, proposal
+
+
+def _sizing_preview(client, experiment_id, request, policy="any_one_loss"):
+    path = f"/api/experiments/{experiment_id}/design-proposals"
+    result = client.post(path + "/sizing", json=request)
+    assert result.status_code == 200, result.text
+    read = result.json()
+    headers = {"If-Match": result.headers["ETag"], "Idempotency-Key": str(uuid4())}
+    body = {
+        "request": request,
+        "policy": policy,
+        "digest": read[policy]["digest"],
+        "reason": "Meet the target at every residual SD",
+    }
+    return path + "/apply", headers, body, read

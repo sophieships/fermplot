@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, model_validator
 
 from app.schemas.choice_coverage import choice_bearing
-from app.schemas.common import Closed, FiniteFloat, FiniteNumber, JsonInteger, ResponseModel
+from app.schemas.common import Closed, Digest, FiniteFloat, FiniteNumber, JsonInteger, ResponseModel
 from app.schemas.design_planner import PlannerDesign, PlannerRun
 
 Magnitude = Annotated[FiniteNumber, Field(ge=1e-100, le=1e100)]
@@ -115,9 +115,13 @@ class CountRange(ResponseModel):
     status: CountStatus
 
 
+LossPolicy = Literal["intact", "any_one_loss"]
+
+
 class SizingResult(ResponseModel):
     """Lowest count found within the listed layouts, without a global minimum claim."""
 
+    digest: Digest | None = None
     first_found: SizedDesign | None
     ranges: list[CountRange]
 
@@ -125,16 +129,29 @@ class SizingResult(ResponseModel):
 Contrast = Literal["high_minus_low", "difference_of_differences", "endpoint_average_minus_midpoint"]
 
 
-class SizingRead(ResponseModel):
+class SizingSummary(ResponseModel):
     algorithm_version: Literal[1] = 1
     scope: Literal["listed_layouts_only"] = "listed_layouts_only"
     errors: Literal["independent_gaussian_common_sd"] = "independent_gaussian_common_sd"
     alpha: FiniteFloat = 0.05
-    inputs: SizingRequest
     contrast: Contrast
     coefficient_multiplier: int
     scenarios: list[NoiseScenario]
     layouts: list[SizingFamily]
     count_limit: int
+    warnings: list[str] = Field(default_factory=list)
+
+
+class SizingSelection(SizingSummary):
+    request: SizingRequest
+    policy: LossPolicy
+    proposal: SizedDesign
+    ranges: list[CountRange]
+
+
+class SizingRead(SizingSummary):
+    inputs: SizingRequest
+    response_label: str | None = None
+    response_unit_symbol: str | None = None
     intact: SizingResult
     any_one_loss: SizingResult

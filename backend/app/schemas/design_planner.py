@@ -1,13 +1,11 @@
 """Requests and reproducible comparisons for experiment designs."""
 
-from datetime import datetime
 from decimal import Decimal, localcontext
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import MISSING, ConfigDict, Field, StringConstraints, model_validator
 
-from app.core.listing import OffsetPage
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.analysis_plans import AnalysisPlanFactorCoding, EffectsModel
 from app.schemas.choice_coverage import choice_bearing
@@ -18,7 +16,6 @@ from app.schemas.common import (
     FiniteNumber,
     JsonInteger,
     ResponseModel,
-    Revision,
     allow_omitted_response_fields,
 )
 from app.schemas.experiment_design import ConditionValue, stored_decimal
@@ -67,10 +64,14 @@ class PlannerDesign(Closed):
     capacity: JsonInteger = Field(ge=1, le=PLANNING_LIMITS["planned_units"], strict=True)
     reserve: JsonInteger = Field(0, ge=0, le=PLANNING_LIMITS["planned_units"], strict=True)
     seed: JsonInteger = Field(1, ge=0, le=2147483647, strict=True)
+    response_id: UUID | None = None
     placement: Literal["random", "spaced"] = "random"
 
     def factor_ids(self) -> list[UUID]:
-        return [axis.factor_id for axis in self.factors]
+        return [axis.factor_id for axis in self.all_factors()]
+
+    def all_factors(self) -> "list[PlannerFactor | PlannerCategory]":
+        return [*self.factors]
 
     @model_validator(mode="after")
     def check_design(self) -> Self:
@@ -156,7 +157,6 @@ class PlannerRequest(PlannerDesign):
     )
     count: JsonInteger = Field(ge=1, le=128, strict=True)
     centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
-    response_id: UUID | None = None
     analysis_scale: Literal["raw", "log"] | MISSING = Field(
         MISSING, description="Assumed scale for an initial design without a selected response."
     )
@@ -167,9 +167,6 @@ class PlannerRequest(PlannerDesign):
 
     def all_factors(self) -> list[PlannerFactor | PlannerCategory]:
         return [*self.factors, self.categorical] if self.categorical else [*self.factors]
-
-    def factor_ids(self) -> list[UUID]:
-        return [axis.factor_id for axis in self.all_factors()]
 
     def center_orders(self) -> range:
         return range(self.count - self.centers + 1, self.count + 1)
@@ -330,36 +327,3 @@ class PlannerPreview(PlannerSummary):
 
     digest: Digest
     proposals: list[PlannerProposal]
-
-
-class PlannerApply(Closed):
-    """Select one sheet from the comparison reviewed by this scientist."""
-
-    request: PlannerRequest
-    digest: Digest
-    key: str = Field(min_length=1, max_length=50)
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
-
-
-class PlannerRecord(PlannerSummary):
-    """A frozen sheet, its assumptions, and links to the analysis before and after adoption."""
-
-    record_revision: Revision
-    created_at: datetime
-    actor: str
-    actor_principal_id: UUID
-    reason: str
-    request: PlannerRequest
-    proposal: PlannerProposal
-    preview_digest: Digest
-    prior_revision_id: UUID
-    revision_id: UUID
-    prior_captures: dict[UUID, UUID]
-    factor_labels: dict[UUID, str]
-    response_labels: dict[UUID, str]
-    response_unit_symbol: str | None
-    added_unit_ids: list[UUID]
-
-
-class PlannerHistory(OffsetPage):
-    designs: list[PlannerRecord]

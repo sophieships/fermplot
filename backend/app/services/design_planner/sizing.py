@@ -1,15 +1,18 @@
 """Bounded count sweep over replicated standard layouts for independent runs."""
 
+from dataclasses import asdict
 from decimal import Decimal, localcontext
 from math import isfinite, sqrt
 from typing import NamedTuple
 
 import numpy as np
 
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.schemas.design_sizing import (
     Contrast,
     CountRange,
     CountStatus,
+    LossPolicy,
     LossStatus,
     SizedDesign,
     SizingFamily,
@@ -17,6 +20,8 @@ from app.schemas.design_sizing import (
     SizingRead,
     SizingRequest,
     SizingResult,
+    SizingSelection,
+    SizingSummary,
 )
 from app.services.design_planner.generate import standard_designs, worst_variance
 from app.services.design_planner.metrics import (
@@ -28,6 +33,7 @@ from app.services.design_planner.metrics import (
 )
 from app.services.design_planner.settings import allowed, middle, run_sheet
 from app.services.design_planner.sizing_probability import probabilities, scenarios
+from app.services.design_planner.snapshot import PlanningSnapshot
 
 COUNT_LIMIT = 128
 
@@ -144,7 +150,7 @@ def _assess(
     return _Assessment(layout.spec, rows, fit.df, loss_status, metrics)
 
 
-def _verdict(sheet: _Assessment, target: float, protect: bool) -> CountStatus:
+def _verdict(sheet: _Assessment | SizedDesign, target: float, protect: bool) -> CountStatus:
     if protect and sheet.loss_status == "rank_loss":
         return "rank_loss"
     values = [item.probability for item in sheet.metrics]
@@ -208,18 +214,29 @@ def _contrast(term: Term) -> tuple[Contrast, int]:
     return "difference_of_differences", 4
 
 
-def size_design(request: SizingRequest) -> SizingRead:
+def size_design(
+    request: SizingRequest, snapshot: PlanningSnapshot = PlanningSnapshot()
+) -> SizingRead:
     """Find the first intact and loss-protected sheets passing every noise scenario."""
     interaction = request.term_indices(request.interaction_factor_ids)
     terms = model_terms(len(request.factors), request.model, interaction)
     term = request.term_indices(request.term)
     column = 1 + terms.index(term)
     contrast, multiplier = _contrast(term)
+    label = symbol = None
+    if request.response_id is not None:
+        evidence = snapshot.evidence
+        assert evidence is not None
+        label = evidence["response_labels"][str(request.response_id)]
+        symbol = evidence["response_unit_symbol"]
     with localcontext() as context:
         context.prec = 80
         layouts = _layouts(request, terms)
         read = SizingRead(
             inputs=request,
+            warnings=list(snapshot.adoption_warnings),
+            response_label=label,
+            response_unit_symbol=symbol,
             contrast=contrast,
             coefficient_multiplier=multiplier,
             scenarios=scenarios(request),
@@ -240,3 +257,42 @@ def size_design(request: SizingRequest) -> SizingRead:
             _check_count(read, read.intact, count, columns, sheets, False)
             _check_count(read, read.any_one_loss, count, columns, sheets, True)
         return read
+
+
+def sizing_selection(read: SizingRead, policy: LossPolicy) -> SizingSelection | None:
+    """Keep the selected policy's search evidence, including unresolved earlier counts."""
+    result = read.intact if policy == "intact" else read.any_one_loss
+    sheet = result.first_found
+    if (
+        sheet is None
+        or _verdict(sheet, read.inputs.target, policy == "any_one_loss") != "qualified"
+    ):
+        return None
+    return SizingSelection(
+        request=read.inputs,
+        policy=policy,
+        proposal=sheet,
+        ranges=result.ranges,
+        **read.model_dump(include=set(SizingSummary.model_fields)),
+    )
+
+
+def sizing_digest(selection: SizingSelection, etag: str, snapshot: PlanningSnapshot) -> str:
+    return canonical_digest(
+        {
+            "experiment": etag,
+            "snapshot": asdict(snapshot),
+            "selection": selection.model_dump(mode="json"),
+        },
+        ARTIFACT_V1,
+    )
+
+
+def review_sizing(request: SizingRequest, etag: str, snapshot: PlanningSnapshot) -> SizingRead:
+    """Bind each qualifying allocation to its own loss rule, even when the sheets coincide."""
+    read = size_design(request, snapshot)
+    if intact := sizing_selection(read, "intact"):
+        read.intact.digest = sizing_digest(intact, etag, snapshot)
+    if protected := sizing_selection(read, "any_one_loss"):
+        read.any_one_loss.digest = sizing_digest(protected, etag, snapshot)
+    return read
