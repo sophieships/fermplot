@@ -55,6 +55,8 @@ The [analysis plan](analysis-plan.md) can restrict the fit to selected factors a
 
 Use the original design to identify the layout and factor codings. Check estimability on the selected columns. Only modeled factors contribute margins, cell means, contrasts, interaction grids, omitted-pair diagnostics and canonical analysis. An equivalence target for an excluded factor has no result. Balanced split plots require all active factors (`split_plot_factor_strata`).
 
+`EffectsFit.factors` lists fitted factors in design order. Cell levels follow the categorical factors in that list. For a subset, `setting_factors` gives the complete design order for `design_points.levels` and `design_points.coded`. Otherwise, these arrays follow `factors`. Factor codings and numeric units cover the complete setting in both live and retained fits.
+
 Keep complete planned settings for admission, replicate groups, pure error, support and confirmation groups. Named predictions and equipment checks still require every factor. Unmodeled settings can change support without changing the estimate. A subset has no automatic candidate search (`exploratory_model`) or fitted display grid. A supplied equipment grid for a full quadratic must specify every axis, including those outside the model.
 
 *Reference cases.* On the definitive screening designs G and G2, a full quadratic in A, C and D has residual sums of squares 0.0094456 on 3 degrees of freedom and 0.01210517 on 5 degrees of freedom, respectively. In the half fraction with signed columns D = ABC, selecting AB leaves the omitted CD column exactly confounded with AB, with coefficient shift +1.
@@ -176,7 +178,7 @@ block to `POST /api/experiments/{experiment_id}/effects/equipment`. The private
 read loads one current scientific snapshot, releases the transaction and fits
 the participating responses on the server. It saves no settings or results.
 The request body is limited to 16 KiB and supplies exactly one of these maps,
-keyed by every fitted factor ID in planned units.
+keyed by every active factor ID in planned units.
 
 - `setting` gives a decimal `value` and a nonnegative `half_width` per factor.
   The value keeps the full precision of a fitted midpoint or a candidate copied

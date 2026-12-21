@@ -14,7 +14,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
-import { factorLevels, percent } from '../lib/effects-display';
+import { factorLevels, percent, settingFactors } from '../lib/effects-display';
 import {
   boundsText,
   EffectsCandidates,
@@ -103,6 +103,7 @@ export function EffectsPredict({
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const { factor_ids: factorIds } = effects;
+  const factors = settingFactors(fit);
   const binding = effects.equipment?.[response.response_id];
   const [mode, setMode] = useState<Mode>('Prediction');
   const grid = mode === 'Equipment increments';
@@ -170,7 +171,7 @@ export function EffectsPredict({
     if (grid) setMode('Tolerance');
     const blockInput = target.elements.namedItem('block') as HTMLSelectElement;
     blockInput.value = block ?? '';
-    for (const factor of fit.factors) {
+    for (const factor of factors) {
       const input = target.elements.namedItem(factorIds[factor]) as
         | HTMLInputElement
         | HTMLSelectElement;
@@ -191,7 +192,7 @@ export function EffectsPredict({
       );
       return;
     }
-    const setting = fit.factors.map((factor) => {
+    const setting = factors.map((factor) => {
       const factorId = factorIds[factor];
       return `${factorId}:${data.get(factorId)}`;
     });
@@ -238,7 +239,7 @@ export function EffectsPredict({
         )}
         <form ref={form} onSubmit={submit} onChange={reset}>
           <fieldset className="flex flex-wrap items-end gap-3">
-            {fit.factors.map((factor, index) => {
+            {factors.map((factor, index) => {
               const coding = fit.factor_coding[factor];
               const field = factorIds[factor];
               const inputId = `${id}-${field}`;

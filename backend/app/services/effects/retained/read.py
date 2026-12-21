@@ -260,7 +260,7 @@ def _response_effects(
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
         names,
         design.factor_units,
-        {factor: design.factor_units[factor] for factor in result.factors if factor in numeric},
+        {name: design.factor_units[name] for name in result.setting_factors if name in numeric},
     )
     if (design.split_plot or selection.uses_subset) and (
         plan.constrain_candidates

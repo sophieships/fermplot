@@ -233,8 +233,8 @@ class EffectsDesignPoint(ClosedStrict):
         default=None, exclude_if=lambda value: value is None
     )
     center: Annotated[bool, NotAChoice("Reports the design unit's center point designation.")]
-    levels: Annotated[list[str], NotAChoice("Reports planned levels in factor order.")]
-    coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in factor order.")]
+    levels: Annotated[list[str], NotAChoice("Reports planned levels in setting order.")]
+    coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in setting order.")]
 
 
 FitCheckReason = Literal[
@@ -309,6 +309,9 @@ class EffectsFit(ClosedStrict):
     power: FiniteFloat
     screening: bool
     factors: Annotated[list[str], NotAChoice("Names the fitted factors in order.")]
+    setting_factors: Annotated[
+        list[str], NotAChoice("Names all factors in design point order for a subset model.")
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
     factor_coding: dict[
         str, Annotated[EffectsNumericCoding | EffectsCategoricalCoding, Field(discriminator="kind")]
     ]

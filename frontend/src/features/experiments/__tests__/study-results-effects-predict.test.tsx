@@ -297,6 +297,8 @@ it('marks extrapolation when the prediction bounds alone would pass', async () =
 it('offers every planned level when a categorical factor has no fitted margin', async () => {
   const [response] = effectsPayload.responses;
   const fit = structuredClone(response.fit!);
+  fit.setting_factors = fit.factors;
+  fit.factors = ['Temperature'];
   fit.margins = fit.margins.filter((item) => item.factor !== 'IPTG');
   const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
   vi.stubGlobal('fetch', fetchMock);

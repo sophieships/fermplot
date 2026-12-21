@@ -435,7 +435,8 @@ def fit_effects_design(
         test_level=test_level,
         power=power,
         screening=screening,
-        factors=settings.factors,
+        factors=design.factors,
+        setting_factors=settings.factors,
         factor_coding=settings.coding,
         design_points=tuple(
             EffectsDesignPoint(

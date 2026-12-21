@@ -53,7 +53,9 @@ def test_model_terms_keep_the_design_and_capture_each_prior_fit(study):
         "interaction": ["A", "C"],
     }
     assert choice["origin"]["analysis_plan_revision"] == adopted["revision"]
-    assert selected["fit"]["factors"] == ["A", "B", "C"]
+    assert selected["fit"]["factors"] == ["A", "C"]
+    assert selected["fit"]["setting_factors"] == ["A", "B", "C"]
+    assert selected["fit"]["numeric_factor_units"] == before["fit"]["numeric_factor_units"]
     assert selected["fit"]["design_points"] == before["fit"]["design_points"]
     assert {margin["factor"] for margin in selected["fit"]["margins"]} == {"A", "C"}
     assert client.get(study.root + "/conditions").json()["assignments"] == conditions

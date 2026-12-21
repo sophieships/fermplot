@@ -12845,6 +12845,13 @@
             "title": "Screening",
             "type": "boolean"
           },
+          "setting_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setting Factors",
+            "type": "array"
+          },
           "supported_region": {
             "anyOf": [
               {

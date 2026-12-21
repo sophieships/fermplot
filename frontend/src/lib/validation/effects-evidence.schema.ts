@@ -143,6 +143,7 @@ const fit = z.strictObject({
   power: number,
   screening: z.boolean(),
   factors: labels,
+  setting_factors: labels.optional(),
   factor_coding: z.record(text, coding),
   numeric_factor_units: z.record(text, label),
   design_points: z.array(

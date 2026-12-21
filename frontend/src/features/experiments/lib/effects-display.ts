@@ -4,6 +4,7 @@ import type {
   WithheldReason,
 } from '@/lib/api/endpoints/study-results';
 import { formatMeasurementValue } from '@/lib/format-measurement';
+import { compareLevelOrder } from '@/lib/level-order';
 import { humanizeCode } from '@/lib/status';
 
 export const WITHHELD_TEXT: Record<WithheldReason, string> = {
@@ -37,9 +38,8 @@ export function termLabel(factors: readonly string[]) {
   return factors.length ? factors.join(' × ') : 'Block';
 }
 
-export function modeledFactors(fit: EffectsFit) {
-  const modeled = new Set(fit.margins.map(({ factor }) => factor));
-  return fit.factors.filter((factor) => modeled.has(factor));
+export function settingFactors(fit: EffectsFit) {
+  return fit.setting_factors ?? fit.factors;
 }
 
 export function factorLevels(fit: EffectsFit, factor: string) {
@@ -48,6 +48,7 @@ export function factorLevels(fit: EffectsFit, factor: string) {
   );
   if (levels.length) return levels;
   // Excluded factors still define the observed settings for plots and prediction.
-  const index = fit.factors.indexOf(factor);
-  return [...new Set(fit.design_points.map((point) => point.levels[index]))];
+  const index = settingFactors(fit).indexOf(factor);
+  const planned = new Set(fit.design_points.map((point) => point.levels[index]));
+  return [...planned].sort(compareLevelOrder);
 }

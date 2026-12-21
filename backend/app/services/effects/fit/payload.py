@@ -95,6 +95,9 @@ def fit_payload(
         power=effects.power,
         screening=effects.screening,
         factors=list(effects.factors),
+        setting_factors=(
+            list(effects.setting_factors) if effects.setting_factors != effects.factors else []
+        ),
         factor_coding={
             name: coding.model_copy(update={"unit": factor_units[name]})
             if isinstance(coding, EffectsNumericCoding)

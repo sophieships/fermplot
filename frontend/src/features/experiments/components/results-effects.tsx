@@ -19,7 +19,6 @@ import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import {
   formatPValue,
-  modeledFactors,
   percent,
   responseStatus,
   termLabel,
@@ -129,7 +128,7 @@ function outlierText(test: OutlierTest): string {
 
 function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
   const value = (input: number) => formatMeasurement(input, unit);
-  const categorical = modeledFactors(fit).filter(
+  const categorical = fit.factors.filter(
     (factor) => fit.factor_coding[factor].kind === 'categorical'
   );
   return (

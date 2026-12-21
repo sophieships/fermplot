@@ -115,6 +115,24 @@ def test_an_omitted_factor_still_distinguishes_replicates_and_support(prepared_s
     assert prediction["support"]["status"] == "untested"
 
 
+def test_cell_levels_follow_fitted_categories_while_points_keep_design_order(prepared_studies):
+    lot, feed = (ActiveFactor(uuid4(), name, 1, "categorical") for name in ("Lot", "Feed"))
+    response = prepared_studies.response()
+    runs = [
+        prepared_studies.run({response.id: value}, {lot.id: left, feed.id: right})
+        for left, right, value in (("A", "X", 1), ("B", "X", 3), ("B", "Y", 4))
+    ]
+    study = prepared_studies.study([response], runs)
+    plan = replace(EFFECTS_PLAN, model="main_effects", model_factor_ids=(feed.id,))
+    read, _, _ = study_effects(study, [lot, feed], prepared_studies.raw(study), plan)
+    fit = read.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    assert fit.factors == ["Feed"]
+    assert [(cell.levels, cell.units) for cell in fit.cells] == [(["X"], 2), (["Y"], 1)]
+    assert fit.setting_factors == ["Lot", "Feed"]
+    assert sorted(p.levels for p in fit.design_points) == [["A", "X"], ["B", "X"], ["B", "Y"]]
+
+
 @pytest.mark.reference
 def test_omitted_pair_projects_onto_the_selected_categorical_interaction():
     names = ("A", "B", "C", "D")

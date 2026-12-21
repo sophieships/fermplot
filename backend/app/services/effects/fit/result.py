@@ -125,6 +125,7 @@ class StudyEffects:
     power: float
     screening: bool
     factors: tuple[str, ...]
+    setting_factors: tuple[str, ...]
     factor_coding: dict[str, EffectsNumericCoding | EffectsCategoricalCoding]
     design_points: tuple[EffectsDesignPoint, ...]
     residual_sd: float
