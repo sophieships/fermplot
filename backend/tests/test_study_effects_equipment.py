@@ -313,6 +313,21 @@ def test_only_the_shared_execution_block_can_supply_a_limit():
     assert unavailable["tolerance"]["counterexample"] is None
 
 
+@pytest.mark.parametrize("fault", ["objective", "limit"])
+def test_inconsistent_covariance_withholds_setting_and_box(fault):
+    primary = _noisy_curve(lambda x: 5 - x**2)
+    limited = _noisy_curve(lambda x: 2 + x)
+    limits = [_limit(limited, upper=12)]
+    assert _check(primary, limits, "0", "0.1")["tolerance"]["status"] == "pass"
+
+    affected = primary if fault == "objective" else limited
+    affected.fit.r_inv[1, 1] *= 0.5
+    result = _check(primary, limits, "0", "0.1")
+    assert result["center"]["reason"] == "covariance_unresolved"
+    assert result["center"]["status"] == result["tolerance"]["status"] == "unresolved"
+    assert result["tolerance"]["counterexample"] is None
+
+
 def test_exhausted_cover_cannot_pass_without_a_complete_bound():
     predictor = _curve(lambda x: 5 - (x - 0.125) ** 2)
     limit = _limit(predictor, upper=5.000000000001)

@@ -20,6 +20,7 @@ from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
+from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
 from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.predictions import EffectsPredictor, SettingPrediction, limit_verdict
 
@@ -31,7 +32,11 @@ _MAX_BOXES = 32
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
 type PointReason = Literal[
-    "outside_range", "hidden_extrapolation", "limit_not_passed", "execution_block_not_fitted"
+    "outside_range",
+    "hidden_extrapolation",
+    "limit_not_passed",
+    "execution_block_not_fitted",
+    "covariance_unresolved",
 ]
 type PointStatus = Literal["pass", "violation", "unresolved"]
 
@@ -137,6 +142,11 @@ class _Equipment:
                 raise ValueError("incompatible_design")
             self.ranges.append(tuple(response.physical_bounds(i) for i in response.region.numeric))
 
+        fits = dict.fromkeys(surface.predictor.fit for surface in self.surfaces)
+        self.covariance_verified = all(
+            prediction_covariance_error_bound(fit) is not None for fit in fits
+        )
+
     def point(self, point: Coordinates) -> EquipmentPoint:
         natural = dict(zip(self.names, map(study_level_label, point), strict=True))
         coded = {
@@ -154,6 +164,9 @@ class _Equipment:
         if self.missing_block is not None:
             result["reason"] = "execution_block_not_fitted"
             result["response_id"] = self.missing_block
+            return result
+        if not self.covariance_verified:
+            result["reason"] = "covariance_unresolved"
             return result
         try:
             with np.errstate(over="raise", invalid="raise"):

@@ -133,6 +133,10 @@ Return the bound only for finite matrices, positive residual degrees of freedom,
 
 ### Physical equipment settings
 
+Check the prediction covariance of the objective and every limited fit once
+before evaluating settings. If any check is inconclusive, withhold passing
+settings and report `covariance_unresolved` for the point.
+
 For numeric factors, check the supplied decimal setting in planned units and the
 closed box formed by adding and subtracting each nonnegative half-width. Use one
 fitted execution block across the objective and every active limited response.
