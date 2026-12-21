@@ -6717,6 +6717,21 @@
             ],
             "title": "Source Profile Revision Id"
           },
+          "specified_schema": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/json",
+                "contentSchema": {
+                  "$ref": "#/components/schemas/SpecifiedSchemaUpload-Input"
+                },
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specified Schema"
+          },
           "staged_file_id": {
             "anyOf": [
               {
@@ -44850,6 +44865,318 @@
         "title": "SpecificRateParameters",
         "type": "object"
       },
+      "SpecifiedSchemaColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "header": {
+            "title": "Header",
+            "type": "string"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "boolean"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          }
+        },
+        "required": [
+          "header",
+          "matched",
+          "suggestion"
+        ],
+        "title": "SpecifiedSchemaColumn",
+        "type": "object"
+      },
+      "SpecifiedSchemaRequest": {
+        "additionalProperties": false,
+        "description": "A worksheet choice and explicit, per-header acceptances for this file.",
+        "properties": {
+          "corrections": {
+            "additionalProperties": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Corrections",
+            "type": "object"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "maxLength": 31,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "timezone": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timezone"
+        ],
+        "title": "SpecifiedSchemaRequest",
+        "type": "object"
+      },
+      "SpecifiedSchemaReview": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/SpecifiedSchemaColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceFilePreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "sheets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecifiedSchemaUpload-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sheets",
+          "sheet",
+          "columns",
+          "problem",
+          "preview",
+          "upload"
+        ],
+        "title": "SpecifiedSchemaReview",
+        "type": "object"
+      },
+      "SpecifiedSchemaUpload-Input": {
+        "additionalProperties": false,
+        "description": "The reviewed file layout and pinned bindings to submit with the staged file.",
+        "properties": {
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule-Input"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
+          },
+          "corrections": {
+            "additionalProperties": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Corrections",
+            "type": "object"
+          },
+          "header": {
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 1025,
+            "minItems": 2,
+            "title": "Header",
+            "type": "array"
+          },
+          "preview_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Digest",
+            "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "maxLength": 31,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "required": [
+          "sheet",
+          "header",
+          "channels",
+          "corrections",
+          "preview_digest"
+        ],
+        "title": "SpecifiedSchemaUpload",
+        "type": "object"
+      },
+      "SpecifiedSchemaUpload-Output": {
+        "additionalProperties": false,
+        "description": "The reviewed file layout and pinned bindings to submit with the staged file.",
+        "properties": {
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule-Output"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
+          },
+          "corrections": {
+            "additionalProperties": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Corrections",
+            "type": "object"
+          },
+          "header": {
+            "items": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 1025,
+            "minItems": 2,
+            "title": "Header",
+            "type": "array"
+          },
+          "preview_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Digest",
+            "type": "string"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "maxLength": 31,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "required": [
+          "sheet",
+          "header",
+          "channels",
+          "corrections",
+          "preview_digest"
+        ],
+        "title": "SpecifiedSchemaUpload",
+        "type": "object"
+      },
       "SplitFailureGroupRead": {
         "additionalProperties": false,
         "description": "One failure code, how many series it failed, and their labels in row order.",
@@ -49136,6 +49463,13 @@
             "title": "Max File Size Bytes",
             "type": "integer"
           },
+          "specified_schema_extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Specified Schema Extensions",
+            "type": "array"
+          },
           "station_extensions": {
             "items": {
               "type": "string"
@@ -49149,6 +49483,7 @@
           "accepted_extensions",
           "accepted_media_types",
           "layout_profile_extensions",
+          "specified_schema_extensions",
           "layout_profile_media_types",
           "layout_profile_max_bytes",
           "station_extensions",
@@ -96549,6 +96884,334 @@
         ]
       }
     },
+    "/api/source-files/{source_file_id}/specified-schema": {
+      "post": {
+        "description": "Check named columns, then preview only a completely matched file.",
+        "operationId": "review_specified_schema",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecifiedSchemaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecifiedSchemaReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No staged source file in the active workspace has this id"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_file_preview_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "bound": {
+                              "enum": [
+                                "bytes",
+                                "records"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "preview_bound_exceeded",
+                              "type": "string"
+                            },
+                            "found": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "bound",
+                            "limit",
+                            "found"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "A review bound was exceeded"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "channel_rule_invalid",
+                                      "invalid_dev_persona",
+                                      "invalid_source_file_request",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "channel": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "channel_rule_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "enum": [
+                                "metric_id",
+                                "unit_id"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "channel",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Specified Schema",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
     "/api/source-files/{source_file_id}/split": {
       "post": {
         "description": "Promote a staged file into one source and ingestion job per row, in one command.\n\nThe file is read under an inline profile or an approved revision the file matches\nexactly; each source read under a revision records it. Each row reads one series of\nthe file, the ``select`` its profile adds, into an existing run, a planned unit or a\nnew run. Every row is checked before anything is written, and a refusal names each\nfailing row; once queued, each series ingests and fails alone. Series the rows leave\nout are not read.",
@@ -104018,6 +104681,7 @@
                                       "layout_profile_invalid",
                                       "layout_workbook_format_unsupported",
                                       "layout_workbook_profile_required",
+                                      "specified_schema_invalid",
                                       "upload_csv_extension_unsupported",
                                       "upload_layout_conflict",
                                       "upload_source_invalid",
@@ -104057,6 +104721,26 @@
                           "properties": {
                             "code": {
                               "const": "upload_layout_conflict",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "specified_schema_invalid",
                               "type": "string"
                             }
                           },

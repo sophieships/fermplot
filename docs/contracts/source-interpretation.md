@@ -39,3 +39,27 @@ A **source profile** pairs a grammar-1 layout profile with optional channel rule
 - A second export previews the same layout and rules independently. Its digest cannot authorize the original approval. Review and approval leave ingestion to the upload or batch command.
 - Approved profiles match incoming uploads by layout fingerprint; a sole match preselects in upload review.
 - Staged multi-run files can be inspected, previewed, and split into per-run sources atomically before ingestion.
+
+
+## Specified-schema uploads
+
+[The export format](../../backend/docs/UPLOAD.md#specified-schema-for-scripted-exports) is an opt-in
+contract for one time series. Reading the first row assigns each column its role for this file.
+A UTF-8 byte order mark and surrounding whitespace are ignored. A unique active metric name or
+code and a compatible catalog unit symbol or controlled alias bind exactly, with case preserved.
+Duplicate headers, repeated metrics, missing or incompatible units and ambiguous names block upload.
+
+A suggested correction needs a click. For metric names and codes, the shorter spelling must have
+at least four characters. Allow one insertion, deletion, substitution or adjacent transposition,
+or two when both spellings have at least ten characters. Keep short tokens, numbers and setpoint
+roles intact. A tie between metrics gives no recommendation.
+
+Unit suggestions are limited to
+common Celsius spellings and a lowercase liter denominator. Suggest `Timestamp` or `Time` only when one
+column name differs by a single edit and any numeric scale matches exactly.
+
+Preview compiles the file into a wide grammar-1 table with the original headers, time position
+and accepted corrections. Promotion rechecks the worksheet, headers, corrections, catalog pins
+and preview digest after looking for an existing command receipt. The immutable interpretation
+contains the pinned rules and corrected headers. Ingestion and reprocessing retain the original
+column and unit text in raw rows. Mapping uses the confirmed unit. Stale pins stop ingestion.

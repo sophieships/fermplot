@@ -1042,6 +1042,8 @@ class IngestionPipeline:
                 continue
 
             unit_raw = column_units[col_name]
+            if isinstance(producer, ProfiledTableProducer):
+                unit_raw = producer.binding_unit(col_name, unit_raw)
             try:
                 resolved = bind_channel(
                     self._db,
@@ -1245,7 +1247,7 @@ class IngestionPipeline:
 
     def _channel_rules(self, job: IngestionJob, step: str, data_source: DataSource) -> Rules:
         """Return the channel rules the source pins; a stale pin fails the job, never resolves."""
-        rules = pinned_rules(self._db, data_source.channel_rules_revision_id)
+        rules = pinned_rules(self._db, data_source)
         stale = stale_rules(self._db, rules)
         if stale:
             context = {"rules": stale}

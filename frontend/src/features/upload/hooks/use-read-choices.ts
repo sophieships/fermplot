@@ -7,12 +7,13 @@ import type { ReadAs } from '../components/upload-read-options';
 
 type ReadLimits = Pick<
   UploadLimits,
-  'accepted_extensions' | 'station_extensions' | 'assay_readers'
+  'accepted_extensions' | 'station_extensions' | 'assay_readers' | 'specified_schema_extensions'
 >;
 
 // Until the limits are read, only the plain parsers' own extension skips layout review.
 const UNREAD_LIMITS: ReadLimits = {
   accepted_extensions: ['.csv'],
+  specified_schema_extensions: [],
   station_extensions: [],
   assay_readers: [],
 };
@@ -32,10 +33,11 @@ function readChoices(file: File, limits: ReadLimits): ReadAs[] {
   const dot = file.name.lastIndexOf('.');
   const extension = dot < 0 ? '' : file.name.slice(dot).toLowerCase();
   if (limits.station_extensions.includes(extension)) return ['ambr250_station'];
-  const readers = limits.assay_readers
+  const readers: ReadAs[] = limits.assay_readers
     .filter((format) => format.extensions.includes(extension))
     .map((format) => format.reader)
     .filter(isAssayReader);
+  if (limits.specified_schema_extensions.includes(extension)) readers.push('specified_schema');
   if (limits.accepted_extensions.includes(extension)) {
     return ['timeseries', 'assay', ...readers, 'layout'];
   }
@@ -81,7 +83,8 @@ export function useReadChoices(file: File | null) {
     },
     [file]
   );
-  const only = choices.length === 1 ? choices[0] : null;
+  const defaults = choices.filter((choice) => choice !== 'specified_schema');
+  const only = defaults.length === 1 ? defaults[0] : null;
   const readAs =
     (picked?.file === file ? picked.readAs : null) ??
     only ??

@@ -122,6 +122,7 @@ afterEach(() => {
 it('lists the upload extensions and size limit from the server', async () => {
   vi.mocked(uploadAPI.limits).mockResolvedValueOnce({
     accepted_extensions: ['.csv'],
+    specified_schema_extensions: ['.csv', '.xlsx'],
     accepted_media_types: ['text/csv'],
     layout_profile_extensions: ['.csv', '.tsv', '.txt', '.xlsx'],
     layout_profile_media_types: ['text/tab-separated-values'],
@@ -137,7 +138,7 @@ it('lists the upload extensions and size limit from the server', async () => {
   await renderView();
 
   expect(await screen.findByText(/up to 32 MiB\./)).toHaveTextContent(
-    '.csv, .tsv, .txt, .xlsx (reviewed layout), .zip (ambr 250 station), ' +
+    '.csv, .tsv, .txt, .xlsx (reviewed layout), Specified schema (.csv, .xlsx), .zip (ambr 250 station), ' +
       'Cedex Bio HT export (.txt), Vi-CELL XR report (.txt), ' +
       'NucleoView NC-200 report (.csv, .dat), up to 32 MiB.'
   );

@@ -38,6 +38,7 @@ from app.core.vi_cell_xr import ViCellXrOptions
 from app.db.database import get_db
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.schemas.auth import Principal
+from app.schemas.source_files import SpecifiedSchemaUpload
 from app.services.source_profiles import revision_layout, workspace_revision
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
@@ -209,6 +210,7 @@ class AmbrUploadOptions(BaseModel):
 
 
 AmbrOptionsField = Annotated[str, JsonText(AmbrUploadOptions)] | None
+SpecifiedSchemaField = Annotated[str, JsonText(SpecifiedSchemaUpload)] | None
 AssayReaderField = Annotated[str, JsonText(AssayReader)] | None
 
 

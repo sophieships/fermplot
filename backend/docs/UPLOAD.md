@@ -1,7 +1,7 @@
 # Upload and file data
 
 `POST /api/upload` takes multipart `file` and optional `run_id`, `force_reprocess`, `timezone`,
-`file_kind`, `ambr_options`, `layout_profile`, and `assay_reader`. The route checks the file
+`file_kind`, `ambr_options`, `layout_profile`, `specified_schema`, and `assay_reader`. The route checks the file
 type and stores the source file under `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`).
 It uses one directory per data source and keeps the sanitized original filename inside it.
 It attaches the file to `run_id` or creates a run, then queues an ingestion job. It does all
@@ -167,3 +167,36 @@ The upload form uses the result to preselect the kind.
 source cell, validation flags, curated value, and quality. The route filters the list
 by `quality`, `measurement_type_id`, and the inclusive `start_hours` and `end_hours`
 when the caller supplies them. The Quality tab reads one metric's readings from this route.
+
+## Specified schema for scripted exports
+
+Choose **Specified schema** for a time series exported by Python, Excel or Google Sheets.
+Use a UTF-8, comma-separated CSV or an XLSX workbook. In Sheets, download the sheet as
+CSV or the workbook as Excel. Choose a worksheet if the workbook has several.
+
+Place the headers in row 1. Each row after that holds readings at one time. This example
+puts the time in the middle. Reordering whole columns on the next export is fine.
+
+```csv
+Temperature [°C],Time [min],ph [pH]
+23.5,0,6.8
+23.7,30,6.7
+```
+
+- Include one time column. Use `Time [s]`, `Time [min]`, `Time [h]` or `Time [d]` for
+  numeric elapsed times. Use `Timestamp` for ISO-8601 timestamps or real Excel date cells.
+  Select the time zone used for timestamps that have no offset.
+- Use the exact active catalog name or code followed by its unit for each measurement.
+  The catalog must have a canonical unit for that metric. For example, `Temperature [°C]`
+  and `temperature [C]` both identify the same metric. Use one column per metric.
+  Keep capitalization and use a decimal point. Parentheses around units are also accepted.
+- Review each suggested correction. A click applies it to this file only. If there is no
+  clear match, correct the header in your export and upload it again.
+
+For the API, stage the file at `POST /api/source-files`. Send `{"timezone":"UTC"}` with
+the intended zone to `POST /api/source-files/{source_file_id}/specified-schema`. Add
+`sheet` for a workbook and `corrections` for choices the user accepted, for example
+`{"Temprature [°C]":"Temperature [°C]"}`. Submit the returned `upload` object as JSON
+in the multipart `specified_schema` field of `POST /api/upload`, with the same
+`staged_file_id` and `timezone`. A missing `upload` means review is incomplete. If the
+catalog or preview changes before upload, review again.
