@@ -5,6 +5,7 @@ import { formatMeasurement } from '@/lib/format-measurement';
 
 type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
 type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
+type PlanControl = components['schemas']['AnalysisPlanControl'];
 export type PlanResponse = components['schemas']['AnalysisPlanResponseOption'];
 
 export const planBound = z.string().trim().min(1).transform(Number).pipe(z.number());
@@ -12,6 +13,19 @@ export const planBound = z.string().trim().min(1).transform(Number).pipe(z.numbe
 export function planResponseLabel(response?: PlanResponse) {
   if (!response) return 'Response';
   return response.retired ? `${response.label} (retired)` : response.label;
+}
+
+export function controlLabel(control: PlanControl | null): string {
+  if (control === null) return 'Not recorded';
+  if (control.status === 'none') return 'No control';
+  const values = control.factors
+    .map(({ factor_name, value }) =>
+      value === null
+        ? `${factor_name} (planned values missing or different)`
+        : `${factor_name} = ${value}`
+    )
+    .join(', ');
+  return control.status === 'ambiguous' ? `Ambiguous · ${values || 'No factors'}` : values;
 }
 
 export function responseLimitLabel({ lower, upper }: ResponseLimit, unit?: string | null) {
@@ -84,6 +98,7 @@ export function firstUseLabel(operation: string | null): string {
 }
 
 const fieldLabels: Record<string, string> = {
+  '/control': 'Control',
   '/convention_version': 'Convention version',
   '/document/constrain_candidates': 'Constrain candidates by response limits',
   '/document/effects_model': 'Effects model',
@@ -108,6 +123,15 @@ function changeValue(path: string, value: unknown): string {
   }
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
+
+const historyControl = z
+  .object({
+    status: z.enum(['none', 'identified', 'ambiguous']),
+    factors: z.array(
+      z.object({ factor_id: z.string(), factor_name: z.string(), value: z.string().nullable() })
+    ),
+  })
+  .nullable();
 
 const historyCodings = z.array(
   z.object({ factor_id: z.string(), coding: z.enum(['number', 'categories']) })
@@ -145,6 +169,10 @@ export function planChangeLabel(
   responses: ReadonlyMap<string, PlanResponse>
 ) {
   function label(value: unknown) {
+    if (path === '/control') {
+      const parsed = historyControl.safeParse(value);
+      if (parsed.success) return controlLabel(parsed.data);
+    }
     if (path === '/document/response_limits') {
       const parsed = historyLimits.safeParse(value);
       if (parsed.success) {

@@ -1,8 +1,9 @@
 """Load a study's Effects inputs and fit or predict from those values."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from operator import attrgetter
+from typing import Self
 from uuid import UUID
 
 from pydantic import TypeAdapter
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session, aliased
 from app.core.choice_records import person_origin
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
-from app.core.study_levels import FactorCoding, study_level_label
+from app.core.study_levels import FactorCoding
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
     ExperimentAnalysisPlanFactorCoding,
@@ -20,10 +21,8 @@ from app.models.analysis_plans import (
 )
 from app.models.domain import (
     ExperimentChange,
-    ExperimentDesignUnit,
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
-    SampleRole,
 )
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
@@ -31,8 +30,10 @@ from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsMod
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, PreparedUnit
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_effects_prediction import EffectsPredictionRead
+from app.services.analysis_plan_controls import control_preview
+from app.services.analysis_plan_documents import analysis_plan_document
 from app.services.analysis_plan_equivalence import planned_study_units
-from app.services.analysis_plans import analysis_plan_document, current_analysis_plan
+from app.services.analysis_plans import current_analysis_plan
 from app.services.effects.fit import EffectsPredictor, Scale, StudyUnit, named_prediction
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.queries import active_factors, planned_unit_symbols
@@ -43,7 +44,15 @@ from app.services.effects.retained.read import (
     study_effects,
 )
 from app.services.experiments import visible_experiment
-from app.services.prepared_study import prepare_study, read_unit_conditions
+from app.services.prepared_study import prepare_study
+
+
+def _required_responses(
+    requested: list[UUID], optimizers: set[UUID], plan: EffectsPlan | None
+) -> list[UUID]:
+    if plan is not None and optimizers.intersection(requested):
+        return list(dict.fromkeys([*requested, *plan.response_limits]))
+    return requested
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +69,22 @@ class EffectsInputs:
     control_levels: Mapping[UUID, str]
     response_ids: tuple[UUID, ...] | None
 
+    def for_response(self, identity: UUID) -> Self:
+        """Select one response and the limit dependencies needed for its fit."""
+        by_id = {item.id: item for item in self.study.responses}
+        optimizers = {
+            item.id
+            for item in self.study.responses
+            if item.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        }
+        ids = _required_responses([identity], optimizers, self.plan)
+        responses = [by_id[key] for key in ids]
+        return replace(
+            self,
+            study=self.study.model_copy(update={"responses": responses}),
+            response_ids=(identity,),
+        )
+
     def digest(self) -> str:
         """Hash all loaded inputs, including the presentation and choice provenance."""
         return canonical_digest(_EFFECTS_INPUTS.dump_python(self, mode="json"), ARTIFACT_V1)
@@ -75,33 +100,6 @@ class FittedEffects:
     effects: StudyEffectsRead
     predictors: Mapping[UUID, EffectsPredictor]
     consumed_runs: frozenset[UUID]
-
-
-def _control_levels(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict[UUID, str]:
-    unit = ExperimentDesignUnit
-    controls = db.scalars(
-        select(unit.id).where(
-            unit.workspace_id == workspace_id,
-            unit.experiment_id == experiment_id,
-            unit.retired_at.is_(None),
-            unit.sample_role == SampleRole.CONTROL,
-        )
-    ).all()
-    levels: dict[UUID, list[str]] = {}
-    for conditions in read_unit_conditions(db, workspace_id, controls).values():
-        for condition in conditions:
-            if condition.kind != "planned":
-                continue
-            value = condition.value_categorical
-            if condition.value_numeric is not None:
-                value = study_level_label(condition.value_numeric)
-            assert value is not None
-            levels.setdefault(condition.factor_id, []).append(value)
-    return {
-        factor: values[0]
-        for factor, values in levels.items()
-        if len(values) == len(controls) and len(set(values)) == 1
-    }
 
 
 def _model_origin(
@@ -271,9 +269,7 @@ def load_effects_inputs(
             factor_strata={item.factor_id: item.stratum for item in document.factor_strata},
         )
     requested = selection.response_ids
-    ids = requested or list(scales)
-    if plan is not None and optimizers.intersection(ids):
-        ids = list(dict.fromkeys([*ids, *plan.response_limits]))
+    ids = _required_responses(requested or list(scales), optimizers, plan)
     study = (
         prepared
         if prepared is not None
@@ -297,7 +293,11 @@ def load_effects_inputs(
         planned_units=tuple(sorted(planned, key=attrgetter("unit_id"))),
         unexecuted_units=tuple(sorted(unexecuted, key=attrgetter("id"))),
         unit_symbols=planned_unit_symbols(db, study.rows, unexecuted),
-        control_levels=_control_levels(db, workspace_id, experiment_id),
+        control_levels={
+            item.factor_id: item.value
+            for item in control_preview(db, workspace_id, experiment_id, {}).before.factors
+            if item.value is not None
+        },
         response_ids=tuple(requested) if requested is not None else None,
     )
 

@@ -140,11 +140,38 @@ class AnalysisPlanFieldChange(ResponseModel):
     after: JsonValue
 
 
+EffectsCapacityRefusal = Literal[
+    "prepared_payload_too_large",
+    "prepared_cohort_incomplete",
+    "prepared_cohort_over_capacity",
+]
+
+
 class AnalysisPlanResultEvidence(ResponseModel):
     """Time and count of the published results of one response at the revision."""
 
     first_result_at: datetime
     result_count: int
+    effects_refusal: EffectsCapacityRefusal | None = None
+
+
+class ControlFactor(ResponseModel):
+    """A factor as named at revision time, with null for an unresolved planned value."""
+
+    factor_id: UUID
+    factor_name: str
+    value: str | None
+
+
+class AnalysisPlanControl(ResponseModel):
+    status: Literal["none", "identified", "ambiguous"]
+    factors: list[ControlFactor]
+
+
+class ControlPreview(ResponseModel):
+    before: AnalysisPlanControl
+    after: AnalysisPlanControl
+    changed: bool
 
 
 class AnalysisPlanRevisionRead(ResponseModel):
@@ -153,6 +180,7 @@ class AnalysisPlanRevisionRead(ResponseModel):
     id: UUID
     revision: int
     document: AnalysisPlanV1
+    control: AnalysisPlanControl | None
     document_digest: Digest
     convention_version: int
     cause: Literal["first_use", "revision"]

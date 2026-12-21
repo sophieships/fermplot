@@ -16,6 +16,7 @@ export const initial: AnalysisPlanRevision = {
   id: 'eeeeeeee-1111-4222-8333-444444444444',
   revision: 1,
   document: { schema_version: 1 },
+  control: { status: 'none', factors: [] },
   document_digest: 'a'.repeat(64),
   convention_version: 2,
   cause: 'first_use',

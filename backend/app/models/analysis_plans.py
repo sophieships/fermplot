@@ -83,6 +83,7 @@ class ExperimentAnalysisPlanRevision(Base):
     convention_version_id: Mapped[UUID] = mapped_column(
         ForeignKey("analysis_convention_versions.id", ondelete="RESTRICT")
     )
+    has_control: Mapped[bool | None]
     cause: Mapped[AnalysisPlanCause] = mapped_column(Text)
     first_use_operation: Mapped[str | None] = mapped_column(Text)
     after_results: Mapped[bool]
@@ -134,7 +135,9 @@ class ExperimentAnalysisPlanFactorCoding(Base):
             "coding IN ('number', 'categories')", name="chk_analysis_plan_factor_coding"
         ),
         CheckConstraint(
-            "(coding IS NOT NULL OR stratum IS NOT NULL) AND stratum IN ('whole_plot', 'sub_plot')",
+            "(coding IS NOT NULL OR stratum IS NOT NULL OR control_name IS NOT NULL) "
+            "AND (control_name IS NOT NULL OR control_value IS NULL) "
+            "AND stratum IN ('whole_plot', 'sub_plot')",
             name="chk_analysis_plan_factor_stratum",
         ),
     )
@@ -143,6 +146,8 @@ class ExperimentAnalysisPlanFactorCoding(Base):
     factor_id: Mapped[UUID] = mapped_column(primary_key=True)
     experiment_id: Mapped[UUID]
     workspace_id: Mapped[UUID]
+    control_name: Mapped[str | None] = mapped_column(Text)
+    control_value: Mapped[str | None] = mapped_column(Text)
     coding: Mapped[FactorCoding | None] = mapped_column(Text)
     stratum: Mapped[FactorStratum | None] = mapped_column(Text)
 

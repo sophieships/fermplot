@@ -7,9 +7,13 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.admission import get_scientific_db
+from app.api.admission import PreparationSlot, deferred_preparation_slot, get_scientific_db
 from app.api.command_routes import batch_validation_route
-from app.api.experiment_commands import experiment_command_response, experiment_read_headers
+from app.api.experiment_commands import (
+    experiment_read_headers,
+    experiment_receipt_response,
+    run_design_command,
+)
 from app.api.refusals import TEXT, coded_validation_responses
 from app.auth import (
     active_workspace,
@@ -45,6 +49,7 @@ from app.schemas.experiment_design import (
     UnitListResponse,
 )
 from app.schemas.experiments import CommandReceiptRead
+from app.services.analysis_plans import CaptureControl
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiment_conditions import current_condition_assignment, edit_conditions
 from app.services.experiment_design import (
@@ -136,12 +141,12 @@ def _edit_response(
     key: str | None,
     if_match: str | None,
     operation: str,
-    handler: Callable[[Session, CommandContext, UUID], CommandResult],
+    handler: Callable[[Session, CommandContext, UUID, CaptureControl], CommandResult],
+    slot: PreparationSlot,
 ) -> CommandReceiptRead:
     values = body.model_dump(mode="json", exclude_unset=True)
-    return experiment_command_response(
+    outcome = run_design_command(
         request,
-        response,
         db,
         actor,
         CommandRequest(
@@ -151,12 +156,13 @@ def _edit_response(
             body=values,
             precondition=if_match,
         ),
-        experiment_id,
-        handler=lambda context: handler(db, context, experiment_id),
-        design_visibility=lambda: check_design_visibility(
+        slot,
+        handler=lambda context, capture: handler(db, context, experiment_id, capture),
+        check_visibility=lambda: check_design_visibility(
             db, active_workspace(actor).id, experiment_id, values
         ),
     )
+    return experiment_receipt_response(response, outcome)
 
 
 @router.put(
@@ -175,6 +181,7 @@ def put_factors(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> CommandReceiptRead:
     """Apply an atomic batch of immutable factor definitions and retirements."""
     return _edit_response(
@@ -188,6 +195,7 @@ def put_factors(
         if_match,
         "experiment.factors.edit",
         edit_factors,
+        slot,
     )
 
 
@@ -207,6 +215,7 @@ def put_units(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> CommandReceiptRead:
     """Create, edit or retire explicitly classified planned slots."""
     return _edit_response(
@@ -220,6 +229,7 @@ def put_units(
         if_match,
         "experiment.units.edit",
         edit_units,
+        slot,
     )
 
 
@@ -239,6 +249,7 @@ def put_conditions(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> CommandReceiptRead:
     """Author planned or recorded values while retaining superseded assignments."""
     return _edit_response(
@@ -252,6 +263,7 @@ def put_conditions(
         if_match,
         "experiment.conditions.edit",
         edit_conditions,
+        slot,
     )
 
 

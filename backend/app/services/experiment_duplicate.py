@@ -20,8 +20,8 @@ from app.models.domain import (
     FactorDefinitionVersion,
 )
 from app.schemas.analysis_plans import AnalysisPlanV1
+from app.services.analysis_plan_documents import analysis_plan_document
 from app.services.analysis_plans import (
-    analysis_plan_document,
     current_analysis_plan,
     ensure_analysis_plan,
 )

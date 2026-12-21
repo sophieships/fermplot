@@ -7,8 +7,10 @@ import { isAccessRefusal } from '@/lib/api/errors';
 import { effectsModelLabels } from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { cn } from '@/lib/utils';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import {
+  controlLabel,
   effectsSuggestionLabel,
   factorCodingLabels,
   factorCodingSuggestionLabel,
@@ -21,6 +23,11 @@ import {
 } from '../lib/analysis-plan-display';
 import { AnalysisPlanRevisionDialog } from './analysis-plan-revision-dialog';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
+
+function controlTone(control: AnalysisPlanRevision['control']) {
+  if (control?.status === 'ambiguous') return 'text-warning';
+  return control?.status === 'identified' ? undefined : 'text-muted-foreground';
+}
 
 function RevisionEntry({
   revision,
@@ -70,12 +77,33 @@ function RevisionEntry({
               .join(', ')}`}
         </p>
       )}
+      {!revision.changed_fields.some(({ path }) => path === '/control') && (
+        <p className={controlTone(revision.control)}>Control: {controlLabel(revision.control)}</p>
+      )}
       {revision.changed_fields.length > 0 && (
         <ul className="space-y-1">
           {revision.changed_fields.map((field) => (
-            <li key={field.path}>{planChangeLabel(field, factorNames, responses)}</li>
+            <li
+              key={field.path}
+              className={field.path === '/control' ? controlTone(revision.control) : undefined}
+            >
+              {planChangeLabel(field, factorNames, responses)}
+            </li>
           ))}
         </ul>
+      )}
+      {Object.entries(revision.results_evidence).map(([responseId, evidence]) =>
+        evidence.effects_refusal ? (
+          <p key={responseId} className="text-warning">
+            {planResponseLabel(responses.get(responseId))} Effects before revision{' '}
+            {revision.revision} unavailable ·{' '}
+            {evidence.effects_refusal === 'prepared_payload_too_large'
+              ? 'Result exceeded the size limit'
+              : evidence.effects_refusal === 'prepared_cohort_over_capacity'
+                ? 'Too many runs'
+                : 'Incomplete set of runs'}
+          </p>
+        ) : null
       )}
       {Object.entries(revision.effects_captures).map(([responseId, captureId]) => (
         <Link
@@ -189,6 +217,12 @@ export function DesignAnalysisPlanPanel({
                 {availableVersion !== null && (
                   <Badge variant="outline">Version {availableVersion} available</Badge>
                 )}
+              </dd>
+            </div>
+            <div className="col-span-full [overflow-wrap:anywhere]">
+              <dt className="text-muted-foreground text-xs">Control</dt>
+              <dd className={cn('mt-1', controlTone(current.control))}>
+                {controlLabel(current.control)}
               </dd>
             </div>
             {plan.effects_factor_coding_suggestions.map(({ factor_id, name, coding }) => {

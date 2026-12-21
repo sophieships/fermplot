@@ -7,7 +7,7 @@ import pytest
 from app.schemas.response_templates import quantity_issue
 from app.schemas.scientific_specs import ScientificSpecV1
 from tests.factories.platform_admins import commit_platform_admin
-from tests.migration_fixtures import _alembic
+from tests.migration_fixtures import _alembic, insert_backfilled_plan
 from tests.response_fixtures import _experiment_with_runs, _put_responses, _spec, _versions
 from tests.response_fixtures import responses as responses
 
@@ -323,6 +323,7 @@ def test_active_harvest_titer_can_be_authored_alongside_the_existing_titer(
 ):
     client, engine, _, _ = responses
     experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+    insert_backfilled_plan(engine, experiment)
     metric = client.get("/api/metrics/product_concentration")
     assert metric.status_code == 200, metric.text
     units = client.get("/api/units")

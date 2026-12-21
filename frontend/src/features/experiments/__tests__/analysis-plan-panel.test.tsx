@@ -300,10 +300,12 @@ it('pages newest-first history with field changes, authorship, and the evidence 
     after_results: true,
     results_evidence: {
       'bbbbbbbb-1111-4222-8333-444444444444': {
+        effects_refusal: 'prepared_payload_too_large',
         result_count: 3,
         first_result_at: '2026-09-11T18:00:00Z',
       },
       'cccccccc-1111-4222-8333-444444444444': {
+        effects_refusal: null,
         result_count: 5,
         first_result_at: '2026-09-10T18:00:00Z',
       },
@@ -337,6 +339,9 @@ it('pages newest-first history with field changes, authorship, and the evidence 
 
   const latest = await screen.findByText('Revision 21');
   const entry = within(latest.closest('li')!);
+  expect(
+    entry.getByText(/Effects before revision 21 unavailable · Result exceeded the size limit/)
+  ).toBeVisible();
   expect(screen.getAllByRole('list')[0].firstElementChild).toContainElement(latest);
   expect(entry.getByText(/Alex · Revised/).querySelector('time')).toHaveAttribute(
     'datetime',
@@ -366,6 +371,69 @@ it('pages newest-first history with field changes, authorship, and the evidence 
   ]);
   await user.click(nav.getByRole('button', { name: 'Previous' }));
   expect(await screen.findByText('Revision 21')).toBeVisible();
+});
+
+function renderControlChange(
+  before: AnalysisPlanRevision['control'],
+  after: AnalysisPlanRevision['control']
+) {
+  const current: AnalysisPlanRevision = {
+    ...initial,
+    id: 'aaaaaaaa-1111-4222-8333-444444444444',
+    revision: 2,
+    cause: 'revision',
+    first_use_operation: null,
+    control: after,
+    after_results: true,
+    changed_fields: [{ path: '/control', before, after }],
+  };
+  setupRequests({
+    read: () =>
+      respond({
+        ...plan,
+        current,
+        revisions: [current, { ...initial, control: before }],
+        total: 2,
+      }),
+  });
+  return renderDesign();
+}
+
+it('keeps the original control name and value when the control changes after results', async () => {
+  const factor_id = 'bbbbbbbb-1111-4222-8333-444444444444';
+  await renderControlChange(
+    { status: 'identified', factors: [{ factor_id, factor_name: 'Dose', value: '2' }] },
+    { status: 'identified', factors: [{ factor_id, factor_name: 'Amount', value: '10' }] }
+  );
+
+  expect(await screen.findByText('Amount = 10')).toBeVisible();
+  const latest = within(screen.getByText('Revision 2').closest('li')!);
+  expect(latest.getByText('Control: Dose = 2 → Amount = 10')).toBeVisible();
+  expect(latest.getByText('Revised after results were available')).toBeVisible();
+  const original = within(screen.getByText('Revision 1').closest('li')!);
+  expect(original.getByText('Control: Dose = 2')).toBeVisible();
+});
+
+it('flags unresolved planned control values alongside known values', async () => {
+  await renderControlChange(initial.control, {
+    status: 'ambiguous',
+    factors: [
+      { factor_id: 'ph', factor_name: 'pH', value: '6.5' },
+      { factor_id: 'feed', factor_name: 'Feed', value: null },
+    ],
+  });
+
+  expect(
+    await screen.findByText('Ambiguous · pH = 6.5, Feed (planned values missing or different)')
+  ).toBeVisible();
+});
+
+it('distinguishes unrecorded controls on older revisions from a design without controls', async () => {
+  await renderControlChange(null, initial.control);
+
+  expect(await screen.findByText('No control')).toBeVisible();
+  expect(screen.getByText('Control: Not recorded → No control')).toBeVisible();
+  expect(screen.getByText('Control: Not recorded')).toBeVisible();
 });
 
 it('keeps history readable for a non-editable experiment without offering Revise', async () => {

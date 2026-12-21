@@ -5,8 +5,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.admission import PreparationSlot, deferred_preparation_slot
 from app.api.command_routes import batch_validation_route
-from app.api.experiment_commands import experiment_command_response
+from app.api.experiment_commands import (
+    experiment_command_response,
+    experiment_receipt_response,
+    run_design_command,
+)
 from app.auth import (
     active_workspace,
     get_authorization_context,
@@ -67,12 +72,12 @@ def post_bindings(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> CommandReceiptRead:
     """Bind existing runs to explicit planned slots and return one retained receipt."""
     values = body.model_dump(mode="json")
-    return experiment_command_response(
+    outcome = run_design_command(
         request,
-        response,
         db,
         actor,
         CommandRequest(
@@ -82,12 +87,13 @@ def post_bindings(
             body=values,
             precondition=if_match,
         ),
-        experiment_id,
-        handler=lambda context: bind_executions(db, context, experiment_id),
-        design_visibility=lambda: check_binding_visibility(
+        slot,
+        handler=lambda context, capture: bind_executions(db, context, experiment_id, capture),
+        check_visibility=lambda: check_binding_visibility(
             db, active_workspace(actor).id, experiment_id, values["bindings"]
         ),
     )
+    return experiment_receipt_response(response, outcome)
 
 
 @router.post(

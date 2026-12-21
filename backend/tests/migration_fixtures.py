@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.digests import ARTIFACT_V1, canonical_bytes, sha256_hex
 from app.db.routing_guard import without_libpq_routing_environment
 from app.db.test_database import TestDatabaseConfig, reset_test_database
 from app.models.domain import (
@@ -150,6 +151,29 @@ OTHER_DIGEST = "b" * 64
 
 def _insert(connection, statement: str, **parameters) -> None:
     connection.execute(text(statement), parameters)
+
+
+def insert_backfilled_plan(engine: Engine, experiment_id: UUID | str) -> None:
+    """Seed a first-use revision as stored before control history was recorded."""
+    document = canonical_bytes({"schema_version": 1}, ARTIFACT_V1)
+    with engine.begin() as connection:
+        _insert(
+            connection,
+            """
+            INSERT INTO experiment_analysis_plan_revisions (
+                workspace_id, experiment_id, revision, document, document_digest,
+                convention_version_id, cause, first_use_operation, after_results,
+                results_evidence, correction
+            )
+            SELECT e.workspace_id, e.id, 1, CAST(:document AS jsonb), :digest,
+                   v.id, 'first_use', 'backfill', false, '{}'::jsonb, false
+            FROM experiments e CROSS JOIN analysis_convention_versions v
+            WHERE e.id = :experiment AND v.version = 1
+            """,
+            experiment=experiment_id,
+            document=document.decode(),
+            digest=sha256_hex(document),
+        )
 
 
 def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
