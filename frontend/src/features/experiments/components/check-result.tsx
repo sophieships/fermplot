@@ -53,16 +53,9 @@ function ReviewDialog({ source, workspaceId }: { source: Source; workspaceId: st
   const instance = useId();
   const [file, setFile] = useState<{ draft: File; revision: number }>();
   const [whole, setWhole] = useState(false);
+  const target = source.saved ? { saved: source.saved.id } : { experiment: source.experimentId };
   const review = useQuery({
-    queryKey: [
-      'result-review',
-      workspaceId,
-      instance,
-      source.saved?.id,
-      source.experimentId,
-      file?.revision,
-      whole,
-    ],
+    queryKey: ['result-review', workspaceId, instance, target, file?.revision, whole],
     enabled: Boolean(source.saved || file),
     gcTime: 0,
     retry: false,

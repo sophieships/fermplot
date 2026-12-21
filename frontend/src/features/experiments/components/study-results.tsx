@@ -33,7 +33,7 @@ import {
 } from '../hooks/use-study-results';
 import { DesignUnavailable } from './design-controls';
 import { MatrixFilterReport } from './matrix-filter-report';
-import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
+import type { ResponseHistoryTarget } from './response-history';
 import { ResponseJobsPanel } from './response-jobs';
 import { ResultsExport } from './results-export';
 import {
@@ -46,8 +46,10 @@ import {
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
 
-const CheckResult = dynamic(() => import('./check-result').then(({ CheckResult }) => CheckResult), {
-  loading: () => <Skeleton className="h-8 w-36" />,
+const loading = () => <Skeleton className="h-8 w-36" />;
+const CheckResult = dynamic(() => import('./check-result').then((m) => m.CheckResult), { loading });
+const ResponseHistory = dynamic(() => import('./response-history').then((m) => m.ResponseHistory), {
+  loading,
 });
 
 const StudyEffectsPanel = dynamic(() => import('./study-effects-panel'), {
