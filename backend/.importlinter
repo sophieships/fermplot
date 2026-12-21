@@ -161,11 +161,13 @@ source_modules = app.models
 forbidden_modules = fastapi
 
 [importlinter:contract:reactor-pure]
-name = reactor calculations import no database, model, API or worker code
+name = scalar and reactor calculations import no database, model, API or worker code
 type = forbidden
 source_modules =
     app.core.composition
     app.services.balance.kernel
+    app.services.scientific_methods
+    app.services.scientific_outcomes
 forbidden_modules =
     app.api
     app.db

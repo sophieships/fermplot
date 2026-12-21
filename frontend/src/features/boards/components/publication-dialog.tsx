@@ -18,7 +18,6 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { BoardItemEvidence } from '@/features/boards/components/board-item-evidence';
 import { authorshipLabel, authorshipNote } from '@/features/boards/lib/board-display';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { isValidationError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import type { StatusMeta } from '@/lib/status';
@@ -63,10 +62,12 @@ function statusOf(problems: readonly PublicationProblem[]): StatusMeta {
 
 function ReviewItems({
   review,
+  changedItems,
   problemsByItem,
   onReload,
 }: {
   review: PublicationReviewData;
+  changedItems: readonly string[];
   problemsByItem: readonly PublicationProblem[][];
   onReload: () => void;
 }) {
@@ -74,6 +75,7 @@ function ReviewItems({
     <ol className="space-y-4">
       {review.data.items.map((item, index) => {
         const materialization = review.materials[index];
+        const changed = changedItems.includes(item.item_key);
         const author = review.narrativeVersions[index]?.author;
         const problems = problemsByItem[index];
         const sources = sourceSummary(materialization);
@@ -115,8 +117,10 @@ function ReviewItems({
                 ))}
               </ul>
             ) : null}
-            <details>
-              <summary className="cursor-pointer text-sm font-medium">Preview</summary>
+            <details key={item.materialization_id} open={changed || item.binding === 'current'}>
+              <summary className="cursor-pointer text-sm font-medium">
+                {changed ? 'Preview updated evidence' : 'Preview'}
+              </summary>
               <div className="mt-2">
                 <BoardItemEvidence
                   result={{
@@ -139,27 +143,48 @@ function ReviewItems({
 
 function PublicationReview({
   boardId,
+  title,
+  disabled,
   command,
 }: {
   boardId: string;
+  title: string;
+  disabled: boolean;
   command: ReturnType<typeof useReportCommand>;
 }) {
   const query = usePublicationReview(boardId);
-  const [confirmed, setConfirmed] = useState(false);
-  const [reviewedAgain, setReviewedAgain] = useState(false);
+  const [consent, setConsent] = useState<'publish' | 'retry'>();
+  const confirmed = consent === 'publish' || (consent === 'retry' && !!command.retry);
   const capabilities = useSessionCapabilities();
   const review = query.data;
+  const [shown, setShown] = useState<{
+    etag: string;
+    pins: Map<string, string>;
+    changed: string[];
+  }>();
+  if (review) {
+    const { items } = review.data;
+    const changed = items
+      .filter((item) => shown && shown.pins.get(item.item_key) !== item.materialization_id)
+      .map((item) => item.item_key);
+    if (shown?.etag !== review.etag || shown.pins.size !== items.length || changed.length) {
+      setShown({
+        etag: review.etag,
+        pins: new Map(items.map((item) => [item.item_key, item.materialization_id])),
+        changed: [...new Set([...(shown?.changed ?? []), ...changed])],
+      });
+      setConsent(undefined);
+    }
+  }
   const loading = query.isPending || query.isFetching;
   const allowed =
     !capabilities.isLoading && !capabilities.error && capabilities.can('reports.publish');
-  const needsReload = command.conflict && !reviewedAgain;
-  const reload = (afterReload?: () => void) => {
-    setConfirmed(false);
+  const reload = () => {
+    setConsent(undefined);
     query
       .refetch()
       .then((reloaded) => {
-        if (!reloaded.error) command.reset();
-        afterReload?.();
+        if (!reloaded.error && command.conflict) command.reset();
       })
       .catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
   };
@@ -173,10 +198,20 @@ function PublicationReview({
     );
   }, [review]);
 
+  const header = (
+    <DialogHeader variant="bordered" className="shrink-0">
+      <DialogTitle>Publish {review?.data.board.title ?? title}</DialogTitle>
+      <DialogDescription>
+        Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays
+        editable.
+      </DialogDescription>
+    </DialogHeader>
+  );
   const result = command.receipt?.result;
   if (result)
     return (
       <>
+        {header}
         <div role="status" className="space-y-3 px-6 py-5">
           <p>
             {result.kind === 'report_publication'
@@ -231,28 +266,42 @@ function PublicationReview({
             ? blockers === 1
               ? '1 problem blocks publishing.'
               : `${blockers} problems block publishing.`
-            : needsReload
+            : command.conflict
               ? 'The board changed. Reload it to continue.'
-              : null;
-  const ready = !!review && !loading && !failure && !reason;
+              : disabled && !command.retry
+                ? 'Close this dialog and review the board before publishing.'
+                : null;
+  const ready = !loading && allowed && (!!command.retry || (!!review && !failure && !reason));
+
+  const submit = async () => {
+    if (!ready || !confirmed || command.busy) return;
+    if (command.retry) await command.retry();
+    else if (review)
+      await command.publish({
+        request: publicationRequest(review.data, review.materials),
+        etag: review.etag,
+      });
+  };
 
   return (
     <>
+      {header}
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
         {loading ? (
           <Skeleton className="h-40 w-full" />
         ) : failure ? (
           <LoadError
             error={isValidationError(failure) ? failure.message : failure}
-            onRetry={() => reload()}
+            onRetry={reload}
           />
         ) : review ? (
           <>
             {boardProblem ? <p role="alert">{boardProblem}</p> : null}
             <ReviewItems
               review={review}
+              changedItems={shown?.changed ?? []}
               problemsByItem={problemsByItem}
-              onReload={() => reload()}
+              onReload={reload}
             />
           </>
         ) : null}
@@ -264,23 +313,28 @@ function PublicationReview({
           </p>
         ) : null}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          {reason ? (
-            <p className="text-sm">{reason}</p>
-          ) : ready ? (
+          {reason ? <p className="text-sm">{reason}</p> : null}
+          {ready ? (
             <label className="flex cursor-pointer items-start gap-3 text-sm">
               <input
                 className="accent-primary mt-0.5 size-4 shrink-0"
                 type="checkbox"
                 disabled={command.busy}
                 checked={confirmed}
-                onChange={(event) => setConfirmed(event.target.checked)}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setConsent(checked ? (command.retry ? 'retry' : 'publish') : undefined);
+                  if (checked && shown && !command.retry) setShown({ ...shown, changed: [] });
+                }}
               />
-              I have reviewed the text, citations, sources and warnings of every item.
+              {command.retry
+                ? 'I have reviewed the original submission. Publish retries it without later changes.'
+                : 'I have reviewed the text, citations, sources and warnings of every item.'}
             </label>
           ) : null}
           <div className="flex shrink-0 justify-end gap-2 sm:ml-auto">
-            {needsReload && !loading ? (
-              <Button variant="outline" onClick={() => reload(() => setReviewedAgain(true))}>
+            {command.conflict && !loading ? (
+              <Button variant="outline" onClick={reload}>
                 Reload
               </Button>
             ) : null}
@@ -292,14 +346,7 @@ function PublicationReview({
             <Button
               disabled={!ready || !confirmed || command.busy}
               onClick={() => {
-                if (!review || !ready || !confirmed || command.busy) return;
-                setReviewedAgain(false);
-                (async () => {
-                  const request = publicationRequest(review.data, review.materials);
-                  await command.run(['publish', boardId, review.etag, request], (key) =>
-                    reportsAPI.publish(boardId, request, key, review.etag)
-                  );
-                })().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
+                submit().catch((failure: unknown) => toast.error(getApiErrorMessage(failure)));
               }}
             >
               {command.busy ? 'Publishing…' : 'Publish'}
@@ -311,21 +358,27 @@ function PublicationReview({
   );
 }
 
-export function PublicationDialog({
-  boardId,
-  title,
-  disabled,
-  describedBy,
-}: {
+type PublicationDialogProps = {
   boardId: string;
   title: string;
   disabled: boolean;
   describedBy?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const command = useReportCommand();
-  const capabilities = useSessionCapabilities();
+};
+
+export function PublicationDialog(props: PublicationDialogProps) {
   const { scopeKey } = useCurrentUser();
+  return <ScopedPublicationDialog key={`${scopeKey}:${props.boardId}`} {...props} />;
+}
+
+function ScopedPublicationDialog({
+  boardId,
+  title,
+  disabled,
+  describedBy,
+}: PublicationDialogProps) {
+  const [open, setOpen] = useState(false);
+  const command = useReportCommand(boardId);
+  const capabilities = useSessionCapabilities();
   if (capabilities.isLoading || !capabilities.enabled('reports')) return null;
   return (
     <Dialog
@@ -338,7 +391,7 @@ export function PublicationDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button disabled={disabled} aria-describedby={describedBy}>
+        <Button disabled={disabled && !command.retry} aria-describedby={describedBy}>
           Publish
         </Button>
       </DialogTrigger>
@@ -346,14 +399,14 @@ export function PublicationDialog({
         variant="flush"
         className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-3xl"
       >
-        <DialogHeader variant="bordered" className="shrink-0">
-          <DialogTitle>Publish {title}</DialogTitle>
-          <DialogDescription>
-            Publishing saves a fixed copy to Reports. The copy cannot be edited; this board stays
-            editable.
-          </DialogDescription>
-        </DialogHeader>
-        {open ? <PublicationReview key={scopeKey} boardId={boardId} command={command} /> : null}
+        {open ? (
+          <PublicationReview
+            boardId={boardId}
+            title={title}
+            disabled={disabled}
+            command={command}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );

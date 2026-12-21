@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
@@ -12,6 +12,8 @@ import {
   boardReceipt,
   chartItem,
   chartMaterialization,
+  kpiItem,
+  kpiMaterialization,
   narrativeItem,
   narrativeMaterialization,
   runComparisonTemplate,
@@ -419,8 +421,10 @@ describe('board commands', () => {
   });
 
   it('reviews a version conflict instead of retrying it', async () => {
-    update.mockRejectedValue(new APIError(412, 'Precondition Failed'));
+    const current = Promise.withResolvers<ReturnType<typeof versionedBoard>>();
+    update.mockRejectedValueOnce(new APIError(412, 'Precondition Failed'));
     await open();
+    get.mockReturnValueOnce(current.promise);
 
     await userEvent.click(
       within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
@@ -428,7 +432,14 @@ describe('board commands', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
 
     expect(await screen.findByText(/This board changed since it was loaded/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review the current board' })).toBeInTheDocument();
+    const review = screen.getByRole('button', { name: 'Review the current board' });
+    await userEvent.click(review);
+    expect(screen.getAllByRole('article')[0]).toHaveAccessibleName('Board item 1: Interpretation');
+    await act(async () => current.resolve(versionedBoard(boardDetail([], { record_revision: 5 }))));
+    await waitFor(() => expect(review).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
+    await userEvent.click(review);
+    expect(screen.getByText(/This board holds nothing yet/)).toBeVisible();
     expect(update).toHaveBeenCalledTimes(1);
   });
 
@@ -444,23 +455,22 @@ describe('board commands', () => {
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
     const [boardId, body, key, etag] = update.mock.lastCall!;
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry save' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
     expect(update).toHaveBeenLastCalledWith(boardId, body, key, etag);
   });
 
-  it('refuses a second save against a revision the draft never saw', async () => {
+  it('refuses a save against a revision the draft never saw', async () => {
     get.mockResolvedValueOnce(versionedBoard());
     get.mockResolvedValue(
       versionedBoard(boardDetail([chartItem(), narrativeItem()], { record_revision: 5 }))
     );
-    update.mockRejectedValue(new APIError(412, 'Precondition Failed'));
     await open();
 
     await userEvent.click(
       within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await act(async () => focusManager.onFocus());
 
     expect(
       await screen.findByText('Someone else changed this board. Nothing was saved.')
@@ -468,29 +478,29 @@ describe('board commands', () => {
     const save = screen.getByRole('button', { name: 'Save board' });
     expect(save).toBeDisabled();
     await userEvent.click(save);
-    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
   });
 
-  it('gives a changed arrangement its own key after a lost response', async () => {
+  it('holds later edits for a separate save until the lost response is recovered', async () => {
+    const user = userEvent.setup();
     update.mockRejectedValueOnce(new APIError(503, 'Service Unavailable'));
     update.mockResolvedValueOnce(boardReceipt());
     await open();
+    await user.type(screen.getByLabelText('Title'), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save board' }));
+    const retry = await screen.findByRole('button', { name: 'Retry save' });
+    const [boardId, body, key, etag] = update.mock.lastCall!;
+    const caption = screen.getAllByRole('textbox', { name: 'Caption' })[0];
+    await user.type(caption, ' Later.');
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
 
-    const [chart] = screen.getAllByRole('article');
-    await userEvent.click(within(chart).getByRole('button', { name: 'Move down' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
-    expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
-    const [boardId, , key, etag] = update.mock.lastCall!;
-
-    await userEvent.type(screen.getByLabelText('Title'), ' revised');
-    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
-    expect(update).toHaveBeenLastCalledWith(
-      boardId,
-      expect.any(Object),
-      expect.not.stringMatching(key),
-      etag
-    );
+    get.mockResolvedValue(versionedBoard(boardDetail([], { record_revision: 6 })));
+    await user.click(retry);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenLastCalledWith(boardId, body, key, etag);
+    await screen.findByText(/Someone else changed this board after your save/);
+    expect(caption).toHaveValue('Treatment against control. Later.');
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
   });
 
   it('releases the retained key when the draft is cancelled', async () => {
@@ -618,23 +628,71 @@ describe('board commands', () => {
     expect(boardsAPI.archive).not.toHaveBeenCalled();
   });
 
-  it("does not report its own save as someone else's change while the board reloads", async () => {
-    update.mockResolvedValue(boardReceipt());
-    get.mockResolvedValueOnce(versionedBoard());
-    get.mockResolvedValueOnce(
-      versionedBoard(boardDetail([chartItem(), narrativeItem()], { record_revision: 5 }))
-    );
-    get.mockReturnValue(new Promise(() => undefined));
+  it('keeps typing through a late save and refuses a later foreign replacement', async () => {
+    const user = userEvent.setup();
+    const response = Promise.withResolvers<ReturnType<typeof boardReceipt>>();
+    update.mockReturnValueOnce(response.promise);
     await open();
-
-    await userEvent.click(
-      within(screen.getAllByRole('article')[0]).getByRole('button', { name: 'Move down' })
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    await user.type(title, ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save board' }));
+    expect(submitted().title).toBe('Strain review revised');
+    await user.type(title, ' ');
+    get.mockResolvedValue(
+      versionedBoard(boardDetail(undefined, { title: 'Strain review revised', record_revision: 5 }))
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
+    await act(async () => response.resolve(boardReceipt()));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
-    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    await screen.findByRole('heading', { name: 'Strain review revised' });
+    expect(title).toHaveValue('Strain review revised ');
+    await user.type(title, 'again');
+    expect(get).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
+    update.mockResolvedValueOnce(
+      boardReceipt({ result: { kind: 'board', id: boardIds.board, record_revision: '6' } })
+    );
+    get.mockResolvedValue(
+      versionedBoard(boardDetail([], { title: 'Strain review revised again', record_revision: 7 }))
+    );
+    await user.click(screen.getByRole('button', { name: 'Save board' }));
+    expect(update).toHaveBeenLastCalledWith(
+      boardIds.board,
+      expect.objectContaining({ title: 'Strain review revised again' }),
+      expect.any(String),
+      `"board:${boardIds.board}:5"`
+    );
+    const load = await screen.findByRole('button', { name: 'Review the current board' });
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
+    await user.click(load);
+    expect(screen.getByText(/This board holds nothing yet/)).toBeVisible();
+  });
+
+  it('recovers the original save after a refetch without consuming later edits', async () => {
+    const user = userEvent.setup();
+    update.mockRejectedValueOnce(new APIError(503, 'Service Unavailable'));
+    update.mockResolvedValueOnce(boardReceipt());
+    await open();
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    await user.type(title, ' A');
+    await user.click(screen.getByRole('button', { name: 'Save board' }));
+    await screen.findByText(/it will not be applied twice/);
+    const [boardId, body, key, etag] = update.mock.lastCall!;
+    get.mockResolvedValue(
+      versionedBoard(boardDetail(undefined, { title: 'Strain review A', record_revision: 5 }))
+    );
+    await act(async () => focusManager.onFocus());
+    await screen.findByRole('heading', { name: 'Strain review A' });
+
+    expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Retry save' });
+    await user.type(title, 'B');
+    await user.click(retry);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenLastCalledWith(boardId, body, key, etag);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
+    expect(title).toHaveValue('Strain review AB');
+    expect(screen.getByRole('button', { name: 'Save board' })).toBeEnabled();
   });
 });
 
@@ -676,6 +734,33 @@ describe('agent drafts', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
     expect(screen.getByRole('button', { name: 'Save board' })).toBeEnabled();
   });
+});
+
+it('shows the replacement evidence when a following item advances before Publish', async () => {
+  const fixed = chartItem({ binding: 'pinned', pinned_version_id: boardIds.chartVersion });
+  get.mockResolvedValue(versionedBoard(boardDetail([fixed, kpiItem()])));
+  vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+    id === boardIds.chart ? chartMaterialization() : kpiMaterialization()
+  );
+  await open();
+  expect(await screen.findByRole('cell', { name: '567.8' })).toBeVisible();
+
+  const replacement = kpiMaterialization([
+    { run_label: 'KOM510-OPT03-U01', value: 12.34, block_label: 'Week 1' },
+    { run_label: 'KOM510-OPT03-U02', value: 42, block_label: 'Week 2' },
+  ]);
+  replacement.id = boardIds.refreshedChart;
+  get.mockResolvedValue(
+    versionedBoard(boardDetail([fixed, kpiItem({ materialization_id: replacement.id })]))
+  );
+  vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
+    id === replacement.id ? replacement : chartMaterialization()
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  const review = within(screen.getByRole('dialog'));
+  await review.findByRole('checkbox');
+  expect(review.getByRole('cell', { name: '42' })).toBeVisible();
+  expect(review.getByRole('heading', { name: /Synthetic artifact titer/ })).not.toBeVisible();
 });
 
 it('offers Publish for a saved board and disables it while the board has unsaved edits', async () => {
