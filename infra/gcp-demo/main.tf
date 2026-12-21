@@ -150,6 +150,13 @@ resource "google_compute_instance" "demo" {
   machine_type        = "e2-medium"
   deletion_protection = !local.disposable
   deletion_policy     = local.deletion_policy
+  dynamic "scheduling" {
+    for_each = local.disposable && var.cleanup_alert_epoch != null ? [var.cleanup_alert_epoch] : []
+    content {
+      instance_termination_action = "DELETE"
+      termination_time            = timeadd("1970-01-01T00:00:00Z", "${scheduling.value + 3600}s")
+    }
+  }
   boot_disk {
     initialize_params {
       image = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"

@@ -32,10 +32,14 @@ Set `private` to a mode 0700 directory outside the checkout. Put project,
 billing_account (bare ID), aws_account, phase, alert_email, operator_cidr (one
 IPv4 /32) and ssh_public_key (Ed25519) in its inputs.tfvars.
 
-For rehearsal, set `cleanup_alert_epoch` to the Unix time in seconds when
-cleanup must begin, at least two hours before the approved deadline. Monitoring
-checks the clock independently of SSH and the VM. The alert emails the operator.
-It cannot remove resources.
+For rehearsal, set `cleanup_alert_epoch` to an absolute Unix timestamp in seconds
+at least two hours before the approved deadline. Monitoring emails the operator
+at that time. Compute Engine deletes the disposable VM and boot disk one hour
+later, even if the operator disconnects. Keep the original deadline on retries.
+
+Arrange a separate Terraform teardown before the alert, independent of test
+success. Verify the remaining data disk, address, network and access grants
+are gone. The VM deletion rule alone does not remove them.
 
 The deploy account has root privileges. Never pass secrets to Terraform. From
 this directory use a distinct state for the disposable rehearsal. Keep the
