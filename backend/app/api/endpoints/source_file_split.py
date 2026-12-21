@@ -53,7 +53,8 @@ from app.schemas.source_files import IngestedSourceRead
 from app.services import upload_storage
 from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED, staged_series
 from app.services.source_file_splits import split_outcome
-from app.services.source_profiles import approved_revision, revision_layout, workspace_revision
+from app.services.source_profile_tables import revision_layout
+from app.services.source_profiles import approved_revision, workspace_revision
 from app.services.staged_source_files import (
     LAYOUT_NOT_MATCHED,
     StagedBytes,

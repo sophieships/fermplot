@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -18,13 +18,13 @@ import {
 import { splitLayout } from '../lib/layout-split';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
-import { LayoutReviewExtend } from './layout-review-extend';
 import { LayoutReviewMatch } from './layout-review-match';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { LayoutReviewQuestion } from './layout-review-question';
 import { ruleControls } from './layout-review-rules';
 import { LayoutReviewSplit } from './layout-review-split';
 import { LayoutReviewTable } from './layout-review-table';
+import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
 
 const NAME_ID = 'layout-profile-name';
 const NAME_CHARS = 255;
@@ -128,28 +128,36 @@ export function LayoutReview({
           ? 'Choose a table that matches this profile.'
           : null;
     return (
-      <LayoutReviewExtend
-        stagedId={stagedId}
-        profile={extend}
-        layout={next?.layout ?? null}
-        kept={next?.channels ?? {}}
-        editable={match?.new ?? []}
-        timezone={timezone}
-        channels={channels}
-        busy={busy}
-        blockedReason={blockedReason ?? reason}
-        approval={approval}
-        onApproved={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
-        onReview={() => review.route('new')}
-      >
-        {inspection.data.sheets.length > 0 && table}
-        {match?.time_unit_changes?.map((change) => (
-          <p className="text-sm" key={change}>
-            {change} Approve a new revision to use the file’s time unit.
-          </p>
-        ))}
-        {refusal && <LayoutRefusalAlert title="This sheet cannot be reviewed" refusal={refusal} />}
-      </LayoutReviewExtend>
+      <Suspense fallback={<Skeleton className="mt-6 h-40 w-full" />}>
+        <LazyLayoutReviewExtend
+          key={JSON.stringify([stagedId, extend.revision.id, review.choice])}
+          reviewSeries={match?.kind === 'series_review'}
+          sampleOrder={next?.sample_order}
+          tableChoice={review.choice}
+          stagedId={stagedId}
+          profile={extend}
+          layout={next?.layout ?? null}
+          kept={next?.channels ?? {}}
+          editable={match?.new ?? []}
+          timezone={timezone}
+          channels={channels}
+          busy={busy}
+          blockedReason={blockedReason ?? reason}
+          approval={approval}
+          onApproved={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
+          onReview={() => review.route('new')}
+        >
+          {inspection.data.sheets.length > 0 && table}
+          {match?.time_unit_changes?.map((change) => (
+            <p className="text-sm" key={change}>
+              {change} Approve a new revision to use the file’s time unit.
+            </p>
+          ))}
+          {refusal && (
+            <LayoutRefusalAlert title="This sheet cannot be reviewed" refusal={refusal} />
+          )}
+        </LazyLayoutReviewExtend>
+      </Suspense>
     );
   }
   if (opened) {

@@ -42,10 +42,11 @@ class SourceProfileRevisionDraft(Closed):
 
 
 class SourceProfileMatchRead(Closed):
-    """A live profile whose latest approved revision the file matches, exactly or in part.
+    """A live profile whose latest approved revision can read or help review the file.
 
     An ``exact`` match reads the file as the revision read its example: an upload names
-    the revision. A ``partial`` match decodes the file the same way, and its header row
+    the revision. A ``series_review`` match requires a new approval of the series columns on
+    this file. A ``partial`` match decodes the file the same way, and its header row
     holds a time header and a value header of the revision with another set of columns.
     ``known`` lists the file's header cells the revision reads, ``new`` the others and
     ``absent`` the revision's header cells the file lacks. ``next_revision`` is the body
@@ -54,7 +55,7 @@ class SourceProfileMatchRead(Closed):
     layout reads, absent for a delimited file.
     """
 
-    kind: Literal["exact", "partial"]
+    kind: Literal["exact", "partial", "series_review"]
     profile: SourceProfileReference
     sheet: str | None
     known: list[str]

@@ -56,7 +56,7 @@ from app.services.experiments import (
     experiment_state_refusal,
     visible_experiment,
 )
-from app.services.source_profiles import approved_revision
+from app.services.source_profiles import check_upload_revision
 from app.services.staged_source_files import claim_staged_file, ingested_duplicate
 
 SPLIT_OPERATION = "source_files.split"
@@ -296,7 +296,13 @@ def queue_split(
                     ingested_source=duplicate.model_dump(mode="json"),
                 )
         if staged.source_profile_revision_id is not None:
-            approved_revision(db, workspace_id, staged.source_profile_revision_id, hold=True)
+            check_upload_revision(
+                db,
+                workspace_id,
+                staged.source_profile_revision_id,
+                staged.checksum,
+                split_series={row.series for row in plan.rows},
+            )
         locked = lock_places(db, workspace_id, plan.rows, plan.etags)
         problems = _problems(db, workspace_id, plan, locked)
         if problems:
