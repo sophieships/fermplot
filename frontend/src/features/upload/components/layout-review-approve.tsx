@@ -16,7 +16,7 @@ export function boundRefusal(error: unknown): SourceFileRefusal | null {
 }
 
 /** Why the readings shown cannot be approved yet, or null once they can. */
-export function previewReason(rules: RulePreview): string | null {
+export function previewReason(rules: Pick<RulePreview, 'preview' | 'unitMissing'>): string | null {
   const { preview } = rules;
   if (preview.isError) {
     return boundRefusal(preview.error)

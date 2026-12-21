@@ -354,6 +354,11 @@ class SheetTable:
         """Return whether one data cell holds an error value or a formula with no cached value."""
         return self.left + position in self.flagged_cells.get(index, ())
 
+    def preamble(self, limit: int) -> Iterator[tuple[int, int, str]]:
+        for row in range(min(self.header_index, limit)):
+            for column in range(self.width):
+                yield row, column, self._text(row, column)
+
     def sample_row(self, index: int, cells: Sequence[Cell]) -> list[str]:
         """Return a data row's cells as an inspection's sample shows them."""
         return [shown(self._value(index, self.left + p), self.decimal) for p in range(len(cells))]

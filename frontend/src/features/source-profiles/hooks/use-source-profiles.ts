@@ -4,7 +4,6 @@ import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { SourceProfileReceipt } from '@/lib/api/endpoints/source-profiles';
 import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
-import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const PROFILE_PAGE = 25;
@@ -31,15 +30,6 @@ export function useSourceProfile(profileId: string) {
     enabled: !isSwitching,
     queryFn: ({ signal }) => sourceProfilesAPI.get(profileId, { signal }),
     retry: false,
-  });
-}
-
-export function useSourceProfileRevision(profileId: string, revisionId: string) {
-  const { scopeKey } = useCurrentUser();
-  return useQuery({
-    queryKey: ['source-profile-revision', scopeKey, profileId, revisionId],
-    queryFn: ({ signal }) => sourceProfilesAPI.revision(profileId, revisionId, { signal }),
-    retry: retryUnlessRefused,
   });
 }
 

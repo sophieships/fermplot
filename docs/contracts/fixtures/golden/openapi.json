@@ -316,6 +316,13 @@
             "title": "Blank Rows",
             "type": "integer"
           },
+          "block_sample": {
+            "items": {
+              "$ref": "#/components/schemas/BlockRowRead"
+            },
+            "title": "Block Sample",
+            "type": "array"
+          },
           "date_epoch": {
             "anyOf": [
               {
@@ -368,6 +375,13 @@
             "title": "Preamble Rows",
             "type": "integer"
           },
+          "preamble_sample": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCellRead"
+            },
+            "title": "Preamble Sample",
+            "type": "array"
+          },
           "rows_excluded": {
             "title": "Rows Excluded",
             "type": "integer"
@@ -390,6 +404,13 @@
           "rows_unread": {
             "title": "Rows Unread",
             "type": "integer"
+          },
+          "selected_sample": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCellRead"
+            },
+            "title": "Selected Sample",
+            "type": "array"
           },
           "sheet": {
             "anyOf": [
@@ -446,6 +467,8 @@
         "required": [
           "total_rows",
           "preamble_rows",
+          "preamble_sample",
+          "selected_sample",
           "header_row",
           "units_row",
           "rows_read",
@@ -455,6 +478,7 @@
           "unread_row_numbers",
           "unread_sample",
           "rows_outside_block",
+          "block_sample",
           "sheet",
           "sheet_hidden",
           "date_epoch",
@@ -5791,6 +5815,52 @@
           "source_file_id"
         ],
         "title": "BatchRow",
+        "type": "object"
+      },
+      "BlockRowRead": {
+        "additionalProperties": false,
+        "description": "A physical line of a stacked file and its place in the proposed selection.",
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "marker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "selected",
+              "other",
+              "unread",
+              "outside"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "cells",
+          "marker",
+          "scope"
+        ],
+        "title": "BlockRowRead",
         "type": "object"
       },
       "BlockSummary": {
@@ -25385,8 +25455,15 @@
         "description": "The sampling share, turnaround convention and selected production start.",
         "properties": {
           "sample_share": {
-            "title": "Sample Share",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Share"
           },
           "start_event_id": {
             "anyOf": [
@@ -32274,6 +32351,11 @@
         "additionalProperties": false,
         "description": "The default sample order rule used for coincident readings.",
         "properties": {
+          "coincident_addition_times": {
+            "minimum": 0.0,
+            "title": "Coincident Addition Times",
+            "type": "integer"
+          },
           "coincident_sample_times": {
             "minimum": 0.0,
             "title": "Coincident Sample Times",
@@ -41717,6 +41799,17 @@
             "title": "Id",
             "type": "string"
           },
+          "layout_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Fingerprint"
+          },
           "preview_digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Preview Digest",
@@ -41762,6 +41855,7 @@
           "sha256",
           "profile_digest",
           "preview_digest",
+          "layout_fingerprint",
           "series",
           "accounting",
           "refusal"
@@ -43107,6 +43201,18 @@
             "title": "Example Sha256",
             "type": "string"
           },
+          "example_source_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Source File Id"
+          },
           "example_timezone": {
             "anyOf": [
               {
@@ -43205,6 +43311,7 @@
           "stale_rules",
           "pinned_source_count",
           "profile_id",
+          "example_source_file_id",
           "layout",
           "channels",
           "sample_order"
