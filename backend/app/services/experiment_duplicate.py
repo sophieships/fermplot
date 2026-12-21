@@ -292,12 +292,11 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
         if source_analysis_plan is not None
         else AnalysisPlanV1(schema_version=1)
     )
-    validate_model_factors(
-        factor_map,
-        document.effects_model,
-        document.model_factor_ids,
-        document.interaction_factor_ids,
-    )
+    selected_factors = document.model_factor_ids
+    interaction = document.interaction_factor_ids
+    if set(selected_factors + interaction) - factor_map.keys():
+        selected_factors, interaction = [], []
+    validate_model_factors(factor_map, document.effects_model, selected_factors, interaction)
     ensure_analysis_plan(
         db,
         experiment,
@@ -307,8 +306,8 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
             schema_version=document.schema_version,
             primary_question=document.primary_question,
             effects_model=document.effects_model,
-            model_factor_ids=[factor_map[item] for item in document.model_factor_ids],
-            interaction_factor_ids=[factor_map[item] for item in document.interaction_factor_ids],
+            model_factor_ids=[factor_map[item] for item in selected_factors],
+            interaction_factor_ids=[factor_map[item] for item in interaction],
             factor_strata=[
                 item.model_copy(update={"factor_id": factor_map[item.factor_id]})
                 for item in document.factor_strata

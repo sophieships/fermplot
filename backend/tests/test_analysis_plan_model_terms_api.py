@@ -8,7 +8,7 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from tests.analysis_plan_fixtures import refresh_effects_reference
 from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
-from tests.planning_fixtures import _design_seed, _duplicate_command
+from tests.planning_fixtures import _design_edit, _design_seed, _duplicate_command
 from tests.planning_fixtures import planning as planning
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plan_factor_codings_api import _foreign_factor_ids
@@ -157,16 +157,46 @@ def test_duplicating_an_experiment_remaps_the_model_factors_and_interaction(plan
     assert _revise(client, experiment, current).status_code == 200
     assert _read(client, experiment) == plan
 
+    added = _design_edit(
+        client,
+        experiment,
+        "factors",
+        {"factors": [{"name": "Dose", "kind": "numeric", "dimensionless": True, "position": 3}]},
+    )
+    assert added.status_code == 200, added.text
     duplicate = _duplicate_command(
         client, experiment, {"name": "Follow-up", "experiment_type": "optimization"}
     )
     assert duplicate.status_code == 201, duplicate.text
     clone = duplicate.json()["result"]["id"]
-    factors = client.get(f"/api/experiments/{clone}/factors").json()["factors"]
-    remapped = sorted(row["id"] for row in factors)
+    ph, feed, _ = client.get(f"/api/experiments/{clone}/factors").json()["factors"]
+    remapped = sorted([ph["id"], feed["id"]])
     assert set(remapped).isdisjoint(pair)
     copied = _read(client, clone)["current"]["document"]
-    assert copied["model_factor_ids"] == copied["interaction_factor_ids"] == remapped
+    assert copied == {
+        **EMPTY,
+        "effects_model": "two_factor_interactions",
+        "model_factor_ids": remapped,
+        "interaction_factor_ids": remapped,
+    }
+
+
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_duplicate_clears_both_model_selections_when_a_selected_factor_retires(study):
+    client, experiment = study.client, study.experiment_id
+    a, _, c = client.get(study.root + "/factors").json()["factors"]
+    pair = sorted([a["id"], c["id"]])
+    model = {**EMPTY, "effects_model": "two_factor_interactions"}
+    selection = {**model, "model_factor_ids": pair, "interaction_factor_ids": pair}
+    study.write("PUT", "/analysis-plan", {"document": selection, "reason": "Check A by C"})
+    study.write("PUT", "/factors", {"factors": [{"id": a["id"], "retire": True}]})
+
+    duplicate = _duplicate_command(client, experiment, {"name": "Follow-up"})
+    assert duplicate.status_code == 201, duplicate.text
+    clone = _read(client, duplicate.json()["result"]["id"])
+    assert [factor["name"] for factor in clone["model_factors"]] == ["B", "C"]
+    assert clone["current"]["document"] == model
+    assert _read(client, experiment)["current"]["document"] == selection
 
 
 @pytest.mark.core

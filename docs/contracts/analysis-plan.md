@@ -21,7 +21,7 @@ An analysis plan stores an experiment's immutable, versioned analysis declaratio
 ### Pinning and revision history
 
 - Creating an experiment leaves it unpinned. The first factor, planned unit, condition, response write, run binding/move, explicit start, or authored plan pins the current organization convention version.
-- Duplicating an experiment starts a fresh analysis plan at revision 1 and remaps factor codings, strata, selected model factors and the interaction to new factor IDs. Responses and response-scoped declarations stay with the source experiment.
+- Duplicating an experiment starts a fresh analysis plan at revision 1 and remaps factor codings, strata, selected model factors and the interaction to new factor IDs. If any factor in either selection has retired, the copy keeps the model family and clears both selections. Responses and response-scoped declarations stay with the source experiment.
 - Authoring a revision (`PUT /api/experiments/{experiment_id}/analysis-plan`) requires scientist access, `Idempotency-Key`, and the current experiment `If-Match` ETag. Omitting the convention version retains the current pin; specifying a version requires the current organization version. Identical writes are no-ops.
 - **Timing and correction labels:** a revision saved while the experiment has any published response pointer is marked **revised after results were available** (recording per-response earliest publication times). For revisions touching only response-scoped declarations (`equivalence_targets` or `response_limits`), timing is evaluated per affected response. A scientist can also mark any revision as a **correction** with evidence.
 

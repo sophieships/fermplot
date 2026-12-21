@@ -268,27 +268,29 @@ class EffectsDesign:
         """Name a model variable, with no name for the block."""
         return None if variable < self.offset else self.factors[variable - self.offset]
 
+    def basis(
+        self, variable: int, fixed: Mapping[int, Level | float], power: int = 1
+    ) -> tuple[float, ...]:
+        """Code one variable, averaging over its planned levels if unfixed."""
+        levels = self.variables[variable]
+        if (codes := self.codes.get(variable)) is not None:
+            if variable not in fixed:
+                return (math.fsum(code**power for code in codes.values()) / len(codes),)
+            level = fixed[variable]
+            assert level is not None
+            code = codes[level] if isinstance(level, str) else level
+            return (code**power,)
+        if variable not in fixed:
+            return (1 / len(levels),) * (len(levels) - 1)
+        return tuple(float(fixed[variable] == level) for level in levels[1:])
+
     def row(self, fixed: Mapping[int, Level | float], *, through: int | None = None) -> np.ndarray:
         """Build a row from levels or numeric codes, averaging unfixed variables equally."""
-
-        def basis(variable: int, power: int = 1) -> tuple[float, ...]:
-            levels = self.variables[variable]
-            if (codes := self.codes.get(variable)) is not None:
-                if variable not in fixed:
-                    return (math.fsum(code**power for code in codes.values()) / len(codes),)
-                level = fixed[variable]
-                assert level is not None
-                code = codes[level] if isinstance(level, str) else level
-                return (code**power,)
-            if variable not in fixed:
-                return (1 / len(levels),) * (len(levels) - 1)
-            return tuple(float(fixed[variable] == level) for level in levels[1:])
-
-        bases = [basis(i) for i in range(len(self.variables))]
+        bases = [self.basis(i, fixed) for i in range(len(self.variables))]
         values = [1.0]
         for term in self.terms[:through]:
             if len(term) == 2 and term[0] == term[1]:
-                values.extend(basis(term[0], 2))
+                values.extend(self.basis(term[0], fixed, 2))
             else:
                 values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
         return np.array(values)

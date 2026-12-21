@@ -1,6 +1,7 @@
 """Reference fits for prespecified interactions and exploratory model subsets."""
 
 from dataclasses import replace
+from itertools import product
 from uuid import uuid4
 
 import pytest
@@ -134,7 +135,8 @@ def test_cell_levels_follow_fitted_categories_while_points_keep_design_order(pre
 
 
 @pytest.mark.reference
-def test_omitted_pair_projects_onto_the_selected_categorical_interaction():
+@pytest.mark.parametrize("modeled", [(), ("A", "B")])
+def test_omitted_pair_projects_onto_the_selected_categorical_interaction(modeled):
     names = ("A", "B", "C", "D")
     units = [
         StudyUnit(str(i), None, dict(zip(names, row, strict=True)), [float(i)], True)
@@ -147,6 +149,7 @@ def test_omitted_pair_projects_onto_the_selected_categorical_interaction():
         test_level=0.05,
         power=0.8,
         model="two_factor_interactions",
+        model_factors=modeled,
         interaction_factors=("B", "A"),
     )
     assert isinstance(result, StudyEffects)
@@ -163,3 +166,86 @@ def test_omitted_pair_projects_onto_the_selected_categorical_interaction():
     )
     assert shift.coefficient == pytest.approx(1)
     assert shift.correlation == pytest.approx(1)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("numeric", [(), ("A", "B", "C")])
+def test_omitted_main_effect_cannot_be_attributed_to_a_selected_interaction(numeric):
+    units = [
+        StudyUnit(str(i), None, {"A": str(a), "B": str(b), "C": str(a * b)}, [a * b], True)
+        for i, (a, b) in enumerate(list(product((-1, 1), repeat=2)) * 2)
+    ]
+    result = fit_study_effects(
+        units,
+        ("A", "B", "C"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="two_factor_interactions",
+        model_factors=("A", "B"),
+        declared_numeric=numeric,
+    )
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.factors) == ("omitted_factor_confounded", ("C",))
+
+
+@pytest.mark.reference
+def test_missing_response_can_confound_a_fitted_factor_with_two_omitted_factors():
+    names = ("A", "B", "C")
+    units = [
+        StudyUnit(str(i), None, dict(zip(names, row, strict=True)), [value], True)
+        for i, (row, value) in enumerate((("000", 0), ("101", 1), ("110", 1), ("100", None)))
+    ]
+    result = fit_study_effects(
+        units, names, Scale.RAW, test_level=0.05, power=0.8, model_factors=("A",)
+    )
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.factors) == ("omitted_factor_confounded", ("B", "C"))
+
+
+def test_aliases_among_omitted_factors_blocks_and_constants_allow_estimation():
+    units = [
+        StudyUnit(
+            str(i),
+            block,
+            {"A": a, "B": b, "C": b, "D": block, "E": "1"},
+            [int(a) + int(b)],
+            True,
+        )
+        for i, (block, a, b) in enumerate(product(("0", "1"), repeat=3))
+    ]
+    result = fit_study_effects(
+        units,
+        ("A", "B", "C", "D", "E"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model_factors=("A",),
+    )
+    assert isinstance(result, StudyEffects)
+    assert next(e.estimate for e in result.effects if e.factor == "A") == pytest.approx(1)
+
+
+def test_split_plot_subset_requires_all_factors_even_with_complete_strata():
+    units = [
+        StudyUnit(
+            str(i),
+            None,
+            {"A": str(i // 4), "B": str(i % 2)},
+            [i],
+            True,
+            whole_plot_label=str(i // 2),
+        )
+        for i in range(8)
+    ]
+    result = fit_study_effects(
+        units,
+        ("A", "B"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model_factors=("A",),
+        factor_strata={"A": "whole_plot", "B": "sub_plot"},
+    )
+    assert isinstance(result, Refusal)
+    assert result.reason == "split_plot_requires_all_factors"

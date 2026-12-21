@@ -321,3 +321,38 @@ def test_subset_predicts_at_complete_confirmation_and_equipment_settings(study, 
     axes = {ids[name]: {"low": value, "high": value, "step": "1"} for name, value in point.items()}
     grid = _post(study, _body(effects, axes=axes))["result"]
     assert grid["pointwise"]["center"]["estimate"] == pytest.approx(predicted["estimate"])
+
+
+@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+def test_subset_prediction_and_equipment_have_distinct_dependencies(study):
+    other = add_other_response(study, study.experiment_id, primary=False)
+    ids = _effects(study)["factor_ids"]
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {
+            "document": {
+                "schema_version": 1,
+                "effects_model": "full_quadratic",
+                "model_factor_ids": [ids["C"], ids["A"]],
+                "constrain_candidates": True,
+                "response_limits": [{"response_id": other, "upper": 8}],
+            },
+            "reason": "Check curvature in A and C",
+        },
+    )
+    refresh_effects_reference(study, "F")
+    before = _effects(study)
+    point = {"A": "1.95", "B": "0.35", "C": "3.75"}
+    prediction = _prediction(study, before, point)
+    primary = before["responses"][0]["response_id"]
+    assert primary not in before.get("equipment", {})
+
+    study.refresh(study.run_ids, "Other response")
+    after = _effects(study)
+    assert primary in after["equipment"]
+    assert before["responses"][1]["inputs_digest"] != after["responses"][1]["inputs_digest"]
+    assert _prediction(study, after, point)["inputs_digest"] == prediction["inputs_digest"]
+    refusal = after["responses"][0]["fit"]["candidate_refusal"]
+    assert refusal["reason"] == "exploratory_model"
+    assert refusal["limited_response_ids"] == [other]

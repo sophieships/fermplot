@@ -1,4 +1,4 @@
-"""Pairwise aliases and conditional sensitivity to omitted interactions."""
+"""Check omitted main effects for confounding and report interaction aliases."""
 
 import math
 from collections import defaultdict
@@ -16,7 +16,7 @@ from app.schemas.study_effects_screening import (
     EffectsOmittedInteraction,
 )
 from app.services.effects.fit.design import EffectsDesign, Level
-from app.services.effects.fit.matrix import design_matrix
+from app.services.effects.fit.matrix import Refusal, RefusalReason, design_matrix
 from app.services.effects.fit.ols import ROUNDING
 
 type _Column = tuple[list[str], list[Level]]
@@ -86,33 +86,65 @@ class _Projection:
         )
 
 
+def _omitted_mains(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> dict[int, np.ndarray]:
+    included = {term[0] for term in design.terms if len(term) == 1}
+    return {
+        i: np.array([design.basis(i, {i: cell[i]}) for cell in cells])
+        for i in range(design.offset, len(design.variables))
+        if i not in included
+    }
+
+
+def _confounded_mains(
+    design: EffectsDesign, matrix: np.ndarray, omitted: dict[int, np.ndarray]
+) -> Refusal | None:
+    """Refuse only if omitted main effects can change fitted factor coefficients."""
+    varying = [i for i, values in omitted.items() if np.any(np.ptp(values, axis=0))]
+    if not varying:
+        return None
+    z = _normalize(np.column_stack([omitted[i] for i in varying]))
+    first = design.ends[0] if design.blocked else 1
+    q, _ = np.linalg.qr(matrix)
+    nuisance, factors = q[:, :first], q[:, first:]
+    adjusted = z - nuisance @ (nuisance.T @ z)
+    residual = adjusted - factors @ (factors.T @ adjusted)
+    if np.linalg.matrix_rank(residual, tol=ROUNDING) < np.linalg.matrix_rank(
+        adjusted, tol=ROUNDING
+    ):
+        return Refusal(RefusalReason.OMITTED_FACTOR_CONFOUNDED, factors=design.names(varying))
+    return None
+
+
 def _diagnostics(
     design: EffectsDesign,
     cells: list[tuple[Level, ...]],
-    matrix: np.ndarray | None,
+    x: np.ndarray,
+    omitted: dict[int, np.ndarray],
 ) -> dict[tuple[str, str], EffectsAliasDiagnostics]:
     """Compute correlations and shifts in the same centered factor coordinates."""
-    x = design_matrix(design, cells) if matrix is None else matrix
     exact, contrasts, labels = [], [], []
     columns: list[_Column] = [([], [None])]
     if design.blocked:
         columns.extend(([], [level]) for level in design.variables[0][1:])
-    intercept_and_blocks = x[:, : len(columns)]
+    model = [x[:, : len(columns)]]
+    mains = {term[0]: i for i, term in enumerate(design.terms) if len(term) == 1}
     for index, name in enumerate(design.factors, start=design.offset):
         coding = design.coding[name]
         values = design.variables[index]
-        indices = design.columns(index)
+        basis = omitted[index] if index in omitted else x[:, design.columns(mains[index])]
         if isinstance(coding, EffectsNumericCoding):
             exact.append(_numeric_contrast(cells, index, coding))
-            contrasts.append(x[:, indices])
+            contrasts.append(basis)
             labels.append((None,))
         else:
             # Center over planned levels so missing responses cannot redefine an interaction.
-            indicators = x[:, indices].astype(int) * len(values) - 1
+            indicators = basis.astype(int) * len(values) - 1
             exact.append(indicators)
             contrasts.append(indicators)
             labels.append(values[1:])
-        columns.extend(([name], [level]) for level in labels[-1])
+        if index not in omitted:
+            model.append(contrasts[-1])
+            columns.extend(([name], [level]) for level in labels[-1])
     included = set()
     for term in design.terms:
         if len(term) == 2:
@@ -121,16 +153,16 @@ def _diagnostics(
             names = list(design.names(term))
             columns.extend((names, list(levels)) for levels in product(labels[a], labels[b]))
             pair_columns = contrasts[a][:, :, None] * contrasts[b][:, None, :]
-            contrasts.append(pair_columns.reshape(len(x), -1))
-    model = np.column_stack([intercept_and_blocks, *contrasts])
-    projection = _Projection(model, columns)
-    fitted = _normalize(model[:, projection.first :])
+            model.append(pair_columns.reshape(len(x), -1))
+    coded = np.column_stack(model)
+    projection = _Projection(coded, columns)
+    fitted = _normalize(coded[:, projection.first :])
     groups: dict[tuple[int, ...], list[tuple[tuple[str, str], list[Level], int]]] = defaultdict(
         list
     )
     results: dict[tuple[str, str], EffectsAliasDiagnostics] = {}
     for a, b in combinations(range(len(design.factors)), 2):
-        if (a, b) in included:
+        if (a, b) in included or not labels[a] or not labels[b]:
             continue
         names = (design.factors[a], design.factors[b])
         interaction = results[names] = EffectsAliasDiagnostics(aliases=[])
@@ -188,14 +220,20 @@ def omitted_interactions(
     planned: list[tuple[Level, ...]],
     fitted: list[tuple[Level, ...]],
     matrix: np.ndarray | None,
-) -> tuple[EffectsOmittedInteraction, ...]:
-    """Compare contributing and planned units using the same model coding."""
+) -> tuple[EffectsOmittedInteraction, ...] | Refusal:
+    """Check excluded factors on contributing units and compare aliases with the plan."""
     if len(design.factors) < 2:
         return ()
-    observed = _diagnostics(design, fitted, matrix)
+    x = design_matrix(design, fitted) if matrix is None else matrix
+    omitted = _omitted_mains(design, fitted)
+    if refusal := _confounded_mains(design, x, omitted):
+        return refusal
+    observed = _diagnostics(design, fitted, x, omitted)
     baseline = {}
     if len(planned) != len(fitted):
-        baseline = _diagnostics(design, planned, None)
+        baseline = _diagnostics(
+            design, planned, design_matrix(design, planned), _omitted_mains(design, planned)
+        )
     return tuple(
         EffectsOmittedInteraction(
             factors=list(names),

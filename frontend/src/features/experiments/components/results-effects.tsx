@@ -78,6 +78,8 @@ const REFUSAL_TEXT: Record<
     'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
   rank_deficient: (refusal) =>
     `The design cannot estimate ${termLabel(refusal.factors)} separately from earlier terms.`,
+  omitted_factor_confounded: (refusal) =>
+    `The runs cannot separate the selected effects from the excluded factors (${refusal.factors.join(', ')}). Add runs that vary them independently.`,
   interaction_not_estimable: (refusal) =>
     `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
   comparison_family_too_large: () =>
@@ -89,6 +91,8 @@ const REFUSAL_TEXT: Record<
     'Every whole plot needs a label and a unit with a response at each sub-plot setting.',
   split_plot_factor_strata: () =>
     'Mark every active factor as whole plot or sub-plot, with at least one of each.',
+  split_plot_requires_all_factors: () =>
+    'Split-plot models require every active factor. Select all factors in the analysis plan.',
   split_plot_with_blocks: () => 'Split plots cannot also use additive blocks.',
   split_plot_unbalanced_treatments: () =>
     'Every treatment combination needs equal replication within its stratum.',

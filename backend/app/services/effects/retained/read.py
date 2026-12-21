@@ -403,8 +403,7 @@ def study_effects(
                 continue
             response = responses[item.id]
             dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
-            # Only an unconstrained search can change whether another response's
-            # digest enters the named prediction. Constrained fits always include it.
+            # A subset never searches, so other responses affect only equipment checks.
             if not subset and (
                 purpose == "display" or (dependencies and not plan.constrain_candidates)
             ):
@@ -425,7 +424,8 @@ def study_effects(
                     plan.response_limits.get(item.id),
                 )
             if (
-                dependencies
+                not subset
+                and dependencies
                 and isinstance(response.fit, EffectsFit)
                 and (
                     response.fit.candidates

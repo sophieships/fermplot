@@ -1,0 +1,215 @@
+"""Choose the Effects model terms and coding on the planned design."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+
+import numpy as np
+
+from app.core.study_levels import FactorStratum
+from app.schemas.analysis_plans import EffectsModel
+from app.schemas.study_effects_screening import EffectsOmittedInteraction
+from app.services.effects.fit.aliases import omitted_interactions
+from app.services.effects.fit.design import (
+    EffectsDesign,
+    EffectsDesignShape,
+    Level,
+    StudyUnit,
+    check_study_units,
+    effects_design_shape,
+    numeric_coding_from_design,
+)
+from app.services.effects.fit.matrix import (
+    Refusal,
+    RefusalReason,
+    interaction_refusal,
+    model_matrix,
+)
+from app.services.effects.fit.screening import screening_basis
+from app.services.effects.fit.split_plot import SplitPlot
+
+
+class StudyEffectsDesign:
+    """Select an Effects model on the declared units, independently of any response."""
+
+    def __init__(
+        self,
+        units: Sequence[StudyUnit],
+        factors: Sequence[str],
+        model: EffectsModel | None = None,
+        *,
+        numeric_factors: Collection[str] = (),
+        shape: EffectsDesignShape | None = None,
+        factor_strata: Mapping[str, FactorStratum] | None = None,
+        model_factors: Collection[str] = (),
+        interaction_factors: Collection[str] = (),
+    ) -> None:
+        self.units = sorted(units, key=lambda unit: unit.unit_id)
+        names = tuple(factors)
+        split = factor_strata is not None or any(
+            unit.whole_plot_label is not None for unit in self.units
+        )
+        check_study_units(self.units, names)
+        if len(set(model_factors)) != len(model_factors) or not set(model_factors) <= set(names):
+            raise ValueError("Select distinct factors from the planned design")
+        if interaction_factors and (
+            model != "two_factor_interactions"
+            or len(interaction_factors) != 2
+            or len(set(interaction_factors)) != 2
+            or not set(interaction_factors) <= set(model_factors or names)
+        ):
+            raise ValueError("A selected interaction requires two distinct modeled factors")
+        self.interaction_factors = tuple(interaction_factors)
+        self.planned = [
+            (unit.block, tuple(unit.levels[name] for name in names)) for unit in self.units
+        ]
+        self.shape = (
+            shape
+            if shape is not None
+            else effects_design_shape(
+                names, [levels for _, levels in self.planned], numeric_factors
+            )
+        )
+        basis = self.shape.factorial_levels
+        modeled = tuple(name for name in names if not model_factors or name in model_factors)
+        self.uses_subset = modeled != names
+        projected = (
+            self.planned
+            if not self.uses_subset
+            else [(unit.block, tuple(unit.levels[name] for name in modeled)) for unit in self.units]
+        )
+        full = EffectsDesign(projected, modeled, numeric_factors, factorial_levels=basis)
+        self.full_design = full
+        cells = [full.values(block, levels) for block, levels in projected]
+        matrix = model_matrix(full, cells)
+        self.screening = isinstance(matrix, Refusal)
+        self.suggestion: EffectsModel = (
+            "main_effects"
+            if not split and (self.screening or self.shape.definitive_screening)
+            else "two_factor_interactions"
+        )
+        quadratic = None
+        quadratic_matrix = matrix
+        if model == "full_quadratic" or (
+            not split and model is None and numeric_factors and self.shape.response_surface
+        ):
+            quadratic = EffectsDesign(
+                projected, modeled, numeric_factors, quadratic=True, factorial_levels=basis
+            )
+            quadratic_matrix = model_matrix(quadratic, cells)
+            if not isinstance(quadratic_matrix, Refusal):
+                self.suggestion = "full_quadratic"
+        self.model = self.suggestion if model is None else model
+        self.default_quadratic = model is None and self.model == "full_quadratic"
+        self.design = full
+        if self.model == "main_effects" or interaction_factors:
+            self.design = EffectsDesign(
+                projected,
+                modeled,
+                numeric_factors,
+                interactions=self.model != "main_effects",
+                interaction_factors=interaction_factors,
+                factorial_levels=basis,
+            )
+            matrix = model_matrix(self.design, cells)
+        elif self.model == "full_quadratic":
+            assert quadratic is not None
+            self.design = quadratic
+            matrix = quadratic_matrix
+        # Distinct original settings can coincide on a subset. Only the complete
+        # settings determine repeated points, prediction support and confirmations.
+        self.settings_design = (
+            self.design
+            if not self.uses_subset
+            else EffectsDesign(
+                self.planned,
+                names,
+                numeric_factors,
+                factorial_levels=basis,
+                model_factors=modeled,
+                interaction_factors=interaction_factors,
+                interactions=self.model != "main_effects",
+                quadratic=self.model == "full_quadratic",
+            )
+        )
+        self.interaction_refusal: Refusal | None = None
+        self.deferred_interaction_refusal: Refusal | None = None
+        if not split and model == "two_factor_interactions" and isinstance(matrix, Refusal):
+            refusal = interaction_refusal(self.design, cells)
+            if (
+                matrix.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
+                and screening_basis(self.design, cells) is not None
+            ):
+                self.deferred_interaction_refusal = refusal
+            else:
+                self.interaction_refusal = refusal
+        self.matrix = matrix
+        self.cells = cells
+        self.split_plot: SplitPlot | Refusal | None = None
+        if split:
+            self.screening = False
+            if self.uses_subset:
+                self.split_plot = Refusal(RefusalReason.SPLIT_PLOT_REQUIRES_ALL_FACTORS)
+                return
+            self.split_plot = SplitPlot.validate(
+                self.design,
+                factor_strata or {},
+                [unit.whole_plot_label for unit in self.units],
+                [levels for _, levels in projected],
+                [unit.unit_id for unit in self.units],
+            )
+            if self.model == "full_quadratic" and (
+                isinstance(matrix, Refusal) or not self.design.codes
+            ):
+                self.matrix = Refusal(RefusalReason.SPLIT_PLOT_QUADRATIC_NOT_ESTIMABLE)
+
+    @property
+    def estimability_refused(self) -> bool:
+        """Whether the selected model cannot be estimated on the planned points."""
+        return isinstance(self.matrix, Refusal) and self.matrix.reason in (
+            RefusalReason.EMPTY_CELL,
+            RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM,
+            RefusalReason.RANK_DEFICIENT,
+        )
+
+    def aliases(
+        self, cells: list[tuple[Level, ...]], matrix: np.ndarray | None
+    ) -> tuple[EffectsOmittedInteraction, ...] | Refusal:
+        """Compare omitted interactions on planned and contributing units."""
+        if not self.uses_subset and self.model != "main_effects" and not self.interaction_factors:
+            return ()
+        planned = (
+            cells
+            if len(cells) == len(self.planned)
+            else [self.settings_design.values(*point) for point in self.planned]
+        )
+        return omitted_interactions(self.settings_design, planned, cells, matrix)
+
+
+def effects_coding_defaults(
+    units: Sequence[StudyUnit],
+    names: Sequence[str],
+    numeric: Collection[str],
+    model: EffectsModel | None,
+) -> tuple[EffectsDesignShape, frozenset[str]]:
+    """Identify the planned quantitative layout and choose default factor codings."""
+    units = [unit for unit in units if all(name in unit.levels for name in names)]
+    points = [tuple(unit.levels[name] for name in names) for unit in units]
+    shape = effects_design_shape(names, points, numeric)
+    if shape.response_surface or shape.definitive_screening:
+        return shape, frozenset(numeric)
+    non_center = [point for unit, point in zip(units, points, strict=True) if not unit.center]
+    grid = [set(levels) for levels in zip(*non_center, strict=True)]
+
+    def categorical_refused() -> bool:
+        admitted = [
+            unit
+            for unit, point in zip(units, points, strict=True)
+            if not unit.center
+            or all(level in allowed for level, allowed in zip(point, grid, strict=True))
+        ]
+        return StudyEffectsDesign(admitted, names, model).estimability_refused
+
+    return shape, numeric_coding_from_design(
+        names, non_center, numeric, categorical_refused=categorical_refused
+    )
