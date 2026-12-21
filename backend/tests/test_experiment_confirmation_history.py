@@ -14,11 +14,19 @@ from tests.test_study_effects_censoring_api import _prepare_response
 pytestmark = pytest.mark.integration
 
 
-def test_retired_response_withholds_the_verdict_and_preserves_the_prediction(study):
+def test_retired_response_closes_the_check_and_preserves_the_prediction(
+    study, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     study.refresh(study.run_ids)
     original, body, headers = _review(study, Dose="6")
-    _commit(study, body, headers)
+    unit_id = _commit(study, body, headers)["unit_id"]
     study.write("PUT", "/responses", {"responses": [{"id": body["response_id"], "retire": True}]})
+    read = study.client.get(study.root + "/design-units", params={"unit_id": unit_id})
+    assert read.json()["units"][0]["confirmation_status"] == "closed"
+    result = _destination_upload(study.client, str(study.experiment_id), unit_id)
+    assert result.status_code == 409
+    assert result.json()["detail"]["code"] == "confirmation_response_changed"
     [check] = _history(study)
     assert check["original"] == original
     assert check["status"] == "unavailable"
