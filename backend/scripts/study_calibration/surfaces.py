@@ -15,7 +15,7 @@ from scipy.stats import binomtest
 
 from app.core.digests import ASCII_COMPACT_FINITE, ASCII_SPACED, canonical_bytes, canonical_digest
 from app.services.effects.fit import (
-    STUDY_MODEL_VERSION,
+    INDEPENDENT_MODEL_VERSION,
     EffectsOLS,
     Refusal,
     Scale,
@@ -246,7 +246,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "seed_rule": f"base_seed + (index * {len(Stream)} + stream) * {SLOTS} + slot",
         "streams": streams,
         "slots": {"nominal_and_prediction": 1, "departure": 2},
-        "study_model_version": STUDY_MODEL_VERSION,
+        "study_model_version": INDEPENDENT_MODEL_VERSION,
         "numpy": np.__version__,
         "scipy": scipy.__version__,
         "noise_sd": NOISE_SD,

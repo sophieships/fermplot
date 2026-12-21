@@ -31,7 +31,7 @@ from statistics import fmean
 from typing import Any
 
 from app.core.digests import ASCII_COMPACT_FINITE, ASCII_SPACED, canonical_bytes, canonical_digest
-from app.services.effects.fit import STUDY_MODEL_VERSION
+from app.services.effects.fit import INDEPENDENT_MODEL_VERSION
 from app.services.scientific_methods import EVALUATOR_VERSION
 from scripts.study_calibration.design import (
     DEFAULT_BASE_SEED,
@@ -297,7 +297,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "kind": "header",
         "base_seed": args.base_seed,
         "generator_revision": GENERATOR_REVISION,
-        "study_model_version": STUDY_MODEL_VERSION,
+        "study_model_version": INDEPENDENT_MODEL_VERSION,
         "evaluator_version": EVALUATOR_VERSION,
         "design": canonical_digest(design, ASCII_COMPACT_FINITE),
     }

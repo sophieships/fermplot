@@ -172,8 +172,9 @@ separately by acceptances. Among acceptances check coverage of the original
 one-sided lower bound and two-sided interval, including their endpoints.
 Regret is the best true mean across all 27 points minus the selected true mean.
 
-Record the commit, working tree state, model version and numerical library
-versions. Report each rate with its count, denominator and 95% Wilson interval.
+Record the commit, working tree state, independent-unit model version and
+numerical library versions. Require the same model version to resume a calibration
+checkpoint. Report each rate with its count, denominator and 95% Wilson interval.
 For n acceptances report mean regret and its Monte Carlo standard error,
 the sample SD of regret divided by √n
 ([Morris, White and Crowther, 2019](https://doi.org/10.1002/sim.8086)).
