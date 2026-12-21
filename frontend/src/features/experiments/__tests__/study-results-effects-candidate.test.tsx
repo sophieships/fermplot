@@ -64,7 +64,69 @@ it('shows the same one-sided bounds for a failed limit and its prediction', asyn
   expect(within(verdict).getByText('2.05 to 2.35 g/L')).toBeVisible();
 });
 
+it('identifies each block even when the settings coincide', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  const fit = response.fit!;
+  fit.candidates = ['early', 'late'].map((block, index) => ({
+    coded: { Temperature: '30', IPTG: '0.1' },
+    natural: { Temperature: '30', IPTG: '0.1' },
+    prediction: {
+      block,
+      estimate: 8 + index,
+      confidence: [7, 10],
+      prediction: [6, 11],
+      one_sided: [6.5, 10.5],
+      support: { status: 'untested', leverage: 0.4, max_leverage: 0.6 },
+      runs: 1,
+    },
+    limits: [],
+    on_leverage_boundary: false,
+    on_box_face: false,
+  }));
+  fit.candidate_refusal = {
+    reason: 'no_feasible_setting',
+    response_labels: ['Acetate'],
+    blocks: ['overnight'],
+  };
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
+  for (const [block, estimate] of [
+    ['early', '8 g/L'],
+    ['late', '9 g/L'],
+  ]) {
+    expect(section.getByText(block)).toBeVisible();
+    const table = section.getByRole('table', { name: `Candidate predictions for block ${block}` });
+    expect(within(table).getByText(estimate)).toBeVisible();
+  }
+  expect(
+    section.getByText(
+      'The search found no supported candidate that meets the limit for Acetate in block overnight.'
+    )
+  ).toBeVisible();
+});
+
+it('distinguishes unlabeled runs from a failed search in a named block', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.candidate_refusal = {
+    reason: 'execution_block_required',
+    response_labels: ['Acetate', 'Titer'],
+    blocks: ['late'],
+  };
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = screen.getByRole('region', { name: 'Candidate for confirmation' });
+  expect(section).toHaveTextContent('Give unlabeled runs a block label to predict one new run.');
+  expect(section).toHaveTextContent(
+    'The search found no supported candidate that meets the limits for Acetate, Titer in block late.'
+  );
+});
+
 it.each([
+  ['execution_block_required', 'Give unlabeled runs a block label to predict one new run.'],
   ['limited_response_not_fitted', 'Could not fit Max methanol for the candidate search.'],
   [
     'no_feasible_setting',
@@ -192,3 +254,39 @@ it('shows the confirmation estimate and support when the interval is unavailable
   ).toBeVisible();
   expect(section.getByText('Unavailable')).toBeVisible();
 });
+
+it.each(['future', null])(
+  'keeps observations and explains the missing interval for %s',
+  async (block) => {
+    const effects = structuredClone(effectsPayload);
+    const response = effects.responses[0];
+    response.fit!.confirmations = [
+      {
+        natural: { Temperature: '30', IPTG: '0.1' },
+        coded: { Temperature: '30', IPTG: '0.1' },
+        block,
+        prediction: null,
+        m: 2,
+        units: 2,
+        grouped_units: false,
+        mean: 5.2,
+        inside: null,
+        runs: [5.1, 5.3].map((value, index) => ({
+          run_id: `00000000-0000-4000-8000-00000000001${index}`,
+          run_name: `Confirmation ${index + 1}`,
+          value,
+          limits: [{ lower: 5, upper: null, verdict: 'pass' }],
+        })),
+        reason: 'execution_block_not_fitted',
+      },
+    ];
+    expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+    await renderAt('/', <EffectsView effects={effects} />);
+    const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+    if (block) expect(section.getByText(block)).toBeVisible();
+    expect(section.getByText('5.2 g/L')).toBeVisible();
+    expect(section.getByRole('row', { name: 'Confirmation 1 5.1 g/L pass' })).toBeVisible();
+    expect(section.getByText('Unavailable')).toBeVisible();
+    expect(section.getByText('These runs do not identify a block used in the fit.')).toBeVisible();
+  }
+);

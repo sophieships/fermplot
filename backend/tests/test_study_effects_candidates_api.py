@@ -7,8 +7,42 @@ from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import EMPTY, _revise
+from tests.test_study_effects_prediction_api import _effects, _prediction
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
+def test_candidate_range_fails_in_both_blocks_even_when_the_average_fits(study):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    saved = _revise(
+        study.client,
+        study.experiment_id,
+        {**EMPTY, "response_limits": [{"response_id": peak, "lower": 5.46, "upper": 5.86}]},
+    )
+    assert saved.status_code == 200, saved.text
+    refresh_effects_reference(study, "E2")
+    effects = _effects(study)
+    early, late = effects["responses"][0]["fit"]["candidates"]
+    average = _prediction(study, effects, early["natural"])
+    assert average["prediction"]["estimate"] == pytest.approx(5.660886, abs=1e-6)
+    assert average["prediction"]["prediction"] is average["prediction"]["one_sided"] is None
+    assert average["limit"]["verdict"] == "unknown"
+    assert average["limit"]["bounds"] is None
+    for candidate, block in [(early, "early"), (late, "late")]:
+        prediction = candidate["prediction"]
+        [limit] = candidate["limits"]
+        assert prediction["block"] == block
+        assert limit["verdict"] == "fail"
+        assert limit["prediction"] == prediction
+        named = _prediction(study, effects, candidate["natural"], block=block)
+        assert limit["bounds"] == pytest.approx(named["limit"]["bounds"])
+        assert prediction["support"]["leverage"] == pytest.approx(
+            named["prediction"]["support"]["leverage"]
+        )
+    assert early["limits"][0]["bounds"][1] < 5.46
+    assert late["limits"][0]["bounds"][0] > 5.86
 
 
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)

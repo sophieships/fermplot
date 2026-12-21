@@ -122,10 +122,10 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "Prediction interval",
         _FIXED,
         _EFFECTS,
-        "effects_block_averaged_prediction",
+        "effects_execution_block_prediction",
         1,
-        "Use equal block weights (Searle, Speed, and Milliken, 1980) and Student's t"
-        " prediction bounds (Montgomery, Peck, and Vining, chapter 3).",
+        "Use Student's t prediction bounds for the selected fitted block"
+        " (Montgomery, Peck, and Vining, chapter 3).",
         "tests/test_study_effects_predictions.py::test_predictions_match_reference_probes",
         schema_paths=(
             "EffectsCandidatePrediction.estimate",
@@ -155,8 +155,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _FIXED,
         _EFFECTS,
         "effects_supported_optimum",
-        1,
-        "Search the supported response surface from several starting points"
+        2,
+        "Search each fitted block's supported response surface from several starting points"
         " (Myers, Montgomery, and Anderson-Cook, chapter 6) using SciPy SLSQP (Kraft, 1988)."
         " An analysis plan can require passing its response limits during the search.",
         "tests/test_study_effects_optimum.py::test_box_behnken_optimum_lies_on_the_leverage_boundary",
@@ -167,9 +167,9 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _FIXED,
         _EFFECTS,
         "effects_one_new_run_limit",
-        1,
+        2,
         "Judge each limit with the one-sided bound or a range with the two-sided interval"
-        " for one new run (Montgomery, Peck, and Vining, chapter 3).",
+        " for one new run in the candidate's block (Montgomery, Peck, and Vining, chapter 3).",
         "tests/test_study_effects_candidates_api.py::test_candidate_limit_uses_the_prediction_bounds",
         schema_paths=("EffectsCandidateLimit.verdict", "EffectsCandidateLimit.bounds"),
     ),

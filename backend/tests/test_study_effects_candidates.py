@@ -206,6 +206,134 @@ def test_empty_search_with_a_wider_range_reports_only_the_search_result(constrai
     assert fit.candidate_refusal.reason == "no_feasible_setting"
 
 
+@pytest.fixture
+def blocked_fit(prepared_studies):
+    factors = [ActiveFactor(uuid4(), name, i, "numeric") for i, name in enumerate("ABC", 1)]
+    primary = prepared_studies.response("Yield")
+    other = prepared_studies.response("Acetate").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE, "is_primary": False, "position": 2}
+    )
+
+    def read(
+        *, upper=2.246, scale=Scale.RAW, multiplier=1, constrain=True, missing=None, first="early"
+    ):
+        def reported(value):
+            return math.exp(value) if scale is Scale.LOG else float(value * multiplier)
+
+        runs = []
+        for block, shift in [(first, 0), ("late", 0.5)]:
+            for i, (a, b, c) in enumerate(box_behnken()):
+                omit = (missing == "late" and block == "late") or (missing == "high" and a == 1)
+                runs.append(
+                    prepared_studies.run(
+                        {
+                            primary.id: float(8 + shift - (a - 0.65) ** 2 - b**2 - c**2),
+                            other.id: None if omit else reported(2 + shift + a),
+                        },
+                        {f.id: str(v) for f, v in zip(factors, (a, b, c), strict=True)},
+                        design_role="factorial" if i < 12 else "center_point",
+                        block_label=block,
+                        id=UUID(int=len(runs) + 1),
+                    )
+                )
+        study = prepared_studies.study([primary, other], runs)
+        scales = prepared_studies.raw(study) | {other.id: prepared_studies.scale(scale)}
+        limit = AnalysisPlanResponseLimit(response_id=other.id, upper=reported(upper))
+        plan = replace(
+            EFFECTS_PLAN, response_limits={other.id: limit}, constrain_candidates=constrain
+        )
+        effects, predictors, _ = study_effects(study, factors, scales, plan)
+
+        def rounded(candidate):
+            return named_prediction(
+                effects.responses[1],
+                predictors[other.id],
+                limit,
+                effects.factor_ids,
+                [
+                    f"{key}:{candidate.natural[name]:.2f}"
+                    for name, key in effects.factor_ids.items()
+                ],
+                candidate.prediction.block,
+            )
+
+        return effects.responses[0].fit, rounded
+
+    return read
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("scale", "multiplier"), [(Scale.RAW, 1), (Scale.RAW, 1e-12), (Scale.LOG, 1)]
+)
+def test_constrained_blocks_recheck_the_returned_setting_on_the_response_scale(
+    blocked_fit, scale, multiplier
+):
+    fit, rounded = blocked_fit(scale=scale, multiplier=multiplier)
+    early, late = fit.candidates
+    for candidate, block, boundary in [(early, "early", 0.246), (late, "late", -0.254)]:
+        [limit] = candidate.limits
+        assert candidate.prediction.block == limit.prediction.block == block
+        assert boundary - 1e-6 < float(candidate.natural["A"]) < boundary
+        assert candidate.prediction.support.status == limit.prediction.support.status == "untested"
+        assert limit.bounds[1] < limit.upper
+        assert limit.verdict == "pass"
+        assert rounded(candidate).limit.verdict == "fail"
+
+
+@pytest.mark.reference
+def test_one_passing_block_does_not_cover_the_other(blocked_fit):
+    unconstrained, _ = blocked_fit(upper=2.9, constrain=False)
+    early, late = unconstrained.candidates
+    assert early.limits[0].prediction.estimate == pytest.approx(2.65)
+    assert late.limits[0].prediction.estimate == pytest.approx(3.15)
+    assert (early.limits[0].verdict, late.limits[0].verdict) == ("pass", "fail")
+
+    constrained, _ = blocked_fit(upper=1.25)
+    [candidate] = constrained.candidates
+    assert candidate.prediction.block == "early"
+    assert candidate.limits[0].verdict == "pass"
+    assert constrained.candidate_refusal.blocks == ["late"]
+    assert constrained.candidate_refusal.reason == "no_feasible_setting"
+
+
+@pytest.mark.reference
+def test_unlabeled_block_is_excluded_even_when_the_named_search_fails(blocked_fit):
+    fit, _ = blocked_fit(first=None)
+    [candidate] = fit.candidates
+    assert candidate.prediction.block == "late"
+    assert fit.candidate_refusal.reason == "execution_block_required"
+    assert not fit.candidate_refusal.blocks
+
+    failed, _ = blocked_fit(first=None, upper=1.25)
+    assert not failed.candidates
+    assert failed.candidate_refusal.reason == "execution_block_required"
+    assert failed.candidate_refusal.blocks == ["late"]
+    assert failed.candidate_refusal.response_labels == ["Acetate"]
+
+
+def test_empty_block_refuses_the_entire_limited_fit(blocked_fit):
+    unconstrained, _ = blocked_fit(missing="late", constrain=False)
+    early, late = unconstrained.candidates
+    for candidate in (early, late):
+        [limit] = candidate.limits
+        assert (limit.verdict, limit.reason) == ("unknown", "empty_cell")
+        assert limit.prediction is limit.bounds is None
+    constrained, _ = blocked_fit(missing="late")
+    assert not constrained.candidates
+    assert constrained.candidate_refusal.reason == "limited_response_not_fitted"
+
+
+def test_block_limit_without_support_is_unknown_even_inside_the_limit(blocked_fit):
+    fit, _ = blocked_fit(missing="high", upper=4, constrain=False)
+    early, late = fit.candidates
+    for candidate in (early, late):
+        [limit] = candidate.limits
+        assert limit.prediction.support.status == "outside_range"
+        assert limit.bounds[1] < 4
+        assert limit.verdict == "unknown"
+
+
 @pytest.mark.parametrize(
     ("estimate", "noise", "bounds", "verdict"),
     [
@@ -238,6 +366,7 @@ def test_limited_responses_do_not_constrain_the_search(read_box):
     assert acetate["fit"]["supported_region"]["tested_ranges"]["A"] == [-1, 0]
     support = limit["prediction"]["support"]
     assert support["status"] == "outside_range" and support["factors"] == ["A"]
+    assert limit["verdict"] == "unknown"
 
 
 def test_constrained_search_stays_inside_the_other_responses_smaller_box(read_box):

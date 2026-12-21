@@ -17,9 +17,12 @@ PredictionUnavailable = (
 class EffectsNamedPrediction(EffectsPointPrediction):
     """The requested coordinates and prediction at the selected block or block average."""
 
+    prediction: Bounds | None
+    one_sided: Bounds | None
+    runs: Literal[1] | None
     coded: dict[str, str | FiniteFloat]
     natural: dict[str, str | DecimalRead]
-    block: str
+    block: str | None
 
 
 class EffectsPredictionLimit(ClosedStrict):

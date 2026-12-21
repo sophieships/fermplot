@@ -16,6 +16,7 @@ ConfirmationReason = Literal[
     "replicate_group_inconsistent",
     "prediction_out_of_bounds",
     "no_current_values",
+    "execution_block_not_fitted",
 ]
 
 
@@ -55,7 +56,7 @@ class EffectsConfirmation(ClosedStrict):
 
     natural: Annotated[dict[str, str | DecimalRead], NotAChoice("Reports the planned setting.")]
     coded: Annotated[dict[str, str | FiniteFloat], NotAChoice("Reports the coded setting.")]
-    block: Annotated[str | None, NotAChoice("Identifies the fitted block used if applicable.")]
+    block: Annotated[str | None, NotAChoice("Names the shared confirmation block, if any.")]
     prediction: EffectsConfirmationPrediction | None
     m: Annotated[int, NotAChoice("Counts runs with current values.")]
     units: Annotated[int | None, NotAChoice("Counts independent units with current values.")]

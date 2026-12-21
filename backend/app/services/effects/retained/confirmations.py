@@ -142,13 +142,11 @@ def _comparison(
     reason = _replicate_reason(members, conflicts)
     values: dict[str | UUID, list[float | None]] = defaultdict(list)
     runs = []
-    blocks: set[str | None] = set()
+    block = members[0].unit.block_label
     for member in members:
         run = member.run
         group = member.replicate_group
         value = current_value(response_cell(run, response_id))
-        if value is not None:
-            blocks.add(member.unit.block_label)
         values[group if group is not None else member.unit.id].append(value)
         runs.append(
             EffectsConfirmationRun(
@@ -158,11 +156,6 @@ def _comparison(
                 limits=[_observed_limit(limit, value)] if limit is not None else [],
             )
         )
-    if not blocks:
-        blocks = {member.unit.block_label for member in members}
-    block = next(iter(blocks)) if len(blocks) == 1 else None
-    if block not in {label for label, _ in predictor.settings}:
-        block = None
     current = ([value for value in row if value is not None] for row in values.values())
     units = [row for row in current if row]
     count = len(units) if reason is None else None
@@ -175,7 +168,11 @@ def _comparison(
             observed = math.exp(mean(mean(map(math.log, row)) for row in units))
     if reason is None and count == 0:
         reason = "no_current_values"
-    prediction, reason = _prediction(predictor, coded, block, count, reason)
+    prediction = None
+    if not predictor.has_execution_block(block):
+        reason = reason or "execution_block_not_fitted"
+    else:
+        prediction, reason = _prediction(predictor, coded, block, count, reason)
     interval = prediction.interval if prediction is not None else None
     return EffectsConfirmation(
         natural=natural,
@@ -200,13 +197,13 @@ def report_confirmations(
     prepared: PreparedEffectsDesign,
     limit: AnalysisPlanResponseLimit | None,
 ) -> None:
-    """Group held-out runs by setting and attach the comparisons to their fit."""
+    """Compare held-out runs at each setting within their declared block."""
     fit = response.fit
     assert isinstance(fit, EffectsFit)
     design = predictor.design
     shapes: dict[str, set[UnitShape]] = defaultdict(set)
     groups: dict[
-        tuple[tuple[UUID | None, ...], Point],
+        tuple[str | None, tuple[UUID | None, ...], Point],
         tuple[dict[str, str | Decimal], dict[str, str | float], list[EffectsRunSetting]],
     ] = {}
     for member in sorted(prepared.validation, key=lambda item: item.run.id):
@@ -228,9 +225,14 @@ def report_confirmations(
                 coded[factor] = coordinate
             point.append(coordinate)
         coordinates = tuple(point)
+        block = member.unit.block_label
         key = next(
-            (key for key in groups if key[0] == unit_ids and _same_setting(key[1], coordinates)),
-            (unit_ids, coordinates),
+            (
+                key
+                for key in groups
+                if key[0] == block and key[1] == unit_ids and _same_setting(key[2], coordinates)
+            ),
+            (block, unit_ids, coordinates),
         )
         groups.setdefault(key, (natural, coded, []))[2].append(member)
     conflicts = {group for group, points in shapes.items() if len(points) > 1}

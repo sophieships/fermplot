@@ -103,7 +103,7 @@ def named_prediction(
         )
     design = predictor.design
     values = _settings(design.factors, factor_ids, setting)
-    if block is not None and not any(label == block for label, _ in predictor.settings):
+    if block is not None and not predictor.has_execution_block(block):
         raise Refusal(
             RefusalKind.INVALID,
             "block_unknown",
@@ -129,14 +129,21 @@ def named_prediction(
             )
     try:
         with np.errstate(over="raise", invalid="raise"):
-            result = predictor.predict(coded, block=block)
+            if design.blocked and block is None:
+                execution = None
+                result = predictor.evaluate(coded).mean()
+            else:
+                execution = predictor.predict(coded, block=block)
+                result = execution
+        interval = execution["prediction"] if execution else None
+        one_sided = execution["one_sided"] if execution else None
         support = result["support"]
         predictor.check_physical_range(support, natural)
         numbers = (
             result["estimate"],
             *result["confidence"],
-            *result["prediction"],
-            *result["one_sided"],
+            *(interval or ()),
+            *(one_sided or ()),
             support["leverage"],
             support["max_leverage"],
         )
@@ -156,11 +163,14 @@ def named_prediction(
         prediction=EffectsNamedPrediction.model_validate(
             {
                 **result,
-                "block": block if block is not None else "Average of blocks",
+                "prediction": interval,
+                "one_sided": one_sided,
+                "runs": 1 if execution else None,
+                "block": block if execution is not None else "Average of blocks",
                 "natural": natural,
                 "coded": coded,
             }
         ),
-        limit=response_limit_verdict(limit, result) if limit is not None else None,
+        limit=response_limit_verdict(limit, execution) if limit is not None else None,
         blocks_differ=block_spread_payload(predictor),
     )

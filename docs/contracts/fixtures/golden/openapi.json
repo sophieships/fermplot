@@ -11369,11 +11369,18 @@
       },
       "EffectsCandidatePrediction": {
         "additionalProperties": false,
-        "description": "Block-averaged prediction and bounds on the reported response scale.",
+        "description": "Prediction and bounds for a candidate in its execution block.",
         "properties": {
           "block": {
-            "title": "Block",
-            "type": "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
           },
           "confidence": {
             "maxItems": 2,
@@ -11433,9 +11440,9 @@
         "required": [
           "estimate",
           "confidence",
+          "support",
           "prediction",
           "one_sided",
-          "support",
           "runs",
           "block"
         ],
@@ -11444,8 +11451,15 @@
       },
       "EffectsCandidateRefusal": {
         "additionalProperties": false,
-        "description": "Why a constrained search returned no confirmation candidate.",
+        "description": "Why a search returned no candidate for some or all blocks.",
         "properties": {
+          "blocks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
           "limited_response_ids": {
             "items": {
               "format": "uuid",
@@ -11456,6 +11470,7 @@
           },
           "reason": {
             "enum": [
+              "execution_block_required",
               "limited_response_not_fitted",
               "no_feasible_setting",
               "prediction_interval_too_wide",
@@ -11724,7 +11739,8 @@
                   "undeclared_replicates",
                   "replicate_group_inconsistent",
                   "prediction_out_of_bounds",
-                  "no_current_values"
+                  "no_current_values",
+                  "execution_block_not_fitted"
                 ],
                 "type": "string"
               },
@@ -12839,8 +12855,15 @@
         "description": "The requested coordinates and prediction at the selected block or block average.",
         "properties": {
           "block": {
-            "title": "Block",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
           },
           "coded": {
             "additionalProperties": {
@@ -12899,37 +12922,58 @@
             "type": "object"
           },
           "one_sided": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "One Sided",
-            "type": "array"
+            "title": "One Sided"
           },
           "prediction": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Prediction",
-            "type": "array"
+            "title": "Prediction"
           },
           "runs": {
-            "const": 1,
-            "title": "Runs",
-            "type": "integer"
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs"
           },
           "support": {
             "$ref": "#/components/schemas/EffectsPredictionSupport"
@@ -12938,9 +12982,9 @@
         "required": [
           "estimate",
           "confidence",
+          "support",
           "prediction",
           "one_sided",
-          "support",
           "runs",
           "coded",
           "natural",

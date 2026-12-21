@@ -7,7 +7,7 @@ import { EffectsPredict } from '../components/results-effects-predict';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('submits natural settings and separates mean confidence from a one-run prediction', async () => {
+it.each([true, false])('withholds run bounds for block averages (limit %s)', async (limited) => {
   const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
   const [response] = responses;
   const fetchMock = vi.fn<typeof fetch>(async () =>
@@ -20,10 +20,10 @@ it('submits natural settings and separates mean confidence from a one-run predic
         natural: { Temperature: '32', IPTG: '0.5' },
         estimate: 6.8,
         confidence: [6.4, 7.3],
-        prediction: [5.1, 8.6],
-        one_sided: [5.5, 8.2],
+        prediction: null,
+        one_sided: null,
         block: 'Average of blocks',
-        runs: 1,
+        runs: null,
         support: {
           status: 'untested',
           message: 'Within tested ranges. Combination untested.',
@@ -31,7 +31,7 @@ it('submits natural settings and separates mean confidence from a one-run predic
           max_leverage: 0.58,
         },
       },
-      limit: { lower: null, upper: 8.3, verdict: 'pass', bounds: [5.5, 8.2] },
+      limit: limited ? { lower: null, upper: 8.3, verdict: 'unknown', bounds: null } : null,
       blocks_differ: null,
     })
   );
@@ -53,8 +53,9 @@ it('submits natural settings and separates mean confidence from a one-run predic
 
   expect(await form.findByText('Within tested ranges. Combination untested.')).toBeVisible();
   expect(form.getByText('95% confidence interval for the mean · 6.4 to 7.3 g/L')).toBeVisible();
-  expect(form.getByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')).toBeVisible();
-  expect(form.getByText(/Pass.*each limit at 95% for one new run/)).toBeVisible();
+  expect(form.getByText('Choose a block to predict one new run.')).toBeVisible();
+  expect(form.queryByText(/prediction interval for one new run/)).toBeNull();
+  expect(form.queryByText(/each limit at/)).toBeNull();
   const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
   expect(url.pathname).toBe(`/api/experiments/${experimentId}/effects/prediction`);
   expect(url.searchParams.get('response_id')).toBe(response.response_id);
@@ -62,6 +63,23 @@ it('submits natural settings and separates mean confidence from a one-run predic
     `${factorIds.Temperature}:32`,
     `${factorIds.IPTG}:0.5`,
   ]);
+  expect(url.searchParams.has('block')).toBe(false);
+});
+
+it('omits the block selector and block parameter for a fit without a block term', async () => {
+  const [response] = effectsPayload.responses;
+  const fit = structuredClone(response.fit!);
+  fit.terms = fit.terms.filter((term) => term.factors.length > 0);
+  fit.design_points = fit.design_points.map((point) => ({ ...point, block: null }));
+  const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  expect(form.queryByRole('combobox', { name: 'Block' })).toBeNull();
+  await userEvent.click(form.getByRole('button', { name: 'Predict' }));
+  const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
   expect(url.searchParams.has('block')).toBe(false);
 });
 
@@ -96,7 +114,7 @@ function candidateEffects() {
     confidence: [6.4, 7.3],
     prediction: [5.1, 8.6],
     one_sided: [5.5, 8.2],
-    block: null,
+    block: 'B2',
     runs: 1,
     support: { status: 'tested', leverage: 0.4, max_leverage: 0.6 },
   } satisfies NonNullable<typeof fit.candidates>[number]['prediction'];
@@ -154,7 +172,7 @@ it('checks the edited settings against the objective and each limited response',
   expect(temperature).toHaveFocus();
   expect(temperature).toHaveDisplayValue('30.19999999999999999');
   expect(form.getByRole('combobox', { name: 'IPTG' })).toHaveDisplayValue('0.5');
-  expect(block).toHaveDisplayValue('Average of blocks');
+  expect(block).toHaveDisplayValue('B2');
   expect(form.queryByRole('status')).toBeNull();
   await user.clear(temperature);
   await user.type(temperature, '30.2');
@@ -165,6 +183,9 @@ it('checks the edited settings against the objective and each limited response',
   expect(results.getByRole('heading', { name: 'Acetate' })).toBeVisible();
   expect(results.getByText(/Unknown.*6 to 8.4 g\/L/)).toBeVisible();
   expect(results.getAllByText('Run design point.')).toHaveLength(2);
+  expect(
+    results.getAllByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')
+  ).toHaveLength(2);
   const queries = fetchMock.mock.calls.map(
     ([input]) => new URL(String(input), window.location.origin).searchParams
   );
@@ -173,12 +194,13 @@ it('checks the edited settings against the objective and each limited response',
     limited.response_id,
   ]);
   for (const query of queries) {
+    expect(query.get('block')).toBe('B2');
     expect(query.getAll('setting')).toEqual([
       `${effects.factor_ids.Temperature}:30.2`,
       `${effects.factor_ids.IPTG}:0.5`,
     ]);
   }
-  await user.selectOptions(block, 'B2');
+  await user.selectOptions(block, 'B1');
   expect(form.queryByRole('status')).toBeNull();
 });
 
@@ -264,7 +286,9 @@ it('marks extrapolation when the prediction bounds alone would pass', async () =
   render(<EffectsPredict effects={effectsPayload} response={response} fit={response.fit!} />, {
     wrapper: testQueryWrapper(),
   });
-  await userEvent.setup().click(screen.getByRole('button', { name: 'Predict' }));
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Block' }), 'B1');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
   const results = within(await screen.findByRole('status'));
   expect(results.getByText('Hidden extrapolation.')).toBeVisible();
   expect(results.getByText(/Outside model support.*5.5 to 8.2 g\/L/)).toBeVisible();

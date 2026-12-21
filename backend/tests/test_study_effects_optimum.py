@@ -36,6 +36,29 @@ def _check_support(optimum):
     assert support["leverage"] <= support["max_leverage"] * (1 + 1e-9)
 
 
+def test_constrained_search_requires_the_same_fitted_execution_block(effects_prediction_fit):
+    inputs = _fixture("E2")["inputs"]
+    objective, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    for row in inputs["units"]:
+        if row["block"] == "late":
+            row["block"] = "other"
+    limited, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    limit = AnalysisPlanResponseLimit(response_id=uuid4(), upper=8)
+
+    def search(block):
+        return search_optima(
+            *objective,
+            model="full_quadratic",
+            objective=ResponseObjective.MAXIMIZE,
+            limits=[ResponseConstraint(EffectsPredictor(*limited), limit)],
+            block=block,
+        )
+
+    assert not search(None)
+    assert not search("late")
+    assert search("early")[()]["prediction"]["estimate"] == pytest.approx(5.252600, abs=1e-6)
+
+
 def _search(effects_prediction_fit, inputs, *, model="full_quadratic"):
     fit, _ = effects_prediction_fit(inputs, model=model)
     objective = ResponseObjective(inputs.get("objective", "descriptive"))
@@ -196,8 +219,8 @@ def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
         objective=ResponseObjective.MINIMIZE,
         limits=[constraint],
     )[()]
-    assert not constraint.passes({"A": 0.0, "B": 0.0, "C": 0.0})
-    assert constraint.passes(result["coded"])
+    assert not constraint.passes({"A": 0.0, "B": 0.0, "C": 0.0}, None)
+    assert constraint.passes(result["coded"], None)
     assert 0 < float(result["coded"]["A"]) < 1e-6
     assert Decimal(result["natural"]["A"]) > Decimal("1.95")
     assert result["prediction"]["estimate"] == pytest.approx(0.5625, abs=1e-6)

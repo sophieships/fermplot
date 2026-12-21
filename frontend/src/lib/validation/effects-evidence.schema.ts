@@ -54,7 +54,7 @@ const candidatePrediction = z.strictObject({
   one_sided: bounds,
   support,
   runs: z.literal(1),
-  block: z.null(),
+  block: label,
 });
 const candidate = z.strictObject({
   ...setting,
@@ -98,6 +98,7 @@ const confirmation = z.strictObject({
       'replicate_group_inconsistent',
       'prediction_out_of_bounds',
       'no_current_values',
+      'execution_block_not_fitted',
     ])
     .nullable(),
 });
@@ -286,6 +287,7 @@ const fit = z.strictObject({
   candidate_refusal: z
     .strictObject({
       reason: z.enum([
+        'execution_block_required',
         'limited_response_not_fitted',
         'no_feasible_setting',
         'prediction_interval_too_wide',
@@ -293,6 +295,7 @@ const fit = z.strictObject({
       ]),
       response_labels: labels,
       limited_response_ids: z.array(UuidSchema).optional(),
+      blocks: labels.optional(),
     })
     .optional(),
   confirmations: z.array(confirmation).optional(),
