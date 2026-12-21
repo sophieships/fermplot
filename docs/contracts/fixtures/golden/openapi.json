@@ -8288,6 +8288,70 @@
         "title": "CommandResultRead",
         "type": "object"
       },
+      "CommitConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "position": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "review_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Digest",
+            "type": "string"
+          },
+          "setting": {
+            "items": {
+              "maxLength": 160,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Setting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "response_id",
+          "setting",
+          "review_digest",
+          "position"
+        ],
+        "title": "CommitConfirmation",
+        "type": "object"
+      },
       "CompareCapture": {
         "additionalProperties": false,
         "description": "The scientific inputs and applied event alignment displayed when Compare was saved.",
@@ -9203,6 +9267,326 @@
           "kind"
         ],
         "title": "ConditionValue",
+        "type": "object"
+      },
+      "ConfirmationPage": {
+        "properties": {
+          "confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationRead"
+            },
+            "title": "Confirmations",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "confirmations"
+        ],
+        "title": "ConfirmationPage",
+        "type": "object"
+      },
+      "ConfirmationRead": {
+        "properties": {
+          "analysis_result_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Result Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "inside": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inside"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "original": {
+            "$ref": "#/components/schemas/EffectsPredictionRead"
+          },
+          "plan_revision_id": {
+            "format": "uuid",
+            "title": "Plan Revision Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unit_retired",
+                  "binding_closed",
+                  "response_retired",
+                  "response_changed",
+                  "run_archived",
+                  "setting_changed",
+                  "result_not_current",
+                  "censored_result",
+                  "no_numeric_result",
+                  "non_positive_response"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "enum": [
+              "awaiting_result",
+              "compared",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_id",
+          "plan_revision_id",
+          "created_at",
+          "record_revision",
+          "original",
+          "run_id",
+          "status",
+          "reason",
+          "analysis_result_id",
+          "observed",
+          "inside"
+        ],
+        "title": "ConfirmationRead",
+        "type": "object"
+      },
+      "ConfirmationReview": {
+        "additionalProperties": false,
+        "description": "The design, response and fitted model behind one executable prediction.",
+        "properties": {
+          "analysis_plan_revision": {
+            "title": "Analysis Plan Revision",
+            "type": "integer"
+          },
+          "balance_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g",
+                  "1/h",
+                  "g/(g·h)",
+                  "g/(L·h)",
+                  "cells·day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pg/cell/day",
+                  "pmol/cell/day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "g/g",
+                  "mol/mol"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Unit"
+          },
+          "confidence_level": {
+            "title": "Confidence Level",
+            "type": "number"
+          },
+          "convention_version": {
+            "title": "Convention Version",
+            "type": "integer"
+          },
+          "factor_values": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentFactorValue"
+            },
+            "title": "Factor Values",
+            "type": "array"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "min:v1",
+              "max:v1",
+              "sample_mean:v1",
+              "last:v1",
+              "event_value:v1",
+              "rate:v1",
+              "net_formation:v1",
+              "yield:v1",
+              "growth_rate_on_amounts:v1",
+              "viable_cell_integrals:v1",
+              "volumetric_productivity:v1",
+              "specific_rate:v1",
+              "mean_specific_rate:v1",
+              "closure:v1",
+              "mass_closure:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Model Factor Ids",
+            "type": "array"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "integer"
+          },
+          "output_dimensionless": {
+            "title": "Output Dimensionless",
+            "type": "boolean"
+          },
+          "output_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response_label": {
+            "title": "Response Label",
+            "type": "string"
+          },
+          "review_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Digest",
+            "type": "string"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "spec_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Spec Digest",
+            "type": "string"
+          },
+          "spec_version": {
+            "title": "Spec Version",
+            "type": "integer"
+          },
+          "spec_version_id": {
+            "format": "uuid",
+            "title": "Spec Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_digest",
+          "factor_values",
+          "response_label",
+          "spec_version_id",
+          "spec_version",
+          "spec_digest",
+          "method",
+          "output_unit",
+          "output_dimensionless",
+          "balance_unit",
+          "scale",
+          "analysis_plan_revision",
+          "convention_version",
+          "confidence_level",
+          "model",
+          "model_version",
+          "model_factor_ids",
+          "interaction_factor_ids"
+        ],
+        "title": "ConfirmationReview",
         "type": "object"
       },
       "ControlFactor": {
@@ -13835,6 +14219,26 @@
               }
             ]
           },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmation_reason": {
+            "enum": [
+              "execution_block_required",
+              "factor_units_differ",
+              "unsupported_precision",
+              "undeclared_level"
+            ],
+            "title": "Confirmation Reason",
+            "type": "string"
+          },
           "inputs_digest": {
             "anyOf": [
               {
@@ -13932,7 +14336,8 @@
           "reason",
           "prediction",
           "limit",
-          "blocks_differ"
+          "blocks_differ",
+          "confirmation"
         ],
         "title": "EffectsPredictionRead",
         "type": "object"
@@ -24349,6 +24754,15 @@
               }
             ],
             "title": "Block Label"
+          },
+          "confirmation_status": {
+            "enum": [
+              "awaiting_run",
+              "bound",
+              "closed"
+            ],
+            "title": "Confirmation Status",
+            "type": "string"
           },
           "current_run_id": {
             "anyOf": [
@@ -69672,6 +70086,904 @@
           }
         },
         "summary": "Get Effects Capture",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/effects/confirmations": {
+      "get": {
+        "description": "Read saved predictions and compare each with its own bound run.",
+        "operationId": "list_experiment_confirmations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_confirmation_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_confirmation_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Confirmations",
+        "tags": [
+          "experiments"
+        ]
+      },
+      "post": {
+        "description": "Commit a reviewed named prediction with a new, unbound validation unit.",
+        "operationId": "commit_experiment_confirmation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Experiment or response not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_not_editable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_capacity_exceeded",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_catalogue_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "inputs_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_unavailable",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy",
+                                      "confirmation_unavailable",
+                                      "experiment_capacity_exceeded",
+                                      "experiment_not_editable",
+                                      "inputs_changed",
+                                      "prepared_cohort_incomplete",
+                                      "prepared_cohort_over_capacity",
+                                      "scientific_catalogue_changed"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment or prediction is unavailable or has changed",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Stale experiment revision"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_request_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Request or study too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "block_unknown",
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_confirmation_request",
+                                      "invalid_dev_persona",
+                                      "invalid_numeric_setting",
+                                      "invalid_workspace_id",
+                                      "level_not_designed",
+                                      "prediction_out_of_bounds",
+                                      "setting_incomplete"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "setting_incomplete",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "level_not_designed",
+                              "type": "string"
+                            },
+                            "factor": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "factor",
+                            "level"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "block": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "block_unknown",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "block"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_numeric_setting",
+                              "type": "string"
+                            },
+                            "factor": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "factor"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prediction_out_of_bounds",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_confirmation_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Missing experiment revision"
+          }
+        },
+        "summary": "Post Confirmation",
         "tags": [
           "experiments"
         ]

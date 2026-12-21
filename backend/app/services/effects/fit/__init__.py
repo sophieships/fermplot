@@ -20,7 +20,7 @@ from app.services.effects.fit.model import (
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.optimum import ResponseConstraint
 from app.services.effects.fit.payload import fit_payload, refusal_payload
-from app.services.effects.fit.prediction_read import named_prediction
+from app.services.effects.fit.prediction_read import named_prediction, setting_values
 from app.services.effects.fit.predictions import TOLERANCE, EffectsPredictor, fitted_grid
 from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
@@ -53,4 +53,5 @@ __all__ = [
     "refusal_payload",
     "report_candidates",
     "search_equipment_grid",
+    "setting_values",
 ]

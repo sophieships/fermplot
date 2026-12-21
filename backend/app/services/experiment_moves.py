@@ -25,7 +25,11 @@ from app.services.command_receipts import CommandContext, CommandResult, Experim
 from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
-from app.services.experiment_membership import _binding_conflict, _visible_runs
+from app.services.experiment_membership import (
+    _binding_conflict,
+    _visible_runs,
+    check_confirmation_bindings,
+)
 from app.services.experiments import assert_experiment_state_editable, record_experiment_change
 
 
@@ -177,6 +181,7 @@ def move_executions(db: Session, context: CommandContext, capture: CaptureContro
     )
     next_position = {key: (positions.get(row.id) or 0) + 1 for key, row in parents.items()}
     changes, new_units = [], []
+    destinations = {}
     for index, item in enumerate(items):
         run = runs[item["run_id"]]
         destination = item["experiment_id"]
@@ -198,6 +203,7 @@ def move_executions(db: Session, context: CommandContext, capture: CaptureContro
                 raise workspace_not_found()
             if unit.retired_at is not None:
                 _binding_conflict(f"/moves/{index}/unit_id", "unit_retired")
+            destinations[unit.id] = (run, f"/moves/{index}")
         else:
             content = dict(item["unit"])
             position = content.pop("position", None)
@@ -219,6 +225,7 @@ def move_executions(db: Session, context: CommandContext, capture: CaptureContro
     for _, _, destination, _ in changes:
         if destination.current_run_id is not None and str(destination.current_run_id) not in moving:
             _binding_conflict("/moves", "unit_bound")
+    check_confirmation_bindings(db, context.workspace_id, destinations)
     _check_capacity(db, context.workspace_id, parents, changes, new_units)
     controls = {key: capture(parent) for key, parent in parents.items()}
     before: dict[str, dict[str, Any]] = {key: {"bindings": {}} for key in parents}

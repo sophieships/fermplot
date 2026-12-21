@@ -313,6 +313,17 @@ def _verify_batches(db: Session, experiment: Experiment, prepared: _RevisionOutc
         fence_catalog_epoch(db, epoch)
 
 
+def lock_effects_inputs(db: Session, experiment: Experiment) -> None:
+    """Protect run revisions and pilot selection after locking the experiment."""
+    db.execute(
+        select(Run.id)
+        .where(Run.workspace_id == experiment.workspace_id, Run.experiment_id == experiment.id)
+        .order_by(Run.id)
+        .with_for_update(read=True)
+    ).all()
+    active_plan(db, lock=True)
+
+
 def capture_revision_effects(
     db: Session,
     experiment: Experiment,
@@ -327,13 +338,7 @@ def capture_revision_effects(
         return {}
     if ids != tuple(key for batch in prepared for key in batch):
         raise InputsChanged()
-    db.execute(
-        select(Run.id)
-        .where(Run.workspace_id == experiment.workspace_id, Run.experiment_id == experiment.id)
-        .order_by(Run.id)
-        .with_for_update(read=True)
-    ).all()
-    active_plan(db, lock=True)
+    lock_effects_inputs(db, experiment)
     _verify_batches(db, experiment, prepared)
     captures = {}
     for batch, prior in prepared.items():
