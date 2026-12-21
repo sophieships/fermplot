@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from app.core.layout_profile.cells import bare_unit, is_missing, trailing_unit
 from app.core.layout_profile.columns import Elapsed, ElapsedUnit, TimeColumn
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, cell_refusal
-
-if TYPE_CHECKING:
-    from app.core.layout_profile.container import Table
-    from app.core.layout_profile.workbook import SheetTable
 
 TIME_UNITS: dict[str, ElapsedUnit] = {
     **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
@@ -23,6 +19,21 @@ TIME_UNITS: dict[str, ElapsedUnit] = {
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+)\s*[)\]]")
 _WORD = re.compile(r"[A-Za-z]{2,}")
 UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
+
+
+class _TableHeader(Protocol):
+    @property
+    def header_index(self) -> int: ...
+
+    @property
+    def header_rows(self) -> int: ...
+
+    @property
+    def units(self) -> list[str] | None: ...
+
+    def group_unit(self, position: int) -> str | None: ...
+
+    def where(self, index: int, position: int) -> dict[str, str]: ...
 
 
 def time_unit(text: str) -> ElapsedUnit | None:
@@ -41,7 +52,7 @@ def header_unit(header: str) -> ElapsedUnit | None:
 
 
 def wide_units(
-    profile: LayoutProfile, table: Table | SheetTable, missing: frozenset[str]
+    profile: LayoutProfile, table: _TableHeader, missing: frozenset[str]
 ) -> list[str | None]:
     if profile.units == "in_header":
         return [
@@ -77,7 +88,7 @@ def _header_conflict(name: str, declared: ElapsedUnit, profile: LayoutProfile) -
     return unit if unit != declared else None
 
 
-def check_time_units(profile: LayoutProfile, table: Table | SheetTable, times: list[int]) -> None:
+def check_time_units(profile: LayoutProfile, table: _TableHeader, times: list[int]) -> None:
     """Check the selected numeric clocks before any row can use the profile's scale."""
     names = profile.read_header()
     for position in times:
