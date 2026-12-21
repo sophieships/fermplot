@@ -31,6 +31,7 @@ help:
 	@echo "  make ci-frontend-build     Just the production build and its per-route JavaScript budget"
 	@echo "  make frontend-bundle-budget  Record the build's per-route gzip sizes in frontend/bundle-budget.json"
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
+	@echo "  make perf-smoke            Open a run in Chromium (docs/performance/open-run.md)"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
 	@echo "  make ci-doc-style          Check plain-language documentation"
 	@echo "  make doc-style-prune       Remove the files that now pass from scripts/doc-style-exempt.txt"

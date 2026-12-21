@@ -1,4 +1,8 @@
-.PHONY: ci-browser-journey
+.PHONY: ci-browser-journey perf-smoke
+
+perf-smoke: backend-env frontend-env
+	cd frontend && node node_modules/@playwright/test/cli.js install --only-shell chromium
+	cd backend && UV_NO_SYNC=1 uv run python -m scripts.performance.open_run
 
 ci-browser-journey:
 	$(FRONTEND_INSTALL)
