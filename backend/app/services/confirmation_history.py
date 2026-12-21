@@ -49,8 +49,10 @@ def _compare(item: ConfirmationRead, run: PreparedRun) -> None:
         return
     expected = {treatment_level(value) for value in review.factor_values}
     planned = {treatment_level(value) for value in unit.conditions if value.kind == "planned"}
-    recorded = {treatment_level(value) for value in unit.conditions if value.kind == "recorded"}
-    if planned != expected or not recorded.issubset(expected):
+    recorded = {
+        treatment_level(value).level for value in unit.conditions if value.kind == "recorded"
+    }
+    if planned != expected or not recorded.issubset(treatment.level for treatment in expected):
         item.reason = "setting_changed"
         return
     cell = response_cell(run, item.original.response_id)
@@ -61,8 +63,11 @@ def _compare(item: ConfirmationRead, run: PreparedRun) -> None:
         item.reason = "result_not_current"
         return
     item.analysis_result_id = cell.analysis_result_id
+    if current_censoring(cell):
+        item.reason = "censored_result"
+        return
     value = current_value(cell)
-    if value is None or current_censoring(cell):
+    if value is None:
         item.reason = "no_numeric_result"
         return
     if (cell.evidence is not None and cell.evidence.output_unit != review.output_unit) or (
@@ -105,8 +110,9 @@ def confirmation_history(
     ).all()
     spec = ExperimentResponseSpecVersion
     response = ExperimentResponseDefinition
-    active = set(
-        db.scalars(
+    active_specs = {
+        response_id: spec_id
+        for response_id, spec_id in db.execute(
             latest_spec_versions([record.response_id for record, *_ in results])
             .join(response, response.id == spec.response_id)
             .where(
@@ -114,9 +120,9 @@ def confirmation_history(
                 response.experiment_id == experiment_id,
                 response.retired_at.is_(None),
             )
-            .with_only_columns(spec.id, spec.response_id, spec.version)
+            .with_only_columns(spec.response_id, spec.id)
         )
-    )
+    }
     items, pending = [], []
     for record, planned, created_at, revision, was_bound in results:
         item = ConfirmationRead(
@@ -133,7 +139,9 @@ def confirmation_history(
             item.reason = "unit_retired"
         elif was_bound:
             item.reason = "binding_closed"
-        elif record.spec_version_id not in active:
+        elif record.response_id not in active_specs:
+            item.reason = "response_retired"
+        elif record.spec_version_id != active_specs[record.response_id]:
             item.reason = "response_changed"
         elif item.run_id is None:
             item.status = "awaiting_result"
