@@ -3,6 +3,7 @@
 import math
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import product
 from uuid import UUID, uuid4
 
 import pytest
@@ -432,10 +433,7 @@ def test_exploratory_response_limit_has_an_unknown_verdict(read_box, lenth_examp
     assert limit["bounds"] is None
 
 
-@pytest.mark.reference
-@pytest.mark.parametrize("offset", [0, 2**39, 2**40])
-@pytest.mark.parametrize("upper, passes", [(6, False), (12, True)])
-def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, upper, passes):
+def _quadratic_limit(prepared_studies, offset, upper):
     factor = ActiveFactor(uuid4(), "Dose", 1, "numeric")
     response = prepared_studies.response()
     author = PersonOrigin(
@@ -459,19 +457,26 @@ def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, u
         prepared_studies.run(
             {response.id: float(offset + 5 - x * x + error)},
             {factor.id: str(x)},
+            id=UUID(int=i),
             block_label=None,
             design_role="factorial" if x else "center_point",
         )
-        for x in (-1, 0, 1)
-        for error in (-1, 1)
+        for i, (x, error) in enumerate(product((-1, 0, 1), (-1, 1)), 1)
     ]
     study = prepared_studies.study([response], runs)
     read, predictors, _ = study_effects(study, [factor], prepared_studies.raw(study), plan)
     fit = read.responses[0].fit
     assert isinstance(fit, EffectsFit)
+    return fit, predictors[response.id], limit
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("offset", [0, 2**39, 2**40])
+@pytest.mark.parametrize("upper, passes", [(6, False), (12, True)])
+def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, upper, passes):
+    fit, predictor, limit = _quadratic_limit(prepared_studies, offset, upper)
     assert fit.residual_sum_of_squares == pytest.approx(6)
     assert fit.residual_sd == pytest.approx(1.4142135623730951)
-    predictor = predictors[response.id]
     predictions = [predictor.predict({"Dose": i / 4}) for i in range(-4, 5)]
     assert [
         limit_verdict(prediction, upper=limit.upper)["verdict"] for prediction in predictions
@@ -482,3 +487,25 @@ def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, u
     else:
         assert fit.candidate_refusal is not None
         assert fit.candidate_refusal.reason == "no_feasible_setting"
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("offset", "upper", "setting", "estimate"),
+    [
+        (0, 8.5, -0.5835231714, 4.6595007085),
+        (2**40, 8.5, -0.5838342436, 4.6591796875),
+        (0, 8.0761, -0.9906870917, 4.0185390863),
+    ],
+)
+def test_constrained_search_prefers_the_negative_setting_on_an_interior_tie(
+    prepared_studies, offset, upper, setting, estimate
+):
+    fit, _, _ = _quadratic_limit(prepared_studies, offset, upper)
+    [candidate] = fit.candidates
+    [limit] = candidate.limits
+    assert candidate.coded["Dose"] == pytest.approx(setting, abs=1e-6)
+    assert candidate.prediction.estimate - offset == pytest.approx(estimate, abs=1e-6)
+    assert candidate.prediction.support.status == "untested"
+    assert limit.verdict == "pass"
+    assert limit.bounds[1] < offset + upper
