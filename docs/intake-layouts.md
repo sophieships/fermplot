@@ -37,7 +37,10 @@ CI never runs this command.
 Run `make proposer-score` for the deterministic proposer on the stress files, all
 generated layouts, and a subsequent revision with a renamed channel. The report
 counts one case per file and vessel. The proposer receives the example and any
-previously approved layout.
+previously approved layout. Generated pairs use the same layout with new readings
+and a later start. Their second-export keys come from the twin run, the layout's
+channel key, and the expected source positions. These pairs test repeat reads
+within a layout family.
 
 A choice of sheet, table, or answer drawn from the key
 counts as answer-key assistance. Missing and unanswered drafts score zero for every
@@ -78,8 +81,43 @@ file. Optional fields are as follows.
   has a `key`, `layout`, and `fingerprint`.
 - `meanings`, `units`, and `unread` give the expected channel mappings and one-based
   unread row numbers. A missing key is unscored. An empty list expects no unread rows.
-- `held_out` names the second export. It must match the reviewed fingerprint and
-  read successfully with the same channels and file units.
+- `held_out` names the second export. **Compatibility** requires an exact example
+  layout, a matching fingerprint, and a successful read with the same channels
+  and file units. A match alone cannot verify the intended source.
+- `held_out_key` supplies the independent answer for **Second**. Without a key,
+  Second is unscored. A keyed pair requires an exact example layout, a matching
+  fingerprint, and a successful read of exactly the keyed observations in source
+  order, including the expected sheet and unread rows.
 - `corrections` records the reviewer's count of changes. Time to approval is the
   difference in seconds between `proposed_at` and `approved_at`, both ISO 8601
   timestamps with offsets. Omit measurements that were never collected.
+
+For samples, the preview combines file units with units declared by the profile.
+When the expected profile declares any analyte unit, Units, Compatibility, and
+Second are unscored for that case. Layout, Meaning, and Unread remain eligible.
+
+Record the intended selection independently of the proposal and reader. Set
+`sheet` to the worksheet name or JSON null for a delimited file. Use one-based
+physical row and column numbers from the start of the file or sheet, including
+any preamble and leading blank columns. In both keys, `unread` lists the data
+rows deliberately skipped by the `unread_rows` rule in file order. Exclude
+blank rows, other series, and whole blocks declared in `blocks.unread`.
+
+Each entry in `readings` identifies the value and time columns, the full source
+header (or tag for a long table) and the stated unit (null if absent).
+Supply the numeric value or null for a recorded missing value.
+Give time in elapsed hours or as an ISO 8601 timestamp with an offset.
+Timestamps are compared as instants at microsecond precision. Supply at most
+six fractional digits.
+For example, this key selects C4 and C6 using times in B4 and B6.
+
+```json
+{
+  "sheet": "A",
+  "unread": [5],
+  "readings": [
+    {"row": 4, "column": 3, "time_column": 2, "channel": "Mass (g)", "unit": "g", "time": 0, "value": 3},
+    {"row": 6, "column": 3, "time_column": 2, "channel": "Mass (g)", "unit": "g", "time": 1, "value": 4}
+  ]
+}
+```

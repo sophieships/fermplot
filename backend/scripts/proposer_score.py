@@ -21,14 +21,16 @@ from app.core.layout_profile import (
     LayoutProfile,
     LayoutRefusal,
     Proposal,
+    column_letters,
     execute,
     fingerprint_layout,
     match,
     preview_samples,
 )
+from app.core.layout_profile.columns import AnalyteColumn
 from app.core.layout_profile.proposal import Answer, profile_fields
-from app.core.record_producers import ParseResult
-from scripts.proposer_cases import Case, examples, pilot_cases
+from app.core.record_producers import ParseResult, RawRecord
+from scripts.proposer_cases import Case, Reading, Selection, examples, pilot_cases
 from tests.layout_profile_fixtures import (
     PROTOTYPE,
     Score,
@@ -75,6 +77,7 @@ class Result:
     meaning: Mark
     units: Mark
     unread: Mark
+    compatible: Mark
     second: Mark
 
 
@@ -88,22 +91,65 @@ def _read(data: bytes, layout: LayoutProfile, zone: str | None) -> ParseResult |
     return result if result["success"] else None
 
 
-def _repeat(case: Case, profile: LayoutProfile, first: ParseResult) -> bool:
-    assert case.held_out is not None
+def _channel(record: RawRecord) -> tuple[str, str | None]:
+    source = record["channel_descriptor"]
+    label = source["tag"] or source["header"]
+    assert label is not None
+    return label, source["unit"]
+
+
+def _matches_reading(record: RawRecord, expected: Reading) -> bool:
+    source = record["channel_descriptor"]
+    position = record["column_position"]
+    if source.get("sheet") is None:
+        if position + 1 != expected.column:
+            return False
+    elif source["column"] != column_letters(expected.column - 1):
+        return False
+    return (
+        record["row_index"] + 1 == expected.row
+        and record["time_column_position"] - position == expected.time_column - expected.column
+        and _channel(record) == (expected.channel, expected.unit)
+        and (record["ts_utc"] or record["time_hours"]) == expected.time
+        and record["value_numeric"] == expected.value
+    )
+
+
+def _matches_key(read: ParseResult, key: Selection) -> bool:
+    rows = read["raw_records"]
+    accounting = read["metadata"]["accounting"]
+    return (
+        accounting.get("sheet") == key.sheet
+        and accounting["unread_row_numbers"] == key.unread
+        and len(rows) == len(key.readings)
+        and all(_matches_reading(row, point) for row, point in zip(rows, key.readings, strict=True))
+    )
+
+
+def _repeat(
+    case: Case, profile: LayoutProfile | None, first: ParseResult | None
+) -> tuple[Mark, Mark]:
+    if case.held_out is None:
+        return None, None
+    key = case.held_out_key
+    failed = (False, None if key is None else False)
+    if not profile or not first:
+        return failed
     known = Known("draft", profile, fingerprint_layout(first["metadata"]["layout_signature"]))
     survey = (
         attempt_survey(case.held_out) if case.file.lower().endswith(WORKBOOK_EXTENSIONS) else None
     )
     if isinstance(survey, LayoutRefusal) or not match(case.held_out, [known], survey=survey).exact:
-        return False
+        return failed
     later = _read(case.held_out, profile, case.timezone)
     if not later or not later["raw_records"]:
-        return False
+        return failed
 
     def channels(read: ParseResult) -> set[tuple[str, str | None]]:
-        return {(r["column_name"], r["unit_raw"]) for r in read["raw_records"]}
+        return {_channel(r) for r in read["raw_records"]}
 
-    return channels(first) == channels(later)
+    compatible = channels(first) == channels(later)
+    return compatible, None if key is None else _matches_key(later, key)
 
 
 def evaluate(case: Case, saved: Draft | None = None) -> Result:
@@ -159,10 +205,18 @@ def evaluate(case: Case, saved: Draft | None = None) -> Result:
         outcome = "right"
     else:
         outcome = "partial" if fields and fields.right else "wrong"
-    stated = {r["column_name"]: r["unit_raw"] for r in read["raw_records"]} if read else {}
+    # Sample previews merge declared and file units, losing which supplied each unit.
+    declared_units = case.layout is not None and any(
+        isinstance(column, AnalyteColumn) and column.unit is not None
+        for column in case.layout.columns
+    )
+    stated = dict(map(_channel, read["raw_records"])) if read else {}
     units = stated | (saved.units if saved else {})
     meanings = saved.meanings if saved else {}
     accounting = read["metadata"]["accounting"] if read else {}
+    compatible, second = (
+        (None, None) if declared_units else _repeat(case, resolved if exact else None, read)
+    )
     return Result(
         mode,
         outcome,
@@ -172,12 +226,11 @@ def evaluate(case: Case, saved: Draft | None = None) -> Result:
         if case.meanings is None
         else bool(read and meanings == case.meanings and meanings.keys() <= stated.keys()),
         None
-        if case.units is None
+        if case.units is None or declared_units
         else bool(read and units == case.units and units.keys() == stated.keys()),
         None if case.unread is None else accounting.get("unread_row_numbers") == case.unread,
-        None
-        if case.held_out is None
-        else bool(exact and resolved and read and _repeat(case, resolved, read)),
+        compatible,
+        second,
     )
 
 
@@ -221,16 +274,16 @@ def report(cases: Iterable[Case], drafts: dict[Index, Draft] | None) -> int:
     if drafts is not None and drafts.keys() - seen:
         raise ValueError(f"Unknown file or vessel: {drafts.keys() - seen}")
     print(
-        "| Group | Mode | Cases | Outcomes | Layout | Meaning | Units | Unread | Second | "
-        "Fields right/wrong/open | Questions/answerable | Prototype |"
+        "| Group | Mode | Cases | Outcomes | Layout | Meaning | Units | Unread | Compatibility | "
+        "Second | Fields right/wrong/open | Questions/answerable | Prototype |"
     )
-    print("| --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    print("| --- | --- | ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     every = [row for rows in groups.values() for row in rows]
     for (name, mode), rows in [*groups.items(), (("Total", "all"), every)]:
         outcomes = ", ".join(f"{n} {k}" for k, n in Counter(row.outcome for row in rows).items())
         dimensions = [
             _rate(getattr(row, field) for row in rows)
-            for field in ("layout", "meaning", "units", "unread", "second")
+            for field in ("layout", "meaning", "units", "unread", "compatible", "second")
         ]
         counts = [
             str(sum(getattr(row.fields, key) for row in rows if row.fields))

@@ -1,23 +1,26 @@
 """Score the proposer's work on the example and the next export separately."""
 
+import json
 from dataclasses import replace
 
 import pytest
 
 from app.core.layout_profile import Proposal
-from scripts.proposer_cases import Case, Pilot, generated, pilot_cases
+from scripts.proposer_cases import Case, Pilot, Reading, Selection, generated, pilot_cases
 from scripts.proposer_score import Draft, _drafts, evaluate, report
 from scripts.synth_data.layouts import Layout
-from scripts.synth_data.run_table import RunTable
+from scripts.synth_data.run_table import EPOCH, Clock, RunTable
 from tests.layout_profile_fixtures import (
     HOURS,
     STRESS_ANSWERS,
     attempt,
+    labelled,
     profile,
     stress_bytes,
     value,
 )
 from tests.synth_layout_fixtures import preview as preview
+from tests.workbook_fixtures import Sheet, sheet_profile, workbook
 
 pytestmark = pytest.mark.synth
 
@@ -84,10 +87,103 @@ def test_pilot_groups_and_scores_a_unit_change_apart_from_the_example(tmp_path, 
     report(cases, None)
     table = capsys.readouterr().out
     assert "plant / exporter / 3 (first)" in table
-    assert "unaided | 1 | 1 right | 1/1 | 0/1 | 1/1 | unscored | 0/1" in table
+    assert "unaided | 1 | 1 right | 1/1 | 0/1 | 1/1 | unscored | 0/1 | unscored" in table
     assert "corrections 2 | approval seconds 60" in table
     ledger.write_text(
         key.model_dump_json() + "\n" + key.model_copy(update={"file": "b.csv"}).model_dump_json()
     )
     with pytest.raises(ValueError, match="reuses bytes"):
+        pilot_cases(ledger)
+
+
+def test_repeat_checks_every_twin_reading_even_when_channels_match() -> None:
+    clock = Clock("Time (h)", ("Mass (g)",), (0, 1, 1, 2), ((1,), (2,), (2,), (3,)))
+    case = next(generated([RunTable("A", EPOCH, (clock,), {})], Layout.TIDY))
+    draft = Draft(file=case.file, vessel=1, layout=case.layout)
+    assert evaluate(case, draft).second
+    header = b"Time (h),Mass (g)\n"
+    rows = b"0,1.083\n1,2.153\n1,2.153\n2,3.223\n"
+    for changed in (
+        b"ID,A\n" + header + rows,
+        header + rows.replace(b"2.153", b"82"),
+        header + rows.replace(b"1,", b"1.5,"),
+        header + rows.replace(b"1,2.153\n", b"", 1),
+        header + rows + b"2,3.223\n",
+    ):
+        result = evaluate(replace(case, held_out=changed), draft)
+        assert result.second is False
+        assert result.compatible
+
+
+@pytest.mark.parametrize(
+    ("identifiers", "reading", "correct"),
+    [
+        (b"Logger ID,A,Logger ID,B", Reading(3, 2, 1, "pH", None, 1, 7.2), True),
+        (b"Logger ID,B,Logger ID,A", Reading(3, 4, 3, "pH", None, 1, 7.2), False),
+    ],
+    ids=["same-order", "swapped-loggers"],
+)
+def test_identical_readings_do_not_hide_a_logger_swap(identifiers, reading, correct) -> None:
+    layout = profile(
+        ["Time (h)", "pH"] * 2,
+        [HOURS, labelled("A"), HOURS, labelled("B", 2)],
+        series="A",
+    )
+    header = b"\nTime (h),pH,Time (h),pH\n"
+    case = Case(
+        "first.csv",
+        1,
+        "loggers",
+        b"Logger ID,A,Logger ID,B" + header + b"0,6.1,0,7.1\n",
+        layout,
+        held_out=identifiers + header + b"1,7.2,1,7.2\n",
+        held_out_key=Selection(sheet=None, unread=[], readings=[reading]),
+    )
+    result = evaluate(case, Draft(file=case.file, vessel=1, layout=layout))
+    assert result.compatible
+    assert result.second is correct
+
+
+def test_pilot_checks_the_intended_sheet_and_physical_column(tmp_path) -> None:
+    unit = "a" * 50 + "b"
+    channel = f"Mass ({unit})"
+    header = ["Time (h)", channel]
+    layout = sheet_profile(header, [HOURS, value()], sheet="A")
+    (tmp_path / "a.xlsx").write_bytes(workbook({"A": Sheet([header, [0, 1], [1, 2]])}))
+    rows = [header, [0, 3], [1, 4]]
+    (tmp_path / "b.xlsx").write_bytes(
+        workbook({"A": Sheet(rows, left=1), "B": Sheet(rows, left=1)})
+    )
+    ledger = tmp_path / "pilot.jsonl"
+    pilot = Pilot(
+        file="a.xlsx",
+        vessel=1,
+        source="site",
+        software="reader",
+        version="1",
+        layout=layout,
+        held_out="b.xlsx",
+    )
+    draft = Draft(file="a.xlsx", vessel=1, layout=layout)
+    ledger.write_text(pilot.model_dump_json())
+    unkeyed = evaluate(pilot_cases(ledger)[0], draft)
+    assert unkeyed.compatible and unkeyed.second is None
+    for sheet, column, correct in (("A", 3, True), ("B", 3, False), ("A", 2, False)):
+        source = dict(column=column, time_column=column - 1, channel=channel, unit=unit)
+        key = {
+            "sheet": sheet,
+            "unread": [],
+            "readings": [
+                dict(row=2, time=0, value=3, **source),
+                dict(row=3, time=1, value=4, **source),
+            ],
+        }
+        ledger.write_text(json.dumps({**pilot.model_dump(mode="json"), "held_out_key": key}))
+        result = evaluate(pilot_cases(ledger)[0], draft)
+        assert result.compatible
+        assert result.second is correct
+
+    key["readings"][0]["time"] = "2026-01-01T00:00:01.0000009Z"
+    ledger.write_text(json.dumps({**pilot.model_dump(mode="json"), "held_out_key": key}))
+    with pytest.raises(ValueError, match="microsecond"):
         pilot_cases(ledger)
