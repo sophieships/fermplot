@@ -19,7 +19,6 @@ from app.core.layout_profile.refusal import (
     LAYOUT_BLOCK_ABSENT,
     LAYOUT_BLOCK_REPEATED,
     LAYOUT_BLOCK_UNDECLARED,
-    LAYOUT_HEADER_CELL_UNNAMED,
     LAYOUT_HEADER_NOT_FOUND,
     LAYOUT_SEVERAL_SERIES,
     REPORTED_ROW_LIMIT,
@@ -28,7 +27,9 @@ from app.core.layout_profile.refusal import (
     echo,
     listed_rows,
     repeated_header,
+    unnamed_cell,
 )
+from app.core.layout_profile.units import changed_time_header
 from app.core.layout_profile.workbook_cells import Cell, cell_text
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -258,10 +259,15 @@ def nul_refusal(
 
 
 def _find_header(
-    lines: list[str], find: tuple[str, ...], delimiter: str, block: Block | None = None
+    lines: list[str],
+    profile: LayoutProfile,
+    find: tuple[str, ...],
+    delimiter: str,
+    block: Block | None,
 ) -> int:
     width = len(find)
     near: tuple[int, list[str]] | None = None
+    conflict = None
     rows = range(len(lines)) if block is None else range(block.start + 1, block.end)
     within = {} if block is None else {"marker": echo(block.marker)}
     for index in rows:
@@ -270,11 +276,14 @@ def _find_header(
         if _is_header(cells, find):
             return index
         trimmed = [cell.strip() for cell in cells]
+        conflict = conflict or changed_time_header(profile, find, trimmed, index)
         if near is None and len(trimmed) > width and tuple(trimmed[:width]) == find:
             near = (index, cells)
     if near is not None:
         index, cells = near
-        raise _unnamed_cell(index, cells, width, **within)
+        raise unnamed_cell(index, cells, width, **within)
+    if conflict is not None:
+        raise conflict
     where = "" if block is None else f" in the block {echo(block.marker)!r}"
     raise LayoutRefusal(
         LAYOUT_HEADER_NOT_FOUND,
@@ -303,23 +312,6 @@ def _refuse_repeated(
     ]
     if repeats:
         raise repeated_header([header, *repeats])
-
-
-def _unnamed_cell(index: int, cells: list[str], width: int, **within: object) -> LayoutRefusal:
-    return LayoutRefusal(
-        LAYOUT_HEADER_CELL_UNNAMED,
-        f"Row {index + 1} starts with the profile's header, but header cell "
-        f"{width + 1} ({echo(cells[width])!r}) is not named in it",
-        {
-            "row": index + 1,
-            "row_index": index,
-            "column_position": width,
-            "value": echo(cells[width]),
-            "header_cells": len(cells),
-            "profile_cells": width,
-            **within,
-        },
-    )
 
 
 def _tokenize_header_strictly(lines: list[str], index: int, delimiter: str, width: int) -> None:
@@ -408,7 +400,7 @@ def _structure(
 ) -> tuple[int, list[str] | None, int]:
     width = len(find)
     end = len(lines) if block is None else block.end
-    header_index = _find_header(lines, find, delimiter, block)
+    header_index = _find_header(lines, profile, find, delimiter, block)
     _tokenize_header_strictly(lines, header_index, delimiter, width)
     start = header_index + 1
     units = None

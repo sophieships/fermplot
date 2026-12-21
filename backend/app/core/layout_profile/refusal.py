@@ -118,3 +118,20 @@ def cell_refusal(
             **extra,
         },
     )
+
+
+def unnamed_cell(index: int, cells: list[str], width: int, **within: object) -> LayoutRefusal:
+    return LayoutRefusal(
+        LAYOUT_HEADER_CELL_UNNAMED,
+        f"Row {index + 1} starts with the profile's header, but header cell "
+        f"{width + 1} ({echo(cells[width])!r}) is not named in it",
+        {
+            "row": index + 1,
+            "row_index": index,
+            "column_position": width,
+            "value": echo(cells[width]),
+            "header_cells": len(cells),
+            "profile_cells": width,
+            **within,
+        },
+    )

@@ -435,3 +435,20 @@ def test_a_one_microsecond_restart_far_from_the_epoch_refuses():
     code, context = _refusal(data, ISO)
 
     assert (code, context["row"]) == ("clock_restart", 3)
+
+
+@pytest.mark.parametrize("expected", ["Time (h)", "Time [min]"])
+def test_a_time_unit_in_the_header_cannot_override_or_contradict_the_clock(expected):
+    layout = profile([expected, "pH"], [HOURS, value()])
+    code, detail = _refusal(b"Time [min],pH\n30,7.1\n", layout)
+    assert (code, detail["value"], detail["declared_unit"]) == ("layout_unit_conflict", "min", "h")
+    assert "uses minutes" in safe_failure_message(code, detail)
+
+
+def test_elapsed_units_allow_aliases_but_refuse_unknown_units():
+    layout = profile(["Time", "pH"], [HOURS, value()], units="row_below_header")
+    parsed = execute(b"Time,pH\n[Hrs],pH\n1.5,7\n", layout, timezone=None)
+    assert parsed["raw_records"][0]["time_hours"] == 1.5
+    code, detail = _refusal(b"Time,pH\nms,pH\n100,7\n", layout)
+    assert code == "layout_unit_conflict"
+    assert "uses 'ms'" in safe_failure_message(code, detail)

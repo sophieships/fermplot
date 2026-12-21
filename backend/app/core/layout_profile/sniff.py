@@ -8,8 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from app.core.layout_profile.cells import bare_unit
-from app.core.layout_profile.columns import ElapsedUnit, TimeEncoding
+from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
     data_rows,
@@ -28,6 +27,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
+from app.core.layout_profile.units import time_unit
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -35,12 +35,6 @@ SAMPLE_LINES = 2_000
 DATA_RUN = 4
 DATA_SHARE = 3
 UNIT_TOKEN_CHARS = 24
-TIME_UNITS: dict[str, ElapsedUnit] = {
-    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
-    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
-    **dict.fromkeys(("d", "day", "days"), "d"),
-}
 TIMEISH = re.compile(
     r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}(?:[ T]+\d{1,2}:\d{2}\S*(?: ?[AaPp][Mm])?)?"
     r"|\d+:\d{2}(?::\d{2})?(?:\.\d+)?",
@@ -97,12 +91,6 @@ class Sheet:
 
 def _not_tabular(message: str, reason: str) -> LayoutRefusal:
     return LayoutRefusal(LAYOUT_NOT_TABULAR, message, {"reason": reason})
-
-
-def time_unit(text: str) -> ElapsedUnit | None:
-    """Return the elapsed unit a unit cell such as ``h`` or ``[min]`` names, or None."""
-    token = bare_unit(text)
-    return None if token is None else TIME_UNITS.get(token.casefold())
 
 
 def looks_valued(text: str) -> bool:

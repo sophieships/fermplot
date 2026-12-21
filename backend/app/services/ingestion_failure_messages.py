@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
+from app.core.layout_profile.units import UNIT_LABELS, time_unit
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message
@@ -333,6 +334,16 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
             f"{where} names no unit for {detail.get('metric')}, "
             "and the layout profile declares none."
         )
+    if code == "layout_unit_conflict" and detail.get("field") == "time_unit":
+        actual = time_unit(str(detail["value"]))
+        declared = time_unit(str(detail["declared_unit"]))
+        file_unit = UNIT_LABELS[actual].lower() if actual else value
+        if declared:
+            return (
+                f"{where} uses {file_unit}. "
+                f"The source profile uses {UNIT_LABELS[declared].lower()}. "
+                "Approve a new source profile revision before uploading this file."
+            )
     if code == "layout_unit_conflict":
         return (
             f"{where}: unit {value} differs from {_quoted(detail.get('declared_unit'))}, "

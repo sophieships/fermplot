@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.core.layout_profile.columns import Elapsed, TimeColumn
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import LayoutProfile
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
@@ -22,12 +21,16 @@ from tests.workbook_fixtures import MAIN, part
 pytestmark = pytest.mark.synth
 
 
-def _observed(data: bytes, profile: LayoutProfile, timezone: str | None) -> Readings:
+def _observed(
+    data: bytes, profile: LayoutProfile, timezone: str | None, *, written: bool = False
+) -> Readings:
     result = execute(data, profile, timezone=timezone)
     assert result["success"], (result.get("error_code"), result.get("error"))
     observed: Readings = {}
     for record in result["raw_records"]:
         time = record["time_hours"] if record["ts_utc"] is None else record["ts_utc"]
+        if written:
+            time = float(record["time_raw"].replace(profile.number.decimal, "."))
         channel = (record["column_name"], record["unit_raw"])
         observed.setdefault(channel, []).append((time, record["value_numeric"]))
     return {channel: sorted(points) for channel, points in observed.items()}
@@ -43,15 +46,6 @@ def _assert_reads_back(observed: Readings, expected: Readings) -> None:
             assert times == known, channel
         else:
             assert times == pytest.approx(known, rel=1e-12, abs=0), channel
-
-
-def _in_hours(profile: LayoutProfile) -> LayoutProfile:
-    hours = Elapsed(kind="elapsed", unit="h")
-    columns = tuple(
-        column.model_copy(update={"time": hours}) if isinstance(column, TimeColumn) else column
-        for column in profile.columns
-    )
-    return profile.model_copy(update={"columns": columns})
 
 
 @pytest.mark.parametrize("layout", list(Layout))
@@ -129,16 +123,16 @@ def test_formula_column_computes_the_hours_it_caches() -> None:
 
 
 @pytest.mark.parametrize(
-    "layout", [layout for layout, key in KEYS.items() if key.hours_per_unit is not None]
+    "layout", [layout for layout, key in KEYS.items() if key.hours_per_unit not in (None, 1)]
 )
 def test_elapsed_layout_counts_time_in_its_own_unit(
     preview: list[RunTable], layout: Layout
 ) -> None:
-    """Read as plain hours, the time column holds the run's hours over the unit's hours."""
+    """Check the numbers in non-hour clocks before the executor converts them to hours."""
     for held in files(preview, layout):
         data = render(held, layout)
         for vessel, answer in enumerate(answers(held, layout), start=1):
-            observed = _observed(data, _in_hours(answer.profile), answer.timezone)
+            observed = _observed(data, answer.profile, answer.timezone, written=True)
             expected = expected_readings(answer.run, KEYS[layout], written=True, vessel=vessel)
             _assert_reads_back(observed, expected)
 

@@ -1,0 +1,120 @@
+"""Units stated in a profiled table and the elapsed units shared by proposal and execution."""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING
+
+from app.core.layout_profile.cells import bare_unit, is_missing, trailing_unit
+from app.core.layout_profile.columns import Elapsed, ElapsedUnit, TimeColumn
+from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.refusal import LAYOUT_UNIT_CONFLICT, LayoutRefusal, cell_refusal
+
+if TYPE_CHECKING:
+    from app.core.layout_profile.container import Table
+    from app.core.layout_profile.workbook import SheetTable
+
+TIME_UNITS: dict[str, ElapsedUnit] = {
+    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
+    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
+    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
+    **dict.fromkeys(("d", "day", "days"), "d"),
+}
+_BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+)\s*[)\]]")
+_WORD = re.compile(r"[A-Za-z]{2,}")
+UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
+
+
+def time_unit(text: str) -> ElapsedUnit | None:
+    """Return the elapsed unit a unit cell such as ``h`` or ``[min]`` names, or None."""
+    token = bare_unit(text)
+    return None if token is None else TIME_UNITS.get(token.casefold())
+
+
+def header_unit(header: str) -> ElapsedUnit | None:
+    """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
+    for token in (*_BRACKETED.findall(header), *_WORD.findall(header)):
+        unit = TIME_UNITS.get(token.casefold())
+        if unit is not None:
+            return unit
+    return None
+
+
+def wide_units(
+    profile: LayoutProfile, table: Table | SheetTable, missing: frozenset[str]
+) -> list[str | None]:
+    if profile.units == "in_header":
+        return [
+            trailing_unit(name) or table.group_unit(position)
+            for position, name in enumerate(profile.read_header())
+        ]
+    if profile.units == "row_below_header" and table.units is not None:
+        return [None if is_missing(text, missing) else bare_unit(text) for text in table.units]
+    return [None] * len(profile.columns)
+
+
+def _conflict(
+    declared: ElapsedUnit, text: str, row: int, position: int, name: str, **where: str
+) -> LayoutRefusal:
+    return cell_refusal(
+        LAYOUT_UNIT_CONFLICT,
+        f"conflicts with the profile's elapsed time unit {declared!r}",
+        row_index=row,
+        column=name,
+        column_position=position,
+        field="time_unit",
+        text=text,
+        declared_unit=declared,
+        **where,
+    )
+
+
+def _header_conflict(name: str, declared: ElapsedUnit, profile: LayoutProfile) -> str | None:
+    trailing = trailing_unit(name)
+    if trailing is not None and profile.units == "in_header" and time_unit(trailing) != declared:
+        return trailing
+    unit = header_unit(name) or time_unit(name.rsplit(" ", 1)[-1])
+    return unit if unit != declared else None
+
+
+def check_time_units(profile: LayoutProfile, table: Table | SheetTable, times: list[int]) -> None:
+    """Check the selected numeric clocks before any row can use the profile's scale."""
+    names = profile.read_header()
+    for position in times:
+        column = profile.columns[position]
+        assert isinstance(column, TimeColumn)
+        if not isinstance(column.time, Elapsed):
+            continue
+        declared = column.time.unit
+        name = names[position]
+        unit = _header_conflict(name, declared, profile)
+        row = table.header_index + table.header_rows - 1
+        if unit is not None:
+            raise _conflict(declared, unit, row, position, name, **table.where(row, position))
+        if table.units is not None:
+            text = table.units[position].strip()
+            if text and time_unit(text) != declared:
+                raise _conflict(
+                    declared, text, row + 1, position, name, **table.where(row + 1, position)
+                )
+
+
+def changed_time_header(
+    profile: LayoutProfile, find: tuple[str, ...], cells: list[str], row: int
+) -> LayoutRefusal | None:
+    """Explain an otherwise matching header only if no exact header wins the search."""
+    if len(cells) != len(find):
+        return None
+    changed: list[tuple[int, ElapsedUnit]] = []
+    for position, actual in enumerate(cells):
+        if actual != find[position]:
+            column = profile.columns[position]
+            if not isinstance(column, TimeColumn) or not isinstance(column.time, Elapsed):
+                return None
+            changed.append((position, column.time.unit))
+    unread = profile.outside_selection().unread
+    for position, declared in changed:
+        unit = _header_conflict(cells[position], declared, profile)
+        if unit is not None and position not in unread:
+            return _conflict(declared, unit, row, position, cells[position])
+    return None
