@@ -12,7 +12,7 @@ done
 if [[ -d .deploy.lock ]]; then exit 0; fi
 compose=(docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml)
 mail_backend=$("${compose[@]}" exec -T backend printenv EMAIL_BACKEND)
-if [[ $mail_backend == ses ]]; then
+if [[ ${mail_backend,,} =~ ^[[:space:]]*ses[[:space:]]*$ ]]; then
     systemctl is-active --quiet fermplot-mail.timer
     python3 -I - <<'PY'
 import base64, json, time
