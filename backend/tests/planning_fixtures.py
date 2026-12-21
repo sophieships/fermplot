@@ -436,7 +436,11 @@ def _planner_preview(client, experiment_id, request, *, key=None):
     result = client.post(path + "/preview", json=request)
     assert result.status_code == 200, result.text
     preview = result.json()
-    proposal = next(item for item in preview["proposals"] if key is None or item["key"] == key)
+    proposals = {item["key"]: item for item in preview["proposals"]}
+    if key is None:
+        key = next(iter(proposals))
+    assert key in proposals, f"Requested {key}, preview offered {list(proposals)}"
+    proposal = proposals[key]
     headers = {"If-Match": result.headers["ETag"], "Idempotency-Key": str(uuid4())}
     body = {
         "request": request,

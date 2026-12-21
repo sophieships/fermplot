@@ -2,7 +2,8 @@
 
 These synthetic development cases check
 [Effects predictions and confirmations](study-effects.md#response-surfaces-predictions-and-confirmation-runs)
-in memory. The published seeds and outcomes support regression testing only.
+in memory and through the [experiment API](#from-run-count-to-a-saved-prediction).
+The published seeds and outcomes support regression testing only.
 
 ```sh
 make test-unit TEST_PATHS=tests/test_effects_calibration.py
@@ -78,3 +79,108 @@ selection. An unsuccessful local search leaves feasibility open. An empty
 denominator gives no estimate or
 [Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm).
 The four starts exercise the denominators and carry no target rate.
+
+## From run count to a saved prediction
+
+The [API regression](../../backend/tests/test_design_closed_loop_api.py)
+uses the guarded test database. It installs synthetic measurements through
+fixtures and uses the application to publish responses. Three cases share
+one training draw and one independent confirmation draw. They check a
+decision and its scoring. They do not estimate a frequency of success.
+
+```sh
+make test-integration TEST_PATHS=tests/test_design_closed_loop_api.py
+```
+
+Ask for 80% [detection power](design-sizing.md) for a change of 2.25 in
+the endpoint average minus midpoint contrast for A. Assume independent
+errors with SD 1 and allow one missing result. Reserve one of 16 slots
+for confirmation. Match the 15-run Box–Behnken sheet to the
+[preview](design-planner.md) in execution order before adopting it.
+
+Use the same edge order as above. In R, build X with
+`model.matrix(~(A+B+C)^2+I(A^2)+I(B^2)+I(C^2), d)`. Let v be the diagonal
+entry for `I(A^2)` in `chol2inv(qr.R(qr(X)))`. For the intact sheet and
+each deletion use `df = nrow(X) - 10` and the noncentral F probability
+`pf(qf(.95,1,df),1,df,ncp=2.25^2/v,lower.tail=FALSE)`.
+Power is 0.927393 intact, 0.825505 after losing an edge result and
+0.847413 after losing a center result.
+
+Lose the first edge measurement. The original run still consumes a slot.
+With the confirmation reserved, the planner refuses a replacement at 16
+slots and offers the original edge at 17. Preview that option only.
+
+Use training Z for start 1. Center a quadratic at (0.5, −0.5, 0.5) with
+mean 30 minus three times squared distance. Fit the other 14 observations.
+Enumerate the 27 settings with coordinates −0.5, 0 and 0.5.
+Maximize the fitted mean among supported settings whose one-sided 95%
+lower prediction bound exceeds 27.
+
+An independent R fit with `lm.fit` and four residual degrees of freedom
+selects (0.5, −0.5, 0.5). Its estimate is 29.918060 and lower bound is
+27.637483. Save the forecast and two-sided 95% interval [26.947913, 32.888207]
+before changing to a main-effects model and revealing confirmation Z.
+
+Only two settings meet the support and lower bound requirements. Adding
+an ABC term changes none of the training means. The later main-effects
+interval contains all three possible observations.
+
+- The quadratic yields 30.061910 at the true best setting in the menu.
+- Adding 22 ABC yields 27.311910. This falls below the one-sided lower
+  bound but inside the original two-sided interval and above the minimum.
+- Adding 48 ABC yields 24.061910, below the minimum and outside the
+  original interval. The best mean in the menu exceeds the selected mean by 9.
+
+## Paired development simulation
+
+Run the [in-memory calculation](../../backend/scripts/study_calibration/closed_loop.py)
+from the same 15-run sheet, with the same missing edge, minimum and grid.
+These unblinded results describe this layout and loss only. The simulation
+does not repeat sizing, adoption or the later model change.
+
+```sh
+make test-unit TEST_PATHS=tests/test_closed_loop_calibration.py
+cd backend && uv run --no-sync python -m scripts.study_calibration.closed_loop
+```
+
+Use starts 0 through 255 with the training and confirmation streams above.
+Keep all 15 positions in the training draw and mark the first value missing.
+Fit once per start and use the [equipment grid](study-effects.md#equipment-increments).
+Save the selected setting and forecast before drawing confirmation Z.
+Use that same error for ABC coefficients 0, 22 and 48. Each surface has its
+own tally over the paired starts.
+
+The API and in-memory checks agree on the shared forecast and three outcomes
+at start 1. At start 3, the largest supported lower bound is 26.933470
+at (0.5, −0.5, 0.5). Neither grid search finds a qualifying point. The
+simulation skips confirmation in that case. A scientist can still request
+a separate prediction at a named setting.
+
+The search covers only the 27
+checked points. All have leverage at most 0.53125 against a training
+maximum of 1, so this example does not exercise rejection for lack of
+support. An unresolved grid stops the simulation.
+
+At start 27, just one setting qualifies. Its lower bound is 27.093128.
+With 22 ABC the observed value of 26.468657 is inside the original
+two-sided interval [26.279912, 33.285352] and below the required minimum
+of 27. Both paths must report coverage and a failed confirmation together.
+
+Each start costs 15 slots plus one for an accepted setting. Count an
+observation below 27 as a failure. Divide failures by all starts and
+separately by acceptances. Among acceptances check coverage of the original
+one-sided lower bound and two-sided interval, including their endpoints.
+Regret is the best true mean across all 27 points minus the selected true mean.
+
+Record the commit, working tree state, model version and numerical library
+versions. Report each rate with its count, denominator and 95% Wilson interval.
+For n acceptances report mean regret and its Monte Carlo standard error,
+the sample SD of regret divided by √n
+([Morris, White and Crowther, 2019](https://doi.org/10.1002/sim.8086)).
+Withhold estimates at zero denominator and the standard error for n below two.
+
+For a short reference, repeat the R fit for starts 1, 3, 4 and 38. Start 38
+selects (0, −0.5, 0.5), so all three observations equal 30.689987.
+With 22 ABC, one confirmation fails in four starts and three acceptances.
+The lower bound covers once and the two-sided interval twice. Mean regret
+is 1.833333 with standard error 0.666667. The four starts cost 63 slots.
