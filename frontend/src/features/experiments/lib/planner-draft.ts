@@ -263,8 +263,6 @@ export function plannerRequest(
   }
   const { category } = draft;
   const mixedQuadratic = category && draft.model === 'full_quadratic';
-  if (mixedQuadratic && draft.factors.length === 1 && !centers)
-    return 'Include at least one numeric center to estimate curvature on one axis.';
   for (const [index, row] of draft.factors.entries()) {
     const check = checkRange(row);
     const name = factors[index].name;
@@ -274,6 +272,8 @@ export function plannerRequest(
     if (centers && !check.allowsCenter)
       return `${name} needs an exact midpoint on the grid for center runs. Adjust the range or increment, or set center runs to zero.`;
   }
+  if (mixedQuadratic && draft.factors.length === 1 && !centers)
+    return 'Include at least one numeric center to estimate curvature on one axis.';
   const design = {
     factors: draft.factors.map(({ factor_id, low, high, step }) => ({
       factor_id,

@@ -394,7 +394,6 @@ it('offers only numeric squares and requires a legal center for one-axis curvatu
   field(/Numeric center runs/, '0');
   compare();
   expect(await screen.findByRole('alert')).toHaveTextContent(/at least one numeric center/);
-  field(/Numeric center runs/, '1');
   field(/Pressure Increment/, '2');
   compare();
   expect(await screen.findByRole('alert')).toHaveTextContent(/Pressure needs an exact midpoint/);
@@ -415,6 +414,15 @@ it('keeps a four-axis crossing within the catalog limit for six labels', async (
   expect(screen.getByLabelText(/Runs including centers/)).toHaveValue(96);
   expect(screen.getByRole('option', { name: /Full quadratic .*exceeds 128 runs/ })).toBeDisabled();
   expect(screen.getByLabelText(/Dose High/)).toBeVisible();
+});
+
+it('withholds mixed planning when the only home run is archived', async () => {
+  const { requests } = await renderPlanner('preview', () => preview(), axes, {
+    archivedRuns: 1,
+    unavailable: /including archived runs/,
+  });
+  expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
+  expect(requests).toHaveLength(0);
 });
 
 it.each([

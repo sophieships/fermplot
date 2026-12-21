@@ -18,6 +18,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { useAnalysisPlan } from '../hooks/use-analysis-plan';
 import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { type PlannerAdoption, usePlannerAdoption } from '../hooks/use-planner-adoption';
+import { useResponseInputRuns } from '../hooks/use-run-instances';
 import { useStudyUnitSelection } from '../hooks/use-study-unit-selection';
 import { factorUnitLabel } from '../lib/design-utils';
 import {
@@ -258,6 +259,14 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
   const catalog = useDesignCatalog(active);
   const plan = useAnalysisPlan(experiment.id, 0, active);
   const mixed = definitions.data?.data.factors.some(({ kind }) => kind === 'categorical');
+  const empty =
+    experiment.status === 'planned' && !experiment.planned_unit_count && !experiment.run_count;
+  const checkArchived = !!mixed && empty;
+  const home = useResponseInputRuns(
+    experiment.id,
+    { include_archived: true, limit: 1 },
+    active && checkArchived
+  );
   const followUp = experiment.planned_unit_count > 0 && !mixed;
   const selection = useStudyUnitSelection(
     experiment.id,
@@ -266,7 +275,13 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
     active && followUp && !!definitions.data,
     { keepOnRevisionChange: true }
   );
-  const queries = followUp ? [definitions, catalog, plan, selection] : [definitions, catalog, plan];
+  const queries = [
+    definitions,
+    catalog,
+    plan,
+    ...(followUp ? [selection] : []),
+    ...(checkArchived ? [home] : []),
+  ];
   function refresh() {
     void client.invalidateQueries({ queryKey: experimentKeys.detail(scopeKey, experiment.id) });
     void catalog.refetch();
@@ -280,6 +295,7 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
     !catalog.data ||
     !plan.data ||
     plan.isPlaceholderData ||
+    (checkArchived && !home.data) ||
     (followUp && !selection.data)
   )
     return <p role="status">Loading planner…</p>;
@@ -311,11 +327,17 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
       name,
       active_version: { levels },
     } = categories[0];
-    if (experiment.planned_unit_count || experiment.status !== 'planned' || experiment.run_count)
+    if (
+      checkArchived &&
+      (home.data?.study.record_revision !== experiment.record_revision ||
+        home.data.study.context_revision !== experiment.context_revision)
+    )
+      return <RefreshDesign refresh={refresh} />;
+    if (!empty || home.data?.total)
       return (
         <p role="status" className="text-sm">
-          Mixed designs require a planned experiment with no active planned units or home runs.
-          Follow-ups and repairs require numeric factors only.
+          Mixed designs require a planned experiment with no active planned units or home runs,
+          including archived runs. Follow-ups and repairs require numeric factors only.
         </p>
       );
     if (categories.length !== 1 || !axes.length || axes.length > 4)

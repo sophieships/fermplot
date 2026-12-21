@@ -90,8 +90,7 @@ export function MixedTarget({
         {responseLabel} · full contrast magnitude {contrast_size} · residual SD {noise}
       </div>
       <div className="text-xs">
-        The two-sided 5% test assumes a correct model and independent normal errors with common SD.
-        Power applies to the prespecified target alone, before adjustment for selection or multiple
+        Two-sided 5% test · normal errors with common SD · no adjustment for selection or multiple
         comparisons.{' '}
         {comparison.levels.length === 2 &&
           comparison.term.length === 2 &&
