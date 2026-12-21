@@ -28,6 +28,7 @@ from app.services.curation_errors import CurationConflictError, RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from tests.database_synchronization import wait_for_blocked_session
 from tests.ingestion_job_fixtures import expire_ingestion_lease
 from tests.unit_resolution_support import (
     create_run,
@@ -192,6 +193,25 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
         assert remap.reversed_by_action_id == reversal.id
 
 
+def test_a_queued_reversal_waits_for_the_action_before_locking_the_mapping(remap_env):
+    env = remap_env
+    action_id = _applied_remap(env)["curation_action_id"]
+    mapping_id = mapping_for(env.run_id, "pH").id
+    reverse = _request_reversal(env, action_id)
+    _accepted(reverse)
+
+    with ThreadPoolExecutor(max_workers=1) as pool, SessionLocal() as blocker:
+        blocker.query(CurationAction).filter_by(id=action_id).with_for_update(key_share=True).one()
+        reversing = pool.submit(_run_worker)
+        wait_for_blocked_session(blocker)
+        blocker.query(MetricMapping).filter_by(id=mapping_id).with_for_update(nowait=True).one()
+        blocker.commit()
+        reversing.result(timeout=30)
+
+    assert _job(env, reverse)["status"] == "completed"
+    assert _state(env)["metric"] == "ph"
+
+
 def test_reversal_refuses_a_direct_metric_edit_before_queueing(remap_env):
     env = remap_env
     action_id = _applied_remap(env)["curation_action_id"]
@@ -246,12 +266,19 @@ def test_queued_reversal_preserves_a_later_operator_unit(remap_env, symbol):
 
     assert isinstance(refused.value.detail, dict)
     assert refused.value.detail["code"] == "curation_remap_superseded"
-    assert _job(env, reverse)["status"] == "dead_letter"
+    job = _job(env, reverse)
+    assert (job["status"], job["retry_allowed"]) == ("dead_letter", False)
+    assert job["error_code"] == "curation_remap_superseded"
+    assert job["safe_error_message"] == "A newer mapping change prevents this reversal."
     assert _state(env) == before
     mapping = mapping_for(env.run_id, column)
     assert mapping.unit_origin == "mapping"
     with SessionLocal() as db:
         assert db.get_one(Unit, mapping.unit_id).symbol == symbol
+        audit = db.query(AuditLog).filter_by(idempotency_key=f"{job['id']}:1:failed").one()
+        assert audit.after_json is not None
+        assert audit.after_json["code"] == "curation_remap_superseded"
+        assert audit.after_json["step"] == "validate_reversal"
 
 
 @pytest.mark.parametrize("remap_env", ["gram per liter"], indirect=True)

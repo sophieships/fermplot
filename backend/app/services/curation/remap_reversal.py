@@ -11,6 +11,7 @@ from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
+    RemapSupersededError,
 )
 
 
@@ -25,9 +26,8 @@ def _require_latest_remap(db: Session, action: CurationAction) -> None:
     )
     action_order = (action.created_at, action.id)
     if any((candidate.created_at, candidate.id) > action_order for candidate in candidates.all()):
-        raise CurationConflictError(
-            "Reverse the newer remap on this column before reversing this action.",
-            "curation_remap_superseded",
+        raise RemapSupersededError(
+            "Reverse the newer remap on this column before reversing this action."
         )
 
 
@@ -73,8 +73,7 @@ def remap_reversal_target(
         for field in ("measurement_type_id", "unit_id", "unit_resolution", "unit_origin")
         if field in applied
     ):
-        raise CurationConflictError(
-            "The metric or unit on this column has changed since this remap.",
-            "curation_remap_superseded",
+        raise RemapSupersededError(
+            "The metric or unit on this column has changed since this remap."
         )
     return before_mapping, mapping

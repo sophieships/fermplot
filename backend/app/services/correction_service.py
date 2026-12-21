@@ -18,7 +18,7 @@ from app.services.audit_snapshots import (
     MeasurementSnapshot,
     coerce_uuid,
 )
-from app.services.curation.actions import record_curation_action
+from app.services.curation.actions import load_curation_action, record_curation_action
 from app.services.curation.points import (
     CurationPoint,
     lock_cell_sources,
@@ -200,19 +200,7 @@ class CorrectionService:
         )
 
     def load_action(self, action_id: str | UUID, *, for_update: bool = False) -> CurationAction:
-        """Return the workspace's curation action, or refuse it as not found."""
-        query = self._db.query(CurationAction).filter(
-            CurationAction.id == coerce_uuid(action_id),
-            CurationAction.workspace_id == self._workspace_id,
-        )
-        if for_update:
-            # FOR NO KEY UPDATE: a reprocess holding a source this action targets references the
-            # action by foreign key, and FOR UPDATE would deadlock it against the source lock.
-            query = query.with_for_update(key_share=True).populate_existing()
-        action = query.first()
-        if action is None:
-            raise CurationNotFoundError("CurationAction", str(action_id))
-        return action
+        return load_curation_action(self._db, self._workspace_id, action_id, for_update=for_update)
 
     def reverse_action(
         self,

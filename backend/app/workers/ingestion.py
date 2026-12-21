@@ -57,12 +57,14 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue
 from app.services.command_receipts import CommandContext
+from app.services.curation.actions import load_curation_action
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
+    RemapSupersededError,
 )
 from app.services.ingestion_artifacts import reopen_failed_upload
 from app.services.ingestion_failure_messages import safe_failure_message
@@ -596,7 +598,7 @@ class IngestionWorker:
             if failed_action is None:
                 self._rollback()
             if single_attempt:
-                if envelope.code != AUTHORITY_REVOKED_CODE:
+                if envelope.code not in {AUTHORITY_REVOKED_CODE, RemapSupersededError.code}:
                     envelope = replace(
                         envelope,
                         code=REMAP_FAILED_CODE,
@@ -959,10 +961,9 @@ class IngestionWorker:
     ) -> CurationAction:
         if payload.action_id in (None, "") or payload.reason in (None, ""):
             raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete reverse-remap payload")
-        action = self._db.get(CurationAction, UUID(payload.action_id))
-        if action is None:
-            raise CurationNotFoundError("CurationAction", payload.action_id)
-        workspace_id = UUID(payload.workspace_id) if payload.workspace_id is not None else None
+        job.current_step = "validate_reversal"
+        workspace_id = UUID(payload.workspace_id)
+        action = load_curation_action(self._db, workspace_id, payload.action_id, for_update=True)
         return RemapHandler(
             self._db,
             pipeline_cls=self._pipeline_cls,
