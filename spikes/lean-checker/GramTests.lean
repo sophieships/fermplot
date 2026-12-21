@@ -109,6 +109,13 @@ private def surfaces : IO Unit := do
   test "noisy lower limit" (noisy.replace "none" "lower 99/10 1 1") noisyCert .accept
   test "leverage changes result" (noisy.replace "none" "upper 1009/100 1 1") noisyCert .reject
   test "noisy straddle" (noisy.replace "none" "upper 101/10 1 2") noisyCert .unresolved
+  let ridge := ((noisy.replace "31/4" "39/4").replace "35/4" "39/4").replace "27/4" "31/4"
+  let limited := ridge.replace "none" "upper 2523/250 1 1"
+  let tied := fun h b => inv ++ "39/4 1 0 0 0 0 0 -1 0 0 1/32 1/160 " ++ h ++
+    " 10 witness 1/2 " ++ b ++ " 0 leaf 1/2 0 0 10"
+  test "first maximizer passes" limited (tied "229/768" "0") .accept
+  test "second maximizer is supported" ridge (tied "111/256" "1") .accept
+  test "second maximizer fails the same limit" limited (tied "111/256" "1") .reject
   let asymmetric := "peak-v1 m u 15 A x B y C z 0 1/4 0 1/2 0 3/4 none " ++
     "-1 -1 0 18 -1 0 -1 19 -1 0 1 15 -1 1 0 14 0 -1 -1 20 0 -1 1 14 0 1 -1 12 0 1 1 34 " ++
     "1 -1 0 12 1 0 -1 11 1 0 1 31 1 1 0 28 0 0 0 1 0 0 0 1 0 0 0 1"

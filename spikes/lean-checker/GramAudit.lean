@@ -50,6 +50,7 @@ theorem falsePeak : peak study
 #print axioms injective
 #print axioms least_squares
 #print axioms translated
+#print axioms fit_translated
 #print axioms leverage_identity
 #print axioms above_iff
 #print axioms fit_sound
@@ -67,7 +68,7 @@ theorem falsePeak : peak study
 
 open Lean in
 run_elab do
-  for thm in [``verifyRows_sound, ``above_iff, ``leverage_identity, ``translated,
+  for thm in [``verifyRows_sound, ``above_iff, ``leverage_identity, ``translated, ``fit_translated,
               ``fit_ok, ``false_zero, ``identifiable, ``confounded, ``cast_features,
               ``adjugate, ``exactPeak, ``falsePeak] do
     for ax in ← collectAxioms thm do

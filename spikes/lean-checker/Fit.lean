@@ -185,4 +185,14 @@ theorem fit_sound (X : Mat n p Rat) (y : Vec n Rat) (kind : Target) (q : Vec p R
       cases kind <;> simpa only [factor, e.add, e.one] using result
   · contradiction
 
+theorem fit_translated (X : Mat n p Rat) (y : Vec n Rat) (q u : Vec p Rat) (kind : Target)
+    (l : Threshold) (c : Claim p) (inv : RightInverse X c.inv.matrix) :
+    fit X (diff y (mv X u)) kind q (some {l with value := l.value - dot q u})
+      {c with b := diff c.b u, value := c.value - dot q u} = fit X y kind q (some l) c := by
+  have sub (a b t : Rat) : a - t - (b - t) = a - b := by grind
+  have cancel (a b t : Rat) : a - t = b - t ↔ a = b := by grind
+  simp only [fit, (translated inv y u).1, rss, mv_diff, dot_comm q, dot_diff _ _ q]
+  cases side : l.side <;> cases kind <;>
+    simp (config := {unfoldPartialApp := true}) only [decision, margin, side, supported, diff, sub, cancel]
+
 end Spike.Linear
