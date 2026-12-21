@@ -271,6 +271,12 @@ def _history(settings, blocks, *, lost=(), centers=()):
     return PlanningSnapshot(len(rows), rows, "raw")
 
 
+def test_followup_capacity_includes_prior_commitments_and_reserve():
+    request = _request(1, 2, capacity=4, reserve=1)
+    with pytest.raises(Refusal, match="capacity"):
+        compare_designs(request, "v1", _history([-1, 1], "AA"))
+
+
 @pytest.mark.parametrize("blocks", ["AABBBBBB", "BBBBAABB"])
 def test_duplicate_repairs_use_the_requested_prediction_block_and_information(blocks):
     history = _history([-1, 1] * 3 + [1, 1], blocks, lost=(6, 7))
@@ -287,8 +293,8 @@ def test_duplicate_repairs_use_the_requested_prediction_block_and_information(bl
     assert repair.efficiency.i_efficiency_lower_bound == pytest.approx(0.733333333333)
 
 
-def test_repair_only_midpoint_changes_the_common_pool_unless_reserved():
-    history = _history([-1, 1, -1, 1, 0], "AAAAA", lost=(4,), centers=(4,))
+def test_midpoint_treatment_repair_enters_the_common_pool_and_needs_a_non_center_run():
+    history = _history([-1, 1, -1, 1, 0], "AAAAA", lost=(4,))
     request = _request(1, 1, response_id=IDS[2], block_label="A")
     preview = compare_designs(request, "v1", history)
     for item in preview.proposals:
@@ -296,14 +302,42 @@ def test_repair_only_midpoint_changes_the_common_pool_unless_reserved():
         assert item.efficiency.pool_size == 3
     repair = next(p for p in preview.proposals if p.key == "repair")
     assert repair.runs[0].settings == {IDS[0]: "0"}
+    assert not repair.runs[0].center
     assert repair.efficiency is not None
     assert repair.efficiency.c_efficiency_lower_bound == pytest.approx(0.8)
     reserved = compare_designs(request.model_copy(update={"centers": 1}), "v1", history)
+    assert "repair" not in {p.key for p in reserved.proposals}
+    assert any("non-center" in note for note in reserved.warnings)
     for item in reserved.proposals:
         assert item.runs[0].center
         assert item.metrics is not None
         assert item.metrics.residual_df == 3
         assert item.efficiency is None
+
+
+def test_missing_centers_require_enough_reserved_runs_at_the_original_midpoint():
+    history = _history([-1, 1, -1, 1, 0, 0], "AAAAAA", lost=(4, 5), centers=(4, 5))
+    request = _request(1, 2, response_id=IDS[2], block_label="A")
+    for centers in (0, 1):
+        preview = compare_designs(request.model_copy(update={"centers": centers}), "v1", history)
+        assert "repair" not in {p.key for p in preview.proposals}
+        assert any("center count of at least 2" in note for note in preview.warnings)
+    reserved = request.model_copy(update={"centers": 2})
+    preview = compare_designs(reserved, "v1", history)
+    repair = next(p for p in preview.proposals if p.key == "repair")
+    assert [(run.settings[IDS[0]], run.center) for run in repair.runs] == [("0", True)] * 2
+    assert repair.metrics is not None
+    assert repair.metrics.residual_df == 4
+    axis = PlannerFactor(factor_id=IDS[0], low="-1", high="3")
+    shifted = compare_designs(request.model_copy(update={"factors": [axis]}), "v1", history)
+    assert "repair" not in {p.key for p in shifted.proposals}
+    assert any("midpoint" in note for note in shifted.warnings)
+
+
+def test_new_block_alternative_uses_the_lexically_first_contributing_label():
+    history = _history([-1, 1, -1, 1], ["Week 2", "Week 2", "Week 10", "Week 10"])
+    preview = compare_designs(_request(1, 1, block_label="Week 11"), "v1", history)
+    assert {item.alternative_label for item in preview.proposals} == {"Same block as Week 10"}
 
 
 def test_loss_of_only_new_block_observation_preserves_the_target_but_loses_rank():

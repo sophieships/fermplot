@@ -150,6 +150,20 @@ def test_existing_factor_units_must_match_the_proposed_units(study):
     assert "units of measure differ" in _preview(study, request, 422)["detail"]["message"]
 
 
+def test_numeric_forecast_warns_when_the_current_plan_codes_a_factor_as_categories(study):
+    request = _planner_request(study.client, study.experiment_id, capacity=10)
+    coding = {"factor_id": request["term"][0], "coding": "categories"}
+    document = {"schema_version": 1, "factor_codings": [coding]}
+    study.write("PUT", "/analysis-plan", {"document": document})
+    preview = _preview(study, request)
+    assert any("numeric" in w and "categories for Dose" in w for w in preview["warnings"])
+    coding["coding"] = "number"
+    study.write("PUT", "/analysis-plan", {"document": document})
+    revised = _preview(study, request)
+    assert revised["proposals"] == preview["proposals"]
+    assert not any("categories" in w for w in revised["warnings"])
+
+
 def test_viewer_can_compare_a_repair_only_with_preparation_capacity(study, scalar_fixture):
     study.refresh(study.run_ids)
     request = _planner_request(

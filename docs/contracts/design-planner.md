@@ -28,6 +28,10 @@ label or grouped or undeclared replication on a model unit prevents this
 independent-run comparison.
 
 The request must name every active factor exactly once. All must be numeric.
+The preview warns when the current analysis plan explicitly codes any of
+these factors as categories. Scores assume numeric coding. Using that coding
+in Effects requires a new plan revision for those factors.
+
 A hidden experiment or unknown, retired or foreign factor or response returns `404 not_found`.
 The request body limit is 16 KiB.
 
@@ -45,8 +49,8 @@ Require `existing_count + count + reserve ≤ capacity ≤ 500` and a storable
 joint midpoint on the grid for any centers. Initial designs need at least
 two non-center runs. A follow-up can add a single observation or only centers.
 
-Only the reserved center runs carry the center role. Repeats, foldovers and
-repairs keep their treatment role even at the new ranges’ joint midpoint.
+Only reserved centers carry the center role. Repeats, foldovers and repairs
+of non-center units keep their non-center role even at the joint midpoint.
 
 Withhold scores if any factor lacks two distinct planned non-center values
 across the original design and additions. Each original model unit must have
@@ -87,16 +91,19 @@ an observed maximum cannot change that maximum. Other responses and excluded
 runs do not block a comparison.
 
 - `pending_unit_ids` lists eligible slots without a bound run.
-- `missing_unit_ids` lists executed units with a current missing outcome for
-  the selected response, in planned order. Losing a replicate counts even
-  when another run at that setting has a value.
+- `missing_unit_ids` lists eligible units bound to a run with a current missing
+  outcome for the selected response, in planned order. Losing a replicate
+  counts even when another run at that setting has a value.
+  [Run status](../adr/0006-run-lifecycle.md) does not establish when
+  fermentation ended.
 - `missing_settings` lists distinct exact settings among those losses that
   have no contributing replicate in any block.
 
 Each sheet assumes every proposed run yields a value. Withhold scores when
 an existing model block would still lack a result or a pending setting would
-still have no value anywhere. Executed missing units can remain unmeasured
-at individual settings. The comparison checks statistical rank separately.
+still have no value anywhere. Bound units with missing results can remain
+unmeasured at individual settings. The comparison checks statistical rank
+separately.
 
 ## Blocks and prediction
 
@@ -109,13 +116,15 @@ This fixed additive model assumes a common shift across settings as in
 
 `baseline` scores the fixed rows alone and is null without contributions.
 Predict in `prediction_block`, the requested execution block. For an unseen
-block the baseline uses its first observed block as reference and omits
-prediction errors. The baseline has no proposed losses.
+block the baseline uses the lexically first contributing block as reference
+and omits prediction errors. The unlabeled group sorts first, and `Week 10`
+sorts before `Week 2`. The baseline has no proposed losses.
 
 When every original block contributes, `alternative_phase` scores the same
 additions in a separate block if the request joins an existing block, or in
-the first observed block if the request starts a new one. Predict in that
-alternative block for this comparison. `alternative_label` describes the change.
+the lexically first contributing block if the request starts a new one.
+Predict in that alternative block for this comparison. `alternative_label`
+describes the change.
 
 ## Sheets and order
 
@@ -135,9 +144,13 @@ Both sheets use complete copies of the eligible set and a distinct subset
 for any remainder. A previous treatment at the new midpoint stays a treatment.
 
 The `repair` sheet replaces each missing observation at its exact original
-setting when the count fits. Keep duplicate losses. Count losses at the joint
-midpoint toward the requested centers first, then add any extra centers.
-Pending slots remain separate.
+setting and preserves its center or non-center role. Count duplicate losses
+separately. Require exactly `count - centers` missing non-center units, even
+when a treatment is at the joint midpoint. Each missing center must match
+the requested joint midpoint and use one reserved center. Add any remaining
+reserved centers. Pending slots remain separate.
+
+If the midpoint or counts prevent repair, omit the sheet and explain why.
 
 Retain historical points between new steps in
 the original design at their exact values. They cannot supply repeats or

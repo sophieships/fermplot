@@ -31,7 +31,7 @@ from app.services.design_planner.settings import (
     middle,
     run_sheet,
 )
-from app.services.design_planner.snapshot import PlanningSnapshot, Point, invalid_design
+from app.services.design_planner.snapshot import PlanningSnapshot, Point, free_slots, invalid_design
 
 
 def _coded(request: PlannerRequest, points: list[Point]) -> np.ndarray:
@@ -113,12 +113,16 @@ def _sheets(
     }
     for key, indices in historical.items():
         sheets[key] = [alternatives[key][i] for i in indices]
-    missing = [row.values for row in snapshot.rows if row.missing]
-    if missing and all(map(feasible, missing)):
-        for _ in range(min(request.centers, missing.count(center))):
-            missing.remove(center)
-        if len(missing) + request.centers == request.count:
-            sheets["repair"] = missing
+    missing = [row for row in snapshot.rows if row.missing]
+    lost_centers = [row.values for row in missing if row.center]
+    if any(point != center for point in lost_centers):
+        warnings.append("Repair requires the original midpoint for each missing center.")
+    elif len(lost_centers) > request.centers:
+        warnings.append(f"Repair requires a center count of at least {len(lost_centers)}.")
+    elif missing and len(missing) - len(lost_centers) != request.count - request.centers:
+        warnings.append("Repair needs one non-center run per missing non-center unit.")
+    elif missing and all(feasible(row.values) for row in missing):
+        sheets["repair"] = [row.values for row in missing if not row.center]
 
     offered = sorted({point for points in sheets.values() for point in points})
     common = np.unique(np.vstack((pool, _coded(request, offered))), axis=0)
@@ -137,9 +141,7 @@ def compare_designs(
 
 
 def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> PlannerPreview:
-    left = request.capacity - snapshot.existing_count - request.count - request.reserve
-    if left < 0:
-        raise invalid_design(f"Add {-left} slots or reduce the proposed runs or reserve.")
+    left = free_slots(request, snapshot.existing_count)
     runs = request.count - request.centers
     if not snapshot.rows and runs < 2:
         raise invalid_design("Include at least two non-center runs.")
@@ -166,6 +168,9 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
     warnings = [
         "Searches can miss better designs. Power assumes independent runs and the stated noise."
     ]
+    if snapshot.categorical_factors:
+        names = ", ".join(snapshot.categorical_factors)
+        warnings.append(f"Scores assume numeric coding. The plan uses categories for {names}.")
     if request.response_id is not None:
         warnings.append("Only current numeric results count toward prior information.")
     elif snapshot.rows:
