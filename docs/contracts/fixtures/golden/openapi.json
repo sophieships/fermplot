@@ -30883,6 +30883,14 @@
               }
             ]
           },
+          "effects_factor_version_ids": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Effects Factor Version Ids",
+            "type": "object"
+          },
           "experiment_id": {
             "format": "uuid",
             "title": "Experiment Id",
@@ -30973,7 +30981,8 @@
           "condition_kind",
           "runs",
           "kpi",
-          "effects"
+          "effects",
+          "effects_factor_version_ids"
         ],
         "title": "ResultReview",
         "type": "object"
@@ -33106,6 +33115,14 @@
       "ReviewNote": {
         "additionalProperties": false,
         "properties": {
+          "factor_version_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Factor Version Ids",
+            "type": "array"
+          },
           "intent": {
             "enum": [
               "planned",
@@ -33150,6 +33167,7 @@
           }
         },
         "required": [
+          "factor_version_ids",
           "question",
           "intent",
           "narrative"

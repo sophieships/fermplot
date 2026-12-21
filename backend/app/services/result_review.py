@@ -10,6 +10,7 @@ from app.db.database import engine, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import ArtifactVersion
 from app.portable.fermplot.draft import Draft, RunPin, comparison_requests
+from app.portable.fermplot.study import COMPARISON_GUIDANCE
 from app.schemas.artifacts import KpiSpec
 from app.schemas.auth import Principal
 from app.schemas.effects_artifacts import EffectsSpec
@@ -29,6 +30,7 @@ from app.services.study_summary import summary_exclusion
 class _Source:
     kpi: KpiSpec
     effects: EffectsSpec
+    condition_kind: str | None
     original: list[UUID]
     pins: dict[UUID, RunPin]
     draft: Draft | None
@@ -43,7 +45,7 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
             raise Refusal(
                 RefusalKind.INVALID,
                 "invalid_review_draft",
-                message="Choose a version 1 draft created with study.compare().",
+                message=f"Rebuild the draft with study.compare(). {COMPARISON_GUIDANCE}",
             ) from exc
         selection = draft.selection
         if selection.source.experiment_id != request.experiment_id:
@@ -56,6 +58,7 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
         return _Source(
             KpiSpec.model_validate(draft.requests["means"]["spec"]),
             EffectsSpec.model_validate(draft.requests["effects"]["spec"]),
+            selection.condition_kind,
             list(pins),
             pins,
             draft,
@@ -64,12 +67,16 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
 
     saved = read_materialization(db, actor, request.materialization_id)
     version = db.get_one(ArtifactVersion, saved.version_id)
+    manifest = saved.input_manifest
     if version.kind == "kpi:v1" and version.spec.get("by_treatment"):
+        frozen = manifest.selection.get("selection")
+        condition_kind = frozen.get("condition_kind") if isinstance(frozen, dict) else None
         kpi = KpiSpec.model_validate(version.spec)
         effects = EffectsSpec.model_validate(
             comparison_requests(kpi.query.experiment_id, kpi.response_id)["effects"]["spec"]
         )
     elif version.kind == "effects:v1":
+        condition_kind = "planned"
         effects = EffectsSpec.model_validate(version.spec)
         kpi = KpiSpec.model_validate(
             comparison_requests(effects.experiment_id, effects.response_id)["means"]["spec"]
@@ -77,7 +84,6 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
     else:
         raise Refusal(RefusalKind.INVALID, "unsupported_review_kind")
 
-    manifest = saved.input_manifest
     if manifest.selection.get("cohort_complete") is not True:
         raise Refusal(RefusalKind.CONFLICT, "review_selection_incomplete")
     original = TypeAdapter(list[UUID]).validate_python(manifest.selection["resolved_run_ids"])
@@ -92,7 +98,9 @@ def _source(db: Session, actor: Principal, request: DraftReview | SavedReview) -
         for edge in manifest.dependencies
         if edge.response_id == kpi.response_id and edge.run_id and edge.data_revision is not None
     }
-    return _Source(kpi, effects, original, pins, None, list(saved.freshness.reasons))
+    return _Source(
+        kpi, effects, condition_kind, original, pins, None, list(saved.freshness.reasons)
+    )
 
 
 def _changes(source: _Source, study: PreparedStudy) -> list[str]:
@@ -206,6 +214,25 @@ def review_result(actor: Principal, request: DraftReview | SavedReview) -> Resul
             and set(study.resolved_run_ids) != original
         ):
             raise Refusal(RefusalKind.CONFLICT, "review_selection_incomplete")
+        current_kind = (study or current).selection.condition_kind
+        if source.condition_kind != "planned" or current_kind != "planned":
+            can_preview_whole = (
+                source.condition_kind == "planned" and current.selection.condition_kind == "planned"
+            )
+            guidance = (
+                "Only the whole current study has planned conditions for Effects."
+                if can_preview_whole
+                else COMPARISON_GUIDANCE
+            )
+            raise Refusal(
+                RefusalKind.CONFLICT,
+                "review_conditions_unsupported",
+                can_preview_whole=can_preview_whole,
+                message=(
+                    f"The original condition source is {source.condition_kind or 'unknown'}. "
+                    f"The current source is {current_kind or 'unavailable'}. {guidance}"
+                ),
+            )
         loaded = load_effects_artifact(db, actor, source.effects) if study is current else None
 
     kpi = kpi_payload(study, spec) if study else None
@@ -217,7 +244,12 @@ def review_result(actor: Principal, request: DraftReview | SavedReview) -> Resul
         experiment_name=current.experiment_name,
         response_id=spec.response_id,
         response_label=current.responses[0].label,
-        note=ReviewNote(question=draft.question, intent=draft.intent, narrative=draft.narrative)
+        note=ReviewNote(
+            question=draft.question,
+            intent=draft.intent,
+            narrative=draft.narrative,
+            factor_version_ids=draft.selection.factor_version_ids,
+        )
         if draft
         else None,
         changes=_changes(source, current),
@@ -229,6 +261,7 @@ def review_result(actor: Principal, request: DraftReview | SavedReview) -> Resul
         runs=[_run(row, source, included) for row in study.rows] if study else [],
         kpi=kpi,
         effects=effects,
+        effects_factor_version_ids=loaded.factor_version_ids(effects) if loaded and effects else {},
     )
     checked_payload(review.model_dump(mode="json"))
     return review

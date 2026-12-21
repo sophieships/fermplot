@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Run
 from app.portable.fermplot.draft import comparison_requests
+from app.portable.fermplot.study import Study
 from app.schemas.artifacts import KpiSpec
 from tests.analysis_plan_fixtures import effects_artifact_spec
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
@@ -95,6 +96,24 @@ def test_saved_selection_requires_explicit_whole_study_preview(study):
     assert whole.json()["effects"] == study.effects()
     assert whole.json()["kpi"]["eligible_count"] == 4
 
+    matrix = study.client.get(study.root + "/export", params={"representation": "matrix"})
+    assignments = []
+    for row in Study.model_validate_json(matrix.content).matrix.rows:
+        if row.unit and str(row.id) in selected:
+            cell = {"unit_id": str(row.unit.id), "factor_id": str(row.unit.conditions[0].factor_id)}
+            assignments.append(
+                {**cell, "kind": "recorded", "value_numeric": "10", "provenance": "Log"}
+            )
+            assignments.append({**cell, "kind": "planned", "clear": True})
+    study.write("PUT", "/conditions", {"assignments": assignments})
+    refused = study.client.post("/api/artifacts/review", json=body)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "review_conditions_unsupported"
+    assert refused.json()["detail"]["can_preview_whole"] is True
+    whole = study.client.post("/api/artifacts/review", json={**body, "whole_current": True})
+    assert whole.json()["kpi"]["eligible_count"] == 2
+    assert whole.json()["condition_kind"] == "planned"
+
 
 def test_stale_input_withholds_fit_but_shows_remaining_evidence(study):
     study.refresh(study.run_ids)
@@ -111,3 +130,72 @@ def test_stale_input_withholds_fit_but_shows_remaining_evidence(study):
     changed = next(row for row in review["runs"] if row["exclusion"] == "stale")
     assert changed["run_id"] == str(study.run_ids[0])
     assert "Run data" in changed["changes"]
+
+
+def test_review_cannot_switch_condition_source_when_a_partial_plan_appears(study):
+    study.refresh(study.run_ids)
+    matrix = study.client.get(study.root + "/export", params={"representation": "matrix"})
+    draft = Study.model_validate_json(matrix.content).compare(
+        study.effects()["response_id"], question="Compare the planned levels"
+    )
+    body = {"experiment_id": str(study.experiment_id), "draft_json": draft.model_dump_json()}
+    cells = [
+        {"unit_id": item["unit_id"], "factor_id": item["factor_id"]}
+        for item in study.client.get(study.root + "/conditions").json()["assignments"]
+    ]
+    study.write(
+        "PUT",
+        "/conditions",
+        {
+            "assignments": [
+                {**cell, "kind": "recorded", "value_numeric": level, "provenance": "Log"}
+                for cell, level in zip(cells, ("10", "10", "2", "2"), strict=True)
+            ]
+            + [{**cell, "kind": "planned", "clear": True} for cell in cells]
+        },
+    )
+    changed = study.client.post("/api/artifacts/review", json=body)
+    assert changed.status_code == 409, changed.text
+    assert changed.json()["detail"]["can_preview_whole"] is False
+    assert "Group by factor" in changed.json()["detail"]["message"]
+
+    spec = draft.requests["means"]["spec"]
+    saved = _detail(study, _created_artifact(study, spec))["head_materialization"]
+    study.write(
+        "PUT",
+        "/conditions",
+        {"assignments": [{**cells[0], "kind": "planned", "value_numeric": "2"}]},
+    )
+    recorded = study.client.get(
+        study.root + "/export", params={"representation": "matrix", "condition_kind": "recorded"}
+    )
+    exported = Study.model_validate_json(recorded.content)
+    with pytest.raises(ValueError, match="planned conditions"):
+        exported.compare(draft.selection.response_id, question="Compare the recorded levels")
+
+    for whole in (False, True):
+        result = study.client.post(
+            "/api/artifacts/review",
+            json={"materialization_id": saved["id"], "whole_current": whole},
+        )
+        assert result.status_code == 409, result.text
+        assert result.json()["detail"]["code"] == "review_conditions_unsupported"
+        message = result.json()["detail"]["message"]
+        assert "original condition source is recorded" in message
+        assert "current source is planned" in message
+
+    control = study.client.post("/api/artifacts/review", json=body)
+    assert control.json()["kpi"]["eligible_count"] == 1
+    unpinned = json.loads(body["draft_json"])
+    del unpinned["selection"]["condition_kind"]
+    result = study.client.post(
+        "/api/artifacts/review", json={**body, "draft_json": json.dumps(unpinned)}
+    )
+    assert result.status_code == 422
+    assert "planned conditions" in result.json()["detail"]["message"]
+
+    study.write("POST", f"/runs/{study.run_ids[-1]}/unassign", {"reason": "Wrong execution"})
+    missing = study.client.post("/api/artifacts/review", json={"materialization_id": saved["id"]})
+    assert missing.status_code == 409, missing.text
+    assert missing.json()["detail"]["code"] == "review_conditions_unsupported"
+    assert missing.json()["detail"]["can_preview_whole"] is False

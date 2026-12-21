@@ -134,6 +134,7 @@ export function ReviewRuns({ review }: { review: ResultReview }) {
           target={{
             runId: history.run_id,
             runName: history.name,
+            reviewedExecutionId: history.analysis_run_id,
             responseId: review.response_id,
             responseLabel: review.response_label,
           }}

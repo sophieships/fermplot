@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
+import { z } from 'zod';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,11 +13,18 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { type ArtifactMaterializationRead, checkResult } from '@/lib/api/endpoints/artifacts';
+import { isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
 import { dynamic } from '@/lib/dynamic';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const Comparison = dynamic(() => import('./result-comparison'), {
   loading: () => <div role="status">Loading comparison…</div>,
+});
+
+const WholeStudyOffer = z.object({
+  code: z.literal('review_conditions_unsupported'),
+  can_preview_whole: z.literal(true),
 });
 
 type Source =
@@ -106,6 +114,13 @@ function ReviewDialog({ source, workspaceId }: { source: Source; workspaceId: st
         )}
         {review.isFetching && <div role="status">Checking the current study…</div>}
         {review.error && <LoadError error={review.error} onRetry={() => void review.refetch()} />}
+        {!whole &&
+          isAPIError(review.error) &&
+          problemDetail(review.error.body, WholeStudyOffer) && (
+            <Button size="sm" variant="outline" onClick={() => setWhole(true)}>
+              Preview whole current study
+            </Button>
+          )}
         {!review.error && review.data && (
           <Comparison
             review={review.data}

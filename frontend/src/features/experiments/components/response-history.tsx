@@ -37,6 +37,7 @@ export type ResponseHistoryTarget = {
   runName: string;
   responseId: string;
   responseLabel: string;
+  reviewedExecutionId?: string | null;
 };
 
 function publicationLabel({ publication }: ResponseHistoryEntry): string {
@@ -45,7 +46,7 @@ function publicationLabel({ publication }: ResponseHistoryEntry): string {
   return ` · Published · stale: ${publication.freshness_reasons.map((code) => (Object.hasOwn(FRESHNESS_REASON_LABELS, code) ? FRESHNESS_REASON_LABELS[code] : 'unknown reason')).join(', ')}`;
 }
 
-function executionLabel(entry: ResponseHistoryEntry): string {
+function executionLabel(entry: ResponseHistoryEntry, reviewedId?: string | null): string {
   const science = entry.science;
   const display =
     'output_unit' in science
@@ -54,7 +55,8 @@ function executionLabel(entry: ResponseHistoryEntry): string {
           dimensionless: science.spec.output.dimensionless,
         })
       : balanceDisplay(science.scalar);
-  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
+  const label = entry.analysis_run_id === reviewedId ? 'Reviewed · ' : '';
+  return `${label}${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
 }
 
 function changeLabel(path: string): string {
@@ -177,18 +179,27 @@ export function ResponseHistory({
   const register = useAnalysisChoices(
     entries.some(({ science }) => 'choices' in science && Boolean(science.choices?.length))
   );
-  const from = chosen?.from ?? entries[1]?.analysis_run_id ?? '';
-  const to = chosen?.to ?? entries[0]?.analysis_run_id ?? '';
   const choices = [
     ...new Map(
       [...pinnedEntries, ...entries].map((entry) => [entry.analysis_run_id, entry])
     ).values(),
   ];
-  function page(nextOffset: number) {
+  const reviewedId = target.reviewedExecutionId;
+  const reviewed = entries.find((entry) => entry.analysis_run_id === reviewedId);
+  const latest = offset === 0 ? entries[0] : pinnedEntries[0];
+  const to = chosen?.to ?? latest?.analysis_run_id ?? '';
+  const baseline = reviewedId && reviewedId !== to ? reviewed : entries[1];
+  const from = chosen?.from ?? baseline?.analysis_run_id ?? '';
+  function pin(pair: { from: string; to: string }) {
     setPinnedEntries(
-      choices.filter((entry) => entry.analysis_run_id === from || entry.analysis_run_id === to)
+      choices.filter(
+        (entry) => entry.analysis_run_id === pair.from || entry.analysis_run_id === pair.to
+      )
     );
-    setChosen({ from, to });
+    if (pair.from) setChosen(pair);
+  }
+  function page(nextOffset: number) {
+    pin({ from, to });
     setOffset(nextOffset);
   }
   const diff = useQuery({
@@ -265,15 +276,21 @@ export function ResponseHistory({
                 history.data && (
                   <>
                     <p className="text-muted-foreground text-sm">
+                      {reviewedId && 'Live history · '}
                       {history.data.total} retained executions
                     </p>
+                    {reviewedId && !reviewed && (
+                      <p role="status" className="text-sm break-all">
+                        Reviewed execution {reviewedId} is not on this page.
+                      </p>
+                    )}
                     {!entries.length && (
                       <p className="text-sm">No successful execution has been retained.</p>
                     )}
                     <ol className="space-y-2">
                       {entries.map((entry) => (
                         <li key={entry.analysis_run_id} className="rounded-md border p-3 text-sm">
-                          <p>{executionLabel(entry)}</p>
+                          <p>{executionLabel(entry, reviewedId)}</p>
                           {entry.value_change && (
                             <p className="text-muted-foreground mt-1 text-xs">
                               Changed · {valueChangeDetail(entry.value_change)}
@@ -369,7 +386,7 @@ export function ResponseHistory({
                   </>
                 )
               )}
-              {choices.length > 1 && (
+              {choices.length > 1 && from && (
                 <section aria-label="Compare executions" className="space-y-4 border-t pt-4">
                   <h3 className="text-sm font-medium">Compare exact results</h3>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -379,11 +396,11 @@ export function ResponseHistory({
                         <select
                           className={`${designSelectClass} w-full min-w-0`}
                           value={side === 'from' ? from : to}
-                          onChange={(event) => setChosen({ from, to, [side]: event.target.value })}
+                          onChange={(event) => pin({ from, to, [side]: event.target.value })}
                         >
                           {choices.map((entry) => (
                             <option key={entry.analysis_run_id} value={entry.analysis_run_id}>
-                              {executionLabel(entry)}
+                              {executionLabel(entry, reviewedId)}
                             </option>
                           ))}
                         </select>

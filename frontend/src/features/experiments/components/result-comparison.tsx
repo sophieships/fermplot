@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { z } from 'zod';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,9 +16,11 @@ import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { decimalKey } from '@/lib/level-order';
 import { KPI_STATISTIC_LABELS, kpiUnit } from '@/lib/render/kpi-rendering';
 import { humanizeCode } from '@/lib/status';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { UuidSchema } from '@/lib/validation/common.schema';
 import { percent } from '../lib/effects-display';
 import { EffectsView } from './results-effects';
 import { ReviewRuns } from './review-runs';
@@ -31,28 +34,92 @@ function fitted(response: ResponseEffects | null) {
   return fit && 'cells' in fit ? fit : null;
 }
 
-function citationText(part: Citation, review: ResultReview) {
-  const { kpi, effects } = review;
-  const key = JSON.stringify(part.levels);
-  const matches =
-    part.request === 'means'
-      ? kpi?.treatments
-          ?.filter((row) => JSON.stringify(row.levels.map((item) => item.level)) === key)
-          .map((row) => row[part.field])
-      : fitted(effects)
-          ?.cells.filter((row) => JSON.stringify(row.levels) === key)
-          .map((row) => row[part.field]);
-  if (review.whole_current || matches?.length !== 1 || matches[0] == null) return 'Unresolved';
-  const unit =
-    part.field === 'units' || part.field === 'eligible_count'
-      ? null
-      : part.request === 'means'
-        ? kpi?.unit_symbol
-        : effects?.output_unit?.symbol;
-  return formatMeasurement(matches[0], unit);
+function treatmentKey(
+  versions: string[],
+  levels: (string | { center: string; unit: string | null })[]
+) {
+  if (
+    !versions?.length ||
+    versions.length !== levels.length ||
+    new Set(versions).size !== versions.length
+  )
+    return null;
+  const pairs = versions.map((id, i) => [id, levels[i]] as const);
+  return JSON.stringify(pairs.sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function indexRows<T>(rows: T[], keyOf: (row: T) => string | null) {
+  const index = new Map<string, T | null>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (key) index.set(key, index.has(key) ? null : row);
+  }
+  return index;
+}
+
+function meansIndex(kpi: Kpi | null) {
+  return indexRows(kpi?.treatments ?? [], ({ levels }) =>
+    treatmentKey(
+      levels.map((item) => item.factor_version_id),
+      levels.map((item) => item.level)
+    )
+  );
+}
+
+function effectsIndex(effects: ResponseEffects | null, versions: Record<string, string>) {
+  const fit = fitted(effects);
+  return indexRows(fit?.cells ?? [], ({ levels }) => {
+    if (!fit || !versions || !fit.factors.every((name) => Object.hasOwn(versions, name)))
+      return null;
+    let i = 0;
+    const values = fit.factors.map((name) => {
+      const coding = fit.factor_coding[name];
+      return coding.kind === 'categorical'
+        ? levels[i++]
+        : { center: decimalKey(coding.center), unit: coding.unit };
+    });
+    return i === levels.length
+      ? treatmentKey(
+          fit.factors.map((name) => versions[name]),
+          values
+        )
+      : null;
+  });
+}
+
+function changedValue<T>(
+  saved: Map<string, T | null>,
+  current: Map<string, T | null>,
+  value: (row: T) => number | null
+) {
+  for (const [key, row] of saved) {
+    const match = current.get(key);
+    if (row && match && formatMeasurementValue(value(row)) !== formatMeasurementValue(value(match)))
+      return true;
+  }
+  return false;
 }
 
 function DraftNote({ note, review }: { note: Note; review: ResultReview }) {
+  const { kpi, effects } = review;
+  const means = meansIndex(kpi);
+  const estimates = effectsIndex(effects, review.effects_factor_version_ids);
+
+  function citationText(part: Citation) {
+    const key = treatmentKey(note.factor_version_ids, part.levels);
+    if (review.whole_current || !key) return 'Unresolved';
+    const value =
+      part.request === 'means' ? means.get(key)?.[part.field] : estimates.get(key)?.[part.field];
+    if (value == null) return 'Unresolved';
+    const unit =
+      part.field === 'units' || part.field === 'eligible_count'
+        ? null
+        : part.request === 'means'
+          ? kpi?.unit_symbol
+          : effects?.output_unit?.symbol;
+    return formatMeasurement(value, unit);
+  }
+
   return (
     <section className="space-y-2 border-l-2 pl-4 text-sm wrap-anywhere">
       <h3 className="font-medium">
@@ -67,7 +134,7 @@ function DraftNote({ note, review }: { note: Note; review: ResultReview }) {
         ) : (
           <div key={index} className="font-mono text-xs">
             Current {part.request === 'means' ? 'run summary' : 'Effects'} ·{' '}
-            {part.levels.join(' / ')} · {humanizeCode(part.field)} · {citationText(part, review)}
+            {part.levels.join(' / ')} · {humanizeCode(part.field)} · {citationText(part)}
           </div>
         )
       )}
@@ -278,32 +345,21 @@ export default function ResultComparison({
   const savedEffects =
     original?.kind === 'effects:v1' ? (original.response as ResponseEffects) : null;
   const { kpi, effects } = review;
+  const savedVersions =
+    savedEffects &&
+    z
+      .record(z.string(), UuidSchema)
+      .safeParse(saved?.input_manifest.selection.effects_factor_version_ids).data;
   const changed =
     !review.whole_current &&
-    ((savedKpi &&
-      kpi &&
-      savedKpi.treatments?.some((row) => {
-        const match = kpi.treatments?.find(
-          (current) =>
-            current.levels.length === row.levels.length &&
-            current.levels.every(
-              (item, index) =>
-                item.factor_version_id === row.levels[index].factor_version_id &&
-                item.level === row.levels[index].level
-            )
-        );
-        return match && match.value !== row.value;
-      })) ||
+    ((savedKpi && changedValue(meansIndex(savedKpi), meansIndex(kpi), (row) => row.value)) ||
       (savedEffects &&
-        effects &&
-        JSON.stringify(fitted(savedEffects)?.factors) ===
-          JSON.stringify(fitted(effects)?.factors) &&
-        fitted(savedEffects)?.cells.some((row) => {
-          const match = fitted(effects)?.cells.find(
-            (current) => JSON.stringify(current.levels) === JSON.stringify(row.levels)
-          );
-          return match && match.estimate !== row.estimate;
-        })));
+        savedVersions &&
+        changedValue(
+          effectsIndex(savedEffects, savedVersions),
+          effectsIndex(effects, review.effects_factor_version_ids),
+          (row) => row.estimate
+        )));
   return (
     <div className="min-w-0 space-y-5 text-sm wrap-anywhere">
       <div>

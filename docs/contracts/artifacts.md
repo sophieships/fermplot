@@ -22,14 +22,42 @@ The draft contains a question, author intent, text and citations, selection reco
 fixed requests. Its optional replicate declarations describe what the author saw. They do
 not set the study design. The server accepts up to 256 KiB of draft JSON.
 
+A draft must pin `selection.condition_kind` to `planned`. Without an explicit selection,
+`Study.compare` accepts a matrix with planned assignments. It refuses recorded selections
+and matrices without planned assignments. Rebuild older drafts that lack this field.
+
+Effects always uses the planned design. Review reads a saved treatment statistic's original
+condition source from its frozen selection, even when missing runs prevent replay.
+A recorded or unknown original source prevents review in either scope. A current selection
+without planned conditions also returns `409 review_conditions_unsupported`.
+
+The refusal sets `detail.can_preview_whole` to true only when the original source was planned and the
+whole current study still has planned conditions. The reviewer can then explicitly request
+`whole_current`. The Results summary supports recorded conditions separately.
+
 One read-only snapshot supplies the treatment statistic and the inputs to Effects. A saved
 statistic keeps its block and role limits. The fit uses the whole current study. When run
 membership differs, the default preview keeps the original selection for the statistic and
 omits the fit. Missing runs prevent replay. An explicit `whole_current` request previews
 today's membership separately.
 
-A draft carries no original computed values. Each citation
-needs a single matching treatment in the requested result. A review creates no saved evidence.
+A draft carries no original computed values. For a planned categorical design with one
+version per factor, the draft records immutable factor version IDs in export order. Each citation pairs its levels
+with those IDs and must identify exactly one treatment in the requested result, regardless
+of factor order. Missing or ambiguous mappings display “Unresolved.”
+
+Saved means carry version IDs on each treatment. The Effects manifest and the current
+review map each fitted factor name to the planned version pinned by its fitted runs.
+If those runs use different versions of a factor, the mapping omits that factor and the
+fit cannot be matched. The value change badge compares displayed means or estimates
+only for unique matches on the same versions and categorical levels. Numerically coded
+Effects factors must also match on the fitted center and its unit. A review creates no
+saved evidence.
+
+Response history opens a separate live read. It marks the reviewed execution by
+`analysis_run_id` and includes it in the default comparison even when values match.
+If that execution is outside the page, history identifies the missing ID and waits
+for its page before comparing.
 
 ### Canonical JSON and freshness
 

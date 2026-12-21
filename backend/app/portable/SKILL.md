@@ -25,7 +25,7 @@ only some of the columns still supports inspection.
 6. In the experiment’s Results tab, choose **Open analysis draft** and select the JSON file.
 7. Check the original run set, the treatment values and the replicate declarations.
 
-Keep answers and run subsets out of requests. Use **Check this result** where available
+Keep answers and run subsets out of requests. Use **Check this result**
 to verify the condition source and run selection together. Each request sent separately
 to `POST /api/artifacts/preview` reads live data. If planned assignments disappear,
 the means preview can use recorded values. Effects always uses the planned design.
@@ -58,7 +58,7 @@ draft.write("draft.json")
 A run mean counts each eligible run once. For Effects, runs declared in one replicate group contribute one independent unit.
 Check the fitted interval before claiming a difference. Report a withheld fit and its reason.
 
-The matrix identifies the plan. The Effects preview supplies its scale, choices and uncertainty.
+The matrix identifies the plan. The Effects result in the review supplies its scale, choices and uncertainty.
 The default intent is exploratory. Use `intent="planned"` only with an active analysis plan
 and after confirming that the original plan named the comparison.
 

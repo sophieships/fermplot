@@ -23,6 +23,7 @@ class SavedReview(Closed):
 
 
 class ReviewNote(Closed):
+    factor_version_ids: list[UUID]
     question: str
     intent: Literal["planned", "exploratory"]
     narrative: list[Paragraph]
@@ -60,3 +61,4 @@ class ResultReview(Closed, ResponseModel):
     runs: list[ReviewRun]
     kpi: KpiPayload | None
     effects: ResponseEffects | None
+    effects_factor_version_ids: dict[str, UUID]
