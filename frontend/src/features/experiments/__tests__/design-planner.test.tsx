@@ -262,7 +262,7 @@ it('distinguishes lost model rank, missing power, partial precision and unavaila
     'Unavailable',
   ]);
   await user.click(screen.getByText('Efficiency lower bounds'));
-  expect(screen.getByText(/Shared pool of 6 settings/)).toBeVisible();
+  expect(screen.getByText(/Shared pool of 6 settings.*fixed \(centers\)/)).toBeVisible();
   expect(screen.getByText('≥ 99.9%')).toBeVisible();
   await user.click(within(rows[1]).getByRole('radio'));
   await user.keyboard('{ArrowDown}');

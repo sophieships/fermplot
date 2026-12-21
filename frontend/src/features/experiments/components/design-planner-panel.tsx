@@ -249,7 +249,8 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
     experiment.id,
     null,
     experiment.record_revision,
-    active && followUp && !!definitions.data
+    active && followUp && !!definitions.data,
+    { keepOnRevisionChange: true }
   );
   const queries = followUp ? [definitions, catalog, plan, selection] : [definitions, catalog, plan];
   function refresh() {
@@ -268,12 +269,12 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
   )
     return <p role="status">Loading planner…</p>;
   const planned = followUp ? selection.data!.data : [];
-  if (
-    followUp &&
-    (selection.data!.etag !== experimentEtag(experiment) ||
-      planned.length !== experiment.planned_unit_count)
-  )
-    return <RefreshDesign refresh={refresh} />;
+  const unitsCurrent =
+    !followUp ||
+    (!selection.isPlaceholderData &&
+      selection.data?.etag === experimentEtag(experiment) &&
+      planned.length === experiment.planned_unit_count);
+  if (followUp && !planned.length) return <RefreshDesign refresh={refresh} />;
   const { factors: activeFactors, total } = definitions.data.data;
   const axes = activeFactors.filter(({ kind }) => kind === 'numeric');
   const categories = activeFactors.filter(({ kind }) => kind === 'categorical');
@@ -353,6 +354,7 @@ export default function DesignPlannerPanel({ experiment, active }: Props) {
       active={active}
       planned={planned}
       consistent={
+        unitsCurrent &&
         definitions.data.etag === experimentEtag(experiment) &&
         plan.data.etag === definitions.data.etag
       }
