@@ -507,14 +507,17 @@ scientist’s access, reload the comparison inputs and verify the digest under
 the run, pilot plan and catalog locks. Check capacity again with the reviewed
 reserve. A missing ETag gives 428 and a stale ETag gives 412.
 
-Changed inputs give `409 inputs_changed`. A stale comparison carries no retry delay.
-Concurrent changes during an Effects capture retain its `Retry-After`
-header. Review a fresh comparison in either case.
+Changed inputs give `409 inputs_changed` with no retry delay. This includes
+changes detected while verifying prior Effects results or the catalog epoch.
+Review a fresh comparison before saving. A busy command can still be retried.
 
 The preview warns when adoption replaces an explicit model selection
-with all active factors. It names newly included factors and identifies
-numeric axes that change from category comparisons to numeric coding.
-The saved decision retains those warnings.
+with all active factors. It names newly included factors and shows changes
+to the model family or selected interaction. It identifies numeric axes
+that switch from explicit categories or automatic coding to numeric coding.
+Automatic coding can depend on the design and model. Pinning a numeric
+axis can therefore change the interpretation even without an earlier
+coding declaration. The saved decision retains those warnings.
 
 One transaction appends unbound independent treatments in execution order,
 writes the exact planned values and block, and saves the

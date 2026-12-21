@@ -69248,26 +69248,6 @@
                         "detail": {
                           "properties": {
                             "code": {
-                              "const": "scientific_catalogue_changed",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
                               "const": "inputs_changed",
                               "type": "string"
                             }
@@ -69303,8 +69283,7 @@
                                       "experiment_not_editable",
                                       "inputs_changed",
                                       "prepared_cohort_incomplete",
-                                      "prepared_cohort_over_capacity",
-                                      "scientific_catalogue_changed"
+                                      "prepared_cohort_over_capacity"
                                     ]
                                   }
                                 }

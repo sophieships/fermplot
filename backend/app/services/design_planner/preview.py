@@ -190,16 +190,7 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         proposals, baseline, warnings = _numeric_proposals(
             request, snapshot, prior, blocks, center_allowed
         )
-    if snapshot.categorical_factors:
-        names = ", ".join(snapshot.categorical_factors)
-        warnings.append(
-            f"Adoption switches to numeric coding. The plan uses categories for {names}."
-        )
-    if snapshot.added_model_factors is not None:
-        message = "Adoption replaces the selected model factors with all active factors."
-        if snapshot.added_model_factors:
-            message += f" The model will include {', '.join(snapshot.added_model_factors)}."
-        warnings.append(message)
+    warnings.extend(snapshot.adoption_warnings)
     ids = request.factor_ids()
     missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
     return PlannerPreview(
@@ -242,7 +233,6 @@ def _numeric_proposals(
     original = [row.values for row in snapshot.rows if not row.center]
     warnings = [
         "Searches can miss better designs. Power assumes independent runs and the stated noise.",
-        "Use numeric coding to reproduce these scores. Effects can default to categories.",
     ]
     if request.response_id is not None:
         warnings.append("Only current numeric results count toward prior information.")

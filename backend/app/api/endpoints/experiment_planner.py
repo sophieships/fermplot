@@ -134,7 +134,6 @@ def size_initial_design(
             coded_refusal("prepared_cohort_incomplete"),
             coded_refusal("prepared_cohort_over_capacity"),
             coded_refusal("experiment_capacity_exceeded", limit=INTEGER),
-            coded_refusal("scientific_catalogue_changed"),
             coded_refusal("inputs_changed"),
         ),
         **refusal_responses(
