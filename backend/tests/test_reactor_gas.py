@@ -233,6 +233,29 @@ def test_an_outlet_with_no_conserved_gas_left_is_refused_at_that_time():
 
 
 @pytest.mark.reference
+@pytest.mark.parametrize(
+    ("basis", "oxygen", "co2", "nitrogen", "water", "rates"),
+    [
+        (DRY, 15.00, 5.07, 79.93, None, (0.04, 0.0507)),
+        (WET, 16.00, 0.12, 80.54, 3.34, (0.03, 0.0012)),
+    ],
+)
+def test_outlet_percentages_totaling_one_hundred_survive_conversion(
+    basis, oxygen, co2, nitrogen, water, rates
+):
+    inlet = line(oxygen=0.19, carbon_dioxide=0, inert=nitrogen / 100)
+    out = outlet(
+        basis,
+        flat(oxygen / 100),
+        flat(co2 / 100),
+        inert_gas=InertGas.NITROGEN,
+        inert=flat(nitrogen / 100),
+        water=None if water is None else flat(water / 100),
+    )
+    assert per_hour(totals([inlet], out)) == pytest.approx(rates)
+
+
+@pytest.mark.reference
 @pytest.mark.parametrize("path", ["lines.air", "outlet"])
 @pytest.mark.parametrize("flow_basis", [DRY, WET])
 def test_a_wet_composition_that_sums_above_one_is_refused(path, flow_basis):

@@ -113,7 +113,7 @@ class _Stream:
                 )
         fraction_water = water if self.fraction_basis is GasBasis.WET else None
         fraction_sum = math.fsum((oxygen, carbon_dioxide, inert, fraction_water or 0.0))
-        if fraction_sum > 1:
+        if fraction_sum > 1 + math.ulp(1.0):
             return GasFractionRefusal(RefusalReason.OUT_OF_RANGE, time_hours=time, path=path)
 
         dry_share = None if water is None else 1 - water
@@ -122,7 +122,7 @@ class _Stream:
         if self.flow_basis is not self.fraction_basis:
             assert dry_share is not None
             to_flow_basis = dry_share if self.flow_basis is GasBasis.WET else 1 / dry_share
-        conserved = 1 - fraction_sum if self.inert is None else inert
+        conserved = max(0.0, 1 - fraction_sum) if self.inert is None else inert
         return _FlowFractions(
             oxygen * to_flow_basis,
             carbon_dioxide * to_flow_basis,

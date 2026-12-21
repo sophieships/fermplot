@@ -11,7 +11,7 @@ Gas exchange produces two signed cumulative series in grams:
 
 Negative steps (net O₂ release or net CO₂ uptake) are preserved without clipping and reported in `oxygen_given_back` and `carbon_dioxide_taken_up` spans.
 
-**Respiratory quotient (`RQ`):** ratio of net molar CO₂ release to net molar O₂ uptake over an interval. Nonpositive net O₂ uptake over the interval returns `non_positive_consumption`. For displayed off-gas RQ series, `off_gas_oxygen_drop:v2` requires the flow-weighted dry inlet O₂ fraction minus the dry outlet O₂ fraction to be at least `0.05` percentage points. The inlet fraction is total inlet O₂ molar flow divided by total dry inlet molar flow. If a wet stream lacks the water measurement needed for this comparison, its exchange rates can still be reported when the flow method permits them, and displayed RQ returns `gas_basis_unresolved`. `off_gas_mass_basis_tolerance:v1` flags a controller-reported RQ within `1%` relative tolerance of the molar RQ scaled by `44.01 / 32.00` (indicating a mass-basis RQ).
+**Respiratory quotient (`RQ`):** ratio of net molar CO₂ release to net molar O₂ uptake over an interval. Nonpositive net O₂ uptake over the interval returns `non_positive_consumption`. For displayed off-gas RQ series, `off_gas_oxygen_drop:v2` requires the flow-weighted dry inlet O₂ fraction minus the dry outlet O₂ fraction to be at least `0.05` percentage points. The inlet fraction is total inlet O₂ molar flow divided by total dry inlet molar flow. If a wet stream declares no water channel, its exchange rates can still be reported when the flow method permits them, and displayed RQ returns `gas_basis_unresolved`. `off_gas_mass_basis_tolerance:v1` flags a controller-reported RQ within `1%` relative tolerance of the molar RQ scaled by `44.01 / 32.00` (indicating a mass-basis RQ).
 
 ## Input forms
 
@@ -37,7 +37,9 @@ y_dry = y_wet / (1 − w)          y_wet = (1 − w) · y_dry
 
 Water mole fractions are never inferred from vapor pressure or humidity. A basis mismatch without a measured water fraction returns `gas_basis_unresolved`.
 
-Each inlet and outlet composition is checked on its declared fraction basis. The sum of O₂, CO₂, any inert fraction used by the outlet-flow method, and any water measured for wet fractions must be at most 1. This is equivalent to checking the sum on the flow basis after conversion. A water series declared for a wet stream participates in the shared clock, including when outlet flow is measured or inferred by inert ratio.
+Each inlet and outlet composition is checked on its declared fraction basis. The sum of O₂, CO₂, any inert fraction used by the outlet-flow method, and any water measured for wet fractions must be at most 1. Percentage conversion can round a total of 100% to the next binary64 value above 1. The sum check accepts that one-step excess and treats the remainder as zero. Individual fractions must still be in range.
+
+The sum check needs every declared water reading for wet fractions. That series participates in the shared clock even with measured or inert-ratio outlet flow. Missing coverage or excessive gaps therefore limit exchange rates and closures.
 
 ## Outlet flow and exchange rates
 
