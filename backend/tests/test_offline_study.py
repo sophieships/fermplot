@@ -127,6 +127,19 @@ def test_draft_keeps_planned_factor_version_and_replicate_declarations(export, t
     }
 
 
+def test_citing_a_default_export_explains_how_to_include_planned_columns(export):
+    make, response, _ = export
+    snapshot = make()
+    matrix = project_matrix(snapshot.matrix.model_copy(update={"selection": PreparedSelection()}))
+    data = snapshot.model_copy(update={"matrix": matrix}).model_dump_json()
+    study = Study.model_validate_json(data)
+    draft = study.compare(response.id, question="A or B?", narrative=["Compare both means."])
+    assert not draft.selection.factor_version_ids
+    citation = MeanCitation(request="means", field="value", levels=["A"])
+    with pytest.raises(ValueError, match="condition_kind=planned"):
+        study.compare(response.id, question="A or B?", narrative=[citation])
+
+
 def test_comparison_uses_all_planned_columns_in_export_order(export, tmp_path, monkeypatch, capsys):
     make, response, _ = export
     snapshot = make()

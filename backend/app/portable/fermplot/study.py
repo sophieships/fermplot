@@ -267,6 +267,10 @@ class Study(BaseModel):
         }
         if page.condition_kind == "recorded" or not planned:
             raise ValueError(COMPARISON_GUIDANCE)
+        if page.condition_kind is None and any(
+            not isinstance(item, str) for item in narrative or []
+        ):
+            raise ValueError("To cite treatments, export again with condition_kind=planned.")
         columns = self.matrix.factor_columns
         versions = [column.factor_version_id for column in columns]
         if page.condition_kind == "planned" or page.factor_version_ids is not None or columns:
