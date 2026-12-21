@@ -38,6 +38,24 @@ def compare(name, api, expected):
 
 def mutations():
     record = capture("center")
+    raw, observed, certificate = packet(record)
+    # Keep the fit, source and certificate fixed while changing one receipt field.
+    for name, pos, value in [
+        ("revision", 0, "old"), ("response", 1, "other"), ("side", 3, "lower"),
+        ("planned unit", 26, "other"), ("planned level", 27, "7"),
+        ("matrix intercept", 33, "2"), ("centered response", 43, "100"),
+    ]:
+        fields = observed.split()
+        fields[pos] = value
+        check(name, (raw, " ".join(fields), certificate), "reject")
+    check("center not passing", (raw, observed.replace("pass pass", "violation pass"), certificate),
+          "withheld mismatch")
+    model = certificate[len(raw):].split()
+    model[0] = "0"
+    check("invalid inverse scale", (raw, observed, raw + " ".join(model)), "withheld reject")
+    completed = deepcopy(record)
+    completed["source"]["runs"][0]["status"] = "completed"
+    check("completed home run", packet(completed), "verified")
     for name, key, value in [
         ("wrong scale", "scale", "log"), ("wrong confidence", "confidence", "0.9"),
         ("other convention", "convention", 1), ("wrong model", "model", "main_effects"),

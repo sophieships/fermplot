@@ -59,7 +59,7 @@ def _scalar(cell, run, spec, pilot, digests):
 
 
 def snapshot(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict:
-    """Read one active study in a fresh repeatable-read transaction or raise ValueError."""
+    """Read one active study using the caller’s transaction."""
 
     def scoped(table, **fields):
         return select(table).filter_by(workspace_id=workspace_id, experiment_id=experiment_id, **fields)

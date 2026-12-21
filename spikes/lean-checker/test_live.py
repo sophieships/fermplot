@@ -29,16 +29,20 @@ def _source(study):
 
 def _observe(monkeypatch):
     trace = {}
+    fitted = None
     prepare, fit = read.prepare_effects_design, read.fit_effects_design
 
     def admit(*args, **kwargs):
+        assert "members" not in trace
         design = prepare(*args, **kwargs)
         trace["members"] = {u.unit_id: [str(r.id) for r in u.runs] for u in design.units}
         return design
 
     def measure(selection, values, *args, **kwargs):
+        nonlocal fitted
+        assert fitted is None
         answer = fit(selection, values, *args, **kwargs)
-        p = answer.predictor
+        p = fitted = answer.predictor
         trace.update(
             units=[(u.unit_id, u.levels, v) for u,v in zip(selection.units,values,strict=True)],
             matrix=p.fit.x.tolist(), centered=p.fit.y.tolist(), origin=p.fit.origin,
@@ -51,7 +55,8 @@ def _observe(monkeypatch):
 
     def evaluate(predictor, limits, setting, *, half_widths, execution_block):
         constraint, = limits
-        assert predictor is constraint.predictor and execution_block is None
+        assert predictor is fitted is constraint.predictor
+        assert execution_block is None and "applied" not in trace
         trace.update(applied=constraint.limit.model_dump(mode="json"),
                      widths=dict(half_widths), values=dict(setting), critical=constraint.critical)
         return equipment_check(predictor, limits, setting, half_widths=half_widths, execution_block=None)
