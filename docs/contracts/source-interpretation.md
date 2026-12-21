@@ -40,7 +40,6 @@ A **source profile** pairs a grammar-1 layout profile with optional channel rule
 - Approved profiles match incoming uploads by layout fingerprint; a sole match preselects in upload review.
 - Staged multi-run files can be inspected, previewed, and split into per-run sources atomically before ingestion.
 
-
 ## Specified-schema uploads
 
 [The export format](../../backend/docs/UPLOAD.md#specified-schema-for-scripted-exports) is an opt-in
@@ -50,10 +49,10 @@ code and a compatible catalog unit symbol or controlled alias bind exactly, with
 Duplicate headers, repeated metrics, missing or incompatible units and ambiguous names block upload.
 
 A suggested correction needs a click. A unique capitalization difference such as `pH` for
-`ph` qualifies even for a short metric code. For other typos, the shorter spelling must have
-at least four characters. Allow one insertion, deletion, substitution or adjacent transposition,
-or two when both spellings have at least ten characters. Keep short tokens, numbers and setpoint
-roles intact. A tie between metrics gives no recommendation.
+`ph` qualifies even for a short metric code. Other corrections can change one alphabetic word
+of at least four letters. Allow one insertion, deletion, substitution or adjacent transposition,
+or two when both words have at least ten letters. Preserve separators, numbers, setpoint roles
+and words that match a catalog species code or name. A tie between metrics gives no recommendation.
 
 Unit suggestions are limited to
 common Celsius spellings and a lowercase liter denominator. Suggest `Timestamp` or `Time` only when one

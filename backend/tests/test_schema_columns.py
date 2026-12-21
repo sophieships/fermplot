@@ -54,6 +54,36 @@ def test_only_bounded_name_and_unit_corrections_get_suggestions():
     ]
 
 
+def test_suggestions_keep_catalog_species_even_when_the_metric_is_missing():
+    adopt_default_units(
+        {
+            "methanol_delivered": "kg",
+            "methanol_conc": "g/L",
+            "lactose_conc": "g/L",
+            "acetate_conc": "g/L",
+        }
+    )
+    assert _bindings(
+        "Ethanol delivered [kg]",
+        "ethanol_delivered [kg]",
+        "Maltose concentration [g/L]",
+        "Acetone concentration [g/L]",
+        "Methane concentration [g/L]",
+        "Lactulose concentration [g/L]",
+    ) == [None, None, None, None, None, None]
+    assert _bindings("Lactose concentrtion [g/L]") == [
+        ("lactose_conc", "g/L", "Lactose concentration [g/L]")
+    ]
+
+
+def test_unchanged_words_do_not_raise_the_edit_limit_for_a_typo():
+    adopt_default_units({"glucose": "g/L"})
+    assert _bindings("Glcsoe concentration [g/L]", "Glucsoe concentration [g/L]") == [
+        None,
+        ("glucose", "g/L", "Glucose concentration [g/L]"),
+    ]
+
+
 def test_a_missing_or_incompatible_unit_never_uses_the_default_or_changes_metric():
     adopt_default_units({"temperature": "C", "glucose": "g/L"})
     assert _bindings(

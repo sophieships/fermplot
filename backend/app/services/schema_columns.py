@@ -5,11 +5,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from rapidfuzz.distance import DamerauLevenshtein
-from sqlalchemy import select
+from sqlalchemy import ARRAY, String, any_, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.core.gas_references import is_setpoint_label
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, Species
 from app.schemas.channel_rules import MetricRule
 from app.services.channel_rules import rule_binding_problem
 from app.services.csv_reader import BOM
@@ -17,6 +17,8 @@ from app.services.gas_flow_check import canonical_unit_problem
 from app.services.metric_resolver import TRAILING_HEADER_UNIT
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
+
+_WORD = re.compile(r"([^\W_]+)")
 
 
 @dataclass(frozen=True)
@@ -27,14 +29,39 @@ class ColumnMatch:
     suggestion: str | None = None
 
 
-def _protected_tokens(name: str) -> list[str]:
-    # One edit can change O2 to CO2 or the wavelength in an optical density channel.
-    return [
-        token for token in re.findall(r"[^\W_]+", name) if len(token) <= 3 or not token.isalpha()
-    ]
+def _species_words(db: Session, names: set[str]) -> set[str]:
+    words = {word.lower() for name in names for word in _WORD.findall(name) if len(word) >= 4}
+    if not words:
+        return set()
+    supplied = any_(literal(list(words), ARRAY(String)))
+    rows = db.execute(
+        select(Species.code, Species.name).where(
+            (Species.code == supplied) | (func.lower(Species.name) == supplied)
+        )
+    )
+    return {word.lower() for row in rows for word in row}
 
 
-def _nearest(name: str, terms: dict[str, set[MeasurementType]]) -> set[MeasurementType]:
+def _safe_edit(name: str, term: str, distance: int, species: set[str]) -> bool:
+    source, target = _WORD.split(name), _WORD.split(term)
+    if len(source) != len(target):
+        return False
+    changes = [(a, b) for a, b in zip(source, target, strict=True) if a != b]
+    if len(changes) != 1:
+        return False
+    original, proposed = changes[0]
+    # Even one edit can change ethanol to methanol, or O2 to CO2.
+    return (
+        original.isalpha()
+        and proposed.isalpha()
+        and original.lower() not in species
+        and min(len(original), len(proposed)) >= (4 if distance == 1 else 10)
+    )
+
+
+def _nearest(
+    name: str, terms: dict[str, set[MeasurementType]], species: set[str]
+) -> set[MeasurementType]:
     folded = name.casefold()
     capitalization = {
         metric for term, metrics in terms.items() if term.casefold() == folded for metric in metrics
@@ -44,16 +71,12 @@ def _nearest(name: str, terms: dict[str, set[MeasurementType]]) -> set[Measureme
     candidates: set[MeasurementType] = set()
     best = 3
     for term, metrics in terms.items():
-        length = min(len(name), len(term))
-        if length < 4:
-            continue
-        limit = 1 if length < 10 else 2
-        distance = DamerauLevenshtein.distance(name, term, score_cutoff=limit)
-        if distance > limit or distance > best:
+        distance = DamerauLevenshtein.distance(name, term, score_cutoff=2)
+        if distance > 2 or distance > best:
             continue
         if is_setpoint_label(name) != is_setpoint_label(term):
             continue
-        if _protected_tokens(name) != _protected_tokens(term):
+        if not _safe_edit(name, term, distance, species):
             continue
         if distance < best:
             candidates.clear()
@@ -69,17 +92,18 @@ def _unit_correction(symbol: str) -> str:
     return re.sub(r"/l(?=/|$)", "/L", symbol, count=1)
 
 
-def _match(header: str, terms: dict[str, set[MeasurementType]], units: UnitResolver) -> ColumnMatch:
-    header = header.strip().lstrip(BOM).strip()
-    suffix = TRAILING_HEADER_UNIT.search(header)
-    if suffix is None:
-        return ColumnMatch()
-    name = header[: suffix.start()].strip()
-    symbol = suffix.group().strip()[1:-1].strip()
+def _match(
+    header: str,
+    name: str,
+    terms: dict[str, set[MeasurementType]],
+    units: UnitResolver,
+    species: set[str],
+) -> ColumnMatch:
+    symbol = header[len(name) :].strip()[1:-1].strip()
     if not name or not symbol:
         return ColumnMatch()
 
-    matches = terms.get(name) or _nearest(name, terms)
+    matches = terms.get(name) or _nearest(name, terms, species)
     if len(matches) != 1:
         return ColumnMatch()
     (metric,) = matches
@@ -114,4 +138,10 @@ def match_columns(db: Session, headers: list[str]) -> list[ColumnMatch]:
         terms[metric.code].add(metric)
         terms[metric.name].add(metric)
     units = load_unit_resolver(db)
-    return [_match(header, terms, units) for header in headers]
+    headers = [header.strip().lstrip(BOM).strip() for header in headers]
+    names = [TRAILING_HEADER_UNIT.sub("", header) for header in headers]
+    species = _species_words(db, set(names) - terms.keys())
+    return [
+        _match(header, name, terms, units, species)
+        for header, name in zip(headers, names, strict=True)
+    ]
