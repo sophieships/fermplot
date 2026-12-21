@@ -4,22 +4,30 @@ import math
 from collections import deque
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, localcontext
-from typing import Literal, TypedDict
+from fractions import Fraction
+from itertools import islice, product
+from operator import itemgetter
+from typing import Literal, Self, TypedDict
 from uuid import UUID
 
 import numpy as np
+from pydantic import Field, model_validator
 
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import study_level_label
+from app.schemas.common import ClosedStrict
 from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
-from app.services.effects.fit.optimum import ResponseConstraint
+from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.predictions import EffectsPredictor, SettingPrediction, limit_verdict
 
-__all__ = ["check_equipment_setting"]
+__all__ = ["EquipmentAxis", "check_equipment_setting", "search_equipment_grid"]
 
 _MAX_SPLITS = 128
+_MAX_POINTS = 4096
+_MAX_BOXES = 32
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
 type PointReason = Literal[
@@ -284,3 +292,147 @@ def check_equipment_setting(
         raise ValueError("Equipment half-widths must be nonnegative")
     center = equipment.point(tuple(Decimal(setting[name]) for name in equipment.names))
     return EquipmentCheck(center=center, tolerance=equipment.tolerance(center, widths, _MAX_SPLITS))
+
+
+class EquipmentAxis(ClosedStrict):
+    """Physical increments anchored at the low endpoint, including both endpoints."""
+
+    low: str = Field(max_length=41)
+    high: str = Field(max_length=41)
+    step: str = Field(max_length=41)
+    half_width: str = Field(default="0", max_length=41)
+
+    @model_validator(mode="after")
+    def check_axis(self) -> Self:
+        for value in (self.low, self.high, self.step, self.half_width):
+            stored_decimal(value, "Equipment settings")
+        span, step = Fraction(self.high) - Fraction(self.low), Fraction(self.step)
+        if span < 0 or step <= 0 or span % step:
+            raise ValueError("The positive increment must divide the low-to-high span exactly")
+        if Decimal(self.half_width) < 0:
+            raise ValueError("A physical half-width must be nonnegative")
+        return self
+
+
+type GridStatus = Literal["optimal", "infeasible", "budget_exhausted", "unresolved"]
+
+
+class EquipmentGrid(TypedDict):
+    """Best checked centers and the scope of each decision, in reporting units."""
+
+    total_points: int
+    evaluated_points: int
+    feasible_points: int
+    pointwise_status: GridStatus
+    pointwise: EquipmentCheck | None
+    checked_boxes: int
+    robust_status: GridStatus
+    robust: EquipmentPoint | None
+    robust_bound: float | None
+
+
+def search_equipment_grid(
+    predictor: EffectsPredictor,
+    limits: Sequence[ResponseConstraint],
+    axes: Mapping[str, EquipmentAxis],
+    *,
+    objective: ResponseObjective,
+    execution_block: str | None = None,
+) -> EquipmentGrid:
+    """Rank feasible decimal settings and check the best tolerance boxes in score order."""
+    equipment = _Equipment(predictor, limits, execution_block)
+    design = predictor.design
+    if not supports_optimum_search(design, "full_quadratic", objective):
+        raise ValueError("unsupported_objective")
+    if not all((i, i) in design.terms for i in design.codes):
+        raise ValueError("unsupported_model")
+    if axes.keys() != set(equipment.names):
+        raise ValueError("Supply a grid axis for each numeric factor")
+    ordered = [axes[name] for name in equipment.names]
+    widths = tuple(Decimal(axis.half_width) for axis in ordered)
+    sizes = [(Fraction(a.high) - Fraction(a.low)) // Fraction(a.step) + 1 for a in ordered]
+    total = math.prod(sizes)
+    count = min(total, _MAX_POINTS)
+    candidates: list[tuple[float, EquipmentPoint]] = []
+    unresolved = False
+    # product materializes its input pools. Even a single axis can exceed sys.maxsize.
+    ranges = (range(min(n, count)) for n in sizes)
+    for indices in islice(product(*ranges), count):
+        with localcontext(prec=80):
+            point = tuple(
+                Decimal(a.low) + Decimal(a.step) * i for a, i in zip(ordered, indices, strict=True)
+            )
+        result = equipment.point(point)
+        if result["status"] == "pass":
+            assert result["estimate"] is not None
+            candidates.append((result["estimate"], result))
+        elif result["status"] == "unresolved":
+            unresolved = True
+
+    status: GridStatus
+    if count < total:
+        status = "budget_exhausted"
+    elif unresolved:
+        status = "unresolved"
+    else:
+        status = "optimal" if candidates else "infeasible"
+    if not candidates:
+        return EquipmentGrid(
+            total_points=total,
+            evaluated_points=count,
+            feasible_points=0,
+            pointwise_status=status,
+            pointwise=None,
+            checked_boxes=0,
+            robust_status=status,
+            robust=None,
+            robust_bound=None,
+        )
+
+    candidates.sort(key=itemgetter(0), reverse=objective == ResponseObjective.MAXIMIZE)
+    winner = candidates[0][1]
+    first = equipment.tolerance(winner, widths, _MAX_SPLITS)
+    checked = 0
+    remaining = _MAX_SPLITS
+    cap = min(len(candidates), _MAX_BOXES)
+    robust = bound = None
+    robust_status: GridStatus = "infeasible"
+    for score, center in candidates:
+        if checked == cap:
+            robust_status = "budget_exhausted"
+            if bound is None:
+                bound = score
+            break
+        if checked == 0:
+            box = first
+        else:
+            # Reserve work for later candidates if one neighborhood is inconclusive.
+            budget = remaining if checked + 1 == cap else (remaining + 1) // 2
+            box = equipment.tolerance(center, widths, budget)
+            remaining -= box["splits"]
+        checked += 1
+        if box["status"] == "violation":
+            continue
+        if bound is None:
+            bound = score
+        if box["status"] == "pass":
+            robust = center
+            if score == bound:
+                robust_status = "optimal"
+            break
+        if box["status"] == "budget_exhausted" or robust_status == "infeasible":
+            robust_status = box["status"]
+
+    if status != "optimal":
+        robust_status, bound = status, None
+    return EquipmentGrid(
+        total_points=total,
+        evaluated_points=count,
+        feasible_points=len(candidates),
+        pointwise_status=status,
+        pointwise=EquipmentCheck(center=winner, tolerance=first),
+        checked_boxes=checked,
+        robust_status=robust_status,
+        robust=robust,
+        robust_bound=bound,
+    )

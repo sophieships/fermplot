@@ -181,6 +181,31 @@ These checks apply to the fitted coefficients, inverse QR factor, residual SD
 and critical values. The intervals are pointwise. They provide no simultaneous
 or post-selection coverage guarantee.
 
+### Equipment increments
+
+For a maximizing or minimizing full quadratic, enumerate the physical grid in
+design order with the last factor changing fastest. An axis starts at its low
+value. Its positive decimal step must divide the span exactly. Equal endpoints
+request one setting. Count the grid with rational arithmetic, then generate each
+setting directly from its integer indices in decimal.
+
+Rank passing centers by their reported estimate. Keep the first setting in grid
+order on an exact tie. Report the best center and its tolerance check separately
+from the best center whose entire tolerance box passes. Both objectives refer to
+the estimate at the center. Every active limit still applies throughout the box.
+
+Check up to 4,096 centers. An incomplete scan or an unresolved point leaves the
+best observed settings provisional and withholds the overall bound. Check up to
+32 boxes in score order, stopping at the first pass. After the first box, share
+another 128 splits across the remaining boxes. Give each half the remaining
+budget rounded up and the last box the remainder.
+
+For a complete point scan, the best center score still possible after excluding
+boxes with a violating point bounds the best setting that tolerates the full
+variation. This is an upper bound when maximizing and a lower bound when
+minimizing. A better unresolved or unchecked box prevents declaring the choice
+optimal. Only a complete exclusion supports infeasibility.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
