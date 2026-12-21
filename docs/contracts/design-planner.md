@@ -389,8 +389,9 @@ The 128-run limit bounds each sheet to 129 SVDs including the intact fit.
 Each distinct setting costs one deletion plus a second only for repeated
 settings. At most three sheets fit, each with at most 36 model columns and
 229 comparisons. The preview saves no coding or model. Reproducing a sheet
-in Effects requires explicit numeric coding and a matching model. A selected
-single product within a larger family has no matching Effects declaration.
+in Effects requires explicit numeric coding and the same model terms. When
+planning for a single selected product, retain its main effects and use only
+that product for the interaction.
 
 Loss describes missing observations under fixed assumptions. For an executed
 unit with a current but missing response value, Effects omits the value and
