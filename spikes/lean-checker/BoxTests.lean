@@ -30,8 +30,10 @@ private def noisy : IO Unit := do
   test "root needs subdivision" raw root .incomplete
   test "genuine straddle" range ("straddle 1/2 0 0" ++ tree) (.unresolved x)
   test "false upper endpoint failure" raw ("straddle 1/2 0 0" ++ tree) .reject
-  test "unsupported corners hidden by point" (range.replace box "-1 1 -1 1 -1 1")
-    "straddle 1/2 0 0 leaf" .incomplete
+  let wide := raw.replace upper "upper 100 1 1000"
+  let straddle := "straddle 1/2 0 0 leaf"
+  test "supported straddle" (wide.replace box "-1/2 1/2 -1/2 1/2 -1/2 1/2") straddle (.unresolved x)
+  test "unsupported corners block straddle" (wide.replace box "-1 1 -1 1 -1 1") straddle .incomplete
   test "unsupported corner" full "point 1 1 1" (.unsupported ⟨1,1,1⟩)
   test "outside observed range" (raw.replace box "-1 1 0 2 0 1") root .outside
   test "outside witness" raw "point 1 1 1" .reject
