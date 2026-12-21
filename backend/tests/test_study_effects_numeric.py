@@ -9,6 +9,7 @@ import pytest
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_choice_records import DefaultOrigin, PersonOrigin
 from app.schemas.study_effects import EffectsFit
+from app.services.effects.fit import Refusal, Scale, StudyEffects, StudyUnit, fit_study_effects
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.least_squares import compute
@@ -16,6 +17,44 @@ from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
 from tests.test_study_effects_units import A, B, _fitted, _square
+
+
+def _fit_numeric_pair(levels, model=None):
+    units = [
+        StudyUnit(str(i), None, {"A": a, "B": b}, [1.0], True) for i, (a, b) in enumerate(levels)
+    ]
+
+    return fit_study_effects(
+        units,
+        ("A", "B"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model=model,
+        declared_numeric=("A", "B"),
+    )
+
+
+@pytest.mark.reference
+def test_nearly_collinear_numeric_factors_refuse_effects_on_a_constant_response():
+    levels = [("-1", "-1"), ("-0.5", "-0.49999999999999"), ("0.5", "0.5"), ("1", "1")]
+    result = _fit_numeric_pair(levels, model="main_effects")
+
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.factors) == ("rank_deficient", ("B",))
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("b", "model", "residual_df"),
+    [("1e-15", "two_factor_interactions", 1), ("0", "main_effects", 2)],
+)
+def test_model_selection_distinguishes_a_small_interaction_column_from_zero(b, model, residual_df):
+    levels = [("-1", "0"), ("1", "0"), ("0", "-1"), ("0", "1"), ("1", b)]
+    result = _fit_numeric_pair(levels)
+
+    assert isinstance(result, StudyEffects)
+    assert (result.model, result.residual_df) == (model, residual_df)
 
 
 def test_numeric_center_runs_stay_in_the_fit(prepared_studies):

@@ -12,6 +12,7 @@ from app.services.effects.fit.design import EffectsDesign
 
 LEVERAGE_ONE = 1e-9
 ROUNDING = 1e-12
+RANK_RELATIVE_TOLERANCE = 1e-12
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,14 +40,19 @@ def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 
 def unsupported_term(matrix: np.ndarray, ends: list[int]) -> int | None:
     """Return the first term whose column prefix lacks rank or residual degrees of freedom."""
-    return next(
-        (
-            index
-            for index, end in enumerate(ends)
-            if matrix.shape[0] <= end or np.linalg.matrix_rank(matrix[:, :end]) < end
-        ),
-        None,
-    )
+    for index, end in enumerate(ends):
+        if end == 0:
+            continue
+        if matrix.shape[0] <= end:
+            return index
+        prefix = matrix[:, :end]
+        norms = np.linalg.norm(prefix, axis=0)
+        if np.any(norms == 0):
+            return index
+        singular_values = np.linalg.svd(prefix / norms, compute_uv=False)
+        if singular_values[-1] <= RANK_RELATIVE_TOLERANCE * singular_values[0]:
+            return index
+    return None
 
 
 class EffectsOLS:
