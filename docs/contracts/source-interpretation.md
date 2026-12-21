@@ -16,6 +16,8 @@ Rules governing how uploaded files are parsed into timestamps, elapsed hours, ve
 
 ## Timestamps, run time origin, and clock alignment
 
+- **Excel dates.** The production reader, python-calamine, [rounds numeric date cells to milliseconds](https://docs.rs/calamine/latest/src/calamine/datatype.rs.html#798-812). The test dependency [openpyxl also uses millisecond precision](https://openpyxl.readthedocs.io/en/stable/datetime.html). Preview and ingestion use the same rounded timestamps. For example, two dates 1.001333 seconds apart can read as 1.002 seconds apart.
+- **Closely spaced readings.** For each selected timestamp column, fermPlot compares the original numeric dates of consecutive readings in file order. Preview and completed ingestion name the first pair less than 1 millisecond apart in a single note for that file. Identical dates, text timestamps and differences explained by floating-point or decimal formatting of an exact millisecond step do not trigger the note. To keep finer timing, export the original timestamps as CSV or ISO-8601 text.
 - **Time zone localization:** naive source timestamps are localized in the upload's validated IANA time zone and converted to UTC. Nonexistent or ambiguous local times (DST transitions) are refused without shifting.
 - **Run time origin and atomic rebasing:** `runs.origin_ts_utc` and `runs.origin_kind` (`declared` or `derived`) are co-null. For timestamped sources, `time_hours = (ts_utc − origin_ts_utc) / 3600`. Without an explicit declaration, fermPlot derives the origin from the earliest absolute timestamp across successful time-series ingestions. When a concurrent or later upload introduces an earlier timestamp, publication checks the locked run origin against the origin used during parsing. It then moves the derived origin backward and rebases existing timestamp-shaped rows atomically while leaving elapsed-only rows untouched (`backend/app/services/run_time_frame_publication.py`).
 - **Projected instants:** a declared origin projects `origin + time_hours` onto elapsed-only (`Time (h)`) rows with `time_source = 'projected'`; projected instants keep elapsed-source duplicate semantics.
@@ -23,7 +25,7 @@ Rules governing how uploaded files are parsed into timestamps, elapsed hours, ve
 
 ## Duplicate timestamps and acquisition identity
 
-- **Timestamped sources:** duplicate absolute timestamps for one metric column within a single source are refused at ingestion.
+- **Timestamped sources.** Ingestion refuses duplicate absolute timestamps within one source channel. When distinct Excel dates less than 1 millisecond apart round to the same instant, the `duplicate_timestamp` refusal names both rows and explains the rounding. Identical dates keep the ordinary duplicate message.
 - **Elapsed-time sources:** multiple rows sharing `time_hours` in one acquisition are preserved and returned in deterministic `(data_source_id, row_index)` order.
 - **Acquisition identity:** each source channel creates a distinct acquisition by default even when two channels map to the same metric. Sharing an acquisition across sources requires an explicit segment mapping and compatible native coordinate frame.
 

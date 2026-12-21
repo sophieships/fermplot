@@ -9,6 +9,7 @@ import {
   type UploadCompletion,
   useUploadIngestion,
 } from '../hooks/use-upload-ingestion';
+import { ExcelTimeNote } from './excel-time-note';
 import {
   SourceProfileLine,
   UploadIngestionFailureAlert,
@@ -122,6 +123,7 @@ export function UploadCompleteAlert({
             </div>
           </div>
         )}
+        <ExcelTimeNote rows={response.excel_time_rows} filename={response.filename} />
         <SourceProfileLine profile={profile} />
         <div className="mt-3">
           <Link to="/runs/$id" params={{ id: response.run_id }} className="font-medium underline">

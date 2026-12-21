@@ -28,6 +28,13 @@ def workbook_message(
     cell, value = detail.get("cell"), quoted(detail.get("value", ""))
     found, limit = detail.get("found"), detail.get("limit")
     sheet = quoted(detail.get("sheet", ""))
+    if code == "duplicate_timestamp" and detail.get("excel_rounding"):
+        return (
+            f"The Excel timestamps in rows {detail['previous_row']} and {detail['row']} "
+            f"are less than 1 millisecond apart. They round to the same time for "
+            f"{quoted(detail['channel'])}. Export the timestamps as CSV or ISO-8601 text "
+            "to keep the difference."
+        )
     named = {
         "layout_cell_outside_table": f"Cell {cell} holds {value}, outside the profile's columns.",
         "layout_header_cell_unnamed": f"Cell {cell} holds {value} beside the profile's header.",

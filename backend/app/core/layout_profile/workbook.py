@@ -130,6 +130,28 @@ class SheetTable:
             start += 1
         self.data_start = start
         self._refuse_merged_data()
+        self.last_timestamp: dict[int, int] = {}
+        self.excel_time_rows: tuple[int, int] | None = None
+
+    def timestamp_context(
+        self, row: int, position: int, first: int | None = None
+    ) -> dict[str, bool]:
+        """Track the first close pair and identify rounding in a channel's duplicate refusal.
+
+        A duplicate can span other channels' readings, so compare its actual rows even
+        after finding the pair for the file note.
+        """
+        column = self.left + position
+        if first is not None and first != row:
+            if self.facts.submillisecond(column, first, row, duplicate=True):
+                return {"excel_rounding": True}
+            return {}
+        previous = self.last_timestamp.get(column)
+        if self.excel_time_rows is None and previous != row:
+            if previous is not None and self.facts.submillisecond(column, previous, row):
+                self.excel_time_rows = (previous + 1, row + 1)
+            self.last_timestamp[column] = row
+        return {}
 
     def _value(self, row: int, column: int) -> Value:
         cells = self.grid[row] if row < len(self.grid) else []
@@ -386,6 +408,7 @@ class SheetTable:
         right = self.left + len(self.find)
         return {
             "sheet": self.sheet,
+            **({"excel_time_rows": self.excel_time_rows} if self.excel_time_rows else {}),
             "sheet_hidden": self.parts.sheet_hidden,
             "date_epoch": 1904 if self.parts.date1904 else 1900,
             "header_rows": self.header_rows,

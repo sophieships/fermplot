@@ -8,7 +8,13 @@ from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
-from app.core.assay_rows import ParsedAssayRow, read_repeat_label, read_repeat_ordinal
+from app.core.assay_rows import (
+    ASSAY_REPEAT_FIELDS,
+    AssayRead,
+    ParsedAssayRow,
+    read_repeat_label,
+    read_repeat_ordinal,
+)
 from app.core.layout_profile.cells import CellRejected, When, is_missing
 from app.core.layout_profile.columns import (
     AnalyteColumn,
@@ -175,6 +181,8 @@ class _SampleExecution(_Execution):
                     self._time_field(self.time_position),
                     value_column=echo(self.find[position]),
                 )
+            if isinstance(when, ParsedTimestamp) and isinstance(self.table, SheetTable):
+                self.table.timestamp_context(index, self.time_position)
             count = len(self.rows) + len(self.records)
             limit = self.preview_limit if self.preview_limit is not None else MAX_RECORDS
             if count >= limit:
@@ -352,9 +360,7 @@ class _SampleExecution(_Execution):
             ) from exc
 
 
-def read_samples(
-    data: bytes, profile: LayoutProfile, *, timezone: str | None
-) -> list[ParsedAssayRow]:
+def read_samples(data: bytes, profile: LayoutProfile, *, timezone: str | None) -> AssayRead:
     """Read a samples table under its profile: one assay row per non-missing analyte cell.
 
     Args:
@@ -367,7 +373,13 @@ def read_samples(
     """
     execution = _SampleExecution(profile, read_file(data, profile), timezone)
     execution.run()
-    return execution.rows
+    table = execution.table
+    return AssayRead(
+        columns=profile.header.find,
+        rows=execution.rows,
+        repeat_fields=tuple(role for role in ASSAY_REPEAT_FIELDS if profile.positions(role)),
+        excel_time_rows=table.excel_time_rows if isinstance(table, SheetTable) else None,
+    )
 
 
 def preview_samples(

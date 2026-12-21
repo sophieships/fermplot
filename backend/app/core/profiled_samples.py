@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.core.assay_rows import ASSAY_REPEAT_FIELDS, AssayRead
+from app.core.assay_rows import AssayRead
 from app.core.layout_profile import (
     LayoutProfile,
     LayoutRefusal,
@@ -64,9 +64,4 @@ class ProfiledSamplesReader:
             raise _unsupported(interpretation) from exc
         if profile.target != "samples":
             raise _unsupported(interpretation)
-        rows = read_samples(data, profile, timezone=interpretation.timezone)
-        return AssayRead(
-            columns=profile.header.find,
-            rows=rows,
-            repeat_fields=tuple(role for role in ASSAY_REPEAT_FIELDS if profile.positions(role)),
-        )
+        return read_samples(data, profile, timezone=interpretation.timezone)

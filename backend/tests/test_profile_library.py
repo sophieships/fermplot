@@ -100,7 +100,7 @@ def test_the_library_holds_an_entry():
 def test_an_entry_reads_its_skeleton_into_its_records(entry, golden):
     data, layout = _skeleton(entry)
     if layout.target == "samples":
-        document = _samples_document(read_samples(data, layout, timezone="UTC"))
+        document = _samples_document(read_samples(data, layout, timezone="UTC").rows)
     else:
         document = _records_document(_execute(data, layout)["raw_records"])
     golden(entry.directory / "records.json", document, UPDATE)

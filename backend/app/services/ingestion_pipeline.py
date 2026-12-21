@@ -964,6 +964,7 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(raw_records),
+                "excel_time_rows": result["metadata"].get("accounting", {}).get("excel_time_rows"),
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
@@ -1722,6 +1723,7 @@ class IngestionPipeline:
             t0,
             {
                 "rows_parsed": len(rows),
+                "excel_time_rows": parsed.excel_time_rows,
                 "samples_created": samples_created,
                 "assay_results_created": result_count,
                 "original_columns": summary["original_columns"],

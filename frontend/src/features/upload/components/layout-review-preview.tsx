@@ -17,6 +17,7 @@ import { formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
+import { ExcelTimeNote } from './excel-time-note';
 
 type Context = SourceFileRefusal['context'];
 type Fact = [string, Context[string] | undefined];
@@ -113,6 +114,7 @@ function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['
   return (
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
+      <ExcelTimeNote rows={accounting.excel_time_rows} />
       {[
         { label: 'Preamble', cells: preamble_sample },
         { label: 'Selected readings', cells: selected_sample },

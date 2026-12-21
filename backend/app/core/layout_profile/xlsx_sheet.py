@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import re
 from array import array
+from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cache
@@ -34,6 +35,7 @@ _CELL_PARTS = frozenset({"v", "is", "f"})
 _RAW_TEXT_KINDS = frozenset({"n", "s", "b", "e"})
 _INLINE_KINDS = frozenset({"inlineStr", "is"})
 SERIAL_LIMIT = 2_957_004
+_MS_PER_DAY = 86_400_000
 KIND_RANK = {"": 0, "duration": 1, "date": 2}
 XML_TRUE = frozenset({"1", "true"})
 SCALES = "which scales the stored number"
@@ -109,6 +111,7 @@ class SheetFacts:
         uncached: The formula cells with no cached value.
         shown: Each number cell Excel shows other than as its stored number, with the
             format and why.
+        dates: Numeric dates before calamine rounds them, by physical column then row.
         hidden_rows: Zero-based rows marked hidden.
         hidden_columns: One byte per readable column, 1 where a hidden span covers it.
         extent: The last row and last column of any cell, so never less than calamine's.
@@ -117,6 +120,7 @@ class SheetFacts:
     errors: dict[Position, str] = field(default_factory=dict)
     uncached: set[Position] = field(default_factory=set)
     shown: dict[Position, tuple[str, str]] = field(default_factory=dict)
+    dates: dict[int, array[float]] = field(default_factory=lambda: defaultdict(lambda: array("d")))
     hidden_rows: set[int] = field(default_factory=set)
     hidden_columns: bytearray = field(default_factory=lambda: bytearray(MAX_COLUMNS))
     extent: Position | None = None
@@ -124,6 +128,32 @@ class SheetFacts:
     def column_hidden(self, column: int) -> bool:
         """Return whether a zero-based column lies in a hidden span."""
         return 0 <= column < MAX_COLUMNS and self.hidden_columns[column] == 1
+
+    def submillisecond(
+        self, column: int, first: int, second: int, *, duplicate: bool = False
+    ) -> bool:
+        """Return whether two distinct Excel dates are less than a millisecond apart."""
+        dates = self.dates.get(column)
+        if dates is None or max(first, second) >= len(dates):
+            return False
+        a, b = dates[first], dates[second]
+        gap = abs(b - a)
+        if not 0 < gap < 1 / _MS_PER_DAY:
+            return False
+        # A collision proves the dates lost their distinction even at a rounding boundary.
+        if duplicate:
+            return True
+        # Each serial can round by half an ulp, even for an exact 1 ms interval.
+        if gap >= 1 / _MS_PER_DAY - max(math.ulp(a), math.ulp(b)):
+            return False
+        # Decimal writers can shorten an exact 1 ms step further. Require both dates
+        # to match the same whole-millisecond export format (openpyxl uses 16 digits).
+        start, end = round(a * _MS_PER_DAY), round(b * _MS_PER_DAY)
+        return abs(end - start) != 1 or not any(
+            a == float(format(start / _MS_PER_DAY, fmt))
+            and b == float(format(end / _MS_PER_DAY, fmt))
+            for fmt in (".15g", ".16g")
+        )
 
 
 class SheetScan:
@@ -342,3 +372,14 @@ class SheetScan:
                     "rule": rule,
                 },
             )
+        if read.kind == "date":
+            row, column = cell
+            # The header offset is unknown until after the scan. Dense columns of doubles
+            # keep these values within the same area bound as the grid, even for sparse rows.
+            dates = self.facts.dates[column]
+            if row >= len(dates):
+                if row > len(dates):
+                    dates.extend(array("d", [math.nan]) * (row - len(dates)))
+                dates.append(number)
+            else:
+                dates[row] = number
