@@ -61,6 +61,25 @@ function compare() {
   fireEvent.click(screen.getByRole('button', { name: 'Compare designs' }));
 }
 
+it('lets an unnamed response change scale in fixed-count comparisons', async () => {
+  const { requests } = await openPlanner(() => response([proposal], snapshot.etag, 'raw'));
+  fireEvent.click(screen.getByRole('button', { name: 'How many runs?' }));
+  field(/Analysis scale/, 'log');
+  fireEvent.click(screen.getByRole('button', { name: 'Compare a fixed count' }));
+  expect(screen.getByLabelText(/Analysis scale/)).toHaveValue('log');
+  fill();
+  field(/Analysis scale/, 'raw');
+  expect(screen.getByLabelText(/Noise/)).toHaveValue(null);
+  expect(screen.getByLabelText(/Meaningful/)).toHaveValue(null);
+  fill();
+  compare();
+  await screen.findByRole('radio');
+  expect(JSON.parse(String(requests[0].body))).toMatchObject({ analysis_scale: 'raw' });
+  field(/Analysis scale/, '');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByLabelText(/Analysis scale/)).not.toBeRequired();
+});
+
 it('compares the entered count as a viewer and preserves the exact grid and run order', async () => {
   const { requests } = await openPlanner();
   expect(screen.getByRole('group', { name: /Assumed response/ })).toBeVisible();

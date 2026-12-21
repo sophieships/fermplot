@@ -238,6 +238,8 @@ it('keeps one immutable command across busy, uncertain, dismissal and later expe
   await user.click(retry());
   expect(await screen.findByRole('alert')).toHaveTextContent(/could not be confirmed/);
   await user.click(screen.getByRole('button', { name: 'Close and recover later' }));
+  expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
+  expect(screen.getByText(/Recover adoption.*before reviewing/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Compare designs' })).toHaveAccessibleDescription(
     /Recover adoption/
   );

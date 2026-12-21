@@ -41,6 +41,13 @@ export function ReviewButton({
   const { dismiss } = adoption;
   // The dialog is outside the comparison so a lost receipt can be recovered after a refresh.
   useLayoutEffect(() => dismiss, [dismiss]);
+  if (adoption.pending && !adoption.open) {
+    return (
+      <span className="text-xs">
+        Select “Recover adoption” above before reviewing another design.
+      </span>
+    );
+  }
   const fit = score(review.proposal);
   if (!fit || fit.rank !== fit.columns) {
     return (
