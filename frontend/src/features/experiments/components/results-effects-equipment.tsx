@@ -9,6 +9,7 @@ import type {
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement } from '@/lib/format-measurement';
+import { settingFactors } from '../lib/effects-display';
 import { compareDecimal } from '../lib/response-drafts';
 
 export function equipmentRequest(
@@ -160,7 +161,7 @@ export function EquipmentResults({
   const witness = check?.tolerance.counterexample ?? grid?.rejected_example;
   const labels = Object.values(limits);
   function setting(point: EquipmentPoint) {
-    return fit.factors
+    return settingFactors(fit)
       .map((name) => {
         const coding = fit.factor_coding[name];
         const unit = coding.kind === 'numeric' ? coding.unit : null;

@@ -21,7 +21,7 @@ An analysis plan stores an experiment's immutable, versioned analysis declaratio
 ### Pinning and revision history
 
 - Creating an experiment leaves it unpinned. The first factor, planned unit, condition, response write, run binding/move, explicit start, or authored plan pins the current organization convention version.
-- Duplicating an experiment starts a fresh analysis plan at revision 1 copying the source document and remapping factor codings to new factor IDs (without copying responses or response-scoped declarations).
+- Duplicating an experiment starts a fresh analysis plan at revision 1 and remaps factor codings, strata, selected model factors and the interaction to new factor IDs. If any factor in either selection has retired, the copy keeps the model family and clears both selections. Responses and response-scoped declarations stay with the source experiment.
 - Authoring a revision (`PUT /api/experiments/{experiment_id}/analysis-plan`) requires scientist access, `Idempotency-Key`, and the current experiment `If-Match` ETag. Omitting the convention version retains the current pin; specifying a version requires the current organization version. Identical writes are no-ops.
 - **Timing and correction labels:** a revision saved while the experiment has any published response pointer is marked **revised after results were available** (recording per-response earliest publication times). For revisions touching only response-scoped declarations (`equivalence_targets` or `response_limits`), timing is evaluated per affected response. A scientist can also mark any revision as a **correction** with evidence.
 
@@ -86,6 +86,11 @@ The preview neither saves the design nor validates unrelated design rules.
 
 - **Primary question:** `difference_from_control` or `best_condition` (flagged missing when an active control exists alongside an optimizing primary response, without blocking calculation).
 - **`effects_model`:** `main_effects`, `two_factor_interactions`, or `full_quadratic` (omit/null to use the design suggestion).
+- **`model_factor_ids`** lists the distinct active factors to model across responses. An empty or omitted list uses all active factors, including later additions. An explicit list fixes membership. The plan read lists active `model_factors` in design order, including those without planned levels.
+- **`interaction_factor_ids`** selects one unordered pair for `two_factor_interactions`. The two factors must be distinct and in the model. All selected main effects remain. An empty or omitted list uses the full family for the chosen model.
+- **Saving terms.** Selecting a subset or pair, or changing the family while keeping a selection, requires a nonblank reason. Removing both selections restores the family defaults. Invalid selections return `analysis_plan_model_factors_invalid`, missing reasons return `analysis_plan_model_reason_required`, and unknown, retired or foreign factors return `404`. A later retirement can withhold a fit with `model_factor_unavailable` until the plan changes.
+- **History.** Immutable factor declarations and at most one pair per revision have composite foreign keys to the same experiment and workspace. UUID sorting makes reordering a no-op. Empty lists stay out of the canonical document, preserving earlier digests.
+- **Choice provenance.** The `effects_model_terms` choice names the effective family, modeled factors and selected pair, with the author and revision where the selection began. Unselected families keep the original string choice.
 - **`factor_codings`:** per-factor `number` (requires numeric factor with finite decimal levels and at least two distinct non-center active non-validation levels) or `categories`, stored in immutable child rows with same-workspace composite keys.
 - **`factor_strata`:** per-factor `whole_plot` or `sub_plot` for [balanced split-plot analysis](study-effects.md#balanced-split-plot-analysis).
 - **`equivalence_targets`:** directed `(response, factor, level, reference_level)` contrasts with finite bounds (`low < 0 < high` for raw scale; `0 < ratio_low < 1 < ratio_high` for log scale).

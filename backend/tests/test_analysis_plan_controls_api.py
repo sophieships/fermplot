@@ -304,3 +304,38 @@ def test_control_preview_includes_controls_beyond_the_first_design_page(planning
     assert preview["changed"] and preview["after"]["status"] == "ambiguous"
     assert _design_edit(client, experiment, "design-units", edit).status_code == 200
     assert _read(client, experiment)["current"]["control"] == preview["after"]
+
+
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_control_switch_retains_selected_factors_pair_and_original_model_author(study):
+    client, experiment = study.client, study.experiment_id
+    first, second, *_ = client.get(study.root + "/design-units").json()["units"]
+    a, _, c = client.get(study.root + "/factors").json()["factors"]
+    choice = {
+        "schema_version": 1,
+        "effects_model": "two_factor_interactions",
+        "model_factor_ids": [a["id"], c["id"]],
+        "interaction_factor_ids": [c["id"], a["id"]],
+    }
+    study.write("PUT", "/design-units", {"units": [{"id": first["id"], "sample_role": "control"}]})
+    study.write("PUT", "/analysis-plan", {"document": choice, "reason": "Check A by C"})
+    original = _read(client, experiment)["current"]
+    refresh_effects_values(study, [float(i) for i in range(len(study.run_ids))])
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {"id": first["id"], "sample_role": "treatment"},
+                {"id": second["id"], "sample_role": "control"},
+            ]
+        },
+    )
+    current = _read(client, experiment)["current"]
+    assert current["revision"] == original["revision"] + 1
+    assert current["document"] == original["document"]
+    assert [item["path"] for item in current["changed_fields"]] == ["/control"]
+    response = study.effects()
+    assert [term["factors"] for term in response["fit"]["terms"]] == [["A"], ["C"], ["A", "C"]]
+    origin = next(item for item in response["choices"] if item["key"] == "effects_model_terms")
+    assert origin["origin"]["analysis_plan_revision"] == original["revision"]

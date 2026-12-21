@@ -8,6 +8,7 @@ from pydantic import Field, JsonValue, field_validator
 
 from app.core.listing import OffsetPage
 from app.core.study_levels import FactorCoding, FactorStratum
+from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteNumber, JsonInteger, ResponseModel
 
@@ -75,6 +76,14 @@ class AnalysisPlanV1(ClosedStrict):
         NotAChoice("Records the plan's question for ordering the reported comparisons."),
     ] = Field(default=None, exclude_if=lambda value: value is None)
     effects_model: EffectsModel | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_factor_ids: list[Annotated[UUID, Field(strict=False)]] = Field(
+        default_factory=list,
+        max_length=PLANNING_LIMITS["factors"],
+        exclude_if=lambda value: not value,
+    )
+    interaction_factor_ids: list[Annotated[UUID, Field(strict=False)]] = Field(
+        default_factory=list, max_length=2, exclude_if=lambda value: not value
+    )
     factor_codings: list[AnalysisPlanFactorCoding] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
@@ -88,6 +97,11 @@ class AnalysisPlanV1(ClosedStrict):
         default_factory=list, exclude_if=lambda value: not value
     )
     constrain_candidates: bool = Field(default=False, exclude_if=lambda value: not value)
+
+    @field_validator("model_factor_ids", "interaction_factor_ids")
+    @classmethod
+    def sort_factor_ids(cls, value: list[UUID]) -> list[UUID]:
+        return sorted(value)
 
     @field_validator("response_limits")
     @classmethod
@@ -217,11 +231,17 @@ class EffectsFactorCodingSuggestion(ClosedStrict):
 
 
 @choice_bearing()
-class EquivalenceFactorOption(ClosedStrict):
+class AnalysisPlanFactorOption(ClosedStrict):
+    """An active design factor available for plan declarations."""
+
+    id: Annotated[UUID, NotAChoice("Identifies an available factor.")]
+    name: Annotated[str, NotAChoice("Labels an available factor.")]
+
+
+@choice_bearing()
+class EquivalenceFactorOption(AnalysisPlanFactorOption):
     """A factor and its non-center planned levels for target authoring."""
 
-    id: Annotated[UUID, NotAChoice("Identifies a factor available for target authoring.")]
-    name: Annotated[str, NotAChoice("Labels a factor available for target authoring.")]
     levels: Annotated[list[str], NotAChoice("Lists planned levels available for target authoring.")]
 
 
@@ -244,6 +264,7 @@ class AnalysisPlanRead(OffsetPage):
     missing_declarations: list[Literal["primary_question"]]
     effects_model_suggestion: EffectsModelSuggestion | None
     effects_factor_coding_suggestions: list[EffectsFactorCodingSuggestion]
+    model_factors: list[AnalysisPlanFactorOption]
     equivalence_factors: list[EquivalenceFactorOption]
     response_options: list[AnalysisPlanResponseOption]
     revisions: list[AnalysisPlanRevisionRead]
