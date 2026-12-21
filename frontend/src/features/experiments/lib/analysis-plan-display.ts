@@ -184,7 +184,10 @@ export function planChangeLabel(
   responses: ReadonlyMap<string, PlanResponse>
 ) {
   function label(value: unknown) {
-    if (path === '/control') return controlLabel(historyControl.parse(value));
+    if (path === '/control') {
+      const parsed = historyControl.safeParse(value);
+      if (parsed.success) return controlLabel(parsed.data);
+    }
     if (path === '/document/model_factor_ids' || path === '/document/interaction_factor_ids') {
       const ids = z.array(z.string()).safeParse(value);
       const pair = path === '/document/interaction_factor_ids';

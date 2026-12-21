@@ -194,6 +194,40 @@ def prepare_control_changes(
     return capture
 
 
+_CAPACITY_REFUSALS = {
+    "prepared_payload_too_large",
+    "prepared_cohort_incomplete",
+    "prepared_cohort_over_capacity",
+}
+
+type IndividualOutcomes = dict[UUID, PreparedEffects | str]
+
+
+def _prepare_individually(
+    bind: Engine | Connection, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
+) -> IndividualOutcomes:
+    """Recover the responses that fit individually when a joint read exceeds capacity."""
+    assert selection.response_ids is not None
+    outcomes: IndividualOutcomes = {}
+    for identity in selection.response_ids:
+        single = PreparedSelection(response_ids=[identity])
+        try:
+            with scientific_read_session(bind) as snapshot:
+                inputs = load_effects_inputs(snapshot, workspace_id, experiment_id, single)
+        except ExperimentRefused as exc:
+            if exc.code not in _CAPACITY_REFUSALS:
+                raise
+            outcomes[identity] = exc.code
+            continue
+        try:
+            outcomes[identity] = prepare_effects(inputs)
+        except ExperimentRefused as exc:
+            if exc.code not in _CAPACITY_REFUSALS:
+                raise
+            outcomes[identity] = PreparedEffects(exc, inputs.digest())
+    return outcomes
+
+
 def prepare_revision_effects(
     bind: Engine | Connection,
     actor: Principal,
@@ -202,7 +236,7 @@ def prepare_revision_effects(
     precondition: str | None,
     *,
     admit: Callable[[], None],
-) -> PreparedEffects | None:
+) -> PreparedEffects | IndividualOutcomes | None:
     """Load a snapshot of the prior Effects inputs and fit after closing it."""
     workspace_id = active_workspace(actor).id
     with scientific_read_session(bind) as snapshot:
@@ -222,15 +256,50 @@ def prepare_revision_effects(
         if selection is None:
             return None
         admit()
-        inputs = load_effects_inputs(snapshot, workspace_id, experiment_id, selection)
-    return prepare_effects(inputs)
+        try:
+            inputs = load_effects_inputs(snapshot, workspace_id, experiment_id, selection)
+        except ExperimentRefused as exc:
+            if isinstance(body, AnalysisPlanRevise) or exc.code not in _CAPACITY_REFUSALS:
+                raise
+            inputs = None
+    if inputs is not None:
+        try:
+            return prepare_effects(inputs)
+        except ExperimentRefused as exc:
+            if isinstance(body, AnalysisPlanRevise) or exc.code not in _CAPACITY_REFUSALS:
+                raise
+    return _prepare_individually(bind, workspace_id, experiment_id, selection)
+
+
+def _verified_outcome(
+    db: Session,
+    experiment: Experiment,
+    selection: PreparedSelection,
+    prepared: PreparedEffects | str,
+) -> StudyEffectsRead | str:
+    try:
+        inputs = load_effects_inputs(db, experiment.workspace_id, experiment.id, selection)
+    except ExperimentRefused as exc:
+        if exc.code not in _CAPACITY_REFUSALS:
+            raise
+        if prepared != exc.code:
+            raise InputsChanged() from exc
+        return exc.code
+    if isinstance(prepared, str):
+        raise InputsChanged()
+    assert inputs.study.catalogue_epoch is not None
+    fence_catalog_epoch(db, int(inputs.study.catalogue_epoch))
+    try:
+        return prepared.checked(inputs)
+    except ExperimentRefused as exc:
+        return exc.code
 
 
 def capture_revision_effects(
     db: Session,
     experiment: Experiment,
     scope: RevisionCaptureScope,
-    prepared: PreparedEffects | None,
+    prepared: PreparedEffects | IndividualOutcomes | None,
 ) -> dict[UUID, UUID]:
     """Retain affected outcomes only when their locked inputs match the prepared load."""
     selection = _capture_selection(db, experiment, scope)
@@ -245,10 +314,22 @@ def capture_revision_effects(
         .with_for_update(read=True)
     ).all()
     active_plan(db, lock=True)
-    inputs = load_effects_inputs(db, experiment.workspace_id, experiment.id, selection)
-    effects = prepared.checked(inputs)
-    assert inputs.study.catalogue_epoch is not None
-    fence_catalog_epoch(db, int(inputs.study.catalogue_epoch))
+    if isinstance(prepared, dict):
+        if selection.response_ids != list(prepared):
+            raise InputsChanged()
+        captures = {}
+        for identity, outcome in prepared.items():
+            single = PreparedSelection(response_ids=[identity])
+            prior = _verified_outcome(db, experiment, single, outcome)
+            if isinstance(prior, str):
+                evidence = scope.evidence[str(identity)]
+                assert isinstance(evidence, dict)
+                evidence["effects_refusal"] = prior
+            else:
+                captures.update(capture_effects(db, experiment, prior, "plan_revision"))
+        return captures
+    effects = _verified_outcome(db, experiment, selection, prepared)
+    assert isinstance(effects, StudyEffectsRead)
     retained = [
         response
         for response in effects.responses

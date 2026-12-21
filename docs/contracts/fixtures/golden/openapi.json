@@ -1373,6 +1373,22 @@
       "AnalysisPlanResultEvidence": {
         "description": "Time and count of the published results of one response at the revision.",
         "properties": {
+          "effects_refusal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "prepared_payload_too_large",
+                  "prepared_cohort_incomplete",
+                  "prepared_cohort_over_capacity"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effects Refusal"
+          },
           "first_result_at": {
             "format": "date-time",
             "title": "First Result At",
@@ -1385,7 +1401,8 @@
         },
         "required": [
           "first_result_at",
-          "result_count"
+          "result_count",
+          "effects_refusal"
         ],
         "title": "AnalysisPlanResultEvidence",
         "type": "object"
