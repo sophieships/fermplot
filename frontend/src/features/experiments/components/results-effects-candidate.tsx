@@ -21,7 +21,6 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
   prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
   no_current_values: 'No run has a current value.',
   execution_block_not_fitted: 'These runs do not identify a block used in the fit.',
-  mixed_execution_blocks: 'The current values come from more than one block.',
 };
 
 export function boundsText(bounds: [number, number], unit?: string | null) {
@@ -118,7 +117,16 @@ function searchMessage({
   blocks,
 }: NonNullable<EffectsFit['candidate_refusal']>) {
   const labels = response_labels.join(', ') || 'the limited response';
+  const limits = `the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}`;
+  const condition = response_labels.length ? ` that meets ${limits}` : '';
+  const failedSearch = blocks?.length
+    ? `The search found no supported candidate${condition} in ${blocks.length === 1 ? 'block' : 'blocks'} ${blocks.join(', ')}.`
+    : null;
   switch (reason) {
+    case 'execution_block_required':
+      return ['Give unlabeled runs a block label to predict one new run.', failedSearch]
+        .filter(Boolean)
+        .join(' ');
     case 'split_plot_candidate_search':
       return 'Candidate search is unavailable for split plots.';
     case 'limited_response_not_fitted':
@@ -126,11 +134,7 @@ function searchMessage({
     case 'prediction_interval_too_wide':
       return `The prediction interval for one new run cannot fit inside the required range for ${labels}.`;
     case 'no_feasible_setting':
-      if (blocks?.length) {
-        const names = blocks.map((block) => block ?? 'unlabeled').join(', ');
-        return `The search found no supported candidate for ${blocks.length === 1 ? 'block' : 'blocks'} ${names}.`;
-      }
-      return `The search found no supported setting that meets the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}.`;
+      return failedSearch ?? `The search found no supported setting that meets ${limits}.`;
   }
 }
 

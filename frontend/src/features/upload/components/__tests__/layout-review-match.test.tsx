@@ -5,8 +5,10 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import {
   inspectionOf,
+  previewAccounting,
   previewOf,
   stagedReceipt,
+  workbookInspection,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
   answerProfileCommands,
@@ -114,8 +116,8 @@ function review(blockedReason: string | null) {
   );
 }
 
-function openReview(matches: SourceProfileMatch[]) {
-  api.inspect.mockResolvedValue({ ...inspection, matches });
+function openReview(matches: SourceProfileMatch[], inspected = inspection) {
+  api.inspect.mockResolvedValue({ ...inspected, matches });
   client = createTestQueryClient();
   const view = render(review(null));
   fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
@@ -129,20 +131,48 @@ beforeEach(() => {
   answerProfileCommands(profiles, { target: 'samples' });
 });
 
-it('uploads under the one profile revision a file matches exactly, without a review', async () => {
+it('uploads under the one profile revision a file matches exactly, after preview', async () => {
   const match = profileMatch('exact');
   openReview([match]);
 
   expect(await screen.findByRole('heading', { name: 'Matching profile' })).toBeVisible();
   expect(screen.getByText('Bioreactor export, revision 1')).toBeVisible();
+  await screen.findByRole('region', { name: 'Readings' });
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
 
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, match.profile.revision.id, 'assay')
   );
-  expect(profiles.revision).toHaveBeenCalledWith(PROFILE_ID, match.profile.revision.id);
-  expect(api.preview).not.toHaveBeenCalled();
+  expect(profiles.revision).toHaveBeenCalledWith(
+    PROFILE_ID,
+    match.profile.revision.id,
+    expect.objectContaining({ signal: expect.any(AbortSignal) })
+  );
+  expect(api.preview.mock.calls[0][1]).toEqual({
+    layout_profile: { target: 'samples' },
+    channels: {},
+    timezone: 'UTC',
+  });
   expect(profiles.approve).not.toHaveBeenCalled();
+});
+
+it('shows the preview limit and uploads an exact match using the loaded revision', async () => {
+  api.preview.mockRejectedValueOnce(
+    new APIError(413, 'Content Too Large', {
+      detail: {
+        code: 'preview_bound_exceeded',
+        message: 'Too many readings.',
+        bound: 'records',
+        limit: 300000,
+        found: 300001,
+      },
+    })
+  );
+  openReview([profileMatch('exact')]);
+
+  expect(within(await screen.findByRole('alert')).getByText('300,001')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'assay');
 });
 
 it('leaves the choice between two exact matches to the person', async () => {
@@ -161,29 +191,131 @@ it('leaves the choice between two exact matches to the person', async () => {
   expect(upload).toHaveAccessibleDescription('Choose a profile.');
 
   fireEvent.click(choices.getByRole('radio', { name: 'Old export, revision 1' }));
+  await waitFor(() => expect(upload).toBeEnabled());
   fireEvent.click(upload);
 
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'assay'));
-  expect(profiles.revision).toHaveBeenCalledWith(OTHER_PROFILE, OTHER_REVISION);
+  expect(profiles.revision).toHaveBeenCalledWith(
+    OTHER_PROFILE,
+    OTHER_REVISION,
+    expect.objectContaining({ signal: expect.any(AbortSignal) })
+  );
 });
 
-it('names the sheet each matching profile reads of a workbook', async () => {
-  openReview([
-    profileMatch('exact', { sheet: 'pH 4 (1)' }),
-    profileMatch('exact', {
-      profileId: OTHER_PROFILE,
-      name: 'Old export',
-      revisionId: OTHER_REVISION,
-      sheet: 'pH 4 (2)',
-    }),
-  ]);
+const workbookLayout = { ...LAYOUT, container: { kind: 'workbook', sheet: 'Vessel 2' } };
+const selected = previewOf({
+  ...readings,
+  accounting: previewAccounting({
+    sheet: 'Vessel 2',
+    preamble_sample: [{ row: 1, column: 1, text: '202' }],
+    selected_sample: [{ row: 5, column: 3, text: '81' }],
+  }),
+});
+
+it('previews the chosen exact revision before uploading from its sheet', async () => {
+  answerProfileCommands(profiles, workbookLayout);
+  api.preview.mockResolvedValue(selected);
+  openReview(
+    [
+      profileMatch('exact', { sheet: 'Vessel 1' }),
+      profileMatch('exact', {
+        profileId: OTHER_PROFILE,
+        name: 'Old export',
+        revisionId: OTHER_REVISION,
+        sheet: 'Vessel 2',
+      }),
+    ],
+    workbookInspection
+  );
 
   const choices = within(await screen.findByRole('group', { name: 'Profile' }));
-  fireEvent.click(choices.getByRole('radio', { name: 'Old export, revision 1, sheet pH 4 (2)' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  fireEvent.click(choices.getByRole('radio', { name: 'Old export, revision 1, sheet Vessel 2' }));
+  const upload = screen.getByRole('button', { name: 'Upload' });
+  expect(upload).toBeDisabled();
+  expect(await screen.findByText('R1C2 202')).toBeVisible();
+  expect(screen.getByText('R5C4 81')).toBeVisible();
+  expect(api.preview.mock.calls[0][1].layout_profile).toEqual(workbookLayout);
+  fireEvent.click(upload);
+  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'timeseries'));
+});
 
-  expect(choices.getByText('Bioreactor export, revision 1, sheet pH 4 (1)')).toBeVisible();
-  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'assay'));
+it.each([1, 61])('approves the replacement sheet chosen at header row %i', async (row) => {
+  const first = { ...LAYOUT, container: workbookInspection.container };
+  const book = {
+    ...workbookInspection,
+    sheets: workbookInspection.sheets.map((sheet) =>
+      sheet.name === 'Vessel 2' && row === 61 ? { ...sheet, rows: 65, tables: [] } : sheet
+    ),
+  };
+  api.preview
+    .mockResolvedValueOnce({
+      ...readings,
+      accounting: previewAccounting({ sheet: 'Vessel 1', header_row: 8 }),
+    })
+    .mockResolvedValue({
+      ...selected,
+      accounting: previewAccounting({
+        ...selected.accounting,
+        header_row: row,
+        selected_sample: [{ row: row + 1, column: 3, text: '81' }],
+      }),
+      preview_digest: 'f'.repeat(64),
+    });
+  openReview([profileMatch('partial', { sheet: 'Original', layout: first })], book);
+  await screen.findByRole('region', { name: 'Readings' });
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  const sheets = within(screen.getByRole('group', { name: 'Sheet' }));
+  expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).not.toBeChecked();
+  const alternate = sheets.getByRole('radio', { name: /^Vessel 2/ });
+  if (row === 61) {
+    api.inspect.mockResolvedValueOnce({
+      ...book,
+      container: null,
+      header_row: null,
+      proposal: null,
+      matches: [],
+    });
+  }
+  api.inspect.mockResolvedValueOnce({
+    ...book,
+    container: workbookLayout.container,
+    header_row: row,
+    proposal: { ...book.proposal, questions: [] },
+    matches: [
+      profileMatch('partial', { profileId: OTHER_PROFILE, name: 'Other', layout: first }),
+      profileMatch('partial', { sheet: 'Original', layout: workbookLayout }),
+    ],
+  });
+  fireEvent.click(alternate);
+  if (row === 61) {
+    const header = await screen.findByRole('spinbutton', { name: 'Header row' });
+    expect(header).toHaveValue(null);
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.change(header, { target: { value: '61' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() =>
+      expect(api.inspect).toHaveBeenLastCalledWith(
+        STAGED,
+        { sheet: 'Vessel 2', headerRow: 61 },
+        expect.anything()
+      )
+    );
+  }
+  expect(await screen.findByText('R1C2 202')).toBeVisible();
+  expect(screen.getByText(row === 61 ? 'R62C4 81' : 'R2C4 81')).toBeVisible();
+  expect(screen.getByText('7.01')).toBeVisible();
+  expect(api.preview).toHaveBeenLastCalledWith(
+    STAGED,
+    expect.objectContaining({ layout_profile: workbookLayout }),
+    expect.anything()
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
+  expect(profiles.propose.mock.calls[0][0]).toBe(PROFILE_ID);
+  expect(profiles.propose.mock.calls[0][1].layout).toEqual(workbookLayout);
+  expect(profiles.approve.mock.calls[0][2].preview_digest).toBe('f'.repeat(64));
 });
 
 it('holds a matched upload while the destination blocks it', async () => {

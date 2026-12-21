@@ -256,7 +256,10 @@ experiments and clock alignments.
 If the adapter reports a `studies.json` schema version mismatch, regenerate the corpus
 with the command in section 6. Retry with its `studies.json` and adjacent `manifest.jsonl`.
 
-Alpha has nine experiments and 479 response jobs. It has 124 runs bound to 125 planned
+The current alpha plan has nine experiments and 603 response jobs. Check the expected
+job count before applying a generated plan with
+`jq '[.studies[] | (.runs | length) * (.responses | length)] | add' ~/.config/fermplot/alpha-study-plan.json`.
+It has 124 runs bound to 125 planned
 units (`bacillus-medium-ph` declares one unit without a run). The production experiments
 include product yields on amounts using measured working volume, recorded sampling, and
 tracked substrate deliveries.

@@ -31,6 +31,7 @@ from app.schemas.source_profiles import (
 )
 from app.services.channel_rules import revision_rules, stale_rules, stale_rules_by_revision
 from app.services.source_profiles import revision_sample_order, visible_profile, visible_revision
+from app.services.staged_source_files import staged_example
 
 
 def _summary(profile: SourceProfile, latest: UUID | None) -> SourceProfileSummary:
@@ -147,6 +148,11 @@ def read_revision(
             revision, stale_rules(db, rules), pin_counts.get(revision_id, 0)
         ).model_dump(),
         profile_id=revision.profile_id,
+        example_source_file_id=(
+            staged_example(db, workspace_id, revision.example_sha256)
+            if revision.state == SourceProfileRevisionState.PROPOSED
+            else None
+        ),
         layout=json.loads(revision.body)["layout"],
         channels=rules,
         sample_order=revision_sample_order(revision),

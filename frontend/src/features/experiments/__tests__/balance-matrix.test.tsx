@@ -3,9 +3,27 @@ import { expect, it } from 'vitest';
 import type { components } from '@/lib/api/generated/openapi';
 import { balanceDisplay } from '@/lib/results-display';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
+import { RetainedBalanceResultSchema } from '@/lib/validation/retained-response-result.schema';
 import { MatrixTable } from '../components/results-matrix';
 import { emptyMatrixSelection } from '../hooks/use-study-results';
 import { balanceResult, cell, ids, run, study, withBalance } from './study-results-fixtures';
+
+it.each([
+  [null, 'Sample share unavailable'],
+  [0, 'Sample share 0 %'],
+  [0.125, 'Sample share 12.5 %'],
+] as const)('displays a retained analytical sample share of %s', (share, text) => {
+  const result = RetainedBalanceResultSchema.parse(
+    balanceResult({
+      method: 'volumetric_productivity:v1',
+      unit: 'g/(L·h)',
+      basis: null,
+      withdrawal_source: share === null ? 'not_supplied' : 'samples',
+      productivity: { sample_share: share, turnaround_label: 'excludes turnaround' },
+    })
+  );
+  expect(balanceDisplay(result).detail).toBe(`${text} · excludes turnaround`);
+});
 
 it.each([
   [0.50001, 0.50004, '0.50001 to 0.50004'],
@@ -97,6 +115,12 @@ it('reads point values, ranges and partial coverage alongside a frozen scalar re
 });
 
 it.each([
+  {
+    outcome: 'missing',
+    reason: 'analytical_withdrawal_missing',
+    role: 'sampled_volume',
+    text: 'An analytical sample is missing its time or volume',
+  },
   {
     outcome: 'incompatible',
     reason: 'gas_source_invalid',

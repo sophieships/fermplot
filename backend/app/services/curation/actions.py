@@ -15,9 +15,28 @@ from app.services.audit_snapshots import (
     CurationAfterState,
     CurationBeforeState,
     JsonValue,
+    coerce_uuid,
 )
 from app.services.curation.points import CurationPoint
+from app.services.curation_errors import CurationNotFoundError
 from app.services.curation_target_identity import TargetIdentity, cell_target_identities
+
+
+def load_curation_action(
+    db: Session, workspace_id: UUID, action_id: str | UUID, *, for_update: bool = False
+) -> CurationAction:
+    """Return the workspace's curation action, or refuse it as not found."""
+    query = db.query(CurationAction).filter(
+        CurationAction.id == coerce_uuid(action_id), CurationAction.workspace_id == workspace_id
+    )
+    if for_update:
+        # FOR NO KEY UPDATE lets a reprocess holding a source reference the action by foreign
+        # key. FOR UPDATE would deadlock it against the source lock.
+        query = query.with_for_update(key_share=True).populate_existing()
+    action = query.first()
+    if action is None:
+        raise CurationNotFoundError("CurationAction", str(action_id))
+    return action
 
 
 def record_curation_action(

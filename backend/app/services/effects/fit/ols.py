@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from decimal import Decimal
 
 import numpy as np
 from scipy import optimize, stats
@@ -41,8 +42,42 @@ def response_origin(values: np.ndarray) -> float:
     return max(float(values.min()), min(0.0, float(values.max())))
 
 
+def _projection_rounding(r: np.ndarray) -> float:
+    """Estimate relative projection accuracy independently of column units."""
+    scaled = r / np.hypot.reduce(r, axis=0)
+    return max(ROUNDING, float(np.finfo(float).eps * np.linalg.cond(scaled)))
+
+
+@dataclass(frozen=True, slots=True)
+class _ResponseRounding:
+    floor: float
+    conversion: np.ndarray | None
+
+
+def _response_rounding(y: np.ndarray, origin: float) -> _ResponseRounding:
+    """Keep the centered tolerance separate from rounding of recorded decimals."""
+    centered = float(np.linalg.norm(y - y.mean()))
+    spacing = float(np.diff(np.unique(y)).min(initial=math.inf))
+    floor = min(float(np.finfo(float).eps) * centered, spacing / 4)
+    if not origin or centered == 0:
+        return _ResponseRounding(floor, None)
+    # A grouped mean can contain a fractional step lost on restoring the origin.
+    readings = y + origin
+    if not np.array_equal(readings - origin, y):
+        return _ResponseRounding(floor, None)
+    change = np.array([float(Decimal(str(v)) - Decimal.from_float(v)) for v in readings.tolist()])
+    if not 0 < np.linalg.norm(change) <= spacing / 4:
+        return _ResponseRounding(floor, None)
+    return _ResponseRounding(floor, change)
+
+
 def _refine(
-    x: np.ndarray, y: np.ndarray, q: np.ndarray, r: np.ndarray
+    x: np.ndarray,
+    y: np.ndarray,
+    q: np.ndarray,
+    r: np.ndarray,
+    rounding: float,
+    response: _ResponseRounding,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
     """Refine the QR solution and residual using extended-precision dot products."""
     beta = solve_triangular(r, q.T @ y)
@@ -57,10 +92,15 @@ def _refine(
     projected = q.T @ defect
     correction = solve_triangular(r, projected)
     residuals = defect - q @ projected
-    tolerance = ROUNDING * float(np.linalg.norm(defect))
-    if np.linalg.norm(residuals) <= tolerance:
+    defect_norm = float(np.linalg.norm(defect))
+    tolerance = max(response.floor, rounding * defect_norm)
+    change = response.conversion
+    if np.linalg.norm(residuals) <= tolerance or (
+        change is not None
+        and np.linalg.norm(residuals + (change - q @ (q.T @ change))) <= tolerance
+    ):
         residuals.fill(0.0)
-    return beta, correction, residuals, tolerance
+    return beta, correction, residuals, defect_norm
 
 
 def unsupported_term(matrix: np.ndarray, ends: list[int]) -> int | None:
@@ -97,13 +137,31 @@ class EffectsOLS:
             y = y - origin
         self.origin, self.y = origin, y
         q, r = np.linalg.qr(x)
-        self._base, self._correction, self.residuals, tolerance = _refine(x, y, q, r)
+        self._rounding = _projection_rounding(r)
+        self._response_rounding = _response_rounding(y, 0.0 if log_scale else origin)
+        self._base, self._correction, self.residuals, defect_norm = _refine(
+            x, y, q, r, self._rounding, self._response_rounding
+        )
         self.beta = self._base + self._correction
         self.beta[0] += origin
         self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
         # The norm of each row of R⁻¹ converts a residual tolerance into coefficient units.
         # Split-plot variance weights change by stratum, but this correction does not.
-        self._precision = tolerance * np.linalg.norm(self.r_inv, axis=1)
+        sensitivity = np.linalg.norm(self.r_inv, axis=1)
+        self._precision = ROUNDING * defect_norm * sensitivity
+        # An exact fit can resolve a numerical zero as an effect. Keep this guard
+        # off prediction rows: a small coordinate can produce a genuine tiny mean.
+        self._contrast_precision = (
+            max(self._response_rounding.floor, self._rounding * defect_norm) * sensitivity
+            if not self.residuals.any()
+            else self._precision
+        )
+        change = self._response_rounding.conversion
+        self._contrast_change = (
+            solve_triangular(r, q.T @ change)
+            if change is not None and not self.residuals.any()
+            else None
+        )
         self.floor = ROUNDING * float(np.std(y))
         self.leverage = np.sum(q * q, axis=1)
         self.df = x.shape[0] - x.shape[1]
@@ -114,11 +172,10 @@ class EffectsOLS:
         self.log_scale = log_scale
         self.back = math.exp if log_scale else float
 
-    @staticmethod
-    def sum_of_squares(values: np.ndarray, source: np.ndarray) -> float:
+    def sum_of_squares(self, values: np.ndarray, source: np.ndarray) -> float:
         """Suppress projection noise relative to the vector being projected."""
         total = float(values @ values)
-        return total if total > ROUNDING**2 * float(source @ source) else 0.0
+        return total if total > self._rounding**2 * float(source @ source) else 0.0
 
     def centered_estimate(self, row: np.ndarray) -> float:
         """Evaluate a row before restoring the response origin."""
@@ -127,7 +184,15 @@ class EffectsOLS:
         weights = row.tolist()
         value = math.sumprod(weights, self._base.tolist())
         correction = math.sumprod(weights, self._correction.tolist())
-        return 0.0 if abs(value + correction) <= abs(row) @ self._precision else value + correction
+        precision = self._contrast_precision if row[0] == 0 else self._precision
+        estimate = value + correction
+        threshold = abs(row) @ precision
+        if abs(estimate) <= threshold:
+            return 0.0
+        if row[0] == 0 and self._contrast_change is not None:
+            if abs(estimate + row @ self._contrast_change) <= threshold:
+                return 0.0
+        return estimate
 
     def standard_error(self, row: np.ndarray) -> float:
         return self.sd * float(np.linalg.norm(self.r_inv.T @ row))
@@ -170,7 +235,15 @@ class EffectsOLS:
         """Refit without one unit and return the residual sum of squares."""
         kept = np.arange(len(self.y)) != index
         x, responses = self.x[kept], self.y[kept]
-        _, _, residuals, _ = _refine(x, responses, *np.linalg.qr(x))
+        q, r = np.linalg.qr(x)
+        _, _, residuals, _ = _refine(
+            x,
+            responses,
+            q,
+            r,
+            _projection_rounding(r),
+            _response_rounding(responses, 0.0 if self.log_scale else self.origin),
+        )
         return float(residuals @ residuals)
 
     def detectable_multiplier(self, power: float, critical: float) -> float:
@@ -197,10 +270,18 @@ class EffectsOLS:
         """Return a term's sum of squares, F statistic, and p-value."""
         augmented = sorted(reduced + added)
         x = self.x[:, reduced]
-        _, _, residuals, _ = _refine(x, self.y, *np.linalg.qr(x))
+        basis, r = np.linalg.qr(x)
+        _, _, residuals, _ = _refine(x, self.y, basis, r, self._rounding, self._response_rounding)
         q, _ = np.linalg.qr(self.x[:, augmented])
         sum_of_squares = self.sum_of_squares(q.T @ residuals, residuals)
         error = self if error is None else error
+        # A real interaction can remain in the reduced residual even when the
+        # marginal term being tested is zero on the recorded decimal scale.
+        change = self._response_rounding.conversion
+        if error.rss == 0 and sum_of_squares and change is not None:
+            adjusted = residuals + (change - basis @ (basis.T @ change))
+            if not self.sum_of_squares(q.T @ adjusted, adjusted):
+                sum_of_squares = 0.0
         mean_error = error.rss / error.df
         if mean_error > 0:
             statistic = sum_of_squares / len(added) / mean_error

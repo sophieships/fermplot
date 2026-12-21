@@ -13,6 +13,21 @@ import test_changed  # noqa: E402
 SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/tests/test_scientific_methods.py",
+        "docs/contracts/scientific-specifications.md",
+        "backend/app/services/scientific_methods.py",
+        "backend/scripts/gf07.py",
+    ],
+)
+def test_gf07_changes_run_the_worked_example(cached_backend_graph, path):
+    _, selected, *_ = test_changed.gate_plan([path], cached_backend_graph(), {})
+
+    assert "backend/tests/test_scientific_methods.py" in selected
+
+
 def _over_the_cap():
     return {
         "app.core.units": set(),

@@ -257,7 +257,7 @@ def test_the_block_is_the_design_units_block_label(prepared_studies, titer, bloc
 
 
 @pytest.mark.parametrize(("freshness", "value"), [("stale", 10.0), ("current", None)])
-def test_only_current_confirmation_values_select_the_block_even_at_zero(
+def test_current_zero_keeps_its_verdict_when_another_block_has_no_current_value(
     prepared_studies, titer, freshness, value
 ):
     fitted = [
@@ -275,13 +275,17 @@ def test_only_current_confirmation_values_select_the_block_even_at_zero(
         freshness=freshness,
     )
 
-    [group] = _fitted(prepared_studies, titer, [*fitted, zero, other]).fit.confirmations
+    groups = _fitted(prepared_studies, titer, [*fitted, zero, other]).fit.confirmations
+    group, pending = sorted(groups, key=lambda item: item.block or "")
 
     assert group.inside is True
     assert group.block == "1"
     assert group.prediction.estimate == pytest.approx(0.0)
     assert (group.m, group.units, group.mean) == (1, 1, 0.0)
-    assert {run.run_id: run.value for run in group.runs} == {zero.id: 0.0, other.id: None}
+    assert [(run.run_id, run.value) for run in group.runs] == [(zero.id, 0.0)]
+    assert (pending.block, pending.m, pending.reason) == ("2", 0, "no_current_values")
+    assert pending.inside is None
+    assert [(run.run_id, run.value) for run in pending.runs] == [(other.id, None)]
 
 
 def test_a_unit_whose_current_outcome_has_no_value_is_left_out(prepared_studies, titer, blocked):

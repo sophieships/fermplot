@@ -140,16 +140,13 @@ def fraction_inputs(gas: GasFormSpec) -> set[str]:
 def unused_gas_inputs(gas: CompositionGas) -> set[str]:
     """Return declared gas inputs the selected outlet-flow method does not read."""
     outlet = gas.outlet
-    remainder = outlet.flow is None and outlet.inert is None
     outlet_basis = outlet.fraction_basis if outlet.flow is None else outlet.flow.basis
     streams = [(f"gas.lines.{name}", line, line.flow_basis) for name, line in gas.lines.items()]
     unused = {
         f"{key}.water"
         for key, stream, flow_basis in (*streams, ("gas.outlet", outlet, outlet_basis))
         if stream.water is not None
-        and not uses_water(
-            GasBasis(flow_basis), GasBasis(stream.fraction_basis), remainder=remainder
-        )
+        and not uses_water(GasBasis(flow_basis), GasBasis(stream.fraction_basis))
     }
     if outlet.flow is not None and outlet.inert is not None:
         unused.add("gas.outlet.inert")

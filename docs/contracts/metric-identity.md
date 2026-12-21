@@ -8,7 +8,7 @@ Platform catalog rules for metrics, units, chemical species, organisms, exact-ra
 
 Each catalog metric (`measurement_types`) has a deployment-unique immutable `code` (snake_case, `≤ 50` characters, generated from display name plus nonempty `method`, `basis`, `wavelength`, and `assay_type` qualifiers). Editing a metric records its prior definition (including sub-metric links) in `metric_revisions` and increments `current_version`. Observations pin `(measurement_type_id, measurement_type_version)` at write time; later edits or deactivation (`is_active = false`) do not hide or alter stored observations.
 
-- **Analysis roles:** optional `biomass`, `product`, `substrate`, or `peak`. Changing a `product` role is refused (`409 metric_role_in_use`) while any active harvest titer response references the metric.
+- **Analysis roles:** optional `biomass`, `product`, `substrate`, or `peak`. While any active harvest titer response references a metric, removing its `product` role or changing or clearing its `quantity_kind` returns `409 metric_role_in_use`.
 - **Physical vs. advisory bounds:** `valid_range_min` and `valid_range_max` mark physically impossible values `suspect`. Advisory ranges (`threshold` rules with severity `warn`, such as pH `0–14`, temperature `−5–150 °C`, DO `0–477%` air saturation) leave reading quality unchanged.
 - **Unknown file columns:** columns lacking a kept mapping or source-profile rule resolve by exact match on active metric code, name, or alias (after stripping bracketed/parenthetical unit suffixes), or by a unique fuzzy match (`≥ 90` similarity, never auto-binding cumulative quantity kinds or ambiguous names). Unresolved columns retain raw readings only.
 

@@ -64,8 +64,13 @@ BACKEND_TEST_INPUTS = {
     "scripts/reformat-branch",
 }
 
-# Contract files the backend tests read; the rest of docs/ is prose no test reads.
-TESTED_CONTRACTS = ("docs/contracts/mcp/", "docs/contracts/delegated-credentials.md")
+# Changes to these contracts select backend tests even for a prose-only diff.
+SCIENTIFIC_SPECIFICATIONS = "docs/contracts/scientific-specifications.md"
+TESTED_CONTRACTS = (
+    "docs/contracts/mcp/",
+    "docs/contracts/delegated-credentials.md",
+    SCIENTIFIC_SPECIFICATIONS,
+)
 INERT_PREFIXES = (
     ".claude/",
     ".codex/",
@@ -117,6 +122,13 @@ SYNTH_INPUTS = (
     "backend/scripts/synth_data/",
     "backend/tests/test_synth_",
 )
+PROPOSER_INPUTS = {
+    "backend/scripts/proposer_score.py",
+    "backend/scripts/proposer_cases.py",
+    "backend/tests/synth_layout_fixtures.py",
+    "backend/tests/layout_profile_fixtures.py",
+    "backend/tests/workbook_fixtures.py",
+}
 
 # Alpha holds a durable database, so migration diffs need full validation before merge.
 SENSITIVE: dict[str, tuple[str, ...]] = {
@@ -204,7 +216,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")
-        if path.startswith(SYNTH_INPUTS):
+        if path.startswith(SYNTH_INPUTS) or path in PROPOSER_INPUTS:
             lanes.enable("synth")
         if path.startswith("scripts/") and repo_path.suffix == ".py":
             lanes.enable("backend", "docstyle")

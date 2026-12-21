@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -28,7 +27,6 @@ from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
     ErrorSnapshot,
     JsonValue,
-    MappingSnapshot,
     RemapAppliedAfterState,
     RemapBeforeState,
     RemapFailedAfterState,
@@ -44,8 +42,8 @@ from app.services.audit_snapshots import (
     restore_mapping_state,
 )
 from app.services.curation.actions import record_curation_action
+from app.services.curation.remap_reversal import remap_reversal_target
 from app.services.curation_errors import (
-    CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
@@ -255,24 +253,6 @@ class RemapHandler:
             raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
         return target_metric, target_unit, binding if replace_unit else None
 
-    def reversal_target(self, action: CurationAction) -> tuple[MappingSnapshot, MetricMapping]:
-        """Return the mapping state an applied remap replaced and the mapping to restore it on."""
-        if action.workspace_id != self._workspace_id:
-            raise CurationNotFoundError("CurationAction", str(action.id))
-        if action.status != "applied":
-            raise CurationConflictError(
-                f"CurationAction {action.id} is not applied", "curation_action_not_applied"
-            )
-        before_mapping = cast(
-            MappingSnapshot | None,
-            (action.before_state or {}).get("mapping"),
-        )
-        if not before_mapping:
-            raise CurationValidationError(
-                f"CurationAction {action.id} has no reversible mapping state"
-            )
-        return before_mapping, self._load_mapping(before_mapping["id"])
-
     def reverse(
         self,
         action: CurationAction,
@@ -282,7 +262,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Reverse a prior metric remap by replaying its recorded mapping state."""
-        before_mapping, mapping = self.reversal_target(action)
+        before_mapping, mapping = remap_reversal_target(self._db, self._workspace_id, action)
         current_mapping = mapping_state(self._db, mapping)
         original_status = action.status
         original_reversed_by_action_id = action.reversed_by_action_id
@@ -368,20 +348,6 @@ class RemapHandler:
                 REPROCESS_FAILED_MESSAGE,
                 failed_reversal,
             ) from exc
-
-    def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
-        query = (
-            self._db.query(MetricMapping)
-            .join(
-                DataSource,
-                MetricMapping.data_source_id == DataSource.id,
-            )
-            .filter(DataSource.workspace_id == self._workspace_id)
-        )
-        mapping = query.filter(MetricMapping.id == coerce_uuid(mapping_id)).first()
-        if mapping is None:
-            raise CurationNotFoundError("MetricMapping", str(mapping_id))
-        return mapping
 
     def _mapping_source(self, mapping: MetricMapping) -> DataSource:
         source = self._db.get(DataSource, mapping.data_source_id)

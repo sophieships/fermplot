@@ -190,16 +190,35 @@ def test_unfitted_confirmation_block_keeps_observed_limits(study, scalar_fixture
 
 
 @pytest.mark.reference
+def test_unlabeled_confirmation_cannot_use_the_sole_named_fit_block(study, scalar_fixture):
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    study.write(
+        "PUT",
+        "/design-units",
+        {"units": [{"id": unit["id"], "block_label": "early"} for unit in units]},
+    )
+    study.refresh(study.run_ids)
+    _confirm(study, scalar_fixture.root, [(("2",), 4)])
+    [group] = study.effects()["fit"]["confirmations"]
+    assert group["mean"] == 4
+    assert group["prediction"] is group["inside"] is None
+    assert group["reason"] == "execution_block_not_fitted"
+
+
+@pytest.mark.reference
 @pytest.mark.usefixtures("enable_effects_artifacts")
 @pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
-def test_confirmation_block_ignores_stale_and_missing_values_but_keeps_evidence(
+def test_confirmations_compare_each_block_and_keep_stale_and_missing_evidence(
     study, scalar_fixture
 ):
     refresh_effects_reference(study, "E2")
     point = ("1.95", "0.35")
-    late, early = _confirm(study, scalar_fixture.root, [(point, 5.48), (point, 5.32)], block="late")
+    late, early, future = _confirm(
+        study, scalar_fixture.root, [(point, 5.48), (point, 5.32), (point, 5.0)], block="late"
+    )
     _invalidate(study, late)
     _invalidate(study, early)
+    _invalidate(study, future)
     [planned] = study.effects()["fit"]["confirmations"]
     assert planned["block"] == "late"
     assert planned["prediction"]["estimate"] == pytest.approx(5.488452, abs=1e-6)
@@ -209,27 +228,52 @@ def test_confirmation_block_ignores_stale_and_missing_values_but_keeps_evidence(
 
     units = study.client.get(study.root + "/design-units").json()["units"]
     study.write(
-        "PUT", "/design-units", {"units": [{"id": units[-1]["id"], "block_label": "early"}]}
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {"id": units[-2]["id"], "block_label": "early"},
+                {"id": units[-1]["id"], "block_label": "future"},
+            ]
+        },
     )
-    study.refresh([late])
-    [group] = study.effects()["fit"]["confirmations"]
+    study.refresh([late, future])
+    stale = study.effects()
+    groups = {group["block"]: group for group in stale["fit"]["confirmations"]}
+    assert groups.keys() == {"early", "late", "future"}
+    group = groups["late"]
     assert (group["m"], group["units"], group["mean"]) == (1, 1, 5.48)
     assert group["inside"] is True
-    assert group["block"] == "late"
     assert group["prediction"]["interval"] == pytest.approx([5.326760, 5.650145], abs=1e-6)
-    assert {run["run_id"]: run["value"] for run in group["runs"]} == {
-        str(late): 5.48,
-        str(early): None,
+    assert groups["early"]["reason"] == "no_current_values"
+    assert groups["early"]["units"] == groups["early"]["m"] == 0
+    assert groups["early"]["prediction"]["estimate"] == pytest.approx(4.671881, abs=1e-6)
+    assert groups["early"]["prediction"]["interval"] is groups["early"]["inside"] is None
+    assert groups["future"]["reason"] == "execution_block_not_fitted"
+    assert groups["future"]["mean"] == 5.0
+    assert groups["future"]["prediction"] is groups["future"]["inside"] is None
+    assert {
+        block: [(run["run_id"], run["value"]) for run in item["runs"]]
+        for block, item in groups.items()
+    } == {
+        "late": [(str(late), 5.48)],
+        "early": [(str(early), None)],
+        "future": [(str(future), 5.0)],
     }
 
     artifact = _created_artifact(study, effects_artifact_spec(study))
     study.refresh([early])
     assert _head(study, artifact)["freshness"]["reasons"] == ["result_changed"]
-    [both] = study.effects()["fit"]["confirmations"]
-    assert both["block"] is None
-    assert both["mean"] == pytest.approx(5.4)
-    assert both["prediction"] is both["inside"] is None
-    assert both["reason"] == "mixed_execution_blocks"
+    fresh = study.effects()
+    assert fresh["inputs_digest"] != stale["inputs_digest"]
+    current = {item["block"]: item for item in fresh["fit"]["confirmations"]}
+    assert current["late"] == group
+    assert current["future"] == groups["future"]
+    observed = current["early"]
+    assert (observed["m"], observed["units"], observed["mean"]) == (1, 1, 5.32)
+    assert observed["prediction"]["estimate"] == pytest.approx(4.671881, abs=1e-6)
+    assert observed["inside"] is False
+    assert observed["reason"] is None
 
     with Session(study.engine) as db, db.begin():
         for reading in db.scalars(select(Measurement).where(Measurement.run_id == early)):
@@ -241,8 +285,9 @@ def test_confirmation_block_ignores_stale_and_missing_values_but_keeps_evidence(
     rows = study.client.get(study.root + "/matrix").json()["rows"]
     [cell] = next(row["cells"] for row in rows if row["id"] == str(early))
     assert (cell["freshness"], cell["scalar"]["outcome"]) == ("current", "missing")
-    [missing] = study.effects()["fit"]["confirmations"]
-    assert missing == group
+    missing = study.effects()
+    assert missing["inputs_digest"] != stale["inputs_digest"]
+    assert missing["fit"]["confirmations"] == stale["fit"]["confirmations"]
 
 
 @pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
@@ -328,12 +373,13 @@ def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, con
         )
 
     groups = study.effects()["fit"]["confirmations"]
-    assert len(groups) == (2 if conflict == "settings" else 1)
+    assert len(groups) == (1 if conflict == "fit" else 2)
     for group in groups:
-        if conflict == "blocks":
+        if group["block"] == "late":
             assert group["prediction"] is None
         else:
             assert group["prediction"]["interval"] is None
+        assert group["units"] is None
         assert group["inside"] is None
         assert group["reason"] == "replicate_group_inconsistent"
 

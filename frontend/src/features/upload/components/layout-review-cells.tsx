@@ -1,5 +1,7 @@
-import type { SourceFileInspection } from '@/lib/api/endpoints/source-files';
+import type { SourceFileInspection, SourceFilePreview } from '@/lib/api/endpoints/source-files';
 import { cn } from '@/lib/utils';
+
+const BLOCK_LABELS = { selected: 'Selected', other: 'Other vessel', unread: 'Unread block' };
 
 function rowLabel(
   row: number,
@@ -23,6 +25,8 @@ export function LayoutReviewCells({
   unreadRows,
   unreadSample,
   timeColumns,
+  coordinates = false,
+  blocks = [],
 }: {
   sample: SourceFileInspection['sample'];
   headerRow: number | null;
@@ -30,11 +34,15 @@ export function LayoutReviewCells({
   unreadRows: ReadonlySet<number>;
   unreadSample: SourceFileInspection['sample'];
   timeColumns: ReadonlySet<number>;
+  coordinates?: boolean;
+  blocks?: NonNullable<SourceFilePreview['accounting']>['block_sample'];
 }) {
-  const header = sample[0];
+  const lines = blocks.length ? blocks : sample;
+  const header = lines[0] ?? unreadSample[0];
   if (!header) return null;
-  const preamble = (headerRow ?? header.row) - 1;
-  const sampled = new Set(sample.map((line) => line.row));
+  const preamble = blocks.length || !sample.length ? 0 : (headerRow ?? header.row) - 1;
+  const byRow = new Map(blocks.map((line) => [line.row, line]));
+  const sampled = new Set(lines.map((line) => line.row));
   const past = unreadSample.filter((line) => !sampled.has(line.row));
   return (
     <div className="max-h-96 overflow-auto rounded-md border">
@@ -50,16 +58,24 @@ export function LayoutReviewCells({
               </td>
             </tr>
           )}
-          {[...sample, ...past].map((line) => {
+          {[...lines, ...past].map((line) => {
             const inSample = sampled.has(line.row);
-            const label = inSample ? rowLabel(line.row, header.row, unitsRow, unreadRows) : null;
-            const unread = !inSample || label === 'Unread';
+            const block = byRow.get(line.row);
+            const label = inSample
+              ? rowLabel(
+                  line.row,
+                  blocks.length && headerRow ? headerRow : header.row,
+                  unitsRow,
+                  unreadRows
+                )
+              : null;
+            const unread = !inSample || label === 'Unread' || (block && block.scope !== 'selected');
             return (
               <tr
                 key={line.row}
                 className={cn(
                   'border-t',
-                  unread ? 'text-muted-foreground/60 italic' : label && 'bg-muted font-semibold'
+                  unread ? 'text-muted-foreground italic' : label && 'bg-muted font-semibold'
                 )}
               >
                 <th
@@ -69,7 +85,15 @@ export function LayoutReviewCells({
                     !unread && 'text-muted-foreground'
                   )}
                 >
+                  {coordinates && label && `${line.row} · `}
                   {label ?? line.row}
+                  {block && (
+                    <span className="block whitespace-nowrap">
+                      {block.scope === 'outside'
+                        ? 'Outside blocks'
+                        : `${BLOCK_LABELS[block.scope]} · ${block.marker}`}
+                    </span>
+                  )}
                   {!inSample && <span className="sr-only"> Unread</span>}
                 </th>
                 {line.cells.map((cell, position) => (
@@ -81,9 +105,11 @@ export function LayoutReviewCells({
                     )}
                   >
                     {cell}
-                    {label === 'Header' && timeColumns.has(position) && (
-                      <span className="text-primary ml-1 font-sans">Time</span>
-                    )}
+                    {label === 'Header' &&
+                      timeColumns.has(position) &&
+                      (!coordinates || cell.toLowerCase() !== 'time') && (
+                        <span className="text-primary ml-1 font-sans">Time</span>
+                      )}
                   </td>
                 ))}
               </tr>

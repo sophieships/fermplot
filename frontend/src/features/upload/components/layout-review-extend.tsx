@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import type { ChannelCandidates } from '@/lib/api/endpoints/source-files';
@@ -19,6 +20,7 @@ export function LayoutReviewExtend({
   layout,
   kept,
   editable,
+  children,
   repair,
   timezone,
   channels,
@@ -30,9 +32,10 @@ export function LayoutReviewExtend({
 }: {
   stagedId: string;
   profile: { id: string; name: string };
-  layout: LayoutFields;
+  layout: LayoutFields | null;
   kept: ChannelRules;
   editable: readonly string[];
+  children?: ReactNode;
   repair?: boolean;
   timezone: string;
   channels: readonly ChannelCandidates[];
@@ -74,16 +77,17 @@ export function LayoutReviewExtend({
     >
       {!repair && (
         <h3 id="layout-extend-heading" className="text-lg font-medium">
-          New columns for {profile.name}
+          {editable.length ? 'New columns' : 'Review layout'} for {profile.name}
         </h3>
       )}
-      {displayed && (
+      {children}
+      {layout && displayed && (
         <LayoutReviewPreview
           preview={displayed}
           zone={timezone}
           stale={current === null || preview.isFetching}
-          rule={ruleControls(rules, channels, working)}
-          shows={(series) => rules.choices.has(series.channel)}
+          rule={rules.choices.size ? ruleControls(rules, channels, working) : undefined}
+          shows={rules.choices.size ? (series) => rules.choices.has(series.channel) : undefined}
         />
       )}
       {bound ? (

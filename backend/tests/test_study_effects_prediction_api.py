@@ -56,7 +56,8 @@ def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
     prediction = _prediction(study, effects, midpoint)["prediction"]
     assert prediction["coded"] == dict.fromkeys("ABCDEF", 0)
     assert Decimal(prediction["natural"]["B"]) == Decimal("6.7")
-    assert prediction["block"] == "Average of blocks"
+    assert prediction["block"] is None
+    assert prediction["runs"] == 1
     assert prediction["estimate"] == pytest.approx(6.873083, abs=1e-6)
     assert prediction["prediction"] == pytest.approx([5.130851, 8.615316], abs=1e-6)
     assert prediction["support"]["leverage"] == pytest.approx(1 / 12)
@@ -115,15 +116,18 @@ def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, co
     assert "A" in outside["prediction"]["support"]["message"]
 
 
-@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
-def test_e2_named_block_changes_the_estimate_and_leverage(study):
-    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    saved = _revise(
-        study.client,
-        study.experiment_id,
-        {**EMPTY, "response_limits": [{"response_id": peak, "upper": 5.3}]},
-    )
-    assert saved.status_code == 200, saved.text
+@pytest.mark.reference
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
+@pytest.mark.parametrize("limited", [False, True])
+def test_e2_named_block_changes_the_estimate_and_leverage(study, limited):
+    if limited:
+        peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+        saved = _revise(
+            study.client,
+            study.experiment_id,
+            {**EMPTY, "response_limits": [{"response_id": peak, "upper": 5.3}]},
+        )
+        assert saved.status_code == 200, saved.text
     refresh_effects_reference(study, "E2")
     effects = _effects(study)
     center = {"A": "1.95", "B": "0.35"}
@@ -133,14 +137,22 @@ def test_e2_named_block_changes_the_estimate_and_leverage(study):
     assert late["prediction"]["estimate"] == pytest.approx(5.488452, abs=1e-6)
     assert late["prediction"]["support"]["leverage"] == pytest.approx(0.2380952381)
     assert late["blocks_differ"]["difference"] == pytest.approx(0.8166, abs=1e-4)
-    assert late["limit"]["verdict"] == "fail"
-    assert late["limit"]["bounds"] == pytest.approx([5.358901476, 5.618003286])
+    assert late["prediction"]["prediction"] == pytest.approx([5.326760, 5.650145], abs=1e-6)
+    assert late["prediction"]["one_sided"] == pytest.approx([5.358901476, 5.618003286])
 
     average = _prediction(study, effects, center)
     assert average["prediction"]["block"] == "Average of blocks"
     assert average["prediction"]["estimate"] == pytest.approx(5.080167, abs=1e-6)
-    assert average["limit"]["verdict"] == "unknown"
-    assert average["limit"]["bounds"] is None
+    assert average["prediction"]["confidence"] == pytest.approx([5.020842, 5.139492], abs=1e-6)
+    for key in ("prediction", "one_sided", "runs"):
+        assert average["prediction"][key] is None
+    if limited:
+        assert late["limit"]["verdict"] == "fail"
+        assert late["limit"]["bounds"] == late["prediction"]["one_sided"]
+        assert average["limit"]["verdict"] == "unknown"
+        assert average["limit"]["bounds"] is None
+    else:
+        assert average["limit"] is late["limit"] is None
     grid = effects["responses"][0]["fit"]["fitted_grid"]
     x, y = grid["axes"]
     cell = y.index(float(center["B"])) * len(x) + x.index(float(center["A"]))

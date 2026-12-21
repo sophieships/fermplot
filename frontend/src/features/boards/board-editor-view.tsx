@@ -22,10 +22,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isAPIError } from '@/lib/api/errors';
 import { DOCUMENT_GRID, documentItemClasses } from '@/lib/render/document-layout';
 import { cn } from '@/lib/utils';
-import { BOARD_ITEM_LIMIT, BoardDocumentSchema } from '@/lib/validation/boards.schema';
+import {
+  BOARD_ITEM_LIMIT,
+  type BoardDocument,
+  BoardDocumentSchema,
+} from '@/lib/validation/boards.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { BoardAddItem } from './components/board-add-item';
+import { BoardAddItem, type PlacedArtifact } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
 import { BoardTextCell } from './components/board-text-cell';
 import { PublicationDialog } from './components/publication-dialog';
@@ -33,6 +37,7 @@ import { useBoardCommand } from './hooks/use-board-command';
 import { useBoard, useItemMaterializations, useTemplateTitle } from './hooks/use-boards';
 import { authorshipLabel, authorshipNote } from './lib/board-display';
 import {
+  acknowledgeSave,
   type BoardDraft,
   type DraftItem,
   draftChanged,
@@ -43,6 +48,8 @@ import {
   toDocument,
   withoutItem,
 } from './lib/board-document';
+
+type BoardSave = { draft: BoardDraft; document: BoardDocument; etag: string };
 
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
@@ -56,6 +63,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const templateTitle = useTemplateTitle(Boolean(query.data?.data.board.template));
   const [draft, setDraft] = useState<BoardDraft | null>(null);
   const [loadedRevision, setLoadedRevision] = useState<number | null>(null);
+  const [submitted, setSubmitted] = useState<BoardSave | null>(null);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [writing, setWriting] = useState(false);
   const [textSaving, setTextSaving] = useState(false);
@@ -70,6 +78,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
     setDraft(saved);
     setLoadedRevision(revision);
     setInvalid([]);
+    setSubmitted(null);
     command.reset();
   }, [command, revision, saved]);
 
@@ -82,6 +91,28 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   ) {
     setDraft(saved);
     setLoadedRevision(revision);
+  }
+
+  const ownRevision =
+    revision !== null && String(revision) === command.receipt?.result.record_revision;
+  const needsRead =
+    submitted &&
+    command.receipt &&
+    (query.isRefetchError || (!ownRevision && revision === loadedRevision));
+  const busy = command.busy || Boolean(needsRead);
+  const retry = command.uncertain ? submitted : null;
+  const needsReview =
+    canEdit && (command.conflict || (revision !== loadedRevision && !ownRevision));
+  const reviewNeedsRead = revision === loadedRevision || query.isRefetchError;
+  const saveBlocked =
+    !canEdit || boardState !== 'active' || needsReview || busy || retry !== null || textSaving;
+
+  if (submitted && !busy && !retry) {
+    if (ownRevision && saved && draft) {
+      setDraft(acknowledgeSave(draft, submitted.draft, saved));
+      setLoadedRevision(revision);
+    }
+    setSubmitted(null);
   }
 
   const items = useMemo(() => draft?.items ?? [], [draft]);
@@ -111,20 +142,20 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const patchItem = (itemKey: string, patch: Partial<DraftItem>) =>
     setItems(items.map((item) => (item.itemKey === itemKey ? { ...item, ...patch } : item)));
 
-  // The read this draft was made from; a save against a newer one would overwrite the
-  // revision that moved, because the draft still holds the arrangement it replaced. The
-  // revision the user's own last command produced is not a move: the refetch it triggers
-  // lands before the command resolves.
-  const ownRevision = command.receipt ? Number(command.receipt.result.record_revision) : null;
-  const moveOutOfDate =
-    canEdit &&
-    loadedRevision !== null &&
-    revision !== null &&
-    revision !== loadedRevision &&
-    revision !== ownRevision;
+  const append = (placed: PlacedArtifact) =>
+    setDraft((current) => {
+      if (!current) return current;
+      const item = placedItem({ ...placed, itemKey: nextItemKey(current.items) });
+      return { ...current, items: [...current.items, item] };
+    });
+
+  const submit = async (attempt: BoardSave) => {
+    setSubmitted(attempt);
+    if (await command.update(boardId, attempt.document, attempt.etag)) toast.success('Board saved');
+  };
 
   const save = async () => {
-    if (!canEdit || boardState !== 'active' || !draft || !etag || moveOutOfDate) return;
+    if (saveBlocked || !draft || !etag) return;
     const document = toDocument(draft);
     const parsed = BoardDocumentSchema.safeParse(document);
     if (!parsed.success) {
@@ -132,16 +163,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
       return;
     }
     setInvalid([]);
-    const receipt = await command.update(boardId, parsed.data, etag);
-    if (receipt) {
-      toast.success('Board saved');
-      const reloaded = await query.refetch();
-      const next = reloaded.data?.data;
-      if (next) {
-        setDraft(draftFromDetail(next));
-        setLoadedRevision(next.board.record_revision);
-      }
-    }
+    await submit({ draft, document: parsed.data, etag });
   };
 
   const archive = async () => {
@@ -176,7 +198,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const archived = board.state === 'archived';
   const dirty = saved !== null && draftChanged(saved, draft);
   const composing = writing && canEdit && !archived;
-  const pending = dirty || composing;
+  const publishOrArchiveBlocked = saveBlocked || dirty || composing || etag === null;
   const full = items.length >= BOARD_ITEM_LIMIT;
   const classes = documentItemClasses(items.map((item) => item.layout));
   const notes = [
@@ -204,13 +226,14 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   {dirty ? (
                     <>
                       <span className="text-muted-foreground text-xs">Unsaved changes</span>
-                      <Button
-                        disabled={moveOutOfDate || command.busy || textSaving}
-                        onClick={() => void save()}
-                      >
+                      <Button disabled={saveBlocked} onClick={() => void save()}>
                         {command.busy ? 'Saving…' : 'Save board'}
                       </Button>
-                      <Button variant="ghost" disabled={command.busy || textSaving} onClick={adopt}>
+                      <Button
+                        variant="ghost"
+                        disabled={busy || textSaving || needsReview}
+                        onClick={adopt}
+                      >
                         Cancel
                       </Button>
                     </>
@@ -218,15 +241,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   <PublicationDialog
                     boardId={boardId}
                     title={board.title}
-                    disabled={archived || pending || moveOutOfDate || command.busy || etag === null}
+                    disabled={publishOrArchiveBlocked}
                     describedBy={notes.length ? notesId : undefined}
                   />
                   <BoardAddItem
                     items={items}
                     disabled={archived || full || textSaving}
-                    onPlace={(placed) =>
-                      setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
-                    }
+                    onPlace={append}
                   />
                   <Button
                     variant="outline"
@@ -239,8 +260,8 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                     <AlertDialogTrigger asChild>
                       <Button
                         variant="outline"
-                        disabled={archived || pending || etag === null || command.busy}
-                        aria-describedby={pending ? notesId : undefined}
+                        disabled={publishOrArchiveBlocked}
+                        aria-describedby={notes.length ? notesId : undefined}
                       >
                         Archive
                       </Button>
@@ -291,12 +312,41 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </Alert>
         ) : null}
 
-        {moveOutOfDate ? (
+        {needsRead && !command.busy ? (
           <Alert variant="warning">
             <AlertDescription layout="row">
-              <span className="flex-1">Someone else changed this board. Nothing was saved.</span>
-              <Button variant="outline" size="sm" onClick={adopt}>
-                Load the current board
+              <span className="flex-1">
+                Board saved. Reload the saved revision before saving again.
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                Retry loading board
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {needsReview && !retry && (!busy || command.conflict) ? (
+          <Alert variant="warning">
+            <AlertDescription layout="row">
+              <span className="flex-1">
+                {command.conflict
+                  ? command.error
+                  : command.receipt
+                    ? 'Someone else changed this board after your save.'
+                    : 'Someone else changed this board. Nothing was saved.'}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || query.isFetching || textSaving}
+                onClick={reviewNeedsRead ? () => void query.refetch() : adopt}
+              >
+                {reviewNeedsRead && !busy ? 'Retry loading board' : 'Review the current board'}
               </Button>
             </AlertDescription>
           </Alert>
@@ -311,13 +361,18 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </Alert>
         ) : null}
 
-        {command.error ? (
+        {command.error && !command.conflict ? (
           <Alert variant="error">
             <AlertDescription layout="row">
               <span className="flex-1">{command.error}</span>
-              {command.conflict ? (
-                <Button variant="outline" size="sm" onClick={adopt}>
-                  Review the current board
+              {retry && canEdit ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={textSaving}
+                  onClick={() => void submit(retry)}
+                >
+                  Retry save
                 </Button>
               ) : null}
             </AlertDescription>
@@ -397,26 +452,12 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               <div className="col-span-full">
                 <BoardTextCell
                   items={items}
-                  held={command.busy}
+                  held={command.busy || retry !== null}
                   onDiscard={() => setWriting(false)}
                   onSaving={setTextSaving}
                   onComposed={(narrative) => {
                     setWriting(false);
-                    setDraft((current) =>
-                      current
-                        ? {
-                            ...current,
-                            items: [
-                              ...current.items,
-                              placedItem({
-                                ...narrative,
-                                kind: 'markdown:v1',
-                                itemKey: nextItemKey(current.items),
-                              }),
-                            ],
-                          }
-                        : current
-                    );
+                    append({ ...narrative, kind: 'markdown:v1' });
                   }}
                 />
               </div>
