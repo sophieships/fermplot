@@ -68,6 +68,10 @@ def test_unknown_path_fails_open_to_full_gate():
     [
         ("backend/scripts/synth_data/organisms/core.py", True),
         ("backend/scripts/analysis_scoring/score.py", True),
+        ("backend/scripts/proposer_score.py", True),
+        ("backend/scripts/proposer_cases.py", True),
+        ("backend/tests/synth_layout_fixtures.py", True),
+        ("backend/tests/layout_profile_fixtures.py", True),
         ("backend/tests/test_synth_numerics.py", True),
         ("backend/sample-data/demo.csv", True),
         ("backend/app/services/assay_csv.py", False),

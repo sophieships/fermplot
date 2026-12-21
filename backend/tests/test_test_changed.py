@@ -471,7 +471,7 @@ def test_an_unclassified_path_runs_the_bounded_gate_and_says_so():
     assert any("brand-new-toolchain.toml" in note for note in notes)
 
 
-def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(cached_backend_graph):
+def test_a_product_change_alone_skips_synthetic_data_tests(cached_backend_graph):
     graph = cached_backend_graph()
     product = "backend/app/db/corpus/loader.py"
 
@@ -485,6 +485,29 @@ def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(cach
 
     tests, _ = test_changed.select_backend_tests(["backend/tests/test_synth_cho.py"], graph)
     assert tests == ["backend/tests/test_synth_cho.py"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "backend/scripts/proposer_score.py",
+        "backend/scripts/proposer_cases.py",
+        "backend/tests/synth_layout_fixtures.py",
+        "backend/tests/layout_profile_fixtures.py",
+    ],
+)
+def test_proposer_inputs_select_only_their_dependent_synthetic_tests(path):
+    graph = {
+        "scripts.proposer_score": {"scripts.proposer_cases", "tests.layout_profile_fixtures"},
+        "tests.test_synth_proposer": {"scripts.proposer_score", "tests.synth_layout_fixtures"},
+        "tests.test_synth_data": {"app.db.corpus.loader"},
+    }
+
+    tests, fallback = test_changed.select_backend_tests(
+        [path, "backend/app/db/corpus/loader.py"], graph
+    )
+
+    assert (tests, fallback) == (["backend/tests/test_synth_proposer.py"], False)
 
 
 def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(
