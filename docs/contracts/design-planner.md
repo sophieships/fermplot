@@ -79,8 +79,18 @@ chapter 12.
 Enumerate up to 1,024 multisets when their count times the run count and
 squared model width is at most 8,000,000. Otherwise use bounded single-row
 exchanges from multiple starts with pivoted QR to supply independent rows.
-The search uses a fixed seed and shares finalists across criteria.
-Prefer finalists meeting the non-center rule.
+Also start each search from every matching standard sheet whose non-center
+settings all belong to the search grid.
+
+For k non-center runs, allow k to 4k steps per start. If the budget would
+allow only b < k steps comparing all k removals, compare b removals at
+each of k steps instead. Cycle through consecutive run positions and
+compare each with every grid point. Accept at most one improving exchange
+per step. Stop early when every position has been checked without an
+improvement since the last exchange.
+
+Use a fixed search seed and share finalists across criteria. Prefer finalists
+meeting the non-center rule.
 
 For the target, prefer finalists retaining rank after every single loss.
 Within 1% of the best targeted criterion among those eligible, minimize the
