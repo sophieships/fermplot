@@ -65,7 +65,7 @@ export function ArtifactVersionDialog({
   }
 
   function setDraft(next: ArtifactDraft) {
-    setEditor({ open: true, draft: next });
+    setEditor((current) => ({ ...current, draft: next }));
   }
 
   async function send(attempt: Submission) {
