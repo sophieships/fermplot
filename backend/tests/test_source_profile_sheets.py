@@ -18,7 +18,7 @@ from app.models.domain import (
 from app.services.initiating_authority import initiating_actor
 from app.services.jobs import NewJob, enqueue_unreceipted
 from app.workers import source_profile_tables
-from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, value
+from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, labelled, value
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import (
@@ -92,7 +92,7 @@ def test_preview_locates_identifiers_and_selected_cells_on_the_profile_sheet(spl
     staged = _staged(client, {"S3": _table("mg/L"), "S2": selected})
     preview = _previewed(client, {}, staged, _layout("S2", "Glucose"), "UTC")
     read = preview["accounting"]
-    assert read["sheet"] == "S2"
+    assert (read["sheet"], read["first_column"]) == ("S2", 1)
     assert read["preamble_sample"] == [
         {"row": 1, "column": 0, "text": "ID"},
         {"row": 1, "column": 1, "text": "202"},
@@ -140,6 +140,32 @@ def _listed(client, revision_id: str) -> set[str]:
 def _codes(response) -> list[str]:
     assert response.status_code == 422, response.text
     return [error["code"] for error in response.json()["detail"]["errors"]]
+
+
+def test_an_approved_scan_and_staging_never_offer_unverified_slots_for_batch_or_split(splitting):
+    client, engine = splitting
+    header = ["Time (h)", "pH", "Time (h)", "pH"]
+    layout = document(header, [HOURS, labelled("A01"), HOURS, labelled("A02", 2)], series="A01")
+    layout["container"] = {"kind": "workbook", "sheet": "Data", "header_rows": 1}
+
+    def stage(first, second, reading):
+        rows = [["ID", first, "ID", second], header, [0, reading, 0, 7.0], [1, 6.9, 1, 7.1]]
+        return _staged(client, {"Data": Sheet(rows)})
+
+    first = stage("A01", "A02", 6.0)
+    earlier = stage("A02", "A01", 7.2)
+    _, revision = _approved_revision(client, {}, first, layout)
+    _drain_approved_tables(engine)
+    later = stage("A02", "A01", 7.3)
+
+    assert _listed(client, revision) == {first}
+    for staged in (earlier, later):
+        inspected = client.get(f"/api/source-files/{staged}/inspection")
+        assert [item["kind"] for item in inspected.json()["matches"]] == ["series_review"]
+        assert _codes(_batch(client, revision, staged)) == ["layout_not_matched"]
+        split = _split_under(client, staged, revision, "Logger")
+        assert (split.status_code, split.json()["detail"]) == (422, {"code": "layout_not_matched"})
+    assert _split_under(client, first, revision, "Logger").status_code == 202
 
 
 @pytest.mark.parametrize("case", ["unmerged_group", "row_61", "blank_units", "ascii_cp1252"])

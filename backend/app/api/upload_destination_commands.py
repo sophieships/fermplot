@@ -37,7 +37,7 @@ from app.services.command_receipts import (
     replay_retry,
 )
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.source_profiles import approved_layout
+from app.services.source_profiles import check_upload_revision
 from app.services.staged_source_files import claim_staged_file, new_run_name
 from app.services.upload_destination import check_destination_visibility, lock_destination
 
@@ -193,7 +193,9 @@ def queue_destination_upload(
         )
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
         if staged.source_profile_revision_id is not None:
-            approved_layout(db, workspace_id, staged.source_profile_revision_id, hold=True)
+            check_upload_revision(
+                db, workspace_id, staged.source_profile_revision_id, staged.checksum
+            )
         run_name = new_run_name(db, safe_name, staged.source_profile_revision_id, claimed)
         if claimed is not None:
             db.delete(claimed)
