@@ -11305,7 +11305,7 @@
               ]
             },
             "maxItems": 2,
-            "minItems": 2,
+            "minItems": 1,
             "title": "Levels",
             "type": "array"
           },
@@ -11327,7 +11327,7 @@
       },
       "EffectsAliasShift": {
         "additionalProperties": false,
-        "description": "Coefficient change per unit of the omitted coded interaction.",
+        "description": "Coefficient change per unit of the omitted coded term.",
         "properties": {
           "coefficient": {
             "title": "Coefficient",
@@ -12816,6 +12816,13 @@
             "title": "Omitted Interactions",
             "type": "array"
           },
+          "omitted_main_effects": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsOmittedMainEffect"
+            },
+            "title": "Omitted Main Effects",
+            "type": "array"
+          },
           "outlier_test": {
             "discriminator": {
               "mapping": {
@@ -13555,6 +13562,51 @@
           "factors"
         ],
         "title": "EffectsOmittedInteraction",
+        "type": "object"
+      },
+      "EffectsOmittedMainEffect": {
+        "additionalProperties": false,
+        "description": "An excluded factor's contribution to the selected model.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAlias"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Factors",
+            "type": "array"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsAliasDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projections": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAliasProjection"
+            },
+            "title": "Projections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "aliases",
+          "factors"
+        ],
+        "title": "EffectsOmittedMainEffect",
         "type": "object"
       },
       "EffectsOutlierTest": {

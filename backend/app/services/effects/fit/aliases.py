@@ -2,6 +2,7 @@
 
 import math
 from collections import defaultdict
+from dataclasses import dataclass
 from fractions import Fraction
 from itertools import combinations, product
 
@@ -14,12 +15,21 @@ from app.schemas.study_effects_screening import (
     EffectsAliasProjection,
     EffectsAliasShift,
     EffectsOmittedInteraction,
+    EffectsOmittedMainEffect,
 )
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.matrix import Refusal, RefusalReason, design_matrix
 from app.services.effects.fit.ols import ROUNDING
 
 type _Column = tuple[list[str], list[Level]]
+
+
+@dataclass(frozen=True)
+class OmittedTerms:
+    """Sensitivity to excluded main effects and interactions on the same rows."""
+
+    interactions: tuple[EffectsOmittedInteraction, ...] = ()
+    mains: tuple[EffectsOmittedMainEffect, ...] = ()
 
 
 def _normalize(matrix: np.ndarray) -> np.ndarray:
@@ -86,7 +96,8 @@ class _Projection:
         )
 
 
-def _omitted_mains(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> dict[int, np.ndarray]:
+def omitted_mains(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> dict[int, np.ndarray]:
+    """Build excluded columns in the planned coding, on the supplied units."""
     included = {term[0] for term in design.terms if len(term) == 1}
     return {
         i: np.array([design.basis(i, {i: cell[i]}) for cell in cells])
@@ -95,10 +106,10 @@ def _omitted_mains(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> dic
     }
 
 
-def _confounded_mains(
+def confounded_mains(
     design: EffectsDesign, matrix: np.ndarray, omitted: dict[int, np.ndarray]
 ) -> Refusal | None:
-    """Refuse only if omitted main effects can change fitted factor coefficients."""
+    """Identify exact dependencies between excluded mains and fitted factor terms."""
     varying = [i for i, values in omitted.items() if np.any(np.ptp(values, axis=0))]
     if not varying:
         return None
@@ -108,11 +119,17 @@ def _confounded_mains(
     nuisance, factors = q[:, :first], q[:, first:]
     adjusted = z - nuisance @ (nuisance.T @ z)
     residual = adjusted - factors @ (factors.T @ adjusted)
-    if np.linalg.matrix_rank(residual, tol=ROUNDING) < np.linalg.matrix_rank(
-        adjusted, tol=ROUNDING
-    ):
-        return Refusal(RefusalReason.OMITTED_FACTOR_CONFOUNDED, factors=design.names(varying))
-    return None
+    _, s, vt = np.linalg.svd(adjusted, full_matrices=False)
+    _, r, rt = np.linalg.svd(residual, full_matrices=False)
+    before, after = vt[s > ROUNDING], rt[r > ROUNDING]
+    if len(after) >= len(before):
+        return None
+    # Remove dependencies internal to the excluded columns and directions still
+    # identifiable after fitting. The lost row space names the affected columns.
+    lost = before - (before @ after.T) @ after
+    indices = np.repeat(varying, [omitted[i].shape[1] for i in varying])
+    involved = np.unique(indices[np.linalg.norm(lost, axis=0) > ROUNDING])
+    return Refusal(RefusalReason.OMITTED_FACTOR_CONFOUNDED, factors=design.names(involved.tolist()))
 
 
 def _diagnostics(
@@ -120,7 +137,7 @@ def _diagnostics(
     cells: list[tuple[Level, ...]],
     x: np.ndarray,
     omitted: dict[int, np.ndarray],
-) -> dict[tuple[str, str], EffectsAliasDiagnostics]:
+) -> dict[tuple[str, ...], EffectsAliasDiagnostics]:
     """Compute correlations and shifts in the same centered factor coordinates."""
     exact, contrasts, labels = [], [], []
     columns: list[_Column] = [([], [None])]
@@ -160,7 +177,21 @@ def _diagnostics(
     groups: dict[tuple[int, ...], list[tuple[tuple[str, str], list[Level], int]]] = defaultdict(
         list
     )
-    results: dict[tuple[str, str], EffectsAliasDiagnostics] = {}
+    results: dict[tuple[str, ...], EffectsAliasDiagnostics] = {}
+    for index in omitted:
+        a = index - design.offset
+        if not labels[a]:
+            continue
+        main = results[(design.factors[a],)] = EffectsAliasDiagnostics(aliases=[])
+        correlations = fitted.T @ _normalize(contrasts[a])
+        correlations[np.abs(correlations) <= ROUNDING] = 0
+        for i, level in enumerate(labels[a]):
+            column = contrasts[a][:, i]
+            result = projection.project(
+                [level], column, correlations[:, i] if np.ptp(column) > 0 else None
+            )
+            if result is not None:
+                main.projections.append(result)
     for a, b in combinations(range(len(design.factors)), 2):
         if (a, b) in included or not labels[a] or not labels[b]:
             continue
@@ -215,31 +246,44 @@ def _diagnostics(
     return results
 
 
-def omitted_interactions(
+def omitted_terms(
     design: EffectsDesign,
     planned: list[tuple[Level, ...]],
     fitted: list[tuple[Level, ...]],
     matrix: np.ndarray | None,
-) -> tuple[EffectsOmittedInteraction, ...] | Refusal:
+) -> OmittedTerms | Refusal:
     """Check excluded factors on contributing units and compare aliases with the plan."""
     if len(design.factors) < 2:
-        return ()
+        return OmittedTerms()
     x = design_matrix(design, fitted) if matrix is None else matrix
-    omitted = _omitted_mains(design, fitted)
-    if refusal := _confounded_mains(design, x, omitted):
+    omitted = omitted_mains(design, fitted)
+    if refusal := confounded_mains(design, x, omitted):
         return refusal
     observed = _diagnostics(design, fitted, x, omitted)
     baseline = {}
     if len(planned) != len(fitted):
         baseline = _diagnostics(
-            design, planned, design_matrix(design, planned), _omitted_mains(design, planned)
+            design, planned, design_matrix(design, planned), omitted_mains(design, planned)
         )
-    return tuple(
-        EffectsOmittedInteraction(
-            factors=list(names),
-            aliases=diagnostics.aliases,
-            projections=diagnostics.projections,
-            planned=baseline.get(names),
-        )
-        for names, diagnostics in observed.items()
+    return OmittedTerms(
+        interactions=tuple(
+            EffectsOmittedInteraction(
+                factors=list(names),
+                aliases=diagnostics.aliases,
+                projections=diagnostics.projections,
+                planned=baseline.get(names),
+            )
+            for names, diagnostics in observed.items()
+            if len(names) == 2
+        ),
+        mains=tuple(
+            EffectsOmittedMainEffect(
+                factors=list(names),
+                aliases=[],
+                projections=diagnostics.projections,
+                planned=baseline.get(names),
+            )
+            for names, diagnostics in observed.items()
+            if len(names) == 1
+        ),
     )

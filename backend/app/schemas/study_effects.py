@@ -30,7 +30,11 @@ from app.schemas.study_effects_candidates import (
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_equipment import EffectsEquipmentInputs
-from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
+from app.schemas.study_effects_screening import (
+    EffectsOmittedInteraction,
+    EffectsOmittedMainEffect,
+    EffectsScreeningFit,
+)
 
 EffectsExclusion = Literal[
     CohortExclusion,
@@ -333,6 +337,9 @@ class EffectsFit(ClosedStrict):
     ] = Field(default=None, exclude_if=lambda value: value is None)
     terms: list[EffectsTerm]
     omitted_interactions: list[EffectsOmittedInteraction]
+    omitted_main_effects: list[EffectsOmittedMainEffect] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     cells: list[EffectsCell]
     interaction_means: list[EffectsInteractionMeans]
     margins: list[EffectsMargin]
