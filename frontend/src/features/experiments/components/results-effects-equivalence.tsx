@@ -14,8 +14,12 @@ type Equivalence = EffectsFit['equivalence'][number];
 
 export const NO_MARGIN = 'Not assessed — no equivalence margin declared';
 
+function targetDirection({ level, reference_level }: Equivalence['target']) {
+  return `${level} vs ${reference_level}`;
+}
+
 function comparisonLabel({ factor, target }: Equivalence) {
-  return `${factor ?? 'Unavailable factor'} ${target.level} vs ${target.reference_level}`;
+  return `${factor ?? 'Unavailable factor'} ${targetDirection(target)}`;
 }
 
 function verdict({ result }: Equivalence) {
@@ -41,19 +45,20 @@ export function ComparisonEquivalence({
   effect: EffectsFit['effects'][number];
 }) {
   if (!effect.factor || effect.best_call) return 'Not assessed';
-  const entry = fit.equivalence.find(
+  const entries = fit.equivalence.filter(
     ({ factor, target }) =>
       factor === effect.factor &&
-      target.level === effect.level &&
-      target.reference_level === effect.reference
+      ((target.level === effect.level && target.reference_level === effect.reference) ||
+        (target.level === effect.reference && target.reference_level === effect.level))
   );
-  if (!entry) return NO_MARGIN;
-  return (
-    <>
-      {verdict(entry)}
-      {entry.after_results && <Declaration afterResults />}
-    </>
-  );
+  if (!entries.length) return NO_MARGIN;
+  return entries.map((entry) => (
+    <div key={equivalenceTargetKey(entry.target)}>
+      {(entries.length > 1 || entry.target.level !== effect.level) &&
+        `${targetDirection(entry.target)} · `}
+      {verdict(entry)} {entry.after_results && <Declaration afterResults />}
+    </div>
+  ));
 }
 
 function comparisonKey({ target }: Equivalence) {

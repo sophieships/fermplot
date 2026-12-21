@@ -182,6 +182,42 @@ it('checks the edited settings against the objective and each limited response',
   expect(form.queryByRole('status')).toBeNull();
 });
 
+it('checks every limited response after the search finds no candidate', async () => {
+  const { effects, response, limited, fit, prediction } = candidateEffects();
+  fit.candidates = [];
+  fit.candidate_refusal = {
+    reason: 'no_feasible_setting',
+    response_labels: [limited.label],
+    limited_response_ids: [limited.response_id],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const id = new URL(String(input), window.location.origin).searchParams.get('response_id');
+      const target = id === response.response_id ? response : limited;
+      return Response.json({
+        response_id: target.response_id,
+        inputs_digest: target.inputs_digest,
+        prediction,
+        limit:
+          target === limited
+            ? { lower: null, upper: 5, verdict: 'fail', bounds: [5.5, 8.2] }
+            : null,
+      });
+    })
+  );
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Block' }), 'B1');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  const results = within(await screen.findByRole('status'));
+  expect(results.getByRole('heading', { name: 'Titer' })).toBeVisible();
+  expect(results.getByRole('heading', { name: 'Acetate' })).toBeVisible();
+  expect(results.getByText(/Fail.*5.5 to 8.2 g\/L/)).toBeVisible();
+});
+
 it('withholds results when a limited response changed since the fit', async () => {
   const { effects, response, limited, fit } = candidateEffects();
   vi.stubGlobal(
