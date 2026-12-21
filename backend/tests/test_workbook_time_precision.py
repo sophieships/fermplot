@@ -56,6 +56,24 @@ def test_a_shortened_decimal_export_of_an_exact_step_stays_quiet(start, end):
     assert result["metadata"]["accounting"].get("excel_time_rows") is None
 
 
+@pytest.mark.parametrize(
+    ("date1904", "start", "end"),
+    [
+        (False, 32150.427084699077, 32150.427084710645),
+        (False, 1835.42708339121, 1835.42708340278),
+        (True, 373.427083356484, 373.427083368057),
+    ],
+)
+def test_exact_millisecond_steps_converted_from_negative_unix_times(date1904, start, end):
+    data = one_sheet(
+        [HEADER, [Cell(start, DATETIME), 7], [Cell(end, DATETIME), 7.1]], date1904=date1904
+    )
+    result = read_ok(data, PROFILE, "UTC")
+    first, second = result["raw_records"]
+    assert second["ts_utc"] - first["ts_utc"] == timedelta(milliseconds=1)
+    assert result["metadata"]["accounting"].get("excel_time_rows") is None
+
+
 @pytest.mark.parametrize(("start", "end"), [(0, 995), (200, 1199)])
 def test_a_resolvable_near_millisecond_step_still_names_the_rows(start, end):
     result = read_ok(one_sheet([HEADER, [_at(start), 7], [_at(end), 7.1]]), PROFILE, "UTC")

@@ -102,11 +102,17 @@ def _column(letters: str) -> int:
     return column - 1
 
 
-def _matches_export(serial: float, millis: int, fmt: str) -> bool:
-    # Converting Unix seconds to days before adding the Excel epoch can round
-    # to the adjacent float before the writer formats the decimal value.
+def _matches_export(serial: float, millis: int, unix_epoch: int, fmt: str | None) -> bool:
+    # Adding the Excel offset to a negative Unix time can lose several low
+    # bits. Reproduce that conversion without widening the gap tolerance.
+    unix_seconds = (millis - unix_epoch * _MS_PER_DAY) / 1_000
+    converted = unix_seconds / 86_400 + unix_epoch
+    if fmt is None:
+        return serial == converted
     days = millis / _MS_PER_DAY
-    return any(serial == float(format(v, fmt)) for v in (days, math.nextafter(days, serial)))
+    return any(
+        serial == float(format(v, fmt)) for v in (days, math.nextafter(days, serial), converted)
+    )
 
 
 @dataclass
@@ -137,7 +143,7 @@ class SheetFacts:
         return 0 <= column < MAX_COLUMNS and self.hidden_columns[column] == 1
 
     def submillisecond(
-        self, column: int, first: int, second: int, *, duplicate: bool = False
+        self, column: int, first: int, second: int, *, date1904: bool, duplicate: bool = False
     ) -> bool:
         """Return whether two distinct Excel dates are less than a millisecond apart."""
         dates = self.dates.get(column)
@@ -153,12 +159,12 @@ class SheetFacts:
         # Each serial can round by half an ulp, even for an exact 1 ms interval.
         if gap >= 1 / _MS_PER_DAY - max(math.ulp(a), math.ulp(b)):
             return False
-        # Decimal writers can shorten an exact 1 ms step further. Require both dates
-        # to match the same whole-millisecond export format (openpyxl uses 16 digits).
+        # Require both dates to match the same whole-millisecond export format.
         start, end = round(a * _MS_PER_DAY), round(b * _MS_PER_DAY)
+        unix_epoch = 24_107 if date1904 else 25_569
         return abs(end - start) != 1 or not any(
-            _matches_export(a, start, fmt) and _matches_export(b, end, fmt)
-            for fmt in (".15g", ".16g")
+            _matches_export(a, start, unix_epoch, fmt) and _matches_export(b, end, unix_epoch, fmt)
+            for fmt in (None, ".15g", ".16g")
         )
 
 

@@ -143,12 +143,16 @@ class SheetTable:
         """
         column = self.left + position
         if first is not None and first != row:
-            if self.facts.submillisecond(column, first, row, duplicate=True):
+            if self.facts.submillisecond(
+                column, first, row, date1904=self.parts.date1904, duplicate=True
+            ):
                 return {"excel_rounding": True}
             return {}
         previous = self.last_timestamp.get(column)
         if self.excel_time_rows is None and previous != row:
-            if previous is not None and self.facts.submillisecond(column, previous, row):
+            if previous is not None and self.facts.submillisecond(
+                column, previous, row, date1904=self.parts.date1904
+            ):
                 self.excel_time_rows = (previous + 1, row + 1)
             self.last_timestamp[column] = row
         return {}
