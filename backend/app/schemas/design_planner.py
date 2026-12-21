@@ -1,10 +1,10 @@
-"""Requests and reproducible comparisons for quantitative experiment designs."""
+"""Requests and reproducible comparisons for experiment designs."""
 
 from decimal import Decimal, localcontext
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import MISSING, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.analysis_plans import EffectsModel
@@ -16,6 +16,7 @@ from app.schemas.common import (
     FiniteNumber,
     JsonInteger,
     ResponseModel,
+    allow_omitted_response_fields,
 )
 from app.schemas.experiment_design import stored_decimal
 
@@ -57,11 +58,15 @@ class PlannerDesign(Closed):
     seed: JsonInteger = Field(1, ge=0, le=2147483647, strict=True)
     placement: Literal["random", "spaced"] = "random"
 
+    def factor_ids(self) -> list[UUID]:
+        return [axis.factor_id for axis in self.factors]
+
     @model_validator(mode="after")
     def check_design(self) -> Self:
         """Require a protected term in the declared model and a valid randomization."""
-        ids = {factor.factor_id for factor in self.factors}
-        if len(ids) != len(self.factors) or not set(self.term).issubset(ids):
+        ordered = self.factor_ids()
+        ids = set(ordered)
+        if len(ids) != len(ordered) or not set(self.term).issubset(ids):
             raise ValueError("Choose distinct factors and a coefficient in this design")
         if self.model == "two_factor_interactions" and len(ids) < 2:
             raise ValueError("Interactions require at least two factors")
@@ -81,16 +86,55 @@ class PlannerDesign(Closed):
         return self
 
     def term_indices(self, factors: list[UUID]) -> tuple[int, ...]:
-        ids = [axis.factor_id for axis in self.factors]
+        ids = self.factor_ids()
         return tuple(sorted(ids.index(identity) for identity in factors))
+
+
+CategoryLabel = Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class PlannerCategory(Closed):
+    """All current labels in allocation order, with an optional first-minus-second pair."""
+
+    factor_id: UUID
+    levels: list[CategoryLabel] = Field(min_length=2, max_length=6)
+    pair: list[CategoryLabel] | None = Field(None, min_length=2, max_length=2)
+
+    @model_validator(mode="after")
+    def check_labels(self) -> Self:
+        if len(set(self.levels)) != len(self.levels):
+            raise ValueError("Choose distinct category levels")
+        if self.pair is not None and (
+            len(set(self.pair)) != 2 or not set(self.pair).issubset(self.levels)
+        ):
+            raise ValueError("Compare two distinct declared levels")
+        return self
 
 
 @choice_bearing()
 class PlannerRequest(PlannerDesign):
-    """Compare independent runs under a quantitative model and an assumed residual SD."""
+    """Compare independent runs under a specified model and an assumed residual SD."""
 
+    categorical: PlannerCategory | None = Field(None, exclude_if=lambda value: value is None)
     noise: FiniteNumber = Field(gt=0, le=1e100)
-    effect: FiniteNumber = Field(gt=0, le=1e100)
+    effect: FiniteNumber | MISSING = Field(
+        MISSING,
+        gt=0,
+        le=1e100,
+        description=(
+            "Coded coefficient magnitude on the analysis scale. "
+            "Required for numeric previews. Omit for mixed previews."
+        ),
+    )
+    contrast_size: FiniteNumber | MISSING = Field(
+        MISSING,
+        ge=1e-100,
+        le=1e100,
+        description=(
+            "Magnitude of the full target contrast on the analysis scale. "
+            "Required for mixed previews, even for a numeric target. Omit for numeric previews."
+        ),
+    )
     count: JsonInteger = Field(ge=1, le=128, strict=True)
     centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
     response_id: UUID | None = None
@@ -99,10 +143,32 @@ class PlannerRequest(PlannerDesign):
         | None
     ) = None
 
+    def factor_ids(self) -> list[UUID]:
+        ids = super().factor_ids()
+        if self.categorical:
+            ids.append(self.categorical.factor_id)
+        return ids
+
+    def center_orders(self) -> range:
+        return range(self.count - self.centers + 1, self.count + 1)
+
     @model_validator(mode="after")
-    def check_centers(self) -> Self:
+    def check_preview(self) -> Self:
         if self.centers > self.count:
             raise ValueError("Center runs count toward the proposed runs")
+        if category := self.categorical:
+            if self.contrast_size is MISSING or self.effect is not MISSING:
+                raise ValueError("Mixed previews require contrast_size and cannot include effect")
+            if self.response_id is not None or self.block_label is not None:
+                raise ValueError("Mixed previews cannot select a response or execution block")
+            if len(self.factors) > 4 or self.noise < 1e-100:
+                raise ValueError("Use up to four numeric axes and noise of at least 1e-100")
+            if self.term.count(category.factor_id) != int(category.pair is not None):
+                raise ValueError(
+                    "Supply one ordered pair exactly when the target uses the category"
+                )
+        elif self.effect is MISSING or self.contrast_size is not MISSING:
+            raise ValueError("Numeric previews require effect and cannot include contrast_size")
         return self
 
 
@@ -150,8 +216,58 @@ class PlannerEfficiency(ResponseModel):
     c_efficiency_lower_bound: FiniteFloat = Field(ge=0, le=1)
 
 
+class MixedComparison(ResponseModel):
+    """An endpoint contrast, optionally within one label or between an ordered pair."""
+
+    term: list[UUID]
+    levels: list[str]
+    at: dict[UUID, Literal["low", "high"]]
+
+
+class ContrastPoint(ResponseModel):
+    """One weighted mean in the target, in coded numeric coordinates."""
+
+    level: str
+    codes: dict[UUID, int]
+    weight: FiniteFloat
+
+
+PointSupport = Literal["tested", "untested", "hidden_extrapolation", "not_estimable"]
+
+
+class MixedAssessment(ResponseModel):
+    """Errors in comparison order and support in target point order."""
+
+    rank: int
+    residual_df: int
+    standard_errors: list[FiniteFloat | None]
+    target_estimable: bool
+    target_pointwise_power: FiniteFloat | None
+    target_support: list[PointSupport]
+
+
+class SettingLoss(ResponseModel):
+    settings: dict[UUID, str]
+    replicates: int
+    one_run: MixedAssessment
+    all_runs: MixedAssessment
+    support_after_all_runs_lost: PointSupport
+
+
+class MixedMetrics(ResponseModel):
+    """The first comparison is the sole prespecified target."""
+
+    columns: int
+    comparisons: list[MixedComparison]
+    target_points: list[ContrastPoint]
+    intact: MixedAssessment
+    losses: list[SettingLoss]
+
+
 class PlannerProposal(ResponseModel):
     """A complete ordered run sheet and the assumptions for its interpretation."""
+
+    model_config = ConfigDict(json_schema_extra=allow_omitted_response_fields("mixed"))
 
     key: str
     runs: list[PlannerRun]
@@ -162,6 +278,7 @@ class PlannerProposal(ResponseModel):
     alternative_label: str | None
     algorithm_version: int = 4
     efficiency: PlannerEfficiency | None = None
+    mixed: MixedMetrics | None = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlannerPreview(ResponseModel):

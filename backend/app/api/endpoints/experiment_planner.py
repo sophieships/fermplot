@@ -1,4 +1,4 @@
-"""Read-only comparison of quantitative experiment designs."""
+"""Read-only comparison of experiment designs."""
 
 from uuid import UUID
 
