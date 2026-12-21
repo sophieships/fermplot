@@ -66,6 +66,23 @@ it.each([true, false])('withholds run bounds for block averages (limit %s)', asy
   expect(url.searchParams.has('block')).toBe(false);
 });
 
+it('omits the block selector and block parameter for a fit without a block term', async () => {
+  const [response] = effectsPayload.responses;
+  const fit = structuredClone(response.fit!);
+  fit.terms = fit.terms.filter((term) => term.factors.length > 0);
+  fit.design_points = fit.design_points.map((point) => ({ ...point, block: null }));
+  const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  expect(form.queryByRole('combobox', { name: 'Block' })).toBeNull();
+  await userEvent.click(form.getByRole('button', { name: 'Predict' }));
+  const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
+  expect(url.searchParams.has('block')).toBe(false);
+});
+
 it('keeps focus on Predict while the prediction is pending', async () => {
   const [response] = effectsPayload.responses;
   vi.stubGlobal(
