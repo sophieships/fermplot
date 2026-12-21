@@ -13,7 +13,11 @@ import type { EffectsPrediction, StudyEffectsRead } from '@/lib/api/endpoints/st
 import { isAccessRefusal, ValidationError } from '@/lib/api/errors';
 import { effectsModelLabels } from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import {
+  formatMeasurement,
+  formatMeasurementBounds,
+  formatMeasurementValue,
+} from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { humanizeCode } from '@/lib/status';
@@ -73,7 +77,8 @@ export function PredictionFacts({
           <p>
             Original forecast ·{' '}
             {outsideSupport(point.support) ? 'Outside model support' : humanizeCode(limit.verdict)}{' '}
-            · {limitText(limit, unit, false, format)}
+            · {limit.lower !== null && limit.upper !== null && 'Limits '}
+            {limitText(limit, unit, false, format)}
             {limit.bounds && (limit.lower === null || limit.upper === null) && (
               <>
                 {' '}
@@ -129,21 +134,29 @@ export function PredictionFacts({
 }
 
 function comparisonFormatter({ original, observed }: Confirmation): typeof formatMeasurement {
-  const values = [
-    observed,
-    original.limit?.lower,
-    original.limit?.upper,
-    ...(original.limit?.bounds ?? []),
-    ...(original.prediction?.prediction ?? []),
-  ].filter((v): v is number => v != null);
+  const values = new Set(
+    [
+      observed,
+      original.limit?.lower,
+      original.limit?.upper,
+      ...(original.limit?.bounds ?? []),
+      ...(original.prediction?.prediction ?? []),
+    ].filter((v): v is number => v != null)
+  );
   return (value, unit) => {
+    if (value == null) return formatMeasurement(value, unit);
     const rounded = Number(formatMeasurementValue(value));
-    if (
-      value != null &&
-      values.some((v) => v !== value && Number(formatMeasurementValue(v)) === rounded)
-    )
-      return unit ? `${value} ${unit}` : String(value);
-    return formatMeasurement(value, unit);
+    const peers = [...values].filter(
+      (v) => v !== value && Number(formatMeasurementValue(v)) === rounded
+    );
+    if (!peers.length) return formatMeasurement(value, unit);
+    // Pairwise rounding can hide another difference when three values coincide on screen.
+    let displayed = value;
+    if (peers.length === 1) {
+      const [a, b] = formatMeasurementBounds(value, peers[0]).map(Number);
+      if (Number.isFinite(a) && a !== b) displayed = a;
+    }
+    return unit ? `${displayed} ${unit}` : String(displayed);
   };
 }
 

@@ -405,13 +405,14 @@ it('keeps original predictions separate for the same setting when the current mo
 });
 
 it.each([
-  [26.468657, 27, '26.47', '27', '26.28'],
-  [26.999, 27, '26.999', '27', '26.28'],
-  [27, 27.001, '27', '27.001', '26.28'],
-  [26.28, 27, '26.28', '27', '26.279912'],
+  [26.468657, 27, '26.47', '27', '26.28', '27.41'],
+  [26.999, 27, '26.999', '27', '26.28', '27.41'],
+  [27, 27.001, '27', '27.001', '26.28', '27.41'],
+  [26.28, 27, '26.28', '27', '26.2799', '27.41'],
+  [26.9, 27.40551, '26.9', '27.40551', '26.28', '27.40552'],
 ] as const)(
   'shows observation %s inside the original interval but below %s',
-  async (value, lower, observedText, minimumText, intervalStart) => {
+  async (value, lower, observedText, minimumText, intervalStart, forecastBound) => {
     const original: EffectsPrediction = {
       ...result,
       prediction: {
@@ -452,7 +453,7 @@ it.each([
     );
     expect(
       dialog.getByText(
-        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound 27.41 g/L · 95% upper bound 32.16 g/L`
+        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound ${forecastBound} g/L · 95% upper bound 32.16 g/L`
       )
     ).toBeVisible();
     expect(
@@ -484,7 +485,9 @@ it('refreshes the current result and verdict while keeping the original predicti
   await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByText('Observation met original limits (7 to 8 g/L)')).toBeVisible();
-  expect(dialog.getByText(/Original forecast · Outside model support/)).toBeVisible();
+  expect(
+    dialog.getByText('Original forecast · Outside model support · Limits 7 to 8 g/L')
+  ).toBeVisible();
   expect(
     dialog.getByText('Current model · Two-factor interactions v8 · Plan revision 2')
   ).toBeVisible();
