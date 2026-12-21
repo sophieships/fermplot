@@ -10,6 +10,79 @@ Invariants for experiment design planning, immutable analysis plan revisions, or
 - **Lifecycle transitions:** enforced by `EXPERIMENT_STATUS` (`backend/app/core/experiment_status.py`) and PostgreSQL triggers (`planned`, `active`, `completed`, `archived`). Milestone timestamps record the latest occurrence. Completing an experiment freezes a completion snapshot (design, runs, conclusion, available response cells, and Effects captures); editing a completed design requires reopening it first.
 - **Owner directory:** lists workspace members eligible to own an experiment without email addresses, restricted to workspace scientists and admins.
 
+### Committing a confirmation run
+
+A scientist can save a prediction for one future observation before assigning
+a run. This follows the [NIST guidance on confirmation runs](https://www.itl.nist.gov/div898/handbook/pri/section4/pri46.htm).
+Reserving an empty validation unit creates no prediction.
+
+#### Review the prediction
+
+Use `GET /api/experiments/{experiment_id}/effects/prediction` with a
+`response_id`, one `setting` entry per active factor (`UUID:value`) and the
+execution `block` when named. Include factors omitted from the model.
+The read returns the experiment ETag and a `confirmation` object with the
+exact planned values, model, units and `review_digest`.
+
+A null object means the prediction cannot be committed. The fit must supply a
+one-run interval in that exact block, even for a single named block.
+Block averages have no such interval. Values must fit the planning decimal
+precision, use the fitted units and match any declared categorical levels.
+
+#### Commit the setting
+
+Send `POST /api/experiments/{experiment_id}/effects/confirmations` with the
+same `response_id`, `setting` array and `block`, the `review_digest`, a
+positive design `position` and an optional `label`. Send the reviewed ETag
+in `If-Match` and supply an `Idempotency-Key`.
+
+The server repeats the named prediction from a single snapshot and checks
+the digest of that snapshot and prediction. It checks the full input load
+again under the revision capture locks. A stale ETag gives 412. Changed
+inputs give 409 `inputs_changed` and a prediction that can no longer be
+committed gives 409 `confirmation_unavailable`. Review a fresh prediction
+before retrying.
+
+A successful command returns the experiment receipt. Its record revision
+identifies the new history entry. One transaction creates an unbound
+independent validation unit, its planned factor values, the immutable
+prediction and one audited experiment change. The database links the unit,
+change, response specification and analysis plan revision within the same
+experiment and workspace. A retry returns the original receipt.
+
+#### Bind and check one run
+
+Use the existing run binding command with the history entry's `unit_id`.
+The unit accepts one fresh draft run created after commitment, without prior
+bindings, observations or published responses. Moving a run follows the same
+rule. Unassignment closes the check permanently. The planned values, block,
+roles and replicate declarations stay fixed. Scientists can record deviations
+and retire unbound units.
+
+Workspace viewers can read `GET /api/experiments/{experiment_id}/effects/confirmations`
+in descending commit order with `offset` and `limit` (1–10). Each entry returns
+the original named prediction, even if the experiment can no longer fit that
+model. It includes the model version and selected terms, plan revision,
+specification version and digest, Effects input digest, analysis scale,
+convention, confidence level, support and interval endpoints in reporting units.
+Support warnings still apply. Committing a setting does not certify any limits.
+
+Show **Awaiting result** for `awaiting_result` while the unit has no run or the
+bound run has no published response. For `compared`, the current numeric result
+from that run and specification is `observed`. The `inside` flag includes both
+endpoints of the original two-sided
+[one-observation prediction interval](study-effects.md#response-surfaces-predictions-and-confirmation-runs)
+(`m = 1`). The mean confidence interval and one-sided limit bounds answer
+different questions.
+
+A retired unit, closed binding, archived run, changed response specification,
+mismatched setting, stale or nonnumeric result, unresolved censoring or
+nonpositive log response gives `unavailable` with a reason and no verdict.
+Check recorded values when present against their exact planned values and
+factor versions. Missing recorded values remain missing. A later model can
+supply a separate prediction for the same setting. The live Effects
+confirmation groups continue to use their current model and group sizes.
+
 ## Organization analysis conventions
 
 Each deployment stores immutable organization conventions in `analysis_convention_versions` (database triggers forbid updates and deletes; the highest version number is current). Version 1 defines a `0.95` confidence level (`α = 0.05` test level) and `0.80` target power.

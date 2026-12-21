@@ -38,6 +38,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "experiment_analysis_plan_revisions",
         "experiment_changes",
         "experiment_completion_snapshots",
+        "experiment_confirmations",
         "ingestion_upload_destinations",
         "experiment_design_units",
         "experiment_reference_runs",

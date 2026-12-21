@@ -32,16 +32,30 @@ def active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> list
         .correlate(FactorDefinition)
         .scalar_subquery()
     )
+    version = FactorDefinitionVersion
     rows = db.execute(
-        select(FactorDefinition.id, FactorDefinition.name, latest, FactorDefinition.kind)
+        select(version)
+        .join(FactorDefinition, FactorDefinition.id == version.factor_id)
         .where(
             FactorDefinition.workspace_id == workspace_id,
             FactorDefinition.experiment_id == experiment_id,
             FactorDefinition.retired_at.is_(None),
+            version.version == latest,
         )
         .order_by(FactorDefinition.position, FactorDefinition.id)
-    ).all()
-    return [ActiveFactor(identity, name, version, kind) for identity, name, version, kind in rows]
+    ).scalars()
+    return [
+        ActiveFactor(
+            row.factor_id,
+            row.name,
+            row.version,
+            row.kind,
+            row.id,
+            row.unit_id,
+            tuple(row.levels or ()),
+        )
+        for row in rows
+    ]
 
 
 def planned_unit_symbols(

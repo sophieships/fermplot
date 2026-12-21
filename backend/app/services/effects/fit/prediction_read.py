@@ -33,23 +33,18 @@ def _incomplete_setting() -> Refusal:
     )
 
 
-def _settings(
-    names: Sequence[str], factor_ids: Mapping[str, UUID], entries: Sequence[str]
-) -> dict[str, str]:
-    fitted = {factor_ids[name]: name for name in names}
-    values: dict[str, str] = {}
+def setting_values(entries: Sequence[str]) -> dict[UUID, str]:
+    """Decode a named setting for both scope checks and prediction."""
+    values: dict[UUID, str] = {}
     for entry in entries:
         key, separator, value = entry.partition(":")
         try:
             factor_id = UUID(key)
         except ValueError as exc:
             raise _incomplete_setting() from exc
-        name = fitted.get(factor_id)
-        if not separator or name is None or name in values:
+        if not separator or factor_id in values:
             raise _incomplete_setting()
-        values[name] = value
-    if len(values) != len(fitted):
-        raise _incomplete_setting()
+        values[factor_id] = value
     return values
 
 
@@ -102,7 +97,9 @@ def named_prediction(
             blocks_differ=None,
         )
     design = predictor.design
-    values = _settings(design.factors, factor_ids, setting)
+    values = setting_values(setting)
+    if values.keys() != {factor_ids[name] for name in design.factors}:
+        raise _incomplete_setting()
     if block is not None and not predictor.has_execution_block(block):
         raise Refusal(
             RefusalKind.INVALID,
@@ -113,7 +110,7 @@ def named_prediction(
     natural: dict[str, Decimal | str] = {}
     coded: dict[str, float | str] = {}
     for name, levels in zip(design.factors, design.levels, strict=True):
-        value = values[name]
+        value = values[factor_ids[name]]
         coding = design.coding[name]
         if isinstance(coding, EffectsNumericCoding):
             natural[name], coded[name] = _numeric(value, name, coding)

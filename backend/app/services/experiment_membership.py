@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import workspace_not_found
@@ -15,9 +15,11 @@ from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentReferenceRun,
+    ExperimentResponseResult,
     ExperimentUnitBinding,
     Run,
 )
+from app.models.effects_captures import ExperimentConfirmation
 from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_conditions import carry_recorded_conditions
@@ -28,6 +30,7 @@ from app.services.experiments import (
     publish_experiment_change,
     visible_experiment,
 )
+from app.services.run_status_moves import has_curated_generation
 
 
 def _visible_runs(
@@ -71,6 +74,42 @@ def _binding_conflict(pointer: str, code: str) -> None:
     raise BatchRefusal(
         code, [{"pointer": pointer, "code": code}], error_total=1, kind=RefusalKind.CONFLICT
     )
+
+
+def check_confirmation_bindings(
+    db: Session,
+    workspace_id: UUID,
+    destinations: dict[UUID, tuple[Run, str]],
+) -> None:
+    """Admit a fresh run once, before any result, under the experiment and run locks."""
+    row, binding = ExperimentConfirmation, ExperimentUnitBinding
+    if not destinations:
+        return
+    committed = db.execute(
+        select(
+            row.unit_id,
+            ExperimentDesignUnit.created_at,
+            select(binding.id).where(binding.unit_id == row.unit_id).exists(),
+        )
+        .join(ExperimentDesignUnit, ExperimentDesignUnit.id == row.unit_id)
+        .where(row.workspace_id == workspace_id, row.unit_id.in_(destinations))
+    )
+    for unit_id, created_at, already_bound in committed:
+        run, pointer = destinations[unit_id]
+        if already_bound:
+            _binding_conflict(f"{pointer}/unit_id", "confirmation_already_bound")
+        if (
+            run.status != RunStatus.DRAFT
+            or run.created_at <= created_at
+            or has_curated_generation(db, run.id)
+            or db.scalar(select(binding.id).where(binding.run_id == run.id))
+            or db.scalar(
+                select(ExperimentResponseResult.run_id).where(
+                    ExperimentResponseResult.run_id == run.id
+                )
+            )
+        ):
+            _binding_conflict(f"{pointer}/run_id", "confirmation_requires_fresh_run")
 
 
 def bind_executions(
@@ -133,6 +172,7 @@ def bind_executions(
     changes = []
     new_units = []
     new_homes = 0
+    destinations = {}
     for index, item in enumerate(items):
         run = runs[item["run_id"]]
         unit = units_by_id.get(item.get("unit_id"))
@@ -148,6 +188,7 @@ def bind_executions(
                 _binding_conflict(f"/bindings/{index}/unit_id", "unit_retired")
             if unit.current_run_id is not None:
                 _binding_conflict(f"/bindings/{index}/unit_id", "unit_bound")
+            destinations[unit.id] = (run, f"/bindings/{index}")
         else:
             content = dict(item["unit"])
             position = content.pop("position", None)
@@ -169,6 +210,7 @@ def bind_executions(
     _capacity(
         db, ExperimentDesignUnit, experiment, len(new_units), 0, PLANNING_LIMITS["planned_units"]
     )
+    check_confirmation_bindings(db, context.workspace_id, destinations)
     current_home_count = (
         db.query(func.count(Run.id))
         .filter(

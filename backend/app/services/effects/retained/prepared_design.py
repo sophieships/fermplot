@@ -30,6 +30,9 @@ class ActiveFactor:
     name: str
     version: int
     kind: str = "categorical"
+    version_id: UUID | None = None
+    unit_id: UUID | None = None
+    levels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

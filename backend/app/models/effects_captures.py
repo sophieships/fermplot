@@ -99,3 +99,38 @@ class ExperimentAnalysisPlanEffectsPin(Base):
     experiment_id: Mapped[UUID]
     workspace_id: Mapped[UUID]
     capture_id: Mapped[UUID]
+
+
+class ExperimentConfirmation(Base):
+    """One prediction committed before binding its independent validation unit."""
+
+    __tablename__ = "experiment_confirmations"
+    __table_args__ = (
+        _scope_fk("fk_confirmation_unit", "unit_id", "experiment_design_units"),
+        _scope_fk("fk_confirmation_plan", "plan_revision_id", "experiment_analysis_plan_revisions"),
+        _scope_fk(
+            "fk_confirmation_change",
+            "change_id",
+            "experiment_changes",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ("spec_version_id", "response_id", *_SCOPE),
+            [f"experiment_response_spec_versions.{key}" for key in ("id", "response_id", *_SCOPE)],
+            name="fk_confirmation_spec",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "experiment_id", "workspace_id", "change_id", name="uq_confirmation_change"
+        ),
+    )
+
+    unit_id: Mapped[UUID] = mapped_column(primary_key=True)
+    workspace_id: Mapped[UUID]
+    experiment_id: Mapped[UUID]
+    plan_revision_id: Mapped[UUID]
+    change_id: Mapped[UUID]
+    response_id: Mapped[UUID]
+    spec_version_id: Mapped[UUID]
+    payload: Mapped[str] = mapped_column(Text)

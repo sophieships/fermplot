@@ -6,7 +6,7 @@ from typing import Any, NoReturn, cast
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
-from sqlalchemy import func, null
+from sqlalchemy import func, null, select
 from sqlalchemy.orm import Session
 
 from app.auth import workspace_not_found
@@ -21,6 +21,7 @@ from app.models.domain import (
     FactorDefinitionVersion,
     Unit,
 )
+from app.models.effects_captures import ExperimentConfirmation
 from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
@@ -296,6 +297,21 @@ def edit_factors(
     )
 
 
+def check_confirmation_edits(
+    db: Session, experiment: Experiment, ids: set[str], pointer: str
+) -> None:
+    """Keep the execution setting of a committed validation unit fixed."""
+    row = ExperimentConfirmation
+    if ids and db.scalar(
+        select(row.unit_id).where(
+            row.experiment_id == experiment.id,
+            row.workspace_id == experiment.workspace_id,
+            row.unit_id.in_(ids),
+        )
+    ):
+        _batch_error(pointer, "confirmation_frozen", kind=RefusalKind.CONFLICT)
+
+
 def edit_units(
     db: Session, context: CommandContext, experiment_id: UUID, capture: CaptureControl
 ) -> CommandResult:
@@ -350,6 +366,26 @@ def edit_units(
         changes.append((row, content))
     _capacity(
         db, ExperimentDesignUnit, experiment, added, retired, PLANNING_LIMITS["planned_units"]
+    )
+    fixed = (
+        "block_label",
+        "whole_plot_label",
+        "replicate_group",
+        "replicate_kind",
+        "sample_role",
+        "design_role",
+    )
+    check_confirmation_edits(
+        db,
+        experiment,
+        {
+            str(row.id)
+            for row, content in changes
+            if content is not None
+            and row in db
+            and any(content[key] != getattr(row, key) for key in fixed)
+        },
+        "/units",
     )
     placements = [
         content["placement"]

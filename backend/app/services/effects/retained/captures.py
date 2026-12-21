@@ -295,6 +295,17 @@ def _verified_outcome(
         return exc.code
 
 
+def lock_effects_inputs(db: Session, experiment: Experiment) -> None:
+    """Protect run revisions and pilot selection after locking the experiment."""
+    db.execute(
+        select(Run.id)
+        .where(Run.workspace_id == experiment.workspace_id, Run.experiment_id == experiment.id)
+        .order_by(Run.id)
+        .with_for_update(read=True)
+    ).all()
+    active_plan(db, lock=True)
+
+
 def capture_revision_effects(
     db: Session,
     experiment: Experiment,
@@ -307,13 +318,7 @@ def capture_revision_effects(
         raise InputsChanged()
     if selection is None or prepared is None:
         return {}
-    db.execute(
-        select(Run.id)
-        .where(Run.workspace_id == experiment.workspace_id, Run.experiment_id == experiment.id)
-        .order_by(Run.id)
-        .with_for_update(read=True)
-    ).all()
-    active_plan(db, lock=True)
+    lock_effects_inputs(db, experiment)
     if isinstance(prepared, dict):
         if selection.response_ids != list(prepared):
             raise InputsChanged()
