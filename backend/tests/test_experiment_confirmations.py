@@ -14,11 +14,13 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.domain import MeasurementType, Run, Unit
+from app.workers.ingestion import IngestionWorker
 from tests.analysis_plan_fixtures import refresh_effects_reference, refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.migration_fixtures import _refused
 from tests.migration_fixtures import migrated_engine as migrated_engine
+from tests.planning_fixtures import _destination_upload
 from tests.response_fixtures import _etag, _versions
 from tests.retained_execution_fixtures import attach_retained_source
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -454,3 +456,27 @@ def test_log_prediction_retains_reporting_units_and_withholds_a_nonpositive_resu
     [check] = _history(study)
     assert check["reason"] == "non_positive_response"
     assert check["inside"] is None
+
+
+def test_upload_to_a_committed_unit_compares_the_published_result(study, monkeypatch, tmp_path):
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    study.refresh(study.run_ids)
+    original, body, headers = _review(study, Dose="6")
+    item = _commit(study, body, headers)
+    queued = _destination_upload(
+        study.client,
+        str(study.experiment_id),
+        item["unit_id"],
+        content=b"Time (h),Glucose (g/L)\n0,1\n1,2\n",
+    )
+    assert queued.status_code == 202, queued.text
+    with Session(study.engine) as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    [bound] = _history(study)
+    assert bound["run_id"] is not None
+    assert bound["status"] == "awaiting_result"
+    study.refresh([bound["run_id"]])
+    [check] = _history(study)
+    assert check["original"] == original
+    assert check["status"] == "compared"
+    assert check["observed"] == 2
