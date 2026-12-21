@@ -5,18 +5,11 @@ from fractions import Fraction
 import numpy as np
 
 from app.services.effects.fit.ols import EffectsOLS, unsupported_term
+from app.services.exact_design import integer_rows
 
 __all__ = ["prediction_covariance_error_bound"]
 
 _MAX_RELATIVE_ERROR = Fraction(1, 10**8)
-
-
-def _integer_rows(matrix: np.ndarray) -> tuple[np.ndarray, int]:
-    """Express finite binary64 entries exactly with a common power-of-two denominator."""
-    ratios = [value.as_integer_ratio() for value in matrix.ravel().tolist()]
-    scale = max(d for _, d in ratios)
-    integers = np.array([n * (scale // d) for n, d in ratios], dtype=object)
-    return integers.reshape(matrix.shape), scale
 
 
 def prediction_covariance_error_bound(fit: EffectsOLS) -> Fraction | None:
@@ -44,10 +37,10 @@ def prediction_covariance_error_bound(fit: EffectsOLS) -> Fraction | None:
     except (FloatingPointError, np.linalg.LinAlgError):
         return None
 
-    design, dx = _integer_rows(x)
+    design, dx = integer_rows(x)
     if p * max(abs(design).flat).bit_length() > 4096:
         return None
-    factor, db = _integer_rows(r_inv)
+    factor, db = integer_rows(r_inv)
     scale = (dx * db) ** 2
     # For A = (XᵀX)¹ᐟ² U, AᵀA and AAᵀ have the same eigenvalues. The row
     # sum bound on AᵀA − I therefore controls the full covariance UUᵀ.
