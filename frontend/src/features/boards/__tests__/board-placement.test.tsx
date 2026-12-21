@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -188,6 +188,39 @@ describe('placing a saved artifact', () => {
     expect(submitted().items[1].citations).toEqual([
       { evidence_item_key: 'comparison', materialization_id: boardIds.chart },
     ]);
+  });
+
+  it('places a late narrative on the acknowledged draft with its latest caption', async () => {
+    const user = userEvent.setup();
+    const save = Promise.withResolvers<ReturnType<typeof boardReceipt>>();
+    const read = Promise.withResolvers<ReturnType<typeof narrativeDetail>>();
+    update.mockReturnValueOnce(save.promise);
+    vi.mocked(artifactsAPI.get).mockReturnValueOnce(read.promise);
+    vi.mocked(boardsAPI.get).mockResolvedValueOnce(
+      versionedBoard(boardDetail([chartItem({ origin: 'template' })]))
+    );
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await user.click(await screen.findByRole('button', { name: 'Detach from template' }));
+    await user.click(screen.getByRole('button', { name: 'Save board' }));
+    await user.click(screen.getByRole('button', { name: 'Add artifact' }));
+    const row = screen.getByText('Interpretation').closest('li') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Add' }));
+    await user.keyboard('{Escape}');
+
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(boardDetail([chartItem({ origin: 'detached' })], { record_revision: 5 }))
+    );
+    await act(async () => save.resolve(boardReceipt()));
+    await screen.findByText('Detached from its template');
+    await user.type(screen.getByRole('textbox', { name: 'Caption' }), ' Later.');
+    await act(async () => read.resolve(narrativeDetail(boardIds.chart)));
+    await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
+    await user.click(screen.getByRole('button', { name: 'Save board' }));
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[1][1].items[0]).toMatchObject({
+      detached: false,
+      caption: 'Treatment against control. Later.',
+    });
   });
 
   it('refuses a narrative whose cited artifact is absent, and places nothing', async () => {

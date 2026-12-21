@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import type { BoardPage, BoardState } from '@/lib/api/endpoints/boards';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
@@ -28,13 +28,15 @@ export function useBoardPages(state: BoardState | undefined) {
 
 export function useBoard(boardId: string) {
   const { scopeKey, isSwitching } = useCurrentUser();
+  const client = useQueryClient();
+  const queryKey = ['board', scopeKey, boardId];
   return useQuery({
-    queryKey: ['board', scopeKey, boardId],
+    queryKey,
     enabled: !isSwitching,
     queryFn: ({ signal }) => boardsAPI.get(boardId, { signal }),
     staleTime: 0,
     gcTime: 0,
-    retry: false,
+    retry: (count) => count === 0 && client.getQueryData(queryKey) !== undefined,
   });
 }
 

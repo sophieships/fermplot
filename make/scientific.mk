@@ -1,4 +1,4 @@
-.PHONY: ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify
+.PHONY: ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-versions ci-scientific-candidate-verify ci-gf07
 
 SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
 export SCIENTIFIC_REGRESSION_OUTPUT
@@ -7,6 +7,10 @@ SCIENTIFIC_REGRESSION_INVOCATION := $(shell python3 -c 'import uuid; print(uuid.
 endif
 export SCIENTIFIC_REGRESSION_INVOCATION
 SCIENTIFIC_PYTEST_ARGS ?=
+
+ci-gf07:
+	cd backend && env -u DATABASE_URL -u MIGRATION_DATABASE_URL -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL \
+		uv run --locked --no-dev --group test python -m scripts.gf07
 
 ci-scientific-unit:
 	$(BACKEND_SYNC)

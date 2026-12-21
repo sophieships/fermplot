@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
-import { isAPIError } from '@/lib/api/errors';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
@@ -137,7 +137,12 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
     void reload();
   }, [reload]);
 
-  const detail = query.data?.data;
+  const unavailable =
+    isAccessRefusal(query.error) || (isAPIError(query.error) && query.error.status === 410);
+  const [refused, setRefused] = useState(false);
+  if (unavailable && !refused) setRefused(true);
+  if (query.isSuccess && refused) setRefused(false);
+  const detail = unavailable || refused ? undefined : query.data?.data;
   const materialization = detail?.head_materialization ?? null;
   const jobs = requests.data?.items ?? [];
   const hasJobs = jobs.length > 0;
@@ -182,7 +187,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
     );
   }
 
-  if (query.error || !detail) {
+  if (!detail) {
     return (
       <PageContainer>
         {isAPIError(query.error) && query.error.status === 404 ? (
@@ -302,6 +307,8 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
             )}
           </div>
         </PageHeader>
+
+        {query.error ? <LoadError error={query.error} onRetry={refetch} /> : null}
 
         {revision.diverged ? (
           <Alert variant="warning">
