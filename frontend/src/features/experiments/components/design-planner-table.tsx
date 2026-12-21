@@ -25,6 +25,9 @@ const designs: Record<string, string> = {
   repeats: 'Repeats',
   foldover: 'Mirror foldover',
   repair: 'Repair',
+  crossed_factorial: 'Crossed factorial',
+  crossed_face_centered_ccd: 'Crossed face-centered composite',
+  crossed_box_behnken: 'Crossed Box–Behnken',
 };
 
 export function proposalLabel(key: string) {
@@ -82,9 +85,10 @@ export function PlannerTable({
 }
 
 export function factorHeaders(factors: Factor[], units: DesignCatalogUnit[]) {
-  return factors.map(
-    ({ name, active_version }, index) =>
-      `X${index + 1} · ${name} (${factorUnitLabel(active_version, units)})`
+  return factors.map(({ name, active_version }, index) =>
+    active_version.kind === 'categorical'
+      ? name
+      : `X${index + 1} · ${name} (${factorUnitLabel(active_version, units)})`
   );
 }
 
@@ -141,8 +145,15 @@ export function OrderedSettings({
               <td className="min-w-28">{runRole(run, additions.factors)}</td>
             </>
           )}
-          {factors.map(({ id }) => (
-            <td className="font-mono whitespace-nowrap" key={id}>
+          {factors.map(({ id, kind }) => (
+            <td
+              className={
+                kind === 'categorical'
+                  ? 'font-mono min-w-24 max-w-48 whitespace-pre-wrap wrap-anywhere'
+                  : 'font-mono whitespace-nowrap'
+              }
+              key={id}
+            >
               {run.settings[id]}
             </td>
           ))}
