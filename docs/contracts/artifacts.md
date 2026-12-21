@@ -28,6 +28,10 @@ Creating, versioning, or refreshing an artifact requires an explicit command. Re
 
 The server queues an `artifact_materialization` job for `timeseries:v1`, `response_table:v1`, and `kpi:v1` unless the command carries a Compare capture or uses a delegated credential. Background commands return `202` with a request receipt. The server prepares the remaining requests inline and returns an artifact receipt. `POST /api/artifacts/{artifact_id}/refresh` takes no body.
 
+In a saved `timeseries:v1` chart, `original_point_count` counts eligible points after selection and
+quality filtering. The difference from `retained_point_count` counts only points omitted by
+[downsampling](run-data.md#series-selection-quality-and-reduction).
+
 ## Editable boards and narrative citations
 
 A **board** (`boards`, `board_items`, `board_citations`) holds ordered layout and citation pins — never scientific payloads. Boards are never nested (`no composite items`), are edited by full-document `PUT` with `If-Match` (`record_revision`), and refuse all child writes once archived (database triggers enforce immutability).
