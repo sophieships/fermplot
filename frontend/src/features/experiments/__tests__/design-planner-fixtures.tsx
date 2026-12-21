@@ -107,6 +107,11 @@ export function design(row = experiment) {
   return <ExperimentDesign experiment={row} active onAssignRuns={vi.fn()} />;
 }
 
+export function homePage(row = experiment, total = row.run_count) {
+  const { id: experiment_id, record_revision, context_revision } = row;
+  return { study: { experiment_id, record_revision, context_revision }, total };
+}
+
 export async function renderPlanner(
   route: 'preview' | 'sizing',
   preview: () => Response | Promise<Response>,
@@ -138,14 +143,12 @@ export async function renderPlanner(
       if (path.endsWith('/analysis-plan')) return respond(analysis, snapshot.etag);
       if (path.endsWith('/response-input-runs')) {
         const params = new URL(String(input)).searchParams;
-        return jsonResponse({
-          study: {
-            experiment_id: study.id,
-            record_revision: study.record_revision,
-            context_revision: study.context_revision,
-          },
-          total: study.run_count + (params.get('include_archived') === 'true' ? archivedRuns : 0),
-        });
+        return jsonResponse(
+          homePage(
+            study,
+            study.run_count + (params.get('include_archived') === 'true' ? archivedRuns : 0)
+          )
+        );
       }
       if (path.endsWith('/design-units'))
         return jsonResponse(

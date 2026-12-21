@@ -259,13 +259,12 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
   const catalog = useDesignCatalog(active);
   const plan = useAnalysisPlan(experiment.id, 0, active);
   const mixed = definitions.data?.data.factors.some(({ kind }) => kind === 'categorical');
-  const empty =
+  const initial =
     experiment.status === 'planned' && !experiment.planned_unit_count && !experiment.run_count;
-  const checkArchived = !!mixed && empty;
   const home = useResponseInputRuns(
     experiment.id,
     { include_archived: true, limit: 1 },
-    active && checkArchived
+    active && initial
   );
   const followUp = experiment.planned_unit_count > 0 && !mixed;
   const selection = useStudyUnitSelection(
@@ -280,7 +279,7 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
     catalog,
     plan,
     ...(followUp ? [selection] : []),
-    ...(checkArchived ? [home] : []),
+    ...(initial ? [home] : []),
   ];
   function refresh() {
     void client.invalidateQueries({ queryKey: experimentKeys.detail(scopeKey, experiment.id) });
@@ -295,7 +294,7 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
     !catalog.data ||
     !plan.data ||
     plan.isPlaceholderData ||
-    (checkArchived && !home.data) ||
+    (initial && !home.data) ||
     (followUp && !selection.data)
   )
     return <p role="status">Loading planner…</p>;
@@ -306,6 +305,16 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
       selection.data?.etag === experimentEtag(experiment) &&
       planned.length === experiment.planned_unit_count);
   if (followUp && !planned.length) return <RefreshDesign refresh={refresh} />;
+  const homeCurrent =
+    !initial ||
+    (home.data?.study.record_revision === experiment.record_revision &&
+      home.data.study.context_revision === experiment.context_revision);
+  if (initial && homeCurrent && home.data?.total)
+    return (
+      <p role="status" className="text-sm">
+        Initial designs require an experiment with no home runs, including archived runs.
+      </p>
+    );
   const { factors: activeFactors, total } = definitions.data.data;
   const axes = activeFactors.filter(({ kind }) => kind === 'numeric');
   const categories = activeFactors.filter(({ kind }) => kind === 'categorical');
@@ -327,13 +336,7 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
       name,
       active_version: { levels },
     } = categories[0];
-    if (
-      checkArchived &&
-      (home.data?.study.record_revision !== experiment.record_revision ||
-        home.data.study.context_revision !== experiment.context_revision)
-    )
-      return <RefreshDesign refresh={refresh} />;
-    if (!empty || home.data?.total)
+    if (!initial)
       return (
         <p role="status" className="text-sm">
           Mixed designs require a planned experiment with no active planned units or home runs,
@@ -392,6 +395,7 @@ function PlannerComparison({ experiment, active, canAdopt, adoption, onDenied }:
       planned={planned}
       consistent={
         unitsCurrent &&
+        homeCurrent &&
         definitions.data.etag === experimentEtag(experiment) &&
         plan.data.etag === definitions.data.etag
       }
