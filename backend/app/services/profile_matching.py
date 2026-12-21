@@ -118,7 +118,9 @@ def _next_revision(
     if adapted.layout is None:
         return None
     revision = reviewed.revision
-    rules = kept_rules(revision_layout(revision), revision_rules(revision), adapted.known)
+    rules = revision_rules(revision)
+    if adapted.new or adapted.absent:
+        rules = kept_rules(revision_layout(revision), rules, adapted.known)
     return SourceProfileRevisionDraft(
         source_file_id=row.id,
         timezone=revision.example_timezone,
@@ -190,7 +192,7 @@ def match_staged_file(
             and requires_series_review(candidate)
         )
         if review and adapted is None:
-            adapted = Adaptation(layout.header.find, (), (), layout)
+            adapted = Adaptation(layout.read_header(), (), (), layout)
         reads.append(
             SourceProfileMatchRead(
                 kind="series_review" if review else "partial" if adapted else "exact",

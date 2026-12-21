@@ -37,11 +37,27 @@ def revision_layout(revision: SourceProfileRevision) -> LayoutProfile:
     return parse_profile(canonical_bytes(json.loads(revision.body)["layout"], UTF8_COMPACT))
 
 
+def _repeated_measurements(layout: LayoutProfile, headers: tuple[str, ...]) -> bool:
+    counts = Counter(headers)
+    measured = layout.positions("value") + layout.positions("analyte")
+    return any(counts[headers[position]] > 1 for position in measured)
+
+
+def unreviewed_block(layout: LayoutProfile, selected: set[str]) -> bool:
+    """A split can select a different header from the block used for approval."""
+    reviewed = layout.read_block()
+    return layout.blocks is not None and any(
+        block.label in selected
+        and block != reviewed
+        and _repeated_measurements(layout, block.header or layout.header.find)
+        for block in layout.blocks.read
+    )
+
+
 def requires_series_review(layout: LayoutProfile) -> bool:
     """Return whether a different file needs its own approved column assignments."""
-    headers = layout.header.find
-    counts = Counter(headers)
-    if any(counts[headers[position]] > 1 for position in layout.positions("value")):
+    headers = layout.read_header()
+    if _repeated_measurements(layout, headers):
         return True
     labels = layout.labels()
     if not labels:

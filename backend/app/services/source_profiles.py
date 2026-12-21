@@ -34,6 +34,7 @@ from app.services.source_profile_tables import (
     queue_approved_tables,
     requires_series_review,
     revision_layout,
+    unreviewed_block,
 )
 from app.services.staged_source_files import visible_staged_file
 
@@ -158,15 +159,23 @@ def approved_revision(
 
 
 def check_upload_revision(
-    db: Session, workspace_id: UUID, revision_id: UUID, checksum: str
+    db: Session,
+    workspace_id: UUID,
+    revision_id: UUID,
+    checksum: str,
+    *,
+    split_series: set[str] | None = None,
 ) -> SourceProfileRevision:
     """Check the uploaded bytes against a live approval and hold it through publication."""
     revision = approved_revision(db, workspace_id, revision_id, hold=True)
-    if revision.example_sha256 != checksum and requires_series_review(revision_layout(revision)):
+    layout = revision_layout(revision)
+    if (revision.example_sha256 != checksum and requires_series_review(layout)) or (
+        split_series is not None and unreviewed_block(layout, split_series)
+    ):
         raise Refusal(
             RefusalKind.CONFLICT,
             "source_profile_series_review_required",
-            message="Review the series columns and approve a revision for this file.",
+            message="Review the selected columns and approve a revision for this file.",
         )
     return revision
 

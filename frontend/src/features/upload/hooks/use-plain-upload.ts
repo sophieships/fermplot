@@ -17,7 +17,7 @@ import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 
 const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
   source_profile_series_review_required:
-    'Review the series columns and approve a revision for this file.',
+    'Review the selected columns and approve a revision for this file.',
   source_profile_name_taken: 'A profile with this name exists. Choose another name.',
   preview_digest_mismatch: 'The file reads differently now. Check the readings and approve again.',
   source_profile_preview_refused: 'The file is refused under this layout.',

@@ -275,6 +275,116 @@ it('keeps a reviewable duplicate header available alongside an exact match', asy
   ]);
 });
 
+it('requires a fresh time column when moving a repeated value between clocks', async () => {
+  const layout: LayoutFields = {
+    header: { find: ['Time (h)', 'pH', 'Time (h)', 'pH'] },
+    columns: [
+      { role: 'time' },
+      { role: 'value', time_column: 0 },
+      { role: 'time' },
+      { role: 'unread', reason: 'other' },
+    ],
+  };
+  api.preview.mockResolvedValue({
+    ...readings,
+    accounting: previewAccounting({ first_column: 0 }),
+  });
+  openReview([profileMatch('series_review', { layout })]);
+  const value = await screen.findByRole('combobox', { name: 'pH' });
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  fireEvent.change(value, { target: { value: '1' } });
+  const time = screen.getByRole('combobox', { name: 'Time column for pH' });
+  fireEvent.change(time, { target: { value: '0' } });
+  await waitFor(() => expect(approve).toBeEnabled());
+
+  fireEvent.change(value, { target: { value: '3' } });
+  expect(time).toHaveValue('');
+  expect(approve).toBeDisabled();
+  expect(screen.queryByRole('region', { name: 'Readings' })).not.toBeInTheDocument();
+  fireEvent.change(time, { target: { value: '2' } });
+  await waitFor(() => expect(approve).toBeEnabled());
+  expect(time).toHaveDisplayValue('Column 3');
+  const columns = [
+    { role: 'time' },
+    { role: 'unread', reason: 'other' },
+    { role: 'time' },
+    { role: 'value', time_column: 2 },
+  ];
+  expect(api.preview.mock.lastCall?.[1].layout_profile.columns).toEqual(columns);
+  fireEvent.click(approve);
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
+  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual(columns);
+});
+
+it('reviews repeated headers in the selected block without moving an identifier', async () => {
+  const layout: LayoutFields = {
+    header: { find: ['Time', 'Temp', 'Other', 'Vessel'] },
+    series: { select: 'B' },
+    blocks: {
+      read: [
+        { marker: 'A' },
+        { marker: 'Logger B', series: 'B', header: ['Time', 'pH', 'pH', 'pH'] },
+      ],
+    },
+    columns: [
+      { role: 'time' },
+      { role: 'value', time_column: 0 },
+      { role: 'unread', reason: 'other' },
+      { role: 'identifier' },
+    ],
+  };
+  openReview([profileMatch('series_review', { layout })]);
+  const picker = await screen.findByRole('combobox', { name: 'pH' });
+  expect(
+    within(picker)
+      .getAllByRole('option')
+      .map((option) => option.textContent)
+  ).toEqual(['Choose a column', 'Table column 2', 'Table column 3']);
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  expect(approve).toBeDisabled();
+  fireEvent.change(picker, { target: { value: '2' } });
+  await waitFor(() => expect(approve).toBeEnabled());
+});
+
+it('assigns each sample metric to a distinct repeated header and preserves the unread slot', async () => {
+  const layout: LayoutFields = {
+    target: 'samples',
+    header: { find: ['Time', 'Sample', 'Gln', 'Gln', 'Gln'] },
+    columns: [
+      { role: 'time' },
+      { role: 'sample_code' },
+      { role: 'analyte', metric: 'gln-a', unit: 'mM' },
+      { role: 'analyte', metric: 'gln-b', unit: 'g/L' },
+      { role: 'unread', reason: 'other' },
+    ],
+  };
+  const match = profileMatch('series_review', { layout });
+  if (match.next_revision) match.next_revision.sample_order = 'reading_after_sample';
+  openReview([match]);
+  const first = await screen.findByRole('combobox', { name: 'Gln · gln-a' });
+  const second = screen.getByRole('combobox', { name: 'Gln · gln-b' });
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  fireEvent.change(first, { target: { value: '3' } });
+  expect(approve).toBeDisabled();
+  fireEvent.change(second, { target: { value: '3' } });
+  expect(approve).toBeDisabled();
+  expect(approve).toHaveAccessibleDescription('Choose a different column for each measurement.');
+  fireEvent.change(second, { target: { value: '4' } });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'assay'));
+  expect(profiles.propose.mock.calls[0][1].sample_order).toBe('reading_after_sample');
+  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
+    { role: 'time' },
+    { role: 'sample_code' },
+    { role: 'unread', reason: 'other' },
+    { role: 'analyte', metric: 'gln-a', unit: 'mM' },
+    { role: 'analyte', metric: 'gln-b', unit: 'g/L' },
+  ]);
+});
+
 it('does not offer an upload when series review exceeds the preview limit', async () => {
   api.preview.mockRejectedValueOnce(
     new APIError(413, 'Content Too Large', {

@@ -131,6 +131,7 @@ export function LayoutReview({
       <LayoutReviewExtend
         key={JSON.stringify([stagedId, extend.revision.id, review.choice])}
         reviewSeries={match?.kind === 'series_review'}
+        sampleOrder={next?.sample_order}
         tableChoice={review.choice}
         stagedId={stagedId}
         profile={extend}

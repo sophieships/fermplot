@@ -297,7 +297,11 @@ def queue_split(
                 )
         if staged.source_profile_revision_id is not None:
             check_upload_revision(
-                db, workspace_id, staged.source_profile_revision_id, staged.checksum
+                db,
+                workspace_id,
+                staged.source_profile_revision_id,
+                staged.checksum,
+                split_series={row.series for row in plan.rows},
             )
         locked = lock_places(db, workspace_id, plan.rows, plan.etags)
         problems = _problems(db, workspace_id, plan, locked)

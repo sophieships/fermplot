@@ -4,47 +4,75 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { asRecord } from '../lib/layout-answers';
 import { SELECT_CLASS } from './upload-read-options';
 
-type Assignments = Readonly<Record<number, string>>;
+type Assignment = { choice: string; time?: string };
+export type SeriesAssignments = Readonly<Record<number, Assignment>>;
 
-export function seriesReview(layout: LayoutFields, assignments: Assignments) {
+export function seriesReview(layout: LayoutFields, assignments: SeriesAssignments) {
   const columns = Array.isArray(layout.columns) ? layout.columns : [];
-  const find = asRecord(layout.header)?.find;
+  const selected = asRecord(layout.series)?.select;
+  const read = asRecord(layout.blocks)?.read;
+  const block = Array.isArray(read)
+    ? read.map(asRecord).find((item) => !selected || (item?.series ?? item?.marker) === selected)
+    : null;
+  const find = block?.header ?? asRecord(layout.header)?.find;
   const header = Array.isArray(find) ? find : [];
   const roles = columns.map(asRecord);
   const counts = new Map<string, number>();
   const positions = new Map<string, number[]>();
+  const repeated = new Set<string>();
+  const times: number[] = [];
   for (const [index, column] of roles.entries()) {
     const name = String(header[index]);
+    if (positions.has(name)) repeated.add(name);
     const matching = positions.get(name) ?? [];
-    matching.push(index);
+    if (column?.role === 'value' || column?.role === 'analyte' || column?.role === 'unread') {
+      matching.push(index);
+    }
     positions.set(name, matching);
+    if (column?.role === 'time') times.push(index);
     const label = column?.series;
     if (typeof label === 'string') counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   const labels = Array.from(counts.keys());
   const fields = roles.flatMap((column, index) => {
-    if (column?.role !== 'value') return [];
+    if (column?.role !== 'value' && column?.role !== 'analyte') return [];
     const name = String(header[index]);
-    const matching = positions.get(name) ?? [];
-    if (!labels.length && matching.length < 2) return [];
-    return [{ index, name, matching, time: Number(column.time_column) }];
+    if (!labels.length && !repeated.has(name)) return [];
+    return [
+      {
+        index,
+        name: column.role === 'analyte' ? `${name} · ${column.metric}` : name,
+        matching: positions.get(name) ?? [],
+        time: Number(column.time_column),
+      },
+    ];
   });
-  const selected = asRecord(layout.series)?.select;
   const assigned = new Map<string, number>();
   const mapped = [...columns];
   let reason = null;
-  for (const { index } of fields) {
-    const choice = assignments[index];
+  for (const { index, name } of fields) {
+    const { choice, time } = assignments[index] ?? {};
     if (!choice?.trim()) {
       reason = 'Choose the series columns for this file.';
       break;
     }
+    const count = (assigned.get(choice) ?? 0) + 1;
+    assigned.set(choice, count);
     if (labels.length) {
-      assigned.set(choice, (assigned.get(choice) ?? 0) + 1);
       mapped[index] = { ...roles[index], series: choice };
     } else {
+      if (count > 1) {
+        reason = 'Choose a different column for each measurement.';
+        break;
+      }
+      if (times.length > 1 && !time) {
+        reason = `Choose a time column for ${name}.`;
+        break;
+      }
       const target = Number(choice);
-      [mapped[index], mapped[target]] = [columns[target], columns[index]];
+      const source = mapped.indexOf(columns[index]);
+      mapped[source] = mapped[target];
+      mapped[target] = time ? { ...roles[index], time_column: Number(time) } : columns[index];
     }
   }
   if (!reason && labels.length) {
@@ -63,9 +91,12 @@ export function seriesReview(layout: LayoutFields, assignments: Assignments) {
     reason,
     fields,
     labels,
+    times,
     assignments,
   };
 }
+
+const FIELD_CLASS = 'grid gap-1 text-sm sm:grid-cols-2 sm:items-center';
 
 export function LayoutReviewSeries({
   review,
@@ -76,12 +107,24 @@ export function LayoutReviewSeries({
   review: ReturnType<typeof seriesReview>;
   disabled: boolean;
   firstColumn: number | undefined;
-  onChoose: (index: number, choice: string) => void;
+  onChoose: (index: number, assignment: Assignment) => void;
 }) {
   const id = useId();
-  const { labels, selected, fields, assignments } = review;
+  const { labels, selected, fields, times, assignments } = review;
   const column = (index: number) =>
     firstColumn === undefined ? `Table column ${index + 1}` : `Column ${firstColumn + index + 1}`;
+  const picker = (positions: number[], value: string, choose: (choice: string) => void) => (
+    <select className={SELECT_CLASS} value={value} onChange={(event) => choose(event.target.value)}>
+      <option value="" disabled>
+        Choose a column
+      </option>
+      {positions.map((position) => (
+        <option key={position} value={position}>
+          {column(position)}
+        </option>
+      ))}
+    </select>
+  );
   return (
     <fieldset disabled={disabled} className="space-y-2">
       <legend className="text-sm font-medium">
@@ -92,42 +135,38 @@ export function LayoutReviewSeries({
           <option key={label} value={label} />
         ))}
       </datalist>
-      {fields.map(({ index, name, matching, time }) => (
-        <label key={index} className="grid gap-1 text-sm sm:grid-cols-2 sm:items-center">
-          {labels.length ? (
-            <>
-              <span className="break-words">
-                {column(index)} · {name} · Time in {column(time).toLowerCase()}
-              </span>
-              <Input
-                list={id}
-                placeholder="Choose or enter a series"
-                autoComplete="off"
-                value={assignments[index] ?? ''}
-                onChange={(event) => onChoose(index, event.target.value)}
-              />
-            </>
-          ) : (
-            <>
+      {fields.map(({ index, name, matching, time }) => {
+        const assignment = assignments[index];
+        const choice = assignment?.choice ?? '';
+        const choose = (choice: string) => onChoose(index, { choice });
+        return labels.length ? (
+          <label key={index} className={FIELD_CLASS}>
+            <span className="break-words">
+              {column(index)} · {name} · Time in {column(time).toLowerCase()}
+            </span>
+            <Input
+              list={id}
+              placeholder="Choose or enter a series"
+              autoComplete="off"
+              value={choice}
+              onChange={(event) => choose(event.target.value)}
+            />
+          </label>
+        ) : (
+          <div key={index} className="space-y-2">
+            <label className={FIELD_CLASS}>
               {name}
-              <select
-                className={SELECT_CLASS}
-                value={assignments[index] ?? ''}
-                onChange={(event) => onChoose(index, event.target.value)}
-              >
-                <option value="" disabled>
-                  Choose a column
-                </option>
-                {matching.map((position) => (
-                  <option key={position} value={position}>
-                    {column(position)}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-        </label>
-      ))}
+              {picker(matching, choice, choose)}
+            </label>
+            {times.length > 1 && choice && (
+              <label className={FIELD_CLASS}>
+                Time column for {name}
+                {picker(times, assignment.time ?? '', (time) => onChoose(index, { choice, time }))}
+              </label>
+            )}
+          </div>
+        );
+      })}
     </fieldset>
   );
 }

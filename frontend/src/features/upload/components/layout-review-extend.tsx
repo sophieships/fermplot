@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import type { ChannelCandidates, TableChoice } from '@/lib/api/endpoints/source-files';
+import type { SourceProfileProposal } from '@/lib/api/endpoints/source-profiles';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
@@ -10,7 +11,7 @@ import { useRulePreview } from '../hooks/use-rule-preview';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { ruleControls } from './layout-review-rules';
-import { LayoutReviewSeries, seriesReview } from './layout-review-series';
+import { LayoutReviewSeries, type SeriesAssignments, seriesReview } from './layout-review-series';
 
 /**
  * Reviews selected channels in the next revision of an existing profile.
@@ -18,6 +19,7 @@ import { LayoutReviewSeries, seriesReview } from './layout-review-series';
 export function LayoutReviewExtend({
   stagedId,
   reviewSeries,
+  sampleOrder,
   tableChoice,
   profile,
   layout,
@@ -35,6 +37,7 @@ export function LayoutReviewExtend({
 }: {
   stagedId: string;
   reviewSeries?: boolean;
+  sampleOrder?: SourceProfileProposal['sample_order'];
   tableChoice?: TableChoice;
   profile: { id: string; name: string };
   layout: LayoutFields | null;
@@ -51,7 +54,7 @@ export function LayoutReviewExtend({
   onReview?: () => void;
 }) {
   const zone = timezone || null;
-  const [assignments, setAssignments] = useState<Record<number, string>>({});
+  const [assignments, setAssignments] = useState<SeriesAssignments>({});
   const series = reviewSeries && layout ? seriesReview(layout, assignments) : null;
   const rules = useRulePreview(stagedId, series?.layout ?? layout, zone, {
     kept,
@@ -76,7 +79,12 @@ export function LayoutReviewExtend({
     if (!current || series?.reason || wrongTable) return;
     const revisionId = await approval.approve(
       { profileId: profile.id },
-      { layout: current.profile, channels: current.channels, timezone: zone },
+      {
+        layout: current.profile,
+        channels: current.channels,
+        timezone: zone,
+        ...(sampleOrder && { sample_order: sampleOrder }),
+      },
       current.preview.preview_digest
     );
     if (revisionId) onApproved(revisionId, fileKindOf(current.profile));

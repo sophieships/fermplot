@@ -16,7 +16,7 @@ from app.models.domain import (
     SourceProfileRevision,
 )
 from app.services import profile_matching
-from tests.layout_profile_fixtures import HOURS, document, labelled, value
+from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, labelled, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
@@ -211,18 +211,73 @@ def test_direct_reuse_requires_unambiguous_series_ids_in_value_headers(
     assert copy.status_code == 202, copy.text
 
 
-def test_skipping_one_of_two_identical_headers_still_needs_series_review(profiling, client):
+def test_a_moved_value_uses_the_clock_approved_for_its_new_column(profiling, client):
     headers = profiling.session()
+    unread = {"role": "unread", "reason": "other"}
     layout = document(
-        ["Time (h)", "pH", "pH"], [HOURS, value(), {"role": "unread", "reason": "other"}]
+        ["Time (h)", "pH", "Time (h)", "pH"], [HOURS, value(), HOURS, unread]
     )
-    example = _staged(client, headers, "first.csv", b"Time (h),pH,pH\n0,7.0,6.0\n")
-    _, revision = _approved_revision(client, headers, example, layout)
-    later = _staged(client, headers, "later.csv", b"Time (h),pH,pH\n0,6.0,7.0\n")
+    header = b"Time (h),pH,Time (h),pH\n"
+    example = _staged(client, headers, "first.csv", header + b"0,7.0,1,6.0\n")
+    profile, revision = _approved_revision(client, headers, example, layout)
+    later = _staged(client, headers, "later.csv", header + b"0,6,10,7.3\n1,6.1,20,7.4\n")
 
     assert _matched(_inspect(client, headers, later)) == [("series_review", "Plate reader", 1)]
     refused = _upload(client, headers, later, revision)
     assert refused.json()["detail"]["code"] == "source_profile_series_review_required"
+    layout["columns"] = [HOURS, unread, HOURS, value(2)]
+    _, reviewed = _approved_revision(client, headers, later, layout, profile_id=profile)
+    upload = _upload(client, headers, later, reviewed)
+    assert upload.status_code == 202, upload.text
+    _ingest()
+    with Session(engine) as db:
+        assert db.execute(
+            select(MeasurementRaw.time_hours, MeasurementRaw.value_numeric)
+            .where(MeasurementRaw.job_id == UUID(upload.json()["job_id"]))
+            .order_by(MeasurementRaw.row_index)
+        ).all() == [(10, 7.3), (20, 7.4)]
+
+
+def test_duplicate_sample_headers_require_new_metric_assignments(profiling, client):
+    headers = profiling.session()
+    layout = document(
+        ["Sample", "Time (h)", "Concentration", "Concentration"],
+        [SAMPLE_CODE, HOURS, analyte("glucose", "g/L"), analyte("lactate_conc", "g/L")],
+        target="samples",
+    )
+    header = b"Sample,Time (h),Concentration,Concentration\n"
+    example = _staged(client, headers, "first.csv", header + b"S1,1,6,2\n")
+    _, revision = _approved_revision(client, headers, example, layout)
+    later = _staged(client, headers, "later.csv", header + b"S2,2,2,6\n")
+
+    (match,) = _inspect(client, headers, later)["matches"]
+    assert match["kind"] == "series_review"
+    assert match["next_revision"]["layout"]["columns"][2]["metric"] == "glucose"
+    refused = _plain_upload(
+        client,
+        headers=keyed(headers),
+        content=header + b"S2,2,2,6\n",
+        file_kind="assay",
+        source_profile_revision_id=revision,
+    )
+    assert refused.json()["detail"]["code"] == "source_profile_series_review_required"
+
+
+def test_repeated_headers_in_the_selected_block_require_review(profiling, client):
+    headers = profiling.session()
+    layout = document(
+        ["Time (h)", "Temperature", "Note"],
+        [HOURS, value(), {"role": "unread", "reason": "other"}],
+        series="B",
+        blocks={"read": [{"marker": "B", "header": ["Time (h)", "pH", "pH"]}]},
+    )
+    example = _staged(client, headers, "first.csv", b"B\nTime (h),pH,pH\n0,6,8\n")
+    _, revision = _approved_revision(client, headers, example, layout)
+    later = _staged(client, headers, "later.csv", b"B\nTime (h),pH,pH\n0,8,6\n")
+    (match,) = _inspect(client, headers, later)["matches"]
+    assert match["kind"] == "series_review"
+    assert match["known"] == ["Time (h)", "pH", "pH"]
+    assert _upload(client, headers, later, revision).status_code == 409
 
 
 def test_two_profiles_that_read_a_file_exactly_are_both_listed_for_a_person_to_choose(
