@@ -125,11 +125,13 @@ For each declared [equivalence target](analysis-plan.md), `tost_interval:v1` com
 
 ### Independent check of prediction covariance
 
-For a fixed independent-unit design `X`, let `G = XᵀX` and let `B` be the stored inverse QR factor. The check compares the unscaled covariance `BBᵀ` with `G⁻¹` even at zero residual SD. It clears power-of-two denominators of the binary64 entries and computes `ε = ‖BᵀGB − I‖∞` (maximum absolute row sum) exactly with integers.
+For a fixed independent-unit design `X`, let `G = XᵀX` and let `U = R⁻¹` be the stored inverse triangular factor from QR. The check compares the unscaled covariance `UUᵀ` with `G⁻¹` even at zero residual SD. It clears power-of-two denominators of the binary64 entries and computes `ε = ‖UᵀGU − I‖∞` (maximum absolute row sum) exactly with integers.
 
-By [Gershgorin’s theorem](https://nhigham.com/2022/11/22/what-is-gershgorins-theorem/), the eigenvalues of `BᵀGB` lie in `[1 − ε, 1 + ε]`. The [two Gram matrices](https://nhigham.com/2020/10/13/what-is-the-singular-value-decomposition/) of `G¹ᐟ²B` have the same eigenvalues, so `‖G¹ᐟ²(BBᵀ − G⁻¹)G¹ᐟ²‖₂ ≤ ε`. For any rows `u, v`, the absolute covariance error is therefore at most `ε √(h(u) h(v))`, where `h(u) = u G⁻¹ uᵀ`. With `u = v` this bounds relative leverage error for every nonzero row, including untested settings.
+By Gershgorin’s theorem, the eigenvalues of `UᵀGU` lie in `[1 − ε, 1 + ε]`. The two Gram matrices of `G¹ᐟ²U` have the same eigenvalues, so `‖G¹ᐟ²(UUᵀ − G⁻¹)G¹ᐟ²‖₂ ≤ ε`. For any rows `u, v`, the absolute covariance error is therefore at most `ε √(h(u) h(v))`, where `h(u) = u G⁻¹ uᵀ`. With `u = v` this bounds relative leverage error for every nonzero row, including untested settings. See Horn and Johnson, [*Matrix Analysis*, 2nd ed., sections 1.3 and 6.1](https://doi.org/10.1017/CBO9781139020411).
 
-Return the bound only for finite matrices, positive residual degrees of freedom, full numerical rank and `ε ≤ 10⁻⁸`. Limit `X` to 32 columns and 200,000 entries. Its column count times the largest integer bit length after clearing denominators must be at most 4,096. An unavailable bound withholds agreement. This check excludes input identity, coefficients, residual variance, stored training leverages, rounding in query evaluation and decisions about support or limits.
+Return the bound only for finite matrices, positive residual degrees of freedom, full numerical rank and `ε ≤ 10⁻⁸`. Limit `X` to 32 columns and 200,000 entries. Its column count times the largest integer bit length after clearing denominators must be at most 4,096. Zero means exact agreement. An unavailable bound withholds agreement.
+
+The check excludes input identity, factor coding, coefficients, residual variance, stored training leverages, rounding in query evaluation and decisions about support or limits.
 
 ### Physical equipment settings
 
@@ -205,16 +207,17 @@ chapter 3. Allow 4(p + 4) times binary64 epsilon times the absolute product sum
 plus an underflow allowance for p columns, covering both reductions. Assume
 gradual underflow and platform math functions accurate to one unit in the last place.
 
-A box passes only when the bounds cover every point or a zero-width box passes
-at its single setting. Bisect in physical units along the axis retaining the
+A box passes only when the bounds cover every point or a passing probe represents
+the single coded setting of an in-range box. Bisect in physical units along the axis retaining the
 largest fraction of its original span. Break ties by coded width and keep both
 halves. A failing probe must replay inside the physical box. An inconclusive
-bound after 128 splits returns budget exhaustion. If all coded spans have
-collapsed and the enclosure still overlaps a limit, the result is unresolved.
+bound after 128 splits returns budget exhaustion.
 
-These checks apply to the fitted coefficients, inverse QR factor, residual SD
-and critical values. The intervals are pointwise. They provide no simultaneous
-or post-selection coverage guarantee.
+These checks use the stored coefficients, inverse QR factor, residual SD and
+critical values. The covariance check can withhold a result. It does not widen
+bounds for the difference between the stored factor and exact covariance.
+Intervals are pointwise and provide no simultaneous or post-selection coverage
+guarantee.
 
 ### Equipment increments
 
@@ -248,8 +251,8 @@ budget rounded up and the last box the remainder.
 For a complete point scan, the best center score still possible after excluding
 boxes with a violating point bounds the best setting that tolerates the full
 variation. This is an upper bound when maximizing and a lower bound when
-minimizing. A better unresolved or unchecked box prevents declaring the choice
-optimal. Only a complete exclusion supports infeasibility.
+minimizing. An unresolved or unchecked box ranked ahead of the choice,
+including an earlier tie, prevents declaring the choice optimal. Only a complete exclusion supports infeasibility.
 
 ## Refusals and scope exclusions
 

@@ -24,7 +24,8 @@ def prediction_covariance_error_bound(fit: EffectsOLS) -> Fraction | None:
 
     Checks only the stored inverse QR factor against the fixed independent-unit
     design. The caller owns coding, fit identity, response and residual variance.
-    Withhold decisions on None, including unsupported and inconclusive checks.
+    Zero means exact agreement. Test with ``is not None`` because unsupported
+    or inconclusive checks return None and must withhold a decision.
     """
     if type(fit) is not EffectsOLS:
         return None
@@ -48,8 +49,8 @@ def prediction_covariance_error_bound(fit: EffectsOLS) -> Fraction | None:
         return None
     factor, db = _integer_rows(r_inv)
     scale = (dx * db) ** 2
-    # For A = (XᵀX)¹ᐟ² B, AᵀA and AAᵀ have the same eigenvalues. The row
-    # sum bound on AᵀA − I therefore controls the full covariance BBᵀ.
+    # For A = (XᵀX)¹ᐟ² U, AᵀA and AAᵀ have the same eigenvalues. The row
+    # sum bound on AᵀA − I therefore controls the full covariance UUᵀ.
     error = factor.T @ (design.T @ design) @ factor - scale * np.eye(p, dtype=object)
     bound = Fraction(max(abs(error).sum(axis=1)), scale)
     return bound if bound <= _MAX_RELATIVE_ERROR else None

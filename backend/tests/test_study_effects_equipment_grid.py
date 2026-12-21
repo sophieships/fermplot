@@ -67,6 +67,20 @@ def test_better_unresolved_box_keeps_a_bound_on_the_best_robust_setting():
     assert result["robust"]["estimate"] == pytest.approx(4.76)
 
 
+def test_unresolved_earlier_tie_keeps_the_passing_choice_provisional():
+    primary = _curve(lambda x: 0)
+    limited = _curve(lambda x: 5 - (x + 0.125) ** 2)
+    axes = {"A": EquipmentAxis(low="31.5", high="33", step="1.5", half_width="0.75")}
+    limit = _limit(limited, upper=5.000000000001)
+    result = search_equipment_grid(primary, [limit], axes, objective=MAX)
+    assert result["pointwise"] is not None
+    assert result["pointwise"]["center"]["natural"] == {"A": "31.5"}
+    assert result["pointwise"]["tolerance"]["status"] == "budget_exhausted"
+    assert result["robust"] is not None and result["robust"]["natural"] == {"A": "33"}
+    assert result["robust_status"] == "budget_exhausted"
+    assert result["robust_bound"] == 0
+
+
 def test_log_minimum_excludes_unsupported_boxes_and_reports_physical_units():
     primary = _curve(math.exp, scale="log")
     axes = {"A": EquipmentAxis(low="30", high="34", step="1", half_width="0.1")}

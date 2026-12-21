@@ -223,6 +223,9 @@ class _Equipment:
                 (coded_value(coding, a), coded_value(coding, b))
                 for coding, (a, b) in zip(self.coding, box, strict=True)
             )
+            # The checked midpoint represents the entire box when every code is constant.
+            if all(lo == hi for lo, hi in bounds):
+                continue
             try:
                 with np.errstate(over="raise", invalid="raise"):
                     if all(surface.passes(self.block, bounds) for surface in self.surfaces):
@@ -237,10 +240,7 @@ class _Equipment:
             axis = max(
                 (i for i, (lo, hi) in enumerate(bounds) if lo < hi),
                 key=lambda i: ((box[i][1] - box[i][0]) / widths[i], bounds[i][1] - bounds[i][0]),
-                default=None,
             )
-            if axis is None:
-                return ToleranceCheck(status="unresolved", counterexample=None, splits=splits)
             a, b = box[axis]
             mid = _middle(box)[axis]
             pending.append((*box[:axis], (a, mid), *box[axis + 1 :]))
@@ -393,7 +393,7 @@ def search_equipment_grid(
             bound = score
         if box["status"] == "pass":
             robust = center
-            if score == bound:
+            if robust_status == "infeasible":
                 robust_status = "optimal"
             break
         if box["status"] == "budget_exhausted" or robust_status == "infeasible":
