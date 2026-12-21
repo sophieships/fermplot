@@ -153,7 +153,7 @@ def exit_code(label):
     if label.startswith("withheld "):
         return 2
     return {"verified":0, "reject":1, "calculation_only grouped":3, "fallback":4,
-            "verified (training leverage 1)":5, "fallback (training leverage 1)":6}[label]
+            "verified (training leverage 1)":5, "fallback (training leverage 1)":6}.get(label)
 
 
 def replay(files, directory, *, interpreted=False):
@@ -165,7 +165,8 @@ def replay(files, directory, *, interpreted=False):
     result = subprocess.run([*command,*paths],cwd=HERE,check=False,capture_output=True,text=True)
     elapsed = perf_counter() - start
     label = result.stdout.strip()
-    _check(result.returncode == exit_code(label), result.stderr)
+    _check(result.returncode == exit_code(label),
+           f"checker exited {result.returncode} with {label!r}: {result.stderr.strip()}")
     return label, elapsed
 
 

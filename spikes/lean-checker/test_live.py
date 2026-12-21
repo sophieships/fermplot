@@ -194,6 +194,13 @@ def test_capture(study):
     study.write("PUT","/design-units",{"units":[{"id":held["id"],"design_role":"center_point",
         "replicate_kind":"grouped","replicate_group":"common"}]})
     check("three",width="0")
+    with Session(study.engine) as db:
+        analysis_plan_fixtures.set_retained_peak(db, study.run_ids[12], 5.323)
+        db.get_one(Run, study.run_ids[12]).data_revision += 1
+        db.commit()
+    study.refresh([study.run_ids[12]])
+    check("rounded-sum", width="0")
+
 
 def _design(name):
     signs = (-1,1)

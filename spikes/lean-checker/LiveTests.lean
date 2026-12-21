@@ -21,3 +21,9 @@ open Spike.Linear Spike.Linear.Live
 #guard nearest64 (1/3) (6004799503160661/2^54)
 #guard !nearest64 (1/3) (6004799503160662/2^54)
 #guard !sameCell (2001/2000) 1 (1/1000)
+
+-- The exact sum is halfway between two doubles. It rounds to 1 before division.
+#guard reportedMean ((1 + 1/2^53)/3) 3 (6004799503160661/2^54)
+#guard !reportedMean ((1 + 1/2^53)/3) 3 (6004799503160662/2^54)
+#guard reportedMean ((-1 - 1/2^53)/3) 3 (-6004799503160661/2^54)
+#guard !reportedMean 0 0 0

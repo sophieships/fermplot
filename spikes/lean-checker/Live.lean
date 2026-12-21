@@ -176,7 +176,7 @@ def codedRead (x y : Point Rat) : Bool :=
 def fitsRead (d : Derived) (o : Observed d.n) (i : Fin d.n) : Bool :=
   let x := d.study.points i
   let r := o.rows i
-  codedRead x r.coded && nearest64 (d.study.y i) r.mean
+  codedRead x r.coded && reportedMean (d.study.y i) (d.batches i).members.length r.mean
 
 -- Both numbers must be strictly inside the same four-significant-figure rounding cell.
 def sameCell (v label q : Rat) : Bool :=
@@ -221,18 +221,22 @@ def nontrivial (s : Source) : Prop :=
 
 instance (s : Source) : Decidable (nontrivial s) := by unfold nontrivial; infer_instance
 
+def exhausted (s : Source) (o : Observed n) : Bool :=
+  decide (o.tolerance = "budget_exhausted" ∧ o.splits = 128 ∧ nontrivial s)
+
 def policy (s : Source) (o : Observed n) : Option Claim :=
   if o.tolerance = "pass" then some (if independent s then .verified else .grouped)
-  else if o.tolerance = "budget_exhausted" ∧ o.splits = 128 ∧ nontrivial s ∧ independent s then some .fallback
+  else if exhausted s o ∧ independent s then some .fallback
   else none
 
-def Replay.claim (r : Replay) (out : Answer) : Option Claim :=
+def Replay.matches (r : Replay) : Bool :=
   let o := r.actual
-  if out = .accept ∧ o.center = "pass" ∧ o.clean ∧ codedRead r.data.center o.codes ∧
+  decide (o.center = "pass" ∧ o.clean ∧ codedRead r.data.center o.codes ∧
      (∀ i, fitsRead r.data o i) ∧ sameCell o.estimate o.displayed o.quantum ∧
-     sameCell (dot (features r.data.center) r.proof.model.b) o.displayed o.quantum then
-    policy r.input o
-  else none
+     sameCell (dot (features r.data.center) r.proof.model.b) o.displayed o.quantum)
+
+def Replay.claim (r : Replay) (out : Answer) : Option Claim :=
+  if out = .accept ∧ r.matches then policy r.input r.actual else none
 
 def Allowed (s : Source) (o : Observed n) : Claim → Prop
   | .verified => o.tolerance = "pass" ∧ ∀ r ∈ s.rows, r.group = none
@@ -242,7 +246,7 @@ def Allowed (s : Source) (o : Observed n) : Claim → Prop
 theorem policy_sound (s : Source) (o : Observed n) (k : Claim) (h : policy s o = some k) :
     Allowed s o k := by
   have eq : independent s ↔ ∀ r ∈ s.rows, r.group = none := by simp [independent]
-  unfold policy at h
+  simp only [policy, exhausted, decide_eq_true_eq] at h
   split at h
   · split at h
     · cases h
@@ -253,7 +257,7 @@ theorem policy_sound (s : Source) (o : Observed n) (k : Claim) (h : policy s o =
   · split at h
     · cases h
       rename_i budget
-      exact ⟨budget.1,budget.2.1,budget.2.2.1,eq.mp budget.2.2.2⟩
+      exact ⟨budget.1.1,budget.1.2.1,budget.1.2.2,eq.mp budget.2⟩
     · contradiction
 
 private theorem required {p : Prop} [Decidable p] {v : Option Claim} {k : Claim}
@@ -283,7 +287,7 @@ theorem agreement_sound (e : Embedding R) (raw observed cert : String) (r : Repl
     sameCell r.actual.estimate r.actual.displayed r.actual.quantum ∧
     sameCell (dot (features r.data.center) r.proof.model.b) r.actual.displayed r.actual.quantum ∧
     BoxResult e r.data.study r.proof.model r.proof.exhibit .accept := by
-  simp only [Replay.claim, Replay.result] at ok
+  simp only [Replay.claim, Replay.result, Replay.matches, decide_eq_true_eq] at ok
   obtain ⟨⟨accept,a,clean,codes,rows,label,mean⟩,ha⟩ := required ok
   have result := box_sound e r.data.study r.proof.model r.proof.exhibit (by rw [accept]; decide)
   rw [accept] at result
@@ -323,7 +327,7 @@ def main (args : List String) : IO UInt32 := do
     return 4
   | none =>
     let reason := if out != .accept then out.output.1
-      else if !independent r.input && r.actual.tolerance == "budget_exhausted" then "grouped"
+      else if r.matches && exhausted r.input r.actual && !independent r.input then "grouped"
       else "mismatch"
     IO.println s!"withheld {reason}"
     return 2

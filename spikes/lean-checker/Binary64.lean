@@ -35,4 +35,19 @@ theorem nearest64_sound (exact observed : Rat) (ok : nearest64 exact observed) :
   simp only [nearest64, withinHalf, Bool.and_eq_true, decide_eq_true_eq] at ok
   grind
 
+-- Public raw means use fsum followed by division. The fit still uses the exact mean.
+def reportedMean (mean : Rat) (n : Nat) (reported : Rat) : Bool :=
+  let total := mean * n
+  let step := binary64Step (min 2045 (binade total))
+  let lower : Rat := (total / step).floor * step
+  let valid := fun v => nearest64 total v && nearest64 (v / n) reported
+  decide (0 < n) && (valid lower || valid (lower + step))
+
+theorem reportedMean_sound (mean : Rat) (n : Nat) (reported : Rat)
+    (ok : reportedMean mean n reported) :
+    0 < n ∧ ∃ subtotal, nearest64 (mean * n) subtotal ∧ nearest64 (subtotal / n) reported := by
+  simp only [reportedMean, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at ok
+  refine ⟨ok.1, ?_⟩
+  rcases ok.2 with h | h <;> exact ⟨_, h⟩
+
 end Spike.Linear

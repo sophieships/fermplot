@@ -3,12 +3,13 @@
 import sys
 from copy import deepcopy
 from fractions import Fraction as Q
-from math import inf, nextafter
+from math import fsum, inf, nextafter
 from pathlib import Path
 from time import perf_counter
 
-from bridge import load_record, packet, replay
+from bridge import inputs, load_record, observed, packet, replay
 from check_quantiles import table
+from produce import propose
 
 
 def check(name, files, expected):
@@ -131,6 +132,14 @@ def mutations():
         raise AssertionError("expected a correctly rounded inexact public mean")
     group["response"] = nextafter(group["response"], inf)
     check("neighboring group mean",packet(changed),"withheld mismatch")
+    changed = capture("rounded-sum")
+    group, = [u for u in changed["effects"]["responses"][0]["fit"]["units"] if u["value_count"] == 3]
+    values = [r["value"] for r in changed["source"]["runs"] if r.get("group")]
+    direct = float(sum(map(Q, values))/3)
+    if group["response"] != fsum(values)/3 or group["response"] == direct:
+        raise AssertionError("expected different one-step and two-step means")
+    group["response"] = direct
+    check("incorrect single rounding", packet(changed), "withheld mismatch")
     changed = capture("thirds-offset")
     point = next(p for p in changed["effects"]["responses"][0]["fit"]["design_points"]
                  if p["coded"][0] == float(Q(1,3)))
@@ -167,12 +176,26 @@ def fallback_faults():
         check(name,packet(changed),"withheld mismatch")
     check("missing child",(raw,receipt,cert.rsplit(" ",1)[0]),"reject")
     check("producer exhausted",packet(record,budget=0),"withheld incomplete")
-    check("wrong cover",(raw,receipt,packet(capture("edges"))[2]),"reject")
+    other, _, candidate = packet(capture("edges"))
+    check("valid reused splits",(raw,receipt,raw + candidate[len(other):]),"fallback")
+    _, rows, box = observed(record, inputs(record)[0])
+    small = [(mid-Q(1,1000), mid+Q(1,1000)) for lo,hi in box for mid in [(lo+hi)/2]]
+    s = record["source"]
+    proof = propose(rows,small,s["side"],Q(s["limit"]),table()[len(rows)-10])
+    check("smaller box proof",(raw,receipt,raw + proof),"withheld incomplete")
     changed = deepcopy(record)
     next(iter(changed["request"]["setting"].values()))["half_width"] = "0.001"
     refused("edited width", "request differs from sent settings", lambda: packet(changed))
-    wide, wide_receipt, _ = packet(capture("width"))
-    check("smaller box proof",(wide,wide_receipt,packet(capture("center"))[2]),"reject")
+    for name in ("display", "center", "splits"):
+        changed = capture("validation")
+        outcome = changed["result"]["result"]
+        if name == "display":
+            changed["display"] = "4.000 g/L"
+        elif name == "center":
+            outcome["center"]["status"] = "violation"
+        else:
+            outcome["tolerance"]["splits"] = 3
+        check("grouped mismatch in "+name,packet(changed),"withheld mismatch")
     changed = capture("maximum")
     changed["result"]["result"]["tolerance"].update(status="budget_exhausted",splits=128)
     check("zero width exhaustion",packet(changed),"withheld mismatch")
@@ -187,7 +210,7 @@ if __name__ == "__main__":
         compare(case,"violation","withheld uncleared")
     for case in ["outside","cube-wide"]:
         compare(case,"violation","withheld outside")
-    for case in ["grouped","three"]:
+    for case in ["grouped","three","rounded-sum"]:
         compare(case,"pass","calculation_only grouped")
     compare("zero-limit","pass","verified")
     compare("large-limit","pass","verified")
