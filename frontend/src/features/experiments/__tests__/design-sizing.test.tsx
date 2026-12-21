@@ -4,111 +4,16 @@ import { jsonResponse } from '@/__tests__/json-response';
 import type { SizingRead } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import { cells, design, field, homePage, pressure, renderPlanner } from './design-planner-fixtures';
+import {
+  detect,
+  found,
+  openSizing,
+  reference,
+  requestedInputs,
+  response,
+  submit,
+} from './design-sizing-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
-
-function openSizing() {
-  fireEvent.click(screen.getByRole('button', { name: 'How many runs?' }));
-  field(/Temperature Low/, '-1');
-  field(/Temperature High/, '1');
-  field(/Pressure Low/, '-1');
-  field(/Pressure High/, '1');
-  field(/Planning model/, 'two_factor_interactions');
-  field(/Total capacity/, '64');
-  field(/Reserve for confirmation/, '4');
-}
-function detect() {
-  openSizing();
-  field(/Analysis scale/, 'raw');
-  field(/Change to detect/, '2');
-  field(/Residual SD 1/, '1');
-}
-function submit() {
-  fireEvent.click(screen.getByRole('button', { name: 'Find run counts' }));
-}
-const layout = { family: 'full_factorial', allocation: 'balanced', base_count: 4 } as const;
-type Metric = NonNullable<SizingRead['intact']['first_found']>['metrics'][number];
-
-function found(order: number[], metrics: Metric[]): SizingRead['intact'] {
-  const count = order.length;
-  return {
-    ranges: [{ first: count, last: count, status: 'qualified' }],
-    first_found: {
-      count,
-      layout,
-      metrics,
-      remaining_capacity: 60 - count,
-      residual_df: count - 4,
-      pure_error_df: count - 4,
-      lack_of_fit_df: 0,
-      loss_status: 'estimable',
-      runs: order.map((standard_order) => ({
-        standard_order,
-        center: false,
-        settings: {
-          [id]: (standard_order - 1) % 4 < 2 ? '-1' : '1',
-          [pressure]: standard_order % 2 ? '-1' : '1',
-        },
-      })),
-    },
-  };
-}
-
-function response(read = reference, etag = snapshot.etag) {
-  return jsonResponse(read, { headers: { ETag: 'W/' + etag } });
-}
-
-function requestedInputs([request]: RequestInit[]): SizingRead['inputs'] {
-  return JSON.parse(String(request.body));
-}
-
-const reference: SizingRead = {
-  algorithm_version: 1,
-  alpha: 0.05,
-  errors: 'independent_gaussian_common_sd',
-  scope: 'listed_layouts_only',
-  inputs: {
-    factors: [id, pressure].map((factor_id) => ({ factor_id, low: '-1', high: '1', step: null })),
-    term: [id],
-    model: 'two_factor_interactions',
-    interaction_factor_ids: [],
-    capacity: 64,
-    reserve: 4,
-    seed: 1,
-    placement: 'random',
-    analysis_scale: 'raw',
-    noise: [1],
-    pilot: null,
-    target: 0.8,
-    goal: { kind: 'detection', change: 2 },
-  },
-  layouts: [layout],
-  contrast: 'high_minus_low',
-  coefficient_multiplier: 2,
-  count_limit: 128,
-  scenarios: [{ source: 'declared', sd: 1 }],
-  intact: found(
-    [8, 12, 1, 9, 6, 7, 4, 11, 5, 2, 10, 3],
-    [
-      {
-        standard_error: 0.5773502692,
-        probability: 0.8572901105,
-        worst_loss_standard_error: 0.6123724357,
-        worst_loss_probability: 0.799111596,
-      },
-    ]
-  ),
-  any_one_loss: found(
-    [9, 13, 1, 12, 6, 4, 7, 8, 11, 5, 2, 10, 3],
-    [
-      {
-        standard_error: 0.5590169944,
-        probability: 0.8882548361,
-        worst_loss_standard_error: 0.5951190357,
-        worst_loss_probability: 0.8362677907,
-      },
-    ]
-  ),
-};
 
 it('sizes the four-cell endpoint contrast and shows each qualifying allocation in execution order', async () => {
   const { requests, user } = await renderPlanner('sizing', () => response());
@@ -137,6 +42,7 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
     seed: 1,
     placement: 'random',
   });
+  expect(within(counts).queryByRole('button', { name: /Review adoption/ })).toBeNull();
   expect(counts).toHaveTextContent(/Target 80%.*4 reserved for confirmation/);
   expect(status).toHaveTextContent(/All runs intact.*12 runs.*Any one run missing.*13 runs/);
   expect(counts).toHaveTextContent(/All runs intact · First found · 12 runs.*4 settings × 3 runs/);
@@ -190,6 +96,7 @@ it.each([
         ]
       ),
       any_one_loss: {
+        digest: null,
         first_found: null,
         ranges: [{ first: 6, last: 60, status: 'below_target' }],
       },
@@ -233,6 +140,7 @@ it('keeps worst-loss power just below the target distinct from the target', asyn
 
 it('reports an unresolved comparison separately from counts outside the catalog', async () => {
   const result: SizingRead['intact'] = {
+    digest: null,
     first_found: null,
     ranges: [
       { first: 1, last: 4, status: 'insufficient_df' },
@@ -265,6 +173,7 @@ it('reports an unresolved comparison separately from counts outside the catalog'
 
 it('limits the midpoint requirement to the catalog layouts', async () => {
   const result: SizingRead['intact'] = {
+    digest: null,
     first_found: null,
     ranges: [{ first: 7, last: 60, status: 'midpoint_unavailable' }],
   };
@@ -422,7 +331,14 @@ it('keeps keyboard focus on the residual SD inputs when adding or removing scena
 });
 
 it('sends a precision target for curvature on the selected response scale and clears incompatible assumptions', async () => {
-  const { client, requests } = await renderPlanner('sizing', () => response());
+  const { client, requests } = await renderPlanner('sizing', () =>
+    response({
+      ...reference,
+      response_label: 'Titer',
+      response_unit_symbol: 'g/L',
+      inputs: requestedInputs(requests),
+    })
+  );
   const titer = { id, label: 'Titer', unit_symbol: 'g/L', scale: 'raw', retired: false };
   const yieldRate = { ...titer, id: pressure, label: 'Yield', unit_symbol: '%', scale: 'log' };
   client.setQueriesData(
@@ -455,6 +371,7 @@ it('sends a precision target for curvature on the selected response scale and cl
   expect(requestedInputs(requests)).toMatchObject({
     term: [id, id],
     model: 'full_quadratic',
+    response_id: id,
     analysis_scale: 'raw',
     goal: { kind: 'precision', half_width: 1 },
     target: 0.9,

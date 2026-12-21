@@ -6,6 +6,7 @@ import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { ExperimentDesign } from '../components/experiment-design';
 import { experiment, plan, respond } from './analysis-plan-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
@@ -243,4 +244,15 @@ export function cells(row: HTMLElement) {
 
 export function field(name: RegExp, value: string) {
   fireEvent.change(screen.getByLabelText(name), { target: { value } });
+}
+
+export function receipt() {
+  return jsonResponse({
+    receipt_id: unit,
+    operation: 'experiment.design.apply',
+    idempotency_key: 'saved',
+    status_code: 200,
+    committed_at: '2026-11-08T16:00:00Z',
+    result: { kind: 'experiment', id, record_revision: '2', context_revision: '2' },
+  } satisfies ExperimentReceipt);
 }

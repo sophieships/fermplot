@@ -4,7 +4,11 @@ import { useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
-import { type AdoptedDesign, designHistory } from '@/lib/api/endpoints/design-planner';
+import {
+  type AdoptedDesign,
+  designHistory,
+  type SizingRecord,
+} from '@/lib/api/endpoints/design-planner';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { experimentKeys } from '@/lib/experiment-query-keys';
@@ -13,18 +17,23 @@ import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { plannerResponseLabel } from '../lib/planner-draft';
 import { DesignUnavailable } from './design-controls';
-import { AdoptionEvidence } from './design-planner-adoption';
+import { AdoptionEvidence, decisionLabel } from './design-planner-adoption';
 import { MixedLosses } from './design-planner-mixed';
 import { ComparisonDetails, PowerCells, powerHeaders, scoreRows } from './design-planner-results';
 import {
   columnHeaders,
   type PlannerColumn,
   PlannerTable,
-  proposalLabel,
   SheetSettings,
 } from './design-planner-table';
 
-function SavedScores({ record, responseLabel }: { record: AdoptedDesign; responseLabel: string }) {
+function SavedScores({
+  record,
+  responseLabel,
+}: {
+  record: Exclude<AdoptedDesign, SizingRecord>;
+  responseLabel: string;
+}) {
   const { proposal, existing_count, request } = record;
   const rows = scoreRows(record, [proposal], true);
   return (
@@ -51,16 +60,11 @@ function SavedScores({ record, responseLabel }: { record: AdoptedDesign; respons
 }
 
 function Decision({ experimentId, record }: { experimentId: string; record: AdoptedDesign }) {
-  const {
-    request,
-    proposal,
-    factor_labels,
-    response_labels,
-    response_scale,
-    response_unit_symbol,
-    missing_settings,
-  } = record;
-  const { categorical, response_id } = request;
+  const { request, proposal, factor_labels, response_labels, response_unit_symbol } = record;
+  const sized = 'policy' in record;
+  const response_scale = sized ? record.request.analysis_scale : record.response_scale;
+  const categorical = !sized && record.request.categorical;
+  const { response_id } = request;
   const columns: PlannerColumn[] = request.factors.map(({ factor_id }) => ({
     id: factor_id,
     name: factor_labels[factor_id],
@@ -84,26 +88,22 @@ function Decision({ experimentId, record }: { experimentId: string; record: Adop
   );
   return (
     <div className="min-w-0 space-y-3 border-t pt-3">
-      <AdoptionEvidence
-        request={request}
-        proposal={proposal}
-        warnings={record.warnings}
-        columns={columns}
-        responseLabel={responseLabel}
-      />
-      <div className="space-y-1 text-xs tabular-nums">
-        <div>
-          {record.existing_count} of {request.capacity} slots in use before adoption ·{' '}
-          {request.reserve ?? 0} set aside in the comparison · {record.remaining_capacity} left
-        </div>
-        {record.existing_count > 0 && (
+      <AdoptionEvidence {...record} columns={columns} responseLabel={responseLabel} />
+      {!sized && (
+        <div className="space-y-1 text-xs tabular-nums">
           <div>
-            Baseline · {record.contributing_count} contributing · {proposal.shared_settings} shared
-            settings · {record.pending_unit_ids.length} pending · {record.missing_unit_ids.length}{' '}
-            missing results
+            {record.existing_count} of {request.capacity} slots in use before adoption ·{' '}
+            {request.reserve ?? 0} set aside in the comparison · {record.remaining_capacity} left
           </div>
-        )}
-      </div>
+          {record.existing_count > 0 && (
+            <div>
+              Baseline · {record.contributing_count} contributing ·{' '}
+              {record.proposal.shared_settings} shared settings · {record.pending_unit_ids.length}{' '}
+              pending · {record.missing_unit_ids.length} missing results
+            </div>
+          )}
+        </div>
+      )}
       <SheetSettings
         title="Adopted settings"
         columns={columns}
@@ -111,17 +111,18 @@ function Decision({ experimentId, record }: { experimentId: string; record: Adop
         axes={request.factors}
         unitIds={record.added_unit_ids}
       />
-      {proposal.mixed ? (
-        <MixedLosses factors={columns} metrics={proposal.mixed} />
-      ) : (
-        <SavedScores record={record} responseLabel={responseLabel} />
-      )}
-      {missing_settings.length > 0 && (
+      {!sized &&
+        (record.proposal.mixed ? (
+          <MixedLosses factors={columns} metrics={record.proposal.mixed} />
+        ) : (
+          <SavedScores record={record} responseLabel={responseLabel} />
+        ))}
+      {!sized && record.missing_settings.length > 0 && (
         <PlannerTable
           title="Settings without a contributing replicate"
           headers={['Missing setting', ...columnHeaders(columns)]}
         >
-          {missing_settings.map((settings, i) => (
+          {record.missing_settings.map((settings, i) => (
             <tr className="bg-card" key={i}>
               <th scope="row">{i + 1}</th>
               {columns.map(({ id }) => (
@@ -155,7 +156,7 @@ function Decision({ experimentId, record }: { experimentId: string; record: Adop
       </div>
       <details className="space-y-2">
         <summary className="cursor-pointer rounded py-1 font-medium focus-visible:outline-2 focus-visible:outline-ring">
-          Comparison inputs and references
+          {sized ? 'Sizing' : 'Comparison'} inputs and references
         </summary>
         <PlannerTable title="Saved numeric ranges" headers={['Factor', 'Low', 'High', 'Increment']}>
           {request.factors.map(({ factor_id, low, high, step }) => (
@@ -169,17 +170,25 @@ function Decision({ experimentId, record }: { experimentId: string; record: Adop
             </tr>
           ))}
         </PlannerTable>
-        <div>
-          Run order seed {request.seed} · {request.placement === 'spaced' ? 'Spaced' : 'Random'}{' '}
-          center placement
-        </div>
+        {!sized && (
+          <div>
+            Run order seed {request.seed} · {request.placement === 'spaced' ? 'Spaced' : 'Random'}{' '}
+            center placement
+          </div>
+        )}
+        {sized && response_id && (
+          <div className="text-xs">
+            Response ID · <span className="font-mono">{response_id}</span>
+          </div>
+        )}
         <div className="text-xs">
-          Comparison digest · <span className="font-mono">{record.preview_digest}</span>
+          {sized ? 'Selection' : 'Comparison'} digest ·{' '}
+          <span className="font-mono">{record.preview_digest}</span>
         </div>
-        {record.pending_unit_ids.length > 0 && (
+        {!sized && record.pending_unit_ids.length > 0 && (
           <div>Pending units · {record.pending_unit_ids.join(', ')}</div>
         )}
-        {record.missing_unit_ids.length > 0 && (
+        {!sized && record.missing_unit_ids.length > 0 && (
           <div>Units with missing results · {record.missing_unit_ids.join(', ')}</div>
         )}
       </details>
@@ -194,8 +203,7 @@ function Entry({ experimentId, record }: { experimentId: string; record: Adopted
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="font-medium">
-            {proposalLabel(record.proposal.key)} ·{' '}
-            {countLabel(record.added_unit_ids.length, 'planned unit')}
+            {decisionLabel(record)} · {countLabel(record.added_unit_ids.length, 'planned unit')}
           </h4>
           <div className="text-xs">
             {record.actor} ·{' '}

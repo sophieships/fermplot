@@ -2,7 +2,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
-import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
   canRead,
@@ -11,6 +10,7 @@ import {
   field,
   pressure,
   proposal,
+  receipt,
   renderPlanner,
   scientist,
   session,
@@ -70,16 +70,6 @@ const record: AdoptedDesign = {
   response_unit_symbol: 'g/L',
 };
 
-function receipt() {
-  return jsonResponse({
-    receipt_id: unit,
-    operation: 'experiment.design.apply',
-    idempotency_key: 'saved',
-    status_code: 200,
-    committed_at: record.created_at,
-    result: { kind: 'experiment', id, record_revision: '2', context_revision: '2' },
-  } satisfies ExperimentReceipt);
-}
 function refusal(status: number, code: string) {
   return jsonResponse({ detail: { code } }, { status });
 }
