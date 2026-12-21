@@ -77,10 +77,13 @@ def observed(record, revision):
         data.extend(map(Q,row))
         data.append(Q(y))
         rows.append((*map(Q,row[1:4]),Q(y)+Q(trace["origin"])))
+    symbol = record["source"]["symbol"]
+    label, sep, suffix = record["display"].partition(" ")
+    _check(sep and suffix == symbol == record["unit"]["symbol"], "changed display unit")
     estimate = actual["estimate"]
     _check(estimate is not None and estimate > 0, "no positive displayed estimate")
     q = Q(10) ** (Decimal.from_float(estimate).adjusted()-3)
-    data.extend((actual["status"],answer["result"]["tolerance"]["status"],Q(estimate),Q(record["display"]),q))
+    data.extend((actual["status"],answer["result"]["tolerance"]["status"],Q(estimate),Q(label),q))
     return _tokens(data), rows, box
 
 

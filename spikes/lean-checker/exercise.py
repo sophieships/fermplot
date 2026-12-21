@@ -74,7 +74,15 @@ def mutations():
     changed["unit"]["id"] = "other"
     check("changed response unit", packet(changed), "reject")
     changed = deepcopy(record)
-    changed["display"] = "5.369"
+    changed["display"] = "5.368 mg/L"
+    try:
+        packet(changed)
+    except ValueError as error:
+        if str(error) != "changed display unit":
+            raise
+    else:
+        raise AssertionError("accepted a changed unit symbol")
+    changed["display"] = "5.369 g/L"
     check("changed display", packet(changed), "withheld mismatch")
     changed = deepcopy(record)
     changed["result"]["result"]["center"]["estimate"] = 5.4
@@ -88,6 +96,13 @@ def mutations():
     check("inconsistent group", packet(changed), "reject")
     check("exhausted producer", packet(capture("subdivide"), budget=0), "withheld incomplete")
 
+    three = capture("three")
+    trace = three["trace"]
+    for i, (_, _, values) in enumerate(trace["units"]):
+        if len(values) == 3:
+            trace["centered"][i] = sum(map(Q, values))/3 - Q(trace["origin"])
+    check("exact three-run mean control", packet(three), "verified")
+
     # All downstream quantities agree with a translated experiment.
     changed = deepcopy(record)
     trace = changed["trace"]
@@ -95,7 +110,7 @@ def mutations():
     for _, _, values in trace["units"]:
         values[0] = Q(values[0]) + Q(1,8)
     changed["result"]["result"]["center"]["estimate"] = 5.493
-    changed["display"] = "5.493"
+    changed["display"] = "5.493 g/L"
     check("shifted fit and proof against original observations", packet(changed), "reject")
     for run in changed["source"]["runs"]:
         if "value" in run:
@@ -113,4 +128,5 @@ if __name__ == "__main__":
     compare("slack", "pass", "withheld unsupported")
     compare("straddle", "budget_exhausted", "withheld unresolved")
     compare("validation", "budget_exhausted", "withheld mismatch")
+    compare("three", "pass", "reject")
     mutations()

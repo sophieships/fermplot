@@ -7,6 +7,9 @@ from uuid import UUID
 from app.models import domain as m
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision as Revision
+from app.schemas.experiment_responses import RESPONSE_SPEC
+from app.services.pilot_catalogue_plans import registered_plan
+from app.services.response_input_digests import ResponseCatalogue, plan_approval_digest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,7 +22,7 @@ def _require(condition, reason):
         raise ValueError(reason)
 
 
-def _scalar(cell, run, spec, pilot):
+def _scalar(cell, run, spec, pilot, digests):
     _require(cell is not None, f"missing retained response for {run.id}")
     pointer, execution, result, manifest = cell
     ctx, scalar = manifest.context, result.scalar_outputs
@@ -38,12 +41,14 @@ def _scalar(cell, run, spec, pilot):
         and ctx["plan"]["catalogue_digest"] == pilot.catalogue_digest
         and pointer.plan_registration_id == pilot.id
         and pointer.plan_digest == ctx["plan"]["plan_digest"] == pilot.plan_digest
-        and result.catalogue_digest and result.plan_approval_digest,
+        and result.analysis_run_id == execution.id
+        and (result.catalogue_digest, result.plan_approval_digest) == digests,
         f"stale or inconsistent retained inputs for {run.id}",
     )
     _require(
         result.result_type == "scientific_scalar" and result.measurement_type_id == spec.metric_id
         and ctx["result"] == scalar and ctx.get("censoring_bounds") is None
+        and not ctx["resolver_exclusions"].get("result_censored")
         and scalar["outcome"] == "value" and isfinite(scalar["value"]),
         f"unavailable retained scalar for {run.id}",
     )
@@ -90,6 +95,11 @@ def snapshot(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict:
     pilot = db.scalar(select(m.PilotCatalogueRegistration).join(m.ActivePilotCataloguePlan))
     _require(pilot and pilot.catalogue_epoch == db.scalar(select(m.ScientificCatalogEpoch.revision)),
              "absent or stale catalog registration")
+    definition = RESPONSE_SPEC.validate_python(spec.spec)
+    approval = next(a for a in registered_plan(pilot).metrics if a.metric_id == definition.input.metric_id)
+    digests = (ResponseCatalogue.load(db).digest(definition, approval),
+               plan_approval_digest(definition, approval, None))
+    symbol = db.get_one(m.Unit, spec.output_unit_id).symbol
 
     factors = active(m.FactorDefinition)
     versions = [latest(m.FactorDefinitionVersion, factor_id=f.id) for f in factors]
@@ -127,7 +137,7 @@ def snapshot(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict:
             levels = [planned.get((u.id, v.id)) for v in versions]
             _require(None not in levels, f"missing or outdated planned levels for {u.id}")
             row["levels"] = [format(x, "f") for x in levels]
-            row.update(_scalar(cells.get(run.id), run, spec, pilot))
+            row.update(_scalar(cells.get(run.id), run, spec, pilot, digests))
         runs.append(row)
     ref = m.ExperimentReferenceRun
     for link in db.scalars(scoped(ref, removed_at=None).order_by(ref.position, ref.id)):
@@ -139,7 +149,7 @@ def snapshot(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict:
         "model": plan.document["effects_model"], "response": str(response.id),
         "objective": response.objective, "scale": response.analysis_scale,
         "spec": str(spec.id), "method": spec.method, "unit": str(spec.output_unit_id),
-        "side": side, "limit": float(getattr(limit, side)),
+        "symbol": symbol, "side": side, "limit": getattr(limit, side),
         "factors": [(str(v.factor_id), v.name, "1") for v in versions],
         "factor_versions": [str(v.id) for v in versions], "runs": runs,
     }

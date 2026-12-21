@@ -5,10 +5,11 @@ import os
 import subprocess
 from pathlib import Path
 from time import perf_counter
+from uuid import UUID
 
 import pytest
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import Run
+from app.models.domain import AnalysisResult, Run, ScientificInputManifest
 from app.services.effects.retained import equipment, read
 from sqlalchemy.orm import Session
 from tests import analysis_plan_fixtures, retained_execution_fixtures
@@ -73,13 +74,14 @@ def _capture(study, monkeypatch, name, center, width):
         elapsed = perf_counter() - start
     assert before == _source(study)
     estimate = result["result"]["center"]["estimate"]
+    unit = info["responses"][0]["output_unit"]
     script = (
-        'import {formatMeasurementValue as fmt} from "../frontend/src/lib/format-measurement.ts";'
-        f"console.log(fmt({json.dumps(estimate)}))"
+        'import {formatMeasurement as fmt} from "../frontend/src/lib/format-measurement.ts";'
+        f"console.log(fmt({json.dumps(estimate)}, {json.dumps(unit['symbol'])}))"
     )
     text = subprocess.check_output(["bun","-e",script], text=True).strip()
     record = {"source":before,"trace":trace,"request":req,"result":result,"display":text,"seconds":elapsed,
-              "unit":info["responses"][0]["output_unit"],"factors":info["factor_ids"]}
+              "unit":unit,"factors":info["factor_ids"]}
     (Path(os.environ["FERM_OUT"])/f"{name}.json").write_text(json.dumps(record))
 
 
@@ -100,6 +102,18 @@ def test_capture(study,monkeypatch):
     analysis_plan_fixtures.refresh_effects_reference(study,"F")
     with Session(study.engine) as db:
         db.get_one(Run, study.run_ids[0]).data_revision += 1
+        with pytest.raises(ValueError, match="stale or inconsistent"):
+            snapshot(db, DEVELOPMENT_SANDBOX_ID, study.experiment_id)
+        db.rollback()
+    row = _source(study)["runs"][0]
+    with Session(study.engine, autoflush=False) as db:
+        manifest = db.get_one(ScientificInputManifest, UUID(row["manifest"]))
+        manifest.context = {**manifest.context, "resolver_exclusions":{"result_censored":1}}
+        with pytest.raises(ValueError, match="unavailable retained scalar"):
+            snapshot(db, DEVELOPMENT_SANDBOX_ID, study.experiment_id)
+        db.rollback()
+        result = db.get_one(AnalysisResult, UUID(row["result"]))
+        result.plan_approval_digest = "0"*64
         with pytest.raises(ValueError, match="stale or inconsistent"):
             snapshot(db, DEVELOPMENT_SANDBOX_ID, study.experiment_id)
         db.rollback()
@@ -130,3 +144,6 @@ def test_capture(study,monkeypatch):
     held = next(u for u in units if u["position"] == 13)
     study.write("PUT","/design-units",{"units":[{"id":held["id"],"design_role":"validation"}]})
     check("validation")
+    study.write("PUT","/design-units",{"units":[{"id":held["id"],"design_role":"center_point",
+        "replicate_kind":"grouped","replicate_group":"common"}]})
+    check("three",width="0")
