@@ -61,16 +61,17 @@ def _controls(values: Vector) -> list[int]:
     return net
 
 
-def _bisect(net: list[int], axis: int) -> tuple[list[int], list[int]]:
+def _split(net: list[int], axis: int, t: Q) -> tuple[list[int], list[int]]:
     left, right = net.copy(), net.copy()
+    p, q = t.numerator, t.denominator
     for line in _lines(axis):
         row = net[line]
         lo, hi = [], []
-        # A common factor of 16 preserves signs and keeps midpoint blends integral.
-        for scale in (16, 8, 4, 2, 1):
-            lo.append(row[0] * scale)
-            hi.append(row[-1] * scale)
-            row = [a + b for a, b in pairwise(row)]
+        # A common q^4 preserves signs in both children at any rational cut.
+        for power in range(4, -1, -1):
+            lo.append(row[0] * q**power)
+            hi.append(row[-1] * q**power)
+            row = [(q-p)*a + p*b for a, b in pairwise(row)]
         left[line], right[line] = lo, hi[::-1]
     return left, right
 
@@ -83,7 +84,7 @@ def _tokens(values: Iterable[object]) -> str:
     return " ".join(map(str, values))
 
 
-def _exhibit(box: Box, sample: Callable[[Vector], Vector], budget: int) -> str:
+def _exhibit(box: Box, sample: Callable[[Vector], Vector], maxima: Sequence[Vector], budget: int) -> str:
     values = [sample(_position(box, index)) for index in _GRID]
     root = tuple(map(_controls, zip(*values, strict=True)))
     witness = None
@@ -114,15 +115,22 @@ def _exhibit(box: Box, sample: Callable[[Vector], Vector], budget: int) -> str:
         if budget <= 0:
             return "cover leaf"
         budget -= 1
-        candidates = [i for i, j in enumerate(index) if 0 < j < 4]
-        axis = max(
-            candidates,
-            key=lambda i: (min(map(min, _bisect(net, i))), cell[i][1] - cell[i][0]),
-        )
+        # Midpoints alone may never put a zero of H-h on a face.
+        anchor = next(((i,x) for row in maxima
+                       if net is support and all(a <= v <= b for (a,b),v in zip(cell,row,strict=True))
+                       for i,x in enumerate(row) if cell[i][0] < x < cell[i][1]), None)
+        if anchor is not None:
+            axis, cut = anchor
+        else:
+            axis = max(
+                (i for i,j in enumerate(index) if 0 < j < 4),
+                key=lambda i: (min(map(min, _split(net, i, Q(1,2)))), cell[i][1] - cell[i][0]),
+            )
+            cut = sum(cell[axis])/2
         lo, hi = cell[axis]
-        cut = (lo + hi) / 2
+        fraction = (cut - lo)/(hi - lo)
         plan.append(f"split {'ABC'[axis]} {cut}")
-        left, right = zip(*(_bisect(field, axis) for field in nets), strict=True)
+        left, right = zip(*(_split(field, axis, fraction) for field in nets), strict=True)
         for interval, child in (((cut, hi), right), ((lo, cut), left)):
             bounds = list(cell)
             bounds[axis] = interval
@@ -139,7 +147,7 @@ def propose(
     t: tuple[Q, Q],
     budget: int = 128,
 ) -> str:
-    """Return the model and exhibit tokens, spending at most budget bisections."""
+    """Return the model and exhibit tokens, spending at most budget splits."""
     if len(rows) <= 10:
         raise ValueError("the quadratic fit needs positive residual degrees of freedom")
     design = [_features(a, b, c) for a, b, c, _ in rows]
@@ -155,7 +163,9 @@ def propose(
     def leverage(x: Vector) -> Q:
         return _dot(x, (_dot(row, x) for row in inverse))
 
-    bound = max(map(leverage, design))
+    scores = list(map(leverage, design))
+    bound = max(scores)
+    maxima = [row[:3] for row,h in zip(rows, scores, strict=True) if h == bound]
     model = _tokens((d, *scaled, *beta, variance, bound))
     direction = {"upper": 1, "lower": -1}[side]
 
@@ -166,4 +176,4 @@ def propose(
         width = variance * (1 + h)
         return bound - h, margin, *(margin**2 - u**2 * width for u in t)
 
-    return model + "\n" + _exhibit(box, sample, budget)
+    return model + "\n" + _exhibit(box, sample, maxima, budget)

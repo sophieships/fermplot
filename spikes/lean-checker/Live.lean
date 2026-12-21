@@ -1,5 +1,6 @@
 import BoxVerify
 import Quantile
+import Binary64
 
 open Std Lean.Grind
 namespace Spike.Linear.Live
@@ -29,7 +30,7 @@ structure Source where
 
 private def setting : Read Setting := do
   let s : Setting := ⟨← word, ← word, ← rat, ← rat⟩
-  guard (0 ≤ s.width)
+  guard (s.unit = "1" ∧ 0 ≤ s.width)
   return s
 
 private def readRun : Read (String × Option Run) := do
@@ -51,7 +52,8 @@ private def readRun : Read (String × Option Run) := do
   return (id, some ⟨id, unit, group, ← point, ← rat⟩)
 
 def source : Read Source := do
-  guard ((← word) = "experiment-v1")
+  guard ((← word) = "experiment-v2")
+  guard ((← word) = "exact-training-maximum")
   let revision ← word
   let response ← word
   let unit ← word
@@ -111,7 +113,6 @@ structure Derived where
   batches : Vec n Batch
   coding : Box
   center : Point Rat
-  critical : Interval
 
 def derive (s : Source) : Option Derived := do
   let rows ← aggregate s.rows
@@ -121,60 +122,74 @@ def derive (s : Source) : Option Derived := do
   let study : Study rows.length :=
     ⟨s.revision, s.settings.map Setting.unit, s.unit, zip limits coding s.settings,
      some ⟨s.side,s.limit,t⟩, fun i => zip code coding (r i).levels, fun i => (r i).mean⟩
-  return ⟨_, study, r, coding, zip code coding (s.settings.map Setting.value), t⟩
+  return ⟨_, study, r, coding, zip code coding (s.settings.map Setting.value)⟩
 
-structure Observed where
-  t : Rat
+structure ReportedRow where
+  coded : Point Rat
+  mean : Rat
+
+structure Observed (n : Nat) where
+  rows : Vec n ReportedRow
   center : String
   tolerance : String
+  splits : Nat
+  clean : Bool
   estimate : Rat
   displayed : Rat
   quantum : Rat
 
 private def matchAxis (s : Setting) (coding : Interval) : Read Unit := do
-  guard ((← setting) = s)
+  guard ((← word) = s.factor)
+  guard ((← rat) = s.value)
   guard ((← interval) = coding)
+  guard (nearest64 (code coding s.value) (← rat))
 
-private def matchRow (b : Batch) (x : Point Rat) (origin : Rat) : Read Unit := do
+private def matchRow (b : Batch) : Read ReportedRow := do
   guard ((← word) = b.id)
   guard ((← point) = b.levels)
-  let members ← (List.range (← count)).mapM fun _ => do pure (← word, ← rat)
-  guard (members = b.members)
-  let row ← vec 10 rat
-  guard (∀ j, row j = features x j)
-  guard ((← rat) + origin = b.mean)
+  let members ← (List.range (← count)).mapM fun _ => word
+  guard (members = b.members.map Prod.fst)
+  return ⟨← point, ← rat⟩
 
-def receipt (s : Source) (d : Derived) : Read Observed := do
+def receipt (s : Source) (d : Derived) : Read (Observed d.n) := do
   guard ((← word) = s.revision)
   guard ((← word) = s.response)
   guard ((← word) = s.unit)
-  guard ((← word) = (if s.side = .upper then "upper" else "lower"))
-  guard ((← rat) = s.limit)
   guard ((← count) = d.n - 10)
-  let t ← rat
   matchAxis s.settings.a d.coding.a
   matchAxis s.settings.b d.coding.b
   matchAxis s.settings.c d.coding.c
-  let origin ← rat
-  for i in List.finRange d.n do
-    matchRow (d.batches i) (d.study.points i) origin
-  return ⟨t, ← word, ← word, ← rat, ← rat, ← rat⟩
+  let rows ← (List.finRange d.n).mapM fun i => matchRow (d.batches i)
+  let center ← word
+  let tolerance ← word
+  let splits ← StateT.lift (← word).toNat?
+  guard (splits ≤ 128)
+  let clean ← word
+  guard (clean = "1" ∨ clean = "0")
+  if h : rows.length = d.n then
+    return ⟨fun i => rows.get (i.cast h.symm), center, tolerance, splits, clean == "1", ← rat, ← rat, ← rat⟩
+  else failure
+
+def fitsRead (d : Derived) (o : Observed d.n) (i : Fin d.n) : Bool :=
+  let x := d.study.points i
+  let r := o.rows i
+  nearest64 x.a r.coded.a && nearest64 x.b r.coded.b && nearest64 x.c r.coded.c &&
+    nearest64 (d.study.y i) r.mean
 
 -- Both numbers must be strictly inside the same four-significant-figure rounding cell.
 def sameCell (v label q : Rat) : Bool :=
   decide (q ∈ ([1/1000000,1/100000,1/10000,1/1000,1/100,1/10,1,10,100] : List Rat) ∧
     (label/q).den = 1 ∧ 1000*q ≤ v ∧ v < 10000*q ∧ label-q/2 < v ∧ v < label+q/2)
 
-def matchesRead (d : Derived) (o : Observed) (m : Model) :=
-  decide (o.center = "pass" ∧ o.tolerance = "pass" ∧
-    d.critical.lo ≤ o.t ∧ o.t ≤ d.critical.hi) &&
-  sameCell o.estimate o.displayed o.quantum &&
-  sameCell (dot (features d.center) m.b) o.displayed o.quantum
+theorem display_bound {a b label q : Rat} (ha : sameCell a label q) (hb : sameCell b label q) :
+    a - b < q ∧ b - a < q := by
+  simp only [sameCell, decide_eq_true_eq] at ha hb
+  grind
 
 structure Replay where
   input : Source
   data : Derived
-  actual : Observed
+  actual : Observed data.n
   proof : BoxProof
 
 def decode (raw observed cert : String) : Option Replay := do
@@ -190,31 +205,91 @@ def decode (raw observed cert : String) : Option Replay := do
 def Replay.result (r : Replay) :=
   boxCheck r.data.study r.proof.model r.proof.exhibit
 
-def Replay.agrees (r : Replay) (out : Answer) :=
-  out == .accept && matchesRead r.data r.actual r.proof.model
+inductive Claim where
+  | verified
+  | grouped
+  | fallback
+  deriving DecidableEq
+
+def independent (s : Source) : Bool :=
+  s.rows.all fun r => r.group.isNone
+
+def nontrivial (s : Source) : Prop :=
+  0 < s.settings.a.width ∨ 0 < s.settings.b.width ∨ 0 < s.settings.c.width
+
+instance (s : Source) : Decidable (nontrivial s) := by unfold nontrivial; infer_instance
+
+def policy (s : Source) (o : Observed n) : Option Claim :=
+  if o.tolerance = "pass" then some (if independent s then .verified else .grouped)
+  else if o.tolerance = "budget_exhausted" ∧ o.splits = 128 ∧ nontrivial s ∧ independent s then some .fallback
+  else none
+
+def Replay.claim (r : Replay) (out : Answer) : Option Claim :=
+  let o := r.actual
+  if out = .accept ∧ o.center = "pass" ∧ o.clean ∧
+     (∀ i, fitsRead r.data o i) ∧ sameCell o.estimate o.displayed o.quantum ∧
+     sameCell (dot (features r.data.center) r.proof.model.b) o.displayed o.quantum then
+    policy r.input o
+  else none
+
+def Allowed (s : Source) (o : Observed n) : Claim → Prop
+  | .verified => o.tolerance = "pass" ∧ ∀ r ∈ s.rows, r.group = none
+  | .grouped => o.tolerance = "pass" ∧ ∃ r ∈ s.rows, r.group ≠ none
+  | .fallback => o.tolerance = "budget_exhausted" ∧ o.splits = 128 ∧ nontrivial s ∧ ∀ r ∈ s.rows, r.group = none
+
+theorem policy_sound (s : Source) (o : Observed n) (k : Claim) (h : policy s o = some k) :
+    Allowed s o k := by
+  have eq : independent s ↔ ∀ r ∈ s.rows, r.group = none := by simp [independent]
+  unfold policy at h
+  split at h
+  · split at h
+    · cases h
+      exact ⟨by assumption, eq.mp (by assumption)⟩
+    · cases h
+      rename_i hn
+      exact ⟨by assumption, by simpa [eq] using hn⟩
+  · split at h
+    · cases h
+      rename_i budget
+      exact ⟨budget.1,budget.2.1,budget.2.2.1,eq.mp budget.2.2.2⟩
+    · contradiction
+
+private theorem required {p : Prop} [Decidable p] {v : Option Claim} {k : Claim}
+    (ok : (if p then v else none) = some k) : p ∧ v = some k := by
+  split at ok
+  · exact ⟨by assumption, ok⟩
+  · contradiction
 
 variable {R : Type} [CommRing R] [LE R] [LT R] [IsLinearOrder R] [LawfulOrderLT R] [OrderedRing R]
 
-theorem agreement_sound (e : Embedding R) (raw observed cert : String) (r : Replay)
-    (h : decode raw observed cert = some r) (ok : r.agrees r.result) :
+omit [LawfulOrderLT R] [OrderedRing R] in
+theorem training_bound (e : Embedding R) {s : Study n} {m : Model} {ex : Exhibit}
+    (ok : BoxResult e s m ex .accept) (x : Point R) (hx : Inside e.cast s.box x) :
+    ∃ i, leverage (liftM e.cast m.inv.matrix) (features x) ≤
+         leverage (liftM e.cast m.inv.matrix) (liftM e.cast (design s.points) i) := by
+  obtain ⟨_,fit,_,_,_,_,claim⟩ := ok
+  obtain ⟨_,_,_,_,_,_,⟨i,hi⟩,_⟩ := fit
+  exact ⟨i, le_trans (claim x hx).2.1 (le_of_eq hi)⟩
+
+theorem agreement_sound (e : Embedding R) (raw observed cert : String) (r : Replay) (k : Claim)
+    (h : decode raw observed cert = some r) (ok : r.claim r.result = some k) :
     (∃ tail, tokens cert = tokens raw ++ tail ∧ parse boxProof tail = some r.proof) ∧
     parse source (tokens raw) = some r.input ∧ derive r.input = some r.data ∧
     parse (receipt r.input r.data) (tokens observed) = some r.actual ∧
-    r.actual.center = "pass" ∧ r.actual.tolerance = "pass" ∧
-    r.data.critical.lo ≤ r.actual.t ∧ r.actual.t ≤ r.data.critical.hi ∧
+    r.actual.center = "pass" ∧ r.actual.clean ∧ Allowed r.input r.actual k ∧
+    (∀ i, fitsRead r.data r.actual i) ∧
     sameCell r.actual.estimate r.actual.displayed r.actual.quantum ∧
     sameCell (dot (features r.data.center) r.proof.model.b) r.actual.displayed r.actual.quantum ∧
     BoxResult e r.data.study r.proof.model r.proof.exhibit .accept := by
-  simp only [Replay.agrees, Replay.result, Bool.and_eq_true, beq_iff_eq, matchesRead,
-    decide_eq_true_eq] at ok
-  obtain ⟨accept, ⟨⟨a,b,t⟩,label⟩,mean⟩ := ok
+  simp only [Replay.claim, Replay.result] at ok
+  obtain ⟨⟨accept,a,clean,rows,label,mean⟩,ha⟩ := required ok
   have result := box_sound e r.data.study r.proof.model r.proof.exhibit (by rw [accept]; decide)
   rw [accept] at result
   suffices (∃ tail, tokens cert = tokens raw ++ tail ∧ parse boxProof tail = some r.proof) ∧
       parse source (tokens raw) = some r.input ∧ derive r.input = some r.data ∧
       parse (receipt r.input r.data) (tokens observed) = some r.actual from
-    ⟨this.1,this.2.1,this.2.2.1,this.2.2.2,a,b,t.1,t.2,label,mean,result⟩
-  clear accept a b t label mean result
+    ⟨this.1,this.2.1,this.2.2.1,this.2.2.2,a,clean,policy_sound _ _ _ ha,rows,label,mean,result⟩
+  clear accept a clean rows label mean result ok ha
   simp [decode, Option.bind_eq_some_iff] at h
   obtain ⟨eq,s,hs,d,hd,o,ho,c,hc,rfl⟩ := h
   simp [guard] at eq
@@ -230,9 +305,14 @@ def main (args : List String) : IO UInt32 := do
   let some r := decode (← IO.FS.readFile raw) (← IO.FS.readFile observed) (← IO.FS.readFile cert)
     | IO.println "reject"; return 1
   let out := r.result
-  if r.agrees out then
-    IO.println "verified"
-    return 0
-  let reason := if out == .accept then "mismatch" else out.output.1
-  IO.println s!"withheld {reason}"
-  return 2
+  let note := if r.proof.model.H == 1 then " (training leverage 1)" else ""
+  match r.claim out with
+  | some .verified => IO.println ("verified" ++ note); return 0
+  | some .grouped => IO.println "calculation_only grouped"; return 3
+  | some .fallback => IO.println ("fallback" ++ note); return 4
+  | none =>
+    let reason := if out != .accept then out.output.1
+      else if !independent r.input && r.actual.tolerance == "budget_exhausted" then "grouped"
+      else "mismatch"
+    IO.println s!"withheld {reason}"
+    return 2

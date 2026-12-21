@@ -16,6 +16,7 @@ Strictly positive density makes strict endpoint comparisons sufficient.
 import os
 import subprocess
 from fractions import Fraction
+from functools import cache
 from math import isqrt
 from pathlib import Path
 
@@ -64,7 +65,8 @@ def cdf(df: int, x: Fraction, *, upper: bool) -> Fraction:
     return (1 + integral / norm) / 2
 
 
-def check() -> None:
+@cache
+def table() -> dict[int, tuple[Fraction, Fraction]]:
     directory = Path(__file__).resolve().parent
     source = (directory / "Quantile.lean").read_text() + """
 #eval show IO Unit from do
@@ -88,8 +90,9 @@ def check() -> None:
             raise ValueError(f"df {df} invalid interval [{lo}, {hi}]")
         if not cdf(df, lo, upper=True) < Fraction(19, 20) < cdf(df, hi, upper=False):
             raise ValueError(f"df {df} cannot certify 95th percentile in [{lo}, {hi}]")
-    print("Verified 20 one-sided Student t intervals at 95% (df 1–20).")
+    return {int(key): (Fraction(left), Fraction(right)) for key, left, right in rows}
 
 
 if __name__ == "__main__":
-    check()
+    table()
+    print("Verified 20 one-sided Student t intervals at 95% (df 1–20).")

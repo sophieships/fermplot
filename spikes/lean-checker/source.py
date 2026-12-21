@@ -146,6 +146,7 @@ def snapshot(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict:
         runs.append({"id": str(link.run_id), "role": "reference", "link": str(link.id)})
     return {
         "id": str(study.id), "workspace": str(workspace_id), "revision": plan.revision,
+        "record_revision": str(study.record_revision), "context_revision": str(study.context_revision),
         "plan": str(plan.id), "plan_digest": plan.document_digest,
         "convention": convention.version, "confidence": str(convention.document["confidence_level"]),
         "model": plan.document["effects_model"], "response": str(response.id),

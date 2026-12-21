@@ -1,13 +1,14 @@
-"""End-to-end decisions and faults on the isolated PostgreSQL API fixture."""
+"""Replay trusted captures and adversarial inputs against both Lean runners."""
 
-import json
 import sys
 from copy import deepcopy
 from fractions import Fraction as Q
+from math import inf, nextafter
 from pathlib import Path
 from time import perf_counter
 
-from bridge import packet, replay
+from bridge import load_record, packet, replay
+from check_quantiles import table
 
 
 def check(name, files, expected):
@@ -19,7 +20,7 @@ def check(name, files, expected):
 
 
 def capture(name):
-    return json.loads((directory / f"{name}.json").read_text())
+    return load_record(directory / f"{name}.json", (directory / f"{name}.sha256").read_text())
 
 
 def compare(name, api, expected):
@@ -30,125 +31,170 @@ def compare(name, api, expected):
     start = perf_counter()
     files = packet(record)
     elapsed = perf_counter() - start
-    print(f"{name} DF {record['trace']['df']} estimate {record['display']}, "
+    df = record["effects"]["responses"][0]["fit"]["residual_df"]
+    print(f"{name} DF {df} estimate {record['display']}, "
           f"API {api} {record['seconds']:.4f}s splits {tolerance['splits']}, "
           f"propose {elapsed:.4f}s leaves {files[2].count('leaf')}")
     check(name, files, expected)
 
 
+def refused(name, reason, action):
+    try:
+        action()
+    except ValueError as error:
+        if str(error) != reason:
+            raise
+        print(f"{name}: {reason}")
+        return
+    raise AssertionError(name)
+
+
+def bindings():
+    refused("substitute capture", "capture digest mismatch",
+            lambda: load_record(directory/"width.json", (directory/"center.sha256").read_text()))
+    record = capture("center")
+    for name, path, value, reason in [
+        ("limit", ("source","limit"), 6.0, "stale equipment binding"),
+        ("spec", ("source","spec"), "other", "stale equipment binding"),
+        ("context", ("effects","context_revision"), "0", "wrong study or revision"),
+        ("active response", ("result","response_id"), "other", "wrong study or revision"),
+        ("symbol", ("display",), "5.368 mg/L", "changed display unit"),
+        ("stale API", ("result",), capture("lower")["result"], "stale equipment binding"),
+        ("another experiment", ("effects",), capture("edges")["effects"], "wrong study or revision"),
+        ("block", ("result","execution_block"), "B1", "unsupported fit"),
+        ("subset", ("effects","model_factor_ids"), ["A"], "unsupported fit"),
+    ]:
+        changed = deepcopy(record)
+        parent = changed
+        for key in path[:-1]:
+            parent = parent[key]
+        parent[path[-1]] = value
+        refused(name, reason, lambda r=changed: packet(r))
+
+
 def mutations():
     record = capture("center")
-    raw, observed, certificate = packet(record)
-    # Keep the fit, source and certificate fixed while changing one receipt field.
-    for name, pos, value in [
-        ("revision", 0, "old"), ("response", 1, "other"), ("side", 3, "lower"),
-        ("planned unit", 26, "other"), ("planned level", 27, "7"),
-        ("matrix intercept", 33, "2"), ("centered response", 43, "100"),
-    ]:
-        fields = observed.split()
+    raw, receipt, cert = packet(record)
+    check("changed support policy",tuple(s.replace("exact-training-maximum","slack") for s in (raw,receipt,cert)),
+          "reject")
+    changed = deepcopy(record)
+    changed["source"]["factors"][0][2] = "mM"
+    check("dimensional factor",packet(changed),"reject")
+    for name, pos, value in [("revision",0,"old"),("response",1,"other"),("unit",2,"other"),
+                             ("DF",3,"6"),("factor",4,"other"),("physical setting",5,"2"),
+                             ("coding",7,"2"),("planned unit",19,"other"),("level",20,"7"),
+                             ("member",24,"other")]:
+        fields = receipt.split()
         fields[pos] = value
-        check(name, (raw, " ".join(fields), certificate), "reject")
-    check("center not passing", (raw, observed.replace("pass pass", "violation pass"), certificate),
-          "withheld mismatch")
-    model = certificate[len(raw):].split()
-    model[0] = "0"
-    check("invalid inverse scale", (raw, observed, raw + " ".join(model)), "withheld reject")
-    completed = deepcopy(record)
-    completed["source"]["runs"][0]["status"] = "completed"
-    check("completed home run", packet(completed), "verified")
+        check(name, (raw," ".join(fields),cert), "reject")
     for name, key, value in [
-        ("wrong scale", "scale", "log"), ("wrong confidence", "confidence", "0.9"),
-        ("other convention", "convention", 1), ("wrong model", "model", "main_effects"),
+        ("wrong confidence","confidence","0.9"),("other convention","convention",1),
     ]:
-        altered = deepcopy(record)
-        altered["source"][key] = value
-        check(name, packet(altered), "reject")
+        changed = deepcopy(record)
+        changed["source"][key] = value
+        if key == "convention":
+            changed["effects"]["responses"][0]["convention_version"] = value
+        check(name, packet(changed), "reject")
     for name, key, value in [
-        ("wrong DF", "df", 6), ("synthetic t", "critical", 1.0),
-        ("two-sided t", "critical", 2.570581835636305),
+        ("blank","sample_role","blank"), ("unknown replication","kind","unspecified"),
+        ("validation exclusion","design_role","validation"), ("archive","status","archived"),
     ]:
-        altered = deepcopy(record)
-        altered["trace"][key] = value
-        check(name, packet(altered), "withheld mismatch" if key == "critical" else "reject")
-    for name, key, value in [
-        ("dropped unit", "sample_role", "blank"), ("unknown replication", "kind", "unspecified"),
-        ("validation exclusion", "design_role", "validation"), ("archive", "status", "archived"),
-    ]:
-        altered = deepcopy(record)
-        altered["source"]["runs"][0][key] = value
+        changed = deepcopy(record)
+        run = changed["source"]["runs"][0]
+        run[key] = value
         if key != "kind":
-            altered["source"]["runs"][0]["role"] = value
-        check(name, packet(altered), "reject")
+            run["role"] = value
+        check(name, packet(changed), "reject")
     changed = deepcopy(record)
-    changed["trace"]["widths"]["A"] = "0.01"
-    check("shrunk width and corresponding cover", packet(changed), "reject")
+    changed["source"]["runs"][0]["status"] = "completed"
+    check("completed run", packet(changed), "verified")
     changed = deepcopy(record)
-    changed["trace"]["coding"]["B"][1] = "2"
-    check("wrong coding", packet(changed), "reject")
-    changed = deepcopy(record)
-    changed["trace"]["applied"]["upper"] = 6
-    check("weaker limit", packet(changed), "reject")
-    changed = deepcopy(record)
-    changed["unit"]["id"] = "other"
-    check("changed response unit", packet(changed), "reject")
-    changed = deepcopy(record)
-    changed["display"] = "5.368 mg/L"
-    try:
-        packet(changed)
-    except ValueError as error:
-        if str(error) != "changed display unit":
-            raise
-    else:
-        raise AssertionError("accepted a changed unit symbol")
     changed["display"] = "5.369 g/L"
-    check("changed display", packet(changed), "withheld mismatch")
+    check("wrong display",packet(changed),"withheld mismatch")
     changed = deepcopy(record)
     changed["result"]["result"]["center"]["estimate"] = 5.4
-    check("altered API estimate", packet(changed), "withheld mismatch")
+    check("wrong estimate",packet(changed),"withheld mismatch")
     changed = capture("tight")
-    changed["result"]["result"]["tolerance"]["status"] = "pass"
-    check("false API pass", packet(changed), "withheld uncleared")
+    changed["result"]["result"]["tolerance"].update(status="pass",counterexample=None)
+    check("false pass",packet(changed),"withheld uncleared")
     changed = capture("grouped")
-    grouped = [r for r in changed["source"]["runs"] if r.get("group")]
-    grouped[0]["levels"][0] = "0.65"
-    check("inconsistent group", packet(changed), "reject")
-    check("exhausted producer", packet(capture("subdivide"), budget=0), "withheld incomplete")
+    next(r for r in changed["source"]["runs"] if r.get("group"))["levels"][0] = "0.65"
+    check("inconsistent group",packet(changed),"reject")
+    changed = capture("three")
+    fit = changed["effects"]["responses"][0]["fit"]
+    group, = [u for u in fit["units"] if u["value_count"] == 3]
+    exact = sum(Q(r["value"]) for r in changed["source"]["runs"] if r.get("group"))/3
+    if Q(group["response"]) == exact or group["response"] != float(exact):
+        raise AssertionError("expected a correctly rounded inexact public mean")
+    group["response"] = nextafter(group["response"], inf)
+    check("neighboring group mean",packet(changed),"withheld mismatch")
+    changed = capture("thirds-offset")
+    point = next(p for p in changed["effects"]["responses"][0]["fit"]["design_points"]
+                 if p["coded"][0] == float(Q(1,3)))
+    point["coded"][0] = nextafter(point["coded"][0], inf)
+    check("neighboring one third",packet(changed),"withheld mismatch")
 
-    three = capture("three")
-    trace = three["trace"]
-    for i, (_, _, values) in enumerate(trace["units"]):
-        if len(values) == 3:
-            exact = sum(map(Q, values)) / 3 - Q(trace["origin"])
-            observed = trace["centered"][i]
-            if Q(observed) == exact or observed != float(exact):
-                raise AssertionError(("expected a correctly rounded, inexact group mean", observed, exact))
-            trace["centered"][i] = exact
-    check("exact three-run mean control", packet(three), "verified")
-
-    # All downstream quantities agree with a translated experiment.
     changed = deepcopy(record)
-    trace = changed["trace"]
-    trace["origin"] = Q(trace["origin"]) + Q(1,8)
-    for _, _, values in trace["units"]:
-        values[0] = Q(values[0]) + Q(1,8)
+    for unit in changed["effects"]["responses"][0]["fit"]["units"]:
+        unit["response"] += 0.125
     changed["result"]["result"]["center"]["estimate"] = 5.493
     changed["display"] = "5.493 g/L"
-    check("shifted fit and proof against original observations", packet(changed), "reject")
     for run in changed["source"]["runs"]:
         if "value" in run:
             run["value"] += 0.125
-    check("matching translated observations", packet(changed), "verified")
+    _, shifted, new_cert = packet(changed)
+    check("shifted fit and proof against original results",
+          (raw, shifted.replace(shifted.split()[0],receipt.split()[0]),raw+new_cert.split("\n",1)[1]),
+          "withheld reject")
+    check("matching translation", packet(changed), "verified")
+
+
+def fallback_faults():
+    record = capture("edges-shift")
+    raw, receipt, cert = packet(record)
+    for name,key,field,value in [
+        ("failed center","center","status","violation"),
+        ("unresolved API","tolerance","status","unresolved"),
+        ("explicit failure","tolerance","status","violation"),
+        ("short budget","tolerance","splits",127),
+        ("counterexample","tolerance","counterexample",record["result"]["result"]["center"]),
+    ]:
+        changed = deepcopy(record)
+        changed["result"]["result"][key][field] = value
+        check(name,packet(changed),"withheld mismatch")
+    check("missing child",(raw,receipt,cert.rsplit(" ",1)[0]),"reject")
+    check("producer exhausted",packet(record,budget=0),"withheld incomplete")
+    check("wrong cover",(raw,receipt,packet(capture("edges"))[2]),"reject")
+    changed = deepcopy(record)
+    next(iter(changed["request"]["setting"].values()))["half_width"] = "0.001"
+    check("smaller box proof",(raw,receipt,packet(changed)[2]),"reject")
+    changed = capture("maximum")
+    changed["result"]["result"]["tolerance"].update(status="budget_exhausted",splits=128)
+    check("zero width exhaustion",packet(changed),"withheld mismatch")
 
 
 if __name__ == "__main__":
     directory = Path(sys.argv[1]).resolve()
-    for case in ["center", "lower", "grouped", "edge", "boundary", "narrow", "subdivide"]:
-        compare(case, "pass", "verified")
-    for case in ["width", "tight", "low"]:
-        compare(case, "violation", "withheld uncleared")
-    compare("outside", "violation", "withheld outside")
-    compare("slack", "pass", "withheld unsupported")
-    compare("straddle", "budget_exhausted", "withheld unresolved")
-    compare("validation", "budget_exhausted", "withheld mismatch")
-    compare("three", "pass", "reject")
+    table()
+    for case in ["center","lower","edge","boundary","close","narrow","subdivide","maximum","cube"]:
+        compare(case,"pass","verified")
+    for case in ["width","tight","low"]:
+        compare(case,"violation","withheld uncleared")
+    for case in ["outside","cube-wide"]:
+        compare(case,"violation","withheld outside")
+    for case in ["grouped","three"]:
+        compare(case,"pass","calculation_only grouped")
+    compare("slack","pass","withheld unsupported")
+    compare("straddle","budget_exhausted","withheld unresolved")
+    compare("validation","budget_exhausted","withheld grouped")
+    for case in ["independent", "shift"]:
+        compare(case,"budget_exhausted","fallback (training leverage 1)")
+    for case in ["edges","thirds","corners"]:
+        note = " (training leverage 1)" if case == "corners" else ""
+        compare(case,"budget_exhausted","fallback"+note)
+        compare(case+"-shift","budget_exhausted","fallback"+note)
+        compare(case+"-offset","pass","verified"+note)
+        compare(case+"-wide","violation","withheld outside")
+    bindings()
     mutations()
+    fallback_faults()

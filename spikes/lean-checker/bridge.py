@@ -3,11 +3,14 @@
 import hashlib
 import json
 import subprocess
+import sys
 from decimal import Decimal
 from fractions import Fraction as Q
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 
+from check_quantiles import table
 from produce import propose
 
 HERE = Path(__file__).resolve().parent
@@ -22,13 +25,22 @@ def _check(condition, reason):
         raise ValueError(reason)
 
 
+def load_record(path, expected):
+    blob = path.read_bytes()
+    _check(hashlib.sha256(blob).hexdigest() == expected, "capture digest mismatch")
+    record = json.loads(blob)
+    _check(_digest(record) == expected, "noncanonical capture")
+    return record
+
+
 def inputs(record):
     s, req = record["source"], record["request"]
-    revision = hashlib.sha256(json.dumps([s, req], sort_keys=True).encode()).hexdigest()
+    _check(record["schema"] == "equipment-v2" and record["snapshot"], "missing snapshot")
+    revision = _digest(record)
     _check(req["response_id"] == s["response"] and set(req) == {"setting", "inputs_digest", "response_id"},
            "expected a single setting for the active response")
     _check(set(req["setting"]) == {f[0] for f in s["factors"]}, "setting factor mismatch")
-    raw = ["experiment-v1", revision, s["response"], s["unit"], s["convention"], Q(s["confidence"]),
+    raw = ["experiment-v2", "exact-training-maximum", revision, s["response"], s["unit"], s["convention"], Q(s["confidence"]),
            s["model"], s["scale"], s["method"], "one-new", s["side"], Q(s["limit"])]
     for identity, _, unit in s["factors"]:
         x = req["setting"][identity]
@@ -48,55 +60,92 @@ def inputs(record):
     return revision, _tokens(raw)
 
 
+def _digest(data):
+    text = json.dumps(data, sort_keys=True, separators=(",",":"), allow_nan=False, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _binding(record):
+    s, info, req, answer = (record[k] for k in ("source", "effects", "request", "result"))
+    response, = info["responses"]
+    rid = s["response"]
+    _check(info["experiment_id"] == s["id"] and info["active_responses"] == 1
+           and all(info[k] == s[k] for k in ("context_revision", "record_revision"))
+           and response["analysis_plan_revision"] == s["revision"]
+           and response["convention_version"] == s["convention"]
+           and response["response_id"] == answer["response_id"] == rid, "wrong study or revision")
+    fit, binding = response["fit"], info["equipment"][rid]
+    _check(response["outcome"] == "fitted" and binding["objective"] == s["objective"]
+           and not binding["block_required"] and answer["execution_block"] is None
+           and set(answer["limited_responses"]) == {rid}
+           and fit["scale"] == response["scale"] == s["scale"] and fit["model"] == s["model"]
+           and fit["model_version"] == info["model_version"] == 38 and fit["test_level"] == 0.05
+           and not (fit["left_out"] or info.get("model_factor_ids") or info.get("interaction_factor_ids")),
+           "unsupported fit")
+    # Public equipment bindings use the pre-search digest of each participating fit.
+    expected = _digest({"experiment":s["id"], "response":rid,
+                        "inputs":{rid:response["inputs_digest"]}, "specs":{rid:s["spec"]},
+                        "limits":[{"response_id":rid, s["side"]:s["limit"]}]})
+    _check(expected == binding["inputs_digest"] == req["inputs_digest"] == answer["inputs_digest"],
+           "stale equipment binding")
+    return response
+
+
 def observed(record, revision):
-    req, answer, trace = record["request"], record["result"], record["trace"]
-    actual = answer["result"]["center"]
-    axes = record["factors"]
-    limit = trace["applied"]
-    response = answer["response_id"]
-    _check(answer["inputs_digest"] == req["inputs_digest"] and answer["execution_block"] is None
-           and response == limit["response_id"] and set(answer["limited_responses"]) == {response},
-           "stale result, execution block or other active limits")
-    _check((limit.get("upper") is None) != (limit.get("lower") is None), "expected one limit")
-    side = "upper" if limit.get("lower") is None else "lower"
-    data = [revision,response,record["unit"]["id"],side,Q(limit[side]),trace["df"],Q(trace["critical"])]
-    box = []
-    for name in trace["coding"]:
-        mid, span = map(Q, trace["coding"][name])
-        x, width = Q(trace["values"][name]), Q(trace["widths"][name])
-        _check(Q(actual["natural"][name]) == x, "changed physical center")
-        _check(float((x-mid)/span) == actual["coded"][name], "changed coded center")
-        data.extend((axes[name], "1", x, width, mid, span))
+    s, info, answer = record["source"], record["effects"], record["result"]["result"]
+    response = _binding(record)
+    fit, unit = response["fit"], response["output_unit"]
+    actual, tolerance = answer["center"], answer["tolerance"]
+    names = [name for _,name,_ in s["factors"]]
+    axes = info["factor_ids"]
+    _check(names == fit["factors"] and set(names) == set(axes) == set(actual["natural"]) == set(actual["coded"])
+           and axes == {name:key for key,name,_ in s["factors"]}, "wrong factor identities")
+    data = [revision, response["response_id"], unit["id"], fit["residual_df"]]
+    box, coding = [], []
+    for name in names:
+        c = fit["factor_coding"][name]
+        _check(c["kind"] == "numeric" and c["unit"] is None and fit["numeric_factor_units"][name] is None,
+               "expected dimensionless numeric factors")
+        mid, span = Q(c["center"]), Q(c["half_range"])
+        coding.append((mid, span))
+        x = Q(actual["natural"][name])
+        width = Q(record["request"]["setting"][axes[name]]["half_width"])
+        data.extend((axes[name], x, mid, span, Q(actual["coded"][name])))
         box.append(((x-width-mid)/span, (x+width-mid)/span))
-    data.append(Q(trace["origin"]))
+    values = {run["id"]: Q(run["value"]) for run in s["runs"] if "value" in run}
     rows = []
-    for (identity, levels, values), row, y in zip(trace["units"], trace["matrix"], trace["centered"], strict=True):
-        data.extend((identity, *(Q(levels[n]) for n in trace["coding"]), len(values)))
-        for run, value in zip(trace["members"][identity], values, strict=True):
-            data.extend((run,Q(value)))
-        data.extend(map(Q,row))
-        data.append(Q(y))
-        rows.append((*map(Q,row[1:4]),Q(y)+Q(trace["origin"])))
-    symbol = record["source"]["symbol"]
+    for u, point in zip(fit["units"], fit["design_points"], strict=True):
+        _check(u["unit_id"] == point["unit_id"] and not point["block"] and not point.get("whole_plot_label")
+               and u["value_count"] == len(u["run_ids"]), "inconsistent design point")
+        levels = list(map(Q,point["levels"]))
+        members = u["run_ids"]
+        data.extend((u["unit_id"], *levels, len(members), *members, *map(Q,point["coded"]), Q(u["response"])))
+        coords = [(v-mid)/span for v,(mid,span) in zip(levels,coding,strict=True)]
+        rows.append((*coords, sum(values[i] for i in members)/len(members)))
     label, sep, suffix = record["display"].partition(" ")
-    _check(sep and suffix == symbol == record["unit"]["symbol"], "changed display unit")
+    _check(sep and suffix == s["symbol"] == unit["symbol"], "changed display unit")
     estimate = actual["estimate"]
     _check(estimate is not None and estimate > 0, "no positive displayed estimate")
     q = Q(10) ** (Decimal.from_float(estimate).adjusted()-3)
-    data.extend((actual["status"],answer["result"]["tolerance"]["status"],Q(estimate),Q(label),q))
+    clear = actual["reason"] is None and actual["response_id"] is None and tolerance["counterexample"] is None
+    data.extend((actual["status"], tolerance["status"], tolerance["splits"], int(clear),
+                 Q(estimate), Q(label), q))
     return _tokens(data), rows, box
 
 
 def packet(record, budget=128):
     revision, raw = inputs(record)
-    receipt, rows, box = observed(record,revision)
-    trace = record["trace"]
-    # This hint is not authoritative. Lean chooses the interval from the number of units.
-    k = int(Q(trace["critical"])*10**12)
-    bracket = (Q(k,10**12),Q(k+1,10**12))
-    side = "upper" if trace["applied"].get("lower") is None else "lower"
-    proof = propose(rows,box,side,Q(trace["applied"][side]),bracket,budget)
+    receipt, rows, box = observed(record, revision)
+    s = record["source"]
+    proof = propose(rows,box,s["side"],Q(s["limit"]),table()[len(rows)-10],budget)
     return raw, receipt, raw + proof
+
+
+def exit_code(label):
+    if label.startswith("withheld "):
+        return 2
+    return {"verified":0, "reject":1, "calculation_only grouped":3,
+            "fallback":4}[label.removesuffix(" (training leverage 1)")]
 
 
 def replay(files, directory, *, interpreted=False):
@@ -108,6 +157,14 @@ def replay(files, directory, *, interpreted=False):
     result = subprocess.run([*command,*paths],cwd=HERE,check=False,capture_output=True,text=True)
     elapsed = perf_counter() - start
     label = result.stdout.strip()
-    expected = 0 if label == "verified" else 1 if label == "reject" else 2
-    _check(result.returncode == expected and (expected != 2 or label.startswith("withheld ")), result.stderr)
+    _check(result.returncode == exit_code(label), result.stderr)
     return label, elapsed
+
+
+if __name__ == "__main__":
+    filename, pinned_digest = sys.argv[1:]
+    with TemporaryDirectory() as temp:
+        record = load_record(Path(filename), pinned_digest)
+        label, _ = replay(packet(record), Path(temp))
+    print(label)
+    raise SystemExit(exit_code(label))

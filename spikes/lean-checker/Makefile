@@ -42,8 +42,8 @@ box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
 .build/BoxDecision.olean: .build/BoxCover.olean
 .build/BoxMain.olean: .build/BoxVerify.olean
 .build/BoxVerify.olean: .build/BoxDecision.olean .build/StudyInput.olean
-.build/Quantile.olean: .build/Bounds.olean
-.build/Live.olean: .build/BoxVerify.olean .build/Quantile.olean
+.build/Binary64.olean .build/Quantile.olean: .build/Bounds.olean
+.build/Live.olean: .build/BoxVerify.olean .build/Quantile.olean .build/Binary64.olean
 .build/BoxTranslation.olean: .build/BoxDecision.olean
 
 .build/%.olean: %.lean lean-toolchain
@@ -56,12 +56,13 @@ COMMON := Bounds Checker Input Linear Gram Fit Surface StudyInput Bernstein Degr
 	leanc -O2 -c -o $@ .build/$*.c
 .build/box: $(addprefix .build/,$(addsuffix .o,$(COMMON) BoxMain))
 	leanc -o $@ $^
-.build/live: $(addprefix .build/,$(addsuffix .o,$(COMMON) Quantile Live))
+.build/live: $(addprefix .build/,$(addsuffix .o,$(COMMON) Binary64 Quantile Live))
 	leanc -o $@ $^
 
 .PHONY: native live-check
 native: .build/box .build/live
 live-check: box-check .build/Live.olean
-	leanchecker -v Quantile Live
+	leanchecker -v Binary64 Quantile Live
 	$(LEAN) LiveAudit.lean
+	$(LEAN) LiveTests.lean
 	python3 check_quantiles.py
