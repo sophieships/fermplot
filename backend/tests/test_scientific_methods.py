@@ -313,15 +313,20 @@ def test_gf07_sample_mean_is_the_observation_mean_not_time_weighted():
     assert result.accounting.included == len(GF07_POINTS)
 
 
-def test_gf07_example_runs_without_a_database():
+def test_gf07_example_runs_without_a_database(tmp_path):
     from scripts import gf07
 
+    backend = Path(__file__).resolve().parents[1]
+    env = {key: value for key, value in os.environ.items() if not key.endswith("DATABASE_URL")}
+    subprocess.run([sys.executable, "-m", gf07.__name__], cwd=backend, env=env, check=True)
+    export = tmp_path / "gf07.html"
     subprocess.run(
-        [sys.executable, "-m", gf07.__name__],
-        cwd=Path(__file__).resolve().parents[1],
-        env={key: value for key, value in os.environ.items() if not key.endswith("DATABASE_URL")},
+        ["marimo", "export", "html", gf07.__file__, "--no-include-code", "-o", export],
+        cwd=backend,
+        env=env,
         check=True,
     )
+    assert "9.5 g/L" in export.read_text()
 
 
 def test_sample_mean_accumulates_exactly_before_its_single_rounding():

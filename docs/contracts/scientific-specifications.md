@@ -48,6 +48,7 @@ Use the first mean to describe a randomly chosen sample and the second to descri
 Run the [marimo example](../../backend/scripts/gf07.py) with `make ci-gf07` from the repository root.
 The target uses uv to install the locked Python test dependencies, including marimo.
 It checks the evaluator against the [GF07 reference](../../backend/tests/test_scientific_methods.py) without a database.
+To view the worked example in a browser, run `uv run --locked --no-dev --group test marimo edit scripts/gf07.py` from `backend`.
 
 ### Windowed rates (`rate:v1`)
 

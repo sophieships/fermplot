@@ -67,6 +67,9 @@ test-audit = [
     "mutmut==3.9.0",
 ]
 
+[tool.marimo.runtime]
+pythonpath = ["."]
+
 [tool.mutmut]
 source_paths = ["app"]
 only_mutate = ["app/services/scientific_methods.py", "app/services/unit_conversion.py"]
