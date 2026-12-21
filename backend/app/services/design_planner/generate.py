@@ -1,0 +1,238 @@
+"""Standard and exchange designs on the planner's coded factor levels."""
+
+from itertools import combinations_with_replacement, product
+from math import comb
+from typing import NamedTuple
+
+import numpy as np
+from scipy.linalg import circulant, qr
+
+from app.services.design_planner.metrics import Term, design_matrix
+
+TARGET_WEIGHT = 0.85
+
+
+class _Choice(NamedTuple):
+    criterion: float
+    worst: float
+    logdet: float
+    integrated: float
+    rows: np.ndarray
+
+
+def _conference(order: int) -> np.ndarray:
+    """Construct a Paley conference matrix of order 6, 8, 10 or 12."""
+    values = np.arange(order - 1)
+    if order == 10:
+        # In GF(9) = GF(3)[i], i² = -1, the nonzero squares are ±1 and ±i.
+        real, imag = np.divmod(values, 3)
+        squares = (real[:, None] == real) | (imag[:, None] == imag)
+    else:
+        squares = np.isin((values[:, None] - values) % (order - 1), values**2 % (order - 1))
+    matrix = np.ones((order, order))
+    matrix[1:, 1:] = np.where(squares, 1, -1)
+    np.fill_diagonal(matrix, 0)
+    return matrix
+
+
+def _standard(
+    corners: np.ndarray, runs: int, centers: int, center_allowed: bool
+) -> dict[str, np.ndarray]:
+    factors = corners.shape[1]
+    options = {}
+    if runs == len(corners):
+        options["full_factorial"] = corners
+    signs = {
+        4: "++-",
+        8: "+++-+--",
+        12: "++-+++---+-",
+        16: "++++-+-++--+---",
+        20: "++--++++-+-+----++-",
+    }
+    if runs in signs and factors < runs and runs != len(corners):
+        first = [1 if sign == "+" else -1 for sign in signs[runs]]
+        rows = np.vstack((circulant(first).T, -np.ones(runs - 1)))
+        options["plackett_burman"] = rows[:, :factors]
+    if not center_allowed or factors == 1:
+        return options
+    axes = np.eye(factors)
+    if runs == len(corners) + 2 * factors:
+        options["face_centered_ccd"] = np.vstack((corners, axes, -axes))
+    if factors == 3 and runs == 12 and centers:
+        options["box_behnken"] = np.array(
+            [row for row in product((-1, 0, 1), repeat=3) if row.count(0) == 1]
+        )
+    if runs in (12, 16, 20, 24) and centers and 4 <= factors <= runs // 2:
+        base = _conference(runs // 2)[:, :factors]
+        options["definitive_screening"] = np.vstack((base, -base))
+    return options
+
+
+def _start(fixed: np.ndarray, pool: np.ndarray, runs: int) -> np.ndarray:
+    """Choose independent additions in the directions missing from fixed rows."""
+    _, values, vectors = np.linalg.svd(fixed, full_matrices=len(fixed) < fixed.shape[1])
+    rank = np.sum(values > values.max(initial=0) * max(fixed.shape) * np.finfo(float).eps)
+    _, pivots = qr((pool @ vectors[rank:].T).T, mode="r", pivoting=True)
+    return pivots[:runs]
+
+
+def _gains(
+    pool: np.ndarray,
+    selected: np.ndarray,
+    covariance: np.ndarray,
+    weight: np.ndarray | int | None,
+) -> np.ndarray:
+    """Score all one-row exchanges by the determinant lemma and Woodbury identity."""
+    projected = pool @ covariance
+    leverage = np.sum(projected * pool, axis=1)
+    cross = projected[selected] @ pool.T
+    keep = 1 - leverage[selected, None]
+    add = 1 + leverage
+    ratio = keep * add + cross**2
+    if weight is None:
+        return ratio - 1
+
+    def reduction(weighted: np.ndarray, directions: np.ndarray) -> np.ndarray:
+        variance = np.sum(weighted * directions, axis=1)
+        gain = keep * variance + 2 * cross * (weighted[selected] @ directions.T)
+        gain -= variance[selected, None] * add
+        return np.divide(gain, ratio, out=np.full_like(gain, -np.inf), where=ratio > 1e-10)
+
+    if isinstance(weight, int):
+        column = projected[:, [weight]]
+        target_gain = reduction(column, column) / covariance[weight, weight]
+        factor = projected[:, 1:]
+        full_gain = reduction(factor, factor) / np.trace(covariance[1:, 1:])
+
+        # Cancellation on a nearly singular start can suggest a nonpositive variance.
+        def log_ratio(gain: np.ndarray) -> np.ndarray:
+            return np.log1p(-gain, out=np.full_like(gain, np.inf), where=gain < 1)
+
+        return -TARGET_WEIGHT * log_ratio(target_gain) - (1 - TARGET_WEIGHT) * log_ratio(full_gain)
+    return reduction(projected @ weight, projected)
+
+
+def _repair_start(fixed: np.ndarray, pool: np.ndarray, selected: np.ndarray) -> np.ndarray:
+    """Keep viable random rows and replace redundant ones with independent candidates."""
+    rows = np.vstack((fixed, pool[selected]))
+    missing = pool.shape[1] - np.linalg.matrix_rank(rows)
+    if not missing:
+        return selected
+    keep = _start(fixed, pool[selected], len(selected) - missing)
+    partial = selected[keep]
+    additions = _start(np.vstack((fixed, pool[partial])), pool, missing)
+    return np.concatenate((partial, additions))
+
+
+def _worst_variance(proposed: np.ndarray, covariance: np.ndarray, target: int) -> float:
+    """Downdate the target variance once per proposed row, including reserved centers."""
+    projected = proposed @ covariance
+    retained = 1 - np.sum(proposed * projected, axis=1)
+    if np.any(retained <= 1e-12):
+        return np.inf
+    return float(covariance[target, target] + (projected[:, target] ** 2 / retained).max())
+
+
+def _search(
+    fixed: np.ndarray,
+    pool: np.ndarray,
+    runs: int,
+    target: int,
+    factors: int,
+    moment: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Compare local optima across criteria, allowing replicated settings."""
+    size, width = pool.shape
+    rng = np.random.default_rng(1)
+    permutation = rng.permutation(size)
+    first = np.resize(permutation[_start(fixed, pool[permutation], min(runs, size))], runs)
+    if np.linalg.matrix_rank(np.vstack((fixed, pool[first]))) < width:
+        return {"targeted": first}
+    criteria: list[tuple[np.ndarray | int | None, int]] = [(target, 48), (None, 5), (moment, 5)]
+
+    # Share work across criteria and reserve multiple independent starts on large grids.
+    budget = max(12, 80_000_000 // (size * width * (width + runs)))
+    limit = min(1024, 8_000_000 // ((len(fixed) + runs) * width**2))
+    exhaustive = comb(size + runs - 1, runs) <= limit
+    choices = []
+    for weight, starts in criteria:
+        if exhaustive:
+            initial = (np.array(ids) for ids in combinations_with_replacement(range(size), runs))
+            steps = 0
+        else:
+            trials = min(starts, max(3, budget // (4 * runs)))
+            steps = min(4 * runs, budget // trials)
+            initial = (
+                first.copy()
+                if i == 0
+                else _repair_start(fixed, pool, rng.choice(size, runs, replace=runs > size))
+                for i in range(trials)
+            )
+        for selected in initial:
+            for step in range(steps + 1):
+                rows = np.vstack((fixed, pool[selected]))
+                _, singular, vectors = np.linalg.svd(rows, full_matrices=False)
+                if singular[-1] <= singular[0] * max(rows.shape) * np.finfo(float).eps:
+                    break
+                scaled = vectors.T / singular
+                covariance = scaled @ scaled.T
+                if step < steps:
+                    gains = _gains(pool, selected, covariance, weight)
+                    remove, add = np.unravel_index(np.argmax(gains), gains.shape)
+                    if gains[remove, add] > 1e-10:
+                        selected[remove] = add
+                        continue
+                variance = covariance[target, target]
+                worst = _worst_variance(rows, covariance, target)
+                logdet = 2 * np.log(singular).sum()
+                integrated = np.sum(covariance * moment)
+                trace = np.trace(covariance[1:, 1:])
+                criterion = variance**TARGET_WEIGHT * trace ** (1 - TARGET_WEIGHT)
+                choices.append(_Choice(criterion, worst, logdet, integrated, selected))
+                break
+        if exhaustive:
+            break
+
+    # A center can restore rank without supplying a second non-center factor value.
+    covered = [item for item in choices if np.ptp(pool[item.rows, 1 : factors + 1], axis=0).all()]
+    choices = covered or choices
+    targeted = [item for item in choices if np.isfinite(item.worst)] or choices
+    threshold = 1.01 * min(item.criterion for item in targeted)
+    near = (item for item in targeted if item.criterion <= threshold)
+    winner = min(near, key=lambda item: (item.worst, item.criterion, -item.logdet))
+    return {
+        "targeted": winner.rows,
+        "d_optimal": max(choices, key=lambda item: item.logdet).rows,
+        "i_optimal": min(choices, key=lambda item: item.integrated).rows,
+    }
+
+
+def generate(
+    grid: np.ndarray,
+    terms: list[Term],
+    column: int,
+    count: int,
+    centers: int,
+    center_allowed: bool,
+    interior: list[tuple[float, ...]],
+) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray]:
+    """Return run sheets, their shared nonreserved pool and the prediction matrix."""
+    factors = grid.shape[1]
+    runs = count - centers
+    corners = grid[: 2**factors]
+    options = _standard(corners, runs, centers, center_allowed)
+    levels = [(-1.0, *values, 1.0) for values in interior]
+    pool = np.asarray([row for row in product(*levels) if any(row)])
+    origin = np.zeros((centers, factors))
+    predictions = design_matrix(grid, terms)
+    selections = _search(
+        design_matrix(origin, terms),
+        design_matrix(pool, terms),
+        runs,
+        column,
+        factors,
+        predictions.T @ predictions / len(predictions),
+    )
+    options.update({name: pool[ids] for name, ids in selections.items()})
+    common = np.unique(np.vstack([pool, *options.values()]), axis=0)
+    return {name: np.vstack((rows, origin)) for name, rows in options.items()}, common, predictions

@@ -1,0 +1,164 @@
+# Initial design comparison
+
+A workspace viewer can compare run sheets with
+`POST /api/experiments/{experiment_id}/design-proposals/preview`.
+The read checks one snapshot and releases it before searching.
+It saves no planned units, [analysis plan](analysis-plan.md) or results.
+The response includes the experiment ETag. The digest covers that ETag,
+the validated request including defaults, and the ordered proposals.
+
+## Inputs
+
+Use a planned experiment with no active planned units or home runs.
+Even an unbound or archived home run counts. Reference runs stay outside
+the design. An active split-plot declaration precludes this independent-run model.
+
+The request must name every active factor exactly once. All must be numeric.
+A hidden experiment or unknown, retired or foreign factor returns `404 not_found`.
+The request body limit is 16 KiB.
+
+Each factor supplies a decimal `low`, a greater `high` and an optional positive
+`step` that divides the span exactly. Steps start at the low endpoint.
+Planned factor values must fit the storage limits of 38 digits and 18 fractional
+places. Subtract the midpoint and divide by the half-range in decimal before
+converting to binary64. The requested endpoints always code as −1 and +1.
+A narrower proposed range triggers a warning because [Effects](study-effects.md)
+can code it differently.
+
+The proposed `count` includes `centers` and cannot exceed 128.
+The confirmation `reserve` consumes capacity without allocating runs.
+Require `count + reserve ≤ capacity ≤ 500`, at least two non-center runs
+and a storable joint midpoint on the grid for any centers.
+The preview withholds scores if any factor lacks two distinct values
+among the non-center runs.
+
+The model includes an intercept and quantitative main effects in request order
+(X1, X2, …). The default is `main_effects`.
+For `two_factor_interactions`, supply two distinct `interaction_factor_ids`
+for one product or omit them for every pair.
+The `full_quadratic` model adds every product and square to the main effects.
+Allow up to 11 factors for main effects or one product, six for whole families.
+
+The `term` array identifies the target coefficient. Use one factor ID for
+a main effect, two for a modeled product, or one repeated twice for a square.
+The positive `effect` is the coded coefficient magnitude on the analysis scale.
+
+For a main effect use half the absolute endpoint difference at other factors’
+midpoints. For a product use a quarter of the absolute difference of differences.
+For a square use the absolute gap between the midpoint and the average endpoint
+response. The positive `noise` is the assumed residual standard deviation σ
+on the same scale.
+
+## Sheets and order
+
+Match the requested count and center allocation to two-level factorials,
+Plackett–Burman screens, face-centered central composites and three-factor
+Box–Behnken designs. See the [NIST design catalog](https://www.itl.nist.gov/div898/handbook/pri/section3/pri33.htm).
+Definitive screens use a conference matrix, its negative and centers
+following [Xiao, Lin and Bai (2012)](https://doi.org/10.1080/00224065.2012.11917877).
+Omit layouts requiring unavailable midpoints and singular Plackett–Burman
+sheets for a quadratic model.
+
+Version 3 searches corners with replication. For quadratics cross the endpoints
+with each available midpoint or the nearest interior pair on odd grids.
+Exclude the joint center from the search. On one axis use the nearest
+noncentral interior pair or the quarter points without a step.
+Discard interior values outside storage precision.
+
+Let M = XᵀX, c select the target, v = cᵀM⁻¹c and A sum the non-intercept
+diagonal of M⁻¹. Include the reserved centers in M.
+
+The targeted search minimizes v^0.85 × A^0.15. These weights are planner
+choices following the compound criterion approach of
+[Cook and Wong (1994)](https://doi.org/10.1080/01621459.1994.10476794).
+D maximizes log det M. I minimizes the average of xᵀM⁻¹x across the prediction
+grid. See Atkinson, Donev and Tobias, *Optimum Experimental Designs, with SAS*,
+chapter 12.
+
+Enumerate up to 1,024 multisets when their count times the run count and
+squared model width is at most 8,000,000. Otherwise use bounded single-row
+exchanges from multiple starts with pivoted QR to supply independent rows.
+The search uses a fixed seed and shares finalists across criteria.
+Prefer finalists meeting the non-center rule.
+
+For the target, prefer finalists retaining rank after every single loss.
+Within 1% of the best targeted criterion among those eligible, minimize the
+worst remaining target variance. The [Sherman–Morrison update](https://doi.org/10.1214/aoms/1177729893)
+treats one minus leverage at or below 10⁻¹² as rank loss during search.
+A deficient starting design can return a diagnostic sheet alone.
+Search results establish neither global optimality nor infeasibility.
+
+Score the decimal settings in canonical row order. The supplied `seed`
+only shuffles execution order. Each run retains its one-based `standard_order`.
+For `placement = spaced`, place m centers in n positions at zero-based
+floor((2i + 1)n / (2m)) for i from 0 through m − 1.
+
+## Precision and loss
+
+Use singular values above the largest times machine epsilon times the larger
+dimension of X. Residual degrees of freedom equal n minus rank.
+A row or coefficient is estimable when its null-space projection has norm
+at most 10⁻¹². See Golub and Van Loan, *Matrix Computations*, fourth edition,
+section 5.4.1.
+
+For full rank, multiply each factor term’s centered sum of squares by its
+diagonal of M⁻¹ to obtain its variance inflation factor.
+Project omitted pairwise products onto X as in [Effects](study-effects.md).
+Count residual norms within 10⁻¹² of the product norm in relative terms
+as exact aliases. Report the largest absolute target shift per unit omitted
+coefficient, taking shifts through 10⁻¹² as zero and breaking ties within
+10⁻¹² by factor order.
+
+Target standard error is σ√(cᵀM⁺c) when estimable. Assuming independent
+normal errors, power sums both noncentral t tails outside the central
+two-sided 5% test limits. Noncentrality equals `effect` divided by standard
+error. Withhold power without positive residual degrees of freedom or a finite
+calculation. See Montgomery, *Design and Analysis of Experiments*, eighth
+edition, chapters 3 and 10.
+
+Refit after losing each single run, including a center, under the original
+coding. Equivalent deletions of replicates share a calculation.
+Report target estimability and full rank separately across all losses.
+Worst power requires full rank and available power for every deletion.
+
+For mean responses, use σ√(xᵀM⁺x) on an equally weighted grid of corners
+and origin, adding distinct axial points for quadratics. This grid evaluates
+precision even between steps. Report center precision when estimable.
+Mean, median, 90th percentile and maximum require the whole grid.
+Quantiles interpolate at zero-based position p(n − 1) following Hyndman
+and Fan (1996), type 7. These errors describe means, excluding future run noise.
+
+For a 3 × 3 grid at −1, 0 and 1 plus one extra center, use the full quadratic,
+σ = 2 and first square magnitude 3. The standard error is 1.30930734.
+Independent noncentral F calculations give power 0.41710973 and worst
+single-loss power 0.27465943.
+
+## Common-pool efficiency bounds
+
+Every proposal uses the union of the search grid and all nonreserved settings
+offered by any sheet. The `pool` label names the base grid and `pool_size`
+counts the union. Hold the reserved centers fixed with information H.
+Competitors assign nonnegative fractional weights totaling k remaining runs
+across this pool.
+
+Let B = M⁻¹ for the proposal, p its model width, W the average prediction-row
+outer product and L(G) = tr(GH) + k maxₓ xᵀGx over the pool.
+For competitor information N, tr(GN) ≤ L(G).
+The bounds use design sensitivities as in
+[Kiefer and Wolfowitz (1960)](https://doi.org/10.4153/CJM-1960-030-4) and
+[Elfving (1952)](https://doi.org/10.1214/aoms/1177729442).
+
+- D efficiency is at least p / L(B) by the arithmetic–geometric mean inequality on the eigenvalues of B¹ᐟ²NB¹ᐟ².
+- I efficiency is at least tr(BW) / L(BWB) by Frobenius Cauchy–Schwarz.
+- Target efficiency is at least cᵀBc / L(BccᵀB) by Cauchy–Schwarz.
+
+These lower bounds cover full-rank fractional competitors, including limits,
+and therefore full-rank integer designs in the pool. They do not order true
+efficiencies or bound the compound score, power or loss sensitivity.
+
+Treat the binary64 model rows as exact. Clear powers of two, use
+[Bareiss elimination](https://doi.org/10.2307/2004533) and round each ratio
+downward. Withhold bounds without full rank or positive definite information.
+Also withhold them when p² times the combined design, pool and prediction
+row count exceeds 1,000,000 or p times the maximum scaled design or pool
+entry bit length exceeds 2,048.

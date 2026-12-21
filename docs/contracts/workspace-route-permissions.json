@@ -219,6 +219,7 @@
   "GET /api/experiments/{experiment_id}/effects/captures/{capture_id}": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/effects/prediction": "workspace_viewer",
   "POST /api/experiments/{experiment_id}/effects/equipment": "workspace_viewer",
+  "POST /api/experiments/{experiment_id}/design-proposals/preview": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses/{response_id}/history": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses/{response_id}/diff": "workspace_viewer",

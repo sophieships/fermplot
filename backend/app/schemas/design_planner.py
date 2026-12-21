@@ -1,0 +1,152 @@
+"""Requests and reproducible comparisons for quantitative experiment designs."""
+
+from decimal import Decimal, localcontext
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from app.core.study_limits import PLANNING_LIMITS
+from app.schemas.analysis_plans import EffectsModel
+from app.schemas.choice_coverage import choice_bearing
+from app.schemas.common import (
+    Closed,
+    Digest,
+    FiniteFloat,
+    FiniteNumber,
+    JsonInteger,
+    ResponseModel,
+)
+from app.schemas.experiment_design import stored_decimal
+
+
+class PlannerFactor(Closed):
+    """A quantitative axis with exact limits and optional low-anchored increments."""
+
+    factor_id: UUID
+    low: str = Field(max_length=41)
+    high: str = Field(max_length=41)
+    step: str | None = Field(None, max_length=41)
+
+    @model_validator(mode="after")
+    def check_range(self) -> Self:
+        """Validate the decimal grid before coding its coordinates."""
+        for value in (self.low, self.high, self.step):
+            stored_decimal(value, "Factor limits and steps")
+        if Decimal(self.low) >= Decimal(self.high):
+            raise ValueError("A factor's high setting must exceed its low setting")
+        with localcontext() as context:
+            context.prec = 80
+            if self.step is not None and (
+                Decimal(self.step) <= 0
+                or (Decimal(self.high) - Decimal(self.low)) % Decimal(self.step)
+            ):
+                raise ValueError("The step must be positive and divide the factor range exactly")
+        return self
+
+
+@choice_bearing()
+class PlannerRequest(Closed):
+    """Compare independent runs under a quantitative model and an assumed residual SD."""
+
+    factors: list[PlannerFactor] = Field(min_length=1, max_length=11)
+    model: EffectsModel = "main_effects"
+    interaction_factor_ids: list[UUID] = Field(default_factory=list, max_length=2)
+    term: list[UUID] = Field(min_length=1, max_length=2)
+    noise: FiniteNumber = Field(gt=0, le=1e100)
+    effect: FiniteNumber = Field(gt=0, le=1e100)
+    count: JsonInteger = Field(ge=1, le=128, strict=True)
+    capacity: JsonInteger = Field(ge=1, le=PLANNING_LIMITS["planned_units"], strict=True)
+    reserve: JsonInteger = Field(0, ge=0, le=PLANNING_LIMITS["planned_units"], strict=True)
+    centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
+    seed: JsonInteger = Field(1, ge=0, le=2147483647, strict=True)
+    placement: Literal["random", "spaced"] = "random"
+
+    @model_validator(mode="after")
+    def check_design(self) -> Self:
+        """Require a protected term in the declared model and a valid randomization."""
+        ids = {factor.factor_id for factor in self.factors}
+        if len(ids) != len(self.factors) or not set(self.term).issubset(ids):
+            raise ValueError("Choose distinct factors and a coefficient in this design")
+        if self.model == "two_factor_interactions" and len(ids) < 2:
+            raise ValueError("Interactions require at least two factors")
+        pair = set(self.interaction_factor_ids)
+        if pair and (
+            len(pair) != 2 or not pair.issubset(ids) or self.model != "two_factor_interactions"
+        ):
+            raise ValueError("Select two distinct factors for the chosen interaction")
+        if len(self.term) == 2 and (
+            self.model == "main_effects"
+            or (self.term[0] == self.term[1] and self.model != "full_quadratic")
+            or (pair and set(self.term) != pair)
+        ):
+            raise ValueError("The chosen coefficient is absent from this model")
+        if len(ids) > 6 and self.model != "main_effects" and not pair:
+            raise ValueError("Use at most six factors for a whole interaction or quadratic family")
+        if self.centers > self.count:
+            raise ValueError("Center runs count toward the proposed runs")
+        return self
+
+
+class PlannerRun(ResponseModel):
+    """One execution position and its original position before randomization."""
+
+    standard_order: int
+    settings: dict[UUID, str]
+    center: bool
+
+
+class PlannerMetrics(ResponseModel):
+    """Precision for independent observations under the stated noise and effect."""
+
+    rank: int
+    columns: int
+    residual_df: int
+    estimable: bool
+    worst_loss_estimable: bool
+    worst_loss_full_rank: bool
+    standard_error: FiniteFloat | None
+    power: FiniteFloat | None
+    worst_loss_power: FiniteFloat | None
+    max_vif: FiniteFloat | None
+    max_alias_shift: FiniteFloat | None
+    strongest_alias: str | None
+    exact_alias_count: int | None
+    mean_prediction_se: FiniteFloat | None
+    median_prediction_se: FiniteFloat | None
+    p90_prediction_se: FiniteFloat | None
+    worst_prediction_se: FiniteFloat | None
+    center_prediction_se: FiniteFloat | None
+    confounded_terms: list[str]
+
+
+class PlannerEfficiency(ResponseModel):
+    """Efficiency over the search grid and all proposals' nonreserved settings."""
+
+    pool: Literal["corners", "quadratic_grid"]
+    pool_size: int
+    fixed_count: int
+    added_count: int
+    d_efficiency_lower_bound: FiniteFloat = Field(ge=0, le=1)
+    i_efficiency_lower_bound: FiniteFloat = Field(ge=0, le=1)
+    c_efficiency_lower_bound: FiniteFloat = Field(ge=0, le=1)
+
+
+class PlannerProposal(ResponseModel):
+    """A complete ordered run sheet and the assumptions for its interpretation."""
+
+    key: str
+    runs: list[PlannerRun]
+    metrics: PlannerMetrics | None
+    warnings: list[str]
+    algorithm_version: int = 3
+    efficiency: PlannerEfficiency | None = None
+
+
+class PlannerPreview(ResponseModel):
+    """A comparison pinned to one snapshot of the study and all planner inputs."""
+
+    digest: Digest
+    remaining_capacity: int
+    proposals: list[PlannerProposal]
+    warnings: list[str]
