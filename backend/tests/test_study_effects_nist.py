@@ -139,14 +139,22 @@ def test_nist_linear_least_squares(name, degree, intercept, difficulty):
     x = x / scales
     fit = EffectsOLS(x, y, log_scale=False, test_level=0.05)
     reference = fit_high_precision_ols(x.tolist(), y.tolist())
+    # Filip's monomial columns are much closer to dependence than the other examples.
     np.testing.assert_allclose(
-        fit.leverage, list(map(float, reference.leverage)), rtol=0, atol=10**-minimum_lre
+        fit.leverage,
+        list(map(float, reference.leverage)),
+        rtol=0,
+        atol=1e-7 if name == "Filip" else min(1e-11, 10**-minimum_lre),
     )
-
+    np.testing.assert_allclose(
+        fit.beta, list(map(float, reference.beta)), rtol=10**-minimum_lre, atol=0
+    )
     for index, row in enumerate(np.eye(x.shape[1])):
+        weights = row.tolist()
+        exact_se = reference.sd * math.sqrt(reference.covariance(weights, weights))
         beta, se = fit.estimate(row)
+        assert se == pytest.approx(exact_se, rel=10**-minimum_lre, abs=1e-11)
         beta_expected, se_expected = _certified_row(header, f"B{index + start} ")
-        _assert_certified(float(reference.beta[index]) / scales[index], beta_expected, minimum_lre)
         _assert_certified(beta / scales[index], beta_expected, minimum_lre)
         _assert_certified(se / scales[index], se_expected, minimum_lre)
 

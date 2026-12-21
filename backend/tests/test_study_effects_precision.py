@@ -1,11 +1,13 @@
 """Independent least-squares checks for Effects estimates, uncertainty and support."""
 
 import math
+from decimal import Decimal
 
 import numpy as np
 import pytest
 
 from app.services.effects.fit import EffectsOLS, Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit.design import EffectsDesign, coded_value
 from app.services.effects.fit.ols import unsupported_term
 from app.services.effects.fit.predictions import SettingEvaluation
 from scripts.effects_reference.designs import Design, factorial, monomial_columns
@@ -25,6 +27,10 @@ def _assert_training_leverage(fit, matrix):
 @pytest.mark.parametrize("name", sorted(path.stem for path in FIXTURES.glob("*.json")))
 def test_ols_on_independently_coded_reference_designs(name):
     fixture = _fixture(name)
+    units = sorted(fixture["inputs"]["units"], key=lambda unit: unit["id"])
+    values = np.array([unit["response"] for unit in units if unit["response"] is not None])
+    if fixture["inputs"].get("scale") == "log":
+        values = np.log(values)
     for key, model in fixture["inputs"]["models"].items():
         expected = fixture["expected"][key]
         design = Design(fixture["inputs"], model)
@@ -37,12 +43,15 @@ def test_ols_on_independently_coded_reference_designs(name):
                 assert list(design.groups)[unsupported] == expected["term"], key
             continue
         assert unsupported is None, key
-        fit = EffectsOLS(x, design.y, log_scale=design.log_scale, test_level=design.level)
+        fit = EffectsOLS(x, values, log_scale=design.log_scale, test_level=design.level)
         assert fit.df == expected["df"], key
         assert fit.rss == pytest.approx(expected["rss"], rel=1e-9, abs=1e-12), key
         assert fit.sd == pytest.approx(expected["s"], rel=1e-9, abs=1e-12), key
         coefficients = [expected["coefficients"][term] for term in design.terms]
         np.testing.assert_allclose(fit.beta, coefficients, rtol=1e-9, atol=1e-12, err_msg=key)
+        errors = [expected["coefficient_se"][term] for term in design.terms]
+        observed = [fit.estimate(row)[1] for row in np.eye(x.shape[1])]
+        np.testing.assert_allclose(observed, errors, rtol=1e-9, atol=1e-12, err_msg=key)
         _assert_training_leverage(fit, x)
 
 
@@ -65,7 +74,7 @@ def _assert_contrast(fit, reference, row):
 
 
 @pytest.mark.parametrize("slope", [0.0, 1.0])
-def test_contrast_detects_slope_error_beside_a_large_intercept(slope):
+def test_contrast_detects_slope_error_beside_a_large_intercept(slope, monkeypatch):
     x = np.array([[1, -1], [1, -1], [1, 1], [1, 1]], float)
     y = 1000 + slope * x[:, 1] + [-1, 1, -1, 1]
     reference = fit_high_precision_ols(x.tolist(), y.tolist())
@@ -73,8 +82,13 @@ def test_contrast_detects_slope_error_beside_a_large_intercept(slope):
     difference = np.array([0.0, 2.0])
     _assert_contrast(fit, reference, difference)
 
-    # This error is below 1e-8 of the intercept but changes the high-minus-low contrast.
-    fit.beta[1] += 1e-6
+    estimate = fit.estimate
+
+    def biased_slope(row):
+        value, se = estimate(row)
+        return value + 1e-6 * row[1], se
+
+    monkeypatch.setattr(fit, "estimate", biased_slope)
     with pytest.raises(AssertionError, match="contrast estimate"):
         _assert_contrast(fit, reference, difference)
 
@@ -96,14 +110,22 @@ def test_covariance_fault_preserving_every_training_leverage_is_detected(noise):
         _assert_contrast(fit, reference, query)
 
 
-def test_numerical_rank_loss_in_an_exactly_estimable_design():
+def test_numeric_coding_preserves_estimability_for_large_factor_values():
     x = np.array([[1, 1e14 + i] for i in range(3)])
     reference = fit_high_precision_ols(x.tolist(), [1, 2, 3])
     query = [1, 1e14 + 0.5]
     assert reference.estimate(query) == 1.5
     assert reference.covariance(query, query) == pytest.approx(11 / 24)
-    for rows in (x, x[::-1]):
-        assert unsupported_term(rows, [1, 2]) == 1
+    planned = [(None, (str(10**14 + i),)) for i in range(3)]
+    design = EffectsDesign(planned, ("X",), ("X",))
+    rows = np.array([design.row({0: level}) for _, (level,) in planned])
+    fit = EffectsOLS(rows, np.array([1, 2, 3], float), log_scale=False, test_level=0.05)
+    coding = design.coding["X"]
+    assert coding.kind == "numeric"
+    point = coded_value(coding, Decimal("100000000000000.5"))
+    row = design.row({0: point})
+    assert fit.estimate(row)[0] == pytest.approx(reference.estimate(query))
+    assert fit.prediction_leverage(row) == pytest.approx(reference.covariance(query, query))
 
 
 def _assert_r_prediction(predictor):

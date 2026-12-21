@@ -87,7 +87,7 @@ def _surface(values, scale, *, factors=_FACTORS, steps=(1, 1, 1), centers=(0, 0,
     objective=st.sampled_from([ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE]),
 )
 @_generated
-def test_factor_units_and_order_preserve_terms_and_optimum(
+def test_factor_units_and_order_preserve_term_tests_and_interior_stationary_optimum(
     factors, ids, steps, centers, target, objective
 ):
     sign = -1 if objective == ResponseObjective.MAXIMIZE else 1
