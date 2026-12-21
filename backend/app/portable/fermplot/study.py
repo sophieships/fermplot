@@ -9,6 +9,11 @@ from pydantic import BaseModel, Field, FiniteFloat, model_validator
 from .draft import Draft, Paragraph, Revision, RunPin, Selection, Source, read_bytes
 from .eligibility import ExclusionReason, NoValue, cohort_reason, summary_reason
 
+COMPARISON_GUIDANCE = (
+    "Effects requires planned conditions. Export the planned design or use "
+    "Results → Summary → Group by factor → Condition values → Recorded for a recorded summary."
+)
+
 
 class Condition(BaseModel):
     factor_id: UUID
@@ -231,8 +236,16 @@ class Study(BaseModel):
     ) -> Draft:
         """Request both native treatment summaries on the same experiment and response."""
         response = self._response(response_id)
+        if self.matrix.selection.condition_kind == "recorded" or not any(
+            condition.kind == "planned"
+            for row in self.matrix.rows
+            if row.unit
+            for condition in row.unit.conditions
+        ):
+            raise ValueError(COMPARISON_GUIDANCE)
         selection = Selection(
             source=self.source,
+            condition_kind="planned",
             response_id=response.id,
             spec_version_id=response.spec_version_id,
             catalogue_epoch=self.matrix.catalogue_epoch,

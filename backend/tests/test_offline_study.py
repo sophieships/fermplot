@@ -123,3 +123,40 @@ def test_modified_draft_cannot_supply_the_answer_or_narrow_effects(export, tmp_p
         path.write_text(json.dumps(raw))
         with pytest.raises(ValidationError, match="Rebuild requests"):
             Draft.read(path)
+
+
+def test_recorded_conditions_remain_inspectable_but_cannot_request_effects(export, tmp_path):
+    make, response, _ = export
+    document = make().model_dump(mode="json")
+    matrix = document["matrix"]
+    for row in matrix["rows"]:
+        conditions = row["unit"]["conditions"]
+        (planned,) = conditions
+        recorded = "B" if planned["value_categorical"] == "A" else "A"
+        conditions.append({**planned, "kind": "recorded", "value_categorical": recorded})
+
+    path = tmp_path / "matrix.json"
+    matrix["selection"]["condition_kind"] = "recorded"
+    path.write_text(json.dumps(document))
+    study = Study.read(path)
+    assert study.matrix.selection.condition_kind == "recorded"
+    assert sorted(
+        item.value_categorical
+        for row in study.observations(response.id)
+        if row.unit
+        for item in row.unit.conditions
+        if item.kind == "recorded" and item.value_categorical is not None
+    ) == ["A", "A", "B", "B", "B"]
+    with pytest.raises(ValueError, match="planned conditions.*Recorded"):
+        study.compare(response.id, question="A or B?", intent="planned")
+
+    matrix["selection"]["condition_kind"] = None
+    path.write_text(json.dumps(document))
+    draft = Study.read(path).compare(response.id, question="A or B?")
+    assert draft.selection.condition_kind == "planned"
+
+    for row in matrix["rows"]:
+        row["unit"]["conditions"].pop(0)
+    path.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match="planned conditions.*Recorded"):
+        Study.read(path).compare(response.id, question="A or B?")

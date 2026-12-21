@@ -51,6 +51,7 @@ class RunPin(Closed):
 
 class Selection(Closed):
     source: Source
+    condition_kind: Literal["planned"]
     response_id: UUID
     spec_version_id: UUID
     catalogue_epoch: Revision
