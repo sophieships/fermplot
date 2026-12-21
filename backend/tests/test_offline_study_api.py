@@ -10,10 +10,10 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import Run
-from app.portable.fermplot.draft import comparison_requests
+from app.portable.fermplot.draft import EffectsCitation, MeanCitation, comparison_requests
 from app.portable.fermplot.study import Study
 from app.schemas.artifacts import KpiSpec
-from tests.analysis_plan_fixtures import effects_artifact_spec
+from tests.analysis_plan_fixtures import effects_artifact_spec, refresh_effects_values
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
 from tests.artifact_fixtures import _created_artifact, _detail
@@ -75,6 +75,120 @@ def test_export_to_example_to_native_previews(study, tmp_path):
         "/api/artifacts/review", json={**body, "draft_json": json.dumps(document)}
     )
     assert refused.status_code == 422
+
+
+def _planned_draft(study, **options):
+    matrix = study.client.get(
+        study.root + "/export", params={"representation": "matrix", "condition_kind": "planned"}
+    )
+    assert matrix.status_code == 200, matrix.text
+    exported = Study.model_validate_json(matrix.content)
+    draft = exported.compare(
+        exported.matrix.responses[0].id, question="Which treatment has the higher mean?", **options
+    )
+    return {"experiment_id": str(study.experiment_id), "draft_json": draft.model_dump_json()}
+
+
+def _review(study, body):
+    result = study.client.post("/api/artifacts/review", json=body)
+    assert result.status_code == 200, result.text
+    return result.json()
+
+
+@pytest.mark.parametrize("study", ["replicate-review"], indirect=True)
+def test_five_runs_keep_their_means_when_two_replicates_change_kind(study):
+    refresh_effects_values(study, [11.8, 12.2, 3.0, 8.0, 8.2])
+    draft = _planned_draft(study)
+    original = _review(study, draft)
+    original_fit = original["effects"]["fit"]
+    assert len(original_fit["units"]) == 5
+    assert {c["levels"][0]: c["estimate"] for c in original_fit["cells"]} == pytest.approx(
+        {"A": 9, "B": 8.1}
+    )
+
+    units = study.client.get(study.root + "/design-units").json()["units"]
+
+    def declare_pair(kind, group):
+        study.write(
+            "PUT",
+            "/design-units",
+            {
+                "units": [
+                    {"id": u["id"], "replicate_kind": kind, "replicate_group": group}
+                    for u in units
+                    if u["position"] in (1, 2)
+                ]
+            },
+        )
+
+    declare_pair("grouped", "Pair")
+    review = _review(study, draft)
+    assert len(review["runs"]) == 5
+    pair = {str(study.run_ids[0]), str(study.run_ids[1])}
+    changed = [run for run in review["runs"] if run["changes"]]
+    assert {run["run_id"] for run in changed} == pair
+    for run in changed:
+        assert run["changes"] == ["Replicate declaration"]
+        assert run["draft_declaration"] == {"kind": "independent", "group": None}
+        assert (run["replicate"], run["group"]) == ("grouped", "Pair")
+    assert review["kpi"] == original["kpi"]
+    assert {t["levels"][0]["level"]: t["value"] for t in review["kpi"]["treatments"]} == {
+        "A": 9,
+        "B": 8.1,
+    }
+    fit = review["effects"]["fit"]
+    assert len(fit["units"]) == 4
+    grouped = next(unit for unit in fit["units"] if set(unit["run_ids"]) == pair)
+    assert (grouped["value_count"], grouped["response"]) == (2, 12)
+    assert {c["levels"][0]: c["estimate"] for c in fit["cells"]} == pytest.approx(
+        {"A": 7.5, "B": 8.1}
+    )
+
+    grouped_draft = _planned_draft(study)
+    declare_pair("independent", None)
+    restored = _review(study, grouped_draft)
+    assert restored["effects"]["fit"] == original_fit
+    assert restored["kpi"] == original["kpi"]
+    changes = [run for run in restored["runs"] if run["changes"]]
+    assert {run["run_id"] for run in changes} == pair
+    for run in changes:
+        assert run["draft_declaration"] == {"kind": "grouped", "group": "Pair"}
+        assert (run["replicate"], run["group"]) == ("independent", None)
+
+
+@pytest.mark.parametrize("study", ["categorical-factorial"], indirect=True)
+def test_reordering_factors_keeps_the_cited_versions_and_treatment(study):
+    refresh_effects_values(study, [3, 10, 30, 4, 3, 10, 30, 4])
+    draft = _planned_draft(
+        study,
+        narrative=[
+            MeanCitation(request="means", field="value", levels=["A", "B"]),
+            EffectsCitation(request="effects", field="estimate", levels=["A", "B"]),
+        ],
+    )
+    saved = _detail(study, _created_artifact(study, effects_artifact_spec(study)))
+    selection = saved["head_materialization"]["input_manifest"]["selection"]
+    versions = selection["effects_factor_version_ids"]
+    dose, feed = study.client.get(study.root + "/factors").json()["factors"]
+    study.write(
+        "PUT",
+        "/factors",
+        {"factors": [{"id": dose["id"], "position": 2}, {"id": feed["id"], "position": 1}]},
+    )
+
+    review = _review(study, draft)
+    assert review["note"]["factor_version_ids"] == [versions["Dose"], versions["Feed"]]
+    assert review["effects_factor_version_ids"] == versions
+    fit = review["effects"]["fit"]
+    assert fit["factors"] == ["Feed", "Dose"]
+    assert next(c["estimate"] for c in fit["cells"] if c["levels"] == ["B", "A"]) == pytest.approx(
+        10
+    )
+    treatment = next(t for t in review["kpi"]["treatments"] if t["value"] == 10)
+    assert [(item["factor_version_id"], item["level"]) for item in treatment["levels"]] == [
+        (versions["Feed"], "B"),
+        (versions["Dose"], "A"),
+    ]
 
 
 def test_saved_selection_requires_explicit_whole_study_preview(study):

@@ -118,6 +118,15 @@ def study(scalar_fixture, api_client, request):
         ]
         absent = 0 if variant == "lenth-lost" else None
         centers = set()
+    elif variant == "replicate-review":
+        settings = [["A"], ["A"], ["A"], ["B"], ["B"]]
+        categorical = {"Dose": {"A": "A", "B": "B"}}
+        centers = set()
+    elif variant == "categorical-factorial":
+        names = ["Dose", "Feed"]
+        settings = list(product(("A", "B"), repeat=2)) * 2
+        categorical = {name: {"A": "A", "B": "B"} for name in names}
+        centers = set()
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
