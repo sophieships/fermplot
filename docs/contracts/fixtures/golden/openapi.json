@@ -334,6 +334,27 @@
             ],
             "title": "Date Epoch"
           },
+          "excel_time_rows": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excel Time Rows"
+          },
           "first_column": {
             "title": "First Column",
             "type": "integer"
@@ -489,7 +510,8 @@
           "date_epoch",
           "header_rows",
           "hidden_rows",
-          "hidden_columns"
+          "hidden_columns",
+          "excel_time_rows"
         ],
         "title": "AccountingRead",
         "type": "object"
@@ -5559,6 +5581,27 @@
                 "type": "null"
               }
             ]
+          },
+          "excel_time_rows": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excel Time Rows"
           },
           "filename": {
             "title": "Filename",
@@ -18458,6 +18501,27 @@
               }
             ]
           },
+          "excel_time_rows": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excel Time Rows"
+          },
           "file_id": {
             "anyOf": [
               {
@@ -18521,6 +18585,7 @@
           "resolution_status",
           "skipped_measurements",
           "warnings",
+          "excel_time_rows",
           "destination"
         ],
         "title": "IngestionResult",
@@ -42988,6 +43053,27 @@
           "active": {
             "title": "Active",
             "type": "integer"
+          },
+          "excel_time_rows": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excel Time Rows"
           },
           "failures": {
             "items": {

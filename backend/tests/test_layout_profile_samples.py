@@ -80,7 +80,7 @@ def test_a_timeseries_profile_has_no_sample_code_or_analyte_column(find, columns
 def test_each_analyte_cell_is_a_row_with_its_sample_time_and_unit():
     data = b"Sample,Time (h),Glucose (g/L),Lactate,Note\nS1,0,5.1,0.2,ok\nS2,24.5,4.0,,late\n"
 
-    rows = read_samples(data, _samples(*PLATE), timezone=None)
+    rows = read_samples(data, _samples(*PLATE), timezone=None).rows
 
     assert [
         (r.row_number, r.sample_code, r.sample_time_hours, r.analyte, r.value, r.unit) for r in rows
@@ -110,7 +110,7 @@ def test_a_samples_profile_reads_repeat_identity_for_each_analyte_cell():
         b"Sample,Time,Glucose,Aliquot,Injection,Repeat\nS10,10,5.0,A,I1,1\nS10,10,5.4,A,I2,2\n",
         layout,
         timezone=None,
-    )
+    ).rows
     assert [(r.value, r.aliquot, r.injection, r.repeat_ordinal) for r in rows] == [
         (5.0, "A", "I1", 1),
         (5.4, "A", "I2", 2),
@@ -126,7 +126,7 @@ def test_a_naive_sample_time_is_placed_in_the_declared_timezone():
 
     (row,) = read_samples(
         b"Sample,Taken,VCD\nA,3/21/2022 16:56,0.75\n", layout, timezone="Europe/Berlin"
-    )
+    ).rows
 
     assert (row.sample_ts_utc, row.sample_ts_raw, row.timestamp_timezone, row.unit) == (
         datetime(2022, 3, 21, 15, 56, tzinfo=UTC),
@@ -144,7 +144,7 @@ def test_a_units_row_states_an_analyte_unit():
         units="row_below_header",
     )
 
-    (row,) = read_samples(b"Sample,Time,Gln\n,h,[mM]\nS1,1,0.56\n", layout, timezone=None)
+    (row,) = read_samples(b"Sample,Time,Gln\n,h,[mM]\nS1,1,0.56\n", layout, timezone=None).rows
 
     assert (row.row_number, row.unit) == (3, "mM")
 
@@ -158,7 +158,7 @@ def test_a_series_select_reads_only_the_selected_vessel():
 
     rows = read_samples(
         b"Reactor,Sample,Time (h),VCD\nR1,S1,0,1\nR2,S2,0,2\n", layout, timezone=None
-    )
+    ).rows
 
     assert [(row.sample_code, row.value) for row in rows] == [("S1", 1.0)]
 
@@ -196,7 +196,7 @@ def test_an_analyte_cell_with_a_leading_sign_reads_as_a_censored_bound():
         "S3;2;4,5;;\n"
     ).encode()
 
-    rows = read_samples(data, layout, timezone=None)
+    rows = read_samples(data, layout, timezone=None).rows
 
     assert [(r.sample_code, r.analyte, r.value, r.censoring) for r in rows] == [
         ("S1", "glucose", 0.5, "left"),
@@ -276,7 +276,7 @@ def test_a_samples_sheet_reads_its_typed_cells_and_refuses_at_a_sheet_cell():
 
     with pytest.raises(LayoutRefusal) as caught:
         read_samples(one_sheet(rows), layout, timezone=None)
-    read = read_samples(one_sheet(rows[:3]), layout, timezone=None)
+    read = read_samples(one_sheet(rows[:3]), layout, timezone=None).rows
 
     assert [
         (r.row_number, r.sample_code, r.sample_time_hours, r.analyte, r.value) for r in read
@@ -320,7 +320,7 @@ def _sheet_samples(rows, **fields):
     sheet = one_sheet([list(PLATE[0]), *rows])
     return [
         (r.row_number, r.sample_code, r.analyte, r.value)
-        for r in read_samples(sheet, layout, timezone=None)
+        for r in read_samples(sheet, layout, timezone=None).rows
     ]
 
 
@@ -328,7 +328,7 @@ def test_a_text_sheet_cell_states_a_bound_and_a_typed_number_is_exact():
     layout = sheet_profile(*PLATE, target="samples")
     sheet = one_sheet([list(PLATE[0]), ["S1", 0, "<0.1", 0.2, None]])
 
-    rows = read_samples(sheet, layout, timezone=None)
+    rows = read_samples(sheet, layout, timezone=None).rows
 
     assert [(r.analyte, r.value, r.censoring) for r in rows] == [
         ("glucose", 0.1, "left"),

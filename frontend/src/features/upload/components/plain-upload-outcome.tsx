@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type React from 'react';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
@@ -122,6 +123,7 @@ export function UploadCompleteAlert({
             </div>
           </div>
         )}
+        <ExcelTimeNote rows={response.excel_time_rows} filename={response.filename} />
         <SourceProfileLine profile={profile} />
         <div className="mt-3">
           <Link to="/runs/$id" params={{ id: response.run_id }} className="font-medium underline">

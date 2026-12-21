@@ -23,12 +23,14 @@ export interface DestinationPlace {
 export type UploadCompletion = Pick<
   FileUploadResponse,
   | 'run_id'
+  | 'filename'
   | 'is_duplicate'
   | 'rows_processed'
   | 'columns_detected'
   | 'time_ranges'
   | 'resolution_status'
->;
+> &
+  Partial<Pick<NonNullable<IngestionJobDetail['result']>, 'excel_time_rows'>>;
 
 export interface QueuedUpload {
   job_id: string;

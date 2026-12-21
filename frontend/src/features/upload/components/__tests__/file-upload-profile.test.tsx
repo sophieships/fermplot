@@ -4,11 +4,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import {
   inspectionOf,
   previewAccounting,
   previewOf,
   stagedReceipt,
+  workbookInspection,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
   answerProfileCommands,
@@ -94,7 +96,7 @@ function inspection(overrides: Partial<SourceFileInspection>) {
   });
 }
 
-async function reviewLayout() {
+async function reviewLayout(filename = 'export.txt') {
   const client = createTestQueryClient();
   await renderAt(
     '/',
@@ -104,7 +106,7 @@ async function reviewLayout() {
   );
   const input = document.getElementById('file-browse-input') as HTMLInputElement;
   fireEvent.change(input, {
-    target: { files: [new File(['a,b\n1,2'], 'export.txt', { type: 'text/plain' })] },
+    target: { files: [new File(['a,b\n1,2'], filename, { type: 'text/plain' })] },
   });
   await act(async () => {});
   await act(async () => {
@@ -136,6 +138,41 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+
+it.each([true, false])(
+  'shows a single file-specific time note only for close Excel dates (close = %s)',
+  async (close) => {
+    const match = profileMatch('exact');
+    const filename = 'readings.xlsx';
+    const excel_time_rows: [number, number] | null = close ? [2, 3] : null;
+    sourceFiles.inspect.mockResolvedValue({ ...workbookInspection, matches: [match] });
+    answerProfileCommands(profiles, { target: 'timeseries' });
+    sourceFiles.preview.mockResolvedValue(
+      previewOf({ accounting: previewAccounting({ excel_time_rows }) })
+    );
+    plainUpload.mockResolvedValue({ ...accepted, filename, source_profile: match.profile });
+    readJob.mockResolvedValue(
+      ingestionJob({ status: 'completed', result: ingestionResult({ filename, excel_time_rows }) })
+    );
+
+    await reviewLayout(filename);
+    expect(screen.getByRole('region', { name: 'Readings' })).toBeVisible();
+    const note = /less than 1 millisecond apart/;
+    expect(screen.queryAllByText(note)).toHaveLength(close ? 1 : 0);
+    if (close) expect(screen.getByText(note)).toHaveTextContent('Rows 2 and 3');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+
+    expect(screen.getByText('Ingestion complete')).toBeVisible();
+    expect(screen.queryAllByText(note)).toHaveLength(close ? 1 : 0);
+    if (close) {
+      expect(screen.getByText(note)).toHaveTextContent('Rows 2 and 3 in readings.xlsx');
+      expect(screen.getByText(note)).toHaveTextContent('CSV or ISO-8601 text');
+    }
+  }
+);
 
 it('queues a staged file under the profile it matches exactly and names it', async () => {
   const match = profileMatch('exact');

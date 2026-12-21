@@ -396,6 +396,7 @@ export function previewAccounting(
     unread_sample: [],
     sheet: null,
     date_epoch: null,
+    excel_time_rows: null,
     hidden_columns: null,
     hidden_rows: null,
     sheet_hidden: null,

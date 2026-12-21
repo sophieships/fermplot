@@ -306,6 +306,63 @@ describe('BatchView planning', () => {
 });
 
 describe('BatchView ingest', () => {
+  it('names only the workbook with close Excel timestamps in a mixed batch', async () => {
+    const read = batchRead({
+      ingested: 2,
+      files: [
+        batchFile(0, { status: 'ingested', filename: 'ordinary.xlsx' }),
+        batchFile(1, { status: 'ingested', filename: 'burst.xlsx', excel_time_rows: [7, 9] }),
+      ],
+    });
+    files.ingestBatch.mockResolvedValue(read);
+    files.readBatch.mockResolvedValue(read);
+    await open([], { batchId: BATCH });
+
+    const note = await screen.findByText(/less than 1 millisecond apart/);
+    expect(note).toHaveTextContent('Rows 7 and 9 in burst.xlsx');
+    expect(note).toHaveTextContent('CSV or ISO-8601 text');
+    expect(screen.queryByRole('list', { name: 'Reasons' })).toBeNull();
+  });
+
+  it('keeps recovery and failure controls above paged Excel rows for a large batch', async () => {
+    const code = 'value_not_numeric';
+    const workbooks = Array.from({ length: 998 }, (_, i) =>
+      batchFile(i, {
+        status: 'ingested',
+        filename: `burst-${i + 1}.xlsx`,
+        excel_time_rows: [i + 2, i + 3],
+      })
+    );
+    files.ingestBatch.mockRejectedValueOnce(new Error('Step interrupted'));
+    files.readBatch.mockResolvedValue(
+      batchRead({
+        ingested: 998,
+        failed: 1,
+        pending: 1,
+        reasons: [{ status: 'failed', code, count: 1 }],
+        files: [
+          ...workbooks,
+          batchFile(998, { reason: { code, message: null, row: 4, column: 'B', cell: 'n/a' } }),
+          batchFile(999, { status: 'pending' }),
+        ],
+      })
+    );
+    await open([], { batchId: BATCH });
+
+    const heading = await screen.findByRole('heading', { name: /less than 1 millisecond apart/ });
+    expect(screen.getByText('Step interrupted')).toAppearBefore(heading);
+    expect(screen.getByRole('button', { name: 'Resume' })).toAppearBefore(heading);
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toAppearBefore(heading);
+    expect(screen.getByRole('list', { name: 'Reasons' })).toAppearBefore(heading);
+    expect(screen.getByText(/CSV or ISO-8601 text/)).toBeVisible();
+    const list = within(screen.getByRole('list', { name: 'Affected files' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(50);
+    const next = screen.getByRole('button', { name: 'Next' });
+    for (let page = 1; page < 20; page++) fireEvent.click(next);
+    expect(next).toBeDisabled();
+    expect(list.getByText('burst-998.xlsx').parentElement).toHaveTextContent('Rows 999 and 1000');
+  });
+
   it('retries a lost plan under its key through a rate limit, then steps until nothing is pending', async () => {
     files.planBatch.mockRejectedValueOnce(new NetworkError('Response lost'));
     files.planBatch.mockRejectedValueOnce(new APIError(429, 'Too Many Requests', {}));

@@ -297,6 +297,9 @@ class _Execution:
         name = self.find[position] if tag is None else tag
         if isinstance(when, ParsedTimestamp):
             first = self.first_at_instant.setdefault((name, when.utc), index)
+            context = {}
+            if isinstance(self.table, SheetTable):
+                context = self.table.timestamp_context(index, time_position, first)
             if first != index:
                 raise self._refuse(
                     DUPLICATE_TIMESTAMP_CODE,
@@ -309,6 +312,7 @@ class _Execution:
                     channel=echo(name),
                     ts_utc=when.utc.isoformat(),
                     previous_row=first + 1,
+                    **context,
                 )
         if len(self.records) >= self.max_records:
             raise bound_refusal("records", self.max_records, len(self.records) + 1, row=index + 1)
@@ -459,27 +463,18 @@ def execute(
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
 ) -> ParseResult:
-    """Read an export under a layout profile into raw records, or refuse it whole.
+    """Read all raw records or refuse the file, naming the rule and the cell.
 
     Args:
-        data: The file's bytes.
-        profile: The validated layout profile.
-        timezone: The upload's IANA zone, which places naive timestamps.
-        origin_ts_utc: The run's origin, if one is known.
-        origin_kind: Whether that origin was declared or derived.
-        max_records: The most records the file may yield before it is refused.
-
-    Returns:
-        A successful result with finite and unavailable readings, or a failure whose
-        ``error_code`` names the rule and whose ``error_context`` names the cell.
+        data: File bytes.
+        profile: Validated layout.
+        timezone: IANA zone for naive timestamps.
+        origin_ts_utc: Run origin, if known.
+        origin_kind: Whether the origin was declared or derived.
+        max_records: Maximum readings before refusal.
     """
     try:
-        execution = _Execution(
-            profile,
-            read_file(data, profile),
-            timezone,
-            max_records,
-        )
+        execution = _Execution(profile, read_file(data, profile), timezone, max_records)
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

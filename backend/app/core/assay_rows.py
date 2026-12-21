@@ -94,6 +94,7 @@ class AssayRead:
     columns: tuple[str, ...]
     rows: list[ParsedAssayRow]
     repeat_fields: tuple[str, ...] = ()
+    excel_time_rows: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,7 @@ class AssayParseResult:
     rows: tuple[ParsedAssayRow, ...]
     original_columns: tuple[str, ...]
     checksum: str
+    excel_time_rows: tuple[int, int] | None = None
 
     def __iter__(self) -> Iterator[ParsedAssayRow]:
         """Iterate rows for compatibility with row-oriented consumers."""

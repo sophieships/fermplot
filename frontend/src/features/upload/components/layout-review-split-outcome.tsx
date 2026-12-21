@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
 import { StatusUnavailable } from '@/components/status-unavailable';
@@ -30,10 +31,11 @@ export function SplitOutcome({ outcome }: { outcome: LayoutSplit['outcome'] }) {
       fetching={outcome.isFetching}
     />
   );
-  const { series, failures, active } = outcome.data;
+  const { series, failures, active, filename, excel_time_rows } = outcome.data;
   return (
     <div className="space-y-4">
       {unavailable}
+      {active === 0 && <ExcelTimeNote rows={excel_time_rows} filename={filename ?? undefined} />}
       {active > 0 && (
         <p role="status" className="text-muted-foreground text-sm">
           {active} of {series.length} series still ingesting…
