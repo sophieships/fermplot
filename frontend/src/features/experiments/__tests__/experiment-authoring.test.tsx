@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/__tests__/test-utils';
+import { useExperiment } from '@/hooks/use-experiment';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
@@ -49,6 +50,11 @@ const experiment: ExperimentDetail = experimentFixture({
   name: 'Feed study',
   experiment_type: 'optimization',
 });
+const owner = {
+  membership_id: 'aaaaaaaa-1111-4222-8333-444444444444',
+  display_name: 'Alex',
+  is_active: true,
+};
 const receipt: ExperimentReceipt = {
   receipt_id: id,
   operation: 'experiment.create',
@@ -145,7 +151,8 @@ describe('Experiment metadata authoring', () => {
     expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
   });
 
-  it('preserves a stale draft and requires review of the latest revision', async () => {
+  it('keeps reviewed edits and adopts untouched fields from the latest revision', async () => {
+    const predecessorId = 'bbbbbbbb-1111-4222-8333-444444444444';
     vi.mocked(experimentsAPI.update)
       .mockRejectedValueOnce(new APIError(412, 'Precondition failed'))
       .mockResolvedValue({
@@ -156,6 +163,11 @@ describe('Experiment metadata authoring', () => {
     vi.mocked(experimentsAPI.get).mockResolvedValue({
       ...experiment,
       name: 'Remote title',
+      objective: 'Compare strategies',
+      owner_membership_id: owner.membership_id,
+      owner: { ...owner, is_active: false },
+      predecessor_id: predecessorId,
+      predecessor: { id: predecessorId, name: 'Earlier study', status: 'completed' },
       record_revision: '2',
     });
     await renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
@@ -170,17 +182,87 @@ describe('Experiment metadata authoring', () => {
     expect(within(latestFields).getByText('Experiment type')).toBeInTheDocument();
     expect(within(latestFields).getByText('Owner membership ID')).toBeInTheDocument();
     expect(screen.getByLabelText(/Name/)).toHaveValue('My draft');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await user.type(screen.getByLabelText('Description'), 'Added during review');
     await user.click(
       screen.getByRole('button', {
         name: 'Use latest revision and keep my draft',
       })
     );
+    expect(screen.getByLabelText('Objective')).toHaveValue('Compare strategies');
+    expect(screen.getByText('Alex (inactive)')).toBeVisible();
+    expect(screen.getByText('Earlier study')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(experimentsAPI.update).toHaveBeenCalledTimes(2));
     const calls = vi.mocked(experimentsAPI.update).mock.calls;
     expect(calls[0][3]).toBe('1');
+    expect(calls[1][1]).toEqual({ name: 'My draft', description: 'Added during review' });
     expect(calls[1][3]).toBe('2');
     expect(calls[0][2]).not.toBe(calls[1][2]);
+  });
+
+  it('drops a reverted edit and preserves explicit clears during conflict review', async () => {
+    const initial = {
+      ...experiment,
+      owner,
+      owner_membership_id: owner.membership_id,
+      program: 'A',
+    };
+    vi.mocked(experimentsAPI.update)
+      .mockRejectedValueOnce(new APIError(412, 'Precondition failed'))
+      .mockResolvedValue(receipt);
+    vi.mocked(experimentsAPI.get).mockResolvedValue({
+      ...initial,
+      name: 'Remote title',
+      record_revision: '2',
+    });
+    await renderWithProviders(<ExperimentAuthoring experiment={initial} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    const name = screen.getByLabelText(/Name/);
+    await user.type(name, ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
+    await user.clear(name);
+    await user.type(name, 'Feed study ');
+    await user.click(screen.getByRole('button', { name: 'Clear owner' }));
+    await user.click(screen.getByRole('button', { name: 'Clear program' }));
+    await user.click(screen.getByRole('button', { name: 'Use latest revision and keep my draft' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(vi.mocked(experimentsAPI.update).mock.calls[1][1]).toEqual({
+      owner_membership_id: null,
+      program: null,
+    });
+  });
+
+  it('keeps the draft visible when conflict review loads a completed experiment', async () => {
+    function Editor() {
+      const { data } = useExperiment(id);
+      return data ? <ExperimentAuthoring experiment={data} /> : null;
+    }
+    vi.mocked(experimentsAPI.get)
+      .mockResolvedValueOnce(experiment)
+      .mockResolvedValue({
+        ...experiment,
+        status: 'completed',
+        editable: false,
+        record_revision: '2',
+      });
+    vi.mocked(experimentsAPI.update).mockRejectedValueOnce(
+      new APIError(412, 'Precondition failed')
+    );
+    await renderWithProviders(<Editor />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit metadata' }));
+    await user.type(screen.getByLabelText(/Name/), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
+
+    expect(await screen.findByText('Experiment metadata is read-only.')).toBeVisible();
+    expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study revised');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Completed experiment metadata is read-only.')).toBeVisible();
   });
 
   it.each(['__proto__', 'paused'])(
