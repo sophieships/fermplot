@@ -1,6 +1,7 @@
 """Load, render and retain an Effects artifact."""
 
 from dataclasses import dataclass, replace
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -13,7 +14,7 @@ from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.auth import Principal
 from app.schemas.effects_artifacts import EffectsPreviewPayload, EffectsSpec
 from app.schemas.prepared_study import PreparedSelection
-from app.schemas.study_effects import EffectsFit
+from app.schemas.study_effects import EffectsFit, ResponseEffects
 from app.services.artifact_preparation import (
     ArtifactEvidence,
     PreparedArtifact,
@@ -36,6 +37,24 @@ class LoadedEffectsArtifact:
     spec: EffectsSpec
     selection: PreparedSelection
     inputs: EffectsInputs
+
+    def factor_version_ids(self, response: ResponseEffects) -> dict[str, UUID]:
+        """Match fit names to unambiguous planned versions consumed by the fitted units."""
+        if not isinstance(response.fit, EffectsFit):
+            return {}
+        runs = {run_id for unit in response.fit.units for run_id in unit.run_ids}
+        versions: dict[UUID, set[UUID]] = {}
+        for row in self.inputs.study.rows:
+            if row.id not in runs or row.unit is None:
+                continue
+            for item in row.unit.conditions:
+                if item.kind == "planned":
+                    versions.setdefault(item.factor_id, set()).add(item.factor_version_id)
+        return {
+            factor.name: next(iter(ids))
+            for factor in self.inputs.factors
+            if len(ids := versions.get(factor.id, set())) == 1
+        }
 
 
 def load_effects_artifact(
@@ -94,15 +113,19 @@ def render_effects_artifact(loaded: LoadedEffectsArtifact) -> ArtifactEvidence:
         },
         *response_edges(study.experiment_id, pinned),
     ]
+    manifest = prepared_manifest(
+        study.model_copy(update={"selection": loaded.selection})
+        if not isinstance(response.fit, EffectsFit) or not response.fit.candidates
+        else study,
+        cells,
+    )
+    manifest["selection"]["effects_factor_version_ids"] = {
+        name: str(key) for name, key in loaded.factor_version_ids(response).items()
+    }
     return (
         payload.model_dump(mode="json"),
         edges,
-        prepared_manifest(
-            study.model_copy(update={"selection": loaded.selection})
-            if not isinstance(response.fit, EffectsFit) or not response.fit.candidates
-            else study,
-            cells,
-        ),
+        manifest,
         {"warnings": [], "cells": cells, "effects": effects},
     )
 

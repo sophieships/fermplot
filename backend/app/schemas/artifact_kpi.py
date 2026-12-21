@@ -3,9 +3,9 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
+from pydantic import ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
-from app.schemas.common import Closed, FiniteFloat
+from app.schemas.common import Closed, FiniteFloat, SerializedFields, allow_omitted_response_fields
 from app.schemas.prepared_study import SampleRole
 
 KpiStatistic = Literal[
@@ -31,6 +31,10 @@ class KpiContributor(Closed):
     stored payload hash still holds.
     """
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("run_label", "sample_role", "block_label")
+    )
+
     run_id: UUID
     run_label: str | None = None
     sample_role: SampleRole | None = None
@@ -41,7 +45,7 @@ class KpiContributor(Closed):
     input_manifest_id: UUID
 
     @model_serializer(mode="wrap")
-    def _omit_uncaptured(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+    def _omit_uncaptured(self, handler: SerializerFunctionWrapHandler) -> SerializedFields:
         data: dict[str, object] = handler(self)
         for name in ("run_label", "sample_role", "block_label"):
             if name not in self.model_fields_set:

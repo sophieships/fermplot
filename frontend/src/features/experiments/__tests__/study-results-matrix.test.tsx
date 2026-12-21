@@ -146,6 +146,17 @@ function render() {
   return renderWithProviders(<StudyResults experiment={experiment} active />);
 }
 
+it('offers draft review when the Results tab becomes active', async () => {
+  const user = userEvent.setup();
+  const view = await renderWithProviders(<StudyResults experiment={experiment} active={false} />);
+  const trigger = { name: 'Open analysis draft' };
+  expect(screen.queryByRole('button', trigger)).not.toBeInTheDocument();
+
+  view.rerender(<StudyResults experiment={experiment} active />);
+  await user.click(await screen.findByRole('button', trigger));
+  expect(screen.getByLabelText(/Analysis draft/)).toBeEnabled();
+});
+
 describe('Prepared results matrix', () => {
   it('reads the server default selection and renders the retained value with its output unit', async () => {
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(

@@ -40,6 +40,10 @@ def missing_artifact_target(case, response, study, identifiers):
             parameter = absent_paths[key]
             if (case.path_parameters or {}).get(parameter) == identifiers[parameter][1]:
                 return True
+        if key == "POST /api/artifacts/review" and isinstance(case.body, dict):
+            if identity := case.body.get("materialization_id"):
+                with Session(study.engine) as db:
+                    return db.get(ArtifactMaterialization, UUID(identity)) is None
         if key == "GET /api/artifact-materialization-requests":
             artifact_id = (case.query or {}).get("artifact_id")
             if artifact_id is not None:

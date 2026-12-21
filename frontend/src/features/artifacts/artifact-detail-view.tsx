@@ -15,6 +15,7 @@ import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts'
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
+import { dynamic } from '@/lib/dynamic';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import {
   DEFAULT_RENDER_TIME_ZONE,
@@ -40,6 +41,15 @@ import { type ArtifactCommandReceipt, useArtifactCommand } from './hooks/use-art
 import { isOpenRequest, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useReviewedRevision } from './hooks/use-reviewed-revision';
 import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
+
+const CheckResult = dynamic(
+  () => import('@/features/experiments/index').then(({ CheckResult }) => CheckResult),
+  {
+    loading: () => <Skeleton className="h-8 w-36" />,
+  }
+);
+
+const PlannedSelection = z.object({ condition_kind: z.literal('planned') });
 
 const DETAIL_RENDER: EvidenceRenderOptions = {
   width: 880,
@@ -81,6 +91,12 @@ function SavedEvidence({
 
   return (
     <div className="space-y-4">
+      {materialization.input_manifest.selection.cohort_complete === true &&
+        (materialization.payload.kind === 'effects:v1' ||
+          (materialization.payload.kind === 'kpi:v1' &&
+            Array.isArray(materialization.payload.treatments) &&
+            PlannedSelection.safeParse(materialization.input_manifest.selection.selection)
+              .success)) && <CheckResult key={materialization.id} saved={materialization} />}
       <ArtifactEvidence
         rendering={rendered.rendering}
         render={DETAIL_RENDER}
