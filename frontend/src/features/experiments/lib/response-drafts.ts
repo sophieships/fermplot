@@ -147,7 +147,7 @@ export function moveDraft(
   return next.map((row, order) => ({ ...row, position: String(order + 1) }));
 }
 
-function changedSpec(
+export function changedSpec(
   draft: ResponseDraft,
   metrics: readonly MetricChoice[],
   balanceMethods: readonly BalanceMethodOption[],

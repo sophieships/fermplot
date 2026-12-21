@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,17 +14,20 @@ import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membersh
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { experimentEtag } from '@/lib/api/entity-tag';
+import { isAccessRefusal } from '@/lib/api/errors';
 import { textareaClass } from '@/lib/textarea-class';
 import {
   type ExecutionUnassign,
   ExecutionUnassignSchema,
 } from '@/lib/validation/experiment-membership.schema';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { type MembershipReview, readMembershipReview } from '../hooks/use-binding-reads';
 import { useStudyCommand } from '../hooks/use-study-command';
+import { readBoundChecks } from '../hooks/use-study-unit-selection';
 import { runBindingLabel } from '../lib/binding-drafts';
 import { BindingReview } from './binding-review';
-import { DesignCommandFeedback } from './design-controls';
+import { DesignCommandFeedback, DesignUnavailable } from './design-controls';
 
 export function ExperimentRunUnassign({
   experiment,
@@ -45,6 +50,7 @@ export function ExperimentRunUnassign({
   const [open, setOpen] = useState(true),
     [reason, setReason] = useState('');
   const [etag] = useState(experimentEtag(experiment));
+  const { scopeKey } = useCurrentUser();
   const onDenied = useCallback(() => {
     setOpen(false);
     setReason('');
@@ -57,6 +63,21 @@ export function ExperimentRunUnassign({
     readLatest: (signal) => readMembershipReview(experiment.id, [{ run, unit: null }], signal),
     onDenied,
   });
+  const checks = useQuery({
+    queryKey: [
+      'experiment',
+      scopeKey,
+      experiment.id,
+      'design',
+      'bound-check',
+      run.id,
+      command.latest?.etag ?? etag,
+    ],
+    queryFn: ({ signal }) => readBoundChecks(experiment.id, [run.id], signal),
+    enabled: open && !command.pending,
+    retry: false,
+  });
+  const checking = !command.pending && (!checks.data || checks.isFetching || Boolean(checks.error));
   useEffect(() => onPendingChange(Boolean(command.pending)), [command.pending, onPendingChange]);
   function close() {
     command.close();
@@ -64,7 +85,7 @@ export function ExperimentRunUnassign({
     if (!command.pending) onClose();
   }
   async function save() {
-    if (readOnlyReason) return;
+    if (readOnlyReason || checking) return;
     const parsed = ExecutionUnassignSchema.safeParse({ reason });
     if (!parsed.success) {
       command.localErrors(parsed.error.issues.map((issue) => issue.message));
@@ -80,11 +101,14 @@ export function ExperimentRunUnassign({
   const current = command.latest?.data.runs[0]?.run;
   const canAccept =
     !readOnlyReason &&
+    !checking &&
+    checks.data?.etag === command.latest?.etag &&
     Boolean(current) &&
     isExperimentEditable(command.latest?.data.experiment) &&
     current?.status !== 'running' &&
     current?.status !== 'archived' &&
     (current?.experiment_id === null || current?.experiment_id === experiment.id);
+  if (isAccessRefusal(checks.error)) return <DesignUnavailable onDenied={onDenied} />;
   return (
     <>
       <Dialog
@@ -116,6 +140,17 @@ export function ExperimentRunUnassign({
               void save();
             }}
           >
+            {checks.error ? (
+              <LoadError error={checks.error} onRetry={() => void checks.refetch()} />
+            ) : checking ? (
+              <p role="status">Checking the assignment…</p>
+            ) : (
+              checks.data?.data.includes(run.id) && (
+                <p className="text-sm text-warning">
+                  Unassigning this run permanently closes its prediction check.
+                </p>
+              )
+            )}
             <fieldset
               disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
               className="space-y-2"
@@ -140,7 +175,7 @@ export function ExperimentRunUnassign({
               </Button>
               <Button
                 type="submit"
-                disabled={command.busy || command.conflict || Boolean(readOnlyReason)}
+                disabled={command.busy || command.conflict || checking || Boolean(readOnlyReason)}
               >
                 {command.busy
                   ? 'Unassigning…'
