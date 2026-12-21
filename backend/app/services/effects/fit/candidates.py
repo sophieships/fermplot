@@ -105,10 +105,9 @@ def _limit_payload(
     else:
         prediction = limited.predict(optimum["coded"], block=block)
     verdict = response_limit_verdict(limit, prediction)
-    unsupported = (
-        block is not None
-        and prediction is not None
-        and prediction["support"]["status"] not in ("tested", "untested")
+    unsupported = prediction is not None and prediction["support"]["status"] not in (
+        "tested",
+        "untested",
     )
     return EffectsCandidateLimit(
         response_id=response.response_id,
@@ -180,10 +179,10 @@ def report_candidates(
 
     design = predictor.design
     blocks = design.variables[0] if design.blocked else (None,)
-    unsuccessful = []
+    unlabeled = design.blocked and None in blocks
+    unsuccessful: list[str] = []
     for block in blocks:
-        if design.blocked and not predictor.has_execution_block(block):
-            unsuccessful.append(block)
+        if design.blocked and block is None:
             continue
         optima = search_optima(
             design,
@@ -194,7 +193,7 @@ def report_candidates(
             limits=constraints,
             block=block,
         )
-        if not optima:
+        if not optima and block is not None:
             unsuccessful.append(block)
         for optimum in optima.values():
             fit.candidates.append(
@@ -216,15 +215,15 @@ def report_candidates(
                     on_box_face=optimum["on_box_face"],
                 )
             )
-    if unsuccessful and (constraints or design.blocked):
+    if unlabeled or unsuccessful or (constraints and not fit.candidates):
         response = _candidate_refused(
             response,
             fit,
             EffectsCandidateRefusal(
-                reason="no_feasible_setting",
+                reason="execution_block_required" if unlabeled else "no_feasible_setting",
                 limited_response_ids=list(limits),
                 response_labels=[item.label for item in limited] if constraints else [],
-                blocks=unsuccessful if design.blocked else [],
+                blocks=unsuccessful,
             ),
         )
     if fit.candidates:

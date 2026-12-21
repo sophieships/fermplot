@@ -38,20 +38,20 @@ class EffectsPredictionSupport(ClosedStrict):
 
 
 class EffectsPointPrediction(ClosedStrict):
-    """Prediction and bounds for one new run on the reported response scale."""
+    """Fitted mean and support on the reported response scale."""
 
     estimate: FiniteFloat
     confidence: Annotated[Bounds, NotAChoice("Reports the interval for the fitted mean.")]
-    prediction: Bounds
-    one_sided: Bounds
     support: EffectsPredictionSupport
-    runs: Annotated[Literal[1], NotAChoice("Evaluates one new independent unit.")]
 
 
 @choice_bearing()
 class EffectsCandidatePrediction(EffectsPointPrediction):
     """Prediction and bounds for a candidate in its execution block."""
 
+    prediction: Bounds
+    one_sided: Bounds
+    runs: Annotated[Literal[1], NotAChoice("Evaluates one new independent unit.")]
     block: Annotated[str | None, NotAChoice("Names the execution block for a blocked fit.")]
 
 
@@ -89,20 +89,21 @@ class EffectsCandidateRefusal(ClosedStrict):
 
     reason: Annotated[
         Literal[
+            "execution_block_required",
             "limited_response_not_fitted",
             "no_feasible_setting",
             "prediction_interval_too_wide",
             "split_plot_candidate_search",
         ],
-        NotAChoice("Reports why the constrained search found no candidate."),
+        NotAChoice("Reports why a candidate is unavailable."),
     ]
     response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
     limited_response_ids: Annotated[
         list[UUID], NotAChoice("Identifies every response to check at a manually entered setting.")
     ] = Field(default_factory=list, exclude_if=lambda value: not value)
-    blocks: Annotated[
-        list[str | None], NotAChoice("Identifies the blocks without a candidate.")
-    ] = Field(default_factory=list, exclude_if=lambda value: not value)
+    blocks: Annotated[list[str], NotAChoice("Identifies named blocks where the search failed.")] = (
+        Field(default_factory=list, exclude_if=lambda value: not value)
+    )
 
 
 @choice_bearing()

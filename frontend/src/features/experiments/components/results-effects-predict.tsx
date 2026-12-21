@@ -55,8 +55,8 @@ function PredictionResult({
             {confidence} confidence interval for the mean ·{' '}
             {boundsText(prediction.confidence, unit)}
           </p>
-          {limit?.bounds === null ? (
-            <p>Choose a block to check the limit for one new run.</p>
+          {prediction.prediction === null ? (
+            <p>Choose a block to predict one new run.</p>
           ) : (
             <p>
               {confidence} prediction interval for one new run ·{' '}

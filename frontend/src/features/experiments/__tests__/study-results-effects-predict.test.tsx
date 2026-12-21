@@ -7,7 +7,7 @@ import { EffectsPredict } from '../components/results-effects-predict';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('shows a block average without a one-run limit verdict', async () => {
+it.each([true, false])('withholds run bounds for block averages (limit %s)', async (limited) => {
   const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
   const [response] = responses;
   const fetchMock = vi.fn<typeof fetch>(async () =>
@@ -20,10 +20,10 @@ it('shows a block average without a one-run limit verdict', async () => {
         natural: { Temperature: '32', IPTG: '0.5' },
         estimate: 6.8,
         confidence: [6.4, 7.3],
-        prediction: [5.1, 8.6],
-        one_sided: [5.5, 8.2],
+        prediction: null,
+        one_sided: null,
         block: 'Average of blocks',
-        runs: 1,
+        runs: null,
         support: {
           status: 'untested',
           message: 'Within tested ranges. Combination untested.',
@@ -31,7 +31,7 @@ it('shows a block average without a one-run limit verdict', async () => {
           max_leverage: 0.58,
         },
       },
-      limit: { lower: null, upper: 8.3, verdict: 'unknown', bounds: null },
+      limit: limited ? { lower: null, upper: 8.3, verdict: 'unknown', bounds: null } : null,
       blocks_differ: null,
     })
   );
@@ -53,8 +53,9 @@ it('shows a block average without a one-run limit verdict', async () => {
 
   expect(await form.findByText('Within tested ranges. Combination untested.')).toBeVisible();
   expect(form.getByText('95% confidence interval for the mean · 6.4 to 7.3 g/L')).toBeVisible();
-  expect(form.getByText('Choose a block to check the limit for one new run.')).toBeVisible();
+  expect(form.getByText('Choose a block to predict one new run.')).toBeVisible();
   expect(form.queryByText(/prediction interval for one new run/)).toBeNull();
+  expect(form.queryByText(/each limit at/)).toBeNull();
   const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
   expect(url.pathname).toBe(`/api/experiments/${experimentId}/effects/prediction`);
   expect(url.searchParams.get('response_id')).toBe(response.response_id);
@@ -62,6 +63,23 @@ it('shows a block average without a one-run limit verdict', async () => {
     `${factorIds.Temperature}:32`,
     `${factorIds.IPTG}:0.5`,
   ]);
+  expect(url.searchParams.has('block')).toBe(false);
+});
+
+it('omits the block selector and block parameter for a fit without a block term', async () => {
+  const [response] = effectsPayload.responses;
+  const fit = structuredClone(response.fit!);
+  fit.terms = fit.terms.filter((term) => term.factors.length > 0);
+  fit.design_points = fit.design_points.map((point) => ({ ...point, block: null }));
+  const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  expect(form.queryByRole('combobox', { name: 'Block' })).toBeNull();
+  await userEvent.click(form.getByRole('button', { name: 'Predict' }));
+  const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
   expect(url.searchParams.has('block')).toBe(false);
 });
 
