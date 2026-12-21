@@ -104,7 +104,7 @@ def ensure_analysis_plan(
     if current is not None:
         if control_change is None:
             return current
-        return _append_revision(
+        return stage_plan_revision(
             db,
             current,
             AnalysisPlanRevise(document=analysis_plan_document(current)),
@@ -144,7 +144,11 @@ class AnalysisPlanUpdate:
 
 
 def read_analysis_plan_update(
-    db: Session, experiment: Experiment, body: AnalysisPlanRevise
+    db: Session,
+    experiment: Experiment,
+    body: AnalysisPlanRevise,
+    *,
+    design_scope: RevisionCaptureScope | None = None,
 ) -> AnalysisPlanUpdate | None:
     """Validate a proposed revision and read its capture scope, or recognize a no-op."""
     if body.correction and not (body.correction_evidence or "").strip():
@@ -183,10 +187,11 @@ def read_analysis_plan_update(
         if current is not None
         else canonical_digest(_EMPTY_ANALYSIS_PLAN.model_dump(mode="json"), ARTIFACT_V1)
     )
-    if digest == before_digest and new_convention_id == pinned_id:
+    # A new run sheet changes the design even if every declaration stays the same.
+    if design_scope is None and digest == before_digest and new_convention_id == pinned_id:
         return None
 
-    scope = revision_capture_scope(
+    scope = design_scope or revision_capture_scope(
         db,
         experiment,
         before,
@@ -232,7 +237,7 @@ def revise_analysis_plan(
     new_version = (
         update.latest_convention.version if body.convention_version is not None else pinned_version
     )
-    revised = _append_revision(
+    revised = stage_plan_revision(
         db, current, body, change_id, RevisionEvidence(update.scope, captures), update
     )
     return publish_experiment_change(
@@ -258,7 +263,7 @@ def revise_analysis_plan(
     )
 
 
-def _append_revision(
+def stage_plan_revision(
     db: Session,
     current: ExperimentAnalysisPlanRevision,
     body: AnalysisPlanRevise,
@@ -266,6 +271,7 @@ def _append_revision(
     retained: RevisionEvidence,
     update: AnalysisPlanUpdate | None = None,
 ) -> ExperimentAnalysisPlanRevision:
+    """Seal declarations, prior captures and timing on the post-edit design."""
     evidence = retained.scope.evidence
     scales = (
         {key: item.scale for key, item in update.responses.items()}

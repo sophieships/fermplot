@@ -317,7 +317,30 @@ def edit_units(
 ) -> CommandResult:
     """Edit planned slots without assigning executions or inferring scientific roles."""
     experiment = _locked_experiment(db, context, experiment_id)
-    items = context.request.body["units"]
+    change_id = uuid4()
+    before, after = stage_units(
+        db, context, experiment, change_id, context.request.body["units"], capture
+    )
+    return publish_experiment_change(
+        db,
+        context,
+        experiment,
+        {"units": before},
+        {"units": after} if after else {},
+        change_id=change_id,
+    )
+
+
+def stage_units(
+    db: Session,
+    context: CommandContext,
+    experiment: Experiment,
+    change_id: UUID,
+    items: Sequence[Mapping[str, Any]],
+    capture: CaptureControl,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Stage units in request order within a single authored experiment change."""
+    experiment_id = experiment.id
     _unique_ids(items, "units")
     rows = _visible_rows(
         db,
@@ -425,16 +448,8 @@ def edit_units(
                 setattr(row, field, value)
             db.add(row)
             after[str(row.id)] = content
-    change_id = uuid4()
     if after:
         ensure_analysis_plan(
             db, experiment, context.request.operation, change_id=change_id, control_change=control
         )
-    return publish_experiment_change(
-        db,
-        context,
-        experiment,
-        {"units": before},
-        {"units": after} if after else {},
-        change_id=change_id,
-    )
+    return before, after
