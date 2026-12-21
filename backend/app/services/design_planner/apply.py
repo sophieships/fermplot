@@ -14,7 +14,9 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Experiment, ExperimentResponseDefinition, FactorDefinition
 from app.schemas.analysis_plans import AnalysisPlanRevise, AnalysisPlanV1
 from app.schemas.auth import Principal
-from app.schemas.design_planner import PlannerApply, PlannerPreview, PlannerProposal, PlannerRequest
+from app.schemas.design_adoption import PlannerApply, PlannerSelection, SizingApply
+from app.schemas.design_planner import PlannerDesign, PlannerPreview, PlannerRequest, PlannerRun
+from app.schemas.design_sizing import SizingRequest, SizingSelection
 from app.services.analysis_plan_capture_scope import design_capture_scope
 from app.services.analysis_plan_documents import analysis_plan_document
 from app.services.analysis_plans import (
@@ -26,6 +28,7 @@ from app.services.analysis_plans import (
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.command_transactions import InputsChanged
 from app.services.design_planner.preview import compare_designs, comparison_digest
+from app.services.design_planner.sizing import size_design, sizing_digest, sizing_selection
 from app.services.design_planner.snapshot import PlanningSnapshot, invalid_design, load_snapshot
 from app.services.effects.retained import (
     RevisionOutcomes,
@@ -44,13 +47,12 @@ from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog
 
 @dataclass(frozen=True, slots=True)
 class PreparedAdoption:
-    preview: PlannerPreview
-    proposal: PlannerProposal
+    preview: PlannerPreview | SizingSelection
     outcomes: RevisionOutcomes
 
 
 def check_design_references(
-    db: Session, workspace_id: UUID, experiment_id: UUID, request: PlannerRequest
+    db: Session, workspace_id: UUID, experiment_id: UUID, request: PlannerDesign
 ) -> None:
     visible_experiment(db, workspace_id, experiment_id)
     _visible_rows(
@@ -75,7 +77,7 @@ def _stale_review() -> Refusal:
 
 
 def _reload(
-    db: Session, experiment: Experiment, actor_id: UUID, request: PlannerRequest
+    db: Session, experiment: Experiment, actor_id: UUID, request: PlannerRequest | SizingRequest
 ) -> tuple[str, PlanningSnapshot]:
     try:
         return load_snapshot(db, experiment.workspace_id, experiment.id, request, actor_id)
@@ -90,7 +92,7 @@ def prepare_adoption(
     bind: Engine | Connection,
     actor: Principal,
     experiment_id: UUID,
-    command: PlannerApply,
+    command: PlannerApply | SizingApply,
     precondition: str | None,
     admit: Callable[[], None],
 ) -> PreparedAdoption:
@@ -103,16 +105,42 @@ def prepare_adoption(
         batches = load_revision_batches(
             db, experiment, design_capture_scope(db, experiment), admit, design_change=True
         )
-    preview = compare_designs(command.request, etag, inputs)
-    if preview.digest != command.digest:
+    if isinstance(command, SizingApply):
+        preview = sizing_selection(size_design(command.request, inputs), command.policy)
+        if preview is None:
+            raise _stale_review()
+    else:
+        preview = compare_designs(command.request, etag, inputs)
+    _checked_selection(command, preview, etag, inputs)
+    return PreparedAdoption(preview, batches.fit())
+
+
+def _checked_selection(
+    command: PlannerApply | SizingApply,
+    preview: PlannerPreview | SizingSelection,
+    etag: str,
+    inputs: PlanningSnapshot,
+) -> PlannerSelection | SizingSelection:
+    if isinstance(command, SizingApply):
+        assert isinstance(preview, SizingSelection)
+        if sizing_digest(preview, etag, inputs) != command.digest:
+            raise _stale_review()
+        return preview
+
+    assert isinstance(preview, PlannerPreview)
+    if comparison_digest(command.request, etag, inputs, preview.proposals) != command.digest:
         raise _stale_review()
     proposal = next((item for item in preview.proposals if item.key == command.key), None)
     if proposal is None or not proposal.full_rank():
         raise invalid_design("Select a scored sheet that separates all model terms.")
-    return PreparedAdoption(preview, proposal, batches.fit())
+    return PlannerSelection(
+        request=command.request,
+        proposal=proposal,
+        **preview.model_dump(exclude={"proposals", "digest"}),
+    )
 
 
-def _analysis_plan(previous: AnalysisPlanV1, request: PlannerRequest) -> AnalysisPlanV1:
+def _analysis_plan(previous: AnalysisPlanV1, request: PlannerDesign) -> AnalysisPlanV1:
     return AnalysisPlanV1.model_validate(
         {
             **previous.model_dump(),
@@ -129,11 +157,11 @@ def _stage_sheet(
     context: CommandContext,
     experiment: Experiment,
     change_id: UUID,
-    request: PlannerRequest,
-    sheet: PlannerProposal,
+    request: PlannerRequest | SizingRequest,
+    runs: list[PlannerRun],
     start: int,
 ) -> tuple[dict[str, object], dict[str, object]]:
-    if start + len(sheet.runs) - 1 > 2147483647:
+    if start + len(runs) - 1 > 2147483647:
         raise invalid_design("Move the last planned unit to a lower position first.")
     _, units = stage_units(
         db,
@@ -147,9 +175,9 @@ def _stage_sheet(
                 "sample_role": "treatment",
                 "design_role": "center_point" if run.center else "factorial",
                 "replicate_kind": "independent",
-                "block_label": request.block_label,
+                "block_label": request.block_label if isinstance(request, PlannerRequest) else None,
             }
-            for position, run in enumerate(sheet.runs, start)
+            for position, run in enumerate(runs, start)
         ],
         lambda _: None,
     )
@@ -161,7 +189,7 @@ def _stage_sheet(
         change_id,
         [
             axis.assignment(UUID(unit_id), run.settings[axis.factor_id]).model_dump(mode="json")
-            for unit_id, run in zip(units, sheet.runs, strict=True)
+            for unit_id, run in zip(units, runs, strict=True)
             for axis in request.all_factors()
         ],
         lambda _: None,
@@ -175,7 +203,7 @@ def apply_design(
     db: Session,
     context: CommandContext,
     experiment_id: UUID,
-    command: PlannerApply,
+    command: PlannerApply | SizingApply,
     prepared: PreparedAdoption,
 ) -> CommandResult:
     """Verify the full decision under the capture locks, then publish one experiment revision."""
@@ -191,8 +219,7 @@ def apply_design(
         fence_catalog_epoch(db, evidence["catalogue_epoch"])
     except (InputsChanged, CatalogueEpochChanged) as exc:
         raise _stale_review() from exc
-    if comparison_digest(request, etag, inputs, preview.proposals) != command.digest:
-        raise _stale_review()
+    selection = _checked_selection(command, preview, etag, inputs)
 
     current = current_analysis_plan(db, experiment)
     assert current is not None
@@ -200,7 +227,7 @@ def apply_design(
     body = AnalysisPlanRevise(document=plan, reason=command.reason)
     change_id = uuid4()
     units, assignments = _stage_sheet(
-        db, context, experiment, change_id, request, prepared.proposal, inputs.next_position
+        db, context, experiment, change_id, request, selection.proposal.runs, inputs.next_position
     )
     update = read_analysis_plan_update(db, experiment, body, design_scope=scope)
     assert update is not None
@@ -221,9 +248,7 @@ def apply_design(
             "units": units,
             "assignments": assignments,
             "decision": {
-                "request": request.model_dump(mode="json"),
-                "proposal": prepared.proposal.model_dump(mode="json"),
-                **preview.model_dump(mode="json", exclude={"proposals", "digest"}),
+                **selection.model_dump(mode="json"),
                 "preview_digest": command.digest,
                 "revision_id": str(revision.id),
                 "added_unit_ids": list(units),

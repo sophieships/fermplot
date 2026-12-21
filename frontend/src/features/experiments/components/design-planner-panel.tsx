@@ -124,7 +124,13 @@ function PlannerEditor({
     try {
       if ('goal' in request) {
         const { data, etag } = await sizeDesign(experiment.id, request, signal);
-        return etag === input.etag ? { sizing: data } : { changed: true };
+        if (
+          etag !== input.etag ||
+          data.inputs.analysis_scale !== request.analysis_scale ||
+          (data.inputs.response_id ?? null) !== (request.response_id ?? null)
+        )
+          return { changed: true };
+        return { sizing: data, etag };
       }
       const { data, etag } = await previewDesign(experiment.id, request, signal);
       const ids = new Set(planned.map((unit) => unit.id));
@@ -216,7 +222,7 @@ function PlannerEditor({
           {draft.sizing && <SizingAnnouncement sizing={result?.sizing} />}
           {adoption.pending && (
             <span className="text-xs" id={recoveryReason}>
-              Select “Recover adoption” above before comparing designs again.
+              Select “Recover adoption” above before planning again.
             </span>
           )}
           <Button
@@ -253,7 +259,13 @@ function PlannerEditor({
         />
       )}
       {result?.sizing && (
-        <SizingResults sizing={result.sizing} response={response} factors={factors} units={units} />
+        <SizingResults
+          sizing={result.sizing}
+          etag={result.etag}
+          adoption={canAdopt && active ? adoption : undefined}
+          factors={factors}
+          units={units}
+        />
       )}
     </section>
   );

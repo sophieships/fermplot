@@ -120,14 +120,6 @@ function runRole(
   return midpoint ? 'Non-center at midpoint' : 'Non-center';
 }
 
-export function OrderedSettings({
-  factors,
-  units,
-  ...props
-}: Omit<SheetProps, 'columns'> & { factors: Factor[]; units: DesignCatalogUnit[] }) {
-  return <SheetSettings {...props} columns={plannerColumns(factors, units)} />;
-}
-
 type SheetProps = {
   runs: DesignProposalPreview['proposals'][number]['runs'];
   columns: PlannerColumn[];

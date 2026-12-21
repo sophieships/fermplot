@@ -21,6 +21,12 @@ Reserve units consume capacity and contribute no information. Specify one
 `analysis_scale` (`raw` or natural `log`). Use that scale for all differences,
 widths and residual SDs. A log difference is the log of a ratio.
 
+To size a named response, also supply its active `response_id`. The server
+checks `analysis_scale` against the declared scale and returns
+`response_label` and `response_unit_symbol`. A mismatch gives
+`422 invalid_experiment_design`. An unknown, retired or foreign response
+gives `404 not_found`. Without a response, the supplied scale is an assumption.
+
 Use the same `term` as in the preview. Sizing takes the **contrast** in
 response units. Hold other factors at their midpoints in the fitted model.
 
@@ -136,6 +142,30 @@ read treated those counts.
 Compare before rounding. A nonfinite result or a probability within
 10⁻¹⁰ of the target leaves that comparison unresolved. A definite failure
 suffices to reject that sheet.
+
+## Review and adopt a qualifying count
+
+Each result with a `first_found` sheet includes its own `digest`. A null sheet
+has a null digest. Review the ordered settings, plan changes in `warnings`,
+and all scenario scores for the chosen policy. Qualification covers one
+contrast under the specified model. It gives no assurance about prediction
+limits or the location or performance of an optimum.
+
+Send the original sizing request, `policy` (`intact` or `any_one_loss`),
+that policy’s digest and a reason to [apply](design-planner.md#adopt-a-reviewed-sheet).
+The digest binds the experiment snapshot and reviewer, request, policy,
+version, assumptions, catalog, count ranges, ordered sheet, scenario scores
+and warnings. Even identical allocations have separate digests. The server
+repeats the sizing search and requires the same qualifying result. A changed
+or missing qualification gives `409 inputs_changed`. A new fixed-count
+comparison makes its own proposals and carries no sizing qualification.
+
+For example, take three axes from −1 to 1 and fit a full quadratic. Detect
+a first-axis endpoint average minus midpoint of 1.5 at SD 1 with 80% power.
+Use seed 17, spaced centers and 29 slots with one reserved for confirmation.
+The intact result uses 19 Box–Behnken runs including seven centers. The
+protected result uses two copies of a 14-setting face-centered composite.
+Its intact power is 88.22% and its worst power after one loss is 84.53%.
 
 ## Four-cell reference
 

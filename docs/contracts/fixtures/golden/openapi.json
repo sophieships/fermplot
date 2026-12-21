@@ -25086,10 +25086,10 @@
           }
         },
         "required": [
-          "request",
           "digest",
-          "key",
-          "reason"
+          "reason",
+          "request",
+          "key"
         ],
         "title": "PlannerApply",
         "type": "object"
@@ -25238,7 +25238,14 @@
         "properties": {
           "designs": {
             "items": {
-              "$ref": "#/components/schemas/PlannerRecord"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PlannerRecord"
+                },
+                {
+                  "$ref": "#/components/schemas/SizingRecord"
+                }
+              ]
             },
             "title": "Designs",
             "type": "array"
@@ -25684,7 +25691,7 @@
         "type": "object"
       },
       "PlannerRecord": {
-        "description": "A frozen sheet, its assumptions, and links to the analysis before and after adoption.",
+        "description": "A fixed-count comparison and the selected proposal.",
         "properties": {
           "actor": {
             "title": "Actor",
@@ -25876,13 +25883,13 @@
           "baseline",
           "remaining_capacity",
           "warnings",
+          "request",
+          "proposal",
           "record_revision",
           "created_at",
           "actor",
           "actor_principal_id",
           "reason",
-          "request",
-          "proposal",
           "preview_digest",
           "prior_revision_id",
           "revision_id",
@@ -44637,6 +44644,42 @@
         "title": "SizedDesign",
         "type": "object"
       },
+      "SizingApply": {
+        "additionalProperties": false,
+        "description": "Select the first qualifying sheet for the reviewed loss policy.",
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "policy": {
+            "enum": [
+              "intact",
+              "any_one_loss"
+            ],
+            "title": "Policy",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/SizingRequest"
+          }
+        },
+        "required": [
+          "digest",
+          "reason",
+          "request",
+          "policy"
+        ],
+        "title": "SizingApply",
+        "type": "object"
+      },
       "SizingFamily": {
         "properties": {
           "allocation": {
@@ -44770,6 +44813,28 @@
             "title": "Layouts",
             "type": "array"
           },
+          "response_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Label"
+          },
+          "response_unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Unit Symbol"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/NoiseScenario"
@@ -44782,6 +44847,13 @@
             "default": "listed_layouts_only",
             "title": "Scope",
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
@@ -44789,16 +44861,225 @@
           "scope",
           "errors",
           "alpha",
-          "inputs",
           "contrast",
           "coefficient_multiplier",
           "scenarios",
           "layouts",
           "count_limit",
+          "warnings",
+          "inputs",
+          "response_label",
+          "response_unit_symbol",
           "intact",
           "any_one_loss"
         ],
         "title": "SizingRead",
+        "type": "object"
+      },
+      "SizingRecord": {
+        "description": "A qualifying count and its original scenario scores.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "actor_principal_id": {
+            "format": "uuid",
+            "title": "Actor Principal Id",
+            "type": "string"
+          },
+          "added_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Added Unit Ids",
+            "type": "array"
+          },
+          "algorithm_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Algorithm Version",
+            "type": "integer"
+          },
+          "alpha": {
+            "default": 0.05,
+            "title": "Alpha",
+            "type": "number"
+          },
+          "coefficient_multiplier": {
+            "title": "Coefficient Multiplier",
+            "type": "integer"
+          },
+          "contrast": {
+            "enum": [
+              "high_minus_low",
+              "difference_of_differences",
+              "endpoint_average_minus_midpoint"
+            ],
+            "title": "Contrast",
+            "type": "string"
+          },
+          "count_limit": {
+            "title": "Count Limit",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "errors": {
+            "const": "independent_gaussian_common_sd",
+            "default": "independent_gaussian_common_sd",
+            "title": "Errors",
+            "type": "string"
+          },
+          "factor_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Factor Labels",
+            "type": "object"
+          },
+          "layouts": {
+            "items": {
+              "$ref": "#/components/schemas/SizingFamily"
+            },
+            "title": "Layouts",
+            "type": "array"
+          },
+          "policy": {
+            "enum": [
+              "intact",
+              "any_one_loss"
+            ],
+            "title": "Policy",
+            "type": "string"
+          },
+          "preview_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Digest",
+            "type": "string"
+          },
+          "prior_captures": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Prior Captures",
+            "type": "object"
+          },
+          "prior_revision_id": {
+            "format": "uuid",
+            "title": "Prior Revision Id",
+            "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/SizedDesign"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/CountRange"
+            },
+            "title": "Ranges",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/SizingRequest"
+          },
+          "response_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Response Labels",
+            "type": "object"
+          },
+          "response_unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Unit Symbol"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/NoiseScenario"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "scope": {
+            "const": "listed_layouts_only",
+            "default": "listed_layouts_only",
+            "title": "Scope",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "algorithm_version",
+          "scope",
+          "errors",
+          "alpha",
+          "contrast",
+          "coefficient_multiplier",
+          "scenarios",
+          "layouts",
+          "count_limit",
+          "warnings",
+          "request",
+          "policy",
+          "proposal",
+          "ranges",
+          "record_revision",
+          "created_at",
+          "actor",
+          "actor_principal_id",
+          "reason",
+          "preview_digest",
+          "prior_revision_id",
+          "revision_id",
+          "prior_captures",
+          "factor_labels",
+          "response_labels",
+          "response_unit_symbol",
+          "added_unit_ids"
+        ],
+        "title": "SizingRecord",
         "type": "object"
       },
       "SizingRequest": {
@@ -44899,6 +45180,18 @@
             "title": "Reserve",
             "type": "integer"
           },
+          "response_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Id"
+          },
           "seed": {
             "default": 1,
             "maximum": 2147483647.0,
@@ -44937,6 +45230,18 @@
       "SizingResult": {
         "description": "Lowest count found within the listed layouts, without a global minimum claim.",
         "properties": {
+          "digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
           "first_found": {
             "anyOf": [
               {
@@ -44956,6 +45261,7 @@
           }
         },
         "required": [
+          "digest",
           "first_found",
           "ranges"
         ],
@@ -69116,7 +69422,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlannerApply"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PlannerApply"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SizingApply"
+                  }
+                ],
+                "title": "Body"
               }
             }
           },
@@ -70286,7 +70600,7 @@
                 }
               }
             },
-            "description": "The experiment or factor is not visible"
+            "description": "The experiment, response or factor is not visible"
           },
           "409": {
             "content": {

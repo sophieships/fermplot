@@ -107,7 +107,7 @@ export function plannerResponseLabel(
   return `${response?.label ?? 'Assumed response'}${unit} · ${scale === 'log' ? 'natural log' : 'raw'} scale`;
 }
 
-export function plannerTermLabel(ids: string[], factors: Factor[]) {
+export function plannerTermLabel(ids: string[], factors: Pick<Factor, 'id' | 'name'>[]) {
   return termLabel(ids.map((id) => factors.find((factor) => factor.id === id)!.name));
 }
 
@@ -242,7 +242,7 @@ function sizingInputs(draft: PlannerDraft) {
     : null;
   if (pilot && !(pilot.confidence > 0.5 && pilot.confidence < 1))
     return 'Enter one-sided confidence strictly between 50% and 100%.';
-  return { analysis_scale, target, goal, noise, pilot };
+  return { analysis_scale, response_id: draft.response?.id, target, goal, noise, pilot };
 }
 
 export function plannerRequest(

@@ -24,7 +24,8 @@ from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, scientific_read_session
 from app.schemas.auth import Principal
-from app.schemas.design_planner import PlannerApply, PlannerHistory, PlannerPreview, PlannerRequest
+from app.schemas.design_adoption import PlannerApply, PlannerHistory, SizingApply
+from app.schemas.design_planner import PlannerPreview, PlannerRequest
 from app.schemas.design_sizing import SizingRead, SizingRequest
 from app.schemas.experiments import CommandReceiptRead
 from app.services.command_receipts import CommandRequest, command_body
@@ -35,7 +36,7 @@ from app.services.design_planner.apply import (
 )
 from app.services.design_planner.history import design_history
 from app.services.design_planner.preview import compare_designs
-from app.services.design_planner.sizing import size_design
+from app.services.design_planner.sizing import review_sizing
 from app.services.design_planner.snapshot import PlanningSnapshot, load_snapshot
 
 router = APIRouter(
@@ -99,7 +100,7 @@ def preview_design(
     operation_id="size_experiment_design",
     responses={
         **refusal_responses(
-            404, "The experiment or factor is not visible", coded_refusal("not_found")
+            404, "The experiment, response or factor is not visible", coded_refusal("not_found")
         ),
         **refusal_responses(
             413, "The request is too large", coded_refusal("design_proposal_request_too_large")
@@ -118,9 +119,9 @@ def size_initial_design(
     slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> SizingRead:
     """Find qualifying run sheets for one prespecified contrast within a finite catalog."""
-    _prepare(db, actor, experiment_id, body, response)
+    etag, design = _prepare(db, actor, experiment_id, body, response)
     slot.acquire()
-    return size_design(body)
+    return review_sizing(body, etag, design)
 
 
 @router.post(
@@ -171,7 +172,7 @@ def adopt_design(
     request: Request,
     response: Response,
     experiment_id: UUID,
-    body: PlannerApply,
+    body: PlannerApply | SizingApply,
     key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),

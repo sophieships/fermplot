@@ -14,9 +14,13 @@ import { Label } from '@/components/ui/label';
 import { effectsModelLabels } from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
 import { textareaClass } from '@/lib/textarea-class';
-import type { DesignReview, PlannerAdoption } from '../hooks/use-planner-adoption';
-import { termLabel } from '../lib/effects-display';
-import { plannedChange } from '../lib/planner-draft';
+import type {
+  DesignReview,
+  PlannerAdoption,
+  ReviewEvidence,
+  SizedEvidence,
+} from '../hooks/use-planner-adoption';
+import { plannedChange, plannerTermLabel } from '../lib/planner-draft';
 import { mixedComparison } from '../lib/planner-mixed';
 import {
   plannerBlock,
@@ -24,8 +28,11 @@ import {
   proposalLabel,
   SheetSettings,
 } from './design-planner-table';
+import { CountRanges, policyLabels, SizedSheet, SizingQuestion } from './design-sizing-evidence';
 
-function score({ mixed, metrics }: DesignReview['proposal']) {
+type FixedEvidence = Exclude<ReviewEvidence, SizedEvidence>;
+
+function score({ mixed, metrics }: FixedEvidence['proposal']) {
   return mixed
     ? { ...mixed.intact, columns: mixed.columns, power: mixed.intact.target_pointwise_power }
     : metrics;
@@ -48,71 +55,46 @@ export function ReviewButton({
       </span>
     );
   }
-  const fit = score(review.proposal);
-  if (!fit || fit.rank !== fit.columns) {
-    return (
-      <span className="text-xs text-muted-foreground">
-        Adoption requires a scored design with full rank.
-      </span>
-    );
+  if (!('policy' in review)) {
+    const fit = score(review.proposal);
+    if (!fit || fit.rank !== fit.columns) {
+      return (
+        <span className="text-xs text-muted-foreground">
+          Adoption requires a scored design with full rank.
+        </span>
+      );
+    }
   }
   return (
     <Button
-      ref={adoption.trigger}
       type="button"
       size="sm"
       disabled={adoption.busy || !!adoption.pending}
-      onClick={() => adoption.begin(review)}
+      onClick={(event) => adoption.begin(review, event.currentTarget)}
     >
       Review adoption
+      {'policy' in review && <span className="sr-only"> · {policyLabels[review.policy]}</span>}
     </Button>
   );
 }
 
-type Evidence = Omit<DesignReview, 'digest' | 'etag'>;
-export function AdoptionEvidence({
-  request,
-  proposal,
-  warnings,
-  columns,
-  responseLabel,
-}: Evidence) {
+export function decisionLabel(
+  evidence: Pick<FixedEvidence, 'proposal'> | Pick<SizedEvidence, 'proposal' | 'policy'>
+) {
+  return 'policy' in evidence
+    ? `${proposalLabel(evidence.proposal.layout.family)} · ${policyLabels[evidence.policy]}`
+    : proposalLabel(evidence.proposal.key);
+}
+
+function ComparisonEvidence({ request, proposal, columns, responseLabel }: FixedEvidence) {
   const fit = score(proposal)!;
-  const { interaction_factor_ids: pair, model, categorical } = request;
-  const term = (ids: string[]) =>
-    termLabel(ids.map((id) => columns.find((item) => item.id === id)!.name));
+  const { categorical } = request;
   const target = proposal.mixed
     ? mixedComparison(proposal.mixed.comparisons[0], columns)
-    : term(request.term);
-  const notes = [...new Set([...warnings, ...proposal.warnings])];
+    : plannerTermLabel(request.term, columns);
   return (
-    <div className="space-y-2 wrap-anywhere">
-      <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium tabular-nums">
-        <span>
-          {countLabel(proposal.runs.length, 'planned unit')} ·{' '}
-          {countLabel(request.centers ?? 0, 'center')}
-        </span>
-        <span className="whitespace-pre-wrap">
-          Block · {plannerBlock(request.block_label ?? null)}
-        </span>
-      </div>
+    <>
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground">
-        <dt>Analysis plan</dt>
-        <dd>
-          All active factors · {effectsModelLabels[model ?? 'main_effects']}
-          {pair?.length
-            ? ' · ' + term(pair)
-            : model === 'two_factor_interactions'
-              ? ' · All pairs'
-              : ''}
-        </dd>
-        <dt>Numeric coding</dt>
-        <dd>
-          {columns
-            .filter(({ kind }) => kind === 'numeric')
-            .map(({ name }) => name)
-            .join(', ')}
-        </dd>
         {categorical && (
           <>
             <dt>Category order</dt>
@@ -142,6 +124,68 @@ export function AdoptionEvidence({
           Saturated design. These runs cannot estimate residual noise.
         </div>
       )}
+    </>
+  );
+}
+
+export function AdoptionEvidence(evidence: ReviewEvidence) {
+  const { request, proposal, columns, responseLabel, warnings } = evidence;
+  const { interaction_factor_ids: pair, model } = request;
+  const sized = 'policy' in evidence;
+  const notes = sized ? warnings : [...new Set([...warnings, ...evidence.proposal.warnings])];
+  return (
+    <div className="space-y-2 wrap-anywhere">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 font-medium tabular-nums">
+        <span>{countLabel(proposal.runs.length, 'planned unit')}</span>
+        {sized ? (
+          <span>
+            First found among listed layouts ·{' '}
+            {countLabel(evidence.proposal.remaining_capacity, 'slot')} left
+          </span>
+        ) : (
+          <>
+            <span>{countLabel(evidence.request.centers ?? 0, 'center')}</span>
+            <span className="whitespace-pre-wrap">
+              Block · {plannerBlock(evidence.request.block_label ?? null)}
+            </span>
+          </>
+        )}
+      </div>
+      <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-muted-foreground">
+        <dt>Analysis plan</dt>
+        <dd>
+          All active factors · {effectsModelLabels[model ?? 'main_effects']}
+          {pair?.length
+            ? ' · ' + plannerTermLabel(pair, columns)
+            : model === 'two_factor_interactions'
+              ? ' · All pairs'
+              : ''}
+        </dd>
+        <dt>Numeric coding</dt>
+        <dd>
+          {columns
+            .filter(({ kind }) => kind === 'numeric')
+            .map(({ name }) => name)
+            .join(', ')}
+        </dd>
+      </dl>
+      {sized ? (
+        <>
+          <SizingQuestion
+            request={evidence.request}
+            catalog={evidence}
+            columns={columns}
+            responseLabel={responseLabel}
+          />
+          <details open={evidence.ranges.some(({ status }) => status === 'unresolved')}>
+            <summary className="cursor-pointer py-1 text-xs font-medium">Run count search</summary>
+            <CountRanges ranges={evidence.ranges} found={false} />
+          </details>
+          <SizedSheet {...evidence} />
+        </>
+      ) : (
+        <ComparisonEvidence {...evidence} />
+      )}
       {notes.length > 0 && (
         <ul className="list-disc space-y-1 rounded-md border border-warning/30 bg-warning-bg py-2 pr-3 pl-7 text-warning">
           {notes.map((warning) => (
@@ -167,7 +211,7 @@ export function AdoptionDialog({
   const value = pending?.body.reason ?? reason;
   const tooLong = Array.from(value.trim()).length > 1000;
   const { request, proposal, columns } = target;
-  const label = proposalLabel(proposal.key);
+  const label = decisionLabel(target);
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       {!open && pending && (
@@ -207,8 +251,8 @@ export function AdoptionDialog({
             {!!request.reserve && (
               <>
                 {' '}
-                The comparison sets aside {countLabel(request.reserve, 'slot')} for confirmation
-                without creating units or predictions.
+                The plan sets aside {countLabel(request.reserve, 'slot')} for confirmation without
+                creating units or predictions.
               </>
             )}
           </div>

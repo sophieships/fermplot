@@ -188,6 +188,11 @@ convention pin, primary question, equivalence targets, response limits,
 candidate constraints and the original timing of those declarations.
 The control comes from the combined design.
 
+Adopting a [sized sheet](design-sizing.md#review-and-adopt-a-qualifying-count)
+uses the same revision rules. The sizing goal, pilot, residual SDs and loss
+policy belong to the decision. An equivalence sizing margin does not create
+a response-specific equivalence declaration.
+
 Use the same capture batches and capacity refusals as a control change for
 all active responses with published results. The new revision pins the
 previous outcomes, including refusals, before the additional runs can affect

@@ -25,8 +25,11 @@ export async function previewDesign(id: string, body: DesignProposalRequest, sig
   return requireVersionedPage(id, response);
 }
 
-export type DesignAdoption = components['schemas']['PlannerApply'];
-export type AdoptedDesign = components['schemas']['PlannerRecord'];
+export type DesignAdoption =
+  | components['schemas']['PlannerApply']
+  | components['schemas']['SizingApply'];
+export type AdoptedDesign = components['schemas']['PlannerHistory']['designs'][number];
+export type SizingRecord = components['schemas']['SizingRecord'];
 
 export function adoptDesign(id: string, body: DesignAdoption, key: string, etag: string) {
   return openapiRequest('post', '/api/experiments/{experiment_id}/design-proposals/apply', {

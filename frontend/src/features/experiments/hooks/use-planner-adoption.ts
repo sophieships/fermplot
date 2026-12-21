@@ -2,9 +2,10 @@ import { useCallback, useRef, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import {
+  type AdoptedDesign,
   adoptDesign,
   type DesignAdoption,
-  type DesignProposalPreview,
+  type SizingRecord,
 } from '@/lib/api/endpoints/design-planner';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal, isAPIError, isUnsentRequest } from '@/lib/api/errors';
@@ -14,24 +15,50 @@ import { experimentKeys } from '@/lib/experiment-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { PlannerColumn } from '../components/design-planner-table';
 
-export type DesignReview = Pick<DesignAdoption, 'request' | 'digest'> & {
-  etag: string;
-  proposal: DesignProposalPreview['proposals'][number];
-  warnings: string[];
+type FixedEvidence = Pick<
+  Exclude<AdoptedDesign, SizingRecord>,
+  'request' | 'proposal' | 'warnings'
+>;
+export type SizedEvidence = Pick<
+  SizingRecord,
+  | 'request'
+  | 'proposal'
+  | 'policy'
+  | 'warnings'
+  | 'algorithm_version'
+  | 'scenarios'
+  | 'ranges'
+  | 'layouts'
+  | 'count_limit'
+>;
+
+export type ReviewEvidence = (FixedEvidence | SizedEvidence) & {
   columns: PlannerColumn[];
   responseLabel: string;
 };
 
+export type DesignReview = ReviewEvidence & { digest: string; etag: string };
+
+function adoptionBody(target: DesignReview, reason: string): DesignAdoption {
+  const { digest } = target;
+  return 'policy' in target
+    ? { digest, reason, request: target.request, policy: target.policy }
+    : { digest, reason, request: target.request, key: target.proposal.key };
+}
+
 type Attempt = { review: DesignReview; body: DesignAdoption };
 
-function refusal(failure: unknown): CommandRefusal | null {
+function refusal(failure: unknown, target: DesignReview | null): CommandRefusal | null {
   if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure) };
   if (!isAPIError(failure) || failure.status >= 500) return null;
   const code = problemCode(failure.body);
   if (failure.status === 412 || code === 'inputs_changed' || code === 'experiment_not_editable') {
     return {
       conflict: true,
-      error: 'The experiment or its inputs changed. Compare designs again before adopting a sheet.',
+      error:
+        target && 'policy' in target
+          ? 'The experiment or its inputs changed. Find run counts again before adopting a sheet.'
+          : 'The experiment or its inputs changed. Compare designs again before adopting a sheet.',
     };
   }
   if (code === 'command_busy') return { retain: true, error: SHARED_REFUSALS.command_busy };
@@ -64,7 +91,7 @@ export function usePlannerAdoption(experimentId: string, onDenied: () => void) {
     invalidate: [experimentKeys.detail(scopeKey, experimentId), ['experiments', scopeKey]],
     refusal: (error) => {
       if (isAccessRefusal(error)) onDenied();
-      const result = refusal(error);
+      const result = refusal(error, pending?.review ?? review);
       if (result?.conflict) discardComparison();
       return result;
     },
@@ -75,8 +102,8 @@ export function usePlannerAdoption(experimentId: string, onDenied: () => void) {
   function submit(reason: string) {
     const target = pending?.review ?? review;
     if (!target || command.busy || command.conflict || command.receipt) return;
-    const { request, digest, proposal, etag } = target;
-    const body = pending?.body ?? { request, digest, key: proposal.key, reason: reason.trim() };
+    const { etag } = target;
+    const body = pending?.body ?? adoptionBody(target, reason.trim());
     if (!body.reason || Array.from(body.reason).length > 1000) return;
     setPending({ review: target, body });
     void run(commandSignature('experiment.design.apply', { body, etag }), (key) =>
@@ -90,8 +117,9 @@ export function usePlannerAdoption(experimentId: string, onDenied: () => void) {
     outcome,
     generation,
     dismiss,
-    begin: (target: DesignReview) => {
+    begin: (target: DesignReview, button: HTMLButtonElement) => {
       if (pending || command.busy) return;
+      trigger.current = button;
       command.reset();
       setReview(target);
       setOpen(true);

@@ -21,7 +21,7 @@ from app.models.domain import (
     experiment_editable,
 )
 from app.schemas.analysis_plans import AnalysisPlanV1, EffectsModel
-from app.schemas.design_planner import PlannerRequest
+from app.schemas.design_planner import PlannerDesign, PlannerRequest
 from app.schemas.design_sizing import SizingRequest
 from app.schemas.prepared_study import PreparedCell, PreparedSelection
 from app.services.analysis_plan_documents import analysis_plan_document
@@ -60,7 +60,7 @@ class PlanningSnapshot:
 
 
 def _adoption_warnings(
-    plan: AnalysisPlanV1, request: PlannerRequest, names: dict[UUID, str]
+    plan: AnalysisPlanV1, request: PlannerDesign, names: dict[UUID, str]
 ) -> tuple[str, ...]:
     def model_label(model: EffectsModel | None, pair: list[UUID]) -> str:
         if pair:
@@ -196,7 +196,7 @@ def load_snapshot(
     ids = request.factor_ids()
     if set(ids) - factors.keys():
         raise NotVisible()
-    response_id = request.response_id if isinstance(request, PlannerRequest) else None
+    response_id = request.response_id
     scale = None
     if response_id is not None:
         response = ExperimentResponseDefinition
@@ -210,6 +210,8 @@ def load_snapshot(
         )
         if scale is None:
             raise NotVisible()
+        if isinstance(request, SizingRequest) and scale != request.analysis_scale:
+            raise invalid_design("Use the selected response’s analysis scale for sizing.")
     if isinstance(request, SizingRequest) and any(
         factor.kind == "categorical" for factor in factors.values()
     ):
@@ -238,8 +240,6 @@ def load_snapshot(
     codings = plan.factor_codings if plan is not None else ()
     if any(item.stratum and item.factor_id in ids for item in codings):
         raise invalid_design("A split-plot analysis plan requires a separate whole-plot design.")
-    if isinstance(request, SizingRequest):
-        return etag, PlanningSnapshot()
     if not eligible and (existing or experiment.status != ExperimentStatus.PLANNED):
         raise invalid_design("A follow-up requires an existing treatment or control.")
     if plan is None:
