@@ -6,6 +6,8 @@ from typing import Literal
 from app.core.analysis_choice_types import ChoiceEffect, ChoiceEntry, ChoiceLevel
 
 ViewChoiceKey = Literal[
+    "design_proposal_inputs",
+    "design_proposal_search",
     "effects_artifact_experiment",
     "effects_artifact_response",
     "growth_rate_window",
@@ -36,6 +38,40 @@ _TYPED = "SeriesQuery"
 _KPI = "KpiSpec"
 
 VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
+    "design_proposal_inputs": ChoiceEntry(
+        "declaration",
+        "Initial design, target coefficient, noise and run order",
+        _VIEW,
+        _COMPARE,
+        schema_paths=(
+            "PlannerRequest.factors.factor_id",
+            "PlannerRequest.factors.low",
+            "PlannerRequest.factors.high",
+            "PlannerRequest.factors.step",
+            "PlannerRequest.model",
+            "PlannerRequest.interaction_factor_ids",
+            "PlannerRequest.term",
+            "PlannerRequest.noise",
+            "PlannerRequest.effect",
+            "PlannerRequest.count",
+            "PlannerRequest.capacity",
+            "PlannerRequest.reserve",
+            "PlannerRequest.centers",
+            "PlannerRequest.seed",
+            "PlannerRequest.placement",
+        ),
+    ),
+    "design_proposal_search": ChoiceEntry.default(
+        "Initial design comparison",
+        _FIXED,
+        _COMPARE,
+        "quantitative_design_search",
+        3,
+        "Compare standard designs with targeted, D and I searches. The targeted score gives "
+        "85% weight to the selected variance and 15% to total factor variance on the log scale.",
+        "tests/test_design_planner_preview.py::test_quadratic_alternatives_improve_precision",
+        facts=("design_levels", "factor_kinds"),
+    ),
     "effects_artifact_experiment": ChoiceEntry(
         "declaration",
         "Effects experiment",

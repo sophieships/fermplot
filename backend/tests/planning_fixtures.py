@@ -362,3 +362,34 @@ def plan_treatment_cohort(client, run_ids, levels):
     )
     assert response.status_code == 200, response.text
     return experiment, factor, units
+
+
+def _planner_experiment(client, names=("A", "B")):
+    experiment = _create(client, key=str(uuid4())).json()["result"]["id"]
+    saved = _design_edit(
+        client,
+        experiment,
+        "factors",
+        {
+            "factors": [
+                {"name": name, "kind": "numeric", "dimensionless": True, "position": index}
+                for index, name in enumerate(names, start=1)
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    return experiment
+
+
+def _planner_request(client, experiment_id, **overrides):
+    factors = client.get(f"/api/experiments/{experiment_id}/factors").json()["factors"]
+    return {
+        "factors": [{"factor_id": item["id"], "low": "2", "high": "10"} for item in factors],
+        "term": [factors[0]["id"]],
+        "count": 4,
+        "capacity": 6,
+        "reserve": 2,
+        "noise": 1,
+        "effect": 2,
+        **overrides,
+    }

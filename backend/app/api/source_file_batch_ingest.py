@@ -49,7 +49,8 @@ from app.schemas.upload_destination import UploadDestination
 from app.services import upload_storage
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiments import visible_experiment
-from app.services.source_profiles import approved_layout, approved_revision
+from app.services.source_profile_tables import revision_layout
+from app.services.source_profiles import approved_revision, check_upload_revision
 from app.services.staged_source_files import (
     LAYOUT_NOT_MATCHED,
     claim_staged_file,
@@ -94,7 +95,9 @@ def _place(
         staged_duplicates(db, workspace_id, [claimed]).get(claimed.id) == "ingested"
     ):
         return None
-    revision = approved_revision(db, workspace_id, file.source_profile_revision_id, hold=True)
+    revision = check_upload_revision(
+        db, workspace_id, file.source_profile_revision_id, staged.checksum
+    )
     if claimed is not None and not matching_revision(db, revision, [claimed.id]):
         raise Refusal(RefusalKind.INVALID, LAYOUT_NOT_MATCHED)
     experiment, run = None, None
@@ -355,8 +358,8 @@ def ingest_step(request: Request, db: Session, actor: Principal, batch_id: uuid.
             raise NotVisible()
         return
     try:
-        layout: LayoutProfile | str = approved_layout(
-            db, workspace_id, files[0].source_profile_revision_id
+        layout: LayoutProfile | str = revision_layout(
+            approved_revision(db, workspace_id, files[0].source_profile_revision_id)
         )
     except Refusal as exc:
         layout = _code(exc)
