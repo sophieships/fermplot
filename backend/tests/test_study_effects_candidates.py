@@ -214,12 +214,14 @@ def blocked_fit(prepared_studies):
         update={"objective": ResponseObjective.DESCRIPTIVE, "is_primary": False, "position": 2}
     )
 
-    def read(*, upper=2.246, scale=Scale.RAW, multiplier=1, constrain=True, missing=None):
+    def read(
+        *, upper=2.246, scale=Scale.RAW, multiplier=1, constrain=True, missing=None, first="early"
+    ):
         def reported(value):
             return math.exp(value) if scale is Scale.LOG else float(value * multiplier)
 
         runs = []
-        for block, shift in [("early", 0), ("late", 0.5)]:
+        for block, shift in [(first, 0), ("late", 0.5)]:
             for i, (a, b, c) in enumerate(box_behnken()):
                 omit = (missing == "late" and block == "late") or (missing == "high" and a == 1)
                 runs.append(
@@ -295,12 +297,28 @@ def test_one_passing_block_does_not_cover_the_other(blocked_fit):
     assert constrained.candidate_refusal.reason == "no_feasible_setting"
 
 
-def test_missing_block_in_limited_response_cannot_supply_a_verdict(blocked_fit):
+@pytest.mark.reference
+def test_unlabeled_block_is_excluded_even_when_the_named_search_fails(blocked_fit):
+    fit, _ = blocked_fit(first=None)
+    [candidate] = fit.candidates
+    assert candidate.prediction.block == "late"
+    assert fit.candidate_refusal.reason == "execution_block_required"
+    assert not fit.candidate_refusal.blocks
+
+    failed, _ = blocked_fit(first=None, upper=1.25)
+    assert not failed.candidates
+    assert failed.candidate_refusal.reason == "execution_block_required"
+    assert failed.candidate_refusal.blocks == ["late"]
+    assert failed.candidate_refusal.response_labels == ["Acetate"]
+
+
+def test_empty_block_refuses_the_entire_limited_fit(blocked_fit):
     unconstrained, _ = blocked_fit(missing="late", constrain=False)
-    assert [candidate.limits[0].verdict for candidate in unconstrained.candidates] == [
-        "unknown",
-        "unknown",
-    ]
+    early, late = unconstrained.candidates
+    for candidate in (early, late):
+        [limit] = candidate.limits
+        assert (limit.verdict, limit.reason) == ("unknown", "empty_cell")
+        assert limit.prediction is limit.bounds is None
     constrained, _ = blocked_fit(missing="late")
     assert not constrained.candidates
     assert constrained.candidate_refusal.reason == "limited_response_not_fitted"
@@ -348,6 +366,7 @@ def test_limited_responses_do_not_constrain_the_search(read_box):
     assert acetate["fit"]["supported_region"]["tested_ranges"]["A"] == [-1, 0]
     support = limit["prediction"]["support"]
     assert support["status"] == "outside_range" and support["factors"] == ["A"]
+    assert limit["verdict"] == "unknown"
 
 
 def test_constrained_search_stays_inside_the_other_responses_smaller_box(read_box):

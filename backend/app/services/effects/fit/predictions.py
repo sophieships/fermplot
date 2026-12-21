@@ -44,14 +44,19 @@ class SettingSupport(TypedDict):
     message: NotRequired[str]
 
 
-class SettingPrediction(TypedDict):
-    """A pointwise prediction and its bounds on the response scale."""
+class SettingMean(TypedDict):
+    """A fitted mean and its confidence interval on the response scale."""
 
     estimate: float
     confidence: Bounds
+    support: SettingSupport
+
+
+class SettingPrediction(SettingMean):
+    """A pointwise prediction and its bounds on the response scale."""
+
     prediction: Bounds
     one_sided: Bounds
-    support: SettingSupport
     runs: int
     block: str | None
 
@@ -80,6 +85,13 @@ class SettingEvaluation:
     error: float
     support: SettingSupport
     row: np.ndarray
+
+    def mean(self) -> SettingMean:
+        return SettingMean(
+            estimate=self.fit.back(self.estimate),
+            confidence=self.bounds(self.fit.critical * self.error),
+            support=self.support,
+        )
 
     def bounds(self, width: float) -> Bounds:
         """Back-transform the endpoints of a symmetric analysis-scale interval."""
@@ -183,14 +195,11 @@ class EffectsPredictor:
         """Predict at a setting on this response's fitted region."""
         if type(runs) is not int or runs < 1:
             raise ValueError("A prediction requires a positive integer run count")
-        fit = self.fit
         evaluated = self.evaluate(setting, block=block)
         return SettingPrediction(
-            estimate=fit.back(evaluated.estimate),
-            confidence=evaluated.bounds(fit.critical * evaluated.error),
+            **evaluated.mean(),
             prediction=evaluated.prediction_bounds(runs),
             one_sided=evaluated.bounds(evaluated.prediction_half_width(self.one_sided_critical)),
-            support=evaluated.support,
             runs=runs,
             block=block,
         )

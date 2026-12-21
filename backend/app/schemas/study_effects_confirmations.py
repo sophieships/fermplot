@@ -17,7 +17,6 @@ ConfirmationReason = Literal[
     "prediction_out_of_bounds",
     "no_current_values",
     "execution_block_not_fitted",
-    "mixed_execution_blocks",
 ]
 
 

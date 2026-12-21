@@ -101,11 +101,32 @@ it('identifies each block even when the settings coincide', async () => {
     expect(within(table).getByText(estimate)).toBeVisible();
   }
   expect(
-    section.getByText('The search found no supported candidate for block overnight.')
+    section.getByText(
+      'The search found no supported candidate that meets the limit for Acetate in block overnight.'
+    )
   ).toBeVisible();
 });
 
+it('distinguishes unlabeled runs from a failed search in a named block', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.candidate_refusal = {
+    reason: 'execution_block_required',
+    response_labels: ['Acetate', 'Titer'],
+    blocks: ['late'],
+  };
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = screen.getByRole('region', { name: 'Candidate for confirmation' });
+  expect(section).toHaveTextContent('Give unlabeled runs a block label to predict one new run.');
+  expect(section).toHaveTextContent(
+    'The search found no supported candidate that meets the limits for Acetate, Titer in block late.'
+  );
+});
+
 it.each([
+  ['execution_block_required', 'Give unlabeled runs a block label to predict one new run.'],
   ['limited_response_not_fitted', 'Could not fit Max methanol for the candidate search.'],
   [
     'no_feasible_setting',
@@ -234,12 +255,9 @@ it('shows the confirmation estimate and support when the interval is unavailable
   expect(section.getByText('Unavailable')).toBeVisible();
 });
 
-it.each([
-  ['future', 'execution_block_not_fitted', 'These runs do not identify a block used in the fit.'],
-  [null, 'mixed_execution_blocks', 'The current values come from more than one block.'],
-] as const)(
+it.each(['future', null])(
   'keeps observations and explains the missing interval for %s',
-  async (block, reason, message) => {
+  async (block) => {
     const effects = structuredClone(effectsPayload);
     const response = effects.responses[0];
     response.fit!.confirmations = [
@@ -259,7 +277,7 @@ it.each([
           value,
           limits: [{ lower: 5, upper: null, verdict: 'pass' }],
         })),
-        reason,
+        reason: 'execution_block_not_fitted',
       },
     ];
     expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
@@ -269,6 +287,6 @@ it.each([
     expect(section.getByText('5.2 g/L')).toBeVisible();
     expect(section.getByRole('row', { name: 'Confirmation 1 5.1 g/L pass' })).toBeVisible();
     expect(section.getByText('Unavailable')).toBeVisible();
-    expect(section.getByText(message)).toBeVisible();
+    expect(section.getByText('These runs do not identify a block used in the fit.')).toBeVisible();
   }
 );
