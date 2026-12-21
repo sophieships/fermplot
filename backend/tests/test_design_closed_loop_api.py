@@ -297,6 +297,7 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     assert result["status"] == "compared" and result["run_id"] == str(run)
     assert result["original"] == original
     assert result["observed"] == pytest.approx(observed)
+    assert result["meets_original_limit"] is (observed >= MINIMUM)
     assert result["inside"] == (forecast.interval[0] <= observed <= forecast.interval[1])
     assert result["inside"] is covered
 

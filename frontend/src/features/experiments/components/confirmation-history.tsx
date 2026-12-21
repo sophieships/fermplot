@@ -13,15 +13,20 @@ import type { EffectsPrediction, StudyEffectsRead } from '@/lib/api/endpoints/st
 import { isAccessRefusal, ValidationError } from '@/lib/api/errors';
 import { effectsModelLabels } from '@/lib/choice-display';
 import { countLabel } from '@/lib/count-label';
-import { formatMeasurement } from '@/lib/format-measurement';
+import {
+  formatMeasurement,
+  formatMeasurementBounds,
+  formatMeasurementValue,
+} from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { retryUnlessRefused } from '@/lib/query-client';
+import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { modelSelectionLabel } from '../lib/analysis-plan-display';
 import { plannedUnitLabel } from '../lib/design-utils';
 import { percent } from '../lib/effects-display';
 import { DesignUnavailable } from './design-controls';
-import { boundsText, outsideSupport } from './results-effects-candidate';
+import { boundsText, limitText, outsideSupport } from './results-effects-candidate';
 
 const unavailable: Record<NonNullable<Confirmation['reason']>, string> = {
   unit_retired: 'Planned unit retired',
@@ -47,11 +52,13 @@ function responseUnit(review: NonNullable<EffectsPrediction['confirmation']>) {
 export function PredictionFacts({
   result,
   saved = false,
+  format = formatMeasurement,
 }: {
   result: EffectsPrediction;
   saved?: boolean;
+  format?: typeof formatMeasurement;
 }) {
-  const { confirmation: review, prediction: point } = result;
+  const { confirmation: review, prediction: point, limit } = result;
   if (!review || !point?.prediction) return null;
   const names = new Map(review.factor_values.map((item) => [item.factor_id, item.factor_name]));
   const unit = responseUnit(review);
@@ -64,8 +71,23 @@ export function PredictionFacts({
         </p>
         <p>
           {percent(review.confidence_level)} prediction interval for one run ·{' '}
-          {boundsText(point.prediction, unit)}
+          {boundsText(point.prediction, unit, format)}
         </p>
+        {saved && limit && (
+          <p>
+            Original forecast ·{' '}
+            {outsideSupport(point.support) ? 'Outside model support' : humanizeCode(limit.verdict)}{' '}
+            · {limit.lower !== null && limit.upper !== null && 'Limits '}
+            {limitText(limit, unit, false, format)}
+            {limit.bounds && (limit.lower === null || limit.upper === null) && (
+              <>
+                {' '}
+                · {percent(review.confidence_level)} lower bound {format(limit.bounds[0], unit)} ·{' '}
+                {percent(review.confidence_level)} upper bound {format(limit.bounds[1], unit)}
+              </>
+            )}
+          </p>
+        )}
         <p
           className={
             outsideSupport(point.support) ? 'font-medium text-destructive' : 'text-muted-foreground'
@@ -111,8 +133,35 @@ export function PredictionFacts({
   );
 }
 
-function outcome(item: Confirmation) {
-  const { confirmation } = item.original;
+function comparisonFormatter({ original, observed }: Confirmation): typeof formatMeasurement {
+  const values = new Set(
+    [
+      observed,
+      original.limit?.lower,
+      original.limit?.upper,
+      ...(original.limit?.bounds ?? []),
+      ...(original.prediction?.prediction ?? []),
+    ].filter((v): v is number => v != null)
+  );
+  return (value, unit) => {
+    if (value == null) return formatMeasurement(value, unit);
+    const rounded = Number(formatMeasurementValue(value));
+    const peers = [...values].filter(
+      (v) => v !== value && Number(formatMeasurementValue(v)) === rounded
+    );
+    if (!peers.length) return formatMeasurement(value, unit);
+    // Pairwise rounding can hide another difference when three values coincide on screen.
+    let displayed = value;
+    if (peers.length === 1) {
+      const [a, b] = formatMeasurementBounds(value, peers[0]).map(Number);
+      if (Number.isFinite(a) && a !== b) displayed = a;
+    }
+    return unit ? `${displayed} ${unit}` : String(displayed);
+  };
+}
+
+function outcome(item: Confirmation, format: typeof formatMeasurement) {
+  const { confirmation, limit } = item.original;
   if (item.status === 'awaiting_result') return 'Awaiting result';
   if (
     item.status === 'compared' &&
@@ -120,7 +169,20 @@ function outcome(item: Confirmation) {
     item.inside !== null &&
     confirmation
   ) {
-    return `Current observation ${formatMeasurement(item.observed, responseUnit(confirmation))} · ${item.inside ? 'Inside' : 'Outside'} original interval`;
+    const unit = responseUnit(confirmation);
+    return (
+      <>
+        Current observation {format(item.observed, unit)} · {item.inside ? 'Inside' : 'Outside'}{' '}
+        original interval
+        {limit && item.meets_original_limit !== null && (
+          <span className="block">
+            Observation {item.meets_original_limit ? 'met' : 'did not meet'} original{' '}
+            {limit.lower !== null && limit.upper !== null ? 'limits' : 'limit'} (
+            {limitText(limit, unit, true, format)})
+          </span>
+        )}
+      </>
+    );
   }
   return item.reason ? `Unavailable · ${unavailable[item.reason]}` : 'Comparison unavailable';
 }
@@ -138,13 +200,14 @@ function SavedCheck({
 }) {
   const response = live?.responses.find((row) => row.response_id === item.original.response_id);
   const fit = response?.fit;
+  const format = comparisonFormatter(item);
   return (
     <details className="py-2 wrap-anywhere" open={justSaved}>
       <summary className="cursor-pointer rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-ring">
         <span className="font-medium">
           {plannedUnitLabel(unit)} · {item.original.confirmation?.response_label}
         </span>
-        <span className="block pl-4">{outcome(item)}</span>
+        <span className="block pl-4">{outcome(item, format)}</span>
         <span className="block pl-4 text-xs text-muted-foreground">
           Experiment revision {item.record_revision} ·{' '}
           <time className="inline-block" dateTime={item.created_at}>
@@ -158,7 +221,7 @@ function SavedCheck({
             Current result ID · {item.analysis_result_id}
           </p>
         )}
-        <PredictionFacts result={item.original} saved />
+        <PredictionFacts result={item.original} saved format={format} />
         <p className="text-xs">
           {fit && !('kind' in fit) ? (
             <>

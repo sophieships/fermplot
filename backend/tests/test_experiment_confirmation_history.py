@@ -4,20 +4,89 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Run
+from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.planning_fixtures import _destination_upload
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.scientific_regression.edge_fixtures import create_reporting_limit_assays
-from tests.test_experiment_confirmations import _bind, _commit, _draft, _history, _review
+from tests.test_analysis_plan_limits_api import _response_id, _save
+from tests.test_effects_artifact_api import _invalidate
+from tests.test_experiment_confirmations import _bind, _commit, _draft, _history, _publish, _review
 from tests.test_study_effects_censoring_api import _prepare_response
 
 pytestmark = pytest.mark.integration
+
+
+def _declare_limit(study, **bounds):
+    saved = _save(study, {"response_id": _response_id(study), **bounds})
+    assert saved.status_code == 200, saved.text
+
+
+@pytest.mark.reference
+def test_inside_interval_but_below_original_minimum_after_plan_change(study, scalar_fixture):
+    _declare_limit(study, lower=27)
+    refresh_effects_values(study, [29.26776018, 30.29750382] * 2)
+    original, body, headers = _review(study, Dose="6")
+    assert original["prediction"]["prediction"] == pytest.approx([26.279912, 33.285352], abs=1e-6)
+    assert original["limit"]["lower"] == 27
+    assert original["limit"]["verdict"] == "pass"
+    item = _commit(study, body, headers)
+    assert item["meets_original_limit"] is None
+    run = _draft(study)
+    _bind(study, item["unit_id"], run)
+    _declare_limit(study, lower=26)
+    _publish(study, scalar_fixture.root, run, 26.468657)
+
+    [live] = study.effects()["fit"]["confirmations"]
+    assert live["runs"][0]["limits"][0]["verdict"] == "pass"
+    [check] = _history(study)
+    assert check["original"] == original
+    assert check["observed"] == 26.468657
+    assert check["inside"] is True
+    assert check["meets_original_limit"] is False
+
+    _invalidate(study, run)
+    [stale] = _history(study)
+    assert stale["reason"] == "result_not_current"
+    assert stale["inside"] is stale["meets_original_limit"] is None
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("study", "bounds", "value", "meets"),
+    [
+        ("raw", {"lower": 0}, 0, True),
+        ("raw", {"upper": 3}, 3, True),
+        ("raw", {"upper": 3}, 4, False),
+        ("log", {"lower": 3, "upper": 4}, 2, False),
+        ("log", {"lower": 3, "upper": 4}, 3, True),
+        ("log", {"lower": 3, "upper": 4}, 4, True),
+        ("log", {"lower": 3, "upper": 4}, 5, False),
+        ("log", {"upper": 3}, 0, None),
+    ],
+    indirect=["study"],
+)
+def test_original_limits_include_endpoints_in_reporting_units(
+    study, scalar_fixture, bounds, value, meets
+):
+    _declare_limit(study, **bounds)
+    study.refresh(study.run_ids)
+    _, body, headers = _review(study, Dose="6")
+    item = _commit(study, body, headers)
+    run = _draft(study)
+    _bind(study, item["unit_id"], run)
+    _publish(study, scalar_fixture.root, run, value)
+    [check] = _history(study)
+    assert check["meets_original_limit"] is meets
+    if meets is None:
+        assert check["reason"] == "non_positive_response"
 
 
 def test_retired_response_closes_the_check_and_preserves_the_prediction(
     study, monkeypatch, tmp_path
 ):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+    _declare_limit(study, lower=3)
     study.refresh(study.run_ids)
     original, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
@@ -31,7 +100,7 @@ def test_retired_response_closes_the_check_and_preserves_the_prediction(
     assert check["original"] == original
     assert check["status"] == "unavailable"
     assert check["reason"] == "response_retired"
-    assert check["inside"] is check["observed"] is None
+    assert check["inside"] is check["observed"] is check["meets_original_limit"] is None
 
 
 @pytest.mark.parametrize(
@@ -45,6 +114,7 @@ def test_retired_response_closes_the_check_and_preserves_the_prediction(
 )
 def test_comparison_requires_an_exact_assay_peak(study, scalar_fixture, assays, reason):
     _prepare_response(study, scalar_fixture, "max:v1", ((1.0, "left"),), 3.0)
+    _declare_limit(study, lower=3)
     _, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     run_id = _draft(study)
@@ -64,9 +134,10 @@ def test_comparison_requires_an_exact_assay_peak(study, scalar_fixture, assays, 
     if reason is None:
         assert check["status"] == "compared"
         assert check["observed"] == 3
+        assert check["meets_original_limit"] is True
     else:
         assert check["status"] == "unavailable"
-        assert check["inside"] is check["observed"] is None
+        assert check["inside"] is check["observed"] is check["meets_original_limit"] is None
 
 
 def test_a_closed_confirmation_refuses_a_destination_upload_before_queuing(

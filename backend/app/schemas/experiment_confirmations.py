@@ -50,6 +50,7 @@ class ConfirmationRead(ResponseModel):
     analysis_result_id: UUID | None = None
     observed: FiniteFloat | None = None
     inside: bool | None = None
+    meets_original_limit: bool | None = None
 
 
 class ConfirmationPage(OffsetPage):

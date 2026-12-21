@@ -9330,6 +9330,17 @@
             ],
             "title": "Inside"
           },
+          "meets_original_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meets Original Limit"
+          },
           "observed": {
             "anyOf": [
               {
@@ -9415,7 +9426,8 @@
           "reason",
           "analysis_result_id",
           "observed",
-          "inside"
+          "inside",
+          "meets_original_limit"
         ],
         "title": "ConfirmationRead",
         "type": "object"

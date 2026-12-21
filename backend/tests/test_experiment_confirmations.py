@@ -141,6 +141,7 @@ def test_model_changes_before_the_result_and_only_the_original_interval_governs(
     assert check["status"] == "compared"
     assert check["observed"] == 6
     assert check["inside"] is False
+    assert check["meets_original_limit"] is None
     [live] = study.effects()["fit"]["confirmations"]
     assert live["inside"] is True
     _invalidate(study, study.run_ids[0])

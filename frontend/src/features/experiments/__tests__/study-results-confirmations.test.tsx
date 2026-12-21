@@ -107,6 +107,7 @@ function entry(revision: string, fields: Partial<Confirmation> = {}): Confirmati
     analysis_result_id: null,
     inside: null,
     observed: null,
+    meets_original_limit: null,
     ...fields,
   };
 }
@@ -389,6 +390,7 @@ it('keeps original predictions separate for the same setting when the current mo
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByText('Awaiting result')).toBeVisible();
   expect(dialog.getByText('Current observation 0 g/L · Inside original interval')).toBeVisible();
+  expect(dialog.queryByText(/original limit/i)).toBeNull();
   expect(dialog.getByText(/Original model · Main effects v8 · Plan revision 1/)).toBeVisible();
   expect(dialog.getByText('95% prediction interval for one run · 0 to 2 g/L')).toBeVisible();
   expect(dialog.getByRole('link', { name: 'View assigned run' })).toHaveAttribute(
@@ -402,15 +404,78 @@ it('keeps original predictions separate for the same setting when the current mo
   expect(dialog.getAllByText(/Current model · Two-factor interactions v8/)).toHaveLength(2);
 });
 
+it.each([
+  [26.468657, 27, '26.47', '27', '26.28', '27.41'],
+  [26.999, 27, '26.999', '27', '26.28', '27.41'],
+  [27, 27.001, '27', '27.001', '26.28', '27.41'],
+  [26.28, 27, '26.28', '27', '26.2799', '27.41'],
+  [26.9, 27.40551, '26.9', '27.40551', '26.28', '27.40552'],
+] as const)(
+  'shows observation %s inside the original interval but below %s',
+  async (value, lower, observedText, minimumText, intervalStart, forecastBound) => {
+    const original: EffectsPrediction = {
+      ...result,
+      prediction: {
+        ...result.prediction,
+        estimate: 29.782632,
+        support: {
+          status: 'untested',
+          message: 'Untested setting.',
+          leverage: 0.1,
+          max_leverage: 0.5,
+        },
+        prediction: [26.279912, 33.285352],
+        one_sided: [27.405519, 32.159745],
+      },
+      limit: { lower, upper: null, verdict: 'pass', bounds: [27.405519, 32.159745] },
+    };
+    serve({
+      saved: [
+        entry('8', {
+          original,
+          status: 'compared',
+          run_id: ids.run,
+          observed: value,
+          inside: true,
+          meets_original_limit: false,
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+    await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(
+      await dialog.findByText(`Current observation ${observedText} g/L · Inside original interval`)
+    ).toBeVisible();
+    await user.click(
+      dialog.getByText(`Observation did not meet original limit (≥ ${minimumText} g/L)`)
+    );
+    expect(
+      dialog.getByText(
+        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound ${forecastBound} g/L · 95% upper bound 32.16 g/L`
+      )
+    ).toBeVisible();
+    expect(
+      dialog.getByText(`95% prediction interval for one run · ${intervalStart} to 33.29 g/L`)
+    ).toBeVisible();
+  }
+);
+
 it('refreshes the current result and verdict while keeping the original prediction', async () => {
   const saved = [
     entry('8', {
-      original: { ...result, inputs_digest: 'b'.repeat(64) },
+      original: {
+        ...result,
+        inputs_digest: 'b'.repeat(64),
+        limit: { lower: 7, upper: 8, verdict: 'unknown', bounds: [5.1, 8.6] },
+      },
       status: 'compared',
       run_id: ids.run,
       analysis_result_id: ids.analysisResult,
       observed: 7,
       inside: true,
+      meets_original_limit: true,
     }),
   ];
   serve({ saved });
@@ -419,6 +484,10 @@ it('refreshes the current result and verdict while keeping the original predicti
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
   const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText('Observation met original limits (7 to 8 g/L)')).toBeVisible();
+  expect(
+    dialog.getByText('Original forecast · Outside model support · Limits 7 to 8 g/L')
+  ).toBeVisible();
   expect(
     dialog.getByText('Current model · Two-factor interactions v8 · Plan revision 2')
   ).toBeVisible();
@@ -428,16 +497,31 @@ it('refreshes the current result and verdict while keeping the original predicti
     analysis_result_id: '87888889-1111-4222-8333-444444444444',
     observed: 9,
     inside: false,
+    meets_original_limit: false,
   };
   await user.click(dialog.getByRole('button', { name: 'Refresh' }));
   expect(
     await dialog.findByText('Current observation 9 g/L · Outside original interval')
   ).toBeVisible();
+  expect(dialog.getByText('Observation did not meet original limits (7 to 8 g/L)')).toBeVisible();
   expect(
     dialog.getByText('Current result ID · 87888889-1111-4222-8333-444444444444')
   ).toBeVisible();
   expect(dialog.getByText('Original prediction 6.8 g/L')).toBeVisible();
   expect(dialog.getByText('95% prediction interval for one run · 5.1 to 8.6 g/L')).toBeVisible();
+
+  saved[0] = {
+    ...saved[0],
+    status: 'unavailable',
+    reason: 'result_not_current',
+    analysis_result_id: null,
+    observed: null,
+    inside: null,
+    meets_original_limit: null,
+  };
+  await user.click(dialog.getByRole('button', { name: 'Refresh' }));
+  expect(await dialog.findByText('Unavailable · Result is out of date')).toBeVisible();
+  expect(dialog.queryByText(/original limit/i)).toBeNull();
 });
 
 it('pages through the saved checks as a viewer without an active response', async () => {

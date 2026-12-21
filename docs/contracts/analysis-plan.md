@@ -87,6 +87,14 @@ endpoints of the original two-sided
 (`m = 1`). The mean confidence interval and one-sided limit bounds answer
 different questions.
 
+For the same observation, `meets_original_limit` checks the response limits
+saved in `original.limit`. The value must be at least `lower` and at most
+`upper` where specified. Compare in reporting units even on the log scale.
+The flag is null without a saved limit or a comparable observation.
+The forecast's `original.limit.verdict` still uses strict prediction bounds.
+For example, 26.468657 falls inside [26.279912, 33.285352] but misses a
+minimum of 27, even if a later plan lowers the minimum to 26.
+
 A retired unit, closed binding, archived run, changed response specification,
 mismatched setting, stale or nonnumeric result, unresolved censoring or
 nonpositive log response gives `unavailable` with a reason and no verdict.
@@ -99,8 +107,8 @@ A rename or added category alone leaves that comparison intact. Missing
 recorded values remain missing.
 
 The comparison uses the latest published result and returns its
-`analysis_result_id`. A corrected result can change the verdict. The original
-prediction remains fixed even when a newer model predicts the same setting.
+`analysis_result_id`. A corrected result can change either verdict. The original
+prediction and limits stay fixed when the model or plan changes.
 Live Effects confirmation groups use the current model and group sizes.
 
 ## Organization analysis conventions
