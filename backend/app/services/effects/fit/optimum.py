@@ -184,15 +184,14 @@ def _search(
     center = tuple((low + high) / 2 for low, high in bounds)
     starts = {*fitted, center}
     curvature = sign * np.linalg.eigvalsh(quadratic)
-    stationary_optimum = None
     if not is_ridge(curvature, scale=scale, floor=floor):
         point = tuple(map(float, stationary_point(linear, quadratic)))
         if (curvature > 0).all() and feasible(point):
-            stationary_optimum = point
+            return point
         if region.contains(point, leverage(point)):
             starts.add(point)
 
-    if limits and stationary_optimum is None:
+    if limits:
         # A prediction bound can be flat at the center and turn back near a face.
         for axis, edges in enumerate(bounds):
             for edge in edges:
@@ -214,8 +213,6 @@ def _search(
         # SLSQP can report a line-search failure at a feasible boundary optimum.
         candidates.add(tuple(map(float, result.x)))
     supported = [point for point in candidates if feasible(point)]
-    if stationary_optimum is not None:
-        return stationary_optimum
     return _pick(np.array(supported), scaled_linear, scaled_quadratic, sign) if supported else None
 
 
