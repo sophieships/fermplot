@@ -3,7 +3,7 @@ import type { components } from '../src/lib/api/generated/openapi';
 
 type Data = components['schemas']['RunDataResponse'];
 export type Arm = 'reference' | 'self' | 'server' | 'render' | 'wrong' | 'warmup';
-export const delay = 300;
+export const delay = Number(process.env.FERMPLOT_OPEN_RUN_DELAY_MS);
 
 export function verifyData(data: Data, id: string, values: number[]) {
   expect(data).toMatchObject({
@@ -227,6 +227,11 @@ export async function observe(page: Page, arm: Arm, id: string, swapped: Data) {
   const readout = await hoverCurve(page);
   const profile = await page.evaluate(readProfile);
   const timing = await page.evaluate(readTimings, path);
+  expect(timing.drawing).toBeGreaterThanOrEqual(timing.decoded);
+  expect(response.headers()['x-open-run-delay-ms']).toBe(
+    arm === 'server' ? String(delay) : undefined
+  );
+  if (arm === 'render') expect(timing.blocked).toBeGreaterThanOrEqual(delay - 1);
   const detail: components['schemas']['RunDetail'] = await detailResponse.json();
   expect(detail).toMatchObject({ id, name: 'pilot-01', data_revision: '1', status: 'completed' });
   const query = new URL(response.url()).searchParams;

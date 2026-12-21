@@ -25,9 +25,13 @@ median times. The unchanged copy should match the reference. The server control 
 300 ms before sending the data response headers so the handler still runs alongside the
 other requests. The drawing control blocks the browser for 300 ms before the series stroke.
 Each delay should add 300 ms to the total and its own stage, leaving the other stage stable.
-Each round allows the larger of 50 ms or 5% of the reference total. Timing is advisory.
+Each round allows the larger of 50 ms or 5% of the reference total. The pilot checks
+that drawing follows decoding and that each delay ran. A timing miss produces an
+advisory `inconclusive` result even when every functional check passes. Individual
+clicks can vary more than the round medians. This small workload tests sensitivity
+to a 300 ms delay and does not establish a release threshold.
 
-`frontend/test-results/open-run/pilot.json` holds the observations, request waterfalls and
+`frontend/open-run-results/pilot.json` holds the observations, request waterfalls and
 paired results in milliseconds. Request times start at the click and can overlap. The table
 shows changes in round medians. Each pair also records differences for individual repeats
 in `repeats`. Only `change`, `app` and `afterData` enter the tolerance check.

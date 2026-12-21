@@ -23,7 +23,7 @@ if (frontendOrigin && backendOrigin) {
 
 export default defineConfig({
   testDir: pilot ? './benchmarks' : './e2e',
-  outputDir: pilot ? './test-results/open-run' : './test-results',
+  outputDir: pilot ? './open-run-results' : './test-results',
   workers: 1,
   timeout: pilot ? 120_000 : 60_000,
   retries: process.env.CI && !pilot ? 1 : 0,

@@ -16,7 +16,7 @@ from app.db.test_database import run_guarded, validate_test_database_environment
 from app.db.test_processes import handle_shutdown
 
 FRONTEND = Path("../frontend")
-RESULT = FRONTEND / "test-results/open-run/pilot.json"
+RESULT = FRONTEND / "open-run-results/pilot.json"
 
 
 def main() -> int:
@@ -26,8 +26,11 @@ def main() -> int:
         for name in (".env", ".env.local", ".env.production", ".env.production.local")
     ):
         raise SystemExit("Use a clean checkout without frontend environment files")
-    env = {key: os.environ[key] for key in ("HOME", "PATH", "TMPDIR") if key in os.environ}
-    env.update(LC_ALL="C", FERMPLOT_OPEN_RUN_PILOT="1", UV_NO_SYNC="1")
+    keys = ("HOME", "PATH", "TMPDIR", "PLAYWRIGHT_BROWSERS_PATH", "XDG_CACHE_HOME")
+    env = {key: os.environ[key] for key in keys if key in os.environ}
+    env.update(
+        LC_ALL="C", FERMPLOT_OPEN_RUN_PILOT="1", FERMPLOT_OPEN_RUN_DELAY_MS="300", UV_NO_SYNC="1"
+    )
     pg = Path(subprocess.check_output(["pg_config", "--bindir"], text=True, env=env).strip())
     version = subprocess.check_output([pg / "postgres", "--version"], text=True, env=env).strip()
     if not version.startswith("postgres (PostgreSQL) 16."):
@@ -64,12 +67,11 @@ def main() -> int:
         secret.unlink()
         pg_ctl = [pg / "pg_ctl", "-D", cluster, "-w"]
         options = f"-h 127.0.0.1 -p {port} -c unix_socket_directories= -c random_page_cost=1.1"
-        subprocess.run(
-            [*pg_ctl, "-o", options, "start"],
-            check=True,
-            env=env,
-        )
         try:
+            # Let pg_ctl finish startup even when the terminal interrupts the parent.
+            subprocess.run(
+                [*pg_ctl, "-o", options, "start"], check=True, env=env, start_new_session=True
+            )
             if shutdown.signum is not None:
                 return shutdown.exit_status(0)
             rc = run_guarded(
@@ -79,7 +81,10 @@ def main() -> int:
                 reset=True,
             )
         finally:
-            subprocess.run([*pg_ctl, "-m", "fast", "stop"], check=True, env=env)
+            if (cluster / "postmaster.pid").exists():
+                subprocess.run(
+                    [*pg_ctl, "-m", "fast", "stop"], check=True, env=env, start_new_session=True
+                )
     if code := shutdown.exit_status(rc):
         return code
     elapsed = round(perf_counter() - started, 2)
