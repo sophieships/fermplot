@@ -35,6 +35,12 @@ class Reference(BaseModel):
     window: Literal["supplied", "chosen", "none"]
     truth: FiniteFloat | None = None
 
+    @model_validator(mode="after")
+    def check_truth(self) -> Self:
+        if self.truth == 0:
+            raise ValueError("Provide nonzero truth or omit it for tasks without relative error.")
+        return self
+
 
 class Grade(BaseModel):
     window: str
@@ -65,7 +71,10 @@ def main() -> int:
     parser.add_argument("key", type=Path)
     parser.add_argument("answers", type=Path)
     args = parser.parse_args()
-    key = TypeAdapter(dict[str, Reference]).validate_json(args.key.read_bytes())
+    try:
+        key = TypeAdapter(dict[str, Reference]).validate_json(args.key.read_bytes())
+    except ValueError as error:
+        parser.error(f"Invalid key {args.key}: {error}")
     answers = TypeAdapter(dict[str, Answer]).validate_json(args.answers.read_bytes())
     if not key or answers.keys() - key.keys():
         parser.error("Use a nonempty key and only task IDs from that key")

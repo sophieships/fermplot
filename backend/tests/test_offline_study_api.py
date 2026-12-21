@@ -16,7 +16,10 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_a
 
 def test_export_to_example_to_native_previews(study, tmp_path):
     study.refresh(study.run_ids)
-    matrix = study.client.get(study.root + "/export", params={"representation": "matrix"})
+    matrix = study.client.get(
+        study.root + "/export",
+        params={"representation": "matrix", "limit": 200, "condition_kind": "planned"},
+    )
     assert matrix.status_code == 200, matrix.text
     source = tmp_path / "matrix.json"
     source.write_bytes(matrix.content)

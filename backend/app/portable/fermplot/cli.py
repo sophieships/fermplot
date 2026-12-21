@@ -42,6 +42,7 @@ def main() -> None:
             {
                 "source": study.source.model_dump(mode="json"),
                 "selection": matrix.selection.model_dump(mode="json"),
+                "factor_columns": [col.model_dump(mode="json") for col in matrix.factor_columns],
                 "catalogue_epoch": matrix.catalogue_epoch,
                 "active_plan_id": str(matrix.active_plan_id) if matrix.active_plan_id else None,
                 "active_plan_digest": matrix.active_plan_digest,

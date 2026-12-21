@@ -6,7 +6,8 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.portable.fermplot.draft import Draft, EffectsCitation
+from app.portable.fermplot.cli import main
+from app.portable.fermplot.draft import Draft, EffectsCitation, MeanCitation
 from app.portable.fermplot.study import Study
 from app.schemas.artifacts import ArtifactPreviewRequest, KpiSpec
 from app.schemas.experiment_export import ExperimentExportSource, ExperimentMatrixExport
@@ -107,8 +108,10 @@ def test_draft_keeps_planned_factor_version_and_replicate_declarations(export, t
     snapshot = make()
     path = tmp_path / "draft.json"
     study = Study.model_validate_json(snapshot.model_dump_json())
-    study.compare(response.id, question="Which runs share a preparation?").write(path)
+    draft = study.compare(response.id, question="Which runs share a preparation?")
+    draft.write(path)
     selection = Draft.read(path).selection
+    assert draft.selection == selection
     assert selection.factor_version_ids == [snapshot.matrix.factor_columns[0].factor_version_id]
     positions = {row.id: row.unit.position for row in snapshot.matrix.rows if row.unit}
     assert {
@@ -122,6 +125,101 @@ def test_draft_keeps_planned_factor_version_and_replicate_declarations(export, t
         4: ("independent", None),
         5: ("independent", None),
     }
+
+
+def test_comparison_uses_all_planned_columns_in_export_order(export, tmp_path, monkeypatch, capsys):
+    make, response, _ = export
+    snapshot = make()
+    conditions = snapshot.matrix.rows[-1].unit.conditions
+    first = conditions[0]
+    other = first.model_copy(update={"factor_id": uuid4(), "factor_version_id": uuid4()})
+    conditions.append(other)
+    path = tmp_path / "matrix.json"
+
+    def project(versions):
+        selection = PreparedSelection(condition_kind="planned", factor_version_ids=versions)
+        matrix = project_matrix(snapshot.matrix.model_copy(update={"selection": selection}))
+        path.write_text(snapshot.model_copy(update={"matrix": matrix}).model_dump_json())
+        return Study.read(path)
+
+    subset = project([first.factor_version_id])
+    assert len(subset.observations(response.id)) == 5
+    with pytest.raises(ValueError, match="all planned factor columns"):
+        subset.compare(response.id, question="A or B?")
+
+    versions = [other.factor_version_id, first.factor_version_id]
+    full = project(versions)
+    monkeypatch.setattr("sys.argv", ["fp", "inspect", str(path)])
+    main()
+    columns = json.loads(capsys.readouterr().out)["factor_columns"]
+    assert [(column["factor_id"], column["factor_version_id"]) for column in columns] == [
+        (str(other.factor_id), str(other.factor_version_id)),
+        (str(first.factor_id), str(first.factor_version_id)),
+    ]
+    citation = MeanCitation(request="means", field="value", levels=["B", "B"])
+    draft = full.compare(response.id, question="Which treatment?", narrative=[citation])
+    assert draft.selection.factor_version_ids == versions
+    full.matrix.selection.factor_version_ids.reverse()
+    with pytest.raises(ValueError, match="column order"):
+        full.compare(response.id, question="Which treatment?", narrative=[citation])
+
+
+@pytest.mark.parametrize("design", [[["2"]], [["A", "2"]], [["A"], ["B"]]])
+def test_numeric_mixed_or_multiversion_designs_allow_uncited_drafts(
+    export, prepared_studies, design
+):
+    make, response, _ = export
+    snapshot = make()
+    factors = [uuid4() for _ in design[0]]
+    rows = [
+        prepared_studies.run({response.id: 1}, dict(zip(factors, levels, strict=True)))
+        for levels in design
+    ]
+    matrix = prepared_studies.study(
+        [response], rows, selection=PreparedSelection(condition_kind="planned")
+    )
+    source = snapshot.source.model_copy(update={"experiment_id": matrix.experiment_id})
+    study = Study.model_validate_json(
+        ExperimentMatrixExport(source=source, matrix=project_matrix(matrix)).model_dump_json()
+    )
+    draft = study.compare(response.id, question="Which dose?")
+    assert not draft.selection.factor_version_ids
+    with pytest.raises(ValidationError, match="pinned categorical factor"):
+        study.compare(
+            response.id,
+            question="Which dose?",
+            narrative=[EffectsCitation(request="effects", field="estimate", levels=design[0])],
+        )
+
+
+def test_citations_require_one_level_for_each_distinct_version(export, tmp_path):
+    make, response, _ = export
+    study = Study.model_validate_json(make().model_dump_json())
+    citation = MeanCitation(request="means", field="value", levels=["A"])
+    draft = study.compare(response.id, question="A or B?", narrative=[citation])
+    raw = draft.model_dump(mode="json")
+    version = raw["selection"]["factor_version_ids"][0]
+    path = tmp_path / "draft.json"
+    for versions, message in (
+        ([], "one level"),
+        ([version, str(uuid4())], "one level"),
+        ([version, version], "Duplicate factor version"),
+    ):
+        raw["selection"]["factor_version_ids"] = versions
+        path.write_text(json.dumps(raw))
+        with pytest.raises(ValidationError, match=message):
+            Draft.read(path)
+
+
+def test_planned_intent_needs_an_active_plan(export):
+    make, response, _ = export
+    study = Study.model_validate_json(make().model_dump_json())
+    with pytest.raises(ValidationError, match="active analysis plan"):
+        study.compare(response.id, question="A or B?", intent="planned")
+    study.matrix.active_plan_id = uuid4()
+    study.matrix.active_plan_digest = "a" * 64
+    draft = study.compare(response.id, question="A or B?", intent="planned")
+    assert draft.selection.active_plan_id == study.matrix.active_plan_id
 
 
 def test_complete_server_cohort_can_still_be_a_partial_download(export):

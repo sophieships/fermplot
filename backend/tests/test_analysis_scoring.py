@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from copy import deepcopy
 from dataclasses import replace
@@ -542,3 +543,31 @@ def test_review_grades_scope_units_and_refusals_apart_from_simulated_truth():
         blocked = Reference(expected=refusal, window="none")
         assert not grade(blocked, refusal).errors
         assert "refusal" in grade(blocked, expected).errors
+
+
+def test_review_rejects_zero_truth_but_grades_zero_answers(tmp_path, monkeypatch, capsys):
+    from scripts.analysis_scoring.review import main as review
+
+    key, answers = tmp_path / "key.json", tmp_path / "answers.json"
+    expected = {
+        "contributors": ["r1"],
+        "exclusions": {},
+        "basis": "run",
+        "unit": "g/L",
+        "count": 1,
+        "value": 0,
+    }
+    task = {"expected": expected, "window": "none", "truth": 0}
+    monkeypatch.setattr("sys.argv", ["review", str(key), str(answers)])
+    key.write_text(json.dumps({"A": task}))
+    with pytest.raises(SystemExit) as error:
+        review()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "key.json" in message and "nonzero truth" in message
+
+    task["truth"] = 2
+    key.write_text(json.dumps({"A": task}))
+    answers.write_text(json.dumps({"A": expected}))
+    assert review() == 0
+    assert json.loads(capsys.readouterr().out)["A"]["truth_relative_error"] == 1

@@ -14,7 +14,8 @@ Paired comparisons require planned conditions because Effects uses the planned d
 For recorded values, open **Results → Summary**, select a factor under **Group by factor**,
 then choose **Recorded** under **Condition values**.
 You can inspect a recorded matrix offline. To compare planned conditions, export the matrix
-with `condition_kind=planned` and verify that it contains planned assignments.
+with `condition_kind=planned` and include all planned factor columns. A matrix with
+only some of the columns still supports inspection.
 
 1. Run `fp inspect matrix.json` and select the response by ID.
 2. Check the unit, planned conditions, replicate groups, and exclusions.
@@ -23,16 +24,18 @@ with `condition_kind=planned` and verify that it contains planned assignments.
 5. Run `fp validate draft.json` and rebuild a rejected draft with `study.compare`.
 6. Hand off the draft for review.
 
-Keep answers and run subsets out of requests. Preview each entry of `requests` at
-`POST /api/artifacts/preview` in an authorized session outside the notebook.
+Keep answers and run subsets out of requests. Use **Check this result** where available
+to verify the condition source and run selection together. Each request sent separately
+to `POST /api/artifacts/preview` reads live data. If planned assignments disappear,
+the means preview can use recorded values. Effects always uses the planned design.
 
 ## Notebook example
 
 Use the response ID from the inspection. This example cites level A of a single categorical factor.
-List citation levels in the order of the exported `matrix.factor_columns`.
+List one citation level per column in the order of the exported `matrix.factor_columns`.
 Use each column's `factor_id` and `factor_version_id` to identify the factor.
 The current Results tab may show those factors in a different order.
-If a factor has multiple versions, leave its treatment citations out and review the run evidence.
+If any factor is numeric or has multiple versions, omit all treatment citations and review the run evidence.
 
 ```python
 from fermplot.draft import EffectsCitation
@@ -55,7 +58,8 @@ A run mean counts each eligible run once. For Effects, runs declared in one repl
 Check the fitted interval before claiming a difference. Report a withheld fit and its reason.
 
 The matrix identifies the plan. The Effects preview supplies its scale, choices and uncertainty.
-The default intent is exploratory. Use `intent="planned"` only for a comparison the original plan named.
+The default intent is exploratory. Use `intent="planned"` only with an active analysis plan
+and after confirming that the original plan named the comparison.
 
 Keep the full matrix and its pinned revisions with the draft.
 Validation checks the draft format. The reviewer still checks current membership, evidence and prose.

@@ -124,6 +124,16 @@ class Draft(Closed):
     def check_scope(self) -> Self:
         if len({p.run_id for p in self.selection.runs}) != len(self.selection.runs):
             raise ValueError("Duplicate run in selection. Export the full current matrix again.")
+        versions = self.selection.factor_version_ids
+        if len(set(versions)) != len(versions):
+            raise ValueError("Duplicate factor version in selection.")
+        for item in self.narrative:
+            if not isinstance(item, str) and len(item.levels) != len(versions):
+                raise ValueError("Cite one level per pinned categorical factor version.")
+        if self.intent == "planned" and (
+            self.selection.active_plan_id is None or not bool(self.selection.active_plan_digest)
+        ):
+            raise ValueError("Planned intent requires an active analysis plan.")
         if self.requests != self.selection.requests():
             raise ValueError(
                 "Rebuild requests with study.compare(). Supply neither answers nor run subsets."

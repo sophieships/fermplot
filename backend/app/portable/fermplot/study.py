@@ -105,6 +105,7 @@ class _Page(BaseModel):
     reference_run_ids: list[UUID] = Field(max_length=0)
     value_filter: None = None
     condition_kind: Literal["planned", "recorded"] | None = None
+    factor_version_ids: list[UUID] | None = None
 
 
 class _Totals(BaseModel):
@@ -256,20 +257,30 @@ class Study(BaseModel):
     ) -> Draft:
         """Request both native treatment summaries on the same experiment and response."""
         response = self._response(response_id)
-        if self.matrix.selection.condition_kind == "recorded" or not any(
-            condition.kind == "planned"
+        page = self.matrix.selection
+        planned = {
+            (condition.factor_id, condition.factor_version_id)
             for row in self.matrix.rows
             if row.unit
             for condition in row.unit.conditions
-        ):
+            if condition.kind == "planned"
+        }
+        if page.condition_kind == "recorded" or not planned:
             raise ValueError(COMPARISON_GUIDANCE)
         columns = self.matrix.factor_columns
+        versions = [column.factor_version_id for column in columns]
+        if page.condition_kind == "planned" or page.factor_version_ids is not None or columns:
+            visible = {(column.factor_id, column.factor_version_id) for column in columns}
+            if visible != planned or len(set(versions)) != len(versions):
+                raise ValueError("Export all planned factor columns to compare treatments.")
+            if page.factor_version_ids is not None and page.factor_version_ids != versions:
+                raise ValueError("Factor selection differs from the exported column order.")
         selection = Selection(
             source=self.source,
             condition_kind="planned",
             factor_version_ids=(
-                [column.factor_version_id for column in columns]
-                if self.matrix.selection.condition_kind == "planned"
+                versions
+                if page.condition_kind == "planned"
                 and len({column.factor_id for column in columns}) == len(columns) <= 20
                 and all(column.kind == "categorical" for column in columns)
                 else []
@@ -280,7 +291,7 @@ class Study(BaseModel):
             active_plan_id=self.matrix.active_plan_id,
             active_plan_digest=self.matrix.active_plan_digest,
             runs=[
-                RunPin.model_validate(row, from_attributes=True)
+                RunPin.model_validate(row.model_dump(include=set(RunPin.model_fields)))
                 for row in self.observations(response.id)
             ],
         )
