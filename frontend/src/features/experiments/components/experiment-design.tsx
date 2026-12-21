@@ -106,9 +106,9 @@ export function ExperimentDesign({
       <DesignTabs
         canPreview={
           capabilities.can('experiments.read') &&
-          experiment.status === 'planned' &&
-          !experiment.run_count &&
-          !experiment.planned_unit_count
+          ((experiment.status === 'planned' &&
+            (!experiment.run_count || experiment.planned_unit_count > 0)) ||
+            (experiment.status === 'active' && experiment.planned_unit_count > 0))
         }
         key={`${scopeKey}:${principal?.active_workspace?.role}:${experiment.id}:${capabilities.retains('experiments.design.write')}:${capabilities.retains('experiments.bind')}`}
         readOnlyReason={readOnlyReason}

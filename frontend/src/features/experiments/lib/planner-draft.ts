@@ -1,6 +1,6 @@
 import type { DesignProposalRequest, SizingRequest } from '@/lib/api/endpoints/design-planner';
 import type { AnalysisPlanRead } from '@/lib/api/endpoints/experiment-analysis-plan';
-import type { Factor } from '@/lib/api/endpoints/experiment-design';
+import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { scaledConditionDecimal } from '@/lib/validation/experiment-design.schema';
 import type { PlanResponse } from './analysis-plan-display';
 import { nonblank, UNIT_CAPACITY } from './design-utils';
@@ -8,8 +8,14 @@ import { termLabel } from './effects-display';
 
 type Model = NonNullable<DesignProposalRequest['model']>;
 export type PlannerDraft = {
+  plannedCount: number;
+  blocks: string[];
+  hasUnlabeledBlock: boolean;
+  block: string | null;
+  newBlock: string;
   sizing: boolean;
   factors: { factor_id: string; low: string; high: string; step: string }[];
+  category?: NonNullable<DesignProposalRequest['categorical']> & { pair: string[] };
   model: Model;
   interaction: string;
   term: string;
@@ -34,17 +40,42 @@ export type PlannerDraft = {
   placement: NonNullable<DesignProposalRequest['placement']>;
 };
 
-export function initialDraft(factors: Factor[], plan: AnalysisPlanRead): PlannerDraft {
+export function initialDraft(
+  factors: Factor[],
+  plan: AnalysisPlanRead,
+  planned: PlannedUnit[]
+): PlannerDraft {
+  const plannedCount = planned.length;
+  const category = factors.find(({ kind }) => kind === 'categorical');
+  const levels = category?.active_version.levels;
+  const axes = factors.filter(({ kind }) => kind === 'numeric');
   const model = plan.current?.document.effects_model ?? plan.effects_model_suggestion?.model;
   const supported =
-    factors.length <= 6 && (factors.length > 1 || model !== 'two_factor_interactions');
+    factors.length <= 6 &&
+    (factors.length > 1 || model !== 'two_factor_interactions') &&
+    !(levels && model === 'full_quadratic' && quadraticTooLarge(axes.length, levels.length));
   return {
+    plannedCount,
+    blocks: [
+      '',
+      ...new Set(planned.flatMap(({ block_label }) => (block_label ? [block_label] : []))),
+    ].sort(),
+    hasUnlabeledBlock: planned.some(({ block_label }) => !block_label),
+    block: '',
+    newBlock: '',
     sizing: false,
-    factors: factors.map(({ id }) => ({ factor_id: id, low: '', high: '', step: '' })),
+    category:
+      category && levels ? { factor_id: category.id, levels, pair: levels.slice(0, 2) } : undefined,
+    factors: axes.map(({ id }) => {
+      const levels = plannedCount
+        ? plan.equivalence_factors.find((option) => option.id === id)?.levels
+        : undefined;
+      return { factor_id: id, low: levels?.[0] ?? '', high: levels?.at(-1) ?? '', step: '' };
+    }),
     model: (supported && model) || 'main_effects',
     interaction: '',
     term: factors[0].id,
-    response: plan.response_options.find((item) => !item.retired),
+    response: plannedCount ? undefined : plan.response_options.find((item) => !item.retired),
     noise: [''],
     change: '',
     scale: '',
@@ -58,8 +89,8 @@ export function initialDraft(factors: Factor[], plan: AnalysisPlanRead): Planner
     pilotDf: '',
     confidence: '',
     count: null,
-    centers: null,
-    capacity: null,
+    centers: plannedCount ? '0' : null,
+    capacity: plannedCount ? String(UNIT_CAPACITY) : null,
     reserve: '0',
     seed: '1',
     placement: 'random',
@@ -86,7 +117,10 @@ export function plannerTerms(factors: Factor[], { model, interaction }: PlannerD
   );
   const terms = factors.map(({ id }) => id);
   if (model !== 'main_effects') terms.push(...(interaction ? [interaction] : pairs));
-  if (model === 'full_quadratic') terms.push(...factors.map(({ id }) => [id, id].join(',')));
+  if (model === 'full_quadratic')
+    terms.push(
+      ...factors.filter(({ kind }) => kind === 'numeric').map(({ id }) => [id, id].join(','))
+    );
   return { pairs, terms };
 }
 
@@ -133,19 +167,38 @@ function checkRange(row: PlannerDraft['factors'][number]): string | { allowsCent
   return { allowsCenter: midpoint.replace(/0{1,18}$/, '').length <= 38 };
 }
 
+function crossedComposite(axes: number, labels: number) {
+  return (2 ** axes + 2 * axes) * labels;
+}
+
+export function quadraticTooLarge(axes: number, labels: number) {
+  return crossedComposite(axes, labels) > 128;
+}
+
 export function runBudget(draft: PlannerDraft, width: number) {
   if (draft.sizing) return { capacity: draft.capacity ?? '' };
   const quadratic = draft.model === 'full_quadratic';
-  const maxRuns = Math.min(128, Number(draft.capacity ?? UNIT_CAPACITY) - Number(draft.reserve));
+  const maxRuns = Math.min(
+    128,
+    Number(draft.capacity ?? UNIT_CAPACITY) - draft.plannedCount - Number(draft.reserve)
+  );
   const room = Math.min(maxRuns, Number(draft.count ?? 128));
   const centerAllowed = draft.factors.every((row) => {
     const check = checkRange(row);
     return typeof check === 'string' || check.allowsCenter;
   });
   const centers = draft.centers ?? (quadratic && centerAllowed && room >= 4 ? '2' : '0');
-  // Multiples of four match standard sheets and leave room for estimating noise.
-  const treatments = Math.max(quadratic ? 4 : 8, Math.ceil((width + (quadratic ? 1 : 2)) / 4) * 4);
-  const count = draft.count ?? String(Math.max(2, Math.min(maxRuns, treatments + Number(centers))));
+  const axes = draft.factors.length;
+  const labels = draft.category?.levels.length;
+  // Start with room for two copies on one axis or the full composite crossing when it fits.
+  const treatments = labels
+    ? quadratic || crossedComposite(axes, labels) <= maxRuns - Number(centers)
+      ? crossedComposite(axes, labels)
+      : 2 ** axes * labels
+    : Math.max(quadratic ? 4 : 8, Math.ceil((width + (quadratic ? 1 : 2)) / 4) * 4);
+  const count =
+    draft.count ??
+    String(Math.max(draft.plannedCount ? 1 : 2, Math.min(maxRuns, treatments + Number(centers))));
   const capacity =
     draft.capacity ?? String(Math.min(UNIT_CAPACITY, Number(count) + Number(draft.reserve)));
   return { count, centers, capacity };
@@ -197,18 +250,30 @@ export function plannerRequest(
   const centers = Number(budget.centers ?? 0);
   if (draft.sizing) {
     if (reserve >= capacity) return 'Leave at least one run after the confirmation reserve.';
+  } else if (draft.plannedCount) {
+    if (draft.plannedCount + count + reserve > capacity)
+      return 'Existing units, additions and the confirmation reserve must fit within total capacity.';
+    if (centers > count) return 'Center runs cannot exceed the number of additions.';
+    if (draft.block === null && draft.blocks.includes(draft.newBlock.trim()))
+      return 'Use a distinct label for the new block or choose an existing block.';
   } else {
     if (count + reserve > capacity)
       return 'Runs and the confirmation reserve must fit within total capacity.';
     if (count - centers < 2) return 'Include at least two non-center runs.';
   }
+  const { category } = draft;
+  const mixedQuadratic = category && draft.model === 'full_quadratic';
   for (const [index, row] of draft.factors.entries()) {
     const check = checkRange(row);
     const name = factors[index].name;
     if (typeof check === 'string') return `${name} · ${check}`;
+    if (mixedQuadratic && !check.allowsCenter)
+      return `${name} needs an exact midpoint on the grid for a mixed quadratic. Adjust the range or increment.`;
     if (centers && !check.allowsCenter)
       return `${name} needs an exact midpoint on the grid for center runs. Adjust the range or increment, or set center runs to zero.`;
   }
+  if (mixedQuadratic && draft.factors.length === 1 && !centers)
+    return 'Include at least one numeric center to estimate curvature on one axis.';
   const design = {
     factors: draft.factors.map(({ factor_id, low, high, step }) => ({
       factor_id,
@@ -228,9 +293,32 @@ export function plannerRequest(
     const sizing = sizingInputs(draft);
     return typeof sizing === 'string' ? sizing : { ...design, ...sizing };
   }
-  const effect = Number(draft.change) / planningContrast(draft.term).divisor;
   const noise = Number(draft.noise[0]);
+  if (category) {
+    if (!draft.response && !draft.scale) return 'Choose an analysis scale.';
+    const contrast_size = Number(draft.change);
+    if (![noise, contrast_size].every((value) => value >= 1e-100 && value <= 1e100))
+      return 'Use a residual SD and full contrast magnitude from 10⁻¹⁰⁰ to 10¹⁰⁰.';
+    const { factor_id, levels, pair } = category;
+    return {
+      ...design,
+      categorical: design.term.includes(factor_id)
+        ? { factor_id, levels, pair }
+        : { factor_id, levels },
+      contrast_size,
+      noise,
+      count,
+      centers,
+    };
+  }
+  const effect = Number(draft.change) / planningContrast(draft.term).divisor;
   if (!(noise > 0 && noise <= 1e100 && effect > 0 && effect <= 1e100))
     return 'Use positive noise and response change values. Noise and the coded coefficient cannot exceed 10¹⁰⁰.';
-  return { ...design, noise, effect, count, centers };
+  const followUp = draft.plannedCount
+    ? {
+        response_id: draft.response?.id ?? null,
+        block_label: nonblank(draft.block ?? draft.newBlock),
+      }
+    : {};
+  return { ...design, ...followUp, noise, effect, count, centers };
 }

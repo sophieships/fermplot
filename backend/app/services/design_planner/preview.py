@@ -190,22 +190,11 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
         proposals, baseline, warnings = _numeric_proposals(
             request, snapshot, prior, blocks, center_allowed
         )
-    if snapshot.categorical_factors:
-        names = ", ".join(snapshot.categorical_factors)
-        warnings.append(f"Scores assume numeric coding. The plan uses categories for {names}.")
+    warnings.extend(snapshot.adoption_warnings)
     ids = request.factor_ids()
     missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
-    digest = canonical_digest(
-        {
-            "experiment": etag,
-            "snapshot": asdict(snapshot),
-            "request": request.model_dump(mode="json"),
-            "proposals": [item.model_dump(mode="json") for item in proposals],
-        },
-        ARTIFACT_V1,
-    )
     return PlannerPreview(
-        digest=digest,
+        digest=comparison_digest(request, etag, snapshot, proposals),
         existing_count=snapshot.existing_count,
         contributing_count=len(prior),
         pending_unit_ids=[row.unit_id for row in snapshot.rows if row.pending],
@@ -244,7 +233,6 @@ def _numeric_proposals(
     original = [row.values for row in snapshot.rows if not row.center]
     warnings = [
         "Searches can miss better designs. Power assumes independent runs and the stated noise.",
-        "Use numeric coding to reproduce these scores. Effects can default to categories.",
     ]
     if request.response_id is not None:
         warnings.append("Only current numeric results count toward prior information.")
@@ -343,6 +331,23 @@ def _numeric_proposals(
                 warnings=notes,
             )
         )
-    if not any(item.metrics and item.metrics.rank == item.metrics.columns for item in proposals):
+    if not any(item.full_rank() for item in proposals):
         warnings.append("No sheet found supports the full model. Other designs may exist.")
     return proposals, metrics(x, blocks) if prior else None, warnings
+
+
+def comparison_digest(
+    request: PlannerRequest, etag: str, snapshot: PlanningSnapshot, proposals: list[PlannerProposal]
+) -> str:
+    """Bind the ordered sheets to the inputs that can be reloaded under write locks."""
+    with localcontext() as context:
+        context.prec = 80
+        return canonical_digest(
+            {
+                "experiment": etag,
+                "snapshot": asdict(snapshot),
+                "request": request.model_dump(mode="json"),
+                "proposals": [item.model_dump(mode="json") for item in proposals],
+            },
+            ARTIFACT_V1,
+        )

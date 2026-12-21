@@ -4,62 +4,19 @@ import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
+  canRead,
   cells,
   design,
   factors,
   field,
+  homePage,
   pressure,
+  proposal,
   renderPlanner,
   unit,
 } from './design-planner-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
-const proposal: DesignProposalPreview['proposals'][number] = {
-  key: 'targeted',
-  algorithm_version: 4,
-  shared_settings: 0,
-  alternative_phase: null,
-  alternative_label: null,
-  warnings: [],
-  runs: [
-    {
-      standard_order: 2,
-      settings: { [id]: '2', [pressure]: '100000000.000000000000000002' },
-      center: false,
-    },
-    { standard_order: 1, settings: { [id]: '1', [pressure]: '100000000' }, center: false },
-  ],
-  metrics: {
-    rank: 3,
-    columns: 3,
-    residual_df: 5,
-    estimable: true,
-    power: 0.92,
-    standard_error: 1.23,
-    worst_loss_estimable: true,
-    worst_loss_full_rank: false,
-    worst_loss_power: null,
-    center_prediction_se: 0.5,
-    mean_prediction_se: 0.7,
-    median_prediction_se: 0.8,
-    p90_prediction_se: 0.9,
-    worst_prediction_se: 1.2,
-    confounded_terms: [],
-    max_vif: 1,
-    max_alias_shift: 0,
-    exact_alias_count: 0,
-    strongest_alias: null,
-  },
-  efficiency: {
-    pool: 'corners',
-    pool_size: 6,
-    fixed_count: 0,
-    added_count: 8,
-    c_efficiency_lower_bound: 0.99999,
-    d_efficiency_lower_bound: 0.8125,
-    i_efficiency_lower_bound: 0.5,
-  },
-};
 function response(proposals = [proposal], etag = snapshot.etag) {
   return jsonResponse(
     {
@@ -306,7 +263,7 @@ it('distinguishes lost model rank, missing power, partial precision and unavaila
     'Unavailable',
   ]);
   await user.click(screen.getByText('Efficiency lower bounds'));
-  expect(screen.getByText(/Shared pool of 6 settings/)).toBeVisible();
+  expect(screen.getByText(/Shared pool of 6 settings.*fixed \(centers\)/)).toBeVisible();
   expect(screen.getByText('≥ 99.9%')).toBeVisible();
   await user.click(within(rows[1]).getByRole('radio'));
   await user.keyboard('{ArrowDown}');
@@ -368,6 +325,10 @@ it('blocks comparison during staggered reads and keeps compatible inputs', async
   rerender(design({ ...experiment, record_revision: '2' }));
   expect(button).toBeDisabled();
   client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, record_revision: '2' })
+  );
+  client.setQueriesData(
     { queryKey: [...key, 'factors'] },
     { etag, data: { ...snapshot.data, factors, total: 2 } }
   );
@@ -392,6 +353,14 @@ it('withdraws results on experiment and factor changes and rejects a newer previ
   await screen.findByRole('radio');
   rerender(design({ ...experiment, context_revision: '2' }));
   expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Compare designs' })).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, context_revision: '2' })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Compare designs' })).toBeEnabled()
+  );
   compare();
   await screen.findByRole('radio');
   client.setQueriesData(
@@ -444,10 +413,17 @@ it('restricts larger models to one pair and starts with room for residual error'
   expect(screen.getByLabelText('Target term')).toHaveDisplayValue('Factor 2 × Factor 11');
 });
 
-it('restricts initial comparison to empty planned experiments', async () => {
+it('requires read access and hides Planner outside eligible experiment states', async () => {
   const { rerender } = await openPlanner();
   rerender(design({ ...experiment, status: 'active', run_count: 0 }));
   expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
+  rerender(design({ ...experiment, run_count: 1 }));
+  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
+  for (const status of ['completed', 'archived'] as const) {
+    rerender(design({ ...experiment, status, planned_unit_count: 1 }));
+    expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
+  }
+  canRead.mockReturnValue(false);
   rerender(design({ ...experiment, planned_unit_count: 1 }));
   expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
   expect(screen.getByRole('tab', { name: 'Factors' })).toHaveAttribute('aria-selected', 'true');

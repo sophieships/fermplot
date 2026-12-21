@@ -1,8 +1,13 @@
 import type { ReactNode } from 'react';
-import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
+import type {
+  DesignProposalPreview,
+  DesignProposalRequest,
+} from '@/lib/api/endpoints/design-planner';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { formatMeasurementBounds } from '@/lib/format-measurement';
+import { blockLabel } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
+import { scaledConditionDecimal } from '@/lib/validation/experiment-design.schema';
 import { factorUnitLabel } from '../lib/design-utils';
 import { percent } from '../lib/effects-display';
 
@@ -16,6 +21,13 @@ const designs: Record<string, string> = {
   targeted: 'Targeted search',
   d_optimal: 'D-optimal search',
   i_optimal: 'I-optimal search',
+  surface_points: 'Axial points',
+  repeats: 'Repeats',
+  foldover: 'Mirror foldover',
+  repair: 'Repair',
+  crossed_factorial: 'Crossed factorial',
+  crossed_face_centered_ccd: 'Crossed face-centered composite',
+  crossed_box_behnken: 'Crossed Box–Behnken',
 };
 
 export function proposalLabel(key: string) {
@@ -72,16 +84,43 @@ export function PlannerTable({
   );
 }
 
+export function factorHeaders(factors: Factor[], units: DesignCatalogUnit[]) {
+  return factors.map(({ name, active_version }, index) =>
+    active_version.kind === 'categorical'
+      ? name
+      : `X${index + 1} · ${name} (${factorUnitLabel(active_version, units)})`
+  );
+}
+
+export function plannerBlock(label: string | null) {
+  return label === null ? blockLabel(null) : `“${label}”`;
+}
+
+function runRole(
+  run: DesignProposalPreview['proposals'][number]['runs'][number],
+  axes: DesignProposalRequest['factors']
+) {
+  if (run.center) return 'Center';
+  const midpoint = axes.every(
+    ({ factor_id, low, high }) =>
+      scaledConditionDecimal(run.settings[factor_id])! * BigInt(2) ===
+      scaledConditionDecimal(low)! + scaledConditionDecimal(high)!
+  );
+  return midpoint ? 'Non-center at midpoint' : 'Non-center';
+}
+
 export function OrderedSettings({
   runs,
   factors,
   units,
   title = 'Ordered settings',
+  additions,
 }: {
   runs: DesignProposalPreview['proposals'][number]['runs'];
   factors: Factor[];
   units: DesignCatalogUnit[];
   title?: string;
+  additions?: DesignProposalRequest;
 }) {
   return (
     <PlannerTable
@@ -89,23 +128,36 @@ export function OrderedSettings({
       headers={[
         'Run order',
         'Standard order',
-        ...factors.map(
-          ({ name, active_version }, index) =>
-            `X${index + 1} · ${name} (${factorUnitLabel(active_version, units)})`
-        ),
-        'Center',
+        ...(additions ? ['Block', 'Role'] : []),
+        ...factorHeaders(factors, units),
+        ...(!additions ? ['Center'] : []),
       ]}
     >
-      {runs.map(({ standard_order, settings, center }, index) => (
-        <tr key={standard_order} className="bg-card">
+      {runs.map((run, index) => (
+        <tr key={run.standard_order} className="bg-card">
           <th scope="row">{index + 1}</th>
-          <td>{standard_order}</td>
-          {factors.map(({ id }) => (
-            <td className="font-mono whitespace-nowrap" key={id}>
-              {settings[id]}
+          <td>{run.standard_order}</td>
+          {additions && (
+            <>
+              <td className="min-w-24 max-w-48 whitespace-pre-wrap wrap-anywhere">
+                {plannerBlock(additions.block_label ?? null)}
+              </td>
+              <td className="min-w-28">{runRole(run, additions.factors)}</td>
+            </>
+          )}
+          {factors.map(({ id, kind }) => (
+            <td
+              className={
+                kind === 'categorical'
+                  ? 'font-mono min-w-24 max-w-48 whitespace-pre-wrap wrap-anywhere'
+                  : 'font-mono whitespace-nowrap'
+              }
+              key={id}
+            >
+              {run.settings[id]}
             </td>
           ))}
-          <td>{center ? 'Yes' : 'No'}</td>
+          {!additions && <td>{run.center ? 'Yes' : 'No'}</td>}
         </tr>
       ))}
     </PlannerTable>
