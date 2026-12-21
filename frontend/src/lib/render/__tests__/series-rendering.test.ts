@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { artifactFixture, artifactRenderOptions as options } from '@/__tests__/artifact-fixtures';
 import type { ProcessPhase, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { type SeriesPayload, SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
+import { renderArtifact } from '../render-artifact';
 import { retainedPointTable, seriesCharts, seriesNotices } from '../series-rendering';
 
 const RUN_A = '64810e7e-e135-4bac-88bb-76d9e68a1663';
@@ -360,35 +361,47 @@ describe('retained-point table', () => {
 });
 
 describe('series notices', () => {
-  function counted(original: number, retained: number, excluded: number) {
-    return seriesNotices(
-      validated({
-        ...fixture(),
-        original_point_count: original,
-        retained_point_count: retained,
-        excluded_point_count: excluded,
-      })
-    );
-  }
-
   it('raises no notice for a capture that kept every point', () => {
-    expect(counted(6, 6, 0)).toEqual([]);
+    expect(seriesNotices(fixture())).toEqual([]);
   });
 
-  it('says how many points the filter excluded without calling the rest reduced', () => {
-    const notices = counted(8, 6, 2);
-    expect(notices.map((notice) => notice.code)).toEqual(['points_excluded']);
-    expect(notices[0].message).toBe(
-      '2 of 8 observations were excluded by the quality filter or the requested interval.'
-    );
-  });
-
-  it('says the chart draws fewer points than the filter kept', () => {
-    const notices = counted(6, 4, 0);
+  it('attributes omitted eligible points to downsampling', () => {
+    const payload = fixture();
+    const series = payload.series[0];
+    const counts = {
+      original_point_count: 1002,
+      retained_point_count: 503,
+      excluded_point_count: 499,
+    };
+    const times = Array.from({ length: 503 }, (_, i) => i);
+    const reduced = validated({
+      ...payload,
+      ...counts,
+      discovered_series: 1,
+      series: [
+        {
+          ...series,
+          ...counts,
+          times,
+          observation_origins: times.map((row_index) => ({
+            ...series.observation_origins[0],
+            row_index,
+          })),
+          timestamps: times.map(() => null),
+          values: times,
+          qualities: times.map(() => 'good'),
+          gap_after: times.map(() => false),
+        },
+      ],
+    });
+    const { notices, facts } = renderArtifact(reduced, 'Titer', options);
     expect(notices.map((notice) => notice.code)).toEqual(['reduced']);
     expect(notices[0].message).toBe(
-      'The chart draws 4 points reduced by minmax v1; ' +
-        'every scientific value was computed before this reduction.'
+      'Downsampling with minmax v1 retained 503 of 1,002 eligible points and omitted 499.'
     );
+    expect(facts).toContainEqual({
+      label: 'Points',
+      value: '503 of 1,002 eligible points retained',
+    });
   });
 });
