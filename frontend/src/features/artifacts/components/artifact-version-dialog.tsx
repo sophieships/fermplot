@@ -13,8 +13,15 @@ import { Input } from '@/components/ui/input';
 import type { ArtifactKindName, ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { type ArtifactCommandReceipt, useArtifactCommand } from '../hooks/use-artifact-command';
 import { useReviewedRevision } from '../hooks/use-reviewed-revision';
-import { buildArtifactSpec, emptyDraft, specToDraft } from '../lib/artifact-drafts';
+import {
+  type ArtifactDraft,
+  buildArtifactSpec,
+  emptyDraft,
+  specToDraft,
+} from '../lib/artifact-drafts';
 import { ArtifactFormBody } from './artifact-authoring';
+
+type Submission = { draft: ArtifactDraft; spec: ArtifactSpec; etag: string };
 
 /** A new definition of an existing artifact; the kind is fixed by the artifact that owns it. */
 export function ArtifactVersionDialog({
@@ -34,35 +41,60 @@ export function ArtifactVersionDialog({
   disabledReasonId?: string;
   onReceipt?: (receipt: ArtifactCommandReceipt) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(() => (spec ? specToDraft(spec) : emptyDraft(kind)));
+  const [{ open, draft }, setEditor] = useState(() => ({
+    open: false,
+    draft: spec ? specToDraft(spec) : emptyDraft(kind),
+  }));
+  const [submitted, setSubmitted] = useState<Submission | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const command = useArtifactCommand(artifactId, onReceipt);
-  const revision = useReviewedRevision(liveEtag);
+  const result = command.receipt?.result;
+  const revision = useReviewedRevision(
+    liveEtag,
+    result?.kind === 'artifact' && liveEtag === `"artifact:${result.id}:${result.record_revision}"`
+  );
+  const retry = command.uncertain ? submitted : null;
 
-  async function save() {
-    if (disabled || revision.etag === null || revision.diverged) return;
+  function changeOpen(next: boolean) {
+    if (next && !command.busy && !retry) {
+      setEditor({ open: true, draft: spec ? specToDraft(spec) : emptyDraft(kind) });
+      revision.review();
+    } else {
+      setEditor((current) => ({ ...current, open: next }));
+    }
+  }
+
+  function setDraft(next: ArtifactDraft) {
+    setEditor({ open: true, draft: next });
+  }
+
+  async function send(attempt: Submission) {
+    const receipt = await command.addVersion(artifactId, attempt.spec, attempt.etag);
+    if (receipt) {
+      setSubmitted(null);
+      setEditor((current) =>
+        current.draft === attempt.draft ? { ...current, open: false } : current
+      );
+    }
+  }
+
+  function save() {
+    if (disabled || command.busy) return;
+    if (retry) return send(retry);
+    if (revision.etag === null || revision.diverged) return;
     const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
       return;
     }
     setErrors([]);
-    const receipt = await command.addVersion(artifactId, built.spec, revision.etag);
-    if (receipt) setOpen(false);
+    const attempt = { draft, spec: built.spec, etag: revision.etag };
+    setSubmitted(attempt);
+    return send(attempt);
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) {
-          setDraft(spec ? specToDraft(spec) : emptyDraft(kind));
-          revision.review();
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button
           variant="outline"
@@ -104,7 +136,7 @@ export function ArtifactVersionDialog({
               <AlertDescription>{command.error}</AlertDescription>
             </Alert>
           ) : null}
-          {revision.diverged ? (
+          {revision.diverged && !retry && !command.busy ? (
             <Alert variant="warning">
               <AlertDescription layout="row">
                 <span className="flex-1">
@@ -122,11 +154,15 @@ export function ArtifactVersionDialog({
             <Button
               type="button"
               onClick={() => void save()}
-              disabled={disabled || command.busy || revision.diverged || revision.etag === null}
+              disabled={
+                disabled ||
+                command.busy ||
+                (!retry && (revision.diverged || revision.etag === null))
+              }
             >
-              {command.busy ? 'Saving…' : 'Save version'}
+              {command.busy ? 'Saving…' : retry ? 'Retry original save' : 'Save version'}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            <Button type="button" variant="ghost" onClick={() => changeOpen(false)}>
               Cancel
             </Button>
           </div>

@@ -88,6 +88,31 @@ export function draftFromDetail(detail: BoardDetail): BoardDraft {
   };
 }
 
+export function acknowledgeSave(
+  draft: BoardDraft,
+  submitted: BoardDraft,
+  saved: BoardDraft
+): BoardDraft {
+  // Comparing serialized documents would discard spaces typed while the save was pending.
+  if (draft === submitted) return saved;
+  return {
+    ...draft,
+    items: draft.items.map((item) => {
+      const before = submitted.items.find((entry) => entry.itemKey === item.itemKey);
+      const after = saved.items.find((entry) => entry.itemKey === item.itemKey);
+      if (!before || !after || after.artifactId !== item.artifactId) return item;
+      if (item === before) return after;
+      return {
+        ...item,
+        title: after.title,
+        shown: after.shown,
+        shownMaterializationId: item.pinnedMaterializationId ?? after.shownMaterializationId,
+        detached: item.detached && !before.detached,
+      };
+    }),
+  };
+}
+
 export function toDocument(draft: BoardDraft): BoardDocument {
   return {
     title: draft.title.trim(),

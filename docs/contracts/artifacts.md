@@ -44,6 +44,10 @@ Starter templates (`run-comparison:v2`, `study-response-review:v4`, `study-revie
 
 `POST /api/boards/{board_id}/publish` (human scientist session only — `403 human_publisher_required` for delegated credentials; gated by `reports` capability) freezes a board into an immutable `report_publications` edition. Database triggers forbid `UPDATE`, `DELETE`, and `TRUNCATE` on edition tables; corrections publish a new edition.
 
+The publication dialog binds confirmation to the board ETag and each `(item_key, materialization_id)` pair. The dialog opens the preview of every materialization replaced across refetches and marks those items until confirmation, even when displayed values are unchanged. After an uncertain response, retry sends the original request, ETag and idempotency key even if the board changed or the dialog closed and reopened.
+
+The dialog shows the title from the publication review and opens previews for items that follow the artifact head. If the server refuses a changed board, definition, pin, or input, the publisher must reload the review and confirm again.
+
 Publication requires `Idempotency-Key`, board `If-Match`, exact match to all current board item pins and citations, and all four explicit boolean acknowledgements (`narrative`, `sources_and_quality`, `warnings`, `pins`). Inside the command lock order (board advisory → artifacts → input-vector fence → catalog epoch), publication verifies:
 
 - all pinned artifacts are unarchived, at head definition, and non-empty (`timeseries` has points, `kpi` has eligible results);
