@@ -160,10 +160,13 @@ keyed by every fitted factor ID in planned units.
 
 Half-widths and grid coordinates allow up to 38 digits and 18 fractional places.
 
-An unavailable fit or unsupported objective returns `effects_equipment_unavailable`.
+The equipment read fits the selected response and active limits without running
+the continuous candidate search. An unavailable fit or unsupported objective
+returns `effects_equipment_unavailable` with a prompt to reload Effects.
 A changed digest returns `effects_equipment_stale` and requires a fresh Effects
 read. Invalid coordinates and missing or unknown execution blocks on the objective
-return `invalid_equipment_input`. Hidden experiments and responses return the
+return `invalid_equipment_input`. Grid increment errors name the factor and the
+rule for its physical span. Hidden experiments and responses return the
 generic `not_found` refusal.
 
 Check the prediction covariance of the objective and every limited fit once

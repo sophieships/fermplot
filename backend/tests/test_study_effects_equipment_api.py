@@ -95,6 +95,7 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     missing = _post(study, body, 422)
     assert missing["detail"]["code"] == "effects_equipment_unavailable"
     assert "Other response" in missing["detail"]["message"]
+    assert "Reload Effects" in missing["detail"]["message"]
 
     study.refresh(study.run_ids, "Other response")
     effects = read()
@@ -136,6 +137,11 @@ def test_partial_grid_can_neither_exclude_the_rest_nor_confirm_a_winner(study):
     )
     refresh_effects_values(study, [4, 6, 5, 4])
     effects = _effects(study)
+    for step, message in (("0.3", "divides"), ("1e-19", "18 fractional places")):
+        invalid = {effects["factor_ids"]["Dose"]: {"low": "2", "high": "10", "step": step}}
+        detail = _post(study, _body(effects, axes=invalid), 422)["detail"]
+        assert detail["code"] == "invalid_equipment_input"
+        assert "Dose" in detail["message"] and message in detail["message"]
     for low, total, found in [
         ("0", "10000000000000000001", False),
         ("5", "5000000000000000001", True),
@@ -213,7 +219,6 @@ def test_viewer_can_only_check_a_current_visible_response_without_a_write(
         {**body, "setting": _setting(effects, Dose=("5", "-1"))},
         {**body, "setting": _setting(effects, Dose=("NaN", "0"))},
         {**body, "setting": {str(uuid4()): {"value": "5", "half_width": "1"}}},
-        {**grid, "axes": {dose: {"low": "2", "high": "10", "step": "0.3"}}},
         {**body, **grid},
     ):
         assert _post(study, invalid, 422)["detail"]["code"] == "invalid_equipment_input"

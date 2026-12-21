@@ -2,10 +2,10 @@
 
 from decimal import Decimal
 from fractions import Fraction
-from typing import Annotated, Literal, Self, TypedDict
+from typing import Annotated, Literal, TypedDict
 from uuid import UUID
 
-from pydantic import Field, PlainSerializer, model_validator
+from pydantic import Field, PlainSerializer
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.common import Closed, ClosedStrict, Digest
@@ -27,6 +27,10 @@ class EquipmentValue(ClosedStrict):
     half_width: str = Field(max_length=41)
 
 
+class EquipmentInputError(ValueError):
+    """An invalid physical setting or grid for a fitted factor."""
+
+
 class EquipmentAxis(ClosedStrict):
     """Physical increments anchored at the low endpoint, including both endpoints."""
 
@@ -35,16 +39,25 @@ class EquipmentAxis(ClosedStrict):
     step: str = Field(max_length=41)
     half_width: str = Field(default="0", max_length=41)
 
-    @model_validator(mode="after")
-    def check_axis(self) -> Self:
-        for value in (self.low, self.high, self.step, self.half_width):
-            stored_decimal(value, "Equipment settings")
+    def point_count(self, factor: str) -> int:
+        """Check the axis with its fitted label and count both endpoints exactly."""
+        try:
+            for value in (self.low, self.high, self.step, self.half_width):
+                stored_decimal(value, f"Values for {factor}")
+        except ValueError as exc:
+            raise EquipmentInputError(str(exc)) from exc
         span, step = Fraction(self.high) - Fraction(self.low), Fraction(self.step)
-        if span < 0 or step <= 0 or span % step:
-            raise ValueError("The positive increment must divide the low-to-high span exactly")
+        if span < 0:
+            raise EquipmentInputError(
+                f"Enter a high value at least as large as the low value for {factor}."
+            )
+        if step <= 0 or span % step:
+            raise EquipmentInputError(
+                f"Use a positive increment for {factor} that divides the low-to-high span exactly."
+            )
         if Decimal(self.half_width) < 0:
-            raise ValueError("A physical half-width must be nonnegative")
-        return self
+            raise EquipmentInputError(f"Enter a nonnegative tolerance for {factor}.")
+        return span // step + 1
 
 
 class EquipmentRequest(Closed):

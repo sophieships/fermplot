@@ -36,7 +36,12 @@ from app.services.analysis_plans import analysis_plan_document, current_analysis
 from app.services.effects.fit import EffectsPredictor, Scale, StudyUnit, named_prediction
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.queries import active_factors, planned_unit_symbols
-from app.services.effects.retained.read import EffectsPlan, EffectsScale, study_effects
+from app.services.effects.retained.read import (
+    EffectsPlan,
+    EffectsPurpose,
+    EffectsScale,
+    study_effects,
+)
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_study, read_unit_conditions
 
@@ -297,7 +302,7 @@ def load_effects_inputs(
     )
 
 
-def fit_effects(inputs: EffectsInputs, *, for_prediction: bool = False) -> FittedEffects:
+def fit_effects(inputs: EffectsInputs, *, purpose: EffectsPurpose = "display") -> FittedEffects:
     """Fit a loaded study without a database session."""
     effects, predictors, consumed_runs = study_effects(
         inputs.study,
@@ -309,7 +314,7 @@ def fit_effects(inputs: EffectsInputs, *, for_prediction: bool = False) -> Fitte
         unit_symbols=inputs.unit_symbols,
         control_levels=inputs.control_levels,
         response_ids=inputs.response_ids,
-        for_prediction=for_prediction,
+        purpose=purpose,
     )
     return FittedEffects(effects, predictors, consumed_runs)
 
@@ -321,7 +326,7 @@ def predict_effects(
     block: str | None,
 ) -> EffectsPredictionRead:
     """Predict at a named setting using the response's fit and pinned limit."""
-    fitted = fit_effects(inputs, for_prediction=True)
+    fitted = fit_effects(inputs, purpose="prediction")
     response = {item.response_id: item for item in fitted.effects.responses}[response_id]
     return named_prediction(
         response,

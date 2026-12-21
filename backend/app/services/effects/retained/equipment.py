@@ -8,6 +8,7 @@ from app.schemas.study_effects_equipment import (
     EquipmentCheck,
     EquipmentGrid,
     EquipmentGridRequest,
+    EquipmentInputError,
     EquipmentSettingRequest,
 )
 from app.services.effects.fit import (
@@ -22,7 +23,7 @@ def check_effects_equipment(
     inputs: EffectsInputs, request: EquipmentSettingRequest | EquipmentGridRequest
 ) -> EffectsEquipmentRead:
     """Run an equipment check only for the exact participant inputs shown in Effects."""
-    fitted = fit_effects(inputs, for_prediction=True)
+    fitted = fit_effects(inputs, purpose="equipment")
     read = fitted.effects
     target = request.response_id
     plan = inputs.plan
@@ -37,9 +38,10 @@ def check_effects_equipment(
             RefusalKind.INVALID,
             "effects_equipment_unavailable",
             message=(
-                f"Current fits required for {', '.join(missing)}."
+                f"Reload Effects. Current fits are required for {', '.join(missing)}."
                 if missing
-                else "Choose a numeric, independent fit with a maximize or minimize objective."
+                else "Reload Effects. Choose a numeric, independent fit with a maximize "
+                "or minimize objective."
             ),
         )
     if request.inputs_digest != binding.inputs_digest:
@@ -69,23 +71,23 @@ def check_effects_equipment(
         for key, limit in plan.response_limits.items()
     ]
     result: EquipmentCheck | EquipmentGrid
-    if isinstance(request, EquipmentGridRequest):
-        fit = next(item.fit for item in read.responses if item.response_id == target)
-        if not isinstance(fit, EffectsFit) or fit.model != "full_quadratic":
-            raise Refusal(
-                RefusalKind.INVALID,
-                "effects_equipment_unavailable",
-                message="Searching equipment increments requires a full quadratic fit.",
+    try:
+        if isinstance(request, EquipmentGridRequest):
+            fit = next(item.fit for item in read.responses if item.response_id == target)
+            if not isinstance(fit, EffectsFit) or fit.model != "full_quadratic":
+                raise Refusal(
+                    RefusalKind.INVALID,
+                    "effects_equipment_unavailable",
+                    message="Searching equipment increments requires a full quadratic fit.",
+                )
+            result = search_equipment_grid(
+                predictor,
+                constraints,
+                {name: request.axes[key] for name, key in factors.items()},
+                objective=ResponseObjective(binding.objective),
+                execution_block=block,
             )
-        result = search_equipment_grid(
-            predictor,
-            constraints,
-            {name: request.axes[key] for name, key in factors.items()},
-            objective=ResponseObjective(binding.objective),
-            execution_block=block,
-        )
-    else:
-        try:
+        else:
             result = check_equipment_setting(
                 predictor,
                 constraints,
@@ -95,8 +97,8 @@ def check_effects_equipment(
                 },
                 execution_block=block,
             )
-        except ValueError as exc:
-            raise Refusal(RefusalKind.INVALID, "invalid_equipment_input", message=str(exc)) from exc
+    except EquipmentInputError as exc:
+        raise Refusal(RefusalKind.INVALID, "invalid_equipment_input", message=str(exc)) from exc
     return EffectsEquipmentRead(
         response_id=target,
         inputs_digest=binding.inputs_digest,

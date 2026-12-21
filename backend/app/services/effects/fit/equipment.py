@@ -4,7 +4,6 @@ import math
 from collections import deque
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation, localcontext
-from fractions import Fraction
 from itertools import islice, product
 from operator import itemgetter
 
@@ -20,6 +19,7 @@ from app.schemas.study_effects_equipment import (
     EquipmentAxis,
     EquipmentCheck,
     EquipmentGrid,
+    EquipmentInputError,
     EquipmentPoint,
     GridStatus,
     ToleranceCheck,
@@ -294,12 +294,15 @@ def check_equipment_setting(
     equipment = _Equipment(predictor, limits, execution_block)
     if setting.keys() != set(equipment.names) or half_widths.keys() != setting.keys():
         raise ValueError("Supply one physical setting and half-width per factor")
-    point = tuple(_setting_decimal(setting[name]) for name in equipment.names)
-    for name in equipment.names:
-        stored_decimal(half_widths[name], "Equipment half-widths")
+    try:
+        point = tuple(_setting_decimal(setting[name]) for name in equipment.names)
+        for name in equipment.names:
+            stored_decimal(half_widths[name], f"Tolerances for {name}")
+    except ValueError as exc:
+        raise EquipmentInputError(str(exc)) from exc
     widths = tuple(Decimal(half_widths[name]) for name in equipment.names)
     if any(width < 0 for width in widths):
-        raise ValueError("Equipment half-widths must be nonnegative")
+        raise EquipmentInputError("Equipment half-widths must be nonnegative")
     center = equipment.point(point)
     return EquipmentCheck(center=center, tolerance=equipment.tolerance(center, widths, _MAX_SPLITS))
 
@@ -322,8 +325,8 @@ def search_equipment_grid(
     if axes.keys() != set(equipment.names):
         raise ValueError("Supply a grid axis for each numeric factor")
     ordered = [axes[name] for name in equipment.names]
+    sizes = [axes[name].point_count(name) for name in equipment.names]
     widths = tuple(Decimal(axis.half_width) for axis in ordered)
-    sizes = [(Fraction(a.high) - Fraction(a.low)) // Fraction(a.step) + 1 for a in ordered]
     total = math.prod(sizes)
     count = min(total, _MAX_POINTS)
     candidates: list[tuple[float, EquipmentPoint]] = []

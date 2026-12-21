@@ -3,7 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { testQueryWrapper } from '@/__tests__/query-client';
-import type { EffectsEquipmentRead, EquipmentPoint } from '@/lib/api/endpoints/study-results';
+import type {
+  EffectsEquipmentRead,
+  EffectsFit,
+  EquipmentPoint,
+} from '@/lib/api/endpoints/study-results';
 import { EffectsPredict } from '../components/results-effects-predict';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -38,7 +42,7 @@ function answer(result: EffectsEquipmentRead['result']) {
   return Response.json({ ...identity, limited_responses: { [limited]: 'Acetate' }, result });
 }
 
-function setup() {
+function setup(candidates: EffectsFit['candidates'] = []) {
   const effects = structuredClone(effectsPayload);
   const [response] = effects.responses;
   effects.responses = [response];
@@ -51,6 +55,7 @@ function setup() {
   };
   const fit = response.fit!;
   fit.model = 'full_quadratic';
+  fit.candidates = candidates;
   fit.factor_coding = {
     Temperature: { kind: 'numeric', center: '33.5', half_range: '3.5', unit: '°C' },
     IPTG: { kind: 'numeric', center: '0.3', half_range: '0.2', unit: 'mM' },
@@ -70,7 +75,7 @@ function setup() {
   };
   const select = (block: string) =>
     user.selectOptions(form.getByRole('combobox', { name: 'Block' }), block);
-  return { form, choose, edit, select, fetchMock };
+  return { form, choose, edit, select, fetchMock, user };
 }
 
 it('submits one block and exact physical decimals, identifies the limiting witness and clears it on edits', async () => {
@@ -102,6 +107,45 @@ it('submits one block and exact physical decimals, identifies the limiting witne
   });
   await edit(/Temperature tolerance/, '0.1');
   expect(form.queryByRole('status')).toBeNull();
+});
+
+it('switches from equipment increments to tolerance with the exact candidate, block and entered widths', async () => {
+  const natural = { Temperature: '36.4999999999999999985', IPTG: '0.4' };
+  const { form, choose, edit, select, fetchMock, user } = setup([
+    {
+      natural,
+      coded: center.coded,
+      prediction: {
+        block: 'B2',
+        estimate: 6.8,
+        confidence: [6.4, 7.3],
+        prediction: [5.1, 8.6],
+        one_sided: [5.5, 8.2],
+        support: { status: 'untested', leverage: 0.4, max_leverage: 0.6 },
+        runs: 1,
+      },
+      limits: [],
+      on_box_face: false,
+      on_leverage_boundary: false,
+    },
+  ]);
+  fetchMock.mockResolvedValueOnce(answer({ ...point, center: { ...center, natural } }));
+  await choose('Equipment increments');
+  await select('B1');
+  await edit(/Temperature tolerance/, '0.25');
+  await edit(/IPTG tolerance/, '0.01');
+  await user.click(screen.getByRole('button', { name: 'Check settings' }));
+  expect(form.getByRole('button', { name: 'Tolerance', pressed: true })).toBeVisible();
+  await choose('Check tolerance');
+  await form.findByRole('status');
+  const { Temperature, IPTG } = effectsPayload.factor_ids;
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+    ...identity,
+    setting: {
+      [Temperature]: { value: '36.4999999999999999985', half_width: '0.25' },
+      [IPTG]: { value: '0.4', half_width: '0.01' },
+    },
+  });
 });
 
 it('identifies a tolerance check with no response limits as a check of model support', async () => {
