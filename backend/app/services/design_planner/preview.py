@@ -242,7 +242,8 @@ def _numeric_proposals(
     pending = {row.values for row in snapshot.rows if row.pending} - set(prior)
     original = [row.values for row in snapshot.rows if not row.center]
     warnings = [
-        "Searches can miss better designs. Power assumes independent runs and the stated noise."
+        "Searches can miss better designs. Power assumes independent runs and the stated noise.",
+        "Use numeric coding to reproduce these scores. Effects can default to categories.",
     ]
     if request.response_id is not None:
         warnings.append("Only current numeric results count toward prior information.")

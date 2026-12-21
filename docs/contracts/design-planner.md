@@ -7,7 +7,8 @@ The search uses the shared interactive preparation allowance.
 It saves no planned units, [analysis plan](analysis-plan.md) or results.
 The response includes the experiment ETag. The digest covers that ETag,
 the validated request including defaults, the commitment count, eligible planned
-rows, their selected result IDs and response scale, and the ordered proposals.
+rows, selected result IDs, the response scale, the names of numeric factors
+explicitly coded as categories and the ordered proposals.
 
 ## Inputs
 
@@ -33,7 +34,8 @@ one active categorical factor in `categorical` for an initial design.
 
 The preview warns when the current analysis plan explicitly codes a numeric
 axis as categories. Scores assume numeric coding for those axes. Using that
-coding in Effects requires a new plan revision for those factors.
+coding in Effects requires a new plan revision for those factors. With
+unspecified coding, Effects can treat a multilevel numeric factor as categories.
 
 A hidden experiment or unknown, retired or foreign factor or response returns `404 not_found`.
 The request body limit is 16 KiB.

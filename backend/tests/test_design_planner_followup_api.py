@@ -161,7 +161,8 @@ def test_numeric_forecast_warns_when_the_current_plan_codes_a_factor_as_categori
     study.write("PUT", "/analysis-plan", {"document": document})
     revised = _preview(study, request)
     assert revised["proposals"] == preview["proposals"]
-    assert not any("categories" in w for w in revised["warnings"])
+    assert not any("categories for Dose" in w for w in revised["warnings"])
+    assert revised["digest"] != preview["digest"]
 
 
 def test_viewer_can_compare_a_repair_only_with_preparation_capacity(study, scalar_fixture):
