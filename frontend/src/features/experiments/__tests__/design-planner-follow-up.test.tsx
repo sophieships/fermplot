@@ -12,6 +12,7 @@ import {
   pressure,
   proposal,
   renderPlanner,
+  scientist,
   unit,
 } from './design-planner-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
@@ -414,4 +415,29 @@ it('keeps the inputs on a busy preview and withholds a result on a different sca
   compare();
   expect(await screen.findByRole('button', { name: 'Refresh design' })).toBeVisible();
   expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
+});
+
+it('reviews the requested block even while comparing alternative scores and cancels without writing', async () => {
+  scientist();
+  const { user, writes } = await openFollowUp(() => preview());
+  field(/Count toward baseline/, unit);
+  assumptions();
+  field(/Block for additions/, 'new');
+  field(/New block label/, 'Next 01');
+  field(/Additions including centers/, '2');
+  field(/Center runs/, '1');
+  compare();
+  await user.click(await screen.findByRole('checkbox', { name: 'Compare alternative blocks' }));
+  await user.click(screen.getByRole('button', { name: 'Review adoption' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('heading', { name: /Repair/ })).toBeVisible();
+  expect(dialog.getByText(/Block · “Next 01”/)).toBeVisible();
+  expect(dialog.getByText(/Titer .*natural log scale/)).toBeVisible();
+  expect(dialog.queryByText(/Same block as Week 10/)).toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Review adoption' })).toHaveFocus()
+  );
+  expect(writes).toHaveLength(0);
 });

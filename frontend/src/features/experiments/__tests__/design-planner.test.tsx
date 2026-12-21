@@ -66,6 +66,7 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
   field(/Center placement/, 'spaced');
   compare();
   const sheet = await screen.findByRole('table', { name: 'Ordered settings' });
+  expect(screen.queryByRole('button', { name: 'Review adoption' })).toBeNull();
   expect(JSON.parse(String(requests[0].body))).toEqual({
     factors: [
       { factor_id: id, low: '1', high: '2', step: null },
@@ -400,15 +401,17 @@ it('restricts larger models to one pair and starts with room for residual error'
   expect(screen.getByLabelText('Target term')).toHaveDisplayValue('Factor 2 × Factor 11');
 });
 
-it('requires read access and hides Planner outside eligible experiment states', async () => {
+it('keeps history available outside preview states and withdraws Planner on lost read access', async () => {
   const { rerender } = await openPlanner();
-  rerender(design({ ...experiment, status: 'active', run_count: 0 }));
-  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
-  rerender(design({ ...experiment, run_count: 1 }));
-  expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
-  for (const status of ['completed', 'archived'] as const) {
-    rerender(design({ ...experiment, status, planned_unit_count: 1 }));
-    expect(screen.queryByRole('tab', { name: 'Planner' })).toBeNull();
+  for (const study of [
+    { ...experiment, status: 'active' as const, run_count: 0 },
+    { ...experiment, run_count: 1 },
+    { ...experiment, status: 'completed' as const, planned_unit_count: 1 },
+    { ...experiment, status: 'archived' as const, planned_unit_count: 1 },
+  ]) {
+    rerender(design(study));
+    expect(screen.getByRole('button', { name: 'Adoption history' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
   }
   canRead.mockReturnValue(false);
   rerender(design({ ...experiment, planned_unit_count: 1 }));

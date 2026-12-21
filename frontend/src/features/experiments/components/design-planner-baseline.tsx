@@ -3,7 +3,7 @@ import type { DesignCatalogUnit, Factor, PlannedUnit } from '@/lib/api/endpoints
 import { countLabel } from '@/lib/count-label';
 import { humanizeCode } from '@/lib/status';
 import { plannedUnitLabel } from '../lib/design-utils';
-import { factorHeaders, PlannerTable, plannerBlock } from './design-planner-table';
+import { columnHeaders, PlannerTable, plannerBlock, plannerColumns } from './design-planner-table';
 
 export function PlannerBaseline({
   preview,
@@ -90,7 +90,7 @@ export function PlannerBaseline({
             <h5 className="font-medium">Settings without a contributing replicate</h5>
             <PlannerTable
               title="Missing settings"
-              headers={['Setting', ...factorHeaders(factors, units)]}
+              headers={['Setting', ...columnHeaders(plannerColumns(factors, units))]}
             >
               {missing_settings.map((settings, index) => (
                 <tr key={index} className="bg-card">

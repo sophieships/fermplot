@@ -1,16 +1,19 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
-import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
+import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
   cells,
+  design,
   factors,
   field,
   pressure,
   proposal,
   renderPlanner,
+  scientist,
+  unit,
 } from './design-planner-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
@@ -427,4 +430,94 @@ it.each([
     study: { ...experiment, planned_unit_count: planned ?? 0 },
   });
   expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
+});
+
+it('adopts by intact mixed rank and revisits the original label contrast after the design fills', async () => {
+  scientist();
+  const deficient = { ...mixed, intact: { ...intact, rank: 5, target_pointwise_power: null } };
+  const saved: AdoptedDesign = {
+    actor: 'Robin',
+    actor_principal_id: unit,
+    created_at: '2026-10-24T08:00:00Z',
+    reason: 'Measure strain response.',
+    record_revision: '2',
+    preview_digest: 'd'.repeat(64),
+    prior_revision_id: 'plan-1',
+    revision_id: 'plan-2',
+    prior_captures: {},
+    added_unit_ids: ['unit-1', 'unit-2'],
+    factor_labels: { [id]: 'Culture', [pressure]: 'Original pressure (kPa)' },
+    response_labels: {},
+    response_unit_symbol: null,
+    response_scale: null,
+    warnings: [],
+    remaining_capacity: 0,
+    existing_count: 0,
+    contributing_count: 0,
+    baseline: null,
+    prediction_block: null,
+    missing_unit_ids: [],
+    pending_unit_ids: [],
+    missing_settings: [],
+    request: {
+      factors: [{ factor_id: pressure, low: '2', high: '4' }],
+      categorical: { factor_id: id, levels: labels, pair },
+      term: interaction,
+      interaction_factor_ids: interaction,
+      model: 'two_factor_interactions',
+      count: 12,
+      capacity: 12,
+      noise: 0.7071067811865476,
+      contrast_size: 2,
+      seed: 1,
+    },
+    proposal: {
+      ...proposal,
+      key: 'crossed_factorial',
+      metrics: null,
+      mixed,
+      efficiency: null,
+      runs: [
+        { standard_order: 2, center: false, settings: { [pressure]: '4', [id]: '01' } },
+        { standard_order: 1, center: false, settings: { [pressure]: '2', [id]: '1' } },
+      ],
+    },
+  };
+  const { user, writes, rerender } = await renderPlanner(
+    'preview',
+    () => preview(mixed, deficient),
+    axes,
+    {
+      apply: () => jsonResponse({ receipt_id: unit, result: { record_revision: '2' } }),
+      history: () => jsonResponse({ designs: [saved], limit: 5, total: 1, offset: 0 }),
+    }
+  );
+  ranges();
+  target();
+  field(/Analysis scale/, 'raw');
+  compare();
+  await user.click(await screen.findByRole('radio', { name: 'Crossed face-centered composite' }));
+  expect(screen.getByText(/requires a scored design/)).toBeVisible();
+  await user.click(screen.getByRole('radio', { name: 'Crossed factorial' }));
+  await user.click(screen.getByRole('button', { name: 'Review adoption' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/Two-factor interactions .*Pressure × Strain/)).toBeVisible();
+  expect(dialog.getByText(/“01” minus the change for “1”/)).toBeVisible();
+  field(/Reason for adoption/, saved.reason);
+  await user.click(dialog.getByRole('button', { name: 'Adopt design' }));
+  await screen.findByText(/Design adopted/);
+  expect(JSON.parse(String(writes[0].body))).toMatchObject({
+    key: 'crossed_factorial',
+    request: { categorical: { levels: ['1', '01', '10'], pair: ['01', '1'] } },
+  });
+  rerender(design({ ...experiment, planned_unit_count: 12, record_revision: '2' }));
+  expect(await screen.findByText(/Follow-ups and repairs require numeric/)).toBeVisible();
+  await user.click(await screen.findByRole('button', { name: /View decision/ }));
+  expect(screen.getByText(/Original pressure .*“01” minus the change for “1”/)).toBeVisible();
+  expect(screen.getByLabelText('Setting to lose')).toHaveDisplayValue(
+    /Culture “01” .*Original pressure/
+  );
+  const sheet = within(screen.getByRole('table', { name: 'Adopted settings' }));
+  expect(sheet.getByText('01')).toBeVisible();
+  expect(sheet.getByRole('columnheader', { name: 'Culture' })).toBeVisible();
 });
