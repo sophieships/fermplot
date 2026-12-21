@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { SizingRead } from '@/lib/api/endpoints/design-planner';
 import { experiment, plan } from './analysis-plan-fixtures';
-import { cells, design, field, pressure, renderPlanner } from './design-planner-fixtures';
+import { cells, design, field, homePage, pressure, renderPlanner } from './design-planner-fixtures';
 import { id, snapshot } from './experiment-design-fixtures';
 
 function openSizing() {
@@ -477,7 +477,7 @@ it('retains the latest sizing draft across tabs and discards late, edited and mi
     .mockReturnValueOnce(pending.promise)
     .mockImplementationOnce(() => response())
     .mockImplementation(() => response(reference, `"experiment:${id}:2"`));
-  const { requests, user, rerender } = await renderPlanner('sizing', preview);
+  const { requests, user, rerender, client } = await renderPlanner('sizing', preview);
   detect();
   submit();
   await waitFor(() => expect(requests).toHaveLength(1));
@@ -498,8 +498,16 @@ it('retains the latest sizing draft across tabs and discards late, edited and mi
   expect(screen.getByLabelText(/Residual SD 1/)).toHaveValue(1);
   expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
   rerender(design({ ...experiment, context_revision: '2' }));
+  client.setQueriesData(
+    { queryKey: ['experiment', 'viewer', id, 'response-input-runs'] },
+    homePage({ ...experiment, context_revision: '2' })
+  );
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Find run counts' })).toBeEnabled()
+  );
   submit();
   await screen.findByRole('button', { name: 'Refresh design' });
+  expect(requests).toHaveLength(3);
   expect(screen.queryByRole('region', { name: 'Run counts' })).toBeNull();
 });
 

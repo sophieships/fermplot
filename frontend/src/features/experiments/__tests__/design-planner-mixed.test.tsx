@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
@@ -6,8 +6,10 @@ import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import { experiment, plan } from './analysis-plan-fixtures';
 import {
   cells,
+  design,
   factors,
   field,
+  homePage,
   pressure,
   proposal,
   renderPlanner,
@@ -413,14 +415,50 @@ it('keeps a four-axis crossing within the catalog limit for six labels', async (
   expect(screen.getByLabelText(/Dose High/)).toBeVisible();
 });
 
-it('withholds mixed planning when the only home run is archived', async () => {
-  const { requests } = await renderPlanner('preview', () => preview(), axes, {
-    archivedRuns: 1,
-    unavailable: /including archived runs/,
-  });
-  expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
-  expect(requests).toHaveLength(0);
+it('keeps the mixed draft until the new experiment and home run count agree', async () => {
+  const { client, rerender } = await renderPlanner('preview', () => preview(), axes);
+  ranges();
+  target();
+  field(/Analysis scale/, 'raw');
+  compare();
+  await screen.findByRole('region', { name: 'Design comparison' });
+  const etag = `"experiment:${id}:2"`;
+  const key = ['experiment', 'viewer', id];
+  rerender(design({ ...experiment, record_revision: '2' }));
+  await screen.findByRole('button', { name: 'Refresh design' });
+  expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
+  expect(screen.getByLabelText('First level')).toHaveValue('01');
+  client.setQueriesData({ queryKey: [...key, 'design', 'analysis-plan'] }, { etag, data: plan });
+  client.setQueriesData(
+    { queryKey: [...key, 'design', 'factors'] },
+    {
+      etag,
+      data: { ...snapshot.data, factors: axes, total: axes.length },
+    }
+  );
+  const button = screen.getByRole('button', { name: 'Compare designs' });
+  expect(button).toBeDisabled();
+  client.setQueriesData(
+    { queryKey: [...key, 'response-input-runs'] },
+    homePage({ ...experiment, record_revision: '2' })
+  );
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByLabelText('First level')).toHaveValue('01');
+  expect(screen.getByLabelText(/Full contrast magnitude/)).toHaveValue(2);
+  expect(screen.queryByRole('region', { name: 'Design comparison' })).toBeNull();
 });
+
+it.each([{ axes }, { axes: factors }])(
+  'withholds initial planning when the only home run is archived',
+  async ({ axes }) => {
+    const { requests } = await renderPlanner('preview', () => preview(), axes, {
+      archivedRuns: 1,
+      unavailable: /including archived runs/,
+    });
+    expect(screen.queryByRole('button', { name: 'Compare designs' })).toBeNull();
+    expect(requests).toHaveLength(0);
+  }
+);
 
 it.each([
   { axes: [strain()], unavailable: /one categorical factor and 1–4 numeric/ },
