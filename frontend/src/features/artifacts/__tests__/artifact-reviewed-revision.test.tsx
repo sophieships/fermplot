@@ -3,7 +3,7 @@ import './artifact-detail-view-setup';
 import { onlineManager } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   artifactRead,
   ids,
@@ -14,6 +14,8 @@ import {
   versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
+import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
 import { artifacts, read, render } from './artifact-detail-view-setup';
 
@@ -26,6 +28,35 @@ describe('committing against a reviewed revision', () => {
     committed_at: '2026-09-02T00:00:00Z',
     result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '5' },
   };
+
+  it('lets an editor replace an empty metric list without silently requesting all metrics', async () => {
+    const version = versionRead();
+    if (version.spec.kind !== 'timeseries:v1') throw new Error('Expected a chart');
+    version.spec.query.metric_ids = [];
+    read.mockResolvedValue(versionedDetail({ head_version: version }));
+    const metric = metricFixture('titer', 'Titer', { id: '88888888-8888-4888-8888-888888888888' });
+    const list = vi.spyOn(metricsAPI, 'list').mockResolvedValue({ metrics: [metric], total: 1 });
+    onTestFinished(() => list.mockRestore());
+    artifacts.addVersion.mockResolvedValueOnce({ ...receipt, operation: 'artifacts.version' });
+    const user = userEvent.setup();
+    await render();
+    await user.click(await screen.findByRole('button', { name: 'New version' }));
+    const save = screen.getByRole('button', { name: 'Save version' });
+    await user.click(save);
+    expect(await screen.findByText('Choose at least one metric for this chart.')).toBeVisible();
+    expect(artifacts.addVersion).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Find metrics' }));
+    await user.click(await screen.findByRole('option', { name: /^Titer/ }));
+    await user.keyboard('{Escape}');
+    expect(
+      screen.queryByText('Choose at least one metric for this chart.')
+    ).not.toBeInTheDocument();
+    await user.click(save);
+    await waitFor(() => expect(artifacts.addVersion).toHaveBeenCalledOnce());
+    expect(artifacts.addVersion.mock.calls[0][1]).toMatchObject({
+      query: { metric_ids: [metric.id], run_ids: [ids.run] },
+    });
+  });
 
   it('adopts the revision published by its queued data update', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });

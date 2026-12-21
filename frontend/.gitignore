@@ -9,6 +9,7 @@ src/lib/api/generated
 coverage
 .stryker-tmp
 test-results
+open-run-results
 
 # IDE
 .idea

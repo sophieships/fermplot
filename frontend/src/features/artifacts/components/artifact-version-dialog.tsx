@@ -57,6 +57,7 @@ export function ArtifactVersionDialog({
 
   function changeOpen(next: boolean) {
     if (next && !command.busy && !retry) {
+      setErrors([]);
       setEditor({ open: true, draft: spec ? specToDraft(spec) : emptyDraft(kind) });
       revision.review();
     } else {
@@ -65,6 +66,7 @@ export function ArtifactVersionDialog({
   }
 
   function setDraft(next: ArtifactDraft) {
+    setErrors([]);
     setEditor((current) => ({ ...current, draft: next }));
   }
 
@@ -85,6 +87,15 @@ export function ArtifactVersionDialog({
     const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
+      return;
+    }
+    if (
+      spec?.kind === 'timeseries:v1' &&
+      spec.query.metric_ids?.length === 0 &&
+      built.spec.kind === 'timeseries:v1' &&
+      built.spec.query.metric_ids === null
+    ) {
+      setErrors(['Choose at least one metric for this chart.']);
       return;
     }
     setErrors([]);

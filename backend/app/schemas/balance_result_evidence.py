@@ -1,6 +1,6 @@
 """Retained ledgers, input counts and repeat evidence for balance results."""
 
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 from uuid import UUID
 
 from pydantic import Field, FiniteFloat
@@ -35,6 +35,7 @@ class RetainedSampleOrderAssumption(TypedDict):
     """The default sample order rule used for coincident readings."""
 
     coincident_sample_times: Count
+    coincident_addition_times: NotRequired[Annotated[Count, Field(exclude_if=lambda v: v == 0)]]
     rule_id: str
     rule_version: Count
 

@@ -33,6 +33,7 @@ from tests.test_source_profile_matching import _upload
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
+    _previewed,
     _profile,
     _propose,
     _stage,
@@ -73,6 +74,35 @@ def _staged(client, sheets: dict[str, Sheet]) -> str:
     response = _stage(client, {}, content=workbook(sheets), filename="plate.xlsx", media=XLSX)
     assert response.status_code == 201, response.text
     return response.json()["result"]["id"]
+
+
+def test_preview_locates_identifiers_and_selected_cells_on_the_profile_sheet(splitting):
+    client, _ = splitting
+    selected = Sheet(
+        [
+            ["ID", 202],
+            [None, "Time (h)", "Well", "Glucose"],
+            [None, "h", None, "mg/L"],
+            [None, 0, "A02", 11],
+            [None, 0, "A01", 81],
+            [None, 1, "A02", 12],
+            [None, 1, "A01", 82],
+        ]
+    )
+    staged = _staged(client, {"S3": _table("mg/L"), "S2": selected})
+    preview = _previewed(client, {}, staged, _layout("S2", "Glucose"), "UTC")
+    read = preview["accounting"]
+    assert read["sheet"] == "S2"
+    assert read["preamble_sample"] == [
+        {"row": 1, "column": 0, "text": "ID"},
+        {"row": 1, "column": 1, "text": "202"},
+    ]
+    assert read["selected_sample"] == [
+        {"row": 5, "column": 1, "text": "0"},
+        {"row": 5, "column": 3, "text": "81"},
+        {"row": 7, "column": 1, "text": "1"},
+        {"row": 7, "column": 3, "text": "82"},
+    ]
 
 
 def _revision(client, sheet: str, analyte: str = "Glucose") -> str:

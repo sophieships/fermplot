@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from threading import Event
 from uuid import uuid4
 
 import anyio
 import httpx2 as httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER, RECEIPT_ID_HEADER, REPLAYED_HEADER
+from app.mcp.client import ApiRefusal, ApiResponse
+from app.mcp.drafts import TEMPLATE_DRAFT, Drafts
 from app.mcp.journal import CommandJournal, DraftKeyReused
 from app.mcp.tools import build_server
 from tests.mcp_adapter_fixtures import (
@@ -228,16 +234,14 @@ def test_an_unknown_operation_points_back_at_the_idempotent_command():
 
 def test_a_draft_key_names_one_operation_and_body_until_the_api_refuses_it():
     journal = CommandJournal()
-    journal.open("draft-0001", "artifacts.create", {"spec": {"title": "A"}})
+    first = journal.open("draft-0001", "artifacts.create", {"spec": {"title": "A"}})
 
     with pytest.raises(DraftKeyReused):
         journal.open("draft-0001", "artifacts.create", {"spec": {"title": "B"}})
     with pytest.raises(DraftKeyReused):
         journal.open("draft-0001", "boards.create", {"spec": {"title": "A"}})
-    same = journal.open("draft-0001", "artifacts.create", {"spec": {"title": "A"}})
-    assert same.attempts == 2
 
-    journal.refuse("draft-0001", {"code": "invalid_artifact_request"})
+    journal.refuse(first, {"code": "invalid_artifact_request"})
     reissued = journal.open("draft-0001", "boards.create", {"board": {"title": "B"}})
     assert (reissued.status, reissued.operation, reissued.arguments, reissued.attempts) == (
         "submitted",
@@ -245,6 +249,72 @@ def test_a_draft_key_names_one_operation_and_body_until_the_api_refuses_it():
         {"board": {"title": "B"}},
         1,
     )
+
+
+def test_a_late_receipt_cannot_replace_the_receipt_for_a_reissued_draft():
+    journal = CommandJournal()
+    key = "draft-0001"
+    older = journal.open(key, "boards.create", {"title": "Older draft"})
+    journal.refuse(older, {"code": "invalid_board_request"})
+    current = journal.open(key, "boards.create", {"title": "Current draft"})
+    journal.commit(current, {"record_revision": "2"}, replayed=False)
+    journal.commit(older, {"record_revision": "1"}, replayed=True)
+
+    kept = journal.get(key)
+    assert kept is not None
+    assert kept.receipt == {"record_revision": "2"}
+    assert kept.replayed is False
+
+
+@pytest.mark.parametrize("retry", ["create", "get_operation"])
+def test_a_first_refusal_cannot_release_the_key_of_an_in_flight_retry(monkeypatch, retry):
+    journal = CommandJournal()
+    refuse = journal.refuse
+    deciding_refusal, release_refusal = Event(), Event()
+    retry_in_flight, release_retry = Event(), Event()
+
+    def pause_refusal(entry, payload):
+        deciding_refusal.set()
+        assert release_refusal.wait(5)
+        return refuse(entry, payload)
+
+    def send(_api, entry):
+        if entry.attempts == 1:
+            raise ApiRefusal(422, {"code": "invalid_artifact_request"})
+        retry_in_flight.set()
+        assert release_retry.wait(5)
+        return ApiResponse(201, {"record_revision": "1"}, None, True)
+
+    monkeypatch.setattr(journal, "refuse", pause_refusal)
+    api, _, settings = _api()
+    kind = replace(TEMPLATE_DRAFT, send=send, created=lambda *_: {})
+    drafts = Drafts(api, settings, journal, (kind,))
+    key = "draft-0001"
+    arguments = {"title": "Original"}
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first_call = executor.submit(drafts.draft, key, kind, arguments)
+        assert deciding_refusal.wait(5)
+        if retry == "create":
+            repeated = executor.submit(drafts.draft, key, kind, arguments)
+        else:
+            repeated = executor.submit(drafts.recover, key)
+        try:
+            assert retry_in_flight.wait(5)
+            release_refusal.set()
+            with pytest.raises(ToolError) as refused:
+                first_call.result(timeout=5)
+            with pytest.raises(ToolError, match="draft_key_reused"):
+                drafts.draft(key, kind, {"title": "Different"})
+        finally:
+            release_retry.set()
+        result = repeated.result(timeout=5)
+
+    payload = json.loads(str(refused.value))
+    assert (payload["code"], payload["operation_id"]) == ("invalid_artifact_request", key)
+    assert result["attempts"] == 2
+    kept = drafts.recover(key)
+    assert kept["receipt"]["record_revision"] == "1"
+    assert kept["replayed"] is True
 
 
 def test_a_401_after_submission_keeps_the_draft_unknown_and_its_key_held():

@@ -108,6 +108,34 @@ function Reading({
   );
 }
 
+function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['accounting']> }) {
+  const { sheet, preamble_sample, selected_sample } = accounting;
+  return (
+    <div className="mb-3 space-y-1 text-sm">
+      {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
+      {[
+        { label: 'Preamble', cells: preamble_sample },
+        { label: 'Selected readings', cells: selected_sample },
+      ].map(
+        ({ label, cells }) =>
+          cells.length > 0 && (
+            <div key={label} className="flex flex-wrap gap-x-3 gap-y-1">
+              <span className="text-muted-foreground">{label}</span>
+              {cells.map(({ row, column, text }) => (
+                <span
+                  key={`${row}:${column}`}
+                  className="font-mono text-xs whitespace-pre-wrap break-all"
+                >
+                  R{row}C{column + 1} {text}
+                </span>
+              ))}
+            </div>
+          )
+      )}
+    </div>
+  );
+}
+
 const EVERY_SERIES = () => true;
 
 export function LayoutReviewPreview({
@@ -132,6 +160,7 @@ export function LayoutReviewPreview({
     <>
       {refused}
       <section aria-label="Readings" aria-busy={stale} className={stale ? 'opacity-50' : undefined}>
+        {accounting && <Selection accounting={accounting} />}
         <Table>
           <TableHeader>
             <TableRow>
@@ -175,6 +204,8 @@ export function LayoutReviewPreview({
             {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
             excluded, {formatCount(accounting.rows_unread)} unread,{' '}
             {formatCount(accounting.blank_rows)} blank
+            {accounting.rows_outside_block != null &&
+              `, ${formatCount(accounting.rows_outside_block)} outside the selected block`}
           </p>
         )}
       </section>

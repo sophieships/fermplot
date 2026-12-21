@@ -153,6 +153,13 @@ def test_every_line_outside_the_read_block_is_accounted_for():
     result = execute(DASWARE, _profile("2"), timezone=None)
     accounting = result["metadata"]["accounting"]
 
+    sampled = {line["row"]: (line["scope"], line["marker"]) for line in accounting["block_sample"]}
+    assert [sampled[row] for row in (2, 3, 8, 13)] == [
+        ("unread", "[Info]"),
+        ("outside", None),
+        ("other", "[TrackData1]"),
+        ("selected", "[TrackData2]"),
+    ]
     assert accounting["preamble_rows"] == 1
     assert accounting["header_row"] == 12
     assert accounting["rows_read"] == 2

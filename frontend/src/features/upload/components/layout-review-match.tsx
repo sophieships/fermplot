@@ -1,11 +1,23 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
+import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
-import { CommandError, ReasonedButton } from './layout-review-approve';
+import type { FileKind } from '@/lib/api/endpoints/upload';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { fileKindOf } from '../hooks/use-profile-approval';
+import { previewOptions } from '../hooks/use-rule-preview';
+import { asRecord } from '../lib/layout-answers';
+import { boundRefusal, previewReason, ReasonedButton } from './layout-review-approve';
+import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 
 function matchLabel(match: SourceProfileMatch): string {
   const label = `${match.profile.name}, revision ${match.profile.revision.revision_number}`;
-  return match.sheet ? `${label}, sheet ${match.sheet}` : label;
+  const sheet = match.next_revision
+    ? asRecord(match.next_revision.layout.container)?.sheet
+    : match.sheet;
+  return typeof sheet === 'string' ? `${label}, sheet ${sheet}` : label;
 }
 
 function NewHeaders({ match }: { match: SourceProfileMatch }) {
@@ -24,20 +36,52 @@ export function LayoutReviewMatch({
   matches,
   busy,
   blockedReason,
-  error,
-  onUse,
+  stagedId,
+  timezone,
+  onUpload,
+  onExtend,
   onReview,
 }: {
   matches: readonly SourceProfileMatch[];
   busy: boolean;
   blockedReason: string | null;
-  error: string | null;
-  onUse: (match: SourceProfileMatch) => void;
+  stagedId: string;
+  timezone: string;
+  onUpload: (revisionId: string, kind: FileKind) => void;
+  onExtend: (profile: SourceProfileMatch['profile']) => void;
   onReview: () => void;
 }) {
   const [only] = matches.length === 1 ? matches : [];
   const [picked, setPicked] = useState<SourceProfileMatch | null>(only ?? null);
   const exact = matches[0]?.kind === 'exact';
+  const { scopeKey } = useCurrentUser();
+  const profile = exact ? picked?.profile : undefined;
+  const revision = useSourceProfileRevision(profile?.id, profile?.revision.id);
+  const preview = useQuery(
+    previewOptions(
+      scopeKey,
+      stagedId,
+      revision.data?.layout ?? null,
+      revision.data?.channels ?? {},
+      timezone || null
+    )
+  );
+  const failed = [revision, preview].find((query) => query.isError);
+  const bound = boundRefusal(failed?.error);
+  const reason = !picked
+    ? 'Choose a profile.'
+    : !exact || (revision.isSuccess && bound)
+      ? null
+      : revision.isError
+        ? 'Retry loading the profile.'
+        : previewReason({ preview, unitMissing: null });
+
+  function takeMatch() {
+    if (picked?.kind === 'partial') onExtend(picked.profile);
+    else if (profile && revision.data)
+      onUpload(profile.revision.id, fileKindOf(revision.data.layout));
+  }
+
   const heading = exact ? 'Matching profile' : 'Partly matching profile';
   return (
     <section aria-labelledby="layout-match-heading" className="mt-6 space-y-4">
@@ -69,13 +113,23 @@ export function LayoutReviewMatch({
           ))}
         </fieldset>
       )}
+      {bound ? (
+        <LayoutRefusalAlert title="Too large to preview" refusal={bound} />
+      ) : failed ? (
+        <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
+      ) : preview.data ? (
+        <LayoutReviewPreview
+          preview={preview.data.preview}
+          zone={timezone}
+          stale={preview.isFetching}
+        />
+      ) : null}
       <ReasonedButton
         label={exact ? (busy ? 'Uploading…' : 'Upload') : 'Review new columns'}
         busy={busy}
-        reason={blockedReason ?? (picked === null ? 'Choose a profile.' : null)}
-        onClick={() => picked && onUse(picked)}
+        reason={blockedReason ?? reason}
+        onClick={takeMatch}
       />
-      <CommandError error={error} />
       <div className="text-center">
         <Button type="button" variant="outline" disabled={busy} onClick={onReview}>
           New profile

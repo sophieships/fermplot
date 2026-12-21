@@ -88,6 +88,7 @@ def sample_withdrawals(
     without_time: list[str] = []
     without_volume: list[str] = []
     final_times: list[float] = []
+    incomplete_harvest = False
     for sample in sorted(samples, key=lambda sample: sample.sample_code):
         time, volume = sample.sample_time_hours, sample.volume_ml
         harvest = sample.withdrawal_kind in HARVEST_KINDS
@@ -95,14 +96,17 @@ def sample_withdrawals(
             continue
         if sample.withdrawal_kind == WithdrawalKind.FINAL_HARVEST and time is not None:
             final_times.append(time)
-        if harvest and not require_complete_harvests and (time is None or volume is None):
+        if time is not None and volume is not None:
+            (harvested if harvest else sampled).append((time, volume / _ML_PER_L))
             continue
+        if harvest:
+            if not require_complete_harvests:
+                continue
+            incomplete_harvest = True
         if time is None:
             without_time.append(sample.sample_code)
         if volume is None:
             without_volume.append(sample.sample_code)
-        if time is not None and volume is not None:
-            (harvested if harvest else sampled).append((time, volume / _ML_PER_L))
     source = WithdrawalSource.CHANNEL if has_sampled_volume else WithdrawalSource.SAMPLES
     if without_time or without_volume:
         source = WithdrawalSource.NOT_SUPPLIED
@@ -111,9 +115,7 @@ def sample_withdrawals(
         tuple(sorted(sampled)) if source is WithdrawalSource.SAMPLES else None,
         tuple(without_time),
         tuple(without_volume),
-        tuple(sorted(harvested))
-        if not require_complete_harvests or source is not WithdrawalSource.NOT_SUPPLIED
-        else (),
+        () if incomplete_harvest else tuple(sorted(harvested)),
         min(final_times, default=None),
     )
 

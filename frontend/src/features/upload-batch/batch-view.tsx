@@ -5,11 +5,9 @@ import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  useSourceProfile,
-  useSourceProfileRevision,
-} from '@/features/source-profiles/hooks/use-source-profiles';
+import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-profiles';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
+import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
 import { batchLink } from '@/lib/batch-link';
 import { BatchOutcome } from './components/batch-outcome';
 import { BatchTable } from './components/batch-table';
