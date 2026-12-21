@@ -144,6 +144,86 @@ Return the bound only for finite matrices, positive residual degrees of freedom,
 
 The check excludes input identity, factor coding, coefficients, residual variance, stored training leverages, rounding in query evaluation and decisions about support or limits.
 
+### Physical equipment settings
+
+Check the prediction covariance of the objective and every limited fit once
+before evaluating settings. If any check is inconclusive, withhold passing
+settings and report `covariance_unresolved` for the point.
+
+For numeric factors, check the supplied decimal setting in planned units and the
+closed box formed by adding and subtracting each nonnegative half-width. Use one
+fitted execution block across the objective and every active limited response.
+A blocked objective requires an explicit fitted block. Each response uses its
+own indicator row for that block. A limited response missing the block leaves
+the check unresolved.
+
+Use the physical ranges of the contributing runs for each response. A decimal
+outside a range stays outside even when its code rounds to the endpoint.
+
+At each checked point, replay the reported estimate, leverage and one-run bounds
+from the fitted row. Require support and a strict pass in reporting units on every
+limit, including any on the objective. A range uses both two-sided endpoints.
+A single limit uses the corresponding one-sided endpoint. An unknown limit verdict
+fails this requirement.
+
+A violation identifies a physical point, its code and the failed check. A
+nonfinite prediction or disagreement on replay is unresolved.
+
+Enclose the model row over each box using monotone coding, endpoint products and
+the interior minimum of a square. Bound the centered base and QR correction
+separately before adding them. Bound the [numerical zero threshold](#response-origin-and-numerical-precision)
+using the absolute row, taking zero as the minimum magnitude of any column
+that crosses zero. Where the threshold comparison is uncertain, include both
+zero and every possible nonzero mean.
+
+Sum squared projection bounds through the inverse QR factor to bound leverage.
+Widen the centered interval for one new unit, then restore the response origin
+to each endpoint before back-transformation. For the interval arithmetic and
+dot product error bounds see Moore, Kearfott and Cloud,
+[*Introduction to Interval Analysis*](https://doi.org/10.1137/1.9780898717716),
+chapters 2 and 5, and Higham,
+[*Accuracy and Stability of Numerical Algorithms*](https://doi.org/10.1137/1.9780898718027),
+chapter 3. Allow 4(p + 4) times binary64 epsilon times the absolute product sum
+plus an underflow allowance for p columns, covering both reductions. Assume
+gradual underflow and platform math functions accurate to one unit in the last place.
+
+A box passes only when the bounds cover every point or a passing probe represents
+the single coded setting of an in-range box. Bisect in physical units along the axis retaining the
+largest fraction of its original span. Break ties by coded width and keep both
+halves. A failing probe must replay inside the physical box. An inconclusive
+bound after 128 splits returns budget exhaustion.
+
+These checks use the stored coefficients, inverse QR factor, residual SD and
+critical values. The covariance check can withhold a result. It does not widen
+bounds for the difference between the stored factor and exact covariance.
+Intervals are pointwise and provide no simultaneous or post-selection coverage
+guarantee.
+
+### Equipment increments
+
+For a maximizing or minimizing full quadratic, enumerate the physical grid in
+design order with the last factor changing fastest. An axis starts at its low
+value. Its positive decimal step must divide the span exactly. Equal endpoints
+request one setting. Count the grid with rational arithmetic, then generate each
+setting directly from its integer indices in decimal.
+
+Rank passing centers by their reported estimate. Keep the first setting in grid
+order on an exact tie. Report the best center and its tolerance check separately
+from the best center whose entire tolerance box passes. Both objectives refer to
+the estimate at the center. Every active limit still applies throughout the box.
+
+Check up to 4,096 centers. An incomplete scan or an unresolved point leaves the
+best observed settings provisional and withholds the overall bound. Check up to
+32 boxes in score order, stopping at the first pass. After the first box, share
+another 128 splits across the remaining boxes. Give each half the remaining
+budget rounded up and the last box the remainder.
+
+For a complete point scan, the best center score still possible after excluding
+boxes with a violating point bounds the best setting that tolerates the full
+variation. This is an upper bound when maximizing and a lower bound when
+minimizing. An unresolved or unchecked box ranked ahead of the choice,
+including an earlier tie, prevents declaring the choice optimal. Only a complete exclusion supports infeasibility.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
