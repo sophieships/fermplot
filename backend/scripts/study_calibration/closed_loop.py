@@ -8,11 +8,15 @@ from math import prod, sqrt
 from statistics import fmean, stdev
 from uuid import UUID
 
+import numpy as np
+import scipy
+
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects_equipment import EquipmentAxis
 from app.services.effects.fit import (
+    STUDY_MODEL_VERSION,
     ResponseConstraint,
     Scale,
     StudyEffects,
@@ -20,6 +24,7 @@ from app.services.effects.fit import (
     fit_study_effects,
     search_equipment_grid,
 )
+from scripts.study_calibration.__main__ import _git
 from scripts.study_calibration.selection import (
     POINTS,
     SEED,
@@ -149,6 +154,11 @@ def summarize(results: Sequence[Confirmation | None]):
 if __name__ == "__main__":
     starts = [paired_start(i) for i in range(256)]
     report = {
+        "commit": _git("rev-parse", "HEAD"),
+        "dirty": bool(_git("status", "--porcelain")),
+        "study_model_version": STUDY_MODEL_VERSION,
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
         "scope": "Unblinded development on the 15-run Box–Behnken sheet with first edge missing",
         "seed": SEED,
         "minimum": MINIMUM,

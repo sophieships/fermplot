@@ -1,8 +1,10 @@
 """Reference draws for the fixed sheet, grid selection and one confirmation."""
 
+from dataclasses import replace
+
 import pytest
 
-from scripts.study_calibration.closed_loop import paired_start, summarize
+from scripts.study_calibration.closed_loop import paired_start, score, summarize
 
 pytestmark = pytest.mark.reference
 
@@ -13,6 +15,8 @@ def test_selected_setting_can_move_to_a_zero_product():
         assert result is not None
         assert result.setting == (0, -0.5, 0.5)
         assert result.forecast.estimate == pytest.approx(29.32130715689, abs=1e-9)
+        assert result.forecast.one_sided[0] == pytest.approx(28.13700449030, abs=1e-9)
+        assert result.forecast.interval == pytest.approx((27.77891144495, 30.86370286884), abs=1e-9)
         assert result.observed == pytest.approx(30.68998726964, abs=1e-9)
     assert {k: r.regret for k, r in paired.items() if r is not None} == {
         0: 0.75,
@@ -20,6 +24,29 @@ def test_selected_setting_can_move_to_a_zero_product():
         48: 3.75,
     }
     assert summarize([paired[0]])["regret"] == {"tested": 1, "mean": 0.75, "mc_se": None}
+
+
+def test_failed_confirmation_can_fall_below_both_prediction_bounds():
+    result = paired_start(4)[22]
+    assert result is not None
+    assert result.setting == (0.5, -0.5, 0.5)
+    assert result.forecast.one_sided[0] == pytest.approx(28.40777993843, abs=1e-9)
+    assert result.forecast.interval == pytest.approx((27.71853094432, 33.65606425755), abs=1e-9)
+    assert result.observed == pytest.approx(26.77738033754, abs=1e-9)
+    outcomes = score(result)
+    assert outcomes["failure_given_acceptance"] is True
+    assert outcomes["lower_coverage"] is outcomes["two_sided_coverage"] is False
+
+
+def test_observed_minimum_and_prediction_endpoints_are_inclusive():
+    result = paired_start(1)[22]
+    assert result is not None
+    at_minimum = score(replace(result, observed=27))
+    assert at_minimum["false_acceptance"] is at_minimum["failure_given_acceptance"] is False
+    at_lower = score(replace(result, observed=result.forecast.one_sided[0]))
+    assert at_lower["lower_coverage"] is True
+    for endpoint in result.forecast.interval:
+        assert score(replace(result, observed=endpoint))["two_sided_coverage"] is True
 
 
 def test_failure_coverage_and_regret_use_their_own_denominators():

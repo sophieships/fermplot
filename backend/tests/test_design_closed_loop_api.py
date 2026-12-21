@@ -21,7 +21,7 @@ from tests.test_analysis_plans_api import _read
 from tests.test_design_planner_repair_api import _lose_value
 from tests.test_experiment_confirmations import _bind, _commit, _draft, _history, _publish, _review
 from tests.test_study_effects_equipment_api import _body, _post
-from tests.test_study_effects_prediction_api import _effects
+from tests.test_study_effects_prediction_api import _effects, _prediction
 
 pytestmark = [pytest.mark.integration, pytest.mark.reference]
 
@@ -185,7 +185,7 @@ def _oracle(retained):
         [quadratic(*point) for point, _ in retained], [value for _, value in retained]
     )
     assert fit.df == 4
-    passing = {}
+    supported = {}
     for point in MENU:
         row = quadratic(*point)
         leverage = fit.covariance(row, row)
@@ -195,9 +195,8 @@ def _oracle(retained):
         se = fit.sd * sqrt(1 + leverage)
         # Student t quantiles at 95% and 97.5% with four residual degrees of freedom.
         one, two = 2.13184678632665 * se, 2.7764451051978 * se
-        if mean - one > MINIMUM:
-            passing[point] = Forecast(mean, (mean - one, mean + one), (mean - two, mean + two))
-    return max(passing.items(), key=lambda item: item[1].estimate, default=None)
+        supported[point] = Forecast(mean, (mean - one, mean + one), (mean - two, mean + two))
+    return supported
 
 
 def _training_study(api_client, scalar_fixture, index):
@@ -212,13 +211,23 @@ def _training_study(api_client, scalar_fixture, index):
     return study, record, plan, effects, retained
 
 
-def test_no_qualified_grid_point_leaves_the_confirmation_unused(api_client, scalar_fixture):
+def test_no_setting_on_the_27_point_grid_qualifies(api_client, scalar_fixture):
     study, _, _, effects, retained = _training_study(api_client, scalar_fixture, 3)
+    supported = _oracle(retained)
+    assert len(supported) == 27
+    point, forecast = max(supported.items(), key=lambda item: item[1].one_sided[0])
+    assert point == (0.5, -0.5, 0.5)
+    assert forecast.one_sided[0] == pytest.approx(26.933469547680417, abs=1e-9)
+    assert forecast.one_sided[0] < MINIMUM
+    reviewed = _prediction(study, effects, dict(zip("ABC", point, strict=True)))
+    assert reviewed["prediction"]["support"]["status"] == "untested"
+    assert reviewed["prediction"]["one_sided"] == pytest.approx(forecast.one_sided, abs=1e-9)
+    assert reviewed["limit"]["bounds"] == pytest.approx(forecast.one_sided, abs=1e-9)
+    assert reviewed["limit"]["verdict"] == "unknown"
+
     grid = _grid(study, effects)
     assert grid["pointwise_status"] == "infeasible"
     assert grid["feasible_points"] == 0 and grid["pointwise"] is None
-    assert _oracle(retained) is None
-    assert _history(study) == []
     assert paired_start(3) == {0: None, 22: None, 48: None}
 
 
@@ -245,9 +254,9 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     original = item["original"]
     prediction = original["prediction"]
     selected = tuple(Decimal(prediction["natural"][name]) for name in "ABC")
-    reference = _oracle(retained)
-    assert reference is not None
-    point, forecast = reference
+    passing = [(p, f) for p, f in _oracle(retained).items() if f.one_sided[0] > MINIMUM]
+    assert len(passing) == feasible
+    point, forecast = max(passing, key=lambda item: item[1].estimate)
     assert point == (0.5, -0.5, 0.5)
     assert forecast.interval == pytest.approx(interval, abs=1e-9)
     assert selected == point

@@ -151,9 +151,15 @@ Use that same error for ABC coefficients 0, 22 and 48. Each surface has its
 own tally over the paired starts.
 
 The API and in-memory checks agree on the shared forecast and three outcomes
-at start 1. At start 3, the largest supported lower bound is 26.933470 by the
-same R calculation. Both paths abstain. This rules out only the 27 checked
-points under the fitted rule. An unresolved grid stops the simulation.
+at start 1. At start 3, the largest supported lower bound is 26.933470
+at (0.5, −0.5, 0.5). Neither grid search finds a qualifying point. The
+simulation skips confirmation in that case. A scientist can still request
+a separate prediction at a named setting.
+
+The search covers only the 27
+checked points. All have leverage at most 0.53125 against a training
+maximum of 1, so this example does not exercise rejection for lack of
+support. An unresolved grid stops the simulation.
 
 At start 27, just one setting qualifies. Its lower bound is 27.093128.
 With 22 ABC the observed value of 26.468657 is inside the original
@@ -166,7 +172,8 @@ separately by acceptances. Among acceptances check coverage of the original
 one-sided lower bound and two-sided interval, including their endpoints.
 Regret is the best true mean across all 27 points minus the selected true mean.
 
-Report each rate with its count, denominator and 95% Wilson interval.
+Record the commit, working tree state, model version and numerical library
+versions. Report each rate with its count, denominator and 95% Wilson interval.
 For n acceptances report mean regret and its Monte Carlo standard error,
 the sample SD of regret divided by √n
 ([Morris, White and Crowther, 2019](https://doi.org/10.1002/sim.8086)).
