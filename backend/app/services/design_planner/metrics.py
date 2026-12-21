@@ -1,6 +1,7 @@
 """Prospective precision and power for coded experimental designs."""
 
 import math
+from dataclasses import dataclass
 from itertools import combinations, product
 
 import numpy as np
@@ -26,6 +27,27 @@ def model_terms(factors: int, model: str, interaction: Term) -> list[Term]:
 def design_matrix(x: np.ndarray, terms: list[Term]) -> np.ndarray:
     """Build the intercept and quantitative term columns from coded settings."""
     return np.column_stack([np.ones(len(x)), *(x[:, term].prod(axis=1) for term in terms)])
+
+
+@dataclass(frozen=True)
+class Blocks:
+    """Use the proposed execution block as the reference for prediction and search."""
+
+    prior: tuple[str, ...] = ()
+    phase: str = ""
+
+    @property
+    def indicators(self) -> list[str]:
+        return sorted(set(self.prior) - {self.phase})
+
+    def additions(self, matrix: np.ndarray) -> np.ndarray:
+        return np.pad(matrix, ((0, 0), (0, len(self.indicators))))
+
+    def combined(self, matrix: np.ndarray) -> np.ndarray:
+        rows = self.additions(matrix)
+        for i, label in enumerate(self.indicators, matrix.shape[1]):
+            rows[: len(self.prior), i] = np.asarray(self.prior) == label
+        return rows
 
 
 def prediction_points(factors: int, model: str) -> np.ndarray:
@@ -111,25 +133,27 @@ class _Precision:
             float(errors[-1]),
         )
 
-    def max_vif(self, matrix: np.ndarray) -> float | None:
+    def max_vif(self, matrix: np.ndarray, terms: int) -> float | None:
         """Return the largest factor-term variance inflation."""
         if self.confounded.any():
             return None
-        x = matrix[:, 1:]
+        x = matrix[:, 1 : terms + 1]
         sums = ((x - x.mean(axis=0)) ** 2).sum(axis=0)
-        variances = (self.weights[1:] ** 2).sum(axis=1)
+        variances = (self.weights[1 : terms + 1] ** 2).sum(axis=1)
         return float((sums * variances).max(initial=1))
 
 
 def _loss(
-    matrix: np.ndarray, column: int, noise: float, effect: float
-) -> tuple[bool, bool, float | None]:
+    matrix: np.ndarray, column: int, noise: float, effect: float, existing: int
+) -> tuple[bool | None, bool | None, float | None]:
     """Refit every distinct single-row loss with the same coding."""
+    if len(matrix) == existing:
+        return None, None, None
     full_rank = True
     powers = []
-    _, indices = np.unique(matrix, axis=0, return_index=True)
+    _, indices = np.unique(matrix[existing:], axis=0, return_index=True)
     for index in indices:
-        lost = _Precision(np.delete(matrix, index, axis=0))
+        lost = _Precision(np.delete(matrix, existing + index, axis=0))
         if lost.confounded[column]:
             return False, False, None
         if lost.rank < matrix.shape[1]:
@@ -148,17 +172,28 @@ def score(
     predictions: np.ndarray,
     noise: float,
     effect: float,
+    blocks: Blocks = Blocks(),
 ) -> PlannerMetrics:
     """Score a target coefficient, mean-response precision and single-run losses."""
     # SVD roundoff must not change with the execution order.
-    x = x[np.lexsort(x.T[::-1])]
-    matrix = design_matrix(x, terms)
+    existing = len(blocks.prior)
+    additions = x[existing:]
+    x = np.vstack((x[:existing], additions[np.lexsort(additions.T[::-1])]))
+    unseen = not len(additions) and blocks.phase not in blocks.prior
+    if unseen:
+        blocks = Blocks(blocks.prior, min(blocks.prior))
+    matrix = blocks.combined(design_matrix(x, terms))
     precision = _Precision(matrix)
     se, power = precision.coefficient(column, noise, effect)
-    survives, full_rank, worst_power = _loss(matrix, column, noise, effect)
-    mean, median, p90, worst, center = precision.prediction_errors(predictions, noise)
+    survives, full_rank, worst_power = _loss(matrix, column, noise, effect, existing)
+    mean = median = p90 = worst = center = None
+    if not unseen:
+        mean, median, p90, worst, center = precision.prediction_errors(
+            blocks.additions(predictions), noise
+        )
     shift, strongest, exact = precision.aliases(x, terms, column)
     labels = ["Intercept", *map(_term_label, terms)]
+    labels.extend(f"Block {label or 'unlabeled'}" for label in blocks.indicators)
     return PlannerMetrics(
         rank=precision.rank,
         columns=matrix.shape[1],
@@ -169,7 +204,7 @@ def score(
         worst_loss_estimable=survives,
         worst_loss_full_rank=full_rank,
         worst_loss_power=worst_power,
-        max_vif=precision.max_vif(matrix),
+        max_vif=precision.max_vif(matrix, len(terms)),
         max_alias_shift=shift,
         strongest_alias=strongest,
         exact_alias_count=exact,

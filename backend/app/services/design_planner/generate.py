@@ -1,13 +1,13 @@
 """Standard and exchange designs on the planner's coded factor levels."""
 
-from itertools import combinations_with_replacement, product
+from itertools import combinations, combinations_with_replacement, product
 from math import comb
 from typing import NamedTuple
 
 import numpy as np
 from scipy.linalg import circulant, qr
 
-from app.services.design_planner.metrics import Term, design_matrix
+from app.services.design_planner.metrics import Blocks, Term, design_matrix
 
 TARGET_WEIGHT = 0.85
 
@@ -36,7 +36,7 @@ def _conference(order: int) -> np.ndarray:
 
 
 def _standard(
-    corners: np.ndarray, runs: int, centers: int, center_allowed: bool
+    corners: np.ndarray, runs: int, centers: int, center_allowed: bool, followup: bool
 ) -> dict[str, np.ndarray]:
     factors = corners.shape[1]
     options = {}
@@ -56,6 +56,8 @@ def _standard(
     if not center_allowed or factors == 1:
         return options
     axes = np.eye(factors)
+    if followup and runs == 2 * factors:
+        options["surface_points"] = np.vstack((axes, -axes))
     if runs == len(corners) + 2 * factors:
         options["face_centered_ccd"] = np.vstack((corners, axes, -axes))
     if factors == 3 and runs == 12 and centers:
@@ -81,6 +83,7 @@ def _gains(
     selected: np.ndarray,
     covariance: np.ndarray,
     weight: np.ndarray | int | None,
+    terms: int,
 ) -> np.ndarray:
     """Score all one-row exchanges by the determinant lemma and Woodbury identity."""
     projected = pool @ covariance
@@ -101,8 +104,8 @@ def _gains(
     if isinstance(weight, int):
         column = projected[:, [weight]]
         target_gain = reduction(column, column) / covariance[weight, weight]
-        factor = projected[:, 1:]
-        full_gain = reduction(factor, factor) / np.trace(covariance[1:, 1:])
+        factor = projected[:, 1:terms]
+        full_gain = reduction(factor, factor) / np.trace(covariance[1:terms, 1:terms])
 
         # Cancellation on a nearly singular start can suggest a nonpositive variance.
         def log_ratio(gain: np.ndarray) -> np.ndarray:
@@ -138,26 +141,37 @@ def _search(
     pool: np.ndarray,
     runs: int,
     target: int,
-    factors: int,
-    moment: np.ndarray,
+    *,
+    existing: int,
+    terms: int,
+    noncenters: np.ndarray,
+    moment: np.ndarray | None,
     standards: list[np.ndarray],
 ) -> dict[str, np.ndarray]:
-    """Compare exchange finalists across criteria, allowing replicated settings."""
+    """Compare exchange finalists, restricting repeat and foldover remainders to distinct rows."""
     size, width = pool.shape
     rng = np.random.default_rng(1)
     permutation = rng.permutation(size)
     first = np.resize(permutation[_start(fixed, pool[permutation], min(runs, size))], runs)
     if np.linalg.matrix_rank(np.vstack((fixed, pool[first]))) < width:
         return {"targeted": first}
-    criteria: list[tuple[np.ndarray | int | None, int]] = [(target, 48), (None, 5), (moment, 5)]
+    replicated = moment is not None
+    criteria: list[tuple[np.ndarray | int | None, int]]
+    if replicated:
+        criteria = [(target, 48), (None, 5), (moment, 5)]
+    else:
+        contrast = np.zeros((width, width))
+        contrast[target, target] = 1
+        criteria = [(contrast, 48)]
 
     budget = max(12, 80_000_000 // (size * width * (width + runs)))
     limit = min(1024, 8_000_000 // ((len(fixed) + runs) * width**2))
-    exhaustive = comb(size + runs - 1, runs) <= limit
+    exhaustive = comb(size + runs - 1 if replicated else size, runs) <= limit
     choices = []
     for weight, starts in criteria:
         if exhaustive:
-            initial = (np.array(ids) for ids in combinations_with_replacement(range(size), runs))
+            subsets = combinations_with_replacement if replicated else combinations
+            initial = (np.array(ids) for ids in subsets(range(size), runs))
             steps = 0
             batch = runs
         else:
@@ -181,7 +195,9 @@ def _search(
                 covariance = scaled @ scaled.T
                 if step < steps:
                     indices = np.arange(step * batch, (step + 1) * batch) % runs
-                    gains = _gains(pool, selected[indices], covariance, weight)
+                    gains = _gains(pool, selected[indices], covariance, weight, terms)
+                    if not replicated:
+                        gains[:, selected] = -np.inf
                     remove, add = np.unravel_index(np.argmax(gains), gains.shape)
                     if gains[remove, add] > 1e-10:
                         selected[indices[remove]] = add
@@ -191,23 +207,38 @@ def _search(
                     if stale < runs:
                         continue
                 variance = covariance[target, target]
-                worst = _worst_variance(rows, covariance, target)
+                worst = _worst_variance(rows[existing:], covariance, target)
                 logdet = 2 * np.log(singular).sum()
-                integrated = np.sum(covariance * moment)
-                trace = np.trace(covariance[1:, 1:])
-                criterion = variance**TARGET_WEIGHT * trace ** (1 - TARGET_WEIGHT)
+                integrated = np.sum(covariance * moment) if moment is not None else 0
+                trace = np.trace(covariance[1:terms, 1:terms])
+                criterion = (
+                    variance**TARGET_WEIGHT * trace ** (1 - TARGET_WEIGHT)
+                    if replicated
+                    else variance
+                )
                 choices.append(_Choice(criterion, worst, logdet, integrated, selected))
                 break
         if exhaustive:
             break
 
+    if not choices:
+        return {"targeted": first}
     # A center can restore rank without supplying a second non-center factor value.
-    covered = [item for item in choices if np.ptp(pool[item.rows, 1 : factors + 1], axis=0).all()]
-    choices = covered or choices
-    targeted = [item for item in choices if np.isfinite(item.worst)] or choices
-    threshold = 1.01 * min(item.criterion for item in targeted)
+    if not len(noncenters) or not np.ptp(noncenters, axis=0).all():
+        covered = []
+        for item in choices:
+            levels = pool[item.rows, 1 : 1 + noncenters.shape[1]]
+            if np.ptp(np.vstack((noncenters, levels)), axis=0).all():
+                covered.append(item)
+        choices = covered or choices
+    targeted = choices
+    if replicated:
+        targeted = [item for item in choices if np.isfinite(item.worst)] or choices
+    threshold = (1.01 if replicated else 1.001) * min(item.criterion for item in targeted)
     near = (item for item in targeted if item.criterion <= threshold)
     winner = min(near, key=lambda item: (item.worst, item.criterion, -item.logdet))
+    if not replicated:
+        return {"targeted": winner.rows}
     return {
         "targeted": winner.rows,
         "d_optimal": max(choices, key=lambda item: item.logdet).rows,
@@ -223,16 +254,22 @@ def generate(
     centers: int,
     center_allowed: bool,
     interior: list[tuple[float, ...]],
-) -> tuple[dict[str, np.ndarray], np.ndarray, np.ndarray]:
-    """Return run sheets, their shared nonreserved pool and the prediction matrix."""
+    prior: np.ndarray,
+    blocks: Blocks,
+    noncenters: np.ndarray,
+    alternatives: dict[str, np.ndarray],
+) -> tuple[dict[str, np.ndarray], np.ndarray, dict[str, np.ndarray]]:
+    """Return standard and search points plus exact source indices for historical settings."""
     factors = grid.shape[1]
     runs = count - centers
+    if not runs:
+        return {"targeted": np.empty((0, factors))}, np.empty((0, factors)), {}
     corners = grid[: 2**factors]
-    options = _standard(corners, runs, centers, center_allowed)
+    options = _standard(corners, runs, centers, center_allowed, bool(len(noncenters)))
     levels = [(-1.0, *values, 1.0) for values in interior]
     pool = np.asarray([row for row in product(*levels) if any(row)])
     origin = np.zeros((centers, factors))
-    predictions = design_matrix(grid, terms)
+    predictions = blocks.additions(design_matrix(grid, terms))
     standards = []
     if options:
         index = {tuple(row): i for i, row in enumerate(pool)}
@@ -240,15 +277,36 @@ def generate(
             points = list(map(tuple, sheet))
             if all(point in index for point in points):
                 standards.append(np.array([index[point] for point in points]))
+    fixed = blocks.combined(design_matrix(np.vstack((prior, origin)), terms))
     selections = _search(
-        design_matrix(origin, terms),
-        design_matrix(pool, terms),
+        fixed,
+        blocks.additions(design_matrix(pool, terms)),
         runs,
         column,
-        factors,
-        predictions.T @ predictions / len(predictions),
-        standards,
+        existing=len(prior),
+        terms=len(terms) + 1,
+        noncenters=noncenters,
+        moment=predictions.T @ predictions / len(predictions),
+        standards=standards,
     )
     options.update({name: pool[ids] for name, ids in selections.items()})
-    common = np.unique(np.vstack([pool, *options.values()]), axis=0)
-    return {name: np.vstack((rows, origin)) for name, rows in options.items()}, common, predictions
+    historical = {}
+    for name, points in alternatives.items():
+        copies, remainder = divmod(runs, len(points))
+        indices = np.tile(np.arange(len(points)), copies)
+        if remainder:
+            candidates = blocks.additions(design_matrix(points, terms))
+            selected = _search(
+                np.vstack((fixed, candidates[indices])),
+                candidates,
+                remainder,
+                column,
+                existing=len(prior),
+                terms=len(terms) + 1,
+                noncenters=np.vstack((noncenters, points[indices])),
+                moment=None,
+                standards=[],
+            )
+            indices = np.concatenate((indices, selected["targeted"]))
+        historical[name] = indices
+    return options, pool, historical

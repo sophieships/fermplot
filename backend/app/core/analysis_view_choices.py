@@ -40,7 +40,7 @@ _KPI = "KpiSpec"
 VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
     "design_proposal_inputs": ChoiceEntry(
         "declaration",
-        "Initial design, target coefficient, noise and run order",
+        "Design, response, block, target coefficient, noise and run order",
         _VIEW,
         _COMPARE,
         schema_paths=(
@@ -59,14 +59,16 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
             "PlannerRequest.centers",
             "PlannerRequest.seed",
             "PlannerRequest.placement",
+            "PlannerRequest.response_id",
+            "PlannerRequest.block_label",
         ),
     ),
     "design_proposal_search": ChoiceEntry.default(
-        "Initial design comparison",
+        "Initial and follow-up design comparison",
         _FIXED,
         _COMPARE,
         "quantitative_design_search",
-        3,
+        4,
         "Compare standard designs with targeted, D and I searches. The targeted score gives "
         "85% weight to the selected variance and 15% to total factor variance on the log scale.",
         "tests/test_design_planner_preview.py::test_quadratic_alternatives_improve_precision",
