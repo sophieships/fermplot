@@ -84,7 +84,7 @@ The four starts exercise the denominators and carry no target rate.
 
 The [API regression](../../backend/tests/test_design_closed_loop_api.py)
 uses the guarded test database. It installs synthetic measurements through
-fixtures and uses the application to publish responses. The three cases share
+fixtures and uses the application to publish responses. Three cases share
 one training draw and one independent confirmation draw. They check a
 decision and its scoring. They do not estimate a frequency of success.
 
@@ -130,3 +130,45 @@ interval contains all three possible observations.
   bound but inside the original two-sided interval and above the minimum.
 - Adding 48 ABC yields 24.061910, below the minimum and outside the
   original interval. The best mean in the menu exceeds the selected mean by 9.
+
+## Paired development simulation
+
+Run the [in-memory calculation](../../backend/scripts/study_calibration/closed_loop.py)
+from the same 15-run sheet, with the same missing edge, minimum and grid.
+These unblinded results describe this layout and loss only. The simulation
+does not repeat sizing, adoption or the later model change.
+
+```sh
+make test-unit TEST_PATHS=tests/test_closed_loop_calibration.py
+cd backend && uv run --no-sync python -m scripts.study_calibration.closed_loop
+```
+
+Use starts 0 through 255 with the training and confirmation streams above.
+Keep all 15 positions in the training draw and mark the first value missing.
+Fit once per start and use the [equipment grid](study-effects.md#equipment-increments).
+Save the selected setting and forecast before drawing confirmation Z.
+Use that same error for ABC coefficients 0, 22 and 48. Each surface has its
+own tally over the paired starts.
+
+The API and in-memory checks agree on the shared forecast and three outcomes
+at start 1. At start 3, the largest supported lower bound is 26.933470 by the
+same R calculation. Both paths abstain. This rules out only the 27 checked
+points under the fitted rule. An unresolved grid stops the simulation.
+
+Each start costs 15 slots plus one for an accepted setting. Count an
+observation below 27 as a failure. Divide failures by all starts and
+separately by acceptances. Among acceptances check coverage of the original
+one-sided lower bound and two-sided interval, including their endpoints.
+Regret is the best true mean across all 27 points minus the selected true mean.
+
+Report each rate with its count, denominator and 95% Wilson interval.
+For n acceptances report mean regret and its Monte Carlo standard error,
+the sample SD of regret divided by √n
+([Morris, White and Crowther, 2019](https://doi.org/10.1002/sim.8086)).
+Withhold estimates at zero denominator and the standard error for n below two.
+
+For a short reference, repeat the R fit for starts 1, 3, 4 and 38. Start 38
+selects (0, −0.5, 0.5), so all three observations equal 30.689987.
+With 22 ABC, one confirmation fails in four starts and three acceptances.
+The lower bound covers once and the two-sided interval twice. Mean regret
+is 1.833333 with standard error 0.666667. The four starts cost 63 slots.
