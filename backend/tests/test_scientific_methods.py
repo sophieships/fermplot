@@ -320,8 +320,10 @@ def test_gf07_example_runs_without_a_database(tmp_path):
     env = {key: value for key, value in os.environ.items() if not key.endswith("DATABASE_URL")}
     subprocess.run([sys.executable, "-m", gf07.__name__], cwd=backend, env=env, check=True)
     export = tmp_path / "gf07.html"
+    # Without -I, Python adds the working directory and masks a missing notebook import path.
+    marimo = [sys.executable, "-I", "-m", "marimo"]
     subprocess.run(
-        ["marimo", "export", "html", gf07.__file__, "--no-include-code", "-o", export],
+        [*marimo, "export", "html", gf07.__file__, "--no-include-code", "-o", export],
         cwd=backend,
         env=env,
         check=True,
