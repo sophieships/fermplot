@@ -18,6 +18,7 @@ pytestmark = pytest.mark.core
 _SNAPSHOT_REQUIRED_CALLS = frozenset(
     {
         "versioned_etag",
+        "job_etag",
         "experiment_read_headers",
         "fetch_stored_channels",
     }
@@ -39,6 +40,7 @@ def _called_names(fn: Callable[..., object]) -> set[str]:
     names: set[str] = set()
 
     def walk(target: Callable[..., object]) -> None:
+        target = inspect.unwrap(target)
         key = id(target)
         if key in visited:
             return
@@ -95,7 +97,7 @@ def test_etag_and_stored_channel_get_routes_use_snapshot_isolation():
         "Why: under READ COMMITTED (`get_db`), concurrent writes committed between sequential "
         "queries can produce ETag/body skew or KeyError 500s when a follow-up query misses a row "
         "seen earlier.\n"
-        'Fix: depend on `Depends(get_scientific_db, scope="function")` or wrap the read queries '
-        "in `scientific_read_session` after authorization (see `backend/app/db/database.py`).\n"
+        'Use `Depends(get_scientific_db, scope="function")` from `app.api.admission` or wrap '
+        "queries in `app.db.database.scientific_read_session` after authorization.\n"
         "Violating routes:\n" + "\n".join(violators)
     )
