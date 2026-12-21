@@ -23,8 +23,12 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
   execution_block_not_fitted: 'These runs do not identify a block used in the fit.',
 };
 
-export function boundsText(bounds: [number, number], unit?: string | null) {
-  return `${formatMeasurementValue(bounds[0])} to ${formatMeasurement(bounds[1], unit)}`;
+export function boundsText(
+  bounds: [number, number],
+  unit?: string | null,
+  format = formatMeasurement
+) {
+  return `${format(bounds[0])} to ${format(bounds[1], unit)}`;
 }
 
 export function outsideSupport(support: Prediction['support']) {
@@ -47,11 +51,12 @@ function supportText(support: Prediction['support']) {
 export function limitText(
   { lower, upper }: Pick<Limit, 'lower' | 'upper'>,
   unit?: string | null,
-  inclusive = false
+  inclusive = false,
+  format = formatMeasurement
 ) {
-  if (lower === null) return `${inclusive ? '≤' : '<'} ${formatMeasurement(upper, unit)}`;
-  if (upper === null) return `${inclusive ? '≥' : '>'} ${formatMeasurement(lower, unit)}`;
-  return boundsText([lower, upper], unit);
+  if (lower === null) return `${inclusive ? '≤' : '<'} ${format(upper, unit)}`;
+  if (upper === null) return `${inclusive ? '≥' : '>'} ${format(lower, unit)}`;
+  return boundsText([lower, upper], unit, format);
 }
 
 function PredictionCell({

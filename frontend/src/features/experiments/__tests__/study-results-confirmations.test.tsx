@@ -404,41 +404,62 @@ it('keeps original predictions separate for the same setting when the current mo
   expect(dialog.getAllByText(/Current model · Two-factor interactions v8/)).toHaveLength(2);
 });
 
-it('shows a missed minimum inside the original interval even when the forecast passed', async () => {
-  const original: EffectsPrediction = {
-    ...result,
-    prediction: {
-      ...result.prediction,
-      estimate: 29.782632,
-      prediction: [26.279912, 33.285352],
-      one_sided: [27.405519, 32.159745],
-    },
-    limit: { lower: 27, upper: null, verdict: 'pass', bounds: [27.405519, 32.159745] },
-  };
-  serve({
-    saved: [
-      entry('8', {
-        original,
-        status: 'compared',
-        run_id: ids.run,
-        observed: 26.468657,
-        inside: true,
-        meets_original_limit: false,
-      }),
-    ],
-  });
-  const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
-  await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
-  const dialog = within(screen.getByRole('dialog'));
-  expect(
-    await dialog.findByText('Current observation 26.47 g/L · Inside original interval')
-  ).toBeVisible();
-  await user.click(dialog.getByText('Did not meet original limit (≥ 27 g/L)'));
-  expect(
-    dialog.getByText('95% prediction interval for one run · 26.28 to 33.29 g/L')
-  ).toBeVisible();
-});
+it.each([
+  [26.468657, 27, '26.47', '27', '26.28'],
+  [26.999, 27, '26.999', '27', '26.28'],
+  [27, 27.001, '27', '27.001', '26.28'],
+  [26.28, 27, '26.28', '27', '26.279912'],
+] as const)(
+  'shows observation %s inside the original interval but below %s',
+  async (value, lower, observedText, minimumText, intervalStart) => {
+    const original: EffectsPrediction = {
+      ...result,
+      prediction: {
+        ...result.prediction,
+        estimate: 29.782632,
+        support: {
+          status: 'untested',
+          message: 'Untested setting.',
+          leverage: 0.1,
+          max_leverage: 0.5,
+        },
+        prediction: [26.279912, 33.285352],
+        one_sided: [27.405519, 32.159745],
+      },
+      limit: { lower, upper: null, verdict: 'pass', bounds: [27.405519, 32.159745] },
+    };
+    serve({
+      saved: [
+        entry('8', {
+          original,
+          status: 'compared',
+          run_id: ids.run,
+          observed: value,
+          inside: true,
+          meets_original_limit: false,
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+    await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(
+      await dialog.findByText(`Current observation ${observedText} g/L · Inside original interval`)
+    ).toBeVisible();
+    await user.click(
+      dialog.getByText(`Observation did not meet original limit (≥ ${minimumText} g/L)`)
+    );
+    expect(
+      dialog.getByText(
+        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound 27.41 g/L · 95% upper bound 32.16 g/L`
+      )
+    ).toBeVisible();
+    expect(
+      dialog.getByText(`95% prediction interval for one run · ${intervalStart} to 33.29 g/L`)
+    ).toBeVisible();
+  }
+);
 
 it('refreshes the current result and verdict while keeping the original prediction', async () => {
   const saved = [
@@ -462,7 +483,8 @@ it('refreshes the current result and verdict while keeping the original predicti
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByText('Met original limits (7 to 8 g/L)')).toBeVisible();
+  expect(dialog.getByText('Observation met original limits (7 to 8 g/L)')).toBeVisible();
+  expect(dialog.getByText(/Original forecast · Outside model support/)).toBeVisible();
   expect(
     dialog.getByText('Current model · Two-factor interactions v8 · Plan revision 2')
   ).toBeVisible();
@@ -478,7 +500,7 @@ it('refreshes the current result and verdict while keeping the original predicti
   expect(
     await dialog.findByText('Current observation 9 g/L · Outside original interval')
   ).toBeVisible();
-  expect(dialog.getByText('Did not meet original limits (7 to 8 g/L)')).toBeVisible();
+  expect(dialog.getByText('Observation did not meet original limits (7 to 8 g/L)')).toBeVisible();
   expect(
     dialog.getByText('Current result ID · 87888889-1111-4222-8333-444444444444')
   ).toBeVisible();
