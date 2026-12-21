@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   Table,
@@ -113,6 +114,7 @@ function Selection({ accounting }: { accounting: NonNullable<SourceFilePreview['
   return (
     <div className="mb-3 space-y-1 text-sm">
       {sheet && <h4 className="font-medium">Sheet {sheet}</h4>}
+      <ExcelTimeNote rows={accounting.excel_time_rows} />
       {[
         { label: 'Preamble', cells: preamble_sample },
         { label: 'Selected readings', cells: selected_sample },

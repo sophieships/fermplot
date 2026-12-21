@@ -119,3 +119,4 @@ class SourceFileSplitRead(Closed):
     active: int
     series: list[SplitSeriesRead]
     failures: list[SplitFailureGroupRead]
+    excel_time_rows: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)

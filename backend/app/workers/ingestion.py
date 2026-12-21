@@ -866,6 +866,7 @@ class IngestionWorker:
             "time_ranges": time_ranges or existing_metadata.get("time_ranges", {}),
             "resolution_status": resolution_status,
             "skipped_measurements": unresolved,
+            "excel_time_rows": parse.get("excel_time_rows") or assay.get("excel_time_rows"),
             "warnings": warnings,
         }
         details["result"] = result

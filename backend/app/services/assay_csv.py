@@ -423,6 +423,7 @@ def parse_assay_csv(
     profile = interpretation or current_interpretation("assay", None)
     reader = sample_reader_type(profile)
     repeat_fields: Collection[str]
+    excel_time_rows = None
     if reader is None:
         if not is_current(profile):
             raise AssayCSVError(
@@ -444,11 +445,13 @@ def parse_assay_csv(
             raise AssayCSVError(str(exc), code=exc.code, context=exc.context) from exc
         original_columns, rows = list(read.columns), read.rows
         repeat_fields = read.repeat_fields
+        excel_time_rows = read.excel_time_rows
     _validate_results(rows, repeat_fields)
     return AssayParseResult(
         rows=tuple(rows),
         original_columns=tuple(original_columns),
         checksum=checksum,
+        excel_time_rows=excel_time_rows,
     )
 
 

@@ -223,7 +223,7 @@ def test_a_samples_read_leaves_the_listed_rows_unread():
 
     rows = read_samples(
         data, profile(find, columns, target="samples", unread_rows=FEED), timezone=None
-    )
+    ).rows
     with pytest.raises(LayoutRefusal) as caught:
         read_samples(data, profile(find, columns, target="samples"), timezone=None)
 

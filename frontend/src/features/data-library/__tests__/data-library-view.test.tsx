@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { ingestionJob, ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import {
+  ingestionJob,
+  ingestionListItem,
+  ingestionResult,
+} from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
 import * as errorUtils from '@/lib/error-utils';
@@ -133,6 +137,21 @@ describe('DataLibraryView', () => {
     await userEvent.click(screen.getByRole('link', { name: 'fedbatch.csv' }));
     const reopened = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
     expect(await within(reopened).findByText('Superseded')).toBeInTheDocument();
+  });
+
+  it('shows the Excel row note in the detail dialog for a completed file', async () => {
+    listIngestions.mockResolvedValue(listing([]));
+    getIngestion.mockResolvedValue({
+      ...detail('completed'),
+      filename: 'planned.xlsx',
+      result: ingestionResult({ filename: 'planned.xlsx', excel_time_rows: [3, 4] }),
+    });
+    await renderView('ingestion=job-1');
+
+    const dialog = await screen.findByRole('dialog', { name: 'planned.xlsx' });
+    const note = within(dialog).getByText(/less than 1 millisecond apart/);
+    expect(note).toHaveTextContent('Rows 3 and 4');
+    expect(note).toHaveTextContent('CSV or ISO-8601 text');
   });
 
   it('refreshes the running ingestion in the dialog until it completes', async () => {

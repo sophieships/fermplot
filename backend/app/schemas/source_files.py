@@ -329,6 +329,7 @@ class AccountingRead(Closed, ResponseModel):
     header_rows: int | None = None
     hidden_rows: int | None = None
     hidden_columns: int | None = None
+    excel_time_rows: tuple[int, int] | None = None
 
 
 class SourceFilePreview(Closed, ResponseModel):

@@ -62,6 +62,7 @@ class IngestionResult(ResponseModel):
     resolution_status: ResolutionStatus = Field(default_factory=ResolutionStatus)
     skipped_measurements: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    excel_time_rows: tuple[int, int] | None = None
     destination: BoundUploadDestination | None = None
 
 

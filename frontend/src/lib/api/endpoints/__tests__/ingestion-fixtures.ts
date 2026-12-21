@@ -58,6 +58,7 @@ export function ingestionResult(
     },
     skipped_measurements: [],
     warnings: [],
+    excel_time_rows: null,
     destination: null,
     ...patch,
   };
