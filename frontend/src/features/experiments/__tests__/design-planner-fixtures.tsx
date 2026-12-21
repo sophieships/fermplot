@@ -5,7 +5,7 @@ import { jsonResponse } from '@/__tests__/json-response';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
-import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
+import type { Factor, PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { ExperimentDesign } from '../components/experiment-design';
 import { experiment, plan, respond } from './analysis-plan-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
@@ -100,15 +100,17 @@ export function design(row = experiment) {
 export async function renderPlanner(
   route: 'preview' | 'sizing',
   preview: () => Response | Promise<Response>,
-  axes = factors,
+  axes: Factor[] = factors,
   {
     study = experiment,
     analysis = plan,
     planned = [],
+    unavailable,
   }: {
     study?: typeof experiment;
     analysis?: typeof plan;
     planned?: PlannedUnit[];
+    unavailable?: RegExp;
   } = {}
 ) {
   const requests: RequestInit[] = [];
@@ -139,7 +141,8 @@ export async function renderPlanner(
   const view = await renderAt('/', design(study), { wrapper: testQueryWrapper(client) });
   const user = userEvent.setup();
   await user.click(await screen.findByRole('tab', { name: 'Planner' }));
-  await screen.findByRole('region', { name: 'Run planner' });
+  if (unavailable) await screen.findByText(unavailable);
+  else await screen.findByRole('region', { name: 'Run planner' });
   return { requests, client, user, ...view };
 }
 

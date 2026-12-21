@@ -8,6 +8,7 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { plannerTermLabel, planningContrast } from '../lib/planner-draft';
 import { PlannerBaseline } from './design-planner-baseline';
+import { MixedCells, MixedLosses, MixedTarget, mixedHeaders } from './design-planner-mixed';
 import {
   OrderedSettings,
   PlannerTable,
@@ -273,7 +274,8 @@ export function PlannerResults({
       <div className="flex flex-wrap items-baseline justify-between gap-2" aria-live="polite">
         <h4 className="font-medium">
           {countLabel(proposals.length, 'design')} ·{' '}
-          {countLabel(request.count, followUp ? 'addition' : 'run')} each
+          {countLabel(request.count, followUp ? 'addition' : 'run')}
+          {proposals.length > 1 && ' each'}
         </h4>
         <span className="text-sm tabular-nums">
           {followUp && `${preview.existing_count} of ${request.capacity} slots committed · `}
@@ -284,10 +286,20 @@ export function PlannerResults({
       {followUp && (
         <PlannerBaseline preview={preview} planned={planned} factors={factors} units={units} />
       )}
-      <div className="wrap-anywhere">
-        {responseLabel} · {target} · {contrast.label} {request.effect * contrast.divisor} · residual
-        SD {request.noise} · two-sided 5% test
-      </div>
+      {sheet?.mixed && (
+        <MixedTarget
+          request={request}
+          comparison={sheet.mixed.comparisons[0]}
+          factors={factors}
+          responseLabel={responseLabel}
+        />
+      )}
+      {request.effect !== undefined && (
+        <div className="wrap-anywhere">
+          {responseLabel} · {target} · {contrast.label} {request.effect * contrast.divisor} ·
+          residual SD {request.noise} · two-sided 5% test
+        </div>
+      )}
       <ul className="space-y-1 text-xs wrap-anywhere">
         {preview.warnings.map((warning) => (
           <li key={warning}>{warning}</li>
@@ -320,18 +332,27 @@ export function PlannerResults({
             </div>
           )}
           <PlannerTable
-            title="Power and single-run loss"
-            headers={[
-              'Run sheet',
-              'Power',
-              'Worst power after one loss',
-              'Rank / columns',
-              'Residual df',
-              'Target estimable',
-              'Target estimable after any one loss',
-              'Full rank after any one loss',
-              ...(followUp ? ['Settings shared with baseline'] : []),
-            ]}
+            title={request.categorical ? 'Pointwise power and rank' : 'Power and single-run loss'}
+            headers={
+              request.categorical
+                ? [
+                    'Run sheet',
+                    ...mixedHeaders,
+                    'Settings losing rank · one run',
+                    'Settings losing rank · all runs',
+                  ]
+                : [
+                    'Run sheet',
+                    'Power',
+                    'Worst power after one loss',
+                    'Rank / columns',
+                    'Residual df',
+                    'Target estimable',
+                    'Target estimable after any one loss',
+                    'Full rank after any one loss',
+                    ...(followUp ? ['Settings shared with baseline'] : []),
+                  ]
+            }
           >
             {rows.map(({ label, metrics, proposal, shared }) => (
               <tr key={label} className={proposal?.key === selected ? 'bg-accent' : 'bg-card'}>
@@ -352,7 +373,9 @@ export function PlannerResults({
                     label
                   )}
                 </th>
-                {!metrics && !proposal ? (
+                {proposal?.mixed ? (
+                  <MixedCells metrics={proposal.mixed} />
+                ) : !metrics && !proposal ? (
                   <td colSpan={7}>No contributing units</td>
                 ) : (
                   <PowerCells metrics={metrics} />
@@ -361,12 +384,21 @@ export function PlannerResults({
               </tr>
             ))}
           </PlannerTable>
-          <ComparisonDetails
-            proposals={proposals}
-            rows={rows}
-            quadratic={request.model === 'full_quadratic'}
-            responseLabel={responseLabel}
-          />
+          {sheet.mixed ? (
+            <MixedLosses
+              key={`losses:${sheet.key}`}
+              metrics={sheet.mixed}
+              factors={factors}
+              units={units}
+            />
+          ) : (
+            <ComparisonDetails
+              proposals={proposals}
+              rows={rows}
+              quadratic={request.model === 'full_quadratic'}
+              responseLabel={responseLabel}
+            />
+          )}
           <h4 className="border-t pt-3 font-medium">
             {followUp ? 'Proposed additions' : 'Run sheet'} · {proposalLabel(sheet.key)}
           </h4>
