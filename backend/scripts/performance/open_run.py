@@ -81,10 +81,15 @@ def main() -> int:
                 reset=True,
             )
         finally:
-            if (cluster / "postmaster.pid").exists():
+            server = subprocess.run(
+                [*pg_ctl, "status"], env=env, stdout=subprocess.DEVNULL, start_new_session=True
+            )
+            if server.returncode == 0:
                 subprocess.run(
                     [*pg_ctl, "-m", "fast", "stop"], check=True, env=env, start_new_session=True
                 )
+            elif server.returncode != 3:  # pg_ctl returns 3 when no server is running.
+                server.check_returncode()
     if code := shutdown.exit_status(rc):
         return code
     elapsed = round(perf_counter() - started, 2)
