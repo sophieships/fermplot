@@ -194,7 +194,9 @@ function HeaderRowForm({
 export function LayoutReviewTable({
   review,
   inspection,
+  requireSheet,
 }: {
+  requireSheet: boolean;
   review: Review;
   inspection: SourceFileInspection;
 }) {
@@ -202,12 +204,13 @@ export function LayoutReviewTable({
   const { container } = inspection;
   const { choosing, unknownContainer } = review;
   const sheet =
-    container?.kind === 'workbook'
-      ? container.sheet
-      : unknownContainer
-        ? null
+    unknownContainer || requireSheet
+      ? null
+      : container?.kind === 'workbook'
+        ? container.sheet
         : review.choice.sheet;
-  const entries = unknownContainer ? [] : tableEntries(inspection, sheet, review.tableQuestion);
+  const entries =
+    unknownContainer || requireSheet ? [] : tableEntries(inspection, sheet, review.tableQuestion);
   const refused = choiceRefusal(review.choiceError);
   const isChosen = (entry: TableEntry) =>
     choosing
@@ -258,7 +261,7 @@ export function LayoutReviewTable({
           ))}
         </fieldset>
       )}
-      {!unknownContainer && (container !== null || sheet !== null) && (
+      {(container?.kind === 'delimited' || sheet !== null) && (
         <HeaderRowForm
           key={`${sheet}:${inspection.header_row}`}
           current={inspection.header_row}

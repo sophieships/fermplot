@@ -375,6 +375,13 @@
             "title": "Preamble Rows",
             "type": "integer"
           },
+          "preamble_sample": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCellRead"
+            },
+            "title": "Preamble Sample",
+            "type": "array"
+          },
           "rows_excluded": {
             "title": "Rows Excluded",
             "type": "integer"
@@ -397,6 +404,13 @@
           "rows_unread": {
             "title": "Rows Unread",
             "type": "integer"
+          },
+          "selected_sample": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCellRead"
+            },
+            "title": "Selected Sample",
+            "type": "array"
           },
           "sheet": {
             "anyOf": [
@@ -453,6 +467,8 @@
         "required": [
           "total_rows",
           "preamble_rows",
+          "preamble_sample",
+          "selected_sample",
           "header_row",
           "units_row",
           "rows_read",

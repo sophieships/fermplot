@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from itertools import groupby, islice
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -15,6 +16,7 @@ from app.core.layout_profile import (
     LayoutProfile,
     LayoutRefusal,
     admit_name,
+    echo,
     fingerprint_layout,
     list_series,
     preview_samples,
@@ -35,6 +37,7 @@ from app.schemas.source_files import (
     MetricRef,
     ReadingRead,
     SeriesRead,
+    SourceCellRead,
     SourceFilePreview,
     SourceFileRefusalRead,
     UnitRef,
@@ -108,6 +111,20 @@ def admit_size(row: StagedSourceFile, container: str) -> None:
         Refusal: ``preview_bound_exceeded`` naming the ``bytes`` bound.
     """
     _admit(row.size_bytes, PREVIEW_BYTES[container])
+
+
+def _selected_sample(records: list[RawRecord], left: int) -> list[SourceCellRead]:
+    sample = []
+    for index, readings in islice(groupby(records, key=lambda r: r["row_index"]), 3):
+        cells: dict[int, str] = {}
+        for record in islice(readings, 8):
+            cells[record["time_column_position"]] = record["time_raw"]
+            cells[record["column_position"]] = record["value_raw"]
+        sample.extend(
+            SourceCellRead(row=index + 1, column=left + position, text=echo(text))
+            for position, text in sorted(cells.items())
+        )
+    return sample
 
 
 def _reading(record: RawRecord) -> ReadingRead:
@@ -379,6 +396,8 @@ def _read_preview(
         ],
         accounting=AccountingRead(
             total_rows=metadata["total_rows"],
+            preamble_sample=metadata["preamble_sample"],
+            selected_sample=_selected_sample(result["raw_records"], metadata["first_column"]),
             **{
                 key: value
                 for key, value in metadata["accounting"].items()

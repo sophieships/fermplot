@@ -44,18 +44,14 @@ DELIMITERS: dict[Delimiter, str] = {"comma": ",", "semicolon": ";", "tab": "\t",
 
 @dataclass(frozen=True)
 class Table:
-    """The physical lines of a file and where its header, units and data rows are.
+    """A delimited table indexed by physical line, starting at zero.
 
     Attributes:
-        lines: Every line of the decoded file; position ``i`` is row index ``i``.
-        delimiter: The declared delimiter character.
-        header_index: The row index of the header.
-        units: The units row's cells, when the profile declares one and the file has it.
-        data_start: The row index of the first row below the header and units.
-        data_end: The row index past the last data row: the end of the read block.
-        block_start: The row index of the read block's marker line.
-        series_rows: Each read block's series, marker row index and count of data rows
-            that hold a non-blank cell, in file order.
+        data_start: The first row below the header and units.
+        data_end: The row past the last line of the read block.
+        block_start: The read block's marker line.
+        series_rows: Each read block's series, marker row index and nonblank data row
+            count, in file order.
         blocks: All declared blocks, including those left unread, in file order.
     """
 
@@ -85,6 +81,12 @@ class Table:
     def flagged(self, index: int, position: int) -> bool:
         """Return False: a delimited cell is text and holds no error value."""
         return False
+
+    def preamble(self, limit: int) -> Iterator[tuple[int, int, str]]:
+        start = self.block_start or 0
+        for row in range(start, min(self.header_index, start + limit)):
+            for column, text in enumerate(loose_cells(self.lines[row], self.delimiter)):
+                yield row, column, text
 
     def sample_row(self, index: int, cells: Sequence[Cell]) -> list[str]:
         """Return a data row's cells as an inspection's sample shows them: as tokenized."""

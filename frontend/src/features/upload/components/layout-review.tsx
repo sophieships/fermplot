@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import type { FileKind } from '@/lib/api/endpoints/upload';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
@@ -17,7 +16,6 @@ import {
   timeColumns,
 } from '../lib/layout-answers';
 import { splitLayout } from '../lib/layout-split';
-import { extension } from '../lib/profile-matches';
 import { boundRefusal, CommandError, previewReason, ReasonedButton } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutReviewExtend } from './layout-review-extend';
@@ -114,32 +112,39 @@ export function LayoutReview({
   }
   const { sample, refusal, channels } = inspection.data;
   const { opened } = review;
-  const takeMatch = async (match: SourceProfileMatch) => {
-    const extended = extension(match);
-    if (extended) {
-      review.route(extended);
-      return;
-    }
-    const kind = await approval.kindOf(match);
-    if (kind) onUpload(stagedId, match.profile.revision.id, kind);
-  };
-  if (opened && 'extend' in opened) {
-    const { match, next } = opened.extend;
+  const extending = opened !== null && 'extend' in opened;
+  const requireSheet = extending && inspection.data.sheets.length > 1 && !review.choice.sheet;
+  const table = (
+    <LayoutReviewTable review={review} inspection={inspection.data} requireSheet={requireSheet} />
+  );
+  if (extending) {
+    const { match, extend } = opened;
+    const next = match?.next_revision;
+    const reason = review.choosing
+      ? 'Reading the chosen table…'
+      : requireSheet
+        ? 'Choose a sheet.'
+        : !next
+          ? 'Choose a table that matches this profile.'
+          : null;
     return (
       <LayoutReviewExtend
         stagedId={stagedId}
-        profile={match.profile}
-        layout={next.layout}
-        kept={next.channels}
-        editable={match.new}
+        profile={extend}
+        layout={next?.layout ?? null}
+        kept={next?.channels ?? {}}
+        editable={match?.new ?? []}
         timezone={timezone}
         channels={channels}
         busy={busy}
-        blockedReason={blockedReason}
+        blockedReason={blockedReason ?? reason}
         approval={approval}
         onApproved={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
         onReview={() => review.route('new')}
-      />
+      >
+        {inspection.data.sheets.length > 0 && table}
+        {refusal && <LayoutRefusalAlert title="This sheet cannot be reviewed" refusal={refusal} />}
+      </LayoutReviewExtend>
     );
   }
   if (opened) {
@@ -148,13 +153,14 @@ export function LayoutReview({
         matches={opened.offer}
         busy={working}
         blockedReason={blockedReason}
-        error={approval.error}
-        onUse={(match) => void takeMatch(match)}
+        stagedId={stagedId}
+        timezone={timezone}
+        onUpload={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
+        onExtend={review.route}
         onReview={() => review.route('new')}
       />
     );
   }
-  const table = <LayoutReviewTable review={review} inspection={inspection.data} />;
   if (proposal === null || draft === null) {
     return (
       <div className="mt-6 space-y-5">

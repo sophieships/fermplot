@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
-import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
 import {
   type SourceProfileProposal,
   type SourceProfileReceipt,
@@ -150,18 +149,8 @@ export function useProfileApproval(stagedId: string | null) {
     return revision.revisionId;
   }
 
-  const kindOf = async (match: SourceProfileMatch) =>
-    read('readSourceProfileRevision', async () => {
-      const { layout } = await sourceProfilesAPI.revision(
-        match.profile.id,
-        match.profile.revision.id
-      );
-      return fileKindOf(layout);
-    });
-
   return {
     approve,
-    kindOf,
     profileCreated: created.current !== null,
     busy: command.busy || decision.busy || reading,
     error: readError ?? command.error ?? decision.error,

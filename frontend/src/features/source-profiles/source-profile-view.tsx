@@ -28,6 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { CommandError, LazyRevisionReview } from '@/features/upload';
+import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
 import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
@@ -35,11 +36,7 @@ import { profileRepairLink } from '@/lib/profile-repair-link';
 import { humanizeCode } from '@/lib/status';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import {
-  useRetireProfile,
-  useSourceProfile,
-  useSourceProfileRevision,
-} from './hooks/use-source-profiles';
+import { useRetireProfile, useSourceProfile } from './hooks/use-source-profiles';
 
 export { SourceProfileRepairView } from './source-profile-repair-view';
 

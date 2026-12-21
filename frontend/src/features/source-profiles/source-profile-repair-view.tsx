@@ -11,6 +11,7 @@ import {
   useExampleFile,
   useProfileApproval,
 } from '@/features/upload';
+import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
 import {
   type SourceProfile,
   type SourceProfileRevision,
@@ -20,7 +21,7 @@ import { retryUnlessRefused } from '@/lib/query-client';
 import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useSourceProfile, useSourceProfileRevision } from './hooks/use-source-profiles';
+import { useSourceProfile } from './hooks/use-source-profiles';
 
 const RepairSources = lazy(() => import('./repair-sources'));
 

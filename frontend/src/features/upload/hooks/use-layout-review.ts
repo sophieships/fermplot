@@ -106,8 +106,10 @@ export function useLayoutReview(file: File, timezone: string) {
       ...current,
       [choiceKey]: { ...current[choiceKey], [key]: optionId },
     }));
-  const choose = (target: TableChoice) =>
+  const choose = (target: TableChoice) => {
+    if (opened && 'extend' in opened) setRoute(opened.extend);
     reinspect.mutate(target, { onSuccess: () => setChoice(target) });
+  };
   const tableQuestion = proposal?.questions.find((question) => question.kind === 'table') ?? null;
   const drafted = tableQuestion?.options.find((option) => Object.keys(option.sets).length > 0);
   const chooseTable = (sheet: string | null, headerRow: number) => {
