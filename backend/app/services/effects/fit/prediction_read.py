@@ -131,6 +131,7 @@ def named_prediction(
         with np.errstate(over="raise", invalid="raise"):
             result = predictor.predict(coded, block=block)
         support = result["support"]
+        predictor.check_physical_range(support, natural)
         numbers = (
             result["estimate"],
             *result["confidence"],

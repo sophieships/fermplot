@@ -7,7 +7,7 @@ import { EffectsPredict } from '../components/results-effects-predict';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('submits the natural settings and shows support and the one-run interval', async () => {
+it('submits natural settings and separates mean confidence from a one-run prediction', async () => {
   const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
   const [response] = responses;
   const fetchMock = vi.fn<typeof fetch>(async () =>
@@ -38,17 +38,9 @@ it('submits the natural settings and shows support and the one-run interval', as
   vi.stubGlobal('fetch', fetchMock);
   const fit = structuredClone(response.fit!);
   fit.factor_coding.Temperature = { kind: 'numeric', center: '31', half_range: '1', unit: '°C' };
-  render(
-    <EffectsPredict
-      experimentId={experimentId}
-      factorIds={factorIds}
-      response={response}
-      fit={fit}
-    />,
-    {
-      wrapper: testQueryWrapper(),
-    }
-  );
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
 
   const user = userEvent.setup();
   const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
@@ -60,6 +52,7 @@ it('submits the natural settings and shows support and the one-run interval', as
   await user.click(form.getByRole('button', { name: 'Predict' }));
 
   expect(await form.findByText('Within tested ranges. Combination untested.')).toBeVisible();
+  expect(form.getByText('95% confidence interval for the mean · 6.4 to 7.3 g/L')).toBeVisible();
   expect(form.getByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')).toBeVisible();
   expect(form.getByText(/Pass.*each limit at 95% for one new run/)).toBeVisible();
   const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
@@ -73,21 +66,14 @@ it('submits the natural settings and shows support and the one-run interval', as
 });
 
 it('keeps focus on Predict while the prediction is pending', async () => {
-  const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
-  const [response] = responses;
+  const [response] = effectsPayload.responses;
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(() => new Promise<Response>(() => {}))
   );
-  render(
-    <EffectsPredict
-      experimentId={experimentId}
-      factorIds={factorIds}
-      response={response}
-      fit={response.fit!}
-    />,
-    { wrapper: testQueryWrapper() }
-  );
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={response.fit!} />, {
+    wrapper: testQueryWrapper(),
+  });
 
   const user = userEvent.setup();
   const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
@@ -96,4 +82,190 @@ it('keeps focus on Predict while the prediction is pending', async () => {
   const pending = await form.findByRole('button', { name: 'Predicting…' });
   expect(pending).toHaveFocus();
   expect(pending).toHaveAttribute('aria-disabled', 'true');
+});
+
+function candidateEffects() {
+  const effects = structuredClone(effectsPayload);
+  const [response, limited] = effects.responses;
+  limited.label = 'Acetate';
+  limited.inputs_digest = 'b'.repeat(64);
+  const fit = response.fit!;
+  fit.factor_coding.Temperature = { kind: 'numeric', center: '31', half_range: '1', unit: '°C' };
+  const prediction = {
+    estimate: 6.8,
+    confidence: [6.4, 7.3],
+    prediction: [5.1, 8.6],
+    one_sided: [5.5, 8.2],
+    block: null,
+    runs: 1,
+    support: { status: 'tested', leverage: 0.4, max_leverage: 0.6 },
+  } satisfies NonNullable<typeof fit.candidates>[number]['prediction'];
+  fit.candidates = [
+    {
+      coded: { Temperature: -0.8, IPTG: '0.5' },
+      natural: { Temperature: '30.19999999999999999', IPTG: '0.5' },
+      prediction,
+      limits: [
+        {
+          response_id: limited.response_id,
+          label: limited.label,
+          unit: 'g/L',
+          lower: null,
+          upper: 8.3,
+          verdict: 'pass',
+          bounds: [5.5, 8.2],
+          prediction,
+          reason: null,
+        },
+      ],
+      on_box_face: false,
+      on_leverage_boundary: false,
+    },
+  ];
+  return { effects, response, limited, fit, prediction };
+}
+
+it('checks the edited settings against the objective and each limited response', async () => {
+  const { effects, response, limited, fit, prediction } = candidateEffects();
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input), window.location.origin);
+    const objective = url.searchParams.get('response_id') === response.response_id;
+    const target = objective ? response : limited;
+    return Response.json({
+      response_id: target.response_id,
+      inputs_digest: target.inputs_digest,
+      prediction: {
+        ...prediction,
+        support: { ...prediction.support, message: 'Run design point.' },
+      },
+      limit: objective ? null : { lower: null, upper: 8.3, verdict: 'unknown', bounds: [6, 8.4] },
+    });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const user = userEvent.setup();
+  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  const temperature = form.getByRole('spinbutton', { name: 'Temperature (°C)' });
+  const block = form.getByRole('combobox', { name: 'Block' });
+  await user.selectOptions(block, 'B1');
+  await user.click(screen.getByRole('button', { name: 'Check settings' }));
+  expect(temperature).toHaveFocus();
+  expect(temperature).toHaveDisplayValue('30.19999999999999999');
+  expect(form.getByRole('combobox', { name: 'IPTG' })).toHaveDisplayValue('0.5');
+  expect(block).toHaveDisplayValue('Average of blocks');
+  expect(form.queryByRole('status')).toBeNull();
+  await user.clear(temperature);
+  await user.type(temperature, '30.2');
+  await user.click(form.getByRole('button', { name: 'Predict' }));
+
+  const results = within(await form.findByRole('status'));
+  expect(results.getByRole('heading', { name: 'Titer' })).toBeVisible();
+  expect(results.getByRole('heading', { name: 'Acetate' })).toBeVisible();
+  expect(results.getByText(/Unknown.*6 to 8.4 g\/L/)).toBeVisible();
+  expect(results.getAllByText('Run design point.')).toHaveLength(2);
+  const queries = fetchMock.mock.calls.map(
+    ([input]) => new URL(String(input), window.location.origin).searchParams
+  );
+  expect(queries.map((query) => query.get('response_id'))).toEqual([
+    response.response_id,
+    limited.response_id,
+  ]);
+  for (const query of queries) {
+    expect(query.getAll('setting')).toEqual([
+      `${effects.factor_ids.Temperature}:30.2`,
+      `${effects.factor_ids.IPTG}:0.5`,
+    ]);
+  }
+  await user.selectOptions(block, 'B2');
+  expect(form.queryByRole('status')).toBeNull();
+});
+
+it('checks every limited response after the search finds no candidate', async () => {
+  const { effects, response, limited, fit, prediction } = candidateEffects();
+  fit.candidates = [];
+  fit.candidate_refusal = {
+    reason: 'no_feasible_setting',
+    response_labels: [limited.label],
+    limited_response_ids: [limited.response_id],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const id = new URL(String(input), window.location.origin).searchParams.get('response_id');
+      const target = id === response.response_id ? response : limited;
+      return Response.json({
+        response_id: target.response_id,
+        inputs_digest: target.inputs_digest,
+        prediction,
+        limit:
+          target === limited
+            ? { lower: null, upper: 5, verdict: 'fail', bounds: [5.5, 8.2] }
+            : null,
+      });
+    })
+  );
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Block' }), 'B1');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  const results = within(await screen.findByRole('status'));
+  expect(results.getByRole('heading', { name: 'Titer' })).toBeVisible();
+  expect(results.getByRole('heading', { name: 'Acetate' })).toBeVisible();
+  expect(results.getByText(/Fail.*5.5 to 8.2 g\/L/)).toBeVisible();
+});
+
+it('withholds results when a limited response changed since the fit', async () => {
+  const { effects, response, limited, fit } = candidateEffects();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const id = new URL(String(input), window.location.origin).searchParams.get('response_id');
+      return Response.json({
+        response_id: id,
+        inputs_digest: response.inputs_digest,
+        limit:
+          id === limited.response_id
+            ? { lower: null, upper: 8.3, verdict: 'pass', bounds: [5.5, 8.2] }
+            : null,
+      });
+    })
+  );
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reload Effects');
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('marks extrapolation when the prediction bounds alone would pass', async () => {
+  const [response] = effectsPayload.responses;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async () =>
+      Response.json({
+        response_id: response.response_id,
+        inputs_digest: response.inputs_digest,
+        prediction: {
+          estimate: 6.8,
+          confidence: [6.4, 7.3],
+          prediction: [5.1, 8.6],
+          support: { status: 'hidden_extrapolation', message: 'Hidden extrapolation.' },
+        },
+        limit: { lower: null, upper: 8.3, verdict: 'pass', bounds: [5.5, 8.2] },
+      })
+    )
+  );
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={response.fit!} />, {
+    wrapper: testQueryWrapper(),
+  });
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Predict' }));
+  const results = within(await screen.findByRole('status'));
+  expect(results.getByText('Hidden extrapolation.')).toBeVisible();
+  expect(results.getByText(/Outside model support.*5.5 to 8.2 g\/L/)).toBeVisible();
 });

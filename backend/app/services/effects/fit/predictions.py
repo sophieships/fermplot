@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import cached_property
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
@@ -78,6 +79,7 @@ class SettingEvaluation:
     estimate: float
     error: float
     support: SettingSupport
+    row: np.ndarray
 
     def bounds(self, width: float) -> Bounds:
         """Back-transform the endpoints of a symmetric analysis-scale interval."""
@@ -85,8 +87,11 @@ class SettingEvaluation:
 
     def prediction_bounds(self, runs: int) -> Bounds:
         """Return the two-sided prediction bounds for a mean of independent units."""
-        width = self.fit.critical * math.hypot(self.error, self.fit.sd / math.sqrt(runs))
-        return self.bounds(width)
+        return self.bounds(self.prediction_half_width(self.fit.critical, runs))
+
+    def prediction_half_width(self, critical: float, runs: int = 1) -> float:
+        """Return the analysis-scale distance from the mean to a prediction bound."""
+        return critical * math.hypot(self.error, self.fit.sd / math.sqrt(runs))
 
 
 @dataclass(frozen=True)
@@ -97,13 +102,32 @@ class EffectsPredictor:
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
 
+    def physical_bounds(self, axis: int) -> tuple[Decimal, Decimal]:
+        """Range of contributed decimal levels before rounding to coded binary64."""
+        levels = [Decimal(row[axis]) for _, row in self.settings]
+        return min(levels), max(levels)
+
+    def check_physical_range(
+        self, support: SettingSupport, natural: Mapping[str, str | Decimal]
+    ) -> None:
+        """Reject out-of-range decimals even if their coded values round onto an endpoint."""
+        outside = []
+        for axis in self.region.numeric:
+            name = self.design.factors[axis]
+            low, high = self.physical_bounds(axis)
+            if not low <= Decimal(natural[name]) <= high:
+                outside.append(name)
+        if outside:
+            support["status"] = "outside_range"
+            support["factors"] = tuple(dict.fromkeys([*support.get("factors", ()), *outside]))
+
     @cached_property
     def region(self) -> "FittedRegion":
         """Reuse fitted support across all constraint evaluations for this response."""
         return FittedRegion(self.design, self.fit, self.settings)
 
     @cached_property
-    def _one_sided_critical(self) -> float:
+    def one_sided_critical(self) -> float:
         return float(t.isf(self.fit.test_level, self.fit.df))
 
     def evaluate(
@@ -137,7 +161,7 @@ class EffectsPredictor:
         leverage = fit.prediction_leverage(row)
         estimate, error = fit.estimate(row)
         support = self.region.support(point, leverage)
-        return SettingEvaluation(fit, estimate, error, support)
+        return SettingEvaluation(fit, estimate, error, support, row)
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
@@ -147,12 +171,11 @@ class EffectsPredictor:
             raise ValueError("A prediction requires a positive integer run count")
         fit = self.fit
         evaluated = self.evaluate(setting, block=block)
-        one_sided_width = self._one_sided_critical * math.hypot(evaluated.error, fit.sd)
         return SettingPrediction(
             estimate=fit.back(evaluated.estimate),
             confidence=evaluated.bounds(fit.critical * evaluated.error),
             prediction=evaluated.prediction_bounds(runs),
-            one_sided=evaluated.bounds(one_sided_width),
+            one_sided=evaluated.bounds(evaluated.prediction_half_width(self.one_sided_critical)),
             support=evaluated.support,
             runs=runs,
             block=block,

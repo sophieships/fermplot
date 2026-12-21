@@ -66,7 +66,14 @@ it('shows the same one-sided bounds for a failed limit and its prediction', asyn
 
 it.each([
   ['limited_response_not_fitted', 'Could not fit Max methanol for the candidate search.'],
-  ['no_feasible_setting', 'No setting within the tested region meets the limit for Max methanol.'],
+  [
+    'no_feasible_setting',
+    'The search found no supported setting that meets the limit for Max methanol.',
+  ],
+  [
+    'prediction_interval_too_wide',
+    'The prediction interval for one new run cannot fit inside the required range for Max methanol.',
+  ],
 ] as const)('shows the %s search refusal in the candidate section', async (reason, message) => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];

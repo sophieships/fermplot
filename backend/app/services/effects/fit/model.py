@@ -46,7 +46,7 @@ from app.services.effects.fit.matrix import (
     interaction_refusal,
     model_matrix,
 )
-from app.services.effects.fit.ols import ROUNDING, EffectsOLS, term_tests
+from app.services.effects.fit.ols import EffectsOLS, term_tests
 from app.services.effects.fit.outliers import (
     OutlierUnavailableReason,
     study_outlier_test,
@@ -56,8 +56,8 @@ from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, S
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 
-INDEPENDENT_MODEL_VERSION = 32
-STUDY_MODEL_VERSION = 27
+INDEPENDENT_MODEL_VERSION = 33
+STUDY_MODEL_VERSION = 28
 
 
 def _responses(
@@ -184,22 +184,13 @@ class StudyEffectsDesign:
             RefusalReason.RANK_DEFICIENT,
         )
 
-    def aliases(self, cells: Sequence[tuple[Level, ...]]) -> tuple[EffectsOmittedInteraction, ...]:
-        """Report aliases on the fitted cells of a main-effects model."""
+    def aliases(
+        self, cells: list[tuple[Level, ...]], matrix: np.ndarray | None
+    ) -> tuple[EffectsOmittedInteraction, ...]:
+        """Compare omitted interactions on planned and contributing units."""
         if self.model != "main_effects":
             return ()
-        return omitted_interactions(
-            self.design.factors,
-            self.design.levels,
-            [cell[self.design.offset :] for cell in cells],
-            ROUNDING,
-            codes={index - self.design.offset: codes for index, codes in self.design.codes.items()},
-            centers={
-                index: coding.center
-                for index, coding in enumerate(self.design.coding.values())
-                if isinstance(coding, EffectsNumericCoding)
-            },
-        )
+        return omitted_interactions(self.design, self.cells, cells, matrix)
 
 
 def effects_coding_defaults(
@@ -335,7 +326,8 @@ def fit_effects_design(
                     model_version=INDEPENDENT_MODEL_VERSION,
                     scale=scale.value,
                     test_level=test_level,
-                    omitted_interactions=selection.aliases(cells),
+                    omitted_interactions=selection.aliases(cells, None),
+                    planned_units=len(selection.units),
                 )
         return selection.deferred_interaction_refusal or x
     screening = selection.screening
@@ -428,7 +420,7 @@ def fit_effects_design(
         )
         if split_fit
         else term_tests(design, fit),
-        omitted_interactions=selection.aliases(cells),
+        omitted_interactions=selection.aliases(cells, x),
         cells=cell_means,
         interaction_means=interaction_means,
         margins=tuple(margins),
