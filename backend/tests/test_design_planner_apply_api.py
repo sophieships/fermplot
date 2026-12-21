@@ -61,6 +61,43 @@ def test_adoption_explains_and_preserves_the_model_changes_it_makes(study):
     }
 
 
+@pytest.mark.parametrize("study", ["grid"], indirect=True)
+def test_adoption_discloses_automatic_coding_and_replacement_of_a_pinned_pair(study):
+    client, experiment = study.client, study.experiment_id
+    request = _planner_request(client, experiment, capacity=15)
+    for axis in request["factors"]:
+        axis.update(low="1", high="3")
+    defaults = _read(client, experiment)["effects_factor_coding_suggestions"]
+    assert [item["coding"] for item in defaults] == ["categories", "categories"]
+    preview = client.post(study.root + "/design-proposals/preview", json=request).json()
+    assert any(
+        "automatic" in w and "numeric" in w and "Dose, Feed" in w for w in preview["warnings"]
+    )
+
+    pair = [axis["factor_id"] for axis in request["factors"]]
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {
+            "document": {
+                "schema_version": 1,
+                "effects_model": "two_factor_interactions",
+                "interaction_factor_ids": pair,
+            },
+            "reason": "Estimate the Dose by Feed interaction",
+        },
+    )
+    path, headers, body, _ = _planner_preview(client, experiment, request)
+    saved = client.post(path, json=body, headers=headers)
+    assert saved.status_code == 200, saved.text
+    [record] = client.get(study.root + HISTORY).json()["designs"]
+    assert any("Dose × Feed" in w and "main effects" in w for w in record["warnings"])
+    current, previous = _read(client, experiment)["revisions"][:2]
+    assert previous["document"]["interaction_factor_ids"] == sorted(pair)
+    assert current["document"]["effects_model"] == "main_effects"
+    assert not current["document"].get("interaction_factor_ids")
+
+
 @pytest.mark.core
 def test_initial_sheet_saves_once_with_exact_order_roles_and_precision(planning):
     client, engine, actor = planning
