@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.admission import PreparationSlot, deferred_preparation_slot
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.auth import active_workspace, require_workspace_viewer
@@ -86,6 +87,7 @@ def preview_design(
     body: PlannerRequest,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> PlannerPreview:
     """Compare initial run sheets and sensitivity to a single lost run."""
     bind = db.get_bind()
@@ -93,4 +95,5 @@ def preview_design(
     with scientific_read_session(bind) as snapshot:
         etag = _initial_design(snapshot, active_workspace(actor).id, experiment_id, body)
     response.headers["ETag"] = etag
+    slot.acquire()
     return compare_designs(body, etag)

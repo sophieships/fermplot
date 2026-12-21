@@ -8,6 +8,7 @@ from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
 )
+from app.services.scientific_admission import PREPARATION_CONCURRENT_LIMITS
 from tests.planning_fixtures import (
     _counts,
     _design_edit,
@@ -17,6 +18,7 @@ from tests.planning_fixtures import (
     _planning_role,
 )
 from tests.planning_fixtures import planning as planning
+from tests.test_scientific_queries import _hold_preparation_slots
 
 pytestmark = pytest.mark.integration
 
@@ -140,3 +142,15 @@ def test_split_plot_declaration_excludes_an_independent_design(planning):
     response = client.post(f"/api/experiments/{experiment}/design-proposals/preview", json=body)
     assert response.status_code == 422
     assert "split-plot" in response.json()["detail"]["message"]
+
+
+def test_initial_search_shares_the_interactive_preparation_limit(planning):
+    client, engine, _ = planning
+    experiment = _planner_experiment(client)
+    path = f"/api/experiments/{experiment}/design-proposals/preview"
+    body = _planner_request(client, experiment)
+    assert client.post(path, json=body).status_code == 200
+    _hold_preparation_slots(engine, PREPARATION_CONCURRENT_LIMITS["principal"])
+    response = client.post(path, json=body)
+    assert response.status_code == 429
+    assert response.json()["detail"]["code"] == "preparation_concurrency_exceeded"

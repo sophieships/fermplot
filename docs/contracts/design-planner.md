@@ -3,6 +3,7 @@
 A workspace viewer can compare run sheets with
 `POST /api/experiments/{experiment_id}/design-proposals/preview`.
 The read checks one snapshot and releases it before searching.
+The search uses the shared interactive preparation allowance.
 It saves no planned units, [analysis plan](analysis-plan.md) or results.
 The response includes the experiment ETag. The digest covers that ETag,
 the validated request including defaults, and the ordered proposals.
@@ -45,9 +46,9 @@ The positive `effect` is the coded coefficient magnitude on the analysis scale.
 
 For a main effect use half the absolute endpoint difference at other factors’
 midpoints. For a product use a quarter of the absolute difference of differences.
-For a square use the absolute gap between the midpoint and the average endpoint
-response. The positive `noise` is the assumed residual standard deviation σ
-on the same scale.
+For a square hold the other factors at their midpoints and use the absolute gap
+between the midpoint response and the average endpoint response. The positive
+`noise` is the assumed residual standard deviation σ on the same scale.
 
 ## Sheets and order
 
