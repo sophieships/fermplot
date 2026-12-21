@@ -140,6 +140,11 @@ def test_mixed_quadratic_confirmation_keeps_the_reviewed_interval_and_training_f
     assert item["plan_revision_id"] == study.plan["id"]
     assert item["status"] == "awaiting_result" and item["run_id"] is None
     assert item["original"] == reviewed
+    [pending] = _effects(study)["responses"]
+    assert pending["outcome"] == "fitted", pending["refusal"]
+    assert pending["exclusions"] == {}
+    assert pending["fit"]["units"] == fit["units"]
+    assert pending["fit"]["terms"] == fit["terms"]
     cells = study.client.get(
         study.root + "/conditions", params={"unit_id": item["unit_id"], "kind": "planned"}
     )
@@ -210,6 +215,7 @@ def test_unexecuted_mixed_corner_refuses_but_a_missing_reading_allows_extrapolat
     assert (
         lost["support"]["status"] == loss["support_after_all_runs_lost"] == "hidden_extrapolation"
     )
+    # R predict.lm for the same model refitted without the (10, 24, "01") corner.
     assert lost["estimate"] == pytest.approx(29.3510638297872, abs=1e-9)
     other = _prediction(study, effects, {**point, "Label": "1"})["prediction"]
     assert other["support"]["status"] == "tested"
