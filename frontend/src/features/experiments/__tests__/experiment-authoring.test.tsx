@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { renderWithProviders } from '@/__tests__/test-utils';
+import { useExperiment } from '@/hooks/use-experiment';
 import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { APIError, NetworkError } from '@/lib/api/errors';
@@ -232,6 +233,36 @@ describe('Experiment metadata authoring', () => {
       owner_membership_id: null,
       program: null,
     });
+  });
+
+  it('keeps the draft visible when conflict review loads a completed experiment', async () => {
+    function Editor() {
+      const { data } = useExperiment(id);
+      return data ? <ExperimentAuthoring experiment={data} /> : null;
+    }
+    vi.mocked(experimentsAPI.get)
+      .mockResolvedValueOnce(experiment)
+      .mockResolvedValue({
+        ...experiment,
+        status: 'completed',
+        editable: false,
+        record_revision: '2',
+      });
+    vi.mocked(experimentsAPI.update).mockRejectedValueOnce(
+      new APIError(412, 'Precondition failed')
+    );
+    await renderWithProviders(<Editor />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit metadata' }));
+    await user.type(screen.getByLabelText(/Name/), ' revised');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
+
+    expect(await screen.findByText('Experiment metadata is read-only.')).toBeVisible();
+    expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study revised');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Completed experiment metadata is read-only.')).toBeVisible();
   });
 
   it.each(['__proto__', 'paused'])(
