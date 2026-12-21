@@ -36,6 +36,25 @@ def _fit_numeric_pair(levels, model=None):
 
 
 @pytest.mark.reference
+def test_single_level_category_is_named_when_interactions_are_requested():
+    units = [
+        StudyUnit(str(i), None, {"A": str(i % 2), "B": str(i // 2 % 2), "C": "only"}, [1.0], True)
+        for i in range(8)
+    ]
+    result = fit_study_effects(
+        units,
+        ("A", "B", "C"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="two_factor_interactions",
+    )
+
+    assert isinstance(result, Refusal)
+    assert (result.reason, result.factors) == ("single_level_factor", ("C",))
+
+
+@pytest.mark.reference
 @pytest.mark.parametrize("model", ["main_effects", "two_factor_interactions"])
 @pytest.mark.parametrize("extra", [[], [("0", "0")]])
 def test_nearly_collinear_numeric_factors_refuse_effects_on_a_constant_response(model, extra):
