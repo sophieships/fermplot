@@ -149,8 +149,14 @@ The request body is limited to 16 KiB and supplies exactly one of these maps,
 keyed by every fitted factor ID in planned units.
 
 - `setting` gives a decimal `value` and a nonnegative `half_width` per factor.
+  The value keeps the full precision of a fitted midpoint or a candidate copied
+  with **Check settings**. It accepts up to 80 characters including an optional
+  sign and exponent. After expansion it allows at most 38 integer digits and
+  343 fractional places, covering a 19-place half-range times a binary64 code.
 - `axes` gives decimal `low`, `high`, `step` and optional `half_width` (zero by
   default). This search requires a full quadratic objective.
+
+Half-widths and grid coordinates allow up to 38 digits and 18 fractional places.
 
 An unavailable fit or unsupported objective returns `effects_equipment_unavailable`.
 A changed digest returns `effects_equipment_stale` and requires a fresh Effects

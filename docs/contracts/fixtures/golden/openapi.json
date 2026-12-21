@@ -14549,7 +14549,7 @@
             "type": "string"
           },
           "value": {
-            "maxLength": 41,
+            "maxLength": 80,
             "title": "Value",
             "type": "string"
           }

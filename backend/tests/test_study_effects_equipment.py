@@ -1,16 +1,19 @@
 """Physical support and strict one-run decisions for fitted equipment settings."""
 
 import math
+from decimal import Decimal
 from itertools import product
 from uuid import uuid4
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.schemas.study_effects_equipment import EquipmentValue
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.equipment import check_equipment_setting
 from app.services.effects.fit.model import fit_study_effects
-from app.services.effects.fit.optimum import ResponseConstraint
+from app.services.effects.fit.optimum import ResponseConstraint, search_optima
 from app.services.effects.fit.predictions import EffectsPredictor, limit_verdict
 from app.services.effects.fit.result import Scale, StudyEffects
 from scripts.effects_reference.designs import box_behnken
@@ -51,6 +54,50 @@ def _check(primary, limits, center, width, **kwargs):
     return check_equipment_setting(
         primary, limits, {"A": center}, half_widths={"A": width}, **kwargs
     )
+
+
+def test_equipment_accepts_the_exact_natural_values_of_a_fitted_optimum(effects_prediction_fit):
+    inputs = _fixture("F")["inputs"]
+    for row in (*inputs["factors"], *inputs["units"]):
+        row["levels"] = [str(Decimal(value) * Decimal("0.01")) for value in row["levels"]]
+    fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    optima = search_optima(*fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE)
+    candidate = optima[()]
+    values = {name: str(x) for name, x in candidate["natural"].items()}
+    result = check_equipment_setting(
+        EffectsPredictor(*fit), [], values, half_widths=dict.fromkeys("ABC", "0")
+    )
+    center = result["center"]
+    assert center["status"] == result["tolerance"]["status"] == "pass"
+    assert center["estimate"] == pytest.approx(6.538886)
+    assert {name: Decimal(x) for name, x in center["natural"].items()} == candidate["natural"]
+
+
+def test_equipment_accepts_a_midpoint_between_stored_levels():
+    inputs = _fixture("Q1")["inputs"]
+    for row in (*inputs["factors"], *inputs["units"]):
+        row["levels"] = ["34.000000000000000001" if x == "34" else x for x in row["levels"]]
+    response = _fit(inputs, numeric=True).predictor
+    result = _check(response, [], str(response.design.coding["A"].center), "2")
+    assert result["center"]["natural"] == {"A": "32.0000000000000000005"}
+    assert result["tolerance"]["status"] == "pass"
+
+
+def test_equipment_preserves_the_last_place_at_an_outside_endpoint():
+    setting = EquipmentValue(value="1.00000000000000000000000000000000000000e-100", half_width="1")
+    result = _check(_noisy_curve(lambda x: x), [], setting.value, setting.half_width)
+    assert result["center"]["status"] == "pass"
+    witness = result["tolerance"]["counterexample"]
+    assert witness is not None and witness["reason"] == "outside_range"
+    assert witness["natural"] == {"A": "1." + "0" * 99 + "1"}
+
+
+@pytest.mark.parametrize(
+    "value", ["NaN", "1_0", "1e", "1e999999999999999999999", "1e1000000", "1e-1000000"]
+)
+def test_equipment_refuses_malformed_or_unbounded_settings(value):
+    with pytest.raises(ValueError, match="Equipment settings"):
+        _check(_curve(lambda x: x), [], value, "0")
 
 
 @pytest.mark.parametrize("width", ["0.15", "0.5"])

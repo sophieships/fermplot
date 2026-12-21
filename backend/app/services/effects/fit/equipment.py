@@ -3,18 +3,20 @@
 import math
 from collections import deque
 from collections.abc import Mapping, Sequence
-from decimal import Decimal, localcontext
+from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from itertools import islice, product
 from operator import itemgetter
 
 import numpy as np
 
+from app.core.numeric_cells import PLAIN_DECIMAL
 from app.core.response_objective import ResponseObjective
 from app.core.study_levels import study_level_label
 from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
 from app.schemas.study_effects_equipment import (
+    EQUIPMENT_VALUE_LENGTH,
     EquipmentAxis,
     EquipmentCheck,
     EquipmentGrid,
@@ -33,6 +35,10 @@ __all__ = ["EquipmentAxis", "check_equipment_setting", "search_equipment_grid"]
 _MAX_SPLITS = 128
 _MAX_POINTS = 4096
 _MAX_BOXES = 32
+# A fitted half-range can have 19 fractional places. A binary64 code in
+# decimal can add 324 more, and adding a width can carry one digit.
+_SETTING_PLACES = 19 + 324
+_BOX_PRECISION = 38 + _SETTING_PLACES + 1
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
 
@@ -194,7 +200,7 @@ class _Equipment:
                 splits=0,
             )
         point = tuple(map(Decimal, center["natural"].values()))
-        with localcontext(prec=80):
+        with localcontext(prec=_BOX_PRECISION):
             root = tuple((x - w, x + w) for x, w in zip(point, widths, strict=True))
         for i, (low, high) in enumerate(root):
             if low != high:
@@ -257,8 +263,23 @@ class _Equipment:
 
 def _middle(box: Box) -> Coordinates:
     # Each exact decimal bisection can add one fractional place.
-    with localcontext(prec=80 + _MAX_SPLITS):
+    with localcontext(prec=_BOX_PRECISION + _MAX_SPLITS):
         return tuple((a + b) / 2 for a, b in box)
+
+
+def _setting_decimal(value: str) -> Decimal:
+    if len(value) > EQUIPMENT_VALUE_LENGTH or not PLAIN_DECIMAL.fullmatch(value):
+        raise ValueError("Equipment settings must be decimal strings")
+    try:
+        number = Decimal(value)
+    except InvalidOperation as exc:
+        raise ValueError("Equipment settings must be finite decimals") from exc
+    exponent = number.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent < -_SETTING_PLACES or number.adjusted() >= 38:
+        raise ValueError(
+            f"Equipment settings allow 38 integer digits and {_SETTING_PLACES} fractional places"
+        )
+    return number
 
 
 def check_equipment_setting(
@@ -273,13 +294,13 @@ def check_equipment_setting(
     equipment = _Equipment(predictor, limits, execution_block)
     if setting.keys() != set(equipment.names) or half_widths.keys() != setting.keys():
         raise ValueError("Supply one physical setting and half-width per factor")
+    point = tuple(_setting_decimal(setting[name]) for name in equipment.names)
     for name in equipment.names:
-        stored_decimal(setting[name], "Equipment settings")
         stored_decimal(half_widths[name], "Equipment half-widths")
     widths = tuple(Decimal(half_widths[name]) for name in equipment.names)
     if any(width < 0 for width in widths):
         raise ValueError("Equipment half-widths must be nonnegative")
-    center = equipment.point(tuple(Decimal(setting[name]) for name in equipment.names))
+    center = equipment.point(point)
     return EquipmentCheck(center=center, tolerance=equipment.tolerance(center, widths, _MAX_SPLITS))
 
 

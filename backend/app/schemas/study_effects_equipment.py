@@ -11,6 +11,8 @@ from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.common import Closed, ClosedStrict, Digest
 from app.schemas.experiment_design import stored_decimal
 
+EQUIPMENT_VALUE_LENGTH = 80
+
 
 class EffectsEquipmentInputs(ClosedStrict):
     """Bind one optimization objective to all active limits, even on a filtered read."""
@@ -21,7 +23,7 @@ class EffectsEquipmentInputs(ClosedStrict):
 
 
 class EquipmentValue(ClosedStrict):
-    value: str = Field(max_length=41)
+    value: str = Field(max_length=EQUIPMENT_VALUE_LENGTH)
     half_width: str = Field(max_length=41)
 
 
