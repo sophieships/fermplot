@@ -255,7 +255,10 @@ def stage_source_file(
                     found = staged_matches(
                         db,
                         StagedSourceFile(
-                            id=staged_id, workspace_id=workspace_id, original_name=original_name
+                            id=staged_id,
+                            workspace_id=workspace_id,
+                            original_name=original_name,
+                            sha256=checksum,
                         ),
                         stream,
                     )

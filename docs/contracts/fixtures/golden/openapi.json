@@ -355,6 +355,10 @@
             ],
             "title": "Excel Time Rows"
           },
+          "first_column": {
+            "title": "First Column",
+            "type": "integer"
+          },
           "header_row": {
             "title": "Header Row",
             "type": "integer"
@@ -488,6 +492,7 @@
         "required": [
           "total_rows",
           "preamble_rows",
+          "first_column",
           "preamble_sample",
           "selected_sample",
           "header_row",
@@ -24185,6 +24190,517 @@
         "title": "PlannedUnitRead",
         "type": "object"
       },
+      "PlannerEfficiency": {
+        "description": "Efficiency over the search grid and all proposals' nonreserved settings.",
+        "properties": {
+          "added_count": {
+            "title": "Added Count",
+            "type": "integer"
+          },
+          "c_efficiency_lower_bound": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "C Efficiency Lower Bound",
+            "type": "number"
+          },
+          "d_efficiency_lower_bound": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "D Efficiency Lower Bound",
+            "type": "number"
+          },
+          "fixed_count": {
+            "title": "Fixed Count",
+            "type": "integer"
+          },
+          "i_efficiency_lower_bound": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "I Efficiency Lower Bound",
+            "type": "number"
+          },
+          "pool": {
+            "enum": [
+              "corners",
+              "quadratic_grid"
+            ],
+            "title": "Pool",
+            "type": "string"
+          },
+          "pool_size": {
+            "title": "Pool Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pool",
+          "pool_size",
+          "fixed_count",
+          "added_count",
+          "d_efficiency_lower_bound",
+          "i_efficiency_lower_bound",
+          "c_efficiency_lower_bound"
+        ],
+        "title": "PlannerEfficiency",
+        "type": "object"
+      },
+      "PlannerFactor": {
+        "additionalProperties": false,
+        "description": "A quantitative axis with exact limits and optional low-anchored increments.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "high": {
+            "maxLength": 41,
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "maxLength": 41,
+            "title": "Low",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "maxLength": 41,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "factor_id",
+          "low",
+          "high"
+        ],
+        "title": "PlannerFactor",
+        "type": "object"
+      },
+      "PlannerMetrics": {
+        "description": "Precision for independent observations under the stated noise and effect.",
+        "properties": {
+          "center_prediction_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Center Prediction Se"
+          },
+          "columns": {
+            "title": "Columns",
+            "type": "integer"
+          },
+          "confounded_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Confounded Terms",
+            "type": "array"
+          },
+          "estimable": {
+            "title": "Estimable",
+            "type": "boolean"
+          },
+          "exact_alias_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exact Alias Count"
+          },
+          "max_alias_shift": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Alias Shift"
+          },
+          "max_vif": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Vif"
+          },
+          "mean_prediction_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Prediction Se"
+          },
+          "median_prediction_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Prediction Se"
+          },
+          "p90_prediction_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Prediction Se"
+          },
+          "power": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "residual_df": {
+            "title": "Residual Df",
+            "type": "integer"
+          },
+          "standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error"
+          },
+          "strongest_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strongest Alias"
+          },
+          "worst_loss_estimable": {
+            "title": "Worst Loss Estimable",
+            "type": "boolean"
+          },
+          "worst_loss_full_rank": {
+            "title": "Worst Loss Full Rank",
+            "type": "boolean"
+          },
+          "worst_loss_power": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Loss Power"
+          },
+          "worst_prediction_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Prediction Se"
+          }
+        },
+        "required": [
+          "rank",
+          "columns",
+          "residual_df",
+          "estimable",
+          "worst_loss_estimable",
+          "worst_loss_full_rank",
+          "standard_error",
+          "power",
+          "worst_loss_power",
+          "max_vif",
+          "max_alias_shift",
+          "strongest_alias",
+          "exact_alias_count",
+          "mean_prediction_se",
+          "median_prediction_se",
+          "p90_prediction_se",
+          "worst_prediction_se",
+          "center_prediction_se",
+          "confounded_terms"
+        ],
+        "title": "PlannerMetrics",
+        "type": "object"
+      },
+      "PlannerPreview": {
+        "description": "A comparison pinned to one snapshot of the study and all planner inputs.",
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "remaining_capacity": {
+            "title": "Remaining Capacity",
+            "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "digest",
+          "remaining_capacity",
+          "proposals",
+          "warnings"
+        ],
+        "title": "PlannerPreview",
+        "type": "object"
+      },
+      "PlannerProposal": {
+        "description": "A complete ordered run sheet and the assumptions for its interpretation.",
+        "properties": {
+          "algorithm_version": {
+            "default": 3,
+            "title": "Algorithm Version",
+            "type": "integer"
+          },
+          "efficiency": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerEfficiency"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "runs",
+          "metrics",
+          "warnings",
+          "algorithm_version",
+          "efficiency"
+        ],
+        "title": "PlannerProposal",
+        "type": "object"
+      },
+      "PlannerRequest": {
+        "additionalProperties": false,
+        "description": "Compare independent runs under a quantitative model and an assumed residual SD.",
+        "properties": {
+          "capacity": {
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "centers": {
+            "default": 0,
+            "maximum": 128.0,
+            "minimum": 0.0,
+            "title": "Centers",
+            "type": "integer"
+          },
+          "count": {
+            "maximum": 128.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "effect": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1e+100,
+            "title": "Effect",
+            "type": "number"
+          },
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerFactor"
+            },
+            "maxItems": 11,
+            "minItems": 1,
+            "title": "Factors",
+            "type": "array"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel",
+            "default": "main_effects"
+          },
+          "noise": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1e+100,
+            "title": "Noise",
+            "type": "number"
+          },
+          "placement": {
+            "default": "random",
+            "enum": [
+              "random",
+              "spaced"
+            ],
+            "title": "Placement",
+            "type": "string"
+          },
+          "reserve": {
+            "default": 0,
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Reserve",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 1,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "term": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Term",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors",
+          "term",
+          "noise",
+          "effect",
+          "count",
+          "capacity"
+        ],
+        "title": "PlannerRequest",
+        "type": "object"
+      },
+      "PlannerRun": {
+        "description": "One execution position and its original position before randomization.",
+        "properties": {
+          "center": {
+            "title": "Center",
+            "type": "boolean"
+          },
+          "settings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Settings",
+            "type": "object"
+          },
+          "standard_order": {
+            "title": "Standard Order",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "standard_order",
+          "settings",
+          "center"
+        ],
+        "title": "PlannerRun",
+        "type": "object"
+      },
       "PointAddress": {
         "description": "The source cell of one stored point: a row of a column of a data source's file.",
         "properties": {
@@ -43963,7 +44479,7 @@
       },
       "SourceProfileMatchRead": {
         "additionalProperties": false,
-        "description": "A live profile whose latest approved revision the file matches, exactly or in part.\n\nAn ``exact`` match reads the file as the revision read its example: an upload names\nthe revision. A ``partial`` match decodes the file the same way, and its header row\nholds a time header and a value header of the revision with another set of columns.\n``known`` lists the file's header cells the revision reads, ``new`` the others and\n``absent`` the revision's header cells the file lacks. ``next_revision`` is the body\nthat proposes the revision adapted to the file, absent for an exact match and when a\nnew column's role is left to a question. ``sheet`` is the worksheet the revision's\nlayout reads, absent for a delimited file.",
+        "description": "A live profile whose latest approved revision can read or help review the file.\n\nAn ``exact`` match reads the file as the revision read its example: an upload names\nthe revision. A ``series_review`` match requires a new approval of the series columns on\nthis file. A ``partial`` match decodes the file the same way, and its header row\nholds a time header and a value header of the revision with another set of columns.\n``known`` lists the file's header cells the revision reads, ``new`` the others and\n``absent`` the revision's header cells the file lacks. ``next_revision`` is the body\nthat proposes the revision adapted to the file, absent for an exact match and when a\nnew column's role is left to a question. ``sheet`` is the worksheet the revision's\nlayout reads, absent for a delimited file.",
         "properties": {
           "absent": {
             "items": {
@@ -43975,7 +44491,8 @@
           "kind": {
             "enum": [
               "exact",
-              "partial"
+              "partial",
+              "series_review"
             ],
             "title": "Kind",
             "type": "string"
@@ -66614,6 +67131,286 @@
           }
         },
         "summary": "Put Conditions",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/design-proposals/preview": {
+      "post": {
+        "description": "Compare initial run sheets and sensitivity to a single lost run.",
+        "operationId": "preview_experiment_design",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlannerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannerPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment or factor is not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "design_proposal_request_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request is too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_design_proposal_request",
+                                      "invalid_dev_persona",
+                                      "invalid_experiment_design",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_experiment_design",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_design_proposal_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Design",
         "tags": [
           "experiments"
         ]

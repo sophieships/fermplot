@@ -1,6 +1,5 @@
 """Staged source files: who can see one, the revisions it is taken under, its upload and expiry."""
 
-import json
 import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -24,6 +23,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
+from app.core.layout_profile import WorkbookContainer
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
@@ -42,6 +42,7 @@ from app.services.retained_storage import (
     retained_file_exclusion,
     storage_transaction,
 )
+from app.services.source_profile_tables import reviewed_files, revision_layout
 
 logger = logging.getLogger(__name__)
 
@@ -92,21 +93,6 @@ def visible_staged_file(
     return row
 
 
-def revision_sheet(revision: SourceProfileRevision) -> str | None:
-    """Return the worksheet a revision's layout reads, none for a delimited file."""
-    return json.loads(revision.body)["layout"]["container"].get("sheet")
-
-
-def _revision_table(revision: SourceProfileRevision) -> TableLayout | None:
-    """Return the table a revision reads: its layout's sheet, with the revision's fingerprint.
-
-    A revision with no fingerprint names none.
-    """
-    if revision.layout_fingerprint is None:
-        return None
-    return TableLayout(revision_sheet(revision), revision.layout_fingerprint)
-
-
 def new_run_name(
     db: Session, safe_name: str, revision_id: UUID | None, staged: StagedSourceFile | None
 ) -> str:
@@ -118,8 +104,10 @@ def new_run_name(
     """
     stem = Path(safe_name).stem
     revision = None if revision_id is None else db.get(SourceProfileRevision, revision_id)
-    sheet = None if revision is None else revision_sheet(revision)
-    if sheet is None or staged is None:
+    if revision is None or staged is None:
+        return stem
+    container = revision_layout(revision).container
+    if not isinstance(container, WorkbookContainer):
         return stem
     sheets = db.scalar(
         select(func.count(StagedSourceFileLayout.sheet.distinct())).where(
@@ -129,21 +117,24 @@ def new_run_name(
     )
     if (sheets or 0) < 2:
         return stem
-    suffix = f" ({sheet})"
+    suffix = f" ({container.sheet})"
     return stem[: RUN_NAME_CHARS - len(suffix)] + suffix
 
 
 def _holding(revision: SourceProfileRevision) -> ColumnElement[bool]:
     """Return the filter of staged files recorded as holding the table a revision reads."""
-    table = _revision_table(revision)
-    if table is None:
+    if revision.layout_fingerprint is None:
         return false()
+    profile = revision_layout(revision)
+    container = profile.container
     layout = StagedSourceFileLayout
-    return exists().where(
+    return reviewed_files(revision, profile) & exists().where(
         layout.staged_source_file_id == StagedSourceFile.id,
         layout.workspace_id == StagedSourceFile.workspace_id,
-        layout.layout_fingerprint == table.fingerprint,
-        layout.sheet.is_(None) if table.sheet is None else layout.sheet == table.sheet,
+        layout.layout_fingerprint == revision.layout_fingerprint,
+        layout.sheet == container.sheet
+        if isinstance(container, WorkbookContainer)
+        else layout.sheet.is_(None),
     )
 
 
