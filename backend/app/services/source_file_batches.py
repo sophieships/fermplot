@@ -25,6 +25,7 @@ from app.schemas.source_file_batches import (
 )
 from app.schemas.source_file_split import SplitRunRead
 from app.schemas.upload_destination import UploadDestination
+from app.services.ingestion_artifacts import excel_time_rows
 from app.services.ingestion_failure_messages import safe_failure_message
 
 UNCLASSIFIED_FAILURE = "ingestion_failed"
@@ -97,7 +98,8 @@ def batch_outcome(db: Session, workspace_id: UUID, batch_id: UUID) -> SourceFile
     counts: Counter[BatchFileStatus] = Counter()
     reasons: Counter[tuple[str, str]] = Counter()
     for file, run in rows:
-        status, reason = _status(file, latest.get(file.data_source_id))
+        job = latest.get(file.data_source_id)
+        status, reason = _status(file, job)
         counts[status] += 1
         if reason is not None:
             reasons[(status, reason.code)] += 1
@@ -118,6 +120,7 @@ def batch_outcome(db: Session, workspace_id: UUID, batch_id: UUID) -> SourceFile
                 run=None if run is None else SplitRunRead(id=run.id, name=run.name),
                 job_id=file.job_id,
                 reason=reason,
+                excel_time_rows=excel_time_rows(job) if status == "ingested" else None,
             )
         )
     return SourceFileBatchRead(

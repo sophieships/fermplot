@@ -32,6 +32,24 @@ it('shows why the outcome failed to load and reads it again on retry', async () 
   expect(await screen.findByRole('table', { name: 'Series outcomes' })).toBeVisible();
 });
 
+it('shows one file note for a workbook split into several runs', async () => {
+  const outcome: SourceFileSplit = {
+    ...splitOutcome(['A01', 'A02'], {}),
+    filename: 'plate.xlsx',
+    excel_time_rows: [2, 5],
+  };
+  await renderAt(
+    '/',
+    <QueryClientProvider client={createTestQueryClient()}>
+      <Outcome read={outcome} />
+    </QueryClientProvider>
+  );
+
+  const note = await screen.findByText(/less than 1 millisecond apart/);
+  expect(note).toHaveTextContent('Rows 2 and 5 in plate.xlsx');
+  expect(note).toHaveTextContent('CSV or ISO-8601 text');
+});
+
 it('shows each of 96 series with its run and outcome, failures grouped by reason', async () => {
   const failed = {
     B03: 'layout_cell_invalid',

@@ -306,6 +306,24 @@ describe('BatchView planning', () => {
 });
 
 describe('BatchView ingest', () => {
+  it('names only the workbook with close Excel timestamps in a mixed batch', async () => {
+    const read = batchRead({
+      ingested: 2,
+      files: [
+        batchFile(0, { status: 'ingested', filename: 'ordinary.xlsx' }),
+        batchFile(1, { status: 'ingested', filename: 'burst.xlsx', excel_time_rows: [7, 9] }),
+      ],
+    });
+    files.ingestBatch.mockResolvedValue(read);
+    files.readBatch.mockResolvedValue(read);
+    await open([], { batchId: BATCH });
+
+    const note = await screen.findByText(/less than 1 millisecond apart/);
+    expect(note).toHaveTextContent('Rows 7 and 9 in burst.xlsx');
+    expect(note).toHaveTextContent('CSV or ISO-8601 text');
+    expect(screen.queryByRole('list', { name: 'Reasons' })).toBeNull();
+  });
+
   it('retries a lost plan under its key through a rate limit, then steps until nothing is pending', async () => {
     files.planBatch.mockRejectedValueOnce(new NetworkError('Response lost'));
     files.planBatch.mockRejectedValueOnce(new APIError(429, 'Too Many Requests', {}));

@@ -1,11 +1,11 @@
-"""Demote and restore the artifacts of incomplete ingestion."""
+"""Read and update ingestion artifacts."""
 
 import logging
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.ingestion_status import UploadedFileStatus
+from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
 from app.core.run_status import RunStatus
 from app.models.domain import (
     AuditAction,
@@ -22,6 +22,15 @@ from app.services.run_status_moves import publish_run_status
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 
 logger = logging.getLogger(__name__)
+
+
+def excel_time_rows(job: IngestionJob | None) -> tuple[int, int] | None:
+    """Return the close Excel dates from this job's published result."""
+    if job is None or job.status != IngestionJobStatus.COMPLETED:
+        return None
+    result = (job.step_details or {}).get("result") or {}
+    rows = result.get("excel_time_rows")
+    return None if rows is None else (rows[0], rows[1])
 
 
 def _run_metadata(run: Run) -> dict[str, object]:

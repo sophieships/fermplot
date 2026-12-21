@@ -5577,6 +5577,27 @@
               }
             ]
           },
+          "excel_time_rows": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excel Time Rows"
+          },
           "filename": {
             "title": "Filename",
             "type": "string"
@@ -42159,6 +42180,27 @@
           "active": {
             "title": "Active",
             "type": "integer"
+          },
+          "excel_time_rows": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excel Time Rows"
           },
           "failures": {
             "items": {

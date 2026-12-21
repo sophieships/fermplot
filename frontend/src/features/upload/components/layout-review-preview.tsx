@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   Table,
@@ -17,7 +18,6 @@ import { formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
-import { ExcelTimeNote } from './excel-time-note';
 
 type Context = SourceFileRefusal['context'];
 type Fact = [string, Context[string] | undefined];

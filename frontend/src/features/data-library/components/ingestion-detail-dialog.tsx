@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { IngestionStatus } from '@/components/ingestion-status';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -61,6 +62,7 @@ export function IngestionDetailDialog({ jobId, onClose }: { jobId: string; onClo
               <span>{formatTimestamp(job.completed_at ?? job.created_at, '—')}</span>
             </div>
             {job.safe_error_message && <p className="text-sm">{job.safe_error_message}</p>}
+            {job.status === 'completed' && <ExcelTimeNote rows={job.result?.excel_time_rows} />}
             {job.run_id && (
               <Button asChild variant="outline" size="sm">
                 <Link to="/runs/$id" params={{ id: job.run_id }}>

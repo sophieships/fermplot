@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type React from 'react';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { StatusUnavailable } from '@/components/status-unavailable';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { SourceProfileReference } from '@/lib/api/endpoints/source-profiles';
@@ -9,7 +10,6 @@ import {
   type UploadCompletion,
   useUploadIngestion,
 } from '../hooks/use-upload-ingestion';
-import { ExcelTimeNote } from './excel-time-note';
 import {
   SourceProfileLine,
   UploadIngestionFailureAlert,

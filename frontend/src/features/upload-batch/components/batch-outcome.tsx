@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ExcelTimeNote } from '@/components/excel-time-note';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -89,6 +90,12 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
           </div>
         ))}
       </dl>
+      {batch.files.map(
+        ({ position, excel_time_rows, filename }) =>
+          excel_time_rows && (
+            <ExcelTimeNote key={position} rows={excel_time_rows} filename={filename} />
+          )
+      )}
       <CommandError error={ingest.error} />
       {resume}
       {loadError}

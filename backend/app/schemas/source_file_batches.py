@@ -96,6 +96,7 @@ class BatchFileRead(Closed):
     run: SplitRunRead | None
     job_id: UUID | None
     reason: BatchReasonDetailRead | None
+    excel_time_rows: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class BatchReasonRead(Closed):

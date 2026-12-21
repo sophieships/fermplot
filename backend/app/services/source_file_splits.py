@@ -25,6 +25,7 @@ from app.schemas.source_file_split import (
     SplitSeriesRead,
 )
 from app.schemas.upload_destination import UploadDestination
+from app.services.ingestion_artifacts import excel_time_rows
 from app.services.ingestion_failure_messages import safe_failure_message
 
 UNCLASSIFIED_FAILURE = "ingestion_failed"
@@ -107,11 +108,13 @@ def split_outcome(db: Session, workspace_id: UUID, split_id: UUID) -> SourceFile
                 failure=failure,
             )
         )
+    pairs = [pair for job in latest.values() if (pair := excel_time_rows(job))]
     return SourceFileSplitRead(
         id=split_id,
         uploaded_file_id=rows[0][2].uploaded_file_id,
         filename=uploaded.filename if uploaded is not None else rows[0][2].source_name,
         active=sum(INGESTION_ACTIVE.holds(entry.status) for entry in series),
+        excel_time_rows=min(pairs, key=lambda pair: (pair[1], pair[0]), default=None),
         series=series,
         failures=[
             SplitFailureGroupRead(code=code, count=len(labels), series=labels)
