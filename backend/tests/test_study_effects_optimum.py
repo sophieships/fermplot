@@ -226,6 +226,42 @@ def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
     assert result["prediction"]["estimate"] == pytest.approx(0.5625, abs=1e-6)
 
 
+@pytest.mark.reference
+def test_constrained_search_finds_an_interior_or_stationary_optimum_per_level(
+    effects_prediction_fit,
+):
+    inputs = {
+        "factors": [
+            {"name": "X", "kind": "numeric", "levels": ["-1", "0", "1"]},
+            {"name": "Group", "kind": "categorical", "levels": ["M", "N"]},
+        ],
+        "units": [
+            {
+                "id": f"{group}-{x}-{error}",
+                "block": None,
+                "levels": [str(x), group],
+                "response": float(peak - x * x + error),
+            }
+            for group, peak in [("M", 5), ("N", 1)]
+            for x in (-1, 0, 1)
+            for error in (-2, 2)
+        ],
+        "test_level": 0.05,
+        "power": 0.8,
+    }
+    fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    limit = AnalysisPlanResponseLimit(response_id=uuid4(), upper=10.25)
+    constraint = ResponseConstraint(EffectsPredictor(*fit), limit)
+    optima = search_optima(
+        *fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE, limits=[constraint]
+    )
+    for group, expected in [("M", -0.62544785), ("N", 0)]:
+        point = optima[(group,)]["coded"]
+        assert point["Group"] == group
+        assert point["X"] == pytest.approx(expected, abs=1e-6)
+        assert constraint.passes(point, None)
+
+
 def test_box_optimum_is_outside_the_supported_region(effects_prediction_fit):
     inputs = _fixture("F")["inputs"]
     fit, _ = effects_prediction_fit(inputs, model="full_quadratic")

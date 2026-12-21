@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from scripts.study_calibration import surfaces
 from scripts.study_calibration.surfaces import main, tally
 
 
@@ -30,8 +31,20 @@ def test_surface_campaigns_repeat_and_resume_without_rewriting_finished_draws(tm
     assert report["results"]["A"]["rates"]["center_mean"]["campaigns"] == 1
 
 
-def test_surface_campaigns_record_the_checks_and_interval_coverage_by_design(tmp_path):
-    records = [json.loads(line) for line in _run(tmp_path / "tiny.json", 2)]
+def test_surface_campaigns_record_the_checks_and_interval_coverage_by_design(tmp_path, monkeypatch):
+    versions = set()
+    fit = surfaces._fit
+
+    def record_version(surface, responses):
+        result = fit(surface, responses)
+        versions.add(result.model_version)
+        return result
+
+    monkeypatch.setattr(surfaces, "_fit", record_version)
+    output = tmp_path / "tiny.json"
+    records = [json.loads(line) for line in _run(output, 2)]
+    report = json.loads(output.read_text())
+    assert versions == {report["instrument"]["study_model_version"]}
     assert {(row["variant"], row["index"]) for row in records} == {
         ("A", 0),
         ("A", 1),

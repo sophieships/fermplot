@@ -16,7 +16,7 @@ from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects_equipment import EquipmentAxis
 from app.services.effects.fit import (
-    STUDY_MODEL_VERSION,
+    INDEPENDENT_MODEL_VERSION,
     ResponseConstraint,
     Scale,
     StudyEffects,
@@ -156,7 +156,7 @@ if __name__ == "__main__":
     report = {
         "commit": _git("rev-parse", "HEAD"),
         "dirty": bool(_git("status", "--porcelain")),
-        "study_model_version": STUDY_MODEL_VERSION,
+        "study_model_version": INDEPENDENT_MODEL_VERSION,
         "numpy": np.__version__,
         "scipy": scipy.__version__,
         "scope": "Unblinded development on the 15-run Box–Behnken sheet with first edge missing",
