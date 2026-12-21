@@ -116,6 +116,9 @@ it('sizes the four-cell endpoint contrast and shows each qualifying allocation i
   const status = within(screen.getByRole('region', { name: 'Run planner' })).getByRole('status');
   submit();
   const counts = await screen.findByRole('region', { name: 'Run counts' });
+  expect(
+    within(counts).getByRole('heading', { name: 'First qualifying counts among searched layouts' })
+  ).toBeVisible();
   expect(requestedInputs(requests)).toEqual({
     factors: [
       { factor_id: id, low: '-1', high: '1', step: null },
