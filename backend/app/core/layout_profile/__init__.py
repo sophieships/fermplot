@@ -43,6 +43,7 @@ from app.core.layout_profile.grammar import (
     select_series,
 )
 from app.core.layout_profile.matching import Known, match
+from app.core.layout_profile.named_columns import schema_header
 from app.core.layout_profile.proposal import Proposal, QuestionKind, answer
 from app.core.layout_profile.proposer import propose, propose_sheet
 from app.core.layout_profile.refusal import (
@@ -164,6 +165,7 @@ __all__ = [
     "read_sheet",
     "read_value",
     "require_splittable",
+    "schema_header",
     "select_series",
     "signature",
     "split_lines",

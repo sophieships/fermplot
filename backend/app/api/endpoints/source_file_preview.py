@@ -30,6 +30,8 @@ from app.schemas.source_files import (
     SourceFilePreviewRequest,
     SourceFileSeriesRead,
     SourceFileSeriesRequest,
+    SpecifiedSchemaRequest,
+    SpecifiedSchemaReview,
 )
 from app.services import upload_storage
 from app.services.channel_rules import RULE_INVALID, pin_rules
@@ -39,6 +41,7 @@ from app.services.source_file_preview import (
     admit_preview,
     preview_staged_file,
 )
+from app.services.specified_schema import review_schema
 from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_file_preview_too_large"
@@ -207,5 +210,34 @@ def list_source_file_series(
         raise upload_options.coded_refusal(exc) from exc
     try:
         return series_listing(row, path, profile)
+    except FileNotFoundError as exc:
+        raise NotVisible() from exc
+
+
+@router.post(
+    "/source-files/{source_file_id}/specified-schema",
+    response_model=SpecifiedSchemaReview,
+    operation_id="review_specified_schema",
+    responses={
+        **_NOT_FOUND,
+        **refusal_responses(
+            413, "A review bound was exceeded", coded_refusal(TOO_LARGE_CODE), PAST_BOUND
+        ),
+        **validation_responses(_INVALID, RULE_REFUSED),
+    },
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(QUERY_LIMIT)
+def review_specified_schema(
+    request: Request,
+    source_file_id: UUID,
+    body: SpecifiedSchemaRequest,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+) -> SpecifiedSchemaReview:
+    """Check named columns, then preview only a completely matched file."""
+    row, path = _staged(db, actor, source_file_id)
+    try:
+        return review_schema(db, row, path, body)
     except FileNotFoundError as exc:
         raise NotVisible() from exc

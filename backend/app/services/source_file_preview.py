@@ -309,7 +309,7 @@ def _bind(
                 metrics,
                 units,
                 name,
-                gathered[name].unit_raw,
+                producer.binding_unit(name, gathered[name].unit_raw),
                 source_header=producer.channel_header(name),
             )
         except LayoutRefusal as exc:
@@ -384,7 +384,7 @@ def _read_preview(
             SeriesRead(
                 channel=name,
                 column_position=gathered[name].position,
-                unit_symbol=_stated(gathered[name].unit_raw),
+                unit_symbol=_stated(producer.binding_unit(name, gathered[name].unit_raw)),
                 record_count=gathered[name].count,
                 first=_reading(gathered[name].first),
                 last=_reading(gathered[name].last),

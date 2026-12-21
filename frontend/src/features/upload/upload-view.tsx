@@ -10,7 +10,8 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
+import { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-drop-zone';
+import FileUpload from '@/features/upload/components/file-upload';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { BoundUploadDestination } from '@/lib/api/endpoints/upload';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
@@ -43,6 +44,11 @@ function AcceptedFormats(): React.ReactElement | null {
     (extension) => !data.accepted_extensions.includes(extension)
   );
   if (layoutExtensions.length) formats.push(`${layoutExtensions.join(', ')} (reviewed layout)`);
+  if (data.specified_schema_extensions.length) {
+    formats.push(
+      `${readAsLabel('specified_schema')} (${data.specified_schema_extensions.join(', ')})`
+    );
+  }
   if (data.station_extensions.length) {
     formats.push(`${data.station_extensions.join(', ')} (${readAsLabel('ambr250_station')})`);
   }

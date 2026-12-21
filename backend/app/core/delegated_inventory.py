@@ -290,6 +290,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/source-files/{source_file_id}/assay-reader-keys",
         "POST /api/source-files/{source_file_id}/preview",
         "POST /api/source-files/{source_file_id}/series",
+        "POST /api/source-files/{source_file_id}/specified-schema",
         "POST /api/source-files/{source_file_id}/split",
         "GET /api/source-file-splits/{split_id}",
         "POST /api/source-file-batches",

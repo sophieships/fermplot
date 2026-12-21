@@ -254,13 +254,14 @@ def record_normalization_unit_evidence(
     *,
     catalogue_fingerprint: str,
     rules_revision_id: UUID | str | None = None,
+    specified_schema_digest: str | None = None,
     gas_flow_stamp: GasFlowStamp | None = None,
 ) -> None:
     """Capture the actual mapping decision when a new normalization row is authored.
 
     This records source-unit meaning independently of numeric availability and quality.
     Catalogue approval and acquisition selection are separate scientific requirements.
-    Profile mappings also record the revision that authored their binding.
+    Rule-based mappings identify the approved revision or the file-specific reviewed schema.
     """
     metadata = dict(normalized.norm_metadata or {})
     unit_origin = mapping.unit_origin
@@ -286,7 +287,9 @@ def record_normalization_unit_evidence(
         "unit_resolution": normalized.unit_resolution,
         "unit_origin": unit_origin,
     }
-    if mapping.resolution_method == PROFILE_METHOD:
+    if mapping.resolution_method == PROFILE_METHOD and specified_schema_digest is not None:
+        evidence["specified_schema_digest"] = specified_schema_digest
+    elif mapping.resolution_method == PROFILE_METHOD:
         evidence["source_profile_revision_id"] = (
             None if rules_revision_id is None else str(rules_revision_id)
         )

@@ -23,6 +23,7 @@ export type WorkbookSheet = Schemas['SheetRead'];
 export type WorkbookTable = Schemas['TableRead'];
 export type SourceFileRefusal = Schemas['SourceFileRefusalRead'];
 export type SourceFilePreview = Schemas['SourceFilePreview'];
+export type SpecifiedSchemaUpload = NonNullable<Schemas['SpecifiedSchemaReview']['upload']>;
 export type PreviewSeries = Schemas['SeriesRead'];
 export type ChannelCandidates = Schemas['ChannelCandidatesRead'];
 export type SourceFileSeries = Schemas['SourceFileSeriesRead'];
@@ -139,6 +140,18 @@ export const sourceFilesAPI = {
         headers: { 'Content-Type': 'application/json' },
       },
       { ...config, schema: PreviewReadChecks }
+    ),
+
+  specifiedSchema: (
+    id: string,
+    body: Schemas['SpecifiedSchemaRequest'],
+    config: RequestConfig = {}
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/source-files/{source_file_id}/specified-schema',
+      { params: { path: { source_file_id: id } }, body },
+      config
     ),
 
   ambrChannels: (id: string, config: RequestConfig = {}) =>

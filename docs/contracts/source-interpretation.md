@@ -50,3 +50,30 @@ A **source profile** pairs a grammar-1 layout profile with optional channel rule
 - Blocks share one set of column assignments. If the reviewed block has repeated measurement headers, a split can use that revision only for that block. Otherwise, each additional block with repeated measurement headers needs its own review.
 - An upload naming the old `source_profile_revision_id` for different bytes returns `409 source_profile_series_review_required` before creating a run or source. The revision’s batch listing and count exclude those files. Batch planning, ingestion and splitting under that revision require a matching table and the reviewed bytes. An explicit inline `layout_profile` supplies a manual mapping for one request and confers no approval on later files.
 - Staged multi-run files can be inspected, previewed, and split into per-run sources atomically before ingestion.
+
+## Specified-schema uploads
+
+[The export format](../../backend/docs/UPLOAD.md#specified-schema-for-scripted-exports) is an opt-in
+contract for one time series. Reading the first row assigns each column its role for this file.
+A UTF-8 byte order mark and surrounding whitespace are ignored. A unique active metric name or
+code and a compatible catalog unit symbol or controlled alias bind exactly, with case preserved.
+Duplicate headers, repeated metrics, missing or incompatible units and ambiguous names block upload.
+
+A suggested correction needs a click. A unique capitalization difference such as `pH` for
+`ph` qualifies even for a short metric code. Other corrections can change one alphabetic word
+of at least four letters. Allow one insertion, deletion, substitution or adjacent transposition,
+or two when both words have at least ten letters.
+
+Preserve separators, numbers, setpoint roles and recognized species words.
+Only a swap of two adjacent letters can suggest a spelling
+correction to a species word. A tie between metrics gives no recommendation.
+
+Unit suggestions are limited to
+common Celsius spellings and a lowercase liter denominator. Suggest `Timestamp` or `Time` only when one
+column name differs by a single edit and any numeric scale matches exactly.
+
+Preview compiles the file into a wide grammar-1 table with the original headers, time position
+and accepted corrections. Promotion rechecks the worksheet, headers, corrections, catalog pins
+and preview digest after looking for an existing command receipt. The immutable interpretation
+contains the pinned rules and corrected headers. Ingestion and reprocessing retain the original
+column and unit text in raw rows. Mapping uses the confirmed unit. Stale pins stop ingestion.

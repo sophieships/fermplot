@@ -79,8 +79,8 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
     Neither finite values nor quality choose which acquisition is eligible. A review
     can establish missing historical evidence; it cannot override a missing or
     unresolved unit, a substituted default, a different generation's metric/unit
-    identity or a mapping that was neither an exact match, a reviewed channel rule naming
-    its source profile revision, nor confirmed. Evidence that does not record the
+    identity or an unconfirmed mapping. Exact matches and reviewed channel rules with a
+    profile revision or specified-schema digest qualify. Evidence that does not record the
     mapping's resolution method proves no exact match. A metric
     default adopted for a source that gave no unit is admitted only when the active
     plan's approval adopts that canonical unit and the creation evidence records the
@@ -103,7 +103,10 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         method.is_distinct_from("exact"),
         or_(
             method.is_distinct_from(PROFILE_METHOD),
-            evidence["source_profile_revision_id"].astext.is_(None),
+            and_(
+                evidence["source_profile_revision_id"].astext.is_(None),
+                evidence["specified_schema_digest"].astext.op("~")(DIGEST_PATTERN).is_not(True),
+            ),
         ),
         evidence["mapping_confirmed"].is_distinct_from(cast(literal("true"), JSONB)),
     )

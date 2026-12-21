@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field, field_validator
 from app.core.layout_profile import Container, HeaderRows, QuestionKind, SheetKind, Unlikely
 from app.core.timezone import validate_iana_timezone
 from app.models.domain import ChannelIgnoreReason
-from app.schemas.channel_rules import ChannelRules
+from app.schemas.channel_rules import CHANNEL_RULES_MAX, ChannelName, ChannelRules
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel
 from app.schemas.source_profile_matches import SourceProfileMatchRead
 
@@ -372,3 +372,44 @@ class SourceFileSeriesRead(Closed):
     profile_digest: Digest
     series: list[SeriesCountRead]
     refusal: SourceFileRefusalRead | None
+
+
+class SpecifiedSchemaRequest(Closed):
+    """A worksheet choice and explicit, per-header acceptances for this file."""
+
+    timezone: str = Field(min_length=1, max_length=TIMEZONE_CHARS)
+    sheet: str | None = Field(default=None, min_length=1, max_length=31)
+    corrections: dict[ChannelName, ChannelName] = Field(
+        default_factory=dict, max_length=CHANNEL_RULES_MAX
+    )
+
+    @field_validator("timezone")
+    @classmethod
+    def _zone(cls, value: str) -> str:
+        validate_iana_timezone(value)
+        return value
+
+
+class SpecifiedSchemaColumn(Closed):
+    header: str
+    matched: bool
+    suggestion: str | None
+
+
+class SpecifiedSchemaUpload(Closed):
+    """The reviewed file layout and pinned bindings to submit with the staged file."""
+
+    sheet: str | None = Field(max_length=31)
+    header: list[ChannelName] = Field(min_length=2, max_length=CHANNEL_RULES_MAX + 1)
+    channels: ChannelRules
+    corrections: dict[ChannelName, ChannelName] = Field(max_length=CHANNEL_RULES_MAX)
+    preview_digest: Digest
+
+
+class SpecifiedSchemaReview(Closed, ResponseModel):
+    sheets: list[str]
+    sheet: str | None
+    columns: list[SpecifiedSchemaColumn]
+    problem: str | None
+    preview: SourceFilePreview | None
+    upload: SpecifiedSchemaUpload | None
