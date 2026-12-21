@@ -102,6 +102,11 @@ test identities, local SQL dumps and the rehearsal alias. For a slot test,
 forward a different local port to the second stack and trust its exact origin.
 Never use the AWS upload commands in those guides on a rehearsal host.
 
+Verify that the backend user can read the canonical unit plans and traverse
+the synthetic corpus directories. A private local umask can leave the files
+readable only by the deploy user after transfer. Grant the backend group read
+access to those inputs and search access to their directories.
+
 After the dry run, use the existing detached runner in the VM deploy directory.
 It saves the import result on the host even when the SSH observer disconnects.
 
@@ -168,7 +173,11 @@ Copy storage, backend-data excluding mail.jwt and .identity.*, corpus and
 data-generation from the same quiesced source over SSH. Preserve file
 permissions and remap deploy ownership. Never copy live pgdata. Restart
 fermplot-mail.service, run deploy.sh, check counts, invariants, checksums and
-retained results. Repeat private health and smoke tests.
+retained results.
+
+Run `sudo systemctl enable --now fermplot-check.timer` after deployment.
+Start `sudo systemctl start fermplot-check.service` and confirm a passing
+heartbeat in Monitoring before proceeding. Repeat private health and smoke tests.
 
 ### AWS access checks
 
@@ -221,6 +230,9 @@ uptime checks, full smoke and mail. Repoint the fermplot-alpha SSH alias and
 verify the server fingerprint before resuming releases. Enable
 fermplot-backup.timer only on GCE. Avoid duplicate daily keys.
 
+Verify `fermplot-check.timer` is enabled and active after switching to live.
+Run `sudo systemctl start fermplot-check.service` and check the new heartbeat.
+
 Use `sudo fermplot-identity backup --suffix <unique>` for every pre-slot,
 migration and alarm recovery dump on GCE. Refresh the mail service after slot
 preparation, swap and rollback before reopening access. Check expiry and repeat
@@ -235,10 +247,15 @@ directories on AWS. Preserve both prior copies. Reconcile counts, checksums and
 retained results before starting AWS. If reconciliation fails, stay in
 maintenance.
 
-Restore the AWS SSH alias and schedule. Set gcp_origin_ipv4 explicitly to null
-and verify the reverse DNS-only change. Repeat public smoke and verify a single
-writer and backup schedule. Signing key changes require fresh sign-in and
-reissued invites and reset links.
+Restore the AWS SSH alias. Set `gcp_origin_ipv4` explicitly to null and apply
+the reviewed reverse DNS-only change. Confirm AWS serves public requests.
+
+Apply a reviewed plan to return GCE to `phase = "candidate"` without replacing
+the VM, address or disks. Confirm HTTPS ingress is gone and the backup role and
+VM metadata restrict writes to `gce-check/`. Keep the GCE backup timer disabled.
+Restore the AWS backup schedule and verify a single writer and backup schedule.
+Repeat public smoke. Signing key changes require fresh sign-in and reissued
+invites and reset links.
 
 ### Retire compute
 

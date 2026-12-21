@@ -10,7 +10,9 @@ for path in / /srv/fermplot; do
 done
 # The missing-check alarm still fires for a deploy that never releases the lock.
 if [[ -d .deploy.lock ]]; then exit 0; fi
-if grep -q '^EMAIL_BACKEND=ses$' .env.prod; then
+compose=(docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml)
+mail_backend=$("${compose[@]}" exec -T backend printenv EMAIL_BACKEND)
+if [[ $mail_backend == ses ]]; then
     systemctl is-active --quiet fermplot-mail.timer
     python3 -I - <<'PY'
 import base64, json, time
@@ -27,7 +29,6 @@ origin_status() {
 }
 [[ $(origin_status /) == 200 ]]
 [[ $(origin_status /api/auth/me) == 401 ]]
-compose=(docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml)
 "${compose[@]}" exec -T backend python -c '
 import json, socket, urllib.request
 for host in ("sts.us-east-1.amazonaws.com", "email.us-east-1.amazonaws.com"):
