@@ -152,6 +152,23 @@ it('replays the first revision decision on its displayed digest after checking a
   expect(profiles.propose).not.toHaveBeenCalled();
 });
 
+it('recognizes the same row coverage when both exports skip calibration rows', async () => {
+  const second = { id: NEXT_REVISION_ID, sha256: 'f'.repeat(64) };
+  api.stage.mockResolvedValue(stagedReceipt(second.id));
+  api.inspect.mockImplementation(async (id) =>
+    id === STAGED_ID ? inspection : { ...inspection, ...second }
+  );
+  api.preview.mockImplementation(async (id) =>
+    id === STAGED_ID ? preview : { ...preview, ...second }
+  );
+  await review();
+  await userEvent.upload(
+    await screen.findByLabelText(/Check a second export/),
+    new File(['same layout'], 'second.csv')
+  );
+  expect(await screen.findByText('Second export matches the example layout')).toBeVisible();
+});
+
 it('compares a subsequent proposal with the approved revision and allows rejection of a refused preview', async () => {
   const pending = {
     ...revision,
@@ -177,6 +194,9 @@ it('compares a subsequent proposal with the approved revision and allows rejecti
   expect(within(row).getByText('UTC')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Approve revision 2' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Reject revision' }));
+  const confirmation = await screen.findByRole('alertdialog', { name: 'Reject revision 2?' });
+  expect(profiles.reject).not.toHaveBeenCalled();
+  await userEvent.click(within(confirmation).getByRole('button', { name: 'Reject revision' }));
   expect(profiles.reject).toHaveBeenCalledWith(PROFILE_ID, NEXT_REVISION_ID, expect.any(String));
   expect(profiles.propose).not.toHaveBeenCalled();
 });

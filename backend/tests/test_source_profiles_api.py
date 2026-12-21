@@ -235,6 +235,7 @@ def test_the_example_staged_again_approves_and_other_bytes_do_not(profiling, cli
         "code": "source_profile_example_mismatch",
         "example_sha256": sha256_hex(PLAIN_CSV),
     }
+    _staged(client, headers, "earlier-copy.csv", PLAIN_CSV)
     again = _staged(client, headers, "renamed.csv", PLAIN_CSV)
     assert client.get(url, headers=headers).json()["example_source_file_id"] == again
     approved = _decide(

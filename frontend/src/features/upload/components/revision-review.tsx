@@ -1,5 +1,16 @@
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -26,8 +37,9 @@ function display(value: unknown): string {
     return Object.entries(value)
       .filter(([, v]) => v != null)
       .map(([k, v]) => {
-        const cell = (k === 'time_column' || k === 'column') && typeof v === 'number' ? v + 1 : v;
-        return `${humanizeCode(k)} ${display(cell)}`;
+        if (typeof v === 'number' && k === 'time_column') return `Time in table column ${v + 1}`;
+        if (typeof v === 'number' && k === 'column') return `Table column ${v + 1}`;
+        return `${humanizeCode(k)} ${display(v)}`;
       })
       .join(' · ');
   return String(value);
@@ -47,7 +59,7 @@ function ProposedSettings({ revision, previous }: { revision: Revision; previous
     if (!item) return rows;
     for (const [key, value] of Object.entries(item.layout)) {
       if (key === 'columns' && Array.isArray(value)) {
-        value.forEach((role, index) => rows.set(`Column ${index + 1}`, display(role)));
+        value.forEach((role, index) => rows.set(`Table column ${index + 1}`, display(role)));
       } else if (key !== 'grammar_version' && value != null)
         rows.set(humanizeCode(key), display(value));
     }
@@ -217,9 +229,27 @@ export default function RevisionReview({
               reason={reason}
               onClick={() => decide(true)}
             />
-            <Button size="lg" variant="outline" disabled={working} onClick={() => decide(false)}>
-              Reject revision
-            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button size="lg" variant="outline" disabled={working}>
+                  Reject revision
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Reject revision {revision.revision_number}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    A rejected revision cannot be approved later.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction disabled={working} onClick={() => decide(false)}>
+                    Reject revision
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </>
         )}
       </div>
