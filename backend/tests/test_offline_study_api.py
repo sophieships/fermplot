@@ -77,10 +77,11 @@ def test_export_to_example_to_native_previews(study, tmp_path):
     assert refused.status_code == 422
 
 
-def _planned_draft(study, **options):
-    matrix = study.client.get(
-        study.root + "/export", params={"representation": "matrix", "condition_kind": "planned"}
-    )
+def _planned_draft(study, *, factor_version_ids=None, **options):
+    params = {"representation": "matrix", "condition_kind": "planned"}
+    if factor_version_ids is not None:
+        params["factor_version_ids"] = json.dumps(factor_version_ids)
+    matrix = study.client.get(study.root + "/export", params=params)
     assert matrix.status_code == 200, matrix.text
     exported = Study.model_validate_json(matrix.content)
     draft = exported.compare(
@@ -159,8 +160,10 @@ def test_five_runs_keep_their_means_when_two_replicates_change_kind(study):
 @pytest.mark.parametrize("study", ["categorical-factorial"], indirect=True)
 def test_reordering_factors_keeps_the_cited_versions_and_treatment(study):
     refresh_effects_values(study, [3, 10, 30, 4, 3, 10, 30, 4])
+    dose, feed = study.client.get(study.root + "/factors").json()["factors"]
     draft = _planned_draft(
         study,
+        factor_version_ids=[dose["active_version"]["id"], feed["active_version"]["id"]],
         narrative=[
             MeanCitation(request="means", field="value", levels=["A", "B"]),
             EffectsCitation(request="effects", field="estimate", levels=["A", "B"]),
@@ -169,7 +172,6 @@ def test_reordering_factors_keeps_the_cited_versions_and_treatment(study):
     saved = _detail(study, _created_artifact(study, effects_artifact_spec(study)))
     selection = saved["head_materialization"]["input_manifest"]["selection"]
     versions = selection["effects_factor_version_ids"]
-    dose, feed = study.client.get(study.root + "/factors").json()["factors"]
     study.write(
         "PUT",
         "/factors",
