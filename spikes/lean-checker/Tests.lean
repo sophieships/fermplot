@@ -39,8 +39,8 @@ private def battery : IO Unit := do
   expect "coefficient at zero coordinate" p (good.replace "1 0 0 0" "1 5 0 0") .reject
   let flat := "max-v1 r A x B y C z u 2 0 0 0 0 0 0 0 0 0 0 1 0 1 0 1 none "
   expect "outside, correct score and bound" flat (flat ++ "witness 0 0 2 2 leaf 0 0 0 2") .reject
-  let full := "max-v1 m A x B y C z u 2 3 4 5 1 2 3 1 1 1 0 1 0 1 0 1 none "
-  expect "all terms, convex squares" full (full ++ "witness 1 1 1 23 leaf 0 0 0 23") .accept
+  let full := "max-v1 m A x B y C z u 1 2 3 4 5 6 7 8 9 10 1 2 3 5 7 11 none "
+  expect "ordered coefficients and axes" full (full ++ "witness 2 5 11 2098 leaf 0 0 0 2098") .accept
   let coupled := "max-v1 s A x B y C z u 0 0 0 0 1 0 0 -1 0 0 -1 1 -1 1 -1 1 none "
   let w := coupled ++ "witness 1/2 1 0 1/4 "
   let l := "leaf -1/2 0 0 1/4 "

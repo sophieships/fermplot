@@ -20,6 +20,12 @@ private def clean : Certificate :=
 private def midpoint : Certificate :=
   ⟨fixture, ⟨0, 0, 0⟩, 39/4, .leaf ⟨0, 0, 0⟩ (39/4)⟩
 
+private def limited (h : Interval) : Verdict :=
+  let p := { fixture with limit := some ⟨.upper, 12, 1, 1, h⟩ }
+  check p { clean with request := p }
+
+theorem marginAccepted : limited ⟨0, 2⟩ = .accept := by decide +kernel
+theorem straddling : limited ⟨2, 4⟩ = .unresolved := by decide +kernel
 theorem accepted : check fixture clean = .accept := by decide +kernel
 theorem rejected : check fixture midpoint = .reject := by decide +kernel
 theorem maximum (x : Point Rat) (hx : Inside id fixture.box x) : score fixture.poly id x ≤ 10 :=
@@ -27,11 +33,13 @@ theorem maximum (x : Point Rat) (hx : Inside id fixture.box x) : score fixture.p
 
 #print axioms accepted
 #print axioms rejected
+#print axioms marginAccepted
+#print axioms straddling
 #print axioms maximum
 
 open Lean in
 run_elab do
-  for thm in [``verify_sound, ``sqrt_free, ``maximum, ``accepted, ``rejected] do
+  for thm in [``verify_sound, ``sqrt_free, ``maximum, ``accepted, ``rejected, ``marginAccepted, ``straddling] do
     for ax in ← collectAxioms thm do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "{thm} depends on unexpected axiom {ax}"
