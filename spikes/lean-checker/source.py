@@ -96,7 +96,9 @@ def snapshot(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict:
     _require(pilot and pilot.catalogue_epoch == db.scalar(select(m.ScientificCatalogEpoch.revision)),
              "absent or stale catalog registration")
     definition = RESPONSE_SPEC.validate_python(spec.spec)
-    approval = next(a for a in registered_plan(pilot).metrics if a.metric_id == definition.input.metric_id)
+    metric = definition.input.metric_id
+    approval = next((a for a in registered_plan(pilot).metrics if a.metric_id == metric), None)
+    _require(approval is not None, f"missing metric approval for {metric}")
     digests = (ResponseCatalogue.load(db).digest(definition, approval),
                plan_approval_digest(definition, approval, None))
     symbol = db.get_one(m.Unit, spec.output_unit_id).symbol

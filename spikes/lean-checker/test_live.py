@@ -9,8 +9,15 @@ from uuid import UUID
 
 import pytest
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import AnalysisResult, Run, ScientificInputManifest
+from app.models.domain import (
+    ActivePilotCataloguePlan,
+    AnalysisResult,
+    PilotCatalogueRegistration,
+    Run,
+    ScientificInputManifest,
+)
 from app.services.effects.retained import equipment, read
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from tests import analysis_plan_fixtures, retained_execution_fixtures
 from tests.response_fixtures import _versions
@@ -117,9 +124,23 @@ def test_capture(study,monkeypatch):
         with pytest.raises(ValueError, match="unavailable retained scalar"):
             snapshot(db, DEVELOPMENT_SANDBOX_ID, study.experiment_id)
         db.rollback()
-        result = db.get_one(AnalysisResult, UUID(row["result"]))
-        result.plan_approval_digest = "0"*64
-        with pytest.raises(ValueError, match="stale or inconsistent"):
+        for field, value in [
+            ("plan_approval_digest", "0"*64),
+            ("catalogue_digest", "0"*64),
+            ("analysis_run_id", UUID(int=0)),
+        ]:
+            result = db.get_one(AnalysisResult, UUID(row["result"]))
+            setattr(result, field, value)
+            with pytest.raises(ValueError, match="stale or inconsistent"):
+                snapshot(db, DEVELOPMENT_SANDBOX_ID, study.experiment_id)
+            db.rollback()
+        pilot = db.scalar(select(PilotCatalogueRegistration).join(ActivePilotCataloguePlan))
+        metric = manifest.context["spec"]["input"]["metric_id"]
+        pilot.plan = {**pilot.plan, "metrics": [
+            {**a, "metric_id": str(UUID(int=0))} if a["metric_id"] == metric else a
+            for a in pilot.plan["metrics"]
+        ]}
+        with pytest.raises(ValueError, match=f"missing metric approval for {metric}"):
             snapshot(db, DEVELOPMENT_SANDBOX_ID, study.experiment_id)
         db.rollback()
     check("center")

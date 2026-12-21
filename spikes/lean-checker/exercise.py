@@ -118,7 +118,11 @@ def mutations():
     trace = three["trace"]
     for i, (_, _, values) in enumerate(trace["units"]):
         if len(values) == 3:
-            trace["centered"][i] = sum(map(Q, values))/3 - Q(trace["origin"])
+            exact = sum(map(Q, values)) / 3 - Q(trace["origin"])
+            observed = trace["centered"][i]
+            if Q(observed) == exact or observed != float(exact):
+                raise AssertionError(("expected a correctly rounded, inexact group mean", observed, exact))
+            trace["centered"][i] = exact
     check("exact three-run mean control", packet(three), "verified")
 
     # All downstream quantities agree with a translated experiment.
