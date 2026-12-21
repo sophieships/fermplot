@@ -129,6 +129,13 @@ class EffectsOLS:
         correction = math.sumprod(weights, self._correction.tolist())
         return 0.0 if abs(value + correction) <= abs(row) @ self._precision else value + correction
 
+    @property
+    def centered_weights(self) -> np.ndarray:
+        """Return the base, correction and absolute-row tolerance weights for enclosure."""
+        weights = np.stack((self._base, self._correction, self._precision))
+        weights.setflags(write=False)
+        return weights
+
     def standard_error(self, row: np.ndarray) -> float:
         return self.sd * float(np.linalg.norm(self.r_inv.T @ row))
 

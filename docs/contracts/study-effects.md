@@ -131,6 +131,56 @@ By [Gershgorin’s theorem](https://nhigham.com/2022/11/22/what-is-gershgorins-t
 
 Return the bound only for finite matrices, positive residual degrees of freedom, full numerical rank and `ε ≤ 10⁻⁸`. Limit `X` to 32 columns and 200,000 entries. Its column count times the largest integer bit length after clearing denominators must be at most 4,096. An unavailable bound withholds agreement. This check excludes input identity, coefficients, residual variance, stored training leverages, rounding in query evaluation and decisions about support or limits.
 
+### Physical equipment settings
+
+For numeric factors, check the supplied decimal setting in planned units and the
+closed box formed by adding and subtracting each nonnegative half-width. Use one
+fitted execution block across the objective and every active limited response.
+A blocked objective requires an explicit fitted block. Each response uses its
+own indicator row for that block. A limited response missing the block leaves
+the check unresolved.
+
+Use the physical ranges of the contributing runs for each response. A decimal
+outside a range stays outside even when its code rounds to the endpoint.
+
+At each checked point, replay the reported estimate, leverage and one-run bounds
+from the fitted row. Require support and a strict pass in reporting units on every
+limit, including any on the objective. A range uses both two-sided endpoints.
+A single limit uses the corresponding one-sided endpoint. An unknown limit verdict
+fails this requirement.
+
+A violation identifies a physical point, its code and the failed check. A
+nonfinite prediction or disagreement on replay is unresolved.
+
+Enclose the model row over each box using monotone coding, endpoint products and
+the interior minimum of a square. Bound the centered base and QR correction
+separately before adding them. Bound the [numerical zero threshold](#response-origin-and-numerical-precision)
+using the absolute row, taking zero as the minimum magnitude of any column
+that crosses zero. Where the threshold comparison is uncertain, include both
+zero and every possible nonzero mean.
+
+Sum squared projection bounds through the inverse QR factor to bound leverage.
+Widen the centered interval for one new unit, then restore the response origin
+to each endpoint before back-transformation. For the interval arithmetic and
+dot product error bounds see Moore, Kearfott and Cloud,
+[*Introduction to Interval Analysis*](https://doi.org/10.1137/1.9780898717716),
+chapters 2 and 5, and Higham,
+[*Accuracy and Stability of Numerical Algorithms*](https://doi.org/10.1137/1.9780898718027),
+chapter 3. Allow 4(p + 4) times binary64 epsilon times the absolute product sum
+plus an underflow allowance for p columns, covering both reductions. Assume
+gradual underflow and platform math functions accurate to one unit in the last place.
+
+A box passes only when the bounds cover every point or a zero-width box passes
+at its single setting. Bisect in physical units along the axis retaining the
+largest fraction of its original span. Break ties by coded width and keep both
+halves. A failing probe must replay inside the physical box. An inconclusive
+bound after 128 splits returns budget exhaustion. If all coded spans have
+collapsed and the enclosure still overlaps a limit, the result is unresolved.
+
+These checks apply to the fitted coefficients, inverse QR factor, residual SD
+and critical values. The intervals are pointwise. They provide no simultaneous
+or post-selection coverage guarantee.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
