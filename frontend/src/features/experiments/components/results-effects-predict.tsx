@@ -152,6 +152,12 @@ export function EffectsPredict({
     },
   });
   const request = useMutation({
+    mutationKey: [
+      'effects-prediction',
+      effects.experiment_id,
+      response.response_id,
+      effects.record_revision,
+    ],
     onError: (error) => {
       if (isAccessRefusal(error)) onDenied?.();
     },

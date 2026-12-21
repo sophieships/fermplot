@@ -23,7 +23,9 @@ export function runBindingLabel(run: Pick<RunSummary, 'name' | 'id'>): string {
 }
 export function confirmationBindingError(unit: PlannedUnit, run: RunSummary) {
   if (!unit.confirmation_status) return null;
-  if (unit.confirmation_status !== 'awaiting_run')
+  if (unit.confirmation_status === 'closed')
+    return 'This prediction check is closed. Choose a different unit.';
+  if (unit.confirmation_status === 'bound')
     return confirmationBindingRefusals.confirmation_already_bound;
   return run.status === 'draft' && run.experiment_id === null
     ? null

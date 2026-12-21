@@ -186,20 +186,22 @@ afterEach(() => vi.unstubAllGlobals());
 
 async function predict(editable = true) {
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={{ ...experiment, editable }} />);
+  const { rerender } = await renderWithProviders(
+    <StudyEffectsPanel experiment={{ ...experiment, editable }} />
+  );
   const form = within(await screen.findByRole('region', { name: 'Predict at a setting' }));
   await user.selectOptions(form.getByLabelText('Block'), 'B1');
   await user.click(form.getByRole('button', { name: 'Predict' }));
   await form.findByText('Hidden extrapolation.');
-  return user;
+  return { user, rerender };
 }
 
 async function review() {
-  const user = await predict();
+  const { user, rerender } = await predict();
   await user.click(screen.getByRole('button', { name: 'Review confirmation run' }));
   await user.type(screen.getByLabelText('Unit position'), '25');
   await user.type(screen.getByLabelText('Unit label (optional)'), 'Trial A');
-  return user;
+  return { user, rerender };
 }
 
 it('reviews a single named block and retries the exact locked setting after a lost reply', async () => {
@@ -213,7 +215,7 @@ it('reviews a single named block and retries the exact locked setting after a lo
       jsonResponse({ ...receipt, result: { ...receipt.result, record_revision: '9' } })
     );
   const writes = serve({ posts, tag: `W/"experiment:${experiment.id}:8"`, saved: [entry('9')] });
-  const user = await review();
+  const { user } = await review();
   const dialog = screen.getByRole('dialog');
   expect(dialog).toHaveTextContent('30.000000000000000001 °C');
   expect(within(dialog).getByText('B1')).toBeVisible();
@@ -247,9 +249,26 @@ it('reviews a single named block and retries the exact locked setting after a lo
   expect(second.body).toBe(first.body);
 });
 
+it('opens history without another write if the save reply was lost before edits closed', async () => {
+  const writes = serve({
+    posts: () => {
+      throw new TypeError('Disconnected');
+    },
+  });
+  const { user, rerender } = await review();
+  await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
+  await screen.findByRole('button', { name: 'Retry saved request' });
+  rerender(<StudyEffectsPanel experiment={{ ...experiment, editable: false }} />);
+  expect(await screen.findByText('Awaiting result')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent(/save could not be confirmed/i);
+  await user.keyboard('{Escape}');
+  expect(await screen.findByRole('button', { name: 'Saved predictions' })).toBeEnabled();
+  expect(writes).toHaveLength(1);
+});
+
 it('returns focus after canceling and drops the offer when a factor changes', async () => {
   const writes = serve();
-  const user = await review();
+  const { user } = await review();
   await user.keyboard('{Escape}');
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Review confirmation run' })).toHaveFocus()
@@ -303,7 +322,7 @@ it.each([
   [409, 'idempotency_key_mismatch'],
 ] as const)('discards the review after %s %s', async (status, code) => {
   const writes = serve({ posts: () => jsonResponse({ detail: { code } }, { status }) });
-  const user = await review();
+  const { user } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   await user.click(await screen.findByRole('button', { name: 'Close and predict again' }));
   expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
@@ -312,7 +331,7 @@ it.each([
 
 it('withdraws the review and saved checks after access loss', async () => {
   serve({ posts: () => jsonResponse({ detail: { code: 'not_found' } }, { status: 404 }) });
-  const user = await review();
+  const { user } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   expect(await screen.findByText(/check your current workspace access/)).toBeVisible();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -359,6 +378,7 @@ it('keeps original predictions separate for the same setting when the current mo
 it('refreshes the current result and verdict while keeping the original prediction', async () => {
   const saved = [
     entry('8', {
+      original: { ...result, inputs_digest: 'b'.repeat(64) },
       status: 'compared',
       run_id: ids.run,
       analysis_result_id: ids.analysisResult,
@@ -372,6 +392,9 @@ it('refreshes the current result and verdict while keeping the original predicti
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
   const dialog = within(screen.getByRole('dialog'));
+  expect(
+    dialog.getByText('Current model · Two-factor interactions v8 · Plan revision 2')
+  ).toBeVisible();
   expect(dialog.getByText(`Current result ID · ${ids.analysisResult}`)).toBeVisible();
   saved[0] = {
     ...saved[0],

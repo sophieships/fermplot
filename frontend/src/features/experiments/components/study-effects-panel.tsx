@@ -162,7 +162,7 @@ export default function StudyEffectsPanel({
             response.fit && !('kind' in response.fit) && !response.fit.whole_plot_error ? (
               <EffectsPredict
                 key={JSON.stringify([
-                  effects.record_revision,
+                  effects.context_revision,
                   response.response_id,
                   effects.equipment?.[response.response_id]?.inputs_digest,
                   effects.responses.map((item) => [item.response_id, item.inputs_digest]),

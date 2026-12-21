@@ -99,10 +99,11 @@ export function ConfirmationDialog({
     },
   });
   const locked = command.busy || command.uncertain;
-  const history = !offer || !!command.receipt;
+  const checkHistory = command.uncertain && !command.busy && !allowed;
+  const history = !offer || !!command.receipt || checkHistory;
   function close() {
-    if (locked && !command.receipt) setOpen(false);
-    else onDismiss(command.conflict || !!command.receipt);
+    if (locked && !history) setOpen(false);
+    else onDismiss(command.conflict || !!command.receipt || checkHistory);
   }
   function commit() {
     if (!offer?.result.confirmation || !allowed || command.conflict || command.receipt) return;
@@ -150,6 +151,11 @@ export function ConfirmationDialog({
                 : 'Review the planned setting and prediction before creating a validation unit.'}
             </DialogDescription>
           </DialogHeader>
+          {checkHistory && (
+            <p role="alert" className="text-sm">
+              The save could not be confirmed. Check saved predictions before trying again.
+            </p>
+          )}
           {history ? (
             <ConfirmationHistory
               experimentId={experimentId}

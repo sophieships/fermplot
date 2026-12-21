@@ -386,7 +386,7 @@ it('rejects a move when the destination closes after the draft was selected', ()
       ...review,
       units: [{ ...check, confirmation_status: 'closed' }],
     })
-  ).toMatchObject({ ok: false, errors: [expect.stringContaining('cannot accept another run')] });
+  ).toMatchObject({ ok: false, errors: [expect.stringContaining('prediction check is closed')] });
 });
 it('warns before moving a run bound to a prediction check on a later unit page', async () => {
   const outgoing = { ...run(), status: RunStatus.DRAFT, experiment_id: id };

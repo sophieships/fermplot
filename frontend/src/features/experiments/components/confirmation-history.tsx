@@ -164,7 +164,6 @@ function SavedCheck({
             <>
               Current model · {effectsModelLabels[fit.model]} v{fit.model_version} · Plan revision{' '}
               {response.analysis_plan_revision}
-              {response.inputs_digest !== item.original.inputs_digest && ' · Fit inputs changed'}
             </>
           ) : (
             'Current fit unavailable'
