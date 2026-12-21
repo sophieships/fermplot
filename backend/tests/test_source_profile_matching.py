@@ -214,9 +214,7 @@ def test_direct_reuse_requires_unambiguous_series_ids_in_value_headers(
 def test_a_moved_value_uses_the_clock_approved_for_its_new_column(profiling, client):
     headers = profiling.session()
     unread = {"role": "unread", "reason": "other"}
-    layout = document(
-        ["Time (h)", "pH", "Time (h)", "pH"], [HOURS, value(), HOURS, unread]
-    )
+    layout = document(["Time (h)", "pH", "Time (h)", "pH"], [HOURS, value(), HOURS, unread])
     header = b"Time (h),pH,Time (h),pH\n"
     example = _staged(client, headers, "first.csv", header + b"0,7.0,1,6.0\n")
     profile, revision = _approved_revision(client, headers, example, layout)
