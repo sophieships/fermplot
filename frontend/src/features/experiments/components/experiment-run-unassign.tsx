@@ -116,6 +116,9 @@ export function ExperimentRunUnassign({
               void save();
             }}
           >
+            <p className="text-sm">
+              Unassigning a run permanently closes any saved prediction check for its unit.
+            </p>
             <fieldset
               disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
               className="space-y-2"

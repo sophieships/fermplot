@@ -168,6 +168,9 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
               void save();
             }}
           >
+            <p className="text-sm">
+              Moving a run permanently closes any saved prediction check for its original unit.
+            </p>
             <ExperimentWriteAvailability
               reason={unavailable}
               onRetry={() => void capabilities.refresh()}

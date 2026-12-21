@@ -274,6 +274,7 @@ it('requires a reason and recovers an unassignment without creating a second com
       onUnassigned={vi.fn()}
     />
   );
+  expect(screen.getByText(/permanently closes any saved prediction check/)).toBeVisible();
   await user.type(screen.getByLabelText('Reason'), 'Wrong execution assigned during setup');
   await user.click(screen.getByRole('button', { name: 'Unassign run' }));
   await screen.findByText(/result could not be confirmed/);
