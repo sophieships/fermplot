@@ -166,7 +166,8 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
     missing = {row.values for row in snapshot.rows if row.missing} - set(prior)
     original = [row.values for row in snapshot.rows if not row.center]
     warnings = [
-        "Searches can miss better designs. Power assumes independent runs and the stated noise."
+        "Searches can miss better designs. Power assumes independent runs and the stated noise.",
+        "Use numeric coding to reproduce these scores. Effects can default to categories.",
     ]
     if snapshot.categorical_factors:
         names = ", ".join(snapshot.categorical_factors)
