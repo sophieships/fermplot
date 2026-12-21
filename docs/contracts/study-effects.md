@@ -49,6 +49,16 @@ Type II tests project the reduced-model residual onto the augmented model. With 
 
 *Reference cases.* With observations (0, 2) and (2, 4), RSS is 4, residual SD is √2, and the 95% interval for the difference is [−4.08487, 8.08487]. With observations `5 − x² ± 1` at each of −1, 0 and 1, the full quadratic has RSS 6 and residual SD √2. No one-sided upper prediction bound on the nine quarter-step settings passes an upper limit of 6. These results hold after adding 2⁴⁰ to every observation and the limit.
 
+### Selected model terms
+
+The [analysis plan](analysis-plan.md) can restrict the fit to selected factors and, for a two-factor model, a single pair. Keep all selected main effects in design order. Use the same products, squares and Type II tests as for the complete model family. This follows the model hierarchy principle in Montgomery, *Design and Analysis of Experiments*, 8th edition, chapters 6 and 8. Terms chosen after inspecting results are exploratory and need independent confirmation.
+
+Use the original design to identify the layout and factor codings. Check estimability on the selected columns. Only modeled factors contribute margins, cell means, contrasts, interaction grids, omitted-pair diagnostics and canonical analysis. An equivalence target for an excluded factor has no result. Balanced split plots require all active factors (`split_plot_factor_strata`).
+
+Keep complete planned settings for admission, replicate groups, pure error, support and confirmation groups. Named predictions and equipment checks still require every factor. Unmodeled settings can change support without changing the estimate. A subset has no automatic candidate search (`exploratory_model`) or fitted display grid. A supplied equipment grid for a full quadratic must specify every axis, including those outside the model.
+
+*Reference cases.* On the definitive screening designs G and G2, a full quadratic in A, C and D has residual sums of squares 0.0094456 on 3 degrees of freedom and 0.01210517 on 5 degrees of freedom, respectively. In the half fraction with signed columns D = ABC, selecting AB leaves the omitted CD column exactly confounded with AB, with coefficient shift +1.
+
 ### Factor coding and design suggestion
 
 An [analysis plan](analysis-plan.md) can set `effects_model` (`main_effects`, `two_factor_interactions`, or `full_quadratic`) and per-factor `factor_codings` (`number` or `categories`).
@@ -92,9 +102,10 @@ When active factors declare `whole_plot` and `sub_plot` strata in the analysis p
 - **Outlier test:** externally studentized residual `t = r √((ν − 1) / (ν − r²))` where `r = e / (s √(1 − h))` (defined for `h < 1 − 10⁻⁹`), reporting the maximum `|t|` with Bonferroni-adjusted `p = min(1, m · p)` over `m` units with defined residuals. Flagged units remain in the fit.
 - **Zero residual variance:** the read reports null `F` and no standardized residuals under the [numerical precision convention](#response-origin-and-numerical-precision).
 - **Estimated marginal means:** cell means, interaction means, and factor margins average over all other factors and blocks with equal grid weight, following [Searle, Speed, and Milliken (1980)](https://doi.org/10.1080/00031305.1980.10483031). On the `log` scale, means back-transform to geometric means and contrasts back-transform to ratios.
-- **Omitted interaction aliases:** main-effects fits report signed Pearson `r` (ignoring `|r| ≤ 10⁻¹²`) between omitted two-factor interaction columns and main-effect columns, plus exact aliases among omitted interactions. The read identifies which units contributed to each response. When that set differs from the admitted plan, it also reports the planned diagnostics.
+- **Omitted interaction aliases:** main-effects and single-pair fits report signed Pearson `r` (ignoring `|r| ≤ 10⁻¹²`) between omitted interaction columns and retained main-effect and interaction columns, plus exact aliases among omitted interactions. The read identifies which units contributed to each response. When that set differs from the admitted plan, it also reports the planned diagnostics.
 - **Conditional aliasing:** for model columns X (including intercept and blocks) and omitted interaction columns Z, the alias matrix solves XH ≈ Z by least squares. Each coefficient of H gives the change in a fitted coefficient per unit of omitted interaction on the model scale. See Montgomery, *Design and Analysis of Experiments*, 8th edition, Chapter 8 (alias structure).
   - Retain numeric codes and block indicators. For each of the K − 1 nonreference levels of a categorical factor use K times its indicator minus one, giving ±1 for two levels. Use the same columns for X and the products in Z. A categorical level comparison with the first level shifts by K times its row of H per unit of omitted coefficient. These contrasts leave the fitted regression unchanged.
+  - Include the selected pair’s products in X and exclude them from Z. A shift of a fitted interaction names its second factor in `second_factor` and any categorical level of that factor in `second_level`.
   - A singular value at or below the largest times machine epsilon times the larger dimension prevents a unique projection. Report exact confounding when the residual norm is at most 10⁻¹² times the omitted column norm.
 - **Interpretation:** a zero pairwise correlation does not preclude a shift. In a 12-run Plackett–Burman design using the first eight factors, omitting responses 4 and 11 can leave r = 0 and a shift of −1/3 for the third coefficient from the second-by-third interaction.
 
@@ -276,7 +287,7 @@ including an earlier tie, prevents declaring the choice optimal. Only a complete
 
 ## Refusals and scope exclusions
 
-Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
+Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `model_factor_unavailable`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `comparison_family_too_large`.
 
 Named predictions use the same fitted inputs and input digest as the corresponding Effects response. The prepared byte limit applies to the data prepared for that request. The prediction omits the display grid and skips the candidate search when its result cannot affect the input digest.
 

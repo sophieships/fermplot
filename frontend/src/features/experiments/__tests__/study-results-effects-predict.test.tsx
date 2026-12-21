@@ -293,3 +293,19 @@ it('marks extrapolation when the prediction bounds alone would pass', async () =
   expect(results.getByText('Hidden extrapolation.')).toBeVisible();
   expect(results.getByText(/Outside model support.*5.5 to 8.2 g\/L/)).toBeVisible();
 });
+
+it('offers every planned level when a categorical factor has no fitted margin', async () => {
+  const [response] = effectsPayload.responses;
+  const fit = structuredClone(response.fit!);
+  fit.margins = fit.margins.filter((item) => item.factor !== 'IPTG');
+  const fetchMock = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'IPTG' }), '0.5');
+  await user.click(screen.getByRole('button', { name: 'Predict' }));
+  const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
+  expect(url.searchParams.getAll('setting')).toContain('ffffffff-1111-4222-8333-555555555552:0.5');
+});

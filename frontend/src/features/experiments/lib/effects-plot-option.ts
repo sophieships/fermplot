@@ -7,6 +7,7 @@ import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
+import { factorLevels, modeledFactors } from './effects-display';
 import { coincidentPointOffset, plotExtent } from './factor-plot';
 
 const PREDICTED = 'Predicted, not run';
@@ -45,9 +46,7 @@ function factorAxis(fit: EffectsFit, factor: string): FactorAxis {
   const unit = numeric ? formatUnitSymbol(fit.numeric_factor_units[factor]) : null;
   return {
     label: unit ? `${factor} (${unit})` : factor,
-    levels: fit.margins.flatMap((margin) =>
-      margin.factor === factor && margin.level !== null ? [margin.level] : []
-    ),
+    levels: factorLevels(fit, factor),
     numeric,
     unit,
   };
@@ -459,7 +458,7 @@ export function mainEffectPlot(
 
 export function interactionPlots(fit: EffectsFit, unit: string | undefined, theme: ChartTheme) {
   const pairs = [...fit.interaction_means];
-  const categorical = fit.factors.filter(
+  const categorical = modeledFactors(fit).filter(
     (factor) => fit.factor_coding[factor].kind === 'categorical'
   );
   if (categorical.length === 2)

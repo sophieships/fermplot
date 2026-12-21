@@ -22,7 +22,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import RetainedAccounting, RetainedScalarResult
 from app.services.effects.fit.result import Scale
-from app.services.effects.retained.read import EffectsPlan, EffectsScale
+from app.services.effects.retained.provenance import EffectsPlan, EffectsScale
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, Outcome, ReasonCode
 
 EFFECTS_PLAN = EffectsPlan(

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useId, useState } from 'react';
+import { lazy, Suspense, useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import type { AnalysisPlanRevision } from '@/lib/api/endpoints/experiment-analysis-plan';
@@ -15,19 +15,21 @@ import {
   factorCodingLabels,
   factorCodingSuggestionLabel,
   firstUseLabel,
+  modelSelectionLabel,
   type PlanResponse,
   planChangeLabel,
   planResponseLabel,
   primaryQuestionLabels,
   responseLimitLabel,
 } from '../lib/analysis-plan-display';
-import { AnalysisPlanRevisionDialog } from './analysis-plan-revision-dialog';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
 
 function controlTone(control: AnalysisPlanRevision['control']) {
   if (control?.status === 'ambiguous') return 'text-warning';
   return control?.status === 'identified' ? undefined : 'text-muted-foreground';
 }
+
+const AnalysisPlanRevisionDialog = lazy(() => import('./analysis-plan-revision-dialog'));
 
 function RevisionEntry({
   revision,
@@ -124,14 +126,10 @@ export function DesignAnalysisPlanPanel({
   const snapshot = query.error ? undefined : query.data;
   const plan = snapshot?.data;
   const current = plan?.current;
-  const factorNames = new Map([
-    ...(plan?.effects_factor_coding_suggestions.map(
-      ({ factor_id, name }) => [factor_id, name] as const
-    ) ?? []),
-    ...(plan?.equivalence_factors.map(({ id, name }) => [id, name] as const) ?? []),
-  ]);
+  const factorNames = new Map(plan?.model_factors.map(({ id, name }) => [id, name]));
   const responses = new Map(plan?.response_options.map((item) => [item.id, item]));
   const limits = current?.document.response_limits ?? [];
+  const selection = current && modelSelectionLabel(current.document, factorNames);
   const availableVersion =
     plan && current && plan.current_convention_version > current.convention_version
       ? plan.current_convention_version
@@ -149,22 +147,29 @@ export function DesignAnalysisPlanPanel({
             </Badge>
           )}
         </div>
-        <AnalysisPlanRevisionDialog
-          experimentId={experimentId}
-          target={
-            snapshot && current && !readOnlyReason && !query.isPlaceholderData && !query.isFetching
-              ? {
-                  etag: snapshot.etag,
-                  document: current.document,
-                  availableVersion,
-                  effectsSuggestion: plan.effects_model_suggestion,
-                  codingSuggestions: plan.effects_factor_coding_suggestions,
-                  equivalence_factors: plan.equivalence_factors,
-                  response_options: plan.response_options,
-                }
-              : undefined
-          }
-        />
+        <Suspense>
+          <AnalysisPlanRevisionDialog
+            experimentId={experimentId}
+            target={
+              snapshot &&
+              current &&
+              !readOnlyReason &&
+              !query.isPlaceholderData &&
+              !query.isFetching
+                ? {
+                    etag: snapshot.etag,
+                    document: current.document,
+                    factors: plan.model_factors,
+                    availableVersion,
+                    effectsSuggestion: plan.effects_model_suggestion,
+                    codingSuggestions: plan.effects_factor_coding_suggestions,
+                    equivalence_factors: plan.equivalence_factors,
+                    response_options: plan.response_options,
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
       </div>
       {isAccessRefusal(query.error) ? (
         <DesignUnavailable />
@@ -195,6 +200,7 @@ export function DesignAnalysisPlanPanel({
                 {current.document.effects_model
                   ? effectsModelLabels[current.document.effects_model]
                   : effectsSuggestionLabel(plan.effects_model_suggestion)}
+                {selection && <div className="wrap-anywhere">{selection}</div>}
               </dd>
             </div>
             <div>

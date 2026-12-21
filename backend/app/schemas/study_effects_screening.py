@@ -38,12 +38,18 @@ class EffectsAliasShift(ClosedStrict):
 
     factor: Annotated[str | None, _ALIAS]
     level: Annotated[str | None, _ALIAS]
+    second_factor: Annotated[str | None, _ALIAS] = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    second_level: Annotated[str | None, _ALIAS] = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     coefficient: Annotated[FiniteFloat, _ALIAS]
     correlation: Annotated[FiniteFloat | None, _ALIAS]
 
 
 class EffectsAliasProjection(ClosedStrict):
-    """One omitted column projected onto the intercept, blocks and main effects."""
+    """One omitted column projected onto the fitted model, including intercept and blocks."""
 
     levels: Annotated[list[str | None], _ALIAS] = Field(min_length=2, max_length=2)
     exactly_confounded: Annotated[bool, _ALIAS]
@@ -60,7 +66,7 @@ class EffectsAliasDiagnostics(ClosedStrict):
 
 
 class EffectsOmittedInteraction(EffectsAliasDiagnostics):
-    """A two-factor interaction assumed absent from a main-effects fit."""
+    """A two-factor interaction assumed absent from the fit."""
 
     factors: Annotated[
         list[str], NotAChoice("Reports a value or identifier from the fitted model.")

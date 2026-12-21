@@ -76,6 +76,8 @@ def revision_capture_scope(
     if (
         same_convention
         and before.effects_model == after.effects_model
+        and before.model_factor_ids == after.model_factor_ids
+        and before.interaction_factor_ids == after.interaction_factor_ids
         and before.factor_codings == after.factor_codings
         and before.factor_strata == after.factor_strata
         and before.constrain_candidates == after.constrain_candidates

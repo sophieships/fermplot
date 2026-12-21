@@ -1122,6 +1122,27 @@
         "title": "AnalysisPlanFactorCoding",
         "type": "object"
       },
+      "AnalysisPlanFactorOption": {
+        "additionalProperties": false,
+        "description": "An active design factor available for plan declarations.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AnalysisPlanFactorOption",
+        "type": "object"
+      },
       "AnalysisPlanFactorStratum": {
         "additionalProperties": false,
         "description": "The randomization stratum authored for one factor identity.",
@@ -1217,6 +1238,13 @@
             "title": "Missing Declarations",
             "type": "array"
           },
+          "model_factors": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorOption"
+            },
+            "title": "Model Factors",
+            "type": "array"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
@@ -1246,6 +1274,7 @@
           "missing_declarations",
           "effects_model_suggestion",
           "effects_factor_coding_suggestions",
+          "model_factors",
           "equivalence_factors",
           "response_options",
           "revisions",
@@ -1607,6 +1636,24 @@
               "$ref": "#/components/schemas/AnalysisPlanFactorStratum"
             },
             "title": "Factor Strata",
+            "type": "array"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Model Factor Ids",
             "type": "array"
           },
           "primary_question": {
@@ -11223,7 +11270,7 @@
       },
       "EffectsAliasProjection": {
         "additionalProperties": false,
-        "description": "One omitted column projected onto the intercept, blocks and main effects.",
+        "description": "One omitted column projected onto the fitted model, including intercept and blocks.",
         "properties": {
           "exactly_confounded": {
             "title": "Exactly Confounded",
@@ -11301,6 +11348,28 @@
               }
             ],
             "title": "Level"
+          },
+          "second_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Factor"
+          },
+          "second_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Level"
           }
         },
         "required": [
@@ -11649,7 +11718,8 @@
               "limited_response_not_fitted",
               "no_feasible_setting",
               "prediction_interval_too_wide",
-              "split_plot_candidate_search"
+              "split_plot_candidate_search",
+              "exploratory_model"
             ],
             "title": "Reason",
             "type": "string"
@@ -13420,7 +13490,7 @@
       },
       "EffectsOmittedInteraction": {
         "additionalProperties": false,
-        "description": "A two-factor interaction assumed absent from a main-effects fit.",
+        "description": "A two-factor interaction assumed absent from the fit.",
         "properties": {
           "aliases": {
             "items": {
@@ -13664,6 +13734,7 @@
               {
                 "enum": [
                   "analysis_plan_missing",
+                  "model_factor_unavailable",
                   "no_factors",
                   "replicate_group_inconsistent",
                   "factor_units_differ",
@@ -13804,6 +13875,7 @@
           "reason": {
             "enum": [
               "analysis_plan_missing",
+              "model_factor_unavailable",
               "no_factors",
               "replicate_group_inconsistent",
               "factor_units_differ",
@@ -47564,6 +47636,22 @@
             "title": "Factor Ids",
             "type": "object"
           },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Model Factor Ids",
+            "type": "array"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "integer"
@@ -65325,6 +65413,8 @@
                                       "analysis_plan_duplicate_factor_coding",
                                       "analysis_plan_duplicate_factor_stratum",
                                       "analysis_plan_equivalence_target_invalid",
+                                      "analysis_plan_model_factors_invalid",
+                                      "analysis_plan_model_reason_required",
                                       "analysis_plan_number_coding_invalid",
                                       "analysis_plan_response_limit_invalid",
                                       "analysis_plan_retired_response_declaration",
@@ -65392,6 +65482,54 @@
                           "properties": {
                             "code": {
                               "const": "analysis_plan_duplicate_factor_stratum",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_model_reason_required",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_model_factors_invalid",
                               "type": "string"
                             },
                             "message": {

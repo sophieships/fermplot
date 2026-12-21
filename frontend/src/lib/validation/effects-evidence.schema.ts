@@ -122,6 +122,8 @@ const aliases = z.strictObject({
           z.strictObject({
             factor: label,
             level: label,
+            second_factor: label.optional(),
+            second_level: label.optional(),
             coefficient: number,
             correlation: number.nullable(),
           })
@@ -292,6 +294,7 @@ const fit = z.strictObject({
         'no_feasible_setting',
         'prediction_interval_too_wide',
         'split_plot_candidate_search',
+        'exploratory_model',
       ]),
       response_labels: labels,
       limited_response_ids: z.array(UuidSchema).optional(),
@@ -370,6 +373,7 @@ const choice = z.strictObject({
 const refusal = z.strictObject({
   reason: z.enum([
     'analysis_plan_missing',
+    'model_factor_unavailable',
     'no_factors',
     'replicate_group_inconsistent',
     'factor_units_differ',

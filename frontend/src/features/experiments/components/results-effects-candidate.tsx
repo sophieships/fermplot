@@ -127,6 +127,8 @@ function searchMessage({
       return ['Give unlabeled runs a block label to predict one new run.', failedSearch]
         .filter(Boolean)
         .join(' ');
+    case 'exploratory_model':
+      return 'Automatic candidate search requires all factors in the model.';
     case 'split_plot_candidate_search':
       return 'Candidate search is unavailable for split plots.';
     case 'limited_response_not_fitted':

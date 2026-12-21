@@ -6,7 +6,8 @@ from operator import attrgetter
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by, array
 from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
@@ -16,6 +17,7 @@ from app.core.study_levels import FactorCoding
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
     ExperimentAnalysisPlanFactorCoding,
+    ExperimentAnalysisPlanInteraction,
     ExperimentAnalysisPlanRevision,
 )
 from app.models.domain import (
@@ -25,7 +27,7 @@ from app.models.domain import (
 )
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, AnalysisPlanV1
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, PreparedUnit
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_effects_prediction import EffectsPredictionRead
@@ -35,13 +37,9 @@ from app.services.analysis_plan_equivalence import planned_study_units
 from app.services.analysis_plans import current_analysis_plan
 from app.services.effects.fit import EffectsPredictor, Scale, StudyUnit, named_prediction
 from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.provenance import EffectsPlan, EffectsScale
 from app.services.effects.retained.queries import active_factors, planned_unit_symbols
-from app.services.effects.retained.read import (
-    EffectsPlan,
-    EffectsPurpose,
-    EffectsScale,
-    study_effects,
-)
+from app.services.effects.retained.read import EffectsPurpose, study_effects
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_study
 
@@ -78,30 +76,53 @@ class FittedEffects:
 
 
 def _model_origin(
-    db: Session, revision: ExperimentAnalysisPlanRevision, model: EffectsModel
-) -> PersonOrigin:
+    db: Session, revision: ExperimentAnalysisPlanRevision, document: AnalysisPlanV1
+) -> PersonOrigin | None:
+    selected, pair = document.model_factor_ids, document.interaction_factor_ids
+    if not (document.effects_model or selected or pair):
+        return None
     row = ExperimentAnalysisPlanRevision
+    coding = ExperimentAnalysisPlanFactorCoding
+    interaction = ExperimentAnalysisPlanInteraction
     scope = (row.workspace_id == revision.workspace_id, row.experiment_id == revision.experiment_id)
+    factors = (
+        select(func.array_agg(aggregate_order_by(coding.factor_id, coding.factor_id)))
+        .where(coding.plan_revision_id == row.id, coding.model_factor)
+        .correlate(row)
+    )
+    selected_pair = (
+        select(array([interaction.first_factor_id, interaction.second_factor_id]))
+        .where(interaction.plan_revision_id == row.id)
+        .correlate(row)
+    )
     previous = (
         select(func.max(row.revision))
         .where(
             *scope,
             row.revision < revision.revision,
-            row.document["effects_model"].astext.is_distinct_from(model),
+            or_(
+                row.document["effects_model"].astext.is_distinct_from(document.effects_model),
+                factors.scalar_subquery().is_distinct_from(selected or None),
+                selected_pair.scalar_subquery().is_distinct_from(pair or None),
+            ),
         )
         .scalar_subquery()
     )
-    change = db.scalars(
-        select(ExperimentChange)
+    change, authored_revision = db.execute(
+        select(ExperimentChange, row.revision)
+        .select_from(ExperimentChange)
         .join(row, row.change_id == ExperimentChange.id)
         .where(*scope, row.revision > func.coalesce(previous, 0), row.revision <= revision.revision)
         .order_by(row.revision)
         .limit(1)
     ).one()
     assert change.actor_principal_id is not None
-    return person_origin(
+    origin = person_origin(
         change.actor_name, change.actor_principal_id, change.created_at, "experiment"
     )
+    if selected or pair:
+        return origin.model_copy(update={"analysis_plan_revision": authored_revision})
+    return origin
 
 
 def _factor_coding_origins(
@@ -218,7 +239,7 @@ def load_effects_inputs(
             pinned.version,
             AnalysisConventionsV1.model_validate(pinned.document),
             model,
-            _model_origin(db, revision, model) if model is not None else None,
+            _model_origin(db, revision, document),
             _factor_coding_origins(db, revision),
             tuple(
                 sorted(
@@ -242,6 +263,8 @@ def load_effects_inputs(
             },
             constrain_candidates=document.constrain_candidates,
             factor_strata={item.factor_id: item.stratum for item in document.factor_strata},
+            model_factor_ids=tuple(document.model_factor_ids),
+            interaction_factor_ids=tuple(document.interaction_factor_ids),
         )
     requested = selection.response_ids
     ids = requested or list(scales)

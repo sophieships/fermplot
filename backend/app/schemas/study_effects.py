@@ -42,6 +42,7 @@ EffectsExclusion = Literal[
 ]
 EffectsRefusalReason = Literal[
     "analysis_plan_missing",
+    "model_factor_unavailable",
     "no_factors",
     "replicate_group_inconsistent",
     "factor_units_differ",
@@ -448,6 +449,10 @@ class StudyEffectsRead(ClosedStrict):
     model_version: int
     active_responses: int = Field(ge=0)
     factor_ids: dict[str, UUID]
+    model_factor_ids: list[UUID] = Field(default_factory=list, exclude_if=lambda value: not value)
+    interaction_factor_ids: list[UUID] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     responses: list[ResponseEffects]
     equipment: dict[UUID, EffectsEquipmentInputs] = Field(
         default_factory=dict, exclude_if=lambda value: not value

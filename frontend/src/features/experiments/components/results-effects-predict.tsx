@@ -14,7 +14,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
-import { percent } from '../lib/effects-display';
+import { factorLevels, percent } from '../lib/effects-display';
 import {
   boundsText,
   EffectsCandidates,
@@ -273,15 +273,11 @@ export function EffectsPredict({
                     <>
                       <Label htmlFor={inputId}>{factor}</Label>
                       <select id={inputId} name={field} className={designSelectClass}>
-                        {fit.margins.map(
-                          ({ factor: name, level }) =>
-                            name === factor &&
-                            level !== null && (
-                              <option key={level} value={level}>
-                                {level}
-                              </option>
-                            )
-                        )}
+                        {factorLevels(fit, factor).map((level) => (
+                          <option key={level} value={level}>
+                            {level}
+                          </option>
+                        ))}
                       </select>
                     </>
                   )}

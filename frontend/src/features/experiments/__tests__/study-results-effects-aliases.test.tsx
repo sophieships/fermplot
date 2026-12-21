@@ -68,3 +68,32 @@ it('labels the scale and relates centered coefficient shifts to level comparison
   expect(screen.getByText(/Two-level comparison .* 2 × coefficient shift/)).toBeVisible();
   expect(screen.getByText(/Shift vs first level = K × coefficient shift/)).toBeVisible();
 });
+
+it('retains both factor names and levels in a shift of a selected interaction', () => {
+  const response = structuredClone(effectsPayload.responses[0]);
+  response.fit!.omitted_interactions = [
+    {
+      factors: ['Dose', 'Time'],
+      aliases: [],
+      projections: [
+        {
+          levels: [null, null],
+          exactly_confounded: true,
+          shifts: [
+            {
+              factor: 'Feed',
+              level: 'High',
+              second_factor: 'pH',
+              second_level: null,
+              correlation: 1,
+              coefficient: 1,
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const retained = EffectsEvidenceSchema.parse(response);
+  render(<OmittedInteractions fit={retained.fit!} />);
+  expect(screen.getByRole('row', { name: 'Feed (High) × pH (linear) 1 1' })).toBeVisible();
+});

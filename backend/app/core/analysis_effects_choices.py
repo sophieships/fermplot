@@ -242,6 +242,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         facts=("design_blocks_and_factors", "design_levels", "factor_kinds"),
         schema_paths=(
             "AnalysisPlanV1.effects_model",
+            "AnalysisPlanV1.model_factor_ids",
+            "AnalysisPlanV1.interaction_factor_ids",
             "AnalysisPlanRead.effects_model_suggestion.model",
             "AnalysisPlanRead.effects_model_suggestion.reason",
             "EffectsFit.model",

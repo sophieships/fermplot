@@ -46,19 +46,23 @@ function AliasFindings({
                   </tr>
                 </thead>
                 <tbody>
-                  {shifts.map(({ factor, level, correlation, coefficient }) => (
-                    <tr key={JSON.stringify([factor, level])}>
-                      <th scope="row" className="py-1 text-left font-normal">
-                        {factor == null
-                          ? level == null
-                            ? 'Intercept'
-                            : `Block (${level})`
-                          : columnLabel([factor], [level])}
-                      </th>
-                      <td className="px-2 font-mono">{formatMeasurementValue(correlation)}</td>
-                      <td className="font-mono">{formatMeasurementValue(coefficient)}</td>
-                    </tr>
-                  ))}
+                  {shifts.map(
+                    ({ factor, level, second_factor, second_level, correlation, coefficient }) => (
+                      <tr key={JSON.stringify([factor, level, second_factor, second_level])}>
+                        <th scope="row" className="py-1 text-left font-normal">
+                          {factor == null
+                            ? level == null
+                              ? 'Intercept'
+                              : `Block (${level})`
+                            : second_factor != null
+                              ? columnLabel([factor, second_factor], [level, second_level ?? null])
+                              : columnLabel([factor], [level])}
+                        </th>
+                        <td className="px-2 font-mono">{formatMeasurementValue(correlation)}</td>
+                        <td className="font-mono">{formatMeasurementValue(coefficient)}</td>
+                      </tr>
+                    )
+                  )}
                 </tbody>
               </table>
             ) : (

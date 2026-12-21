@@ -95,6 +95,8 @@ def preview_control(
             coded_refusal("analysis_plan_correction_evidence_required"),
             coded_refusal("analysis_plan_duplicate_factor_coding", message=TEXT),
             coded_refusal("analysis_plan_duplicate_factor_stratum", message=TEXT),
+            coded_refusal("analysis_plan_model_reason_required", message=TEXT),
+            coded_refusal("analysis_plan_model_factors_invalid", message=TEXT),
             coded_refusal("analysis_plan_number_coding_invalid", factor_id=TEXT, message=TEXT),
             coded_refusal(
                 "analysis_plan_equivalence_target_invalid",

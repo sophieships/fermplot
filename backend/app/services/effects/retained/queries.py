@@ -99,6 +99,11 @@ def read_effects_suggestions(
             requested,
             codings,
             planned_units=planned,
+            model_factor_ids=(
+                [item.factor_id for item in revision.factor_codings if item.model_factor]
+                if revision is not None
+                else []
+            ),
         )
     return model, [
         EffectsFactorCodingSuggestion(

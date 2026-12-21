@@ -206,6 +206,8 @@ class EffectsDesign:
         interactions: bool = True,
         quadratic: bool = False,
         factorial_levels: Mapping[str, tuple[str, str]] | None = None,
+        model_factors: Collection[str] = (),
+        interaction_factors: Collection[str] = (),
     ) -> None:
         labels = {block for block, _ in planned}
         unblocked: tuple[Level, ...] = (None,) if None in labels else ()
@@ -236,12 +238,18 @@ class EffectsDesign:
                 self.coding[name] = EffectsCategoricalCoding(kind="categorical")
         indices = range(self.offset, len(self.variables))
         self.categorical = tuple(i for i in indices if i not in self.codes)
+        modeled = [i for i in indices if not model_factors or self.factor(i) in model_factors]
         self.terms: list[tuple[int, ...]] = [(0,)] if self.blocked else []
-        self.terms += [(index,) for index in indices]
+        self.terms += [(index,) for index in modeled]
         if interactions:
-            self.terms += combinations(indices, 2)
+            paired = [
+                i
+                for i in modeled
+                if not interaction_factors or self.factor(i) in interaction_factors
+            ]
+            self.terms += combinations(paired, 2)
         if quadratic:
-            self.terms += [(index, index) for index in self.codes]
+            self.terms += [(index, index) for index in modeled if index in self.codes]
         self.powers = [Counter(term) for term in self.terms]
         self.ends, end = [], 1
         for term in self.terms:

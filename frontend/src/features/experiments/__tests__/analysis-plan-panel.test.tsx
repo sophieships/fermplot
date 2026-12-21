@@ -81,7 +81,7 @@ it('flags a missing primary question in the section header', async () => {
 
   expect(await screen.findByText('Primary question not set')).toBeVisible();
   expect(screen.getByText('Not set')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Revise' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: 'Revise' })).toBeEnabled();
 });
 
 it.each([

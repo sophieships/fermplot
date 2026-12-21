@@ -102,6 +102,8 @@ const fieldLabels: Record<string, string> = {
   '/convention_version': 'Convention version',
   '/document/constrain_candidates': 'Constrain candidates by response limits',
   '/document/effects_model': 'Effects model',
+  '/document/model_factor_ids': 'Model factors',
+  '/document/interaction_factor_ids': 'Selected interaction',
   '/document/equivalence_targets': 'Equivalence targets',
   '/document/factor_strata': 'Factor strata',
   '/document/factor_codings': 'Factor coding',
@@ -109,6 +111,19 @@ const fieldLabels: Record<string, string> = {
   '/document/response_limits': 'Response limits',
   '/document/schema_version': 'Schema version',
 };
+
+export function modelSelectionLabel(
+  {
+    model_factor_ids,
+    interaction_factor_ids,
+  }: Pick<components['schemas']['AnalysisPlanV1'], 'model_factor_ids' | 'interaction_factor_ids'>,
+  names: ReadonlyMap<string, string>
+) {
+  const name = (id: string) => names.get(id) ?? id;
+  return [model_factor_ids?.map(name).join(', '), interaction_factor_ids?.map(name).join(' × ')]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 function changeValue(path: string, value: unknown): string {
   if (value == null) return primaryQuestionLabels[''];
@@ -170,6 +185,14 @@ export function planChangeLabel(
 ) {
   function label(value: unknown) {
     if (path === '/control') return controlLabel(historyControl.parse(value));
+    if (path === '/document/model_factor_ids' || path === '/document/interaction_factor_ids') {
+      const ids = z.array(z.string()).safeParse(value);
+      const pair = path === '/document/interaction_factor_ids';
+      if (ids.success && ids.data.length) {
+        return ids.data.map((id) => factorNames.get(id) ?? id).join(pair ? ' × ' : ', ');
+      }
+      return pair ? 'No selected pair' : 'All factors';
+    }
     if (path === '/document/response_limits') {
       const parsed = historyLimits.safeParse(value);
       if (parsed.success) {

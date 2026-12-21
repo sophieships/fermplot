@@ -3,7 +3,7 @@
 import math
 from collections import defaultdict
 from fractions import Fraction
-from itertools import combinations
+from itertools import combinations, product
 
 import numpy as np
 
@@ -18,6 +18,8 @@ from app.schemas.study_effects_screening import (
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.matrix import design_matrix
 from app.services.effects.fit.ols import ROUNDING
+
+type _Column = tuple[list[str], list[Level]]
 
 
 def _normalize(matrix: np.ndarray) -> np.ndarray:
@@ -38,9 +40,9 @@ def _numeric_contrast(
 class _Projection:
     """Project omitted columns on the full-rank coded model using one factorization."""
 
-    def __init__(self, matrix: np.ndarray, columns: list[tuple[Level, Level]]) -> None:
+    def __init__(self, matrix: np.ndarray, columns: list[_Column]) -> None:
         self.columns = columns
-        self.first = next(i for i, (factor, _) in enumerate(columns) if factor is not None)
+        self.first = next(i for i, (factors, _) in enumerate(columns) if factors)
         self.u, s, vt = np.linalg.svd(matrix, full_matrices=False)
         cutoff = s[0] * max(matrix.shape) * np.finfo(float).eps
         full_rank = len(s) == matrix.shape[1] and s[-1] > cutoff
@@ -62,15 +64,17 @@ class _Projection:
         residual = coded - self.u @ (self.u.T @ coded)
         shifts = []
         for index in np.flatnonzero(report):
-            factor, level = self.columns[index]
+            factors, column_levels = self.columns[index]
             shifts.append(
                 EffectsAliasShift(
-                    factor=factor,
-                    level=level,
+                    factor=factors[0] if factors else None,
+                    level=column_levels[0],
+                    second_factor=factors[1] if len(factors) == 2 else None,
+                    second_level=column_levels[1] if len(factors) == 2 else None,
                     coefficient=float(coefficients[index]),
                     correlation=(
                         float(correlations[index - self.first])
-                        if factor is not None and correlations is not None
+                        if factors and correlations is not None
                         else None
                     ),
                 )
@@ -90,9 +94,9 @@ def _diagnostics(
     """Compute correlations and shifts in the same centered factor coordinates."""
     x = design_matrix(design, cells) if matrix is None else matrix
     exact, contrasts, labels = [], [], []
-    columns: list[tuple[Level, Level]] = [(None, None)]
+    columns: list[_Column] = [([], [None])]
     if design.blocked:
-        columns.extend((None, level) for level in design.variables[0][1:])
+        columns.extend(([], [level]) for level in design.variables[0][1:])
     intercept_and_blocks = x[:, : len(columns)]
     for index, name in enumerate(design.factors, start=design.offset):
         coding = design.coding[name]
@@ -108,20 +112,31 @@ def _diagnostics(
             exact.append(indicators)
             contrasts.append(indicators)
             labels.append(values[1:])
-        columns.extend((name, level) for level in labels[-1])
+        columns.extend(([name], [level]) for level in labels[-1])
+    included = set()
+    for term in design.terms:
+        if len(term) == 2:
+            a, b = (v - design.offset for v in term)
+            included.add((a, b))
+            names = list(design.names(term))
+            columns.extend((names, list(levels)) for levels in product(labels[a], labels[b]))
+            pair_columns = contrasts[a][:, :, None] * contrasts[b][:, None, :]
+            contrasts.append(pair_columns.reshape(len(x), -1))
     model = np.column_stack([intercept_and_blocks, *contrasts])
     projection = _Projection(model, columns)
-    main = _normalize(model[:, projection.first :])
+    fitted = _normalize(model[:, projection.first :])
     groups: dict[tuple[int, ...], list[tuple[tuple[str, str], list[Level], int]]] = defaultdict(
         list
     )
     results: dict[tuple[str, str], EffectsAliasDiagnostics] = {}
     for a, b in combinations(range(len(design.factors)), 2):
+        if (a, b) in included:
+            continue
         names = (design.factors[a], design.factors[b])
         interaction = results[names] = EffectsAliasDiagnostics(aliases=[])
         for i, level_a in enumerate(labels[a]):
             products = contrasts[a][:, i, None] * contrasts[b]
-            correlations = main.T @ _normalize(products)
+            correlations = fitted.T @ _normalize(products)
             correlations[np.abs(correlations) <= ROUNDING] = 0
             full = np.abs(correlations) >= 1 - ROUNDING
             correlations[full] = np.sign(correlations[full])
@@ -129,13 +144,12 @@ def _diagnostics(
             for j, level_b in enumerate(labels[b]):
                 pair = [level_a, level_b]
                 for index in np.flatnonzero(correlations[:, j]):
-                    name, level = columns[projection.first + index]
-                    assert name is not None
+                    with_factors, with_levels = columns[projection.first + index]
                     interaction.aliases.append(
                         EffectsAlias(
                             levels=pair,
-                            with_factors=[name],
-                            with_levels=[level],
+                            with_factors=with_factors,
+                            with_levels=with_levels,
                             correlation=float(correlations[index, j]),
                             kind="full" if full[index, j] else "partial",
                         )

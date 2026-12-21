@@ -19,7 +19,8 @@ from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.planning_fixtures import _counts
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_study_effects_prediction_api import _effects
+from tests.test_study_effects_confirmations_api import _confirm
+from tests.test_study_effects_prediction_api import _effects, _prediction
 from tests.test_study_effects_split_plot_api import split_plot as split_plot
 
 pytestmark = pytest.mark.integration
@@ -265,3 +266,58 @@ def _assert_unavailable(study):
         },
     }
     assert _post(study, body, 422)["detail"]["code"] == "effects_equipment_unavailable"
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("study", [("box-behnken", "minimize")], indirect=True)
+def test_subset_predicts_at_complete_confirmation_and_equipment_settings(study, scalar_fixture):
+    refresh_effects_reference(study, "F")
+    _confirm(
+        study,
+        scalar_fixture.root,
+        [
+            (("1.95", "0.35", "3.75"), 5),
+            (("1.95", "1.25", "3.75"), 6),
+        ],
+    )
+    before = _effects(study)
+    ids = before["factor_ids"]
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {
+            "document": {
+                "schema_version": 1,
+                "effects_model": "full_quadratic",
+                "model_factor_ids": [ids["C"], ids["A"]],
+            },
+            "reason": "Check curvature in A and C",
+        },
+    )
+    effects = _effects(study)
+    [response] = effects["responses"]
+    fit = response["fit"]
+    assert fit["candidate_refusal"]["reason"] == "exploratory_model"
+    assert not fit.get("candidates")
+    assert fit["residual_df"] == 9
+    assert {group["natural"]["B"] for group in fit["confirmations"]} == {"0.35", "1.25"}
+    point = {"A": "1.95", "B": "0.35", "C": "3.75"}
+    predicted = _prediction(study, effects, point)["prediction"]
+    assert predicted["support"]["status"] == "tested"
+    assert (
+        _prediction(study, effects, {**point, "B": "3"})["prediction"]["support"]["status"]
+        == "outside_range"
+    )
+    for group in fit["confirmations"]:
+        assert group["prediction"]["estimate"] == pytest.approx(predicted["estimate"])
+        assert group["prediction"]["interval"] == pytest.approx(predicted["prediction"])
+    setting = _setting(effects, A=("1.95", "0"), B=("0.35", "0"), C=("3.75", "0"))
+    assert (
+        _post(study, _body(before, setting=setting), 409)["detail"]["code"]
+        == "effects_equipment_stale"
+    )
+    check = _post(study, _body(effects, setting=setting))["result"]
+    assert check["center"]["estimate"] == pytest.approx(predicted["estimate"])
+    axes = {ids[name]: {"low": value, "high": value, "step": "1"} for name, value in point.items()}
+    grid = _post(study, _body(effects, axes=axes))["result"]
+    assert grid["pointwise"]["center"]["estimate"] == pytest.approx(predicted["estimate"])

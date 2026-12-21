@@ -2,14 +2,12 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.response_objective import ResponseObjective
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
@@ -20,9 +18,6 @@ from app.models.analysis_plans import (
 from app.models.domain import (
     Experiment,
     ExperimentChange,
-    ExperimentDesignUnit,
-    ExperimentResponseDefinition,
-    SampleRole,
 )
 from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
 from app.schemas.analysis_plans import (
@@ -40,15 +35,19 @@ from app.schemas.analysis_plans import (
 )
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plan_capture_scope import RevisionCaptureScope, revision_capture_scope
-from app.services.analysis_plan_codings import validate_factor_codings
+from app.services.analysis_plan_codings import validate_factor_codings, validate_model_reason
 from app.services.analysis_plan_controls import control_changed, saved_control
 from app.services.analysis_plan_documents import analysis_plan_document, stage_revision
 from app.services.analysis_plan_equivalence import (
-    equivalence_options,
+    factor_options,
     validate_equivalence_targets,
 )
 from app.services.analysis_plan_limits import validate_response_limits
-from app.services.analysis_plan_responses import response_options, validate_response_declarations
+from app.services.analysis_plan_responses import (
+    missing_declarations,
+    response_options,
+    validate_response_declarations,
+)
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_delegated_draft,
@@ -166,6 +165,7 @@ def read_analysis_plan_update(
 
     validate_factor_codings(db, experiment, body.document)
     before = analysis_plan_document(current) if current is not None else _EMPTY_ANALYSIS_PLAN
+    validate_model_reason(before, body)
     target_values = body.document.equivalence_targets
     limits = body.document.response_limits
     ids = {item.response_id for item in (*target_values, *limits, *before.response_limits)}
@@ -340,33 +340,6 @@ def _append_revision(
     return revised
 
 
-def _missing_declarations(
-    db: Session, workspace_id: UUID, experiment_id: UUID, current: AnalysisPlanRevisionRead | None
-) -> list[Literal["primary_question"]]:
-    if current is not None and current.document.primary_question is not None:
-        return []
-    control = select(ExperimentDesignUnit.id).where(
-        ExperimentDesignUnit.workspace_id == workspace_id,
-        ExperimentDesignUnit.experiment_id == experiment_id,
-        ExperimentDesignUnit.retired_at.is_(None),
-        ExperimentDesignUnit.sample_role == SampleRole.CONTROL,
-    )
-    optimizing = select(ExperimentResponseDefinition.id).where(
-        ExperimentResponseDefinition.workspace_id == workspace_id,
-        ExperimentResponseDefinition.experiment_id == experiment_id,
-        ExperimentResponseDefinition.retired_at.is_(None),
-        ExperimentResponseDefinition.is_primary.is_(True),
-        ExperimentResponseDefinition.objective.in_(
-            [ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE]
-        ),
-    )
-    return (
-        ["primary_question"]
-        if db.scalar(select(control.exists() & optimizing.exists())) is True
-        else []
-    )
-
-
 def _revision_read(
     row: ExperimentAnalysisPlanRevision,
     version: int,
@@ -458,6 +431,8 @@ def read_analysis_plan(
             selectinload(row.effects_pins),
             selectinload(row.factor_codings),
             selectinload(previous.factor_codings),
+            selectinload(row.interaction),
+            selectinload(previous.interaction),
             selectinload(row.equivalence_targets),
             selectinload(previous.equivalence_targets),
             selectinload(row.response_limits),
@@ -478,13 +453,15 @@ def read_analysis_plan(
     current = revisions[0] if not offset and revisions else None
     if offset and total:
         current = _revision_read(*db.execute(query.limit(1)).one())
+    model_factors, equivalence_factors = factor_options(db, workspace_id, experiment_id)
     return AnalysisPlanRead(
         current=current,
         current_convention_version=current_analysis_convention(db).version,
-        missing_declarations=_missing_declarations(db, workspace_id, experiment_id, current),
+        missing_declarations=missing_declarations(db, workspace_id, experiment_id, current),
         effects_model_suggestion=effects_model_suggestion,
         effects_factor_coding_suggestions=effects_factor_coding_suggestions,
-        equivalence_factors=equivalence_options(db, workspace_id, experiment_id),
+        model_factors=model_factors,
+        equivalence_factors=equivalence_factors,
         response_options=list(response_options(db, workspace_id, experiment_id).values()),
         revisions=revisions,
         total=total,

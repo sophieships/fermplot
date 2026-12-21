@@ -19,6 +19,7 @@ import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import {
   formatPValue,
+  modeledFactors,
   percent,
   responseStatus,
   termLabel,
@@ -61,6 +62,8 @@ const REFUSAL_TEXT: Record<
   EffectsRefusalReason,
   (refusal: EffectsRefusal, unit: string) => string
 > = {
+  model_factor_unavailable: () =>
+    'A selected factor is no longer active. Revise the model to use active factors.',
   analysis_plan_missing: () => 'This experiment has no analysis plan revision.',
   undeclared_replicates: (_, unit) =>
     `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
@@ -126,7 +129,7 @@ function outlierText(test: OutlierTest): string {
 
 function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
   const value = (input: number) => formatMeasurement(input, unit);
-  const categorical = fit.factors.filter(
+  const categorical = modeledFactors(fit).filter(
     (factor) => fit.factor_coding[factor].kind === 'categorical'
   );
   return (
