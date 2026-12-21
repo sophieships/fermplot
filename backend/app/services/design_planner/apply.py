@@ -24,7 +24,6 @@ from app.services.analysis_plans import (
     stage_plan_revision,
 )
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.command_transactions import InputsChanged
 from app.services.design_planner.preview import compare_designs, comparison_digest
 from app.services.design_planner.snapshot import PlanningSnapshot, invalid_design, load_snapshot
 from app.services.effects.retained import (
@@ -70,6 +69,10 @@ def check_design_references(
         )
 
 
+def _stale_review() -> Refusal:
+    return Refusal(RefusalKind.CONFLICT, "inputs_changed")
+
+
 def _reload(
     db: Session, experiment: Experiment, actor_id: UUID, request: PlannerRequest
 ) -> tuple[str, PlanningSnapshot]:
@@ -79,7 +82,7 @@ def _reload(
         if exc.kind != RefusalKind.INVALID:
             raise
         # A previously reviewable design can lose currency or exceed its budget.
-        raise InputsChanged() from exc
+        raise _stale_review() from exc
 
 
 def prepare_adoption(
@@ -101,7 +104,7 @@ def prepare_adoption(
         )
     preview = compare_designs(command.request, etag, inputs)
     if preview.digest != command.digest:
-        raise InputsChanged()
+        raise _stale_review()
     proposal = next((item for item in preview.proposals if item.key == command.key), None)
     if proposal is None or not proposal.full_rank():
         raise invalid_design("Select a scored sheet that separates all model terms.")
@@ -185,7 +188,7 @@ def apply_design(
     assert evidence is not None
     fence_catalog_epoch(db, evidence["catalogue_epoch"])
     if comparison_digest(request, etag, inputs, preview.proposals) != command.digest:
-        raise InputsChanged()
+        raise _stale_review()
 
     current = current_analysis_plan(db, experiment)
     assert current is not None

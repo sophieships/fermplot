@@ -7,8 +7,8 @@ The search uses the shared interactive preparation allowance.
 It saves no planned units, [analysis plan](analysis-plan.md) or results.
 The response includes the experiment ETag. The digest covers that ETag,
 the reviewer and workspace, the validated request with defaults, the prior
-design and response evidence, the names of numeric factors explicitly coded
-as categories and every proposal in execution order.
+design and response evidence, changes to model membership and numeric
+coding, and every proposal in execution order.
 
 ## Inputs
 
@@ -505,8 +505,16 @@ Prepare the prior [Effects](study-effects.md) outcomes from the same snapshot.
 After locking the experiment, verify the capture batches, recheck the
 scientist’s access, reload the comparison inputs and verify the digest under
 the run, pilot plan and catalog locks. Check capacity again with the reviewed
-reserve. A missing ETag gives 428 and a stale ETag gives 412. Changed inputs
-give `409 inputs_changed`. Review a fresh comparison before retrying.
+reserve. A missing ETag gives 428 and a stale ETag gives 412.
+
+Changed inputs give `409 inputs_changed`. A stale comparison carries no retry delay.
+Concurrent changes during an Effects capture retain its `Retry-After`
+header. Review a fresh comparison in either case.
+
+The preview warns when adoption replaces an explicit model selection
+with all active factors. It names newly included factors and identifies
+numeric axes that change from category comparisons to numeric coding.
+The saved decision retains those warnings.
 
 One transaction appends unbound independent treatments in execution order,
 writes the exact planned values and block, and saves the
