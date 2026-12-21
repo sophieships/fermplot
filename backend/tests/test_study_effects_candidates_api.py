@@ -81,8 +81,12 @@ def test_candidate_range_judges_each_block_even_when_the_average_fits(study, low
         assert prediction["support"]["leverage"] == pytest.approx(
             named["prediction"]["support"]["leverage"]
         )
-    assert early["limits"][0]["bounds"][1] < 5.46
-    assert late["limits"][0]["bounds"][0] > 5.86
+        if verdict == "pass":
+            low, high = limit["bounds"]
+            assert lower < low < high < upper
+    if verdict == "fail":
+        assert early["limits"][0]["bounds"][1] < lower
+        assert late["limits"][0]["bounds"][0] > upper
 
 
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
