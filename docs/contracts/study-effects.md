@@ -100,6 +100,12 @@ When active factors declare `whole_plot` and `sub_plot` strata in the analysis p
 
 ### Multiple-comparison families and power
 
+Effects resolves the [comparison control](analysis-plan.md#comparison-control)
+separately for each factor. A factor with missing or conflicting planned
+values across control units has no control comparison. A shared value on
+another factor still applies. When the control changes after publication,
+the new analysis plan revision links to the prior Effects outcomes.
+
 Two-level factors and block contrasts use pointwise Student's `t` intervals. For factors with more than two levels, the comparison family follows the experimental question:
 
 - **Declared control → Dunnett comparisons with the control** ([Dunnett 1955](https://doi.org/10.1080/01621459.1955.10501294)): two-sided maximum `|t|` quantile via fixed quadrature (product-form correlations), seeded multivariate `t` integration (`≤ 7` contrasts), or `2¹⁸` scrambled Sobol draws (`seed = 0`) on eigen-directions above `10⁻¹² λ_max` ([Edwards and Berry 1987](https://doi.org/10.2307/2531545)). For a maximizing or minimizing objective, Effects adds a Tukey–Kramer best-against-runner-up comparison if neither the best nor the runner-up is the control. When both comparisons are present, the control comparison leads if the primary question is `difference_from_control`. Otherwise (`best_condition` or unset), the best-against-runner-up comparison leads.

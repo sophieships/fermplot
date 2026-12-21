@@ -1,7 +1,8 @@
 """Prepare and retain Effects evidence for a study."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -16,6 +17,7 @@ from app.core.digests import sha256_hex
 from app.core.response_objective import ResponseObjective
 from app.db.database import scientific_read_session
 from app.kernel.refusals import Refusal
+from app.kernel.wire import versioned_etag
 from app.models.domain import Experiment, ExperimentResponseDefinition, Run
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.analysis_plans import AnalysisPlanRevise
@@ -27,8 +29,15 @@ from app.schemas.study_effects import (
     ResponseEffects,
     StudyEffectsRead,
 )
-from app.services.analysis_plan_capture_scope import RevisionCaptureScope
-from app.services.analysis_plans import current_analysis_plan, read_analysis_plan_update
+from app.services.analysis_plan_capture_scope import RevisionCaptureScope, control_capture_scope
+from app.services.analysis_plan_controls import control_preview
+from app.services.analysis_plans import (
+    CaptureControl,
+    RevisionEvidence,
+    current_analysis_plan,
+    read_analysis_plan_update,
+)
+from app.services.command_receipts import CommandRequest
 from app.services.command_transactions import InputsChanged
 from app.services.effects.retained.inputs import EffectsInputs, fit_effects, load_effects_inputs
 from app.services.experiment_refusals import ExperimentRefused
@@ -132,11 +141,64 @@ def _capture_selection(
     return PreparedSelection(response_ids=ids) if ids else None
 
 
+def _control_scope(
+    db: Session, experiment: Experiment, edits: Mapping[str, Any]
+) -> RevisionCaptureScope | None:
+    if not control_preview(db, experiment.workspace_id, experiment.id, edits).changed:
+        return None
+    return control_capture_scope(db, experiment)
+
+
+def prepare_control_changes(
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    admit: Callable[[], None],
+) -> CaptureControl:
+    """Fit prior outcomes before the command and verify them before mutating each design."""
+    body = command.body
+    edits: dict[UUID, Mapping[str, Any]] = {}
+    if "bindings" in body or "moves" in body:
+        for item in body.get("bindings", body.get("moves", ())):
+            if item.get("unit") and item["unit"]["sample_role"] == "control":
+                identity = UUID(item.get("experiment_id") or command.path["experiment_id"])
+                # Any new control lacks all planned values, regardless of the number added.
+                edits[identity] = {"units": [item["unit"]]}
+    elif (
+        any("sample_role" in item or item.get("retire") for item in body.get("units", ()))
+        or any(item["kind"] == "planned" for item in body.get("assignments", ()))
+        or any(not item.get("id") or item.get("retire") for item in body.get("factors", ()))
+    ):
+        edits[UUID(command.path["experiment_id"])] = body
+    prepared = {}
+    for identity, batch in edits.items():
+        precondition = command.precondition
+        if "moves" in body:
+            expected = (body.get("expected_revisions") or {}).get(str(identity))
+            if expected is None:
+                continue
+            precondition = versioned_etag("experiment", identity, int(expected))
+        prepared[identity] = prepare_revision_effects(
+            db.get_bind(), actor, identity, batch, precondition, admit=admit
+        )
+
+    def capture(experiment: Experiment) -> RevisionEvidence | None:
+        if experiment.id not in edits:
+            return None
+        scope = _control_scope(db, experiment, edits[experiment.id])
+        if scope is None:
+            return None
+        captures = capture_revision_effects(db, experiment, scope, prepared.get(experiment.id))
+        return RevisionEvidence(scope, captures)
+
+    return capture
+
+
 def prepare_revision_effects(
     bind: Engine | Connection,
     actor: Principal,
     experiment_id: UUID,
-    body: AnalysisPlanRevise,
+    body: AnalysisPlanRevise | Mapping[str, Any],
     precondition: str | None,
     *,
     admit: Callable[[], None],
@@ -148,11 +210,15 @@ def prepare_revision_effects(
         try:
             assert_delegated_draft(experiment, actor)
             assert_experiment_editable(experiment, precondition)
-            update = read_analysis_plan_update(snapshot, experiment, body)
+            if isinstance(body, AnalysisPlanRevise):
+                update = read_analysis_plan_update(snapshot, experiment, body)
+                scope = update.scope if update else None
+            else:
+                scope = _control_scope(snapshot, experiment, body)
         except (Refusal, HTTPException):
             # The locked command decides whether to refuse the proposed revision.
             return None
-        selection = _capture_selection(snapshot, experiment, update.scope) if update else None
+        selection = _capture_selection(snapshot, experiment, scope) if scope else None
         if selection is None:
             return None
         admit()

@@ -25,6 +25,47 @@ An analysis plan stores an experiment's immutable, versioned analysis declaratio
 - Authoring a revision (`PUT /api/experiments/{experiment_id}/analysis-plan`) requires scientist access, `Idempotency-Key`, and the current experiment `If-Match` ETag. Omitting the convention version retains the current pin; specifying a version requires the current organization version. Identical writes are no-ops.
 - **Timing and correction labels:** a revision saved while the experiment has any published response pointer is marked **revised after results were available** (recording per-response earliest publication times). For revisions touching only response-scoped declarations (`equivalence_targets` or `response_limits`), timing is evaluated per affected response. A scientist can also mark any revision as a **correction** with evidence.
 
+### Comparison control
+
+Each new revision records the control derived from the experiment design. The
+server considers all active planned units marked as controls, including units
+without a run. For each active factor, it saves the factor ID, its name at the
+time of the revision, and the planned factor value shared by every control.
+Numeric values use fixed decimal text without redundant fractional zeros.
+
+Missing or conflicting values give that factor a null value. Other factors
+keep their values. Recorded factor values never enter this decision.
+
+The analysis plan read returns `control` on each revision. Its status is
+`none` if there are no active controls, `identified` if every active factor
+has a shared value, or `ambiguous` if any value is unresolved or there are
+controls without factors. A null control means the revision predates control
+history. Its original control stays unknown. The authored `document` and its
+digest cover only declarations. Clients cannot submit a control on a plan.
+
+A change in status, active control factor IDs or their shared values creates
+one revision in the design command's transaction, with the same experiment
+change and ETag. First use records the resulting control on revision 1.
+New planned units created by binding or moving runs follow the same rule.
+Renaming a factor or changing control membership without changing the
+comparison creates no revision. Duplicating an experiment resolves the
+control from the copied planned units and new factor IDs.
+
+The new revision carries the convention pin, declarations and their original
+response-specific timing. It records all published result evidence and
+captures the previous Effects outcomes for active responses with results
+using the same preparation and input checks as an authored revision.
+A `/control` entry in `changed_fields` compares the two saved controls even
+when the previous revision falls outside the requested page.
+
+A workspace viewer can preview a design batch with
+`POST /api/experiments/{experiment_id}/analysis-plan/control-preview`.
+Send the same `units`, `factors` or `assignments` batch as the design edit.
+The read returns `before`, `after`, `changed` and the experiment ETag for
+the whole design. IDs for new factors are temporary until save. Check the
+ETag against the design being edited and use that ETag for the write.
+The preview neither saves the design nor validates unrelated design rules.
+
 ### Declarations
 
 - **Primary question:** `difference_from_control` or `best_condition` (flagged missing when an active control exists alongside an optimizing primary response, without blocking calculation).

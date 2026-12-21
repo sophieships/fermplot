@@ -1000,6 +1000,32 @@
         "title": "AnalysisConventionsV1",
         "type": "object"
       },
+      "AnalysisPlanControl": {
+        "properties": {
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/ControlFactor"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "none",
+              "identified",
+              "ambiguous"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "factors"
+        ],
+        "title": "AnalysisPlanControl",
+        "type": "object"
+      },
       "AnalysisPlanEquivalenceTarget": {
         "additionalProperties": false,
         "description": "A response contrast and its declared equivalence margin.",
@@ -1425,6 +1451,16 @@
             "title": "Changed Fields",
             "type": "array"
           },
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisPlanControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "convention_version": {
             "title": "Convention Version",
             "type": "integer"
@@ -1514,6 +1550,7 @@
           "id",
           "revision",
           "document",
+          "control",
           "document_digest",
           "convention_version",
           "cause",
@@ -9097,6 +9134,59 @@
           "kind"
         ],
         "title": "ConditionValue",
+        "type": "object"
+      },
+      "ControlFactor": {
+        "description": "A factor as named at revision time, with null for an unresolved planned value.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "factor_name": {
+            "title": "Factor Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "factor_id",
+          "factor_name",
+          "value"
+        ],
+        "title": "ControlFactor",
+        "type": "object"
+      },
+      "ControlPreview": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AnalysisPlanControl"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AnalysisPlanControl"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "changed"
+        ],
+        "title": "ControlPreview",
         "type": "object"
       },
       "ConventionOrigin": {
@@ -65547,6 +65637,198 @@
           }
         },
         "summary": "Put Analysis Plan",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/analysis-plan/control-preview": {
+      "post": {
+        "description": "Preview the effect of a design batch on the comparison control without saving.",
+        "operationId": "preview_experiment_control",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UnitBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConditionBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactorBatch"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_analysis_plan_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_analysis_plan_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Control",
         "tags": [
           "experiments"
         ]

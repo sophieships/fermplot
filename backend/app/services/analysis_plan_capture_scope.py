@@ -44,6 +44,11 @@ def _results_evidence(db: Session, experiment: Experiment) -> dict[str, JsonValu
     }
 
 
+def control_capture_scope(db: Session, experiment: Experiment) -> RevisionCaptureScope:
+    evidence = _results_evidence(db, experiment)
+    return RevisionCaptureScope(evidence, {UUID(key) for key in evidence}, set())
+
+
 def revision_capture_scope(
     db: Session,
     experiment: Experiment,

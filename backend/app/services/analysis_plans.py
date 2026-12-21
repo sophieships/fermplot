@@ -14,7 +14,6 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
     ExperimentAnalysisPlanEquivalenceTarget,
-    ExperimentAnalysisPlanFactorCoding,
     ExperimentAnalysisPlanResponseLimit,
     ExperimentAnalysisPlanRevision,
 )
@@ -28,8 +27,6 @@ from app.models.domain import (
 from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
 from app.schemas.analysis_plans import (
     AnalysisPlanEquivalenceTarget,
-    AnalysisPlanFactorCoding,
-    AnalysisPlanFactorStratum,
     AnalysisPlanFieldChange,
     AnalysisPlanRead,
     AnalysisPlanResponseLimit,
@@ -44,6 +41,8 @@ from app.schemas.analysis_plans import (
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plan_capture_scope import RevisionCaptureScope, revision_capture_scope
 from app.services.analysis_plan_codings import validate_factor_codings
+from app.services.analysis_plan_controls import control_changed, saved_control
+from app.services.analysis_plan_documents import analysis_plan_document, stage_revision
 from app.services.analysis_plan_equivalence import (
     equivalence_options,
     validate_equivalence_targets,
@@ -60,7 +59,6 @@ from app.services.experiments import (
 )
 
 _EMPTY_ANALYSIS_PLAN = AnalysisPlanV1(schema_version=1)
-_CHILD_FIELDS = {"factor_codings", "factor_strata", "equivalence_targets", "response_limits"}
 
 
 def _analysis_plan_rows(
@@ -83,60 +81,13 @@ def current_analysis_plan(
     )
 
 
-def analysis_plan_document(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanV1:
-    """Assemble the canonical document from the revision and its child rows."""
-    return AnalysisPlanV1.model_validate(
-        {
-            **row.document,
-            "factor_codings": [
-                AnalysisPlanFactorCoding(factor_id=item.factor_id, coding=item.coding)
-                for item in row.factor_codings
-                if item.coding is not None
-            ],
-            "factor_strata": [
-                AnalysisPlanFactorStratum(factor_id=item.factor_id, stratum=item.stratum)
-                for item in row.factor_codings
-                if item.stratum is not None
-            ],
-            "equivalence_targets": [
-                AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True)
-                for item in row.equivalence_targets
-            ],
-            "response_limits": [
-                AnalysisPlanResponseLimit.model_validate(item, from_attributes=True)
-                for item in row.response_limits
-            ],
-        }
-    )
+@dataclass(frozen=True, slots=True)
+class RevisionEvidence:
+    scope: RevisionCaptureScope
+    captures: dict[UUID, UUID]
 
 
-def _stage_revision(
-    db: Session,
-    row: ExperimentAnalysisPlanRevision,
-    document: AnalysisPlanV1,
-    targets: list[ExperimentAnalysisPlanEquivalenceTarget] | None = None,
-    effects_pins: tuple[ExperimentAnalysisPlanEffectsPin, ...] = (),
-    limits: tuple[ExperimentAnalysisPlanResponseLimit, ...] = (),
-) -> None:
-    codings = {item.factor_id: item.coding for item in document.factor_codings}
-    strata = {item.factor_id: item.stratum for item in document.factor_strata}
-    declarations = [
-        ExperimentAnalysisPlanFactorCoding(
-            plan_revision_id=row.id,
-            experiment_id=row.experiment_id,
-            workspace_id=row.workspace_id,
-            factor_id=factor_id,
-            coding=codings.get(factor_id),
-            stratum=strata.get(factor_id),
-        )
-        for factor_id in codings.keys() | strata.keys()
-    ]
-    targets = [] if targets is None else targets
-    if declarations or targets or effects_pins or limits:
-        # Inserting the parent seals its child rows against further writes.
-        db.add_all([*declarations, *targets, *effects_pins, *limits])
-        db.flush()
-    db.add(row)
+type CaptureControl = Callable[[Experiment], RevisionEvidence | None]
 
 
 def ensure_analysis_plan(
@@ -145,13 +96,22 @@ def ensure_analysis_plan(
     operation: str,
     *,
     change_id: UUID,
+    control_change: RevisionEvidence | None = None,
     document: AnalysisPlanV1 = _EMPTY_ANALYSIS_PLAN,
     convention: AnalysisConventionVersion | None = None,
 ) -> ExperimentAnalysisPlanRevision:
-    """Pin conventions on first use while the caller holds the experiment lock."""
+    """Pin first use or carry declarations forward with a changed design control."""
     current = current_analysis_plan(db, experiment)
     if current is not None:
-        return current
+        if control_change is None:
+            return current
+        return _append_revision(
+            db,
+            current,
+            AnalysisPlanRevise(document=analysis_plan_document(current)),
+            change_id,
+            control_change,
+        )
     convention = convention or current_analysis_convention(db)
     values = document.model_dump(mode="json")
     row = ExperimentAnalysisPlanRevision(
@@ -159,7 +119,6 @@ def ensure_analysis_plan(
         workspace_id=experiment.workspace_id,
         experiment_id=experiment.id,
         revision=1,
-        document=document.model_dump(mode="json", exclude=_CHILD_FIELDS),
         document_digest=canonical_digest(values, ARTIFACT_V1),
         convention_version_id=convention.id,
         cause="first_use",
@@ -169,7 +128,7 @@ def ensure_analysis_plan(
         correction=False,
         change_id=change_id,
     )
-    _stage_revision(db, row, document)
+    stage_revision(db, row, document)
     return row
 
 
@@ -273,68 +232,8 @@ def revise_analysis_plan(
     new_version = (
         update.latest_convention.version if body.convention_version is not None else pinned_version
     )
-    evidence = update.scope.evidence
-    previous_targets = {
-        AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True): item.after_results
-        for item in current.equivalence_targets
-    }
-    previous_limits = {
-        AnalysisPlanResponseLimit.model_validate(item, from_attributes=True): item.after_results
-        for item in current.response_limits
-    }
-    document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
-    revised = ExperimentAnalysisPlanRevision(
-        id=uuid4(),
-        workspace_id=experiment.workspace_id,
-        experiment_id=experiment.id,
-        revision=current.revision + 1,
-        document=document,
-        document_digest=update.document_digest,
-        convention_version_id=update.convention_id,
-        cause="revision",
-        after_results=bool(evidence),
-        results_evidence=evidence,
-        correction=body.correction,
-        correction_evidence=body.correction_evidence if body.correction else None,
-        reason=body.reason,
-        change_id=change_id,
-    )
-    _stage_revision(
-        db,
-        revised,
-        body.document,
-        [
-            ExperimentAnalysisPlanEquivalenceTarget(
-                **item.model_dump(),
-                plan_revision_id=revised.id,
-                workspace_id=experiment.workspace_id,
-                experiment_id=experiment.id,
-                analysis_scale=update.responses[item.response_id].scale,
-                after_results=previous_targets.get(item, str(item.response_id) in evidence),
-            )
-            for item in body.document.equivalence_targets
-        ],
-        tuple(
-            ExperimentAnalysisPlanEffectsPin(
-                plan_revision_id=revised.id,
-                experiment_id=experiment.id,
-                workspace_id=experiment.workspace_id,
-                response_id=response_id,
-                capture_id=capture_id,
-            )
-            for response_id, capture_id in captures.items()
-        ),
-        limits=tuple(
-            ExperimentAnalysisPlanResponseLimit(
-                **item.model_dump(),
-                plan_revision_id=revised.id,
-                workspace_id=experiment.workspace_id,
-                experiment_id=experiment.id,
-                analysis_scale=update.responses[item.response_id].scale,
-                after_results=previous_limits.get(item, str(item.response_id) in evidence),
-            )
-            for item in body.document.response_limits
-        ),
+    revised = _append_revision(
+        db, current, body, change_id, RevisionEvidence(update.scope, captures), update
     )
     return publish_experiment_change(
         db,
@@ -350,13 +249,95 @@ def revise_analysis_plan(
         {
             "analysis_plan": {
                 "revision": revised.revision,
-                "document": document,
+                "document": revised.document,
                 "convention_version": new_version,
             }
         },
         change_id=change_id,
         reason=body.reason,
     )
+
+
+def _append_revision(
+    db: Session,
+    current: ExperimentAnalysisPlanRevision,
+    body: AnalysisPlanRevise,
+    change_id: UUID,
+    retained: RevisionEvidence,
+    update: AnalysisPlanUpdate | None = None,
+) -> ExperimentAnalysisPlanRevision:
+    evidence = retained.scope.evidence
+    scales = (
+        {key: item.scale for key, item in update.responses.items()}
+        if update is not None
+        else {
+            item.response_id: item.analysis_scale
+            for item in (*current.equivalence_targets, *current.response_limits)
+        }
+    )
+    previous_targets = {
+        AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True): item.after_results
+        for item in current.equivalence_targets
+    }
+    previous_limits = {
+        AnalysisPlanResponseLimit.model_validate(item, from_attributes=True): item.after_results
+        for item in current.response_limits
+    }
+    revised = ExperimentAnalysisPlanRevision(
+        id=uuid4(),
+        workspace_id=current.workspace_id,
+        experiment_id=current.experiment_id,
+        revision=current.revision + 1,
+        document_digest=update.document_digest if update is not None else current.document_digest,
+        convention_version_id=update.convention_id
+        if update is not None
+        else current.convention_version_id,
+        cause="revision",
+        after_results=bool(evidence),
+        results_evidence=evidence,
+        correction=body.correction,
+        correction_evidence=body.correction_evidence if body.correction else None,
+        reason=body.reason,
+        change_id=change_id,
+    )
+    stage_revision(
+        db,
+        revised,
+        body.document,
+        [
+            ExperimentAnalysisPlanEquivalenceTarget(
+                **item.model_dump(),
+                plan_revision_id=revised.id,
+                workspace_id=current.workspace_id,
+                experiment_id=current.experiment_id,
+                analysis_scale=scales[item.response_id],
+                after_results=previous_targets.get(item, str(item.response_id) in evidence),
+            )
+            for item in body.document.equivalence_targets
+        ],
+        tuple(
+            ExperimentAnalysisPlanEffectsPin(
+                plan_revision_id=revised.id,
+                experiment_id=current.experiment_id,
+                workspace_id=current.workspace_id,
+                response_id=response_id,
+                capture_id=capture_id,
+            )
+            for response_id, capture_id in retained.captures.items()
+        ),
+        limits=tuple(
+            ExperimentAnalysisPlanResponseLimit(
+                **item.model_dump(),
+                plan_revision_id=revised.id,
+                workspace_id=current.workspace_id,
+                experiment_id=current.experiment_id,
+                analysis_scale=scales[item.response_id],
+                after_results=previous_limits.get(item, str(item.response_id) in evidence),
+            )
+            for item in body.document.response_limits
+        ),
+    )
+    return revised
 
 
 def _missing_declarations(
@@ -405,6 +386,20 @@ def _revision_read(
         for key in sorted(before.keys() | after.keys())
         if before.get(key) != after.get(key)
     ]
+    control = saved_control(row)
+    prior = saved_control(previous) if previous is not None else None
+    if (
+        control is not None
+        and previous is not None
+        and (prior is None or control_changed(prior, control))
+    ):
+        fields.append(
+            AnalysisPlanFieldChange(
+                path="/control",
+                before=prior.model_dump(mode="json") if prior else None,
+                after=control.model_dump(mode="json"),
+            )
+        )
     if before_version != version:
         fields.append(
             AnalysisPlanFieldChange(
@@ -415,6 +410,7 @@ def _revision_read(
         id=row.id,
         revision=row.revision,
         document=document,
+        control=control,
         document_digest=row.document_digest,
         convention_version=version,
         cause=row.cause,

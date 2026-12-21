@@ -147,12 +147,32 @@ class AnalysisPlanResultEvidence(ResponseModel):
     result_count: int
 
 
+class ControlFactor(ResponseModel):
+    """A factor as named at revision time, with null for an unresolved planned value."""
+
+    factor_id: UUID
+    factor_name: str
+    value: str | None
+
+
+class AnalysisPlanControl(ResponseModel):
+    status: Literal["none", "identified", "ambiguous"]
+    factors: list[ControlFactor]
+
+
+class ControlPreview(ResponseModel):
+    before: AnalysisPlanControl
+    after: AnalysisPlanControl
+    changed: bool
+
+
 class AnalysisPlanRevisionRead(ResponseModel):
     """One immutable analysis plan revision with its provenance and changes."""
 
     id: UUID
     revision: int
     document: AnalysisPlanV1
+    control: AnalysisPlanControl | None
     document_digest: Digest
     convention_version: int
     cause: Literal["first_use", "revision"]
