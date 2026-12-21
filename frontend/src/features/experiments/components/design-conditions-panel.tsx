@@ -105,7 +105,7 @@ export function DesignConditionsPanel({
   active: boolean;
   readOnlyReason: string | null;
 }) {
-  const recordedEditReasonId = useId();
+  const editReasonId = useId();
   const [unitOffset, setUnitOffset] = useState(0),
     [factorOffset, setFactorOffset] = useState(0),
     [includeRetired, setIncludeRetired] = useState(false),
@@ -147,7 +147,13 @@ export function DesignConditionsPanel({
         : null);
   const coherent =
     units.data?.etag === matrix.data?.etag && factors.data?.etag === matrix.data?.etag;
-  const unitNeedsRun = unit?.current_run_id === null;
+  const editReasons = {
+    planned: unit?.confirmation_status && 'The saved prediction fixes the planned conditions.',
+    recorded:
+      unit?.confirmation_status === 'closed'
+        ? 'This prediction check is closed.'
+        : unit?.current_run_id === null && 'Assign a run to edit recorded conditions.',
+  };
   const activeFactors = factors.data?.data.factors.filter((factor) => !factor.retired_at) ?? [];
   const editableFactors = activeFactors.filter(hasKnownFactorKind);
   const unsupportedReviewedFactor = command.latest?.data.factors.some(
@@ -300,25 +306,27 @@ export function DesignConditionsPanel({
                                 !editableFactors.length ||
                                 !coherent ||
                                 Boolean(matrix.error) ||
-                                (value === 'recorded' && unitNeedsRun)
+                                Boolean(editReasons[value])
                               }
                               aria-describedby={
-                                value === 'recorded' && unitNeedsRun
-                                  ? recordedEditReasonId
-                                  : undefined
+                                editReasons[value] ? `${editReasonId}-${value}` : undefined
                               }
                               onClick={() => begin(value)}
                             >
                               Edit {value} conditions
                             </Button>
                           ))}
-                          {unitNeedsRun && (
-                            <p
-                              id={recordedEditReasonId}
-                              className="text-muted-foreground basis-full text-xs"
-                            >
-                              Assign a run to edit recorded conditions.
-                            </p>
+                          {Object.entries(editReasons).map(
+                            ([value, reason]) =>
+                              reason && (
+                                <p
+                                  key={value}
+                                  id={`${editReasonId}-${value}`}
+                                  className="text-muted-foreground basis-full text-xs"
+                                >
+                                  {reason}
+                                </p>
+                              )
                           )}
                         </>
                       )

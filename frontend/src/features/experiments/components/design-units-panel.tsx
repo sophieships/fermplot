@@ -11,7 +11,12 @@ import { useDesignBatchEditor } from '../hooks/use-design-batch-editor';
 import { useDesignUnits } from '../hooks/use-design-pages';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { prepareUnits, type UnitDraft, unitDraft } from '../lib/design-drafts';
-import { DESIGN_PAGE_SIZE, plannedUnitLabel, UNIT_CAPACITY } from '../lib/design-utils';
+import {
+  confirmationStatus,
+  DESIGN_PAGE_SIZE,
+  plannedUnitLabel,
+  UNIT_CAPACITY,
+} from '../lib/design-utils';
 import { ControlChangeReview } from './control-change-review';
 import {
   DesignCommandFeedback,
@@ -79,6 +84,11 @@ function UnitTable({
               </td>
               <td className="px-3 py-3">{unit.placement || 'Not set'}</td>
               <td className="px-3 py-3">
+                {unit.confirmation_status ? (
+                  <p>{confirmationStatus[unit.confirmation_status]}</p>
+                ) : (
+                  !unit.current_run_id && 'Not bound'
+                )}
                 {unit.current_run_id ? (
                   <Link
                     className="text-primary underline underline-offset-4"
@@ -87,19 +97,18 @@ function UnitTable({
                   >
                     View execution
                   </Link>
-                ) : uploadLink && !unit.retired_at ? (
-                  <span className="flex flex-wrap gap-x-3">
-                    Not bound
+                ) : (
+                  uploadLink &&
+                  !unit.retired_at &&
+                  (!unit.confirmation_status || unit.confirmation_status === 'awaiting_run') && (
                     <Link
                       {...uploadLink(unit)}
-                      className="text-primary underline underline-offset-4"
+                      className="block text-primary underline underline-offset-4"
                       aria-label={`Upload a file into ${plannedUnitLabel(unit)}`}
                     >
                       Upload a file
                     </Link>
-                  </span>
-                ) : (
-                  'Not bound'
+                  )
                 )}
               </td>
               <td className="px-3 py-3">{unit.retired_at ? 'Retired' : 'Active'}</td>
