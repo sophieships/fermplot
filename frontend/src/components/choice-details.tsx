@@ -15,6 +15,24 @@ function choiceValue(value: ChoiceRecord['value']): string {
   if (
     typeof value === 'object' &&
     value !== null &&
+    'model' in value &&
+    isEffectsModel(value.model) &&
+    'factors' in value &&
+    Array.isArray(value.factors) &&
+    'interaction' in value &&
+    Array.isArray(value.interaction)
+  ) {
+    return [
+      effectsModelLabels[value.model],
+      value.factors.join(', '),
+      value.interaction.join(' × '),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  if (
+    typeof value === 'object' &&
+    value !== null &&
     'test_level' in value &&
     typeof value.test_level === 'number'
   ) {

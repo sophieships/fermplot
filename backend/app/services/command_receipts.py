@@ -42,6 +42,8 @@ UNGATED_OPERATIONS = frozenset(
         "experiment.units.edit",
         "experiment.conditions.edit",
         "experiment.analysis_plan.revise",
+        "experiment.confirmation.commit",
+        "experiment.design.apply",
         "experiment.runs.bind",
         "experiment.runs.unassign",
         "experiment.runs.move",

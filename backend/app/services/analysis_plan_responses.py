@@ -1,15 +1,20 @@
 """Response metadata and scope rules shared by analysis plan declarations."""
 
 from collections.abc import Mapping
-from typing import cast, get_args
+from typing import Literal, cast, get_args
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.response_objective import ResponseObjective
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import ExperimentResponseDefinition, Unit
-from app.schemas.analysis_plans import AnalysisPlanResponseOption, AnalysisPlanV1
+from app.models.domain import ExperimentDesignUnit, ExperimentResponseDefinition, SampleRole, Unit
+from app.schemas.analysis_plans import (
+    AnalysisPlanResponseOption,
+    AnalysisPlanRevisionRead,
+    AnalysisPlanV1,
+)
 from app.schemas.retained_balance_results import balance_output_identity
 from app.schemas.scientific_specs import BalanceMethod
 from app.services.response_spec_versions import latest_spec_versions
@@ -48,6 +53,33 @@ def response_options(
         )
         for item in rows
     }
+
+
+def missing_declarations(
+    db: Session, workspace_id: UUID, experiment_id: UUID, current: AnalysisPlanRevisionRead | None
+) -> list[Literal["primary_question"]]:
+    if current is not None and current.document.primary_question is not None:
+        return []
+    control = select(ExperimentDesignUnit.id).where(
+        ExperimentDesignUnit.workspace_id == workspace_id,
+        ExperimentDesignUnit.experiment_id == experiment_id,
+        ExperimentDesignUnit.retired_at.is_(None),
+        ExperimentDesignUnit.sample_role == SampleRole.CONTROL,
+    )
+    optimizing = select(ExperimentResponseDefinition.id).where(
+        ExperimentResponseDefinition.workspace_id == workspace_id,
+        ExperimentResponseDefinition.experiment_id == experiment_id,
+        ExperimentResponseDefinition.retired_at.is_(None),
+        ExperimentResponseDefinition.is_primary.is_(True),
+        ExperimentResponseDefinition.objective.in_(
+            [ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE]
+        ),
+    )
+    return (
+        ["primary_question"]
+        if db.scalar(select(control.exists() & optimizing.exists())) is True
+        else []
+    )
 
 
 def validate_response_declarations(

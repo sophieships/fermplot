@@ -11,7 +11,12 @@ PATH = "/api/experiments/{experiment_id}/analysis-plan"
 
 
 @pytest.mark.parametrize(
-    "operation", [registered(schema[PATH][method]) for method in ("get", "put")]
+    "operation",
+    [
+        registered(schema[PATH]["get"]),
+        registered(schema[PATH]["put"]),
+        registered(schema[PATH + "/control-preview"]["post"]),
+    ],
 )
 @pytest.mark.parametrize("missing", [False, True])
 def test_analysis_plan_scope(operation, missing, series_study, authed_client):
@@ -26,6 +31,11 @@ def test_analysis_plan_scope(operation, missing, series_study, authed_client):
         ).headers["ETag"]
         kwargs = {
             "body": {"document": {"schema_version": 1, "primary_question": "best_condition"}},
+            "media_type": "application/json",
+        }
+    if operation.method == "post":
+        kwargs = {
+            "body": {"units": [{"position": 1, "sample_role": "control"}]},
             "media_type": "application/json",
         }
     case = operation.Case(

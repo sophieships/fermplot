@@ -1,7 +1,6 @@
 """Fit current responses of a prepared study under its analysis plan."""
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
 
@@ -12,17 +11,9 @@ from app.core.analysis_choices import ChoiceKey
 from app.core.choice_records import EffectiveChoice, choice_record, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
-from app.core.study_levels import FactorCoding, FactorStratum
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
-from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import (
-    AnalysisPlanEquivalenceTarget,
-    AnalysisPlanResponseLimit,
-    EffectsModel,
-    PrimaryQuestion,
-)
 from app.schemas.prepared_study import (
     PreparedResponse,
     PreparedStudy,
@@ -47,7 +38,6 @@ from app.services.effects.fit import (
     EffectsPredictor,
     EquivalenceContrast,
     Refusal,
-    Scale,
     StudyEffectsDesign,
     StudyUnit,
     fit_effects_design,
@@ -65,6 +55,8 @@ from app.services.effects.retained.prepared_design import (
     unexecuted_cell,
 )
 from app.services.effects.retained.provenance import (
+    EffectsPlan,
+    EffectsScale,
     effects_design_facts,
     effects_inputs_digest,
     equipment_inputs,
@@ -76,31 +68,6 @@ from app.services.prepared_matrix_values import (
     response_cell,
 )
 from app.services.study_summary import output_unit
-
-
-@dataclass(frozen=True, slots=True)
-class EffectsPlan:
-    """The current plan revision and its pinned convention."""
-
-    revision: int
-    convention_version: int
-    convention: AnalysisConventionsV1
-    model: EffectsModel | None = None
-    model_origin: PersonOrigin | None = None
-    factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
-    equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
-    primary_question: PrimaryQuestion | None = None
-    response_limits: Mapping[UUID, AnalysisPlanResponseLimit] = field(default_factory=dict)
-    constrain_candidates: bool = False
-    factor_strata: Mapping[UUID, FactorStratum] = field(default_factory=dict)
-
-
-@dataclass(frozen=True, slots=True)
-class EffectsScale:
-    """A response's immutable scale and the origin of a log-scale choice."""
-
-    scale: Scale
-    origin: PersonOrigin | None = None
 
 
 def _response_effects(
@@ -141,7 +108,11 @@ def _response_effects(
             if default_coding or (design.units is not None and not factors)
             else None
         ),
-        "effects_model_terms": (model, model_origin) if model is not None else None,
+        "effects_model_terms": (
+            (plan.model_terms(model, factors), model_origin)
+            if model is not None and plan is not None
+            else None
+        ),
         "effects_lenth_screening": None,
         "effects_supported_region": None,
         "effects_prediction_interval": None,
@@ -190,9 +161,7 @@ def _response_effects(
                     model_version=(
                         STUDY_MODEL_VERSION if design.split_plot else INDEPENDENT_MODEL_VERSION
                     ),
-                    factor_strata=plan.factor_strata if design.split_plot else {},
-                    plan_revision=plan.revision,
-                    convention_version=plan.convention_version,
+                    plan=plan,
                     controls=controls,
                 )
                 if units is not None and plan is not None
@@ -265,7 +234,7 @@ def _response_effects(
     )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=refusal_payload(result, names))
-    effective["effects_model_terms"] = (result.model, model_origin)
+    effective["effects_model_terms"] = (plan.model_terms(result.model, factors), model_origin)
     if isinstance(result, EffectsScreeningFit):
         assert effective["effects_test_level_and_power"] is not None
         _, origin = effective["effects_test_level_and_power"]
@@ -291,9 +260,9 @@ def _response_effects(
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
         names,
         design.factor_units,
-        {factor: design.factor_units[factor] for factor in result.factors if factor in numeric},
+        {name: design.factor_units[name] for name in result.setting_factors if name in numeric},
     )
-    if design.split_plot and (
+    if (design.split_plot or selection.uses_subset) and (
         plan.constrain_candidates
         or (
             result.model == "full_quadratic"
@@ -303,7 +272,13 @@ def _response_effects(
         fit = fit.model_copy(
             update={
                 "candidate_refusal": EffectsCandidateRefusal(
-                    reason="split_plot_candidate_search", response_labels=[]
+                    reason="split_plot_candidate_search"
+                    if design.split_plot
+                    else "exploratory_model",
+                    response_labels=[],
+                    limited_response_ids=list(plan.response_limits)
+                    if selection.uses_subset
+                    else [],
                 )
             }
         )
@@ -351,10 +326,18 @@ def study_effects(
         unexecuted_units=unexecuted_units,
     )
     selection = (
-        select_effects_model(design, factors, model, plan.factor_strata)
+        select_effects_model(
+            design,
+            factors,
+            model,
+            plan.factor_strata,
+            plan.model_factor_ids,
+            plan.interaction_factor_ids,
+        )
         if plan is not None
         else None
     )
+    subset = selection is not None and selection.uses_subset
     facts = effects_design_facts(study, design, factors, selection)
     controls = {
         factor.name: control_levels[factor.id]
@@ -420,9 +403,10 @@ def study_effects(
                 continue
             response = responses[item.id]
             dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
-            # Only an unconstrained search can change whether another response's
-            # digest enters the named prediction. Constrained fits always include it.
-            if purpose == "display" or (dependencies and not plan.constrain_candidates):
+            # A subset never searches, so other responses affect only equipment checks.
+            if not subset and (
+                purpose == "display" or (dependencies and not plan.constrain_candidates)
+            ):
                 response = report_candidates(
                     response,
                     item.objective,
@@ -440,7 +424,8 @@ def study_effects(
                     plan.response_limits.get(item.id),
                 )
             if (
-                dependencies
+                not subset
+                and dependencies
                 and isinstance(response.fit, EffectsFit)
                 and (
                     response.fit.candidates
@@ -463,6 +448,7 @@ def study_effects(
         fit = response.fit
         if (
             purpose == "display"
+            and not subset
             and isinstance(fit, EffectsFit)
             and fit.model == "full_quadratic"
             and identity in predictors
@@ -489,6 +475,8 @@ def study_effects(
         model_version=STUDY_MODEL_VERSION if design.split_plot else INDEPENDENT_MODEL_VERSION,
         active_responses=study.totals.active_responses,
         factor_ids={factor.name: factor.id for factor in factors},
+        model_factor_ids=list(plan.model_factor_ids) if plan else [],
+        interaction_factor_ids=list(plan.interaction_factor_ids) if plan else [],
         responses=requested,
         equipment=equipment,
     )

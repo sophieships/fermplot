@@ -7,6 +7,7 @@ import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
+import { factorLevels, settingFactors } from './effects-display';
 import { coincidentPointOffset, plotExtent } from './factor-plot';
 
 const PREDICTED = 'Predicted, not run';
@@ -45,9 +46,7 @@ function factorAxis(fit: EffectsFit, factor: string): FactorAxis {
   const unit = numeric ? formatUnitSymbol(fit.numeric_factor_units[factor]) : null;
   return {
     label: unit ? `${factor} (${unit})` : factor,
-    levels: fit.margins.flatMap((margin) =>
-      margin.factor === factor && margin.level !== null ? [margin.level] : []
-    ),
+    levels: factorLevels(fit, factor),
     numeric,
     unit,
   };
@@ -280,7 +279,7 @@ export function rawResponsePlot(
   theme: ChartTheme
 ): EffectsPlot {
   const axis = factorAxis(fit, factor);
-  const factorIndex = fit.factors.indexOf(factor);
+  const factorIndex = settingFactors(fit).indexOf(factor);
   const byId = new Map(fit.design_points.map((point) => [point.unit_id, point]));
   const counts = new Map<string, number>();
   const points = fit.units

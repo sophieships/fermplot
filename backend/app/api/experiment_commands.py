@@ -6,17 +6,20 @@ from uuid import UUID
 from fastapi import Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import command_receipt, run_scoped_command
+from app.api.admission import PreparationSlot
+from app.api.command_routes import command_receipt, run_prepared_command, run_scoped_command
 from app.auth import active_workspace, apply_receipt_headers
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead, CommandResultRead
+from app.services.analysis_plans import CaptureControl
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
     CommandRequest,
     CommandResult,
 )
+from app.services.effects.retained import prepare_control_changes
 from app.services.experiments import (
     check_references,
     create_experiment,
@@ -65,6 +68,31 @@ def experiment_command_response(
         capability=None,
     )
     return experiment_receipt_response(response, outcome)
+
+
+def run_design_command(
+    request: Request,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    slot: PreparationSlot,
+    *,
+    handler: Callable[[CommandContext, CaptureControl], CommandResult],
+    check_visibility: Callable[[], None],
+) -> CommandOutcome:
+    """Prepare prior Effects evidence only for edits that change a control."""
+    return run_prepared_command(
+        request,
+        db,
+        actor,
+        command,
+        slot,
+        prepare=lambda: prepare_control_changes(db, actor, command, slot.acquire),
+        handler=handler,
+        check_visibility=check_visibility,
+        minimum_role="scientist",
+        capability=None,
+    )
 
 
 def experiment_receipt_response(response: Response, outcome: CommandOutcome) -> CommandReceiptRead:

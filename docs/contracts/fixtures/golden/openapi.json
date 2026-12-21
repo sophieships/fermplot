@@ -1005,6 +1005,32 @@
         "title": "AnalysisConventionsV1",
         "type": "object"
       },
+      "AnalysisPlanControl": {
+        "properties": {
+          "factors": {
+            "items": {
+              "$ref": "#/components/schemas/ControlFactor"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "none",
+              "identified",
+              "ambiguous"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "factors"
+        ],
+        "title": "AnalysisPlanControl",
+        "type": "object"
+      },
       "AnalysisPlanEquivalenceTarget": {
         "additionalProperties": false,
         "description": "A response contrast and its declared equivalence margin.",
@@ -1099,6 +1125,27 @@
           "coding"
         ],
         "title": "AnalysisPlanFactorCoding",
+        "type": "object"
+      },
+      "AnalysisPlanFactorOption": {
+        "additionalProperties": false,
+        "description": "An active design factor available for plan declarations.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AnalysisPlanFactorOption",
         "type": "object"
       },
       "AnalysisPlanFactorStratum": {
@@ -1196,6 +1243,13 @@
             "title": "Missing Declarations",
             "type": "array"
           },
+          "model_factors": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorOption"
+            },
+            "title": "Model Factors",
+            "type": "array"
+          },
           "offset": {
             "title": "Offset",
             "type": "integer"
@@ -1225,6 +1279,7 @@
           "missing_declarations",
           "effects_model_suggestion",
           "effects_factor_coding_suggestions",
+          "model_factors",
           "equivalence_factors",
           "response_options",
           "revisions",
@@ -1323,6 +1378,22 @@
       "AnalysisPlanResultEvidence": {
         "description": "Time and count of the published results of one response at the revision.",
         "properties": {
+          "effects_refusal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "prepared_payload_too_large",
+                  "prepared_cohort_incomplete",
+                  "prepared_cohort_over_capacity"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effects Refusal"
+          },
           "first_result_at": {
             "format": "date-time",
             "title": "First Result At",
@@ -1335,7 +1406,8 @@
         },
         "required": [
           "first_result_at",
-          "result_count"
+          "result_count",
+          "effects_refusal"
         ],
         "title": "AnalysisPlanResultEvidence",
         "type": "object"
@@ -1430,6 +1502,16 @@
             "title": "Changed Fields",
             "type": "array"
           },
+          "control": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisPlanControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "convention_version": {
             "title": "Convention Version",
             "type": "integer"
@@ -1519,6 +1601,7 @@
           "id",
           "revision",
           "document",
+          "control",
           "document_digest",
           "convention_version",
           "cause",
@@ -1575,6 +1658,24 @@
               "$ref": "#/components/schemas/AnalysisPlanFactorStratum"
             },
             "title": "Factor Strata",
+            "type": "array"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Model Factor Ids",
             "type": "array"
           },
           "primary_question": {
@@ -8187,6 +8288,70 @@
         "title": "CommandResultRead",
         "type": "object"
       },
+      "CommitConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "position": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "review_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Digest",
+            "type": "string"
+          },
+          "setting": {
+            "items": {
+              "maxLength": 160,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Setting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "response_id",
+          "setting",
+          "review_digest",
+          "position"
+        ],
+        "title": "CommitConfirmation",
+        "type": "object"
+      },
       "CompareCapture": {
         "additionalProperties": false,
         "description": "The scientific inputs and applied event alignment displayed when Compare was saved.",
@@ -9104,6 +9269,326 @@
         "title": "ConditionValue",
         "type": "object"
       },
+      "ConfirmationPage": {
+        "properties": {
+          "confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/ConfirmationRead"
+            },
+            "title": "Confirmations",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "confirmations"
+        ],
+        "title": "ConfirmationPage",
+        "type": "object"
+      },
+      "ConfirmationRead": {
+        "properties": {
+          "analysis_result_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Result Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "inside": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inside"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "original": {
+            "$ref": "#/components/schemas/EffectsPredictionRead"
+          },
+          "plan_revision_id": {
+            "format": "uuid",
+            "title": "Plan Revision Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unit_retired",
+                  "binding_closed",
+                  "response_retired",
+                  "response_changed",
+                  "run_archived",
+                  "setting_changed",
+                  "result_not_current",
+                  "censored_result",
+                  "no_numeric_result",
+                  "non_positive_response"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "status": {
+            "enum": [
+              "awaiting_result",
+              "compared",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_id",
+          "plan_revision_id",
+          "created_at",
+          "record_revision",
+          "original",
+          "run_id",
+          "status",
+          "reason",
+          "analysis_result_id",
+          "observed",
+          "inside"
+        ],
+        "title": "ConfirmationRead",
+        "type": "object"
+      },
+      "ConfirmationReview": {
+        "additionalProperties": false,
+        "description": "The design, response and fitted model behind one executable prediction.",
+        "properties": {
+          "analysis_plan_revision": {
+            "title": "Analysis Plan Revision",
+            "type": "integer"
+          },
+          "balance_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g",
+                  "1/h",
+                  "g/(g·h)",
+                  "g/(L·h)",
+                  "cells·day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pg/cell/day",
+                  "pmol/cell/day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "g/g",
+                  "mol/mol"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Unit"
+          },
+          "confidence_level": {
+            "title": "Confidence Level",
+            "type": "number"
+          },
+          "convention_version": {
+            "title": "Convention Version",
+            "type": "integer"
+          },
+          "factor_values": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentFactorValue"
+            },
+            "title": "Factor Values",
+            "type": "array"
+          },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "min:v1",
+              "max:v1",
+              "sample_mean:v1",
+              "last:v1",
+              "event_value:v1",
+              "rate:v1",
+              "net_formation:v1",
+              "yield:v1",
+              "growth_rate_on_amounts:v1",
+              "viable_cell_integrals:v1",
+              "volumetric_productivity:v1",
+              "specific_rate:v1",
+              "mean_specific_rate:v1",
+              "closure:v1",
+              "mass_closure:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Model Factor Ids",
+            "type": "array"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "integer"
+          },
+          "output_dimensionless": {
+            "title": "Output Dimensionless",
+            "type": "boolean"
+          },
+          "output_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response_label": {
+            "title": "Response Label",
+            "type": "string"
+          },
+          "review_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Digest",
+            "type": "string"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "spec_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Spec Digest",
+            "type": "string"
+          },
+          "spec_version": {
+            "title": "Spec Version",
+            "type": "integer"
+          },
+          "spec_version_id": {
+            "format": "uuid",
+            "title": "Spec Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_digest",
+          "factor_values",
+          "response_label",
+          "spec_version_id",
+          "spec_version",
+          "spec_digest",
+          "method",
+          "output_unit",
+          "output_dimensionless",
+          "balance_unit",
+          "scale",
+          "analysis_plan_revision",
+          "convention_version",
+          "confidence_level",
+          "model",
+          "model_version",
+          "model_factor_ids",
+          "interaction_factor_ids"
+        ],
+        "title": "ConfirmationReview",
+        "type": "object"
+      },
       "ContrastPoint": {
         "description": "One weighted mean in the target, in coded numeric coordinates.",
         "properties": {
@@ -9132,6 +9617,59 @@
           "weight"
         ],
         "title": "ContrastPoint",
+        "type": "object"
+      },
+      "ControlFactor": {
+        "description": "A factor as named at revision time, with null for an unresolved planned value.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "factor_name": {
+            "title": "Factor Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "factor_id",
+          "factor_name",
+          "value"
+        ],
+        "title": "ControlFactor",
+        "type": "object"
+      },
+      "ControlPreview": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AnalysisPlanControl"
+          },
+          "before": {
+            "$ref": "#/components/schemas/AnalysisPlanControl"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "changed"
+        ],
+        "title": "ControlPreview",
         "type": "object"
       },
       "ConventionOrigin": {
@@ -11225,7 +11763,7 @@
       },
       "EffectsAliasProjection": {
         "additionalProperties": false,
-        "description": "One omitted column projected onto the intercept, blocks and main effects.",
+        "description": "One omitted column projected onto the fitted model, including intercept and blocks.",
         "properties": {
           "exactly_confounded": {
             "title": "Exactly Confounded",
@@ -11243,7 +11781,7 @@
               ]
             },
             "maxItems": 2,
-            "minItems": 2,
+            "minItems": 1,
             "title": "Levels",
             "type": "array"
           },
@@ -11265,7 +11803,7 @@
       },
       "EffectsAliasShift": {
         "additionalProperties": false,
-        "description": "Coefficient change per unit of the omitted coded interaction.",
+        "description": "Coefficient change per unit of the omitted coded term.",
         "properties": {
           "coefficient": {
             "title": "Coefficient",
@@ -11303,6 +11841,28 @@
               }
             ],
             "title": "Level"
+          },
+          "second_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Factor"
+          },
+          "second_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Level"
           }
         },
         "required": [
@@ -11651,7 +12211,8 @@
               "limited_response_not_fitted",
               "no_feasible_setting",
               "prediction_interval_too_wide",
-              "split_plot_candidate_search"
+              "split_plot_candidate_search",
+              "exploratory_model"
             ],
             "title": "Reason",
             "type": "string"
@@ -12731,6 +13292,13 @@
             "title": "Omitted Interactions",
             "type": "array"
           },
+          "omitted_main_effects": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsOmittedMainEffect"
+            },
+            "title": "Omitted Main Effects",
+            "type": "array"
+          },
           "outlier_test": {
             "discriminator": {
               "mapping": {
@@ -12776,6 +13344,13 @@
           "screening": {
             "title": "Screening",
             "type": "boolean"
+          },
+          "setting_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setting Factors",
+            "type": "array"
           },
           "supported_region": {
             "anyOf": [
@@ -13422,7 +13997,7 @@
       },
       "EffectsOmittedInteraction": {
         "additionalProperties": false,
-        "description": "A two-factor interaction assumed absent from a main-effects fit.",
+        "description": "A two-factor interaction assumed absent from the fit.",
         "properties": {
           "aliases": {
             "items": {
@@ -13463,6 +14038,51 @@
           "factors"
         ],
         "title": "EffectsOmittedInteraction",
+        "type": "object"
+      },
+      "EffectsOmittedMainEffect": {
+        "additionalProperties": false,
+        "description": "An excluded factor's contribution to the selected model.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAlias"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Factors",
+            "type": "array"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsAliasDiagnostics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projections": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsAliasProjection"
+            },
+            "title": "Projections",
+            "type": "array"
+          }
+        },
+        "required": [
+          "aliases",
+          "factors"
+        ],
+        "title": "EffectsOmittedMainEffect",
         "type": "object"
       },
       "EffectsOutlierTest": {
@@ -13629,6 +14249,26 @@
               }
             ]
           },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confirmation_reason": {
+            "enum": [
+              "execution_block_required",
+              "factor_units_differ",
+              "unsupported_precision",
+              "undeclared_level"
+            ],
+            "title": "Confirmation Reason",
+            "type": "string"
+          },
           "inputs_digest": {
             "anyOf": [
               {
@@ -13666,6 +14306,7 @@
               {
                 "enum": [
                   "analysis_plan_missing",
+                  "model_factor_unavailable",
                   "no_factors",
                   "replicate_group_inconsistent",
                   "factor_units_differ",
@@ -13676,12 +14317,14 @@
                   "empty_cell",
                   "no_residual_degrees_of_freedom",
                   "rank_deficient",
+                  "omitted_factor_confounded",
                   "interaction_not_estimable",
                   "comparison_family_too_large",
                   "split_plot_whole_factor_varies",
                   "split_plot_unequal_size",
                   "split_plot_missing_unit",
                   "split_plot_factor_strata",
+                  "split_plot_requires_all_factors",
                   "split_plot_with_blocks",
                   "split_plot_unbalanced_treatments",
                   "split_plot_no_error_df",
@@ -13723,7 +14366,8 @@
           "reason",
           "prediction",
           "limit",
-          "blocks_differ"
+          "blocks_differ",
+          "confirmation"
         ],
         "title": "EffectsPredictionRead",
         "type": "object"
@@ -13806,6 +14450,7 @@
           "reason": {
             "enum": [
               "analysis_plan_missing",
+              "model_factor_unavailable",
               "no_factors",
               "replicate_group_inconsistent",
               "factor_units_differ",
@@ -13816,12 +14461,14 @@
               "empty_cell",
               "no_residual_degrees_of_freedom",
               "rank_deficient",
+              "omitted_factor_confounded",
               "interaction_not_estimable",
               "comparison_family_too_large",
               "split_plot_whole_factor_varies",
               "split_plot_unequal_size",
               "split_plot_missing_unit",
               "split_plot_factor_strata",
+              "split_plot_requires_all_factors",
               "split_plot_with_blocks",
               "split_plot_unbalanced_treatments",
               "split_plot_no_error_df",
@@ -24286,6 +24933,15 @@
             ],
             "title": "Block Label"
           },
+          "confirmation_status": {
+            "enum": [
+              "awaiting_run",
+              "bound",
+              "closed"
+            ],
+            "title": "Confirmation Status",
+            "type": "string"
+          },
           "current_run_id": {
             "anyOf": [
               {
@@ -24402,6 +25058,40 @@
           "retired_at"
         ],
         "title": "PlannedUnitRead",
+        "type": "object"
+      },
+      "PlannerApply": {
+        "additionalProperties": false,
+        "description": "Select one sheet from the comparison reviewed by this scientist.",
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PlannerRequest"
+          }
+        },
+        "required": [
+          "request",
+          "digest",
+          "key",
+          "reason"
+        ],
+        "title": "PlannerApply",
         "type": "object"
       },
       "PlannerCategory": {
@@ -24542,6 +25232,37 @@
           "high"
         ],
         "title": "PlannerFactor",
+        "type": "object"
+      },
+      "PlannerHistory": {
+        "properties": {
+          "designs": {
+            "items": {
+              "$ref": "#/components/schemas/PlannerRecord"
+            },
+            "title": "Designs",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "limit",
+          "offset",
+          "designs"
+        ],
+        "title": "PlannerHistory",
         "type": "object"
       },
       "PlannerMetrics": {
@@ -24850,7 +25571,6 @@
           }
         },
         "required": [
-          "digest",
           "existing_count",
           "contributing_count",
           "pending_unit_ids",
@@ -24860,8 +25580,9 @@
           "prediction_block",
           "baseline",
           "remaining_capacity",
-          "proposals",
-          "warnings"
+          "warnings",
+          "digest",
+          "proposals"
         ],
         "title": "PlannerPreview",
         "type": "object"
@@ -24960,6 +25681,218 @@
           "efficiency"
         ],
         "title": "PlannerProposal",
+        "type": "object"
+      },
+      "PlannerRecord": {
+        "description": "A frozen sheet, its assumptions, and links to the analysis before and after adoption.",
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "actor_principal_id": {
+            "format": "uuid",
+            "title": "Actor Principal Id",
+            "type": "string"
+          },
+          "added_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Added Unit Ids",
+            "type": "array"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannerMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contributing_count": {
+            "title": "Contributing Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "existing_count": {
+            "title": "Existing Count",
+            "type": "integer"
+          },
+          "factor_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Factor Labels",
+            "type": "object"
+          },
+          "missing_settings": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "propertyNames": {
+                "format": "uuid"
+              },
+              "type": "object"
+            },
+            "title": "Missing Settings",
+            "type": "array"
+          },
+          "missing_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Missing Unit Ids",
+            "type": "array"
+          },
+          "pending_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Pending Unit Ids",
+            "type": "array"
+          },
+          "prediction_block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prediction Block"
+          },
+          "preview_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Digest",
+            "type": "string"
+          },
+          "prior_captures": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Prior Captures",
+            "type": "object"
+          },
+          "prior_revision_id": {
+            "format": "uuid",
+            "title": "Prior Revision Id",
+            "type": "string"
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/PlannerProposal"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
+          "remaining_capacity": {
+            "title": "Remaining Capacity",
+            "type": "integer"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PlannerRequest"
+          },
+          "response_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Response Labels",
+            "type": "object"
+          },
+          "response_scale": {
+            "anyOf": [
+              {
+                "enum": [
+                  "raw",
+                  "log"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Scale"
+          },
+          "response_unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Unit Symbol"
+          },
+          "revision_id": {
+            "format": "uuid",
+            "title": "Revision Id",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "existing_count",
+          "contributing_count",
+          "pending_unit_ids",
+          "missing_unit_ids",
+          "missing_settings",
+          "response_scale",
+          "prediction_block",
+          "baseline",
+          "remaining_capacity",
+          "warnings",
+          "record_revision",
+          "created_at",
+          "actor",
+          "actor_principal_id",
+          "reason",
+          "request",
+          "proposal",
+          "preview_digest",
+          "prior_revision_id",
+          "revision_id",
+          "prior_captures",
+          "factor_labels",
+          "response_labels",
+          "response_unit_symbol",
+          "added_unit_ids"
+        ],
+        "title": "PlannerRecord",
         "type": "object"
       },
       "PlannerRequest": {
@@ -48986,6 +49919,22 @@
             "title": "Factor Ids",
             "type": "object"
           },
+          "interaction_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Interaction Factor Ids",
+            "type": "array"
+          },
+          "model_factor_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Model Factor Ids",
+            "type": "array"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "integer"
@@ -66747,6 +67696,8 @@
                                       "analysis_plan_duplicate_factor_coding",
                                       "analysis_plan_duplicate_factor_stratum",
                                       "analysis_plan_equivalence_target_invalid",
+                                      "analysis_plan_model_factors_invalid",
+                                      "analysis_plan_model_reason_required",
                                       "analysis_plan_number_coding_invalid",
                                       "analysis_plan_response_limit_invalid",
                                       "analysis_plan_retired_response_declaration",
@@ -66814,6 +67765,54 @@
                           "properties": {
                             "code": {
                               "const": "analysis_plan_duplicate_factor_stratum",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_model_reason_required",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_model_factors_invalid",
                               "type": "string"
                             },
                             "message": {
@@ -67059,6 +68058,198 @@
           }
         },
         "summary": "Put Analysis Plan",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/analysis-plan/control-preview": {
+      "post": {
+        "description": "Preview the effect of a design batch on the comparison control without saving.",
+        "operationId": "preview_experiment_control",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UnitBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ConditionBatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactorBatch"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_analysis_plan_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_analysis_plan_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Control",
         "tags": [
           "experiments"
         ]
@@ -67827,6 +69018,820 @@
           }
         },
         "summary": "Put Conditions",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/design-proposals/apply": {
+      "post": {
+        "description": "Retain the prior analysis and append one reviewed run sheet.",
+        "operationId": "apply_experiment_design",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlannerApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_not_editable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_capacity_exceeded",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "inputs_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy",
+                                      "experiment_capacity_exceeded",
+                                      "experiment_not_editable",
+                                      "inputs_changed",
+                                      "prepared_cohort_incomplete",
+                                      "prepared_cohort_over_capacity"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment or reviewed inputs changed",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Stale experiment revision"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "design_proposal_request_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "context_snapshot_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Request or study too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "analysis_plan_equivalence_target_invalid",
+                                      "analysis_plan_number_coding_invalid",
+                                      "analysis_plan_response_limit_invalid",
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_design_proposal_request",
+                                      "invalid_dev_persona",
+                                      "invalid_experiment_design",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_experiment_design",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_number_coding_invalid",
+                              "type": "string"
+                            },
+                            "factor_id": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "factor_id",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_equivalence_target_invalid",
+                              "type": "string"
+                            },
+                            "factor_id": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "reference_level": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "factor_id",
+                            "level",
+                            "reference_level",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_response_limit_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_design_proposal_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Missing experiment revision"
+          }
+        },
+        "summary": "Adopt Design",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/design-proposals/history": {
+      "get": {
+        "description": "List adopted proposals in reverse order with their original evidence.",
+        "operationId": "list_experiment_designs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannerHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_design_proposal_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_design_proposal_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Design History",
         "tags": [
           "experiments"
         ]
@@ -69634,6 +71639,904 @@
           }
         },
         "summary": "Get Effects Capture",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/effects/confirmations": {
+      "get": {
+        "description": "Read saved predictions and compare each with its own bound run.",
+        "operationId": "list_experiment_confirmations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_confirmation_request",
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_confirmation_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Confirmations",
+        "tags": [
+          "experiments"
+        ]
+      },
+      "post": {
+        "description": "Commit a reviewed named prediction with a new, unbound validation unit.",
+        "operationId": "commit_experiment_confirmation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandReceiptRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BodyParseError"
+                }
+              }
+            },
+            "description": "The request body cannot be parsed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Experiment or response not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_not_editable",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "experiment_capacity_exceeded",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "limit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_catalogue_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "inputs_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_unavailable",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CommandBusy"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "command_busy",
+                                      "confirmation_unavailable",
+                                      "experiment_capacity_exceeded",
+                                      "experiment_not_editable",
+                                      "inputs_changed",
+                                      "prepared_cohort_incomplete",
+                                      "prepared_cohort_over_capacity",
+                                      "scientific_catalogue_changed"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment or prediction is unavailable or has changed",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying a busy command",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Stale experiment revision"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "confirmation_request_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Request or study too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "block_unknown",
+                                      "idempotency_key_invalid",
+                                      "idempotency_key_required",
+                                      "invalid_confirmation_request",
+                                      "invalid_dev_persona",
+                                      "invalid_numeric_setting",
+                                      "invalid_workspace_id",
+                                      "level_not_designed",
+                                      "prediction_out_of_bounds",
+                                      "setting_incomplete"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "setting_incomplete",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "level_not_designed",
+                              "type": "string"
+                            },
+                            "factor": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "factor",
+                            "level"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "block": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "block_unknown",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "block"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_numeric_setting",
+                              "type": "string"
+                            },
+                            "factor": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "factor"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prediction_out_of_bounds",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyInvalid"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IdempotencyKeyRequired"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_confirmation_request",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Missing experiment revision"
+          }
+        },
+        "summary": "Post Confirmation",
         "tags": [
           "experiments"
         ]

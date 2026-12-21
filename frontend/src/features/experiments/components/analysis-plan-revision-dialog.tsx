@@ -50,6 +50,7 @@ type RevisionTarget = Pick<
   etag: string;
   document: AnalysisPlanRevise['document'];
   availableVersion: number | null;
+  factors: components['schemas']['AnalysisPlanRead']['model_factors'];
   effectsSuggestion: components['schemas']['EffectsModelSuggestion'] | null;
   codingSuggestions: components['schemas']['EffectsFactorCodingSuggestion'][];
 };
@@ -59,6 +60,8 @@ type RevisionDraft = RevisionTarget &
     responseLimits: components['schemas']['AnalysisPlanResponseLimit'][];
     primaryQuestion: string;
     effectsModel: string;
+    selected: string[];
+    pair: string[];
     factorCodings: Record<string, components['schemas']['FactorCoding']>;
     factorStrata: Record<string, components['schemas']['FactorStratum']>;
   };
@@ -66,7 +69,11 @@ type RevisionDraft = RevisionTarget &
 const emptyTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][] = [];
 const emptyLimits: components['schemas']['AnalysisPlanResponseLimit'][] = [];
 
-export function AnalysisPlanRevisionDialog({
+function sameIds(left: string[], right: string[] = []) {
+  return left.length === right.length && left.every((id) => right.includes(id));
+}
+
+export default function AnalysisPlanRevisionDialog({
   experimentId,
   target,
 }: {
@@ -86,10 +93,16 @@ export function AnalysisPlanRevisionDialog({
   const blocked = command.busy || command.conflict || (!target && !command.uncertain);
   const savedCodings = draft?.document.factor_codings ?? [];
   const savedStrata = draft?.document.factor_strata ?? [];
+  const termsChanged =
+    draft &&
+    (!sameIds(draft.selected, draft.document.model_factor_ids) ||
+      !sameIds(draft.pair, draft.document.interaction_factor_ids) ||
+      draft.effectsModel !== (draft.document.effects_model ?? ''));
+  const needsReason = Boolean(termsChanged && (draft.selected.length || draft.pair.length));
   const unchanged =
     draft &&
     draft.primaryQuestion === (draft.document.primary_question ?? '') &&
-    draft.effectsModel === (draft.document.effects_model ?? '') &&
+    !termsChanged &&
     savedCodings.length === Object.keys(draft.factorCodings).length &&
     savedCodings.every(({ factor_id, coding }) => draft.factorCodings[factor_id] === coding) &&
     savedStrata.length === Object.keys(draft.factorStrata).length &&
@@ -97,7 +110,13 @@ export function AnalysisPlanRevisionDialog({
     draft.equivalenceTargets === (draft.document.equivalence_targets ?? emptyTargets) &&
     draft.responseLimits === (draft.document.response_limits ?? emptyLimits) &&
     !draft.adoptVersion;
-  const canSave = !blocked && !unchanged;
+  const modeled =
+    draft?.factors.filter(({ id }) => !draft.selected.length || draft.selected.includes(id)) ?? [];
+  const unavailable =
+    draft &&
+    [...draft.selected, ...draft.pair].some((id) => !modeled.some((item) => item.id === id));
+  const canSave =
+    !blocked && !unchanged && !unavailable && (!needsReason || Boolean(draft?.reason.trim()));
 
   function changeOpen(next: boolean) {
     if (command.busy) return;
@@ -108,6 +127,8 @@ export function AnalysisPlanRevisionDialog({
         responseLimits: target.document.response_limits ?? emptyLimits,
         primaryQuestion: target.document.primary_question ?? '',
         effectsModel: target.document.effects_model ?? '',
+        selected: target.document.model_factor_ids ?? [],
+        pair: target.document.interaction_factor_ids ?? [],
         factorCodings: Object.fromEntries(
           (target.document.factor_codings ?? []).map(({ factor_id, coding }) => [factor_id, coding])
         ),
@@ -158,6 +179,8 @@ export function AnalysisPlanRevisionDialog({
           ...draft.document,
           primary_question: primaryQuestion || undefined,
           effects_model: effectsModel || undefined,
+          model_factor_ids: draft.selected.length ? draft.selected : undefined,
+          interaction_factor_ids: draft.pair.length ? draft.pair : undefined,
           factor_codings: factorCodings.length ? factorCodings : undefined,
           factor_strata: factorStrata.length ? factorStrata : undefined,
           equivalence_targets: draft.equivalenceTargets.length
@@ -214,9 +237,17 @@ export function AnalysisPlanRevisionDialog({
                   id={`${id}-effects-model`}
                   className={designSelectClass}
                   value={draft.effectsModel}
-                  onChange={(event) => setDraft({ ...draft, effectsModel: event.target.value })}
+                  onChange={(event) =>
+                    setDraft({ ...draft, effectsModel: event.target.value, pair: [] })
+                  }
                 >
-                  <option value="">{effectsSuggestionLabel(draft.effectsSuggestion)}</option>
+                  <option value="">
+                    {effectsSuggestionLabel(
+                      sameIds(draft.selected, draft.document.model_factor_ids)
+                        ? draft.effectsSuggestion
+                        : null
+                    )}
+                  </option>
                   {Object.entries(effectsModelLabels).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
@@ -224,6 +255,83 @@ export function AnalysisPlanRevisionDialog({
                   ))}
                 </select>
               </div>
+              {(draft.factors.length > 1 || unavailable) && (
+                <fieldset className="min-w-0 space-y-2">
+                  <legend className="text-sm font-medium">Model factors</legend>
+                  {unavailable && (
+                    <p role="alert" className="text-sm text-error">
+                      A selected factor is unavailable. Reset the selection to continue.
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {draft.factors.map(({ id, name }) => {
+                      const checked = !draft.selected.length || draft.selected.includes(id);
+                      return (
+                        <label
+                          key={id}
+                          className="flex min-h-6 items-center gap-2 text-sm wrap-anywhere"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={checked && modeled.length === 1}
+                            onChange={() => {
+                              const ids = modeled.map((item) => item.id);
+                              const selected = checked
+                                ? ids.filter((key) => key !== id)
+                                : [...ids, id];
+                              setDraft({
+                                ...draft,
+                                selected: selected.length === draft.factors.length ? [] : selected,
+                                pair: draft.pair.includes(id) ? [] : draft.pair,
+                              });
+                            }}
+                          />
+                          {name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {draft.effectsModel === 'two_factor_interactions' && modeled.length >= 2 && (
+                    <div className="space-y-1">
+                      <Label htmlFor={`${id}-interaction`}>Interaction</Label>
+                      <select
+                        id={`${id}-interaction`}
+                        className={designSelectClass}
+                        value={draft.pair.join(',')}
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            pair: event.target.value ? event.target.value.split(',') : [],
+                          })
+                        }
+                      >
+                        <option value="">All pairs</option>
+                        {modeled.flatMap((a, i) =>
+                          modeled.slice(i + 1).map((b) => {
+                            const key = [a.id, b.id].sort().join(',');
+                            return (
+                              <option key={key} value={key}>
+                                {a.name} × {b.name}
+                              </option>
+                            );
+                          })
+                        )}
+                      </select>
+                    </div>
+                  )}
+                  {(draft.selected.length > 0 || draft.pair.length > 0) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      onClick={() => setDraft({ ...draft, selected: [], pair: [] })}
+                    >
+                      Reset model selection
+                    </Button>
+                  )}
+                </fieldset>
+              )}
               {draft.codingSuggestions.map(({ factor_id, name, coding }) => (
                 <div key={factor_id} className="space-y-1">
                   <Label htmlFor={`${id}-${factor_id}`}>{name}</Label>
@@ -244,6 +352,7 @@ export function AnalysisPlanRevisionDialog({
               ))}
               <AnalysisPlanSplitPlot
                 experimentId={experimentId}
+                factors={draft.factors}
                 strata={draft.factorStrata}
                 onChange={(factorId, stratum) => {
                   const factorStrata = { ...draft.factorStrata };
@@ -273,9 +382,10 @@ export function AnalysisPlanRevisionDialog({
                 </label>
               )}
               <div className="space-y-1">
-                <Label htmlFor={`${id}-reason`}>Reason</Label>
+                <Label htmlFor={`${id}-reason`}>Reason{needsReason && ' (required)'}</Label>
                 <Input
                   id={`${id}-reason`}
+                  required={needsReason}
                   value={draft.reason}
                   onChange={(event) => setDraft({ ...draft, reason: event.target.value })}
                 />

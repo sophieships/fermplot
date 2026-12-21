@@ -103,6 +103,24 @@ const confirmation = z.strictObject({
     .nullable(),
 });
 
+const projection = z.strictObject({
+  levels: z.array(label).length(2),
+  exactly_confounded: z.boolean(),
+  shifts: z.array(
+    z.strictObject({
+      factor: label,
+      level: label,
+      second_factor: label.optional(),
+      second_level: label.optional(),
+      coefficient: number,
+      correlation: number.nullable(),
+    })
+  ),
+});
+const mainAliases = z.strictObject({
+  aliases: z.tuple([]),
+  projections: z.array(projection.extend({ levels: z.array(label).length(1) })).optional(),
+});
 const aliases = z.strictObject({
   aliases: z.array(
     z.strictObject({
@@ -113,22 +131,7 @@ const aliases = z.strictObject({
       kind: z.enum(['full', 'partial']),
     })
   ),
-  projections: z
-    .array(
-      z.strictObject({
-        levels: z.array(label).length(2),
-        exactly_confounded: z.boolean(),
-        shifts: z.array(
-          z.strictObject({
-            factor: label,
-            level: label,
-            coefficient: number,
-            correlation: number.nullable(),
-          })
-        ),
-      })
-    )
-    .optional(),
+  projections: z.array(projection).optional(),
 });
 
 const fit = z.strictObject({
@@ -141,6 +144,7 @@ const fit = z.strictObject({
   power: number,
   screening: z.boolean(),
   factors: labels,
+  setting_factors: labels.optional(),
   factor_coding: z.record(text, coding),
   numeric_factor_units: z.record(text, label),
   design_points: z.array(
@@ -169,6 +173,9 @@ const fit = z.strictObject({
       resolved: z.boolean(),
     })
   ),
+  omitted_main_effects: z
+    .array(mainAliases.extend({ factors: labels.length(1), planned: mainAliases.optional() }))
+    .optional(),
   omitted_interactions: z.array(
     aliases.extend({ factors: labels.length(2), planned: aliases.optional() })
   ),
@@ -292,6 +299,7 @@ const fit = z.strictObject({
         'no_feasible_setting',
         'prediction_interval_too_wide',
         'split_plot_candidate_search',
+        'exploratory_model',
       ]),
       response_labels: labels,
       limited_response_ids: z.array(UuidSchema).optional(),
@@ -370,6 +378,7 @@ const choice = z.strictObject({
 const refusal = z.strictObject({
   reason: z.enum([
     'analysis_plan_missing',
+    'model_factor_unavailable',
     'no_factors',
     'replicate_group_inconsistent',
     'factor_units_differ',
@@ -380,12 +389,14 @@ const refusal = z.strictObject({
     'empty_cell',
     'no_residual_degrees_of_freedom',
     'rank_deficient',
+    'omitted_factor_confounded',
     'interaction_not_estimable',
     'comparison_family_too_large',
     'split_plot_whole_factor_varies',
     'split_plot_unequal_size',
     'split_plot_missing_unit',
     'split_plot_factor_strata',
+    'split_plot_requires_all_factors',
     'split_plot_with_blocks',
     'split_plot_unbalanced_treatments',
     'split_plot_no_error_df',

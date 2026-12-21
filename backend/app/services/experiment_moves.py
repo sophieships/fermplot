@@ -20,12 +20,16 @@ from app.models.domain import (
     ExperimentUnitBinding,
     Run,
 )
-from app.services.analysis_plans import ensure_analysis_plan
+from app.services.analysis_plans import CaptureControl, ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandResult, ExperimentResultReference
 from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed
-from app.services.experiment_membership import _binding_conflict, _visible_runs
+from app.services.experiment_membership import (
+    _binding_conflict,
+    _visible_runs,
+    check_confirmation_bindings,
+)
 from app.services.experiments import assert_experiment_state_editable, record_experiment_change
 
 
@@ -105,7 +109,7 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
     return {str(row.id): row for row in parents}
 
 
-def move_executions(db: Session, context: CommandContext) -> CommandResult:
+def move_executions(db: Session, context: CommandContext, capture: CaptureControl) -> CommandResult:
     """Move all stopped runs together after locking every parent in UUID order."""
     parents = _lock_parents(db, context)
     items = context.request.body["moves"]
@@ -177,6 +181,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     )
     next_position = {key: (positions.get(row.id) or 0) + 1 for key, row in parents.items()}
     changes, new_units = [], []
+    destinations = {}
     for index, item in enumerate(items):
         run = runs[item["run_id"]]
         destination = item["experiment_id"]
@@ -198,6 +203,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
                 raise workspace_not_found()
             if unit.retired_at is not None:
                 _binding_conflict(f"/moves/{index}/unit_id", "unit_retired")
+            destinations[unit.id] = (run, f"/moves/{index}")
         else:
             content = dict(item["unit"])
             position = content.pop("position", None)
@@ -219,7 +225,9 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     for _, _, destination, _ in changes:
         if destination.current_run_id is not None and str(destination.current_run_id) not in moving:
             _binding_conflict("/moves", "unit_bound")
+    check_confirmation_bindings(db, context.workspace_id, destinations)
     _check_capacity(db, context.workspace_id, parents, changes, new_units)
+    controls = {key: capture(parent) for key, parent in parents.items()}
     before: dict[str, dict[str, Any]] = {key: {"bindings": {}} for key in parents}
     after: dict[str, dict[str, Any]] = {key: {} for key in parents}
     change_ids = {key: uuid4() for key in parents}
@@ -306,7 +314,11 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     for parent_id, parent in parents.items():
         if after[parent_id]:
             ensure_analysis_plan(
-                db, parent, context.request.operation, change_id=change_ids[parent_id]
+                db,
+                parent,
+                context.request.operation,
+                change_id=change_ids[parent_id],
+                control_change=controls[parent_id],
             )
             parent.record_revision += 1
             parent.context_revision += 1

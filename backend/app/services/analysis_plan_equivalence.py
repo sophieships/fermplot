@@ -18,6 +18,7 @@ from app.models.domain import (
     FactorKind,
 )
 from app.schemas.analysis_plans import (
+    AnalysisPlanFactorOption,
     AnalysisPlanResponseOption,
     AnalysisPlanV1,
     EquivalenceFactorOption,
@@ -164,14 +165,17 @@ def _catalog(
     return factors, options, units
 
 
-def equivalence_options(
+def factor_options(
     db: Session,
     workspace_id: UUID,
     experiment_id: UUID,
-) -> list[EquivalenceFactorOption]:
-    """List factors with sufficient planned levels for authoring."""
-    _, factors, _ = _catalog(db, workspace_id, experiment_id)
-    return [factor for factor in factors.values() if len(factor.levels) >= 2]
+) -> tuple[list[AnalysisPlanFactorOption], list[EquivalenceFactorOption]]:
+    """List active model factors and the subset with enough levels for a contrast."""
+    rows, factors, _ = _catalog(db, workspace_id, experiment_id)
+    return (
+        [AnalysisPlanFactorOption(id=row.id, name=row.name) for row in rows],
+        [factor for factor in factors.values() if len(factor.levels) >= 2],
+    )
 
 
 def validate_equivalence_targets(

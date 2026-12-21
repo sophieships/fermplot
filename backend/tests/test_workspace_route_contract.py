@@ -98,6 +98,7 @@ def test_every_read_operation_has_one_scope_classification():
         "POST /api/upload/file-kind",
         "POST /api/runs/compare",
         "POST /api/experiments/{experiment_id}/effects/equipment",
+        "POST /api/experiments/{experiment_id}/analysis-plan/control-preview",
         "POST /api/experiments/{experiment_id}/design-proposals/preview",
         "POST /api/experiments/{experiment_id}/design-proposals/sizing",
         "POST /api/experiments/{experiment_id}/responses/preview",

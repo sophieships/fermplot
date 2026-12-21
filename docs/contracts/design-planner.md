@@ -6,9 +6,9 @@ The read checks one snapshot and releases it before searching.
 The search uses the shared interactive preparation allowance.
 It saves no planned units, [analysis plan](analysis-plan.md) or results.
 The response includes the experiment ETag. The digest covers that ETag,
-the validated request including defaults, the commitment count, eligible planned
-rows, selected result IDs, the response scale, the names of numeric factors
-explicitly coded as categories and the ordered proposals.
+the reviewer and workspace, the validated request with defaults, the prior
+design and response evidence, changes to model membership and numeric
+coding, and every proposal in execution order.
 
 ## Inputs
 
@@ -467,3 +467,88 @@ for (M in list(X, X[-12,], X[1:10,], rbind(X[1:10,], mid))) {
 For a one-axis quadratic with two runs at each of low, high and midpoint
 per label, set σ = 1. The curvature SE is 0.5. Removing one C midpoint
 gives 0.53708616 and removing both gives 0.61237244.
+
+## Adopt a reviewed sheet
+
+A workspace scientist can send
+`POST /api/experiments/{experiment_id}/design-proposals/apply`.
+Send the preview ETag in `If-Match` and supply an `Idempotency-Key`.
+The body has four fields.
+
+| Field | Value |
+| --- | --- |
+| `request` | The same numeric or mixed request used for the preview. |
+| `digest` | The digest from that scientist’s preview. |
+| `key` | One of the returned proposal keys, such as `repair`. |
+| `reason` | A nonblank decision reason of at most 1,000 characters after trimming. |
+
+The server regenerates the comparison from a new snapshot. It accepts a
+sheet only when its scored matrix has full column rank. A saturated sheet
+can still lack a noise estimate. Diagnostic sheets without scores or full
+rank return `422 invalid_experiment_design`. The command accepts no rows or
+overrides. A [sizing result](design-sizing.md) has a separate search and
+cannot serve as a reviewed comparison.
+
+For a mixed initial design, compare the rank in `mixed.intact` with
+`mixed.columns`. The server verifies every current category label and
+the factor version. The digest covers the allocation order and the direction
+of the selected contrast. Changing either requires a new preview.
+
+The snapshot identifies the prior analysis plan, factor versions and units,
+all active slots with their roles, planned settings and bindings, and each
+home run with its status and data revision. It includes the catalog epoch,
+active registration, response specifications, published result identities,
+selected response cells and the original commitments for active validation
+units. The comparison uses only the eligible observations described above.
+
+Prepare the prior [Effects](study-effects.md) outcomes from the same snapshot.
+After locking the experiment, verify the capture batches, recheck the
+scientist’s access, reload the comparison inputs and verify the digest under
+the run, pilot plan and catalog locks. Check capacity again with the reviewed
+reserve. A missing ETag gives 428 and a stale ETag gives 412.
+
+Changed inputs give `409 inputs_changed` with no retry delay. This includes
+changes detected while verifying prior Effects results or the catalog epoch.
+Review a fresh comparison before saving. A busy command can still be retried.
+
+The preview warns when adoption replaces an explicit model selection
+with all active factors. It names newly included factors and shows changes
+to the model family or selected interaction. It identifies numeric axes
+that switch from explicit categories or automatic coding to numeric coding.
+Automatic coding can depend on the design and model. Pinning a numeric
+axis can therefore change the interpretation even without an earlier
+coding declaration. The saved decision retains those warnings.
+
+One transaction appends unbound independent treatments in execution order,
+writes the exact planned values and block, and saves the
+[analysis plan revision](analysis-plan.md#design-adoption). Each assignment
+pins the current factor version. Numeric axes use `value_numeric`. Categories
+use `value_categorical`, preserving distinct labels such as `"01"` and `"1"`
+even at the numeric midpoint.
+
+Designated centers use `center_point` and other additions use `factorial`.
+A repair keeps the original missing observations. Empty validation slots
+and reserved capacity create no prediction. A later adoption preserves each
+committed prediction.
+
+The receipt identifies one experiment change. A matching retry returns the
+original receipt, including after later edits. A different body or ETag under
+the committed key gives `409 idempotency_key_mismatch`. A failed write leaves
+no new capture, unit, assignment, revision, activity entry or receipt.
+
+## Read prior decisions
+
+Viewers can use `GET /api/experiments/{experiment_id}/design-proposals/history`
+with `limit` (1–10) and `offset`. The newest decision comes first. Each entry
+includes the original request, sheet, warnings, baseline, ordered unit IDs,
+actor, reason, previous and new plan IDs and links to prior Effects captures.
+Mixed sheets keep the original labels, named comparisons and loss assessments.
+Use the matching record revision in experiment activity for the earlier
+planned values, membership and selected result IDs.
+
+History is immutable. A later edit can retire an unbound unit. A bound unit
+requires unassignment first. Neither action reverses the recorded decision.
+
+In the [12-run screen](#precision-and-loss), adopting the two-run repair and measuring both
+new runs gives 12 contributing units, one residual degree of freedom and the
+single X2 × X3 product. The two original losses remain visible.

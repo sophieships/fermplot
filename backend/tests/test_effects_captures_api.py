@@ -148,9 +148,16 @@ def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch
     assert fits == 1
 
 
-def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(study, monkeypatch):
+@pytest.mark.parametrize("change_control", [False, True], ids=["model", "control"])
+def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(
+    study, monkeypatch, change_control
+):
     study.refresh(study.run_ids)
     path, body, headers = _model_revision_request(study)
+    if change_control:
+        path = study.root + "/design-units"
+        unit = study.client.get(path).json()["units"][0]
+        body = {"units": [{"id": unit["id"], "sample_role": "control"}]}
     load = effects_captures.load_effects_inputs
     loads = []
 
@@ -182,6 +189,8 @@ def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(st
     assert refused.json() == {"detail": {"code": "inputs_changed"}}
     assert refused.headers["Retry-After"] == "1"
     assert len(loads) == 2
+    if change_control:
+        assert study.client.get(path).json()["units"][0]["sample_role"] == "treatment"
     with Session(study.engine) as db:
         assert set(db.scalars(revision_ids)) == before
         assert db.scalars(capture_ids).all() == []
