@@ -351,22 +351,21 @@ def outlier_read(prepared_studies, titer):
     return read
 
 
-@pytest.mark.parametrize(
-    ("value", "spread"), [(10.0001, 0.0), (10.01, 0.0), (11.0, 0.0), (11.0, 1e-12)]
-)
+@pytest.mark.parametrize("value", [10.0001, 10.01, 11.0])
 def test_the_outlier_test_is_unavailable_when_removing_a_unit_leaves_an_exact_fit(
-    outlier_read, value, spread
+    outlier_read, value
 ):
-    test, _ = outlier_read(value, spread)
+    test, _ = outlier_read(value)
 
     assert test == {"kind": "unavailable", "reason": "exact_fit_without_one_unit"}
 
 
-def test_a_small_leave_one_out_residual_above_the_floor_gives_a_finite_test(outlier_read):
-    test, run_name = outlier_read(11.0, 1e-8)
+@pytest.mark.parametrize("spread, expected", [(1e-8, 1.632993e8), (1e-12, 1.632848e12)])
+def test_a_small_leave_one_out_residual_gives_a_finite_test(outlier_read, spread, expected):
+    test, run_name = outlier_read(11.0, spread)
 
     assert test["unit_name"] == run_name
-    assert test["studentized_residual"] == pytest.approx(1.632993e8, rel=1e-5)
+    assert test["studentized_residual"] == pytest.approx(expected, rel=1e-5)
     assert 0 < test["p_value"] < test["adjusted_p_value"]
     assert test["flagged"]
 

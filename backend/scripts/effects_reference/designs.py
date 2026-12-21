@@ -95,9 +95,13 @@ class Design:
         ]
         units = sorted(inputs["units"], key=lambda unit: unit["id"])
         fitted = [unit for unit in units if unit["response"] is not None]
-        self.y = np.array([unit["response"] for unit in fitted])
+        values = np.array([unit["response"] for unit in fitted], dtype=float)
+        self.origin = values[0]
+        self.y = values - self.origin
         if self.log_scale:
-            self.y = np.log(self.y)
+            reference = Decimal.from_float(self.origin)
+            self.y = np.array([float((Decimal.from_float(v) / reference).ln()) for v in values])
+            self.origin = float(reference.ln())
         self.missing = [unit["id"] for unit in units if unit["response"] is None]
         self.blocks = [unit["block"] for unit in fitted]
         self.block_levels = sorted(set(self.blocks))

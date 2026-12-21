@@ -93,11 +93,7 @@ class ResponseConstraint:
         support = evaluated.support
         slacks = [support["max_leverage"] - support["leverage"]]
         width = evaluated.prediction_half_width(self.critical)
-        # Center before adding the varying terms so that finite differences
-        # survive a change of origin. Only the final verdict uses the zero floor.
-        beta = evaluated.fit.beta
-        intercept = float(beta[0])
-        change = float(evaluated.row[1:] @ beta[1:])
+        origin = evaluated.fit.origin
 
         def slack(distance: float, bound: float) -> float:
             # Allow for rounding the fitted mean and the endpoint after a large shift.
@@ -105,9 +101,9 @@ class ResponseConstraint:
 
         low, high = self.bounds
         if math.isfinite(low):
-            slacks.append(slack(intercept - low + change, low))
+            slacks.append(slack(origin - low + evaluated.centered, low))
         if math.isfinite(high):
-            slacks.append(slack(high - intercept - change, high))
+            slacks.append(slack(high - origin - evaluated.centered, high))
         return slacks
 
     def passes(self, setting: Setting, block: Level) -> bool:

@@ -67,7 +67,7 @@ def fit_screening(
 ) -> EffectsScreeningFit:
     """Report the half-normal positions and Lenth margins on the response scale."""
     effects = 2 * ((y - y.mean()) @ basis) / np.sum(basis**2, axis=0)
-    floor = ROUNDING * float(np.linalg.norm(y)) / math.sqrt(len(y))
+    floor = ROUNDING * float(np.std(y))
     effects[np.abs(effects) <= floor] = 0
     ordered = sorted(
         zip(design.terms[design.offset :], effects.tolist(), strict=True),

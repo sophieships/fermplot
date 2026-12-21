@@ -11,18 +11,20 @@ from app.services.effects.fit.ols import EffectsOLS
 
 
 def _pure_error(fit: EffectsOLS, points: np.ndarray, blocks: np.ndarray) -> EffectsFitCheck:
-    _, indices, counts = np.unique(points, axis=0, return_inverse=True, return_counts=True)
+    _, first, indices, counts = np.unique(
+        points, axis=0, return_index=True, return_inverse=True, return_counts=True
+    )
     if len(counts) == len(points):
         return EffectsFitCheck(sum_of_squares=0.0, df=0, reason="no_repeated_design_points")
 
-    rows = np.column_stack([fit.y, blocks])
+    rows = np.column_stack([fit.y - fit.y[first[indices]], blocks])
     totals = np.zeros((len(counts), rows.shape[1]))
     np.add.at(totals, indices, rows)
     within = rows - (totals / counts[:, None])[indices]
     response, block = within[:, 0], within[:, 1:]
     beta, _, rank, _ = np.linalg.lstsq(block, response, rcond=None)
     df = len(points) - len(counts) - int(rank)
-    ss = fit.sum_of_squares(response - block @ beta) if df else 0.0
+    ss = fit.sum_of_squares(response - block @ beta, response) if df else 0.0
     reason: FitCheckReason | None = None
     if not df:
         reason = "no_pure_error_df"
@@ -81,7 +83,7 @@ def _curvature(
     columns = two_factor_matrix()
     if (np.abs(contrast @ columns) > 1e-9 * norm * np.linalg.norm(columns, axis=0)).any():
         return EffectsFitCheck(reason="curvature_not_estimable")
-    ss = fit.sum_of_squares(contrast * ((contrast @ fit.y) / norm**2))
+    ss = fit.sum_of_squares(contrast * ((contrast @ fit.residuals) / norm**2), fit.residuals)
     return _test(ss, 1, pure_error)
 
 

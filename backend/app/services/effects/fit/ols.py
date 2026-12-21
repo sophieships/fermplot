@@ -33,9 +33,34 @@ class TermTest:
     exact: bool = False
 
 
-def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    q, _ = np.linalg.qr(x)
-    return q @ (q.T @ y)
+def response_origin(values: np.ndarray) -> float:
+    """Choose the point in the response range closest to zero.
+
+    Subtracting a large reading from much smaller ones can erase their differences.
+    """
+    return max(float(values.min()), min(0.0, float(values.max())))
+
+
+def _refine(
+    x: np.ndarray, y: np.ndarray, q: np.ndarray, r: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Refine the QR solution and residual using extended-precision dot products."""
+    beta = solve_triangular(r, q.T @ y)
+    # Subtracting two rounded predictions loses small departures from a large fitted effect.
+    weights = [1.0, *(-beta).tolist()]
+    defect = np.array(
+        [
+            math.sumprod(weights, [float(value), *row.tolist()])
+            for value, row in zip(y, x, strict=True)
+        ]
+    )
+    projected = q.T @ defect
+    correction = solve_triangular(r, projected)
+    residuals = defect - q @ projected
+    tolerance = ROUNDING * float(np.linalg.norm(defect))
+    if np.linalg.norm(residuals) <= tolerance:
+        residuals.fill(0.0)
+    return beta, correction, residuals, tolerance
 
 
 def unsupported_term(matrix: np.ndarray, ends: list[int]) -> int | None:
@@ -58,35 +83,61 @@ def unsupported_term(matrix: np.ndarray, ends: list[int]) -> int | None:
 class EffectsOLS:
     """A QR fit with intervals, nested term tests, and residual diagnostics."""
 
-    def __init__(self, x: np.ndarray, y: np.ndarray, *, log_scale: bool, test_level: float) -> None:
-        self.x, self.y = x, y
+    def __init__(
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        *,
+        log_scale: bool,
+        test_level: float,
+        origin: float | None = None,
+    ) -> None:
+        """Fit analysis values, or differences already taken from a supplied origin."""
+        self.x = x
+        if origin is None:
+            origin = response_origin(y) if np.all(x[:, 0] == 1) else 0.0
+            y = y - origin
+        self.origin, self.y = origin, y
         q, r = np.linalg.qr(x)
-        self.beta = solve_triangular(r, q.T @ y)
+        self._base, self._correction, self.residuals, tolerance = _refine(x, y, q, r)
+        self.beta = self._base + self._correction
+        self.beta[0] += origin
         self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
-        # The ratio of rounding errors from two exact fits would read as a test statistic.
-        self.floor = ROUNDING * float(np.linalg.norm(y)) / math.sqrt(len(y))
-        residuals = y - q @ (q.T @ y)
-        rss = self.sum_of_squares(residuals)
-        self.residuals = residuals if rss > 0 else np.zeros_like(residuals)
+        # The norm of each row of R⁻¹ converts a residual tolerance into coefficient units.
+        # Split-plot variance weights change by stratum, but this correction does not.
+        self._precision = tolerance * np.linalg.norm(self.r_inv, axis=1)
+        self.floor = ROUNDING * float(np.std(y))
         self.leverage = np.sum(q * q, axis=1)
         self.df = x.shape[0] - x.shape[1]
-        self.rss = rss
+        self.rss = float(self.residuals @ self.residuals)
         self.sd = math.sqrt(self.rss / self.df)
         self.test_level = test_level
         self.critical = float(stats.t.isf(test_level / 2, self.df))
         self.log_scale = log_scale
         self.back = math.exp if log_scale else float
 
-    def sum_of_squares(self, values: np.ndarray) -> float:
-        """Apply the response-relative RMS floor to a sum of squares."""
+    @staticmethod
+    def sum_of_squares(values: np.ndarray, source: np.ndarray) -> float:
+        """Suppress projection noise relative to the vector being projected."""
         total = float(values @ values)
-        return total if total > len(values) * self.floor**2 else 0.0
+        return total if total > ROUNDING**2 * float(source @ source) else 0.0
+
+    def centered_estimate(self, row: np.ndarray) -> float:
+        """Evaluate a row before restoring the response origin."""
+        # Apply the correction to this contrast before rounding back to one number.
+        # Adding it to each coefficient first can erase a small difference between levels.
+        weights = row.tolist()
+        value = math.sumprod(weights, self._base.tolist())
+        correction = math.sumprod(weights, self._correction.tolist())
+        return 0.0 if abs(value + correction) <= abs(row) @ self._precision else value + correction
+
+    def standard_error(self, row: np.ndarray) -> float:
+        return self.sd * float(np.linalg.norm(self.r_inv.T @ row))
 
     def estimate(self, row: np.ndarray) -> tuple[float, float]:
         """Return the estimate and its standard error on the analysis scale."""
-        value = float(row @ self.beta)
-        error = self.sd * float(np.linalg.norm(self.r_inv.T @ row))
-        return (value if abs(value) > self.floor else 0.0), error
+        value = self.centered_estimate(row) + float(row[0]) * self.origin
+        return value, self.standard_error(row)
 
     def prediction_leverage(self, row: np.ndarray) -> float:
         """Return the leverage of a prediction row."""
@@ -96,9 +147,17 @@ class EffectsOLS:
 
     def interval(self, row: np.ndarray) -> tuple[float, float, float]:
         """Return the point estimate and pointwise interval on the reported scale."""
-        value, error = self.estimate(row)
-        width = self.critical * error
-        return self.back(value), self.back(value - width), self.back(value + width)
+        return self.report_interval(row, self.critical * self.standard_error(row))
+
+    def report_interval(self, row: np.ndarray, width: float) -> tuple[float, float, float]:
+        """Add the response origin only after computing both endpoints."""
+        value = self.centered_estimate(row)
+        origin = float(row[0]) * self.origin
+        return (
+            self.back(origin + value),
+            self.back(origin + (value - width)),
+            self.back(origin + (value + width)),
+        )
 
     def standardized(self, index: int) -> float | None:
         """Return the internally standardized residual when it is defined."""
@@ -112,8 +171,8 @@ class EffectsOLS:
     def deleted_residual_sum_of_squares(self, index: int) -> float:
         """Refit without one unit and return the residual sum of squares."""
         kept = np.arange(len(self.y)) != index
-        responses = self.y[kept]
-        residuals = responses - _projection(self.x[kept], responses)
+        x, responses = self.x[kept], self.y[kept]
+        _, _, residuals, _ = _refine(x, responses, *np.linalg.qr(x))
         return float(residuals @ residuals)
 
     def detectable_multiplier(self, power: float, critical: float) -> float:
@@ -139,8 +198,10 @@ class EffectsOLS:
     ) -> tuple[float, float, float]:
         """Return a term's sum of squares, F statistic, and p-value."""
         augmented = sorted(reduced + added)
-        change = _projection(self.x[:, augmented], self.y) - _projection(self.x[:, reduced], self.y)
-        sum_of_squares = self.sum_of_squares(change)
+        x = self.x[:, reduced]
+        _, _, residuals, _ = _refine(x, self.y, *np.linalg.qr(x))
+        q, _ = np.linalg.qr(self.x[:, augmented])
+        sum_of_squares = self.sum_of_squares(q.T @ residuals, residuals)
         error = self if error is None else error
         mean_error = error.rss / error.df
         if mean_error > 0:

@@ -41,19 +41,19 @@ def _assert_certified(actual, certified, minimum_lre):
     assert lre >= minimum_lre, f"{actual} versus {certified}: LRE {lre:.2f} < {minimum_lre}"
 
 
-def _assert_anova(fit, term, header, sources, minimum_lre, *, r_squared_label="R-Squared"):
+def _assert_anova(fit, term, header, sources, minimum_lre, *, r_squared_label="R-Squared", scale=1):
     df, ss, f = term
     model_df, model_ss, model_ms, f_expected = _certified_row(header, sources[0])
     residual_df, residual_ss, residual_ms = _certified_row(header, sources[1])
     assert df == int(model_df)
     assert fit.df == int(residual_df)
     for actual, certified in (
-        (ss, model_ss),
-        (ss / df, model_ms),
+        (ss / scale**2, model_ss),
+        (ss / df / scale**2, model_ms),
         (f, f_expected),
-        (fit.rss, residual_ss),
-        (fit.rss / fit.df, residual_ms),
-        (fit.sd, _certified_row(header, "Standard Deviation ")[0]),
+        (fit.rss / scale**2, residual_ss),
+        (fit.rss / fit.df / scale**2, residual_ms),
+        (fit.sd / scale, _certified_row(header, "Standard Deviation ")[0]),
         (ss / (ss + fit.rss), _certified_row(header, r_squared_label)[0]),
     ):
         _assert_certified(actual, certified, minimum_lre)
@@ -116,6 +116,11 @@ def test_nist_linear_least_squares(name, degree, intercept, difficulty):
     minimum_lre = REGRESSION_LRE[difficulty]
     header, data = _dataset("lls", name)
     y, *predictors = np.array(data, dtype=float).T
+    # Wampler2 is an exact decimal polynomial. Rounding its five-place responses
+    # separately to binary64 introduces a nonzero residual before the fit.
+    scale = 100_000 if name == "Wampler2" else 1
+    if scale != 1:
+        y = np.array([float(Decimal(row[0]) * scale) for row in data])
     start = int(not intercept)
     x = (
         np.polynomial.polynomial.polyvander(predictors[0], degree)[:, start:]
@@ -130,10 +135,12 @@ def test_nist_linear_least_squares(name, degree, intercept, difficulty):
     for index, row in enumerate(np.eye(x.shape[1])):
         beta, se = fit.estimate(row)
         beta_expected, se_expected = _certified_row(header, f"B{index + start} ")
-        _assert_certified(beta / scales[index], beta_expected, minimum_lre)
-        _assert_certified(se / scales[index], se_expected, minimum_lre)
+        _assert_certified(beta / scales[index] / scale, beta_expected, minimum_lre)
+        _assert_certified(se / scales[index] / scale, se_expected, minimum_lre)
 
     reduced = [0] if intercept else []
     added = list(range(len(reduced), x.shape[1]))
     ss, f, _ = fit.nested_test(reduced, added)
-    _assert_anova(fit, (len(added), ss, f), header, ("Regression", "Residual "), minimum_lre)
+    _assert_anova(
+        fit, (len(added), ss, f), header, ("Regression", "Residual "), minimum_lre, scale=scale
+    )

@@ -46,7 +46,7 @@ from app.services.effects.fit.matrix import (
     interaction_refusal,
     model_matrix,
 )
-from app.services.effects.fit.ols import EffectsOLS, term_tests
+from app.services.effects.fit.ols import EffectsOLS, response_origin, term_tests
 from app.services.effects.fit.outliers import (
     OutlierUnavailableReason,
     study_outlier_test,
@@ -56,17 +56,26 @@ from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, S
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 
-INDEPENDENT_MODEL_VERSION = 35
-STUDY_MODEL_VERSION = 28
+INDEPENDENT_MODEL_VERSION = 36
+STUDY_MODEL_VERSION = 37
+
+
+def _log_ratio(value: float, reference: float) -> float:
+    if reference / 2 <= value <= 2 * reference:
+        return math.log1p((value - reference) / reference)
+    # Separating powers of two avoids ratio overflow and cancellation of large logs.
+    mantissa, exponent = math.frexp(value)
+    base, shift = math.frexp(reference)
+    return math.log(mantissa / base) + (exponent - shift) * math.log(2)
 
 
 def _responses(
     units: Sequence[StudyUnit], responses: Sequence[Sequence[float | None]], scale: Scale
-) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit]] | Refusal:
+) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit], np.ndarray, float] | Refusal:
     for unit in units:
         if not unit.replicates_declared:
             return Refusal(RefusalReason.UNDECLARED_REPLICATES, unit_id=unit.unit_id)
-    used, left_out = [], []
+    used, left_out, groups = [], [], []
     for unit, row in zip(units, responses, strict=True):
         values = [value for value in row if value is not None]
         if not all(map(math.isfinite, values)):
@@ -76,9 +85,20 @@ def _responses(
         if not values:
             left_out.append(LeftOutUnit(unit.unit_id, LeftOutReason.MISSING_RESPONSE))
             continue
-        analysed = list(map(math.log, values)) if scale is Scale.LOG else values
-        used.append((unit, math.fsum(analysed) / len(analysed), len(values)))
-    return used, left_out
+        groups.append(values)
+        analysed = map(math.log, values) if scale is Scale.LOG else values
+        used.append((unit, math.fsum(analysed) / len(values), len(values)))
+    if not groups:
+        return used, left_out, np.empty(0), 0.0
+    reference = min(groups[0]) if scale is Scale.LOG else response_origin(np.concatenate(groups))
+    origin = math.log(reference) if scale is Scale.LOG else reference
+
+    def difference(value: float) -> float:
+        return _log_ratio(value, reference) if scale is Scale.LOG else value - reference
+
+    # A group mean can lose a fractional step if rounded at the original level.
+    centered = [math.fsum(map(difference, group)) / len(group) for group in groups]
+    return used, left_out, np.array(centered), origin
 
 
 class StudyEffectsDesign:
@@ -291,7 +311,7 @@ def fit_effects_design(
     responses = _responses(selection.units, values, scale)
     if isinstance(responses, Refusal):
         return selection.deferred_interaction_refusal or responses
-    used, left_out = responses
+    used, left_out, y, origin = responses
     if split is not None and left_out:
         return Refusal(RefusalReason.SPLIT_PLOT_MISSING_UNIT, unit_id=left_out[0].unit_id)
     missing = {unit.unit_id for unit in left_out}
@@ -321,7 +341,7 @@ def fit_effects_design(
                 return fit_screening(
                     design,
                     basis,
-                    np.array([response for _, response, _ in used]),
+                    y,
                     model=selection.model,
                     model_version=INDEPENDENT_MODEL_VERSION,
                     scale=scale.value,
@@ -347,13 +367,16 @@ def fit_effects_design(
         )
         if max_contrasts < 0:
             raise CellBudgetExceeded
-    y = np.array([response for _, response, _ in used])
     split_fit = (
-        SplitPlotOLS(x, y, split, log_scale=scale is Scale.LOG, test_level=test_level)
+        SplitPlotOLS(
+            x, y, split, origin=origin, log_scale=scale is Scale.LOG, test_level=test_level
+        )
         if split is not None
         else None
     )
-    fit = split_fit or EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
+    fit = split_fit or EffectsOLS(
+        x, y, origin=origin, log_scale=scale is Scale.LOG, test_level=test_level
+    )
     contrast_fit = split_fit.contrast_fit if split_fit is not None else None
     comparisons_result = fitted_margins(
         design,
@@ -444,7 +467,6 @@ def fit_effects_design(
             residual_df=fit.df,
             residual_sum_of_squares=fit.rss,
             significance_level=test_level,
-            deleted_rss_floor=(len(y) - 1) * fit.floor**2,
             refit_rss_without=fit.deleted_residual_sum_of_squares,
         ),
         fit_checks=fit_checks,

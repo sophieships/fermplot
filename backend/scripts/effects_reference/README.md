@@ -32,8 +32,9 @@ Both models must gain one rank, and the curvature contrast must be orthogonal
 to block, main-effect, and two-factor columns within relative tolerance 1e-9.
 The fixtures also give the main-effects-relative and run-mean sums of squares.
 
-Residual sums of squares come from fitted residuals. A residual RMS at or below
-1e-12 of the response RMS counts as zero.
+The reference fits subtract a common response before fitting and restore it for
+intercepts and predictions. Log fits use decimal log ratios. The fixture generators
+treat projection noise up to 1e-12 of the centered response RMS as zero.
 
 Support uses each response's fitted numeric ranges, including axial points,
 and requires a fitted categorical combination. The setting's `leverage`

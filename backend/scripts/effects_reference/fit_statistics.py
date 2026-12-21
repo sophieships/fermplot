@@ -4,8 +4,8 @@ import numpy as np
 
 
 def numerical_zero(ss, y):
-    """Apply the response-relative RMS floor to a sum of squares."""
-    return 0.0 if ss <= 1e-24 * (y @ y) else ss
+    """Measure projection noise against the variation about the mean."""
+    return 0.0 if ss <= 1e-24 * len(y) * np.var(y) else ss
 
 
 def effect_result(design, estimate, se, half_width, detectable):
@@ -68,6 +68,7 @@ def curvature(design, x, pe, extra_ss, test):
 
 def analysis_scale(design, result):
     """Label each block of fitted quantities on the log scale."""
+    result["coefficients"]["intercept"] += design.origin
     if design.log_scale:
         result["scale"] = "log"
         for name in ("coefficients", "coefficient_se", "pure_error", "lack_of_fit", "curvature"):

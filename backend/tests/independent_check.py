@@ -1,7 +1,7 @@
 """Recompute the ANOVA and curvature from fixture text with a separate design builder."""
 
 from collections import Counter
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from itertools import combinations, product
 
 import numpy as np
@@ -36,9 +36,12 @@ def compute(inputs, model):
     """Return independently recomputed fit quantities from the literal fixture inputs."""
     supplied = sorted(inputs["units"], key=lambda unit: unit["id"])
     kept = [unit for unit in supplied if unit["response"] is not None]
-    y = np.array([unit["response"] for unit in kept])
-    if inputs.get("scale") == "log":
-        y = np.log(y)
+    with localcontext(prec=60):
+        values = [Decimal.from_float(unit["response"]) for unit in kept]
+        if inputs.get("scale") == "log":
+            values = [value.ln() for value in values]
+        origin = sum(values, Decimal(0)) / len(values)
+        y = np.array([float(value - origin) for value in values])
     n = len(y)
     floor = 1e-24 * sum(y**2)
     blocks = sorted({unit["block"] for unit in kept})
@@ -128,6 +131,7 @@ def compute(inputs, model):
     df = n - x.shape[1]
     s = (residual_ss / df) ** 0.5
     solution, _, _, _ = lstsq(x, np.column_stack([y, np.eye(n)]), lapack_driver="gelsy")
+    solution[0, 0] += float(origin)
     coefficients = [name for _, columns in groups.values() for name in columns]
     tests = {}
     for name, group in list(groups.items())[1:]:

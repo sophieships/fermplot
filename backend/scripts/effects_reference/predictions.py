@@ -9,7 +9,11 @@ from .optimum import interpolate, polynomial, search
 
 def display(design, estimate, confidence, prediction, one_sided, block):
     """Report estimates and intervals on the response scale."""
-    transform = np.exp if design.log_scale else np.asarray
+
+    def transform(value):
+        shifted = np.asarray(value) + design.origin
+        return np.exp(shifted) if design.log_scale else shifted
+
     return {
         "scale": "response",
         "mean_label": block if block is not None else "average block" if design.blocked else "mean",

@@ -451,3 +451,19 @@ def test_generator_writes_identical_json_on_two_runs(tmp_path):
     assert sorted(path.stem for path in second.glob("*.json")) == sorted(DATASETS)
     for path in first.glob("*.json"):
         assert path.read_bytes() == (second / path.name).read_bytes()
+
+
+@pytest.mark.parametrize("offset", [0, 2**40])
+def test_reference_fits_keep_small_residual_variation_after_translation(offset):
+    template, _ = DATASETS["Q2"]
+    inputs = dict(template)
+    inputs["units"] = [
+        {**row, "response": float(offset + value)}
+        for row, value in zip(template["units"][:4], (0, 2, 2, 4), strict=True)
+    ]
+    for compute in (closed_form.compute, least_squares.compute, independent_check.compute):
+        result = compute(inputs, inputs["models"]["main"])
+        assert result["rss"] == pytest.approx(4, rel=1e-12)
+        assert result["pure_error"]["ss"] == pytest.approx(4, rel=1e-12)
+        assert result["coefficients"]["A"] == pytest.approx(1, rel=1e-12)
+        assert result["type_ii"]["A"]["p"] == pytest.approx(0.2928932188134525)
