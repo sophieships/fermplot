@@ -39,6 +39,14 @@ def test_screen_has_balanced_orthogonal_main_effects(runs, factors):
     np.testing.assert_array_equal(x.T @ x, runs * np.eye(factors))
 
 
+@pytest.mark.parametrize("centers", [1, 6])
+def test_search_matches_the_orthogonal_screen_with_reserved_centers(centers):
+    plans = _plans(_request(11, 20 + centers, centers=centers))
+    assert plans["targeted"].efficiency.c_efficiency_lower_bound == 1
+    assert plans["d_optimal"].efficiency.d_efficiency_lower_bound == 1
+    assert plans["i_optimal"].efficiency.i_efficiency_lower_bound == 1
+
+
 @pytest.mark.parametrize(("runs", "factors"), [(13, 6), (17, 7), (21, 10), (25, 11)])
 def test_definitive_screen_separates_mains_from_second_order_terms(runs, factors):
     x = _settings(_plans(_request(factors, runs, centers=1))["definitive_screening"])
@@ -230,3 +238,17 @@ def test_large_pool_withholds_bounds_without_losing_the_comparison():
     for item in _plans(request).values():
         assert item.metrics.rank == 28
         assert item.efficiency is None
+
+
+def test_large_quadratic_search_approaches_the_precision_of_longer_full_exchanges():
+    axes = [PlannerFactor(factor_id=i, low="0", high="3", step="1") for i in IDS[:5]]
+    request = _request(5, 128, model="full_quadratic").model_copy(update={"factors": axes})
+    plans = _plans(request)
+    x = (_settings(plans["d_optimal"]) - 1.5) / 1.5
+    products = [a * b for a, b in combinations(x.T, 2)]
+    matrix = np.column_stack((np.ones(128), x, *products, x**2))
+    # Full exchanges with 10× the budget reached log det 86.8664 and SEs 0.40011 and 0.09096.
+    logdet = np.linalg.slogdet(matrix.T @ matrix)[1]
+    assert np.exp((logdet - 86.8664) / 21) >= 0.99
+    assert plans["i_optimal"].metrics.mean_prediction_se <= 0.4041
+    assert plans["targeted"].metrics.standard_error <= 0.09186

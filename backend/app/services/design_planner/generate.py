@@ -140,8 +140,9 @@ def _search(
     target: int,
     factors: int,
     moment: np.ndarray,
+    standards: list[np.ndarray],
 ) -> dict[str, np.ndarray]:
-    """Compare local optima across criteria, allowing replicated settings."""
+    """Compare exchange finalists across criteria, allowing replicated settings."""
     size, width = pool.shape
     rng = np.random.default_rng(1)
     permutation = rng.permutation(size)
@@ -150,7 +151,6 @@ def _search(
         return {"targeted": first}
     criteria: list[tuple[np.ndarray | int | None, int]] = [(target, 48), (None, 5), (moment, 5)]
 
-    # Share work across criteria and reserve multiple independent starts on large grids.
     budget = max(12, 80_000_000 // (size * width * (width + runs)))
     limit = min(1024, 8_000_000 // ((len(fixed) + runs) * width**2))
     exhaustive = comb(size + runs - 1, runs) <= limit
@@ -159,16 +159,19 @@ def _search(
         if exhaustive:
             initial = (np.array(ids) for ids in combinations_with_replacement(range(size), runs))
             steps = 0
+            batch = runs
         else:
             trials = min(starts, max(3, budget // (4 * runs)))
-            steps = min(4 * runs, budget // trials)
-            initial = (
-                first.copy()
-                if i == 0
-                else _repair_start(fixed, pool, rng.choice(size, runs, replace=runs > size))
-                for i in range(trials)
+            # Spread the same number of removal candidates across at least one step per run.
+            batch = min(runs, budget // trials)
+            steps = min(4 * runs, max(runs, budget // trials))
+            initial = [first.copy(), *(sheet.copy() for sheet in standards)]
+            initial.extend(
+                _repair_start(fixed, pool, rng.choice(size, runs, replace=runs > size))
+                for _ in range(trials - 1)
             )
         for selected in initial:
+            stale = 0
             for step in range(steps + 1):
                 rows = np.vstack((fixed, pool[selected]))
                 _, singular, vectors = np.linalg.svd(rows, full_matrices=False)
@@ -177,10 +180,15 @@ def _search(
                 scaled = vectors.T / singular
                 covariance = scaled @ scaled.T
                 if step < steps:
-                    gains = _gains(pool, selected, covariance, weight)
+                    indices = np.arange(step * batch, (step + 1) * batch) % runs
+                    gains = _gains(pool, selected[indices], covariance, weight)
                     remove, add = np.unravel_index(np.argmax(gains), gains.shape)
                     if gains[remove, add] > 1e-10:
-                        selected[remove] = add
+                        selected[indices[remove]] = add
+                        stale = 0
+                        continue
+                    stale += batch
+                    if stale < runs:
                         continue
                 variance = covariance[target, target]
                 worst = _worst_variance(rows, covariance, target)
@@ -225,6 +233,13 @@ def generate(
     pool = np.asarray([row for row in product(*levels) if any(row)])
     origin = np.zeros((centers, factors))
     predictions = design_matrix(grid, terms)
+    standards = []
+    if options:
+        index = {tuple(row): i for i, row in enumerate(pool)}
+        for sheet in options.values():
+            points = list(map(tuple, sheet))
+            if all(point in index for point in points):
+                standards.append(np.array([index[point] for point in points]))
     selections = _search(
         design_matrix(origin, terms),
         design_matrix(pool, terms),
@@ -232,6 +247,7 @@ def generate(
         column,
         factors,
         predictions.T @ predictions / len(predictions),
+        standards,
     )
     options.update({name: pool[ids] for name, ids in selections.items()})
     common = np.unique(np.vstack([pool, *options.values()]), axis=0)
