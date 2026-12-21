@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from scripts.study_calibration.closed_loop import paired_start, quadratic_mean, score
 from scripts.study_calibration.selection import POINTS, Forecast, confirmation, quadratic, training
 from tests.analysis_plan_fixtures import define_peak, set_retained_peak, study_api
 from tests.high_precision_ols import fit_high_precision_ols
@@ -20,7 +21,7 @@ from tests.test_analysis_plans_api import _read
 from tests.test_design_planner_repair_api import _lose_value
 from tests.test_experiment_confirmations import _bind, _commit, _draft, _history, _publish, _review
 from tests.test_study_effects_equipment_api import _body, _post
-from tests.test_study_effects_prediction_api import _effects
+from tests.test_study_effects_prediction_api import _effects, _prediction
 
 pytestmark = [pytest.mark.integration, pytest.mark.reference]
 
@@ -94,16 +95,11 @@ def _adopt(study):
     return record, plan
 
 
-def _mean(point):
-    a, b, c = point
-    return 30 - 3 * ((a - 0.5) ** 2 + (b + 0.5) ** 2 + (c - 0.5) ** 2)
-
-
-def _observe(study, fixture, record):
+def _observe(study, fixture, record, index):
     factors = [axis["factor_id"] for axis in record["request"]["factors"]]
     cells = study.client.get(study.root + "/conditions").json()["assignments"]
     settings = {(c["unit_id"], c["factor_id"]): c["value_numeric"] for c in cells}
-    readings = training(1)
+    readings = training(index)
     retained, bindings = {}, []
     units = {
         row["standard_order"]: unit
@@ -120,7 +116,7 @@ def _observe(study, fixture, record):
             if order == 1:
                 _lose_value(db, run.id)
             else:
-                value = _mean(point) + readings[order - 1][0]
+                value = quadratic_mean(point) + readings[order - 1][0]
                 set_retained_peak(db, run.id, value)
                 retained[unit] = (point, value)
     study.write("POST", "/runs", {"bindings": bindings})
@@ -159,13 +155,18 @@ def _check_repair_budget(study, record):
     assert repair["metrics"]["power"] == pytest.approx(0.9273929883, abs=1e-9)
 
 
-def _select_and_commit(study, effects, position):
+def _grid(study, effects):
     axes = {
         key: {"low": "-0.5", "high": "0.5", "step": "0.5"} for key in effects["factor_ids"].values()
     }
     grid = _post(study, _body(effects, axes=axes))["result"]
     assert grid["evaluated_points"] == 27
-    assert grid["feasible_points"] == 2
+    return grid
+
+
+def _select_and_commit(study, effects, position, feasible):
+    grid = _grid(study, effects)
+    assert grid["feasible_points"] == feasible
     assert grid["pointwise_status"] == "optimal"
     best = grid["pointwise"]["center"]
     reviewed, command, headers = _review(study, **best["natural"])
@@ -184,7 +185,7 @@ def _oracle(retained):
         [quadratic(*point) for point, _ in retained], [value for _, value in retained]
     )
     assert fit.df == 4
-    passing = {}
+    supported = {}
     for point in MENU:
         row = quadratic(*point)
         leverage = fit.covariance(row, row)
@@ -194,36 +195,70 @@ def _oracle(retained):
         se = fit.sd * sqrt(1 + leverage)
         # Student t quantiles at 95% and 97.5% with four residual degrees of freedom.
         one, two = 2.13184678632665 * se, 2.7764451051978 * se
-        if mean - one > MINIMUM:
-            passing[point] = Forecast(mean, (mean - one, mean + one), (mean - two, mean + two))
-    return max(passing.items(), key=lambda item: item[1].estimate)
+        supported[point] = Forecast(mean, (mean - one, mean + one), (mean - two, mean + two))
+    return supported
 
 
-@pytest.mark.parametrize(
-    ("interaction", "regret", "covered", "false_acceptance"),
-    [(0, 0, True, False), (22, 2.5, True, False), (48, 9, False, True)],
-    ids=["quadratic", "between-bounds", "invisible-interaction"],
-)
-def test_selected_setting_is_scored_against_its_prospective_forecast(
-    api_client, scalar_fixture, interaction, regret, covered, false_acceptance
-):
+def _training_study(api_client, scalar_fixture, index):
     client = api_client(principal=scalar_fixture.actor)
     with Session(scalar_fixture.engine) as db, db.begin():
         register_pilot_plan(db, plan=scalar_fixture.plan, operator="test-effects", activate=True)
     study = study_api(scalar_fixture, client, _planner_experiment(client, names="ABC"))
     define_peak(study, scalar_fixture, "maximize", "raw")
     record, plan = _adopt(study)
-    effects, retained = _observe(study, scalar_fixture, record)
+    effects, retained = _observe(study, scalar_fixture, record, index)
     _check_repair_budget(study, record)
-    item = _select_and_commit(study, effects, len(record["added_unit_ids"]) + 1)
+    return study, record, plan, effects, retained
+
+
+def test_no_setting_on_the_27_point_grid_qualifies(api_client, scalar_fixture):
+    study, _, _, effects, retained = _training_study(api_client, scalar_fixture, 3)
+    supported = _oracle(retained)
+    assert len(supported) == 27
+    point, forecast = max(supported.items(), key=lambda item: item[1].one_sided[0])
+    assert point == (0.5, -0.5, 0.5)
+    assert forecast.one_sided[0] == pytest.approx(26.933469547680417, abs=1e-9)
+    assert forecast.one_sided[0] < MINIMUM
+    reviewed = _prediction(study, effects, dict(zip("ABC", point, strict=True)))
+    assert reviewed["prediction"]["support"]["status"] == "untested"
+    assert reviewed["prediction"]["one_sided"] == pytest.approx(forecast.one_sided, abs=1e-9)
+    assert reviewed["limit"]["bounds"] == pytest.approx(forecast.one_sided, abs=1e-9)
+    assert reviewed["limit"]["verdict"] == "unknown"
+
+    grid = _grid(study, effects)
+    assert grid["pointwise_status"] == "infeasible"
+    assert grid["feasible_points"] == 0 and grid["pointwise"] is None
+    assert paired_start(3) == {0: None, 22: None, 48: None}
+
+
+@pytest.mark.parametrize(
+    ("index", "interaction", "regret", "covered", "false_acceptance"),
+    [
+        pytest.param(1, 0, 0, True, False, id="quadratic"),
+        pytest.param(1, 22, 2.5, True, False, id="between-bounds"),
+        pytest.param(1, 48, 9, False, True, id="invisible-interaction"),
+        pytest.param(27, 22, 2.5, True, True, id="covered-below-minimum"),
+    ],
+)
+def test_selected_setting_is_scored_against_its_prospective_forecast(
+    api_client, scalar_fixture, index, interaction, regret, covered, false_acceptance
+):
+    study, record, plan, effects, retained = _training_study(api_client, scalar_fixture, index)
+    # Number of qualifying points and forecast interval from an independent R enumeration.
+    feasible, interval = {
+        1: (2, (26.94791309455, 32.88820708124)),
+        27: (1, (26.27991234003, 33.28535181122)),
+    }[index]
+    item = _select_and_commit(study, effects, len(record["added_unit_ids"]) + 1, feasible)
     assert item["plan_revision_id"] == plan["id"]
     original = item["original"]
     prediction = original["prediction"]
     selected = tuple(Decimal(prediction["natural"][name]) for name in "ABC")
-    point, forecast = _oracle(retained)
-    # Independently enumerate the supported settings with R's lm.fit and qt.
+    passing = [(p, f) for p, f in _oracle(retained).items() if f.one_sided[0] > MINIMUM]
+    assert len(passing) == feasible
+    point, forecast = max(passing, key=lambda item: item[1].estimate)
     assert point == (0.5, -0.5, 0.5)
-    assert forecast.interval == pytest.approx((26.94791309455, 32.88820708124), abs=1e-9)
+    assert forecast.interval == pytest.approx(interval, abs=1e-9)
     assert selected == point
     assert prediction["runs"] == 1 and prediction["support"]["status"] == "untested"
     assert prediction["estimate"] == pytest.approx(forecast.estimate, abs=1e-9)
@@ -246,14 +281,16 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     assert _history(study)[0]["status"] == "awaiting_result"
 
     def truth(p):
-        return _mean(p) + interaction * prod(p)
+        return quadratic_mean(p) + interaction * prod(p)
 
-    assert all(truth(row) == _mean(row) for row in POINTS)
+    assert all(truth(row) == quadratic_mean(row) for row in POINTS)
     selected_mean = truth(tuple(map(float, selected)))
     assert max(map(truth, MENU)) - selected_mean == regret
-    noise, _ = confirmation(1, selected)
+    noise, _ = confirmation(index, selected)
     observed = selected_mean + noise
-    if interaction == 22:
+    if index == 27:
+        assert forecast.interval[0] < observed < MINIMUM < forecast.one_sided[0]
+    elif interaction == 22:
         assert forecast.interval[0] < MINIMUM < observed < forecast.one_sided[0]
     _publish(study, scalar_fixture.root, run, observed)
     [result] = _history(study)
@@ -278,3 +315,16 @@ def test_selected_setting_is_scored_against_its_prospective_forecast(
     assert limit["verdict"] == ("pass" if observed >= MINIMUM else "fail")
     accepted = original["limit"]["verdict"] == "pass"
     assert (accepted and limit["verdict"] == "fail") is false_acceptance
+
+    fast = paired_start(index)[interaction]
+    assert fast is not None and fast.setting == selected
+    assert fast.forecast.estimate == pytest.approx(prediction["estimate"], abs=1e-9)
+    assert fast.forecast.one_sided == pytest.approx(original["limit"]["bounds"], abs=1e-9)
+    assert fast.forecast.interval == pytest.approx(prediction["prediction"], abs=1e-9)
+    assert fast.observed == pytest.approx(result["observed"], abs=1e-9)
+    assert fast.regret == regret
+    outcomes = score(fast)
+    assert outcomes["accepted"] is accepted
+    assert outcomes["failure_given_acceptance"] is (limit["verdict"] == "fail")
+    assert outcomes["lower_coverage"] is (result["observed"] >= original["limit"]["bounds"][0])
+    assert outcomes["two_sided_coverage"] is result["inside"]
