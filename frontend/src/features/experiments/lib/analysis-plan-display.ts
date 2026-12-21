@@ -169,7 +169,10 @@ export function planChangeLabel(
   responses: ReadonlyMap<string, PlanResponse>
 ) {
   function label(value: unknown) {
-    if (path === '/control') return controlLabel(historyControl.parse(value));
+    if (path === '/control') {
+      const parsed = historyControl.safeParse(value);
+      if (parsed.success) return controlLabel(parsed.data);
+    }
     if (path === '/document/response_limits') {
       const parsed = historyLimits.safeParse(value);
       if (parsed.success) {

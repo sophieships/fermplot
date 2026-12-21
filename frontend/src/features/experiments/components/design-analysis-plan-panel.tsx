@@ -92,6 +92,19 @@ function RevisionEntry({
           ))}
         </ul>
       )}
+      {Object.entries(revision.results_evidence).map(([responseId, evidence]) =>
+        evidence.effects_refusal ? (
+          <p key={responseId} className="text-warning">
+            {planResponseLabel(responses.get(responseId))} Effects before revision{' '}
+            {revision.revision} unavailable ·{' '}
+            {evidence.effects_refusal === 'prepared_payload_too_large'
+              ? 'Result exceeded the size limit'
+              : evidence.effects_refusal === 'prepared_cohort_over_capacity'
+                ? 'Too many runs'
+                : 'Incomplete set of runs'}
+          </p>
+        ) : null
+      )}
       {Object.entries(revision.effects_captures).map(([responseId, captureId]) => (
         <Link
           key={captureId}

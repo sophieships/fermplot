@@ -3,14 +3,13 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import ExperimentChange
 from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
-from tests.migration_fixtures import _refused
+from tests.migration_fixtures import _alembic, _refused, insert_backfilled_plan
 from tests.planning_fixtures import (
     _binding_command,
     _design_edit,
@@ -251,24 +250,20 @@ def test_new_control_slots_in_run_commands_revise_the_destination(planning, move
     assert _values(latest["control"]) == {"pH": None}
 
 
+def test_rollback_protects_a_recorded_absence_of_controls(planning, guarded_database):
+    client, _, _ = planning
+    experiment = _new_experiment(client)
+    assert _design_edit(client, experiment, "factors", FACTORS).status_code == 200
+    refused = _alembic(guarded_database, "downgrade", "workspace_citation_20261209")
+    assert refused.returncode != 0
+    assert "cannot retain analysis plan controls" in refused.stderr
+    assert _read(client, experiment)["current"]["control"] == {"status": "none", "factors": []}
+
+
 def test_legacy_history_stays_unknown_until_a_real_change(planning):
     client, engine, _ = planning
-    source, _, _ = _design_seed(client)
     legacy = _new_experiment(client)
-    with engine.begin() as connection:
-        connection.execute(
-            text("""
-            INSERT INTO experiment_analysis_plan_revisions (
-                workspace_id, experiment_id, revision, document, document_digest,
-                convention_version_id, cause, first_use_operation, after_results,
-                results_evidence, correction
-            )
-            SELECT workspace_id, :legacy, 1, document, document_digest, convention_version_id,
-                   'first_use', 'backfill', false, '{}'::jsonb, false
-            FROM experiment_analysis_plan_revisions WHERE experiment_id = :source AND revision = 1
-        """),
-            {"legacy": legacy, "source": source},
-        )
+    insert_backfilled_plan(engine, legacy)
     assert _design_edit(client, legacy, "factors", FACTORS).status_code == 200
     assert _read(client, legacy)["total"] == 1
     assert _revise(client, legacy, DIFFERENCE).status_code == 200

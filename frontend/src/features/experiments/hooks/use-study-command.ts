@@ -257,7 +257,9 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         setError(
           `This experiment changed. Your draft is preserved. Load the latest ${subject} and review it before saving.`
         );
-      } else if (isAPIError(failure) && failure.status < 500 && detail?.code !== 'command_busy') {
+      } else if (detail?.code === 'inputs_changed' || detail?.code === 'command_busy') {
+        setError(SHARED_REFUSALS[detail.code]);
+      } else if (isAPIError(failure) && failure.status < 500) {
         setPending(null);
         setError(
           detail?.code === 'experiment_capacity_exceeded'
@@ -312,9 +314,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
         setRoleDiagnostics(roles);
       } else
         setError(
-          detail?.code === 'command_busy'
-            ? SHARED_REFUSALS.command_busy
-            : 'The result could not be confirmed. Retry the saved batch safely, or close the editor and recover it later.'
+          'The result could not be confirmed. Retry the saved batch safely, or close the editor and recover it later.'
         );
       return null;
     } finally {

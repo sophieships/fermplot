@@ -55,6 +55,17 @@ The new revision carries the convention pin, declarations and their original
 response-specific timing. It records all published result evidence and
 captures the previous Effects outcomes for active responses with results
 using the same preparation and input checks as an authored revision.
+
+If a control change exceeds the Effects payload or cohort limits, the
+server checks each active response with results separately. It retains
+each available outcome. For an unavailable outcome it records the capacity
+refusal in that response's `results_evidence.effects_refusal` and shows the
+reason in history. Oversized design inputs also suppress model suggestions
+so the saved history remains available.
+
+A failed load must repeat with the same refusal under lock.
+A fit refusal must match the full locked input digest. A changed selection,
+load or digest aborts the entire edit with `409 inputs_changed`.
 A `/control` entry in `changed_fields` compares the two saved controls even
 when the previous revision falls outside the requested page.
 

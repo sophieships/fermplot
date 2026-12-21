@@ -300,10 +300,12 @@ it('pages newest-first history with field changes, authorship, and the evidence 
     after_results: true,
     results_evidence: {
       'bbbbbbbb-1111-4222-8333-444444444444': {
+        effects_refusal: 'prepared_payload_too_large',
         result_count: 3,
         first_result_at: '2026-09-11T18:00:00Z',
       },
       'cccccccc-1111-4222-8333-444444444444': {
+        effects_refusal: null,
         result_count: 5,
         first_result_at: '2026-09-10T18:00:00Z',
       },
@@ -337,6 +339,9 @@ it('pages newest-first history with field changes, authorship, and the evidence 
 
   const latest = await screen.findByText('Revision 21');
   const entry = within(latest.closest('li')!);
+  expect(
+    entry.getByText(/Effects before revision 21 unavailable · Result exceeded the size limit/)
+  ).toBeVisible();
   expect(screen.getAllByRole('list')[0].firstElementChild).toContainElement(latest);
   expect(entry.getByText(/Alex · Revised/).querySelector('time')).toHaveAttribute(
     'datetime',

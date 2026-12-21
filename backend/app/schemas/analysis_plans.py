@@ -145,6 +145,14 @@ class AnalysisPlanResultEvidence(ResponseModel):
 
     first_result_at: datetime
     result_count: int
+    effects_refusal: (
+        Literal[
+            "prepared_payload_too_large",
+            "prepared_cohort_incomplete",
+            "prepared_cohort_over_capacity",
+        ]
+        | None
+    ) = None
 
 
 class ControlFactor(ResponseModel):

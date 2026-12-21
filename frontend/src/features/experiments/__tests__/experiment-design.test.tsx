@@ -107,7 +107,9 @@ it('reviews the whole control change before writing the role and reuses the revi
     after: { status: 'ambiguous', factors: [{ ...control, value: null }] },
     changed: true,
   });
-  vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(new NetworkError('Lost response'));
+  vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(
+    new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
+  );
   await renderWithProviders(<DesignUnitsPanel experimentId={id} active readOnlyReason={null} />);
   await user.click(await screen.findByRole('button', { name: 'Edit Selected unit' }));
   await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'control');
@@ -122,6 +124,7 @@ it('reviews the whole control change before writing the role and reuses the revi
   await user.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Save changes' })
   );
+  expect(await screen.findByText('The data changed. Retry the save.')).toBeVisible();
   await user.click(await screen.findByRole('button', { name: 'Retry saved batch' }));
   await screen.findByText('Design changes saved.');
   expect(experimentDesignAPI.controlPreview).toHaveBeenCalledTimes(2);
