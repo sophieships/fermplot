@@ -29,30 +29,37 @@ export function seriesReview(layout: LayoutFields, assignments: Assignments) {
     if (!labels.length && matching.length < 2) return [];
     return [{ index, name, matching, time: Number(column.time_column) }];
   });
+  const selected = asRecord(layout.series)?.select;
+  const assigned = new Map<string, number>();
   const mapped = [...columns];
   let reason = null;
   for (const { index } of fields) {
     const choice = assignments[index];
-    if (!choice) {
+    if (!choice?.trim()) {
       reason = 'Choose the series columns for this file.';
       break;
     }
     if (labels.length) {
-      const remaining = counts.get(choice);
-      if (!remaining) {
-        reason = 'Match each series to its columns once.';
-        break;
-      }
-      counts.set(choice, remaining - 1);
+      assigned.set(choice, (assigned.get(choice) ?? 0) + 1);
       mapped[index] = { ...roles[index], series: choice };
     } else {
       const target = Number(choice);
       [mapped[index], mapped[target]] = [columns[target], columns[index]];
     }
   }
+  if (!reason && labels.length) {
+    if (typeof selected === 'string' && !assigned.has(selected)) {
+      reason = `Choose the columns for series ${selected}.`;
+    } else if (
+      assigned.size !== counts.size ||
+      labels.some((label) => assigned.has(label) && assigned.get(label) !== counts.get(label))
+    ) {
+      reason = 'Match each series to its columns once.';
+    }
+  }
   return {
     layout: reason ? layout : { ...layout, columns: mapped },
-    selected: asRecord(layout.series)?.select,
+    selected,
     reason,
     fields,
     labels,
@@ -94,7 +101,7 @@ export function LayoutReviewSeries({
               </span>
               <Input
                 list={id}
-                placeholder="Choose a series"
+                placeholder="Choose or enter a series"
                 autoComplete="off"
                 value={assignments[index] ?? ''}
                 onChange={(event) => onChoose(index, event.target.value)}

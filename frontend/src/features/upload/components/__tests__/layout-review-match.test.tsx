@@ -188,14 +188,14 @@ const loggerLayout: LayoutFields = {
   series: { select: 'A' },
 };
 
-it('requires the series assignments and approves the preview of the corrected columns', async () => {
+it.each(['B', 'LG-999'])('approves the selected logger beside %s', async (peer) => {
   api.preview
     .mockResolvedValueOnce(
       previewOf({
         accounting: previewAccounting({
           first_column: 1,
           preamble_sample: [
-            { row: 1, column: 2, text: 'B' },
+            { row: 1, column: 2, text: peer },
             { row: 1, column: 4, text: 'A' },
           ],
           selected_sample: [{ row: 4, column: 2, text: '7.2' }],
@@ -213,7 +213,7 @@ it('requires the series assignments and approves the preview of the corrected co
       })
     );
   openReview([profileMatch('series_review', { layout: loggerLayout })]);
-  expect(await screen.findByText('R1C3 B')).toBeVisible();
+  expect(await screen.findByText(`R1C3 ${peer}`)).toBeVisible();
   expect(screen.queryByText('R4C3 7.2')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
   const approve = screen.getByRole('button', { name: 'Approve' });
@@ -222,8 +222,10 @@ it('requires the series assignments and approves the preview of the corrected co
   const second = screen.getByLabelText(/Column 5 · pH/);
   expect(first).toHaveValue('');
   expect(second).toHaveValue('');
-  fireEvent.change(first, { target: { value: 'B' } });
-  fireEvent.change(second, { target: { value: 'B' } });
+  fireEvent.change(first, { target: { value: peer } });
+  fireEvent.change(second, { target: { value: peer } });
+  expect(approve).toBeDisabled();
+  fireEvent.change(second, { target: { value: 'LG-123' } });
   expect(approve).toBeDisabled();
   fireEvent.change(second, { target: { value: 'A' } });
   expect(await screen.findByText('R4C5 6.2')).toBeVisible();
@@ -233,7 +235,7 @@ it('requires the series assignments and approves the preview of the corrected co
   );
   expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
     { role: 'time' },
-    { role: 'value', time_column: 0, series: 'B' },
+    { role: 'value', time_column: 0, series: peer },
     { role: 'time' },
     { role: 'value', time_column: 2, series: 'A' },
   ]);
