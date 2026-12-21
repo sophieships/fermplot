@@ -27,7 +27,7 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.command_transactions import InputsChanged
 from app.services.design_planner.preview import compare_designs, comparison_digest
 from app.services.design_planner.snapshot import PlanningSnapshot, invalid_design, load_snapshot
-from app.services.effects.retained.captures import (
+from app.services.effects.retained import (
     RevisionOutcomes,
     capture_revision_effects,
     load_revision_batches,
