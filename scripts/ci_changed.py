@@ -127,6 +127,7 @@ PROPOSER_INPUTS = {
     "backend/scripts/proposer_cases.py",
     "backend/tests/synth_layout_fixtures.py",
     "backend/tests/layout_profile_fixtures.py",
+    "backend/tests/workbook_fixtures.py",
 }
 
 # Alpha holds a durable database, so migration diffs need full validation before merge.

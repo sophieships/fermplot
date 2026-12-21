@@ -247,7 +247,13 @@ def gate_plan(
         notes.append(
             f"{reason}: running the whole backend unit suite; integration stays bounded"
         )
-        selected = []
+        # The unit fallback skips synth, and the separate synth job skips integration.
+        inputs = {module_name(REPO_ROOT / path) for path in PROPOSER_INPUTS.intersection(paths)}
+        selected = [
+            f"backend/{name.replace('.', '/')}.py"
+            for name, imports in backend.items()
+            if name.startswith("tests.test_synth_") and ":" not in name and inputs & imports
+        ]
     # Over the cap or not, a scientific input change runs the reference suites and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)
