@@ -166,12 +166,13 @@ def _compare(request: PlannerRequest, etag: str, snapshot: PlanningSnapshot) -> 
             "Pointwise power assumes one prespecified comparison and independent runs.",
             "Crossed layouts omit search, efficiency, alias and prediction scores.",
         ]
-        if request.categorical.pair is not None:
+        if request.categorical.pair is not None and len(request.categorical.levels) > 2:
             if len(request.term) == 2:
                 warnings.append("Effects does not test this pair of slopes separately.")
-            elif len(request.categorical.levels) > 2:
+            else:
                 warnings.append(
-                    "Effects adjusts for multiple label comparisons. This power does not."
+                    "Effects adjusts for multiple label comparisons and may omit this pair. "
+                    "This power is for the pair alone."
                 )
         if any(
             loss.all_runs.rank < item.mixed.columns
