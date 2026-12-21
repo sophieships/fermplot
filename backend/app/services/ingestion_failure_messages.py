@@ -10,12 +10,13 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
-from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, elapsed_unit_name, listed_rows
+from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message
 from app.services.block_failure_messages import BLOCK_FAILURE_MESSAGES, block_message
 from app.services.gas_flow_check import GasProblem
+from app.services.layout_unit_failure_messages import layout_unit_message
 from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
 from app.services.workbook_failure_messages import workbook_message
 
@@ -328,29 +329,8 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
         return f"{where} has no channel tag."
     if code == "layout_sample_code_missing":
         return f"{where} has no sample code."
-    if code == "layout_unit_missing":
-        return (
-            f"{where} names no unit for {detail.get('metric')}, "
-            "and the layout profile declares none."
-        )
-    if code == "layout_unit_conflict" and detail.get("field") == "time_unit":
-        file_unit = elapsed_unit_name(str(detail.get("value"))) or value
-        declared = elapsed_unit_name(str(detail.get("declared_unit")))
-        if declared is not None:
-            return (
-                f"{where} uses {file_unit}. The source profile uses {declared}. "
-                "Approve a new source profile revision before uploading this file."
-            )
-    if code == "layout_unit_conflict":
-        return (
-            f"{where}: unit {value} differs from {_quoted(detail.get('declared_unit'))}, "
-            f"the unit the layout profile declares for {detail.get('metric')}."
-        )
-    if code == "layout_unit_changed" and first_row is not None:
-        return (
-            f"{where}: unit {value} differs from {first_value}, the unit of "
-            f"{_quoted(detail.get('channel'))} in row {first_row}."
-        )
+    if code.startswith("layout_unit_"):
+        return layout_unit_message(code, where, detail, _quoted)
     if code == "layout_bound_exceeded":
         return f"{where}: {value} is longer than {detail.get('limit')} characters."
     if code == "layout_formula_uncached":

@@ -8,8 +8,8 @@ from app.core.layout_profile.proposer import propose_sheet
 from app.core.layout_profile.sniff import read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import survey_workbook
-from tests.layout_profile_fixtures import HOURS, profile, value
-from tests.workbook_fixtures import Sheet, sheet_profile, workbook
+from tests.layout_profile_fixtures import DAYS, HOURS, profile, value
+from tests.workbook_fixtures import Sheet, one_sheet, sheet_profile, workbook
 
 UNITS_ROW = profile(
     ["Time", "Temperature", "DO"], [HOURS, value(), value()], units="row_below_header"
@@ -73,6 +73,53 @@ def test_a_file_of_a_reviewed_layout_matches_it_exactly() -> None:
     assert fingerprint_layout(found.exact["units"]) == _fingerprint(FIRST, UNITS_ROW)
 
 
+def test_a_changed_elapsed_unit_is_proposed_only_for_a_new_revision() -> None:
+    example = FIRST.replace(b"1,37.1", b"30,37.1")
+    changed = example.replace(b"h,C,%", b"min,C,%")
+
+    found = _delimited(changed, _known("units", example, UNITS_ROW))
+
+    assert found.exact == {}
+    candidate = found.partial["units"]
+    assert candidate.new == ()
+    assert candidate.layout is not None
+    result = execute(changed, candidate.layout, timezone=None)
+    assert [record["time_hours"] for record in result["raw_records"]] == [0, 0, 0.5, 0.5]
+    assert execute(changed, UNITS_ROW, timezone=None)["error_code"] == "layout_unit_conflict"
+
+
+def test_moved_clocks_use_their_own_units_and_keep_the_approved_scale_for_a_blank() -> None:
+    headers = ["Offset", "pH", "Time", "DO"]
+    reviewed = sheet_profile(
+        headers,
+        [HOURS, value(), {"role": "time", "time": DAYS}, value(2)],
+        units="row_below_header",
+    )
+    example = one_sheet([headers, ["h", "pH", "d", "%"], [1, 7, 2, 50]])
+    changed = one_sheet([["Time", "DO", "Offset", "pH"], [None, "%", "min", "pH"], [2, 50, 30, 7]])
+
+    found = _workbook(changed, _known("clocks", example, reviewed))
+
+    candidate = found.partial["clocks"].layout
+    assert candidate is not None
+    result = execute(changed, candidate, timezone=None)
+    assert [record["time_hours"] for record in result["raw_records"]] == [48, 0.5]
+
+
+def test_a_contradictory_units_row_does_not_replace_the_scale_in_the_header() -> None:
+    reviewed = profile(["Time (h)", "pH"], [HOURS, value()], units="row_below_header")
+    example = b"Time (h),pH\nh,pH\n1,7\n"
+    changed = b"Time (h),pH\nmin,pH\n30,7\n"
+
+    found = _delimited(changed, _known("units", example, reviewed))
+
+    candidate = found.partial["units"].layout
+    assert candidate is not None
+    result = execute(changed, candidate, timezone=None)
+    assert result["error_code"] == "layout_unit_conflict"
+    assert result["error_context"]["declared_unit"] == "h"
+
+
 def test_two_reviewed_layouts_that_read_a_file_exactly_are_both_reported() -> None:
     latin = profile(["Time (h)", "pH", "DO (%)"], [HOURS, value(), value()], encoding="latin-1")
 
@@ -105,6 +152,19 @@ def test_a_renamed_header_is_a_partial_match_whose_one_new_header_is_the_renamed
     )
     assert adapted.layout is not None
     assert execute(renamed, adapted.layout, timezone=None)["success"]
+
+
+def test_a_changed_header_scale_can_be_approved_on_the_original_profile() -> None:
+    other = b"Time [min],pH,DO (%)\n0,7,40\n30,7.1,38\n60,7,38\n"
+    found = _delimited(other, _known("tidy", TIDY_FILE, TIDY))
+    assert found.exact == {}
+    candidate = found.partial["tidy"]
+    assert candidate.layout is not None
+    assert candidate.time_unit_changes == (
+        "Table column 1 (Time [min]) uses minutes. The approved profile uses hours.",
+    )
+    result = execute(other, candidate.layout, timezone=None)
+    assert [row["time_hours"] for row in result["raw_records"]] == [0, 0, 0.5, 0.5, 1, 1]
 
 
 def test_a_file_that_holds_none_of_a_layouts_time_headers_matches_nothing() -> None:

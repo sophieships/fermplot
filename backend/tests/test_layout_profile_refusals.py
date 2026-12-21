@@ -451,4 +451,32 @@ def test_elapsed_units_allow_aliases_but_refuse_unknown_units():
     assert parsed["raw_records"][0]["time_hours"] == 1.5
     code, detail = _refusal(b"Time,pH\nms,pH\n100,7\n", layout)
     assert code == "layout_unit_conflict"
-    assert "uses 'ms'" in safe_failure_message(code, detail)
+    assert safe_failure_message(code, detail) == (
+        "Row 2, column 'Time' uses 'ms', which fermPlot cannot read as a time unit. "
+        "The source profile uses hours. "
+        "Export elapsed time in seconds, minutes, hours or days and label it accordingly."
+    )
+
+
+@pytest.mark.parametrize("header", ["Time D", "Time H", "Time S", "Time of day", "Time (hour(s))"])
+def test_a_time_label_does_not_override_the_reviewed_hours(header):
+    layout = profile([header, "pH"], [HOURS, value()])
+    parsed = execute(f"{header},pH\n1.5,7\n".encode(), layout, timezone=None)
+    assert parsed["raw_records"][0]["time_hours"] == 1.5
+
+
+@pytest.mark.parametrize("unit", ["hrs.", "Std", "hour(s)", "n/a", "--"])
+def test_a_recognized_alias_or_missing_marker_keeps_the_approved_scale(unit):
+    layout = profile(["Time", "pH"], [HOURS, value()], units="row_below_header", missing=("--",))
+    parsed = execute(f"Time,pH\n{unit},pH\n1.5,7\n".encode(), layout, timezone=None)
+    assert parsed["raw_records"][0]["time_hours"] == 1.5
+
+
+def test_a_punctuated_minute_unit_is_a_scale_for_both_preview_and_conflict():
+    header = ["Time (min.)", "pH (-)"]
+    data = b"Time (min.),pH (-)\n30,7.1\n"
+    minutes = {"role": "time", "time": {"kind": "elapsed", "unit": "min"}}
+    parsed = execute(data, profile(header, [minutes, value()]), timezone=None)
+    assert parsed["raw_records"][0]["time_hours"] == 0.5
+    code, detail = _refusal(data, profile(header, [HOURS, value()]))
+    assert "uses minutes. The source profile uses hours." in safe_failure_message(code, detail)

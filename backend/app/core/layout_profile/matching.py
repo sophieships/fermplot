@@ -7,7 +7,12 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
-from app.core.layout_profile.adaptation import Adaptation, adapt, settled_columns
+from app.core.layout_profile.adaptation import (
+    Adaptation,
+    adapt,
+    only_clock_units_changed,
+    settled_columns,
+)
 from app.core.layout_profile.container import (
     DELIMITERS,
     Table,
@@ -219,6 +224,14 @@ def match[Key: Hashable](
     for item in known:
         if item.key in exact or item.layout.blocks or not _reads_draft(item, draft, text):
             continue
-        if _holds_a_reading(item.layout, draft.header):
-            matches.partial[item.key] = adapt(item.layout, draft.header, drafted, sheet)
+        same_clocks = only_clock_units_changed(item.layout, draft.header)
+        if same_clocks or _holds_a_reading(item.layout, draft.header):
+            matches.partial[item.key] = adapt(
+                item.layout,
+                draft.header,
+                drafted,
+                sheet=sheet,
+                units=draft.units,
+                same_clocks=same_clocks,
+            )
     return matches

@@ -143,6 +143,11 @@ export function LayoutReview({
         onReview={() => review.route('new')}
       >
         {inspection.data.sheets.length > 0 && table}
+        {match?.time_unit_changes?.map((change) => (
+          <p className="text-sm" key={change}>
+            {change} Approve a new revision to use the file’s time unit.
+          </p>
+        ))}
         {refusal && <LayoutRefusalAlert title="This sheet cannot be reviewed" refusal={refusal} />}
       </LayoutReviewExtend>
     );

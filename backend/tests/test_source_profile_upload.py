@@ -147,6 +147,35 @@ def test_an_explicit_revision_supplies_only_a_missing_elapsed_unit(profiling, cl
             ).all() == [0, 0.5]
 
 
+def test_a_changed_clock_can_be_reviewed_and_approved_on_the_original_profile(profiling, client):
+    headers = profiling.session()
+    layout = document(["Elapsed", "pH"], [HOURS, value()], units="row_below_header")
+    example = _staged(client, headers, "first.csv", b"Elapsed,pH\nh,pH\n0,7\n1,6\n2,5\n")
+    profile_id, old = _approved_revision(client, headers, example, layout)
+    content = b"Elapsed,pH\nmin,pH\n0,7\n30,6\n60,5\n"
+    staged = _staged(client, headers, "later.csv", content)
+    inspection = client.get(f"/api/source-files/{staged}/inspection", headers=headers)
+    (match,) = inspection.json()["matches"]
+    assert match["kind"] == "partial"
+    assert match["time_unit_changes"] == [
+        "Table column 1 (Elapsed) uses minutes. The approved profile uses hours."
+    ]
+    draft = match["next_revision"]
+    same, approved = _approved_revision(
+        client, headers, staged, draft["layout"], channels=draft["channels"], profile_id=profile_id
+    )
+    assert same == profile_id and approved != old
+    upload = _upload(client, headers, content=content, source_profile_revision_id=approved)
+    assert upload.status_code == 202, upload.text
+    _ingest()
+    with Session(engine) as db:
+        assert db.scalars(
+            select(MeasurementRaw.time_hours)
+            .where(MeasurementRaw.job_id == UUID(upload.json()["job_id"]))
+            .order_by(MeasurementRaw.row_index)
+        ).all() == [0, 0.5, 1]
+
+
 @pytest.mark.parametrize("path", ["multipart", "promotion"])
 @pytest.mark.parametrize("pinned", [False, True], ids=["no_rule", "pinned_unit"])
 def test_a_workbook_upload_under_a_revision_with_other_units(profiling, client, path, pinned):

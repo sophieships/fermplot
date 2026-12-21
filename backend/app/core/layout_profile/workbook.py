@@ -186,6 +186,8 @@ class SheetTable:
                             self.find,
                             cells[start : start + width],
                             row + self.header_rows - 1,
+                            sheet=self.sheet,
+                            left=start,
                         )
                 continue
             stray = next(

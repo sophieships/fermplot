@@ -114,7 +114,7 @@ class _Execution:
 
     def run(self) -> None:
         """Account for every data row, or raise the refusal of the first one that does not fit."""
-        check_time_units(self.profile, self.table, self.times)
+        check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
         labels = self.profile.labels()

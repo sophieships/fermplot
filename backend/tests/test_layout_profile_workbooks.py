@@ -583,6 +583,8 @@ def test_changed_clock_header_explains_the_unit_only_when_the_approved_header_is
     rows = [["Time (min)", "pH"]]
     code, detail = refusal(one_sheet([*rows, [30, 7]], left=1), ELAPSED)
     assert code == "layout_unit_conflict"
-    assert "uses minutes" in safe_failure_message(code, detail)
+    assert "Cell 'Vessel 1'!B1, column 'Time (min)' uses minutes" in safe_failure_message(
+        code, detail
+    )
     result = read_ok(one_sheet([*rows, ["Time (h)", "pH"], [0.5, 7]], left=1), ELAPSED)
     assert result["raw_records"][0]["time_hours"] == 0.5
