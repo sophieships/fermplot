@@ -7,10 +7,19 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile.columns import Column, ValueColumn
+from app.core.layout_profile.cells import is_missing
+from app.core.layout_profile.columns import Column, Elapsed, TimeColumn, ValueColumn
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.time_typing import time_role
+from app.core.layout_profile.units import (
+    UNIT_LABELS,
+    clock_name,
+    header_conflict,
+    header_unit,
+    time_unit,
+)
 
 Role = Mapping[str, Any]
 
@@ -26,12 +35,14 @@ class Adaptation:
         layout: The layout adapted to the file's columns, or None when a new column's role
             is left to a question, the file lacks the column ``unread_rows`` names, or the
             adapted layout is not grammar 1.
+        time_unit_changes: Changes in elapsed scale for the reviewer to approve.
     """
 
     known: tuple[str, ...]
     new: tuple[str, ...]
     absent: tuple[str, ...]
     layout: LayoutProfile | None
+    time_unit_changes: tuple[str, ...] = ()
 
 
 def pair(reviewed: Sequence[str], header: Sequence[str]) -> dict[int, int]:
@@ -77,6 +88,45 @@ def _kept(column: Column, moved: Mapping[int, int]) -> Role | None:
     return kept
 
 
+def _adapt_clocks(
+    layout: LayoutProfile,
+    header: Sequence[str],
+    moved: Mapping[int, int],
+    units: Sequence[str] | None,
+    columns: list[Role | None],
+) -> tuple[str, ...]:
+    changes = []
+    unread = layout.outside_selection().unread
+    missing = frozenset(marker.casefold() for marker in layout.number.missing)
+    for reviewed, position in moved.items():
+        column = layout.columns[reviewed]
+        if not isinstance(column, TimeColumn) or not isinstance(column.time, Elapsed):
+            continue
+        if reviewed in unread:
+            continue
+        name = header[position]
+        unit = header_unit(name) if name != layout.header.find[reviewed] else None
+        if (
+            layout.units == "row_below_header"
+            and units is not None
+            and not is_missing(units[position], missing)
+        ):
+            stated = time_unit(units[position])
+            if unit is not None and stated != unit:
+                continue
+            unit = stated
+        if unit is None or unit == column.time.unit:
+            continue
+        if header_conflict(name, unit, layout) is None:
+            columns[position] = time_role(Elapsed(kind="elapsed", unit=unit))
+            changes.append(
+                f"Table column {position + 1} ({name}) uses "
+                f"{UNIT_LABELS[unit].lower()}. The approved profile uses "
+                f"{UNIT_LABELS[column.time.unit].lower()}."
+            )
+    return tuple(changes)
+
+
 def _adapted(
     layout: LayoutProfile,
     header: Sequence[str],
@@ -102,27 +152,53 @@ def _adapted(
         return None
 
 
+def only_clock_units_changed(layout: LayoutProfile, header: Sequence[str]) -> bool:
+    """Require identical table structure and clock labels apart from explicit unit suffixes."""
+    original = layout.header.find
+    if len(header) != len(original):
+        return False
+    changed = False
+    for index, name in enumerate(header):
+        if name == original[index]:
+            continue
+        column = layout.columns[index]
+        unit = header_unit(name)
+        if (
+            not isinstance(column, TimeColumn)
+            or not isinstance(column.time, Elapsed)
+            or unit is None
+            or header_unit(original[index]) not in (None, column.time.unit)
+            or clock_name(name, unit) != clock_name(original[index], column.time.unit)
+        ):
+            return False
+        changed = True
+    return changed
+
+
 def adapt(
     layout: LayoutProfile,
     header: Sequence[str],
     drafted: Mapping[int, Role],
     sheet: str | None = None,
+    units: Sequence[str] | None = None,
+    same_clocks: bool = False,
 ) -> Adaptation:
     """Return a reviewed layout set against a file's header, and adapted to its columns.
 
     A column the layout reads keeps its role, its time column moved to where the file
     holds it; one whose time column the file lacks, and every new column, takes the role
-    ``drafted`` gives it. ``unread_rows`` names its column where the file holds it. Every
-    other field is the layout's, with the file's header, and a workbook's ``sheet`` when one
-    is given.
+    ``drafted`` gives it. A selected elapsed clock takes a new unit for review when the
+    header or units row states it and the two agree. ``unread_rows`` names its column where
+    the file holds it. Other fields keep the reviewed values except the header and sheet.
     """
-    pairs = pair(layout.header.find, header)
+    pairs = {i: i for i in range(len(header))} if same_clocks else pair(layout.header.find, header)
     moved = {reviewed: position for position, reviewed in pairs.items()}
     columns: list[Role | None] = []
     for position in range(len(header)):
         reviewed = pairs.get(position)
         kept = None if reviewed is None else _kept(layout.columns[reviewed], moved)
         columns.append(kept if kept is not None else drafted.get(position))
+    changes = _adapt_clocks(layout, header, moved, units, columns)
     return Adaptation(
         known=tuple(header[position] for position in sorted(pairs)),
         new=tuple(text for position, text in enumerate(header) if position not in pairs),
@@ -130,6 +206,7 @@ def adapt(
             text for position, text in enumerate(layout.header.find) if position not in moved
         ),
         layout=_adapted(layout, header, columns, sheet, moved),
+        time_unit_changes=changes,
     )
 
 

@@ -8,8 +8,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from app.core.layout_profile.cells import bare_unit
-from app.core.layout_profile.columns import ElapsedUnit, TimeEncoding
+from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.container import (
     DELIMITERS,
     data_rows,
@@ -28,6 +27,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_NOT_TABULAR,
     LayoutRefusal,
 )
+from app.core.layout_profile.units import marks_units_row
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -35,12 +35,6 @@ SAMPLE_LINES = 2_000
 DATA_RUN = 4
 DATA_SHARE = 3
 UNIT_TOKEN_CHARS = 24
-TIME_UNITS: dict[str, ElapsedUnit] = {
-    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), "s"),
-    **dict.fromkeys(("min", "mins", "minute", "minutes"), "min"),
-    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), "h"),
-    **dict.fromkeys(("d", "day", "days"), "d"),
-}
 TIMEISH = re.compile(
     r"\d{1,4}[-./]\d{1,2}[-./]\d{1,4}(?:[ T]+\d{1,2}:\d{2}\S*(?: ?[AaPp][Mm])?)?"
     r"|\d+:\d{2}(?::\d{2})?(?:\.\d+)?",
@@ -97,12 +91,6 @@ class Sheet:
 
 def _not_tabular(message: str, reason: str) -> LayoutRefusal:
     return LayoutRefusal(LAYOUT_NOT_TABULAR, message, {"reason": reason})
-
-
-def time_unit(text: str) -> ElapsedUnit | None:
-    """Return the elapsed unit a unit cell such as ``h`` or ``[min]`` names, or None."""
-    token = bare_unit(text)
-    return None if token is None else TIME_UNITS.get(token.casefold())
 
 
 def looks_valued(text: str) -> bool:
@@ -183,7 +171,7 @@ def _chosen(lines: list[str], char: str, row: int) -> tuple[int, int]:
 def _unit_like(cells: list[str]) -> bool:
     tokens = [cell.strip() for cell in cells if cell.strip()]
     plain = all(len(token) <= UNIT_TOKEN_CHARS and not looks_valued(token) for token in tokens)
-    return bool(tokens) and plain and any(time_unit(token) for token in tokens)
+    return bool(tokens) and plain and any(marks_units_row(token) for token in tokens)
 
 
 def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int, int | None]:

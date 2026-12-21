@@ -21,6 +21,7 @@ from app.core.layout_profile.refusal import (
     echo,
     repeated_header,
 )
+from app.core.layout_profile.units import changed_time_header
 from app.core.layout_profile.workbook_cells import Cell, raw_text, shown, typed
 from app.core.layout_profile.xlsx_bounds import check, check_area
 from app.core.layout_profile.xlsx_grid import Merge, Value, read_grid
@@ -118,7 +119,7 @@ class SheetTable:
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged_cells.setdefault(row, set()).add(column)
         self.unit_rows = int(profile.units == "row_below_header")
-        self.header_index, self.left, self.groups = self._find_header()
+        self.header_index, self.left, self.groups = self._find_header(profile)
         for row in range(self.header_index, self.header_index + self.header_rows):
             for position in range(len(self.find)):
                 self._checked(row, position, "header")
@@ -167,15 +168,27 @@ class SheetTable:
             None,
         )
 
-    def _find_header(self) -> tuple[int, int, list[str] | None]:
+    def _find_header(self, profile: LayoutProfile) -> tuple[int, int, list[str] | None]:
         near: tuple[int, int] | None = None
         found: tuple[int, int, list[str] | None] | None = None
         matched: list[int] = []
+        conflict = None
         width = len(self.find)
         for row in range(self.total_rows - self.header_rows + 1):
             cells, groups = self._header_cells(row)
             left = _span(cells + [""] * width, self.find, self.fallbacks)
             if left is None:
+                if found is None and conflict is None:
+                    start = next((i for i, name in enumerate(cells) if name), len(cells))
+                    if not any(cells[start + width :]):
+                        conflict = changed_time_header(
+                            profile,
+                            self.find,
+                            cells[start : start + width],
+                            row + self.header_rows - 1,
+                            sheet=self.sheet,
+                            left=start,
+                        )
                 continue
             stray = next(
                 (
@@ -207,6 +220,8 @@ class SheetTable:
                 "is not named in it",
                 {"sheet": self.sheet, "cell": cell, "row": row + 1, "value": value},
             )
+        if conflict is not None:
+            raise conflict
         self._refuse_transposed()
         raise LayoutRefusal(
             LAYOUT_HEADER_NOT_FOUND,

@@ -577,3 +577,14 @@ def test_a_differential_format_for_conditional_formatting_does_not_restyle_a_cel
     result = read_ok(with_part(data, "xl/styles.xml", styles), STAMP, BERLIN)
 
     assert readings(result) == [(1, "pH", None, 0.0, "2026-03-01T07:00:00+00:00", 7.0)]
+
+
+def test_changed_clock_header_explains_the_unit_only_when_the_approved_header_is_absent():
+    rows = [["Time (min)", "pH"]]
+    code, detail = refusal(one_sheet([*rows, [30, 7]], left=1), ELAPSED)
+    assert code == "layout_unit_conflict"
+    assert "Cell 'Vessel 1'!B1, column 'Time (min)' uses minutes" in safe_failure_message(
+        code, detail
+    )
+    result = read_ok(one_sheet([*rows, ["Time (h)", "pH"], [0.5, 7]], left=1), ELAPSED)
+    assert result["raw_records"][0]["time_hours"] == 0.5

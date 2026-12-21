@@ -11,13 +11,13 @@ from app.core.layout_profile.cells import TIMESTAMP_PATTERNS, CellRejected, read
 from app.core.layout_profile.columns import (
     Elapsed,
     ElapsedHms,
-    ElapsedUnit,
     TimeEncoding,
     Timestamp,
     TimestampFormat,
 )
 from app.core.layout_profile.proposal import Cell, QuestionKind
-from app.core.layout_profile.sniff import TIME_UNITS, TIMEISH, time_unit
+from app.core.layout_profile.sniff import TIMEISH
+from app.core.layout_profile.units import UNIT_LABELS, header_unit, time_unit
 
 EVIDENCE_CELLS = 3
 UNREAD_OTHER = {"role": "unread", "reason": "other"}
@@ -26,8 +26,6 @@ _TIME_NAME = re.compile(
     re.IGNORECASE,
 )
 _STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
-_BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+)\s*[)\]]")
-_WORD = re.compile(r"[A-Za-z]{2,}")
 _HMS = re.compile(r"(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
 _FORMATS = get_args(TimestampFormat)
 _ORDER_LABELS = {
@@ -35,7 +33,6 @@ _ORDER_LABELS = {
     "mm/dd/yyyy hh:mm:ss am/pm": ("dd/mm/yyyy", "mm/dd/yyyy"),
     "mm/dd/yyyy hh:mm": ("dd/mm/yyyy", "mm/dd/yyyy"),
 }
-_UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
 _Shown = tuple[Cell, ...]
 
 
@@ -84,15 +81,6 @@ class TimeTyping:
 def time_role(encoding: TimeEncoding) -> dict[str, Any]:
     """Return the JSON column role of a time column in ``encoding``."""
     return {"role": "time", "time": encoding.model_dump(mode="json")}
-
-
-def header_unit(header: str) -> ElapsedUnit | None:
-    """Return the elapsed unit a header names, bracketed or as a word such as ``hours``."""
-    for token in (*_BRACKETED.findall(header), *_WORD.findall(header)):
-        unit = TIME_UNITS.get(token.casefold())
-        if unit is not None:
-            return unit
-    return None
 
 
 def is_number(text: str, decimal: str) -> bool:
@@ -167,7 +155,7 @@ def _elapsed(
         return TimeTyping(encoding, evidence=shown)
     choices = tuple(
         Choice(unit, label, time_role(Elapsed(kind="elapsed", unit=unit)))
-        for unit, label in _UNIT_LABELS.items()
+        for unit, label in UNIT_LABELS.items()
     )
     return TimeTyping(None, "elapsed_unit", choices, shown, Elapsed(kind="elapsed", unit="h"))
 

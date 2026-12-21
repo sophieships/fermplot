@@ -199,6 +199,7 @@ def match_staged_file(
             new=list(found.partial[key].new),
             absent=list(found.partial[key].absent),
             next_revision=_next_revision(row, reviewed[key], found.partial[key]),
+            time_unit_changes=list(found.partial[key].time_unit_changes),
         )
         for key in _by_name(found.partial, reviewed)
     )

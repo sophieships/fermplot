@@ -329,6 +329,32 @@ it('holds a matched upload while the destination blocks it', async () => {
   expect(upload).toHaveAccessibleDescription('Review a planned unit upload elsewhere.');
 });
 
+it('shows the file and approved time units before proposing a changed clock', async () => {
+  const layout = {
+    ...LAYOUT,
+    columns: [{ role: 'time', time: { kind: 'elapsed', unit: 'min' } }],
+  };
+  openReview([
+    {
+      ...profileMatch('partial', { layout }),
+      time_unit_changes: [
+        'Table column 1 (Elapsed) uses minutes. The approved profile uses hours.',
+      ],
+    },
+  ]);
+  expect(await screen.findByText(/uses minutes.*uses hours/)).toHaveTextContent(
+    'Approve a new revision to use the file’s time unit.'
+  );
+  expect(profiles.propose).not.toHaveBeenCalled();
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+  await waitFor(() =>
+    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
+  );
+  expect(profiles.propose.mock.calls[0][1].layout.columns[0].time.unit).toBe('min');
+});
+
 it('reviews only the new headers of a partial match and extends its profile', async () => {
   openReview([
     profileMatch('partial', { added: ['DO'], layout: LAYOUT, channels: { pH: PH_RULE } }),

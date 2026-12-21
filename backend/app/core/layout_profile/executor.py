@@ -14,7 +14,6 @@ from app.core.layout_profile.cells import (
     bare_unit,
     is_missing,
     moment,
-    trailing_unit,
 )
 from app.core.layout_profile.columns import TimeColumn, Timestamp, ValueColumn
 from app.core.layout_profile.container import Table, read_table, require_one_series
@@ -30,6 +29,7 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.units import check_time_units, wide_units
 from app.core.layout_profile.unread_rows import Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
 from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
@@ -71,7 +71,7 @@ class _Execution:
         self.key_position = next(iter(profile.positions("series_key")), None)
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
-        self.units = [self._wide_unit(position) for position in range(len(self.find))]
+        self.units = wide_units(profile, table, self.missing)
         self.records: list[RawRecord] = []
         self.clocks: dict[object, tuple[int, str, float]] = {}
         self.first_at_instant: dict[tuple[str, datetime], int] = {}
@@ -89,13 +89,6 @@ class _Execution:
         column = self.profile.columns[position]
         assert isinstance(column, TimeColumn)
         return column
-
-    def _wide_unit(self, position: int) -> str | None:
-        if self.profile.units == "in_header":
-            return trailing_unit(self.find[position]) or self.table.group_unit(position)
-        if self.profile.units == "row_below_header" and self.table.units is not None:
-            return self._unit(self.table.units[position])
-        return None
 
     def _unit(self, text: str) -> str | None:
         return None if is_missing(text, self.missing) else bare_unit(text)
@@ -121,6 +114,7 @@ class _Execution:
 
     def run(self) -> None:
         """Account for every data row, or raise the refusal of the first one that does not fit."""
+        check_time_units(self.profile, self.table, self.times, self.missing)
         if self.profile.series is None:
             require_one_series(self.table.series_rows)
         labels = self.profile.labels()

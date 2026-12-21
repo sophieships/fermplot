@@ -12,9 +12,9 @@ from app.core.layout_profile.sniff import (
     DATA_SHARE,
     UNIT_TOKEN_CHARS,
     looks_valued,
-    time_unit,
 )
 from app.core.layout_profile.time_typing import type_time
+from app.core.layout_profile.units import marks_units_row
 from app.core.layout_profile.workbook import combine
 from app.core.layout_profile.workbook_cells import shown
 from app.core.layout_profile.xlsx_grid import Grid, Grids, Value
@@ -139,7 +139,7 @@ class SheetCells:
         tokens = [shown(value) for value in values]
         if any(len(token) > UNIT_TOKEN_CHARS or looks_valued(token) for token in tokens):
             return False
-        marked = sum(bool(_UNIT_MARK.search(t)) or time_unit(t) is not None for t in tokens)
+        marked = sum(bool(_UNIT_MARK.search(t)) or marks_units_row(t) for t in tokens)
         return 2 * marked >= len(tokens)
 
     def groups(self, top: int, left: int, right: int) -> list[str]:

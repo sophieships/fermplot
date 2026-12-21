@@ -3,6 +3,8 @@
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+from pydantic import Field
+
 from app.core.sample_order import SampleOrder
 from app.schemas.channel_rules import ChannelRules
 from app.schemas.choice_coverage import NotAChoice
@@ -59,3 +61,6 @@ class SourceProfileMatchRead(Closed):
     new: list[str]
     absent: list[str]
     next_revision: SourceProfileRevisionDraft | None
+    time_unit_changes: list[str] = Field(
+        default_factory=list, exclude_if=lambda changes: not changes
+    )
