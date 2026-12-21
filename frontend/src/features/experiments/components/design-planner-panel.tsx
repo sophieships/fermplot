@@ -4,7 +4,7 @@ import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
-import { previewDesign } from '@/lib/api/endpoints/design-planner';
+import { previewDesign, sizeDesign } from '@/lib/api/endpoints/design-planner';
 import type { AnalysisPlanRead } from '@/lib/api/endpoints/experiment-analysis-plan';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
@@ -27,6 +27,7 @@ import {
 import { DesignUnavailable } from './design-controls';
 import { PlannerFields } from './design-planner-fields';
 import { PlannerResults } from './design-planner-results';
+import { SizingAnnouncement, SizingResults } from './design-sizing-results';
 
 type Props = { experiment: Experiment; active: boolean };
 
@@ -66,14 +67,24 @@ function PlannerEditor({
   function update(patch: Partial<PlannerDraft>) {
     const next = { ...draft, ...patch };
     if (!plannerTerms(factors, next).terms.includes(next.term)) next.term = factors[0].id;
-    if (draft.term !== next.term) next.change = '';
-    if (
+    const responseChanged =
       draft.response?.id !== next.response?.id ||
       draft.response?.scale !== next.response?.scale ||
-      draft.response?.unit_symbol !== next.response?.unit_symbol
-    ) {
-      next.noise = '';
+      draft.response?.unit_symbol !== next.response?.unit_symbol;
+    if (responseChanged) next.scale = '';
+    const resetUnits = responseChanged || (draft.scale !== '' && draft.scale !== next.scale);
+    if (resetUnits) {
+      next.noise = [''];
+      next.pilot = false;
+      next.pilotSd = '';
+      next.pilotDf = '';
+      next.confidence = '';
+    }
+    if (resetUnits || draft.term !== next.term) {
       next.change = '';
+      next.halfWidth = '';
+      next.margin = '';
+      next.difference = '';
     }
     setDraft(next);
   }
@@ -85,6 +96,10 @@ function PlannerEditor({
     const request = plannerRequest(input.draft, factors);
     if (typeof request === 'string') return { error: request };
     try {
+      if ('goal' in request) {
+        const { data, etag } = await sizeDesign(experiment.id, request, signal);
+        return etag === input.etag ? { sizing: data } : { changed: true };
+      }
       const { data, etag } = await previewDesign(experiment.id, request, signal);
       return etag === input.etag ? { data, request } : { changed: true };
     } catch (error) {
@@ -99,7 +114,23 @@ function PlannerEditor({
   if (result?.changed) return <RefreshDesign refresh={refresh} />;
   return (
     <section aria-label="Run planner" className="@container min-w-0 space-y-4 text-sm">
-      <h3 className="font-medium">Compare initial designs</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">Plan independent runs</h3>
+        <div role="group" aria-label="Planning question" className="flex flex-wrap gap-2">
+          {[false, true].map((sizing) => (
+            <Button
+              key={String(sizing)}
+              type="button"
+              size="sm"
+              variant={draft.sizing === sizing ? 'default' : 'outline'}
+              aria-pressed={draft.sizing === sizing}
+              onClick={() => update({ sizing })}
+            >
+              {sizing ? 'How many runs?' : 'Compare a fixed count'}
+            </Button>
+          ))}
+        </div>
+      </div>
       <form
         className="min-w-0 space-y-4"
         onSubmit={(event) => {
@@ -116,8 +147,15 @@ function PlannerEditor({
         />
         {!consistent && <RefreshDesign refresh={refresh} />}
         <div className="flex justify-end border-t pt-3">
+          {draft.sizing && <SizingAnnouncement sizing={result?.sizing} />}
           <Button type="submit" disabled={!consistent || preview.busy}>
-            {preview.busy ? 'Comparing designs…' : 'Compare designs'}
+            {draft.sizing
+              ? preview.busy
+                ? 'Finding run counts…'
+                : 'Find run counts'
+              : preview.busy
+                ? 'Comparing designs…'
+                : 'Compare designs'}
           </Button>
         </div>
       </form>
@@ -131,10 +169,13 @@ function PlannerEditor({
           key={result.data.digest}
           preview={result.data}
           request={result.request}
-          responseLabel={plannerResponseLabel(response)}
+          responseLabel={plannerResponseLabel(response, draft.scale)}
           factors={factors}
           units={units}
         />
+      )}
+      {result?.sizing && (
+        <SizingResults sizing={result.sizing} response={response} factors={factors} units={units} />
       )}
     </section>
   );

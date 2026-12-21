@@ -5,7 +5,7 @@ import {
 } from '@/lib/validation/prepared-study.schema';
 import { apiClient } from '../client';
 import type { components, operations } from '../generated/openapi';
-import { openapiRequest } from '../openapi-client';
+import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 const EFFECTS_READ_TIMEOUT_MS = 90_000;
@@ -26,6 +26,7 @@ export type SummaryPlotCondition = Schemas['SummaryPlotCondition'];
 export type FactorValueSummary = Schemas['FactorValueSummary'];
 export type RunStatistics = Schemas['RunStatistics'];
 export type StudyEffectsRead = Schemas['StudyEffectsRead'];
+export type EffectsPrediction = Schemas['EffectsPredictionRead'];
 export type EffectsPredictionQuery =
   operations['get_experiment_effects_prediction']['parameters']['query'];
 export type EffectsEquipmentRequest =
@@ -122,8 +123,7 @@ export const studyResultsAPI = {
     query: EffectsPredictionQuery,
     config: RequestConfig = {}
   ) =>
-    openapiRequest(
-      'get',
+    openapiConditional(
       '/api/experiments/{experiment_id}/effects/prediction',
       { cache: 'no-store', params: { path: { experiment_id: experimentId }, query } },
       {

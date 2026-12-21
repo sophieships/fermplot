@@ -1,46 +1,19 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import type { DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
-import { ExperimentDesign } from '../components/experiment-design';
-import { experiment, plan, respond } from './analysis-plan-fixtures';
+import { experiment, plan } from './analysis-plan-fixtures';
+import {
+  cells,
+  design,
+  factors,
+  field,
+  pressure,
+  renderPlanner,
+  unit,
+} from './design-planner-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'viewer',
-    principal: { active_workspace: { role: 'viewer' } },
-  }),
-}));
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: (operation: string) => operation === 'experiments.read',
-    retains: () => false,
-  }),
-}));
-afterEach(() => vi.unstubAllGlobals());
-
-const pressure = 'aaaaaaaa-1111-4222-8333-444444444444';
-const unit = 'bbbbbbbb-1111-4222-8333-444444444444';
-const factors = [
-  factor,
-  {
-    ...factor,
-    id: pressure,
-    position: 2,
-    name: 'Pressure',
-    active_version: {
-      ...factor.active_version,
-      id: pressure,
-      name: 'Pressure',
-      unit_id: unit,
-      dimensionless: false,
-    },
-  },
-];
 const proposal: DesignProposalPreview['proposals'][number] = {
   key: 'targeted',
   algorithm_version: 4,
@@ -107,50 +80,13 @@ function response(proposals = [proposal], etag = snapshot.etag) {
   );
 }
 
-function design(row = experiment) {
-  return <ExperimentDesign experiment={row} active onAssignRuns={vi.fn()} />;
-}
-
-async function openPlanner(
+function openPlanner(
   preview: () => Response | Promise<Response> = () => response(),
   axes = factors
 ) {
-  const requests: RequestInit[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input, init) => {
-      const path = new URL(String(input)).pathname;
-      if (path.endsWith('/analysis-plan')) return respond(plan, snapshot.etag);
-      if (path.endsWith('/factors'))
-        return jsonResponse(
-          { ...snapshot.data, factors: axes, total: axes.length },
-          { headers: { ETag: snapshot.etag } }
-        );
-      if (path === '/api/units') return jsonResponse([{ id: unit, symbol: 'kPa' }]);
-      if (path === `/api/experiments/${id}/design-proposals/preview` && init?.method === 'POST') {
-        requests.push(init);
-        return preview();
-      }
-      throw new Error(`Unexpected request to ${path}`);
-    })
-  );
-  const client = createTestQueryClient();
-  const view = await renderAt('/', design(), { wrapper: testQueryWrapper(client) });
-  const user = userEvent.setup();
-  await user.click(await screen.findByRole('tab', { name: 'Planner' }));
-  await screen.findByRole('region', { name: 'Run planner' });
-  return { requests, client, user, ...view };
+  return renderPlanner('preview', preview, axes);
 }
 
-function cells(row: HTMLElement) {
-  return within(row)
-    .getAllByRole('cell')
-    .map((cell) => cell.textContent);
-}
-
-function field(name: RegExp, value: string) {
-  fireEvent.change(screen.getByLabelText(name), { target: { value } });
-}
 function fill() {
   field(/Temperature Low/, '1');
   field(/Temperature High/, '2');
@@ -305,6 +241,26 @@ it('keeps manual budgets across models and checks increments, center feasibility
     centers: 1,
     capacity: 13,
   });
+});
+
+it('shows bounds for saturated and near-certain power in fixed-count comparisons', async () => {
+  await openPlanner(() =>
+    response([
+      {
+        ...proposal,
+        metrics: {
+          ...proposal.metrics!,
+          power: 1,
+          worst_loss_full_rank: true,
+          worst_loss_power: 0.99999999,
+        },
+      },
+    ])
+  );
+  fill();
+  compare();
+  const table = await screen.findByRole('table', { name: 'Power and single-run loss' });
+  expect(cells(within(table).getAllByRole('row')[1]).slice(0, 2)).toEqual(['> 99.99%', '> 99.99%']);
 });
 
 it('distinguishes lost model rank, missing power, partial precision and unavailable scores', async () => {

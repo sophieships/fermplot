@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { DesignCatalogUnit, Factor } from '@/lib/api/endpoints/experiment-design';
 import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
@@ -71,7 +72,8 @@ const group = 'min-w-0 border-t pt-2 [&_legend]:pr-2 [&_legend]:font-medium';
 
 export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const { draft, factors, responses, update } = props;
-  const unit = draft.response?.scale === 'log' ? 'natural log' : draft.response?.unit_symbol;
+  const scale = draft.response?.scale ?? draft.scale;
+  const unit = scale === 'log' ? 'natural log' : draft.response?.unit_symbol;
   const suffix = unit ? ` · ${unit}` : '';
   const { terms, pairs } = plannerTerms(factors, draft);
   const wholeFamily = factors.length <= 6;
@@ -79,29 +81,71 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
   const contrast = planningContrast(draft.term);
   const change = Number(draft.change);
   const budget = runBudget(draft, terms.length + 1);
+  const minimumRuns = draft.sizing ? 1 : 2;
+  const focusNoise = useRef<number | null>(null);
+
+  function resizeNoise(noise: string[], index = noise.length - 1) {
+    focusNoise.current = Math.min(index, noise.length - 1);
+    update({ noise });
+  }
 
   function numberField(
-    key: 'count' | 'reserve' | 'capacity' | 'seed' | 'centers' | 'noise' | 'change',
+    key:
+      | 'count'
+      | 'reserve'
+      | 'capacity'
+      | 'seed'
+      | 'centers'
+      | 'change'
+      | 'target'
+      | 'halfWidth'
+      | 'margin'
+      | 'difference'
+      | 'pilotSd'
+      | 'pilotDf'
+      | 'confidence'
+      | number,
     title: string,
     min: number,
     max: number,
     step: 'any' | 1 = 1
   ) {
     return (
-      <label className="min-w-0 space-y-1">
+      <label className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         <span>{title}</span>
         <Input
+          ref={(input) => {
+            if (input && key === focusNoise.current) {
+              focusNoise.current = null;
+              input.focus();
+            }
+          }}
           className="font-mono"
           type="number"
           min={min}
           max={max}
           step={step}
-          aria-describedby={key === 'change' ? contrastId : undefined}
-          required
-          value={
-            key === 'count' || key === 'centers' || key === 'capacity' ? budget[key] : draft[key]
+          aria-describedby={
+            ['change', 'difference', 'halfWidth', 'margin'].includes(String(key))
+              ? contrastId
+              : undefined
           }
-          onChange={(event) => update({ [key]: event.target.value })}
+          required={!(draft.sizing && draft.pilot && key === 0 && draft.noise.length === 1)}
+          value={
+            typeof key === 'number'
+              ? draft.noise[key]
+              : key === 'count' || key === 'centers' || key === 'capacity'
+                ? budget[key]
+                : draft[key]
+          }
+          onChange={(event) => {
+            const value = event.target.value;
+            update(
+              typeof key === 'number'
+                ? { noise: draft.noise.map((sd, index) => (key === index ? value : sd)) }
+                : { [key]: value }
+            );
+          }}
         />
       </label>
     );
@@ -174,7 +218,9 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
       </div>
       <fieldset className={group}>
         <legend className="max-w-full wrap-anywhere">
-          {responses.length > 1 ? 'Planning response' : plannerResponseLabel(draft.response)}
+          {responses.length > 1
+            ? 'Planning response'
+            : plannerResponseLabel(draft.response, draft.scale)}
         </legend>
         {responses.length > 1 && (
           <label className="mb-3 block space-y-1">
@@ -194,52 +240,190 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
             </select>
           </label>
         )}
-        <div className={grid}>
-          {numberField('noise', `Noise (residual SD)${suffix}`, 0, 1e100, 'any')}
-          {numberField(
-            'change',
-            `Meaningful ${contrast.label}${suffix}`,
-            0,
-            contrast.divisor * 1e100,
-            'any'
-          )}
-          <label className="min-w-0 space-y-1">
-            <span>Coded coefficient magnitude{suffix}</span>
-            <output className="flex min-h-9 items-center rounded-md bg-muted px-3 py-1 font-mono wrap-anywhere">
-              {change > 0
-                ? contrast.divisor === 1
-                  ? change
-                  : `${change} ÷ ${contrast.divisor} = ${change / contrast.divisor}`
-                : contrast.divisor === 1
-                  ? 'Curvature'
-                  : `Change ÷ ${contrast.divisor}`}
-            </output>
+        {draft.sizing && !draft.response && (
+          <label className="mb-3 block space-y-1">
+            <span>Analysis scale</span>
+            <select
+              className={designSelectClass}
+              required
+              value={draft.scale}
+              onChange={(event) => {
+                const scale = event.target.value;
+                if (scale === 'raw' || scale === 'log') update({ scale });
+              }}
+            >
+              <option value="" disabled>
+                Choose a scale
+              </option>
+              <option value="raw">Raw response units</option>
+              <option value="log">Natural log · differences are log ratios</option>
+            </select>
           </label>
-        </div>
+        )}
+        {draft.sizing ? (
+          scale && (
+            <div className={grid}>
+              <label className="min-w-0 space-y-1">
+                <span>Goal</span>
+                <select
+                  className={designSelectClass}
+                  value={draft.goal}
+                  onChange={(event) => {
+                    const goal = event.target.value;
+                    if (goal === 'detection' || goal === 'precision' || goal === 'equivalence')
+                      update({ goal });
+                  }}
+                >
+                  <option value="detection">Detection · two-sided 5% test</option>
+                  <option value="precision">Precision · 95% interval</option>
+                  <option value="equivalence">Equivalence · 90% interval</option>
+                </select>
+              </label>
+              {numberField(
+                'target',
+                draft.goal === 'precision' ? 'Target probability (%)' : 'Target power (%)',
+                0,
+                100,
+                'any'
+              )}
+              {draft.goal === 'detection' &&
+                numberField('change', `Change to detect (absolute)${suffix}`, 1e-100, 1e100, 'any')}
+              {draft.goal === 'precision' &&
+                numberField(
+                  'halfWidth',
+                  `Maximum 95% CI half-width${suffix}`,
+                  1e-100,
+                  1e100,
+                  'any'
+                )}
+              {draft.goal === 'equivalence' && (
+                <>
+                  {numberField('margin', `Equivalence margin (±)${suffix}`, 1e-100, 1e100, 'any')}
+                  {numberField(
+                    'difference',
+                    `True difference (signed)${suffix}`,
+                    -1e100,
+                    1e100,
+                    'any'
+                  )}
+                </>
+              )}
+            </div>
+          )
+        ) : (
+          <div className={grid}>
+            {numberField(0, `Noise (residual SD)${suffix}`, 0, 1e100, 'any')}
+            {numberField(
+              'change',
+              `Meaningful ${contrast.label}${suffix}`,
+              0,
+              contrast.divisor * 1e100,
+              'any'
+            )}
+            <label className="min-w-0 space-y-1">
+              <span>Coded coefficient magnitude{suffix}</span>
+              <output className="flex min-h-9 items-center rounded-md bg-muted px-3 py-1 font-mono wrap-anywhere">
+                {change > 0
+                  ? contrast.divisor === 1
+                    ? change
+                    : `${change} ÷ ${contrast.divisor} = ${change / contrast.divisor}`
+                  : contrast.divisor === 1
+                    ? 'Curvature'
+                    : `Change ÷ ${contrast.divisor}`}
+              </output>
+            </label>
+          </div>
+        )}
         <div id={contrastId} className="mt-2 text-xs text-muted-foreground">
-          {contrast.definition} Hold all other factors at their midpoints.
+          {draft.sizing ? contrast.contrast : contrast.definition} Hold all other factors at their
+          midpoints.
+          {draft.sizing && scale === 'log' && ' Differences are natural logs of ratios.'}
         </div>
       </fieldset>
+      {draft.sizing && scale && (
+        <fieldset className={group}>
+          <legend>Run-to-run noise{suffix}</legend>
+          <div className={grid}>
+            {draft.noise.map((_, index) => (
+              <div key={index} className="flex items-end gap-1">
+                {numberField(
+                  index,
+                  `Residual SD ${index + 1}${draft.pilot && draft.noise.length === 1 ? ' (optional)' : ''}`,
+                  1e-100,
+                  1e100,
+                  'any'
+                )}
+                {draft.noise.length > 1 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Remove SD ${index + 1}`}
+                    onClick={() =>
+                      resizeNoise(
+                        draft.noise.filter((_, i) => i !== index),
+                        index
+                      )
+                    }
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
+            ))}
+            {draft.noise.length < 4 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="justify-self-start"
+                onClick={() => resizeNoise([...draft.noise, ''])}
+              >
+                Add SD
+              </Button>
+            )}
+          </div>
+          <label className="my-3 flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="accent-primary"
+              checked={draft.pilot}
+              onChange={(event) => update({ pilot: event.target.checked })}
+            />
+            Use an independent Gaussian pilot and assume its residual variance transfers to these
+            runs
+          </label>
+          {draft.pilot && (
+            <div className={grid}>
+              {numberField('pilotSd', `Pilot residual SD${suffix}`, 1e-100, 1e100, 'any')}
+              {numberField('pilotDf', 'Pilot residual df', 1, 1000000)}
+              {numberField('confidence', 'One-sided confidence (%)', 50, 100, 'any')}
+            </div>
+          )}
+        </fieldset>
+      )}
       <fieldset className={group}>
         <legend>Run budget and order</legend>
         <div className={grid}>
-          {numberField('count', 'Runs including centers', 2, 128)}
-          {numberField('centers', 'Center runs', 0, 126)}
-          <label className="min-w-0 space-y-1">
-            <span>Center placement</span>
-            <select
-              className={designSelectClass}
-              value={draft.placement}
-              onChange={(event) =>
-                update({ placement: event.target.value === 'spaced' ? 'spaced' : 'random' })
-              }
-            >
-              <option value="random">Random</option>
-              <option value="spaced">Evenly spaced</option>
-            </select>
-          </label>
-          {numberField('capacity', 'Total capacity', 2, UNIT_CAPACITY)}
-          {numberField('reserve', 'Reserve for confirmation', 0, UNIT_CAPACITY - 2)}
+          {!draft.sizing && numberField('count', 'Runs including centers', 2, 128)}
+          {!draft.sizing && numberField('centers', 'Center runs', 0, 126)}
+          {(!draft.sizing || draft.model === 'full_quadratic') && (
+            <label className="min-w-0 space-y-1">
+              <span>Center placement</span>
+              <select
+                className={designSelectClass}
+                value={draft.placement}
+                onChange={(event) =>
+                  update({ placement: event.target.value === 'spaced' ? 'spaced' : 'random' })
+                }
+              >
+                <option value="random">Random</option>
+                <option value="spaced">Evenly spaced</option>
+              </select>
+            </label>
+          )}
+          {numberField('capacity', 'Total capacity', minimumRuns, UNIT_CAPACITY)}
+          {numberField('reserve', 'Reserve for confirmation', 0, UNIT_CAPACITY - minimumRuns)}
           {numberField('seed', 'Run order seed', 0, 2147483647)}
         </div>
       </fieldset>

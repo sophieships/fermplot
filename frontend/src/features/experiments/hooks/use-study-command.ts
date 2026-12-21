@@ -18,7 +18,7 @@ import { CountSchema } from '@/lib/validation/common.schema';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { designFieldLabels } from '../lib/design-utils';
+import { confirmationBindingRefusals, designFieldLabels } from '../lib/design-utils';
 import { DIMENSIONLESS_UNSUPPORTED } from '../lib/response-drafts';
 
 const ErrorDetailSchema = z.object({
@@ -31,6 +31,8 @@ const ErrorDetailSchema = z.object({
 });
 const diagnosticMessages: Record<string, string> = {
   ...SHARED_REFUSALS,
+  confirmation_frozen: 'A saved prediction locks the planned settings and roles of this unit.',
+  ...confirmationBindingRefusals,
   run_home_conflict: 'This run is already assigned to another experiment.',
   run_already_bound: 'This run is already assigned to a planned unit.',
   run_archived: 'Archived runs cannot be assigned.',

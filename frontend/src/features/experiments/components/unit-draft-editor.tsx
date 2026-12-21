@@ -22,12 +22,18 @@ export function UnitDraftEditor({
   update: (key: string, field: keyof UnitDraft, value: string | boolean) => void;
   onRemove: () => void;
 }) {
+  const committed = Boolean(draft.original?.confirmation_status);
   return (
     <fieldset className="rounded-md border bg-card p-4">
       <legend className="px-1 text-sm font-medium">
         {draft.original ? plannedUnitLabel(draft.original) : `New unit ${index + 1}`}
         {draft.retire ? ' — will retire' : ''}
       </legend>
+      {committed && (
+        <p className="mb-3 text-xs text-muted-foreground">
+          The saved prediction fixes the roles, block, whole plot and replicates.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor={`unit-label-${draft.key}`}>Label</Label>
@@ -86,7 +92,7 @@ export function UnitDraftEditor({
                 className={designSelectClass}
                 // An unknown stored value is sent only if changed, so it must not block a save.
                 required={!unknown}
-                disabled={draft.retire}
+                disabled={draft.retire || committed}
                 value={value}
                 onChange={(event) => update(draft.key, select.field, event.target.value)}
               >
@@ -119,7 +125,7 @@ export function UnitDraftEditor({
             <Input
               id={`unit-${field.field}-${draft.key}`}
               maxLength={120}
-              disabled={draft.retire}
+              disabled={draft.retire || (committed && field.field !== 'placement')}
               value={draft[field.field]}
               onChange={(event) => update(draft.key, field.field, event.target.value)}
             />
@@ -149,6 +155,11 @@ export function UnitDraftEditor({
             >
               {draft.retire ? 'Undo retirement' : 'Retire unit'}
             </Button>
+            {draft.retire && draft.original.confirmation_status === 'awaiting_run' && (
+              <p role="alert" className="text-sm text-warning">
+                Retiring this unit permanently closes its prediction check.
+              </p>
+            )}
             {draft.original.current_run_id && (
               <p className="text-muted-foreground text-xs">
                 This unit has an execution and cannot be retired while bound.

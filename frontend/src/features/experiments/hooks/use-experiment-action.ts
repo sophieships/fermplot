@@ -9,6 +9,7 @@ import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { isKnownExperimentStatus } from '@/lib/validation/experiments.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { confirmationBindingRefusals } from '../lib/design-utils';
 
 function committedStudyIds(result: ExperimentActionReceipt['result']): string[] | null {
   switch (result.kind) {
@@ -24,6 +25,7 @@ function committedStudyIds(result: ExperimentActionReceipt['result']): string[] 
 const FailureDetailSchema = z.object({ code: z.string(), reasons: z.array(z.string()).optional() });
 const messages: Record<string, string> = {
   ...SHARED_REFUSALS,
+  ...confirmationBindingRefusals,
   experiment_transition_conflict: 'This action is not available in the experiment’s current state.',
   completion_requires_home_execution:
     'An experiment needs at least one run that is not archived before it can be completed.',
