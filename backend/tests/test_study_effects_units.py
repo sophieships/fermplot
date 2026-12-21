@@ -256,6 +256,34 @@ def test_the_block_is_the_design_units_block_label(prepared_studies, titer, bloc
     assert (block.level, block.reference) == ("2", "1")
 
 
+@pytest.mark.parametrize(("freshness", "value"), [("stale", 10.0), ("current", None)])
+def test_only_current_confirmation_values_select_the_block_even_at_zero(
+    prepared_studies, titer, freshness, value
+):
+    fitted = [
+        prepared_studies.run({titer.id: y}, {DOSE.id: dose}, block_label=block)
+        for (block, dose), y in zip(BLOCKED, (-0.1, 4.0, 10.0, 14.0, 0.1), strict=True)
+    ]
+    zero = prepared_studies.run(
+        {titer.id: 0.0}, {DOSE.id: "1"}, block_label="1", design_role="validation"
+    )
+    other = prepared_studies.run(
+        {titer.id: value},
+        {DOSE.id: "1"},
+        block_label="2",
+        design_role="validation",
+        freshness=freshness,
+    )
+
+    [group] = _fitted(prepared_studies, titer, [*fitted, zero, other]).fit.confirmations
+
+    assert group.inside is True
+    assert group.block == "1"
+    assert group.prediction.estimate == pytest.approx(0.0)
+    assert (group.m, group.units, group.mean) == (1, 1, 0.0)
+    assert {run.run_id: run.value for run in group.runs} == {zero.id: 0.0, other.id: None}
+
+
 def test_a_unit_whose_current_outcome_has_no_value_is_left_out(prepared_studies, titer, blocked):
     absent = prepared_studies.run({titer.id: None}, {DOSE.id: "2"}, block_label="1")
 

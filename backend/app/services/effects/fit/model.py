@@ -56,7 +56,7 @@ from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, S
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 
-INDEPENDENT_MODEL_VERSION = 26
+INDEPENDENT_MODEL_VERSION = 32
 STUDY_MODEL_VERSION = 27
 
 

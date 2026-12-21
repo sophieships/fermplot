@@ -4,13 +4,21 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Run, Unit
-from tests.analysis_plan_fixtures import refresh_effects_reference, set_retained_peak
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run, Unit
+from tests.analysis_plan_fixtures import (
+    effects_artifact_spec,
+    refresh_effects_reference,
+    set_retained_peak,
+)
+from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
+from tests.artifact_fixtures import _created_artifact
+from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import EMPTY, _revise
+from tests.test_effects_artifact_api import _head, _invalidate
 
 pytestmark = pytest.mark.integration
 
@@ -156,6 +164,61 @@ def test_grouped_confirmations_use_the_declared_fitted_block_and_one_new_unit(
     assert group["prediction"]["estimate"] == pytest.approx(5.488452, abs=1e-6)
     assert group["prediction"]["support"]["leverage"] == pytest.approx(0.2380952381)
     assert group["inside"] is False
+
+
+@pytest.mark.reference
+@pytest.mark.usefixtures("enable_effects_artifacts")
+@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+def test_confirmation_block_ignores_stale_and_missing_values_but_keeps_evidence(
+    study, scalar_fixture
+):
+    refresh_effects_reference(study, "E2")
+    point = ("1.95", "0.35")
+    late, early = _confirm(study, scalar_fixture.root, [(point, 5.48), (point, 5.32)], block="late")
+    _invalidate(study, late)
+    _invalidate(study, early)
+    [planned] = study.effects()["fit"]["confirmations"]
+    assert planned["block"] == "late"
+    assert planned["prediction"]["estimate"] == pytest.approx(5.488452, abs=1e-6)
+    assert planned["prediction"]["interval"] is None
+    assert planned["inside"] is None
+    assert planned["reason"] == "no_current_values"
+
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    study.write(
+        "PUT", "/design-units", {"units": [{"id": units[-1]["id"], "block_label": "early"}]}
+    )
+    study.refresh([late])
+    [group] = study.effects()["fit"]["confirmations"]
+    assert (group["m"], group["units"], group["mean"]) == (1, 1, 5.48)
+    assert group["inside"] is True
+    assert group["block"] == "late"
+    assert group["prediction"]["interval"] == pytest.approx([5.326760, 5.650145], abs=1e-6)
+    assert {run["run_id"]: run["value"] for run in group["runs"]} == {
+        str(late): 5.48,
+        str(early): None,
+    }
+
+    artifact = _created_artifact(study, effects_artifact_spec(study))
+    study.refresh([early])
+    assert _head(study, artifact)["freshness"]["reasons"] == ["result_changed"]
+    [both] = study.effects()["fit"]["confirmations"]
+    assert both["block"] is None
+    assert both["prediction"]["estimate"] == pytest.approx(5.080167, abs=1e-6)
+    assert both["inside"] is False
+
+    with Session(study.engine) as db, db.begin():
+        for reading in db.scalars(select(Measurement).where(Measurement.run_id == early)):
+            reading.quality = "bad"
+            db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
+        rewrite_run_channels(db, early)
+        db.get_one(Run, early).data_revision += 1
+    study.refresh([early])
+    rows = study.client.get(study.root + "/matrix").json()["rows"]
+    [cell] = next(row["cells"] for row in rows if row["id"] == str(early))
+    assert (cell["freshness"], cell["scalar"]["outcome"]) == ("current", "missing")
+    [missing] = study.effects()["fit"]["confirmations"]
+    assert missing == group
 
 
 @pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
