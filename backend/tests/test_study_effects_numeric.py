@@ -78,6 +78,16 @@ def test_model_selection_distinguishes_a_small_interaction_column_from_zero(b, m
     assert (result.model, result.residual_df) == (model, residual_df)
 
 
+@pytest.mark.reference
+def test_constant_response_has_no_effects_on_an_estimable_nearly_collinear_design():
+    levels = [("-1", "-1"), ("-0.5", "-0.49999999999"), ("0", "0"), ("0.5", "0.5"), ("1", "1")]
+    result = _fit_numeric_pair(levels, model="main_effects")
+
+    assert isinstance(result, StudyEffects)
+    assert result.effects
+    assert all(effect.estimate == 0 and not effect.resolved for effect in result.effects)
+
+
 def test_numeric_center_runs_stay_in_the_fit(prepared_studies):
     titer = prepared_studies.response("Titer")
     runs = _square(prepared_studies, titer, ("2", "3", "center_point"))

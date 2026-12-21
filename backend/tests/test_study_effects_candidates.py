@@ -2,15 +2,19 @@
 
 import math
 from dataclasses import replace
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.core.response_objective import ResponseObjective
+from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.schemas.study_effects import EffectsFit
 from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.effects.fit.model import fit_study_effects
 from app.services.effects.fit.prediction_read import named_prediction
+from app.services.effects.fit.predictions import limit_verdict
 from app.services.effects.fit.result import Scale
 from app.services.effects.retained import read as study_effects_read
 from app.services.effects.retained.prepared_design import ActiveFactor
@@ -426,3 +430,55 @@ def test_exploratory_response_limit_has_an_unknown_verdict(read_box, lenth_examp
     assert (limit["verdict"], limit["reason"]) == ("unknown", "exploratory_screening")
     assert limit["prediction"] is None
     assert limit["bounds"] is None
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("offset", [0, 2**39, 2**40])
+@pytest.mark.parametrize("upper, passes", [(6, False), (12, True)])
+def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, upper, passes):
+    factor = ActiveFactor(uuid4(), "Dose", 1, "numeric")
+    response = prepared_studies.response()
+    author = PersonOrigin(
+        kind="person",
+        actor="Scientist",
+        principal_id=uuid4(),
+        time=datetime(2026, 1, 1, tzinfo=UTC),
+        level="experiment",
+        analysis_plan_revision=2,
+    )
+    limit = AnalysisPlanResponseLimit(response_id=response.id, upper=float(offset + upper))
+    plan = replace(
+        EFFECTS_PLAN,
+        revision=2,
+        factor_codings={factor.id: ("number", author)},
+        model="full_quadratic",
+        response_limits={response.id: limit},
+        constrain_candidates=True,
+    )
+    runs = [
+        prepared_studies.run(
+            {response.id: float(offset + 5 - x * x + error)},
+            {factor.id: str(x)},
+            block_label=None,
+            design_role="factorial" if x else "center_point",
+        )
+        for x in (-1, 0, 1)
+        for error in (-1, 1)
+    ]
+    study = prepared_studies.study([response], runs)
+    read, predictors, _ = study_effects(study, [factor], prepared_studies.raw(study), plan)
+    fit = read.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    assert fit.residual_sum_of_squares == pytest.approx(6)
+    assert fit.residual_sd == pytest.approx(1.4142135623730951)
+    predictor = predictors[response.id]
+    predictions = [predictor.predict({"Dose": i / 4}) for i in range(-4, 5)]
+    assert [
+        limit_verdict(prediction, upper=limit.upper)["verdict"] for prediction in predictions
+    ] == ["pass" if passes else "unknown"] * 9
+    assert bool(fit.candidates) is passes
+    if passes:
+        assert fit.candidates[0].coded["Dose"] == pytest.approx(0, abs=1e-12)
+    else:
+        assert fit.candidate_refusal is not None
+        assert fit.candidate_refusal.reason == "no_feasible_setting"

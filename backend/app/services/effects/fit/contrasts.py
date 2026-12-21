@@ -215,7 +215,7 @@ def fitted_margins(
             observed = {cell[variable] for cell in cells}
             ranked = sorted(
                 (i for i in indices if levels[i] in observed),
-                key=lambda i: float(rows[i] @ fit.beta),
+                key=lambda i: fit.centered_estimate(rows[i]),
                 reverse=plan.objective == ResponseObjective.MAXIMIZE,
             )
             if ranked:

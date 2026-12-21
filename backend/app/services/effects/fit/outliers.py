@@ -37,7 +37,6 @@ def study_outlier_test(
     residual_df: int,
     residual_sum_of_squares: float,
     significance_level: float,
-    deleted_rss_floor: float,
     refit_rss_without: Callable[[int], float],
 ) -> OutlierTest | OutlierUnavailableReason:
     """Return the outlier test or the reason it is unavailable."""
@@ -47,7 +46,7 @@ def study_outlier_test(
         return OutlierUnavailableReason.ZERO_RESIDUAL_SUM_OF_SQUARES
     df = residual_df - 1
     mean_square = residual_sum_of_squares / residual_df
-    refit_threshold = max(residual_sum_of_squares / 2, 2 * deleted_rss_floor)
+    refit_threshold = residual_sum_of_squares / 2
     candidates = []
     for index, (unit_id, residual) in enumerate(residuals):
         if residual is None:
@@ -56,7 +55,7 @@ def study_outlier_test(
         # Subtracting similar sums of squares can erase the noise in the refitted model.
         if deleted_rss <= refit_threshold:
             deleted_rss = refit_rss_without(index)
-        if deleted_rss <= deleted_rss_floor:
+        if deleted_rss == 0:
             return OutlierUnavailableReason.EXACT_FIT_WITHOUT_ONE_UNIT
         studentized = residual * math.sqrt(df * mean_square / deleted_rss)
         candidates.append((unit_id, studentized))

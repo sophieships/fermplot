@@ -85,9 +85,16 @@ class SplitPlotOLS(EffectsOLS):
     """Use orthogonal projections onto plot means and within-plot deviations."""
 
     def __init__(
-        self, x: np.ndarray, y: np.ndarray, layout: SplitPlot, *, log_scale: bool, test_level: float
+        self,
+        x: np.ndarray,
+        y: np.ndarray,
+        layout: SplitPlot,
+        *,
+        log_scale: bool,
+        test_level: float,
+        origin: float | None = None,
     ) -> None:
-        super().__init__(x, y, log_scale=log_scale, test_level=test_level)
+        super().__init__(x, y, origin=origin, log_scale=log_scale, test_level=test_level)
         self.layout = layout
         rows = layout.rows
         weights = self.r_inv @ (x @ self.r_inv).T
@@ -105,7 +112,7 @@ class SplitPlotOLS(EffectsOLS):
     def _stratum(self, weights: np.ndarray, residuals: np.ndarray, df: int) -> EffectsOLS:
         fit = copy(self)
         fit.r_inv = weights
-        fit.rss = self.sum_of_squares(residuals)
+        fit.rss = self.sum_of_squares(residuals, self.residuals)
         fit.df = df
         fit.sd = math.sqrt(fit.rss / df)
         fit.critical = float(stats.t.isf(self.test_level / 2, df))
@@ -117,11 +124,11 @@ class SplitPlotOLS(EffectsOLS):
 
     def interval(self, row: np.ndarray) -> tuple[float, float, float]:
         """Use Satterthwaite degrees of freedom when both strata contribute."""
-        value, whole_se = self.whole.estimate(row)
-        _, sub_se = self.sub.estimate(row)
+        whole_se = self.whole.standard_error(row)
+        sub_se = self.sub.standard_error(row)
         error = math.hypot(whole_se, sub_se)
         width = 0.0
         if error:
             df = 1 / ((whole_se / error) ** 4 / self.whole.df + (sub_se / error) ** 4 / self.sub.df)
             width = float(stats.t.isf(self.test_level / 2, df)) * error
-        return self.back(value), self.back(value - width), self.back(value + width)
+        return self.report_interval(row, width)

@@ -81,10 +81,13 @@ class SettingEvaluation:
     """The point estimate, standard error, and support before back-transformation."""
 
     fit: EffectsOLS
-    estimate: float
+    centered: float
     error: float
     support: SettingSupport
-    row: np.ndarray
+
+    @property
+    def estimate(self) -> float:
+        return self.fit.origin + self.centered
 
     def mean(self) -> SettingMean:
         return SettingMean(
@@ -95,7 +98,9 @@ class SettingEvaluation:
 
     def bounds(self, width: float) -> Bounds:
         """Back-transform the endpoints of a symmetric analysis-scale interval."""
-        return self.fit.back(self.estimate - width), self.fit.back(self.estimate + width)
+        low = self.fit.origin + (self.centered - width)
+        high = self.fit.origin + (self.centered + width)
+        return self.fit.back(low), self.fit.back(high)
 
     def prediction_bounds(self, runs: int) -> Bounds:
         """Return the two-sided prediction bounds for a mean of independent units."""
@@ -185,9 +190,8 @@ class EffectsPredictor:
             fixed[0] = block
         row = design.row(fixed)
         leverage = fit.prediction_leverage(row)
-        estimate, error = fit.estimate(row)
         support = self.region.support(point, leverage, block=block)
-        return SettingEvaluation(fit, estimate, error, support, row)
+        return SettingEvaluation(fit, fit.centered_estimate(row), fit.standard_error(row), support)
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
@@ -299,7 +303,7 @@ def block_spread(design: EffectsDesign, fit: EffectsOLS) -> BlockSpread | None:
     """Return a warning when the largest block margin difference exceeds the residual SD."""
     if not design.blocked:
         return None
-    margins = [fit.estimate(design.row({0: block}))[0] for block in design.variables[0]]
+    margins = [fit.centered_estimate(design.row({0: block})) for block in design.variables[0]]
     low, high = min(margins), max(margins)
     spread = high - low
     if spread <= fit.sd:
