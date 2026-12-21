@@ -12785,8 +12785,15 @@
         "description": "The requested coordinates and prediction at the selected block or block average.",
         "properties": {
           "block": {
-            "title": "Block",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
           },
           "coded": {
             "additionalProperties": {

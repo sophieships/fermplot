@@ -56,7 +56,8 @@ def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
     prediction = _prediction(study, effects, midpoint)["prediction"]
     assert prediction["coded"] == dict.fromkeys("ABCDEF", 0)
     assert Decimal(prediction["natural"]["B"]) == Decimal("6.7")
-    assert prediction["block"] == "Average of blocks"
+    assert prediction["block"] is None
+    assert prediction["runs"] == 1
     assert prediction["estimate"] == pytest.approx(6.873083, abs=1e-6)
     assert prediction["prediction"] == pytest.approx([5.130851, 8.615316], abs=1e-6)
     assert prediction["support"]["leverage"] == pytest.approx(1 / 12)

@@ -166,7 +166,7 @@ def named_prediction(
                 "prediction": interval,
                 "one_sided": one_sided,
                 "runs": 1 if execution else None,
-                "block": block if block is not None else "Average of blocks",
+                "block": block if execution is not None else "Average of blocks",
                 "natural": natural,
                 "coded": coded,
             }

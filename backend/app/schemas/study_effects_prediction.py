@@ -22,7 +22,7 @@ class EffectsNamedPrediction(EffectsPointPrediction):
     runs: Literal[1] | None
     coded: dict[str, str | FiniteFloat]
     natural: dict[str, str | DecimalRead]
-    block: str
+    block: str | None
 
 
 class EffectsPredictionLimit(ClosedStrict):
