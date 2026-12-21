@@ -87,6 +87,7 @@ class SourceProfileRevisionRead(SourceProfileRevisionStatus):
     """One revision with the layout and the pinned channel rules its body holds."""
 
     profile_id: UUID
+    example_source_file_id: UUID | None
     layout: dict[str, Any]
     channels: ChannelRules
     sample_order: Annotated[SampleOrder | None, NotAChoice("Echoes the reviewed sample order.")]

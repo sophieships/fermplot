@@ -69,6 +69,16 @@ variable "dns_cutover" {
   default     = false
 }
 
+variable "gcp_origin_ipv4" {
+  description = "Set null explicitly for the original origin, or supply the approved static demo IPv4 address."
+  type        = string
+
+  validation {
+    condition     = var.gcp_origin_ipv4 == null || can(cidrnetmask("${var.gcp_origin_ipv4}/32"))
+    error_message = "Provide a single IPv4 address."
+  }
+}
+
 variable "origin_tunnel_id" {
   description = "Cloudflare Tunnel ID to use instead of the direct origin. Set after testing the connector with a canary hostname."
   type        = string
@@ -288,12 +298,16 @@ resource "cloudflare_record" "alpha" {
   zone_id = var.cloudflare_zone_id
   name    = "alpha"
   type    = var.origin_tunnel_id == null ? "A" : "CNAME"
-  content = var.origin_tunnel_id == null ? aws_eip.alpha.public_ip : "${var.origin_tunnel_id}.cfargotunnel.com"
+  content = var.origin_tunnel_id == null ? coalesce(var.gcp_origin_ipv4, aws_eip.alpha.public_ip) : "${var.origin_tunnel_id}.cfargotunnel.com"
   proxied = true
-  comment = var.origin_tunnel_id == null ? "fermPlot alpha EC2 host" : "fermPlot alpha Cloudflare Tunnel"
+  comment = var.origin_tunnel_id != null ? "fermPlot alpha Cloudflare Tunnel" : (var.gcp_origin_ipv4 == null ? "fermPlot alpha EC2 host" : "fermPlot alpha GCE host")
 
   lifecycle {
     prevent_destroy = true
+    precondition {
+      condition     = var.gcp_origin_ipv4 == null || var.origin_tunnel_id == null
+      error_message = "Choose one origin for alpha."
+    }
   }
 }
 

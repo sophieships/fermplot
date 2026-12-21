@@ -100,6 +100,18 @@ class RunFacts:
         if self.opening.run_id != run_id:
             raise ValueError("the run facts belong to another run")
 
+    def order_assumption(self, samples: int, additions: int = 0) -> SampleOrderAssumption | None:
+        """Identify the default used for distinct event times coincident with readings."""
+        if self.sample_order is not None or not (samples or additions):
+            return None
+        rule_id, rule_version = self.sample_order_rule
+        note = SampleOrderAssumption(
+            coincident_sample_times=samples, rule_id=rule_id, rule_version=rule_version
+        )
+        if additions:
+            note["coincident_addition_times"] = additions
+        return note
+
     def withdrawals_for(
         self, sampled_volume: Series | None, *, require_complete_harvests: bool = True
     ) -> Withdrawals:
@@ -193,21 +205,8 @@ def apply_vessel_facts(
     gas_totals: GasTotals | None = None,
 ) -> ReactorRecord:
     """Apply the working volume, sampling basis, and harvest window shared by balances."""
-    declaration, order = facts.volume, facts.sample_order
+    declaration = facts.volume
     density_id = facts.broth_density_metric_id
-    note = None
-    if (
-        order is None
-        and declaration is not None
-        and (series := channels.get(declaration.metric_id))
-    ):
-        if count := len(facts.sample_hours.intersection(series.times_hours)):
-            rule_id, rule_version = facts.sample_order_rule
-            note = SampleOrderAssumption(
-                coincident_sample_times=count,
-                rule_id=rule_id,
-                rule_version=rule_version,
-            )
     return replace(
         record,
         volume=working_volume(
@@ -219,8 +218,7 @@ def apply_vessel_facts(
         withdrawals=withdrawals.withdrawals,
         harvested=withdrawals.harvested,
         final_harvest_hours=withdrawals.final_harvest_hours,
-        sample_order=order or facts.sample_order_default,
-        sample_order_assumption=note,
+        sample_order=facts.sample_order or facts.sample_order_default,
         operation_mode=facts.operation_mode,
     )
 
@@ -282,8 +280,12 @@ def apply_run_facts(
     opening = facts.opening
     withdrawals = facts.withdrawals_for(record.sampled_volume_l)
     record = apply_vessel_facts(record, facts, channels, withdrawals, gas_totals=gas_totals)
+    volume = channels.get(facts.volume.metric_id) if facts.volume is not None else None
     record = replace(
         record,
+        sample_order_assumption=facts.order_assumption(
+            len(facts.sample_hours.intersection(volume.times_hours)) if volume else 0
+        ),
         opening=replace(
             opening,
             declarations={

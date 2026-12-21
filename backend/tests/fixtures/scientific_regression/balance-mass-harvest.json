@@ -90,6 +90,11 @@
             "pooled_readings": 0
           }
         },
+        "sample_order_assumption": {
+          "coincident_sample_times": 2,
+          "rule_id": "sample_order_default",
+          "rule_version": 1
+        },
         "interval_withheld": "not_propagated_through_balance",
         "coverage": "complete",
         "mass_closure": {

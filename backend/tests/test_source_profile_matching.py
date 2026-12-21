@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 from app.db.database import engine
 from app.models.domain import DataSource, IngestionJob, MeasurementType, SourceProfileRevision
 from app.services import profile_matching
-from tests.layout_profile_fixtures import HOURS, document, value
+from tests.layout_profile_fixtures import HOURS, document, labelled, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
     _decide,
     _ingest,
+    _previewed,
     _profile,
     _propose,
     _staged,
@@ -107,6 +108,33 @@ def test_a_later_file_of_a_reviewed_layout_matches_exactly_and_ingests_under_it(
     revision_fingerprint, source_fingerprint = _fingerprints(revision_id, upload.json()["job_id"])
     assert revision_fingerprint is not None
     assert inspection["layout_fingerprint"] == revision_fingerprint == source_fingerprint
+
+
+def test_preview_shows_swapped_logger_ids_beside_the_selected_columns(profiling, client):
+    headers = profiling.session()
+    layout = document(
+        ["Time (h)", "pH"] * 2,
+        [HOURS, labelled("A"), HOURS, labelled("B", 2)],
+        series="A",
+    )
+    header = b"Time (h),pH,Time (h),pH\n"
+    example = b"Logger ID,A,Logger ID,B\n" + header + b"0,6.1,0,7.1\n"
+    swapped = b"Logger ID,B,Logger ID,A\n" + header + b"1,7.2,1,6.2\n"
+    _approved_revision(client, headers, _staged(client, headers, "first.csv", example), layout)
+    later = _staged(client, headers, "later.csv", swapped)
+
+    assert _matched(_inspect(client, headers, later)) == [("exact", "Plate reader", 1)]
+    evidence = _previewed(client, headers, later, layout, "UTC")["accounting"]
+    assert evidence["preamble_sample"] == [
+        {"row": 1, "column": 0, "text": "Logger ID"},
+        {"row": 1, "column": 1, "text": "B"},
+        {"row": 1, "column": 2, "text": "Logger ID"},
+        {"row": 1, "column": 3, "text": "A"},
+    ]
+    assert evidence["selected_sample"] == [
+        {"row": 3, "column": 0, "text": "1"},
+        {"row": 3, "column": 1, "text": "7.2"},
+    ]
 
 
 def test_two_profiles_that_read_a_file_exactly_are_both_listed_for_a_person_to_choose(

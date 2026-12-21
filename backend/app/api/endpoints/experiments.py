@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Label
 from sqlalchemy.sql.selectable import ScalarSelect
 
+from app.api.admission import get_scientific_db
 from app.api.experiment_commands import experiment_command_response
 from app.api.refusals import (
     OWNER_MEMBERSHIP_UNAVAILABLE,
@@ -302,7 +303,7 @@ def get_experiment(
     experiment_id: UUID,
     response: Response,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> ExperimentDetail:
     """Get one workspace experiment and its run count."""
     row = (

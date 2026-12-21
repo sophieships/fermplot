@@ -127,6 +127,7 @@ cat > ~/.local/state/fermplot-alpha-infra/terraform.tfvars <<EOF
 operator_cidr  = "<your address>/32"
 ssh_public_key = "$(ssh-keygen -y -f <ssh-key>)"
 dns_cutover    = true
+gcp_origin_ipv4 = null
 EOF
 terraform init -backend-config="path=$HOME/.local/state/fermplot-alpha-infra/terraform.tfstate"
 terraform plan -var-file=$HOME/.local/state/fermplot-alpha-infra/terraform.tfvars

@@ -56,7 +56,7 @@ const SPAN_UNITS: readonly [string, number][] = [
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const NUMERIC_DATE = /^(\d{1,2})[./](\d{1,2})[./](\d{4})\s+(.+)$/;
 
-function asRecord(value: FieldValue | undefined): LayoutFields | null {
+export function asRecord(value: FieldValue | undefined): LayoutFields | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 

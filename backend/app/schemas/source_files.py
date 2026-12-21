@@ -294,6 +294,13 @@ class SeriesRead(Closed):
     ignore_reason: ChannelIgnoreReason | None
 
 
+class BlockRowRead(SampleRowRead):
+    """A physical line of a stacked file and its place in the proposed selection."""
+
+    marker: str | None
+    scope: Literal["selected", "other", "unread", "outside"]
+
+
 class AccountingRead(Closed, ResponseModel):
     """Where every row of the file went; a workbook's sheet facts beside them.
 
@@ -304,6 +311,8 @@ class AccountingRead(Closed, ResponseModel):
 
     total_rows: int
     preamble_rows: int
+    preamble_sample: list[SourceCellRead]
+    selected_sample: list[SourceCellRead]
     header_row: int
     units_row: int | None
     rows_read: int
@@ -313,6 +322,7 @@ class AccountingRead(Closed, ResponseModel):
     unread_row_numbers: list[int]
     unread_sample: list[SampleRowRead]
     rows_outside_block: int | None = None
+    block_sample: list[BlockRowRead] = Field(default_factory=list)
     sheet: str | None = None
     sheet_hidden: bool | None = None
     date_epoch: int | None = None
@@ -333,6 +343,7 @@ class SourceFilePreview(Closed, ResponseModel):
     sha256: Digest
     profile_digest: Digest
     preview_digest: Digest
+    layout_fingerprint: str | None = None
     series: list[SeriesRead]
     accounting: AccountingRead | None
     refusal: SourceFileRefusalRead | None

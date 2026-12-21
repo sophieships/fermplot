@@ -25,6 +25,7 @@ from ci_changed import (  # noqa: E402
     FRONTEND_SOURCE_SUFFIXES,
     GATE_DEFINITION,
     GOLDEN_OPENAPI,
+    PROPOSER_INPUTS,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -68,6 +69,7 @@ FRONTEND_GLOBAL_INPUTS = (
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed backend paths."""
     selected: set[str] = set()
+    include_synth = any(raw.startswith(SYNTH_INPUTS) for raw in paths)
     tests = {
         name for name in graph
         if ":" not in name and name.startswith("tests.") and name.split(".")[-1].startswith("test_")
@@ -93,9 +95,9 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         }
         if not affected:
             return [], True
+        if not include_synth and raw not in PROPOSER_INPUTS:
+            affected = {test for test in affected if not test.startswith(SYNTH_TESTS)}
         selected.update(affected)
-    if not any(raw.startswith(SYNTH_INPUTS) for raw in paths):
-        selected = {test for test in selected if not test.startswith(SYNTH_TESTS)}
     return sorted(selected), False
 
 
@@ -245,7 +247,13 @@ def gate_plan(
         notes.append(
             f"{reason}: running the whole backend unit suite; integration stays bounded"
         )
-        selected = []
+        # The unit fallback skips synth, and the separate synth job skips integration.
+        inputs = {module_name(REPO_ROOT / path) for path in PROPOSER_INPUTS.intersection(paths)}
+        selected = [
+            f"backend/{name.replace('.', '/')}.py"
+            for name, imports in backend.items()
+            if name.startswith("tests.test_synth_") and ":" not in name and inputs & imports
+        ]
     # Over the cap or not, a scientific input change runs the reference suites and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)

@@ -84,10 +84,10 @@ def design_matrix(
 def interaction_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Refusal | None:
     """Name a deficient main term before attributing failure to an interaction."""
     first = len(design.variables)
-    if first == len(design.terms):
+    if first == len(design.terms) or any(len(levels) < 2 for levels in design.levels):
         return None
     through = bisect_left(design.ends, len(cells))
-    if through < first or any(len(levels) < 2 for levels in design.levels):
+    if through < first:
         return Refusal(
             RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=design.names(design.terms[first])
         )

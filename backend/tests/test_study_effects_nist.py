@@ -5,6 +5,7 @@ The log relative error floors allow for binary64 rounding and differences betwee
 
 import gzip
 import math
+from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
@@ -13,6 +14,7 @@ import pytest
 
 from app.services.effects.fit.design import EffectsDesign
 from app.services.effects.fit.ols import EffectsOLS, term_tests
+from tests.high_precision_ols import fit_high_precision_ols
 
 pytestmark = pytest.mark.reference
 
@@ -41,19 +43,19 @@ def _assert_certified(actual, certified, minimum_lre):
     assert lre >= minimum_lre, f"{actual} versus {certified}: LRE {lre:.2f} < {minimum_lre}"
 
 
-def _assert_anova(fit, term, header, sources, minimum_lre, *, r_squared_label="R-Squared", scale=1):
+def _assert_anova(fit, term, header, sources, minimum_lre, *, r_squared_label="R-Squared"):
     df, ss, f = term
     model_df, model_ss, model_ms, f_expected = _certified_row(header, sources[0])
     residual_df, residual_ss, residual_ms = _certified_row(header, sources[1])
     assert df == int(model_df)
     assert fit.df == int(residual_df)
     for actual, certified in (
-        (ss / scale**2, model_ss),
-        (ss / df / scale**2, model_ms),
+        (ss, model_ss),
+        (ss / df, model_ms),
         (f, f_expected),
-        (fit.rss / scale**2, residual_ss),
-        (fit.rss / fit.df / scale**2, residual_ms),
-        (fit.sd / scale, _certified_row(header, "Standard Deviation ")[0]),
+        (fit.rss, residual_ss),
+        (fit.rss / fit.df, residual_ms),
+        (fit.sd, _certified_row(header, "Standard Deviation ")[0]),
         (ss / (ss + fit.rss), _certified_row(header, r_squared_label)[0]),
     ):
         _assert_certified(actual, certified, minimum_lre)
@@ -83,6 +85,15 @@ def test_nist_one_way_anova(name, factor):
     offset = Decimal(data[0][1])
     y = np.array([float(Decimal(value) - offset) for _, value in data])
     fit = EffectsOLS(x, y, log_scale=False, test_level=0.05)
+
+    groups = defaultdict(list)
+    for (level, _), value in zip(data, y, strict=True):
+        groups[level].append(value)
+    for level, group in groups.items():
+        mean, _ = fit.estimate(design.row({0: level}))
+        assert mean == pytest.approx(math.fsum(group) / len(group), rel=1e-12, abs=1e-12)
+    expected = [1 / len(groups[level]) for level, _ in data]
+    np.testing.assert_allclose(fit.leverage, expected, rtol=0, atol=1e-12)
 
     (term,) = term_tests(design, fit)
 
@@ -116,11 +127,6 @@ def test_nist_linear_least_squares(name, degree, intercept, difficulty):
     minimum_lre = REGRESSION_LRE[difficulty]
     header, data = _dataset("lls", name)
     y, *predictors = np.array(data, dtype=float).T
-    # Wampler2 is an exact decimal polynomial. Rounding its five-place responses
-    # separately to binary64 introduces a nonzero residual before the fit.
-    scale = 100_000 if name == "Wampler2" else 1
-    if scale != 1:
-        y = np.array([float(Decimal(row[0]) * scale) for row in data])
     start = int(not intercept)
     x = (
         np.polynomial.polynomial.polyvander(predictors[0], degree)[:, start:]
@@ -130,17 +136,29 @@ def test_nist_linear_least_squares(name, degree, intercept, difficulty):
     # Powers of two keep the input columns exact during rescaling.
     _, exponents = np.frexp(np.max(np.abs(x), axis=0))
     scales = np.exp2(exponents - 1)
-    fit = EffectsOLS(x / scales, y, log_scale=False, test_level=0.05)
-
+    x = x / scales
+    fit = EffectsOLS(x, y, log_scale=False, test_level=0.05)
+    reference = fit_high_precision_ols(x.tolist(), y.tolist())
+    # Filip's monomial columns are much closer to dependence than the other examples.
+    np.testing.assert_allclose(
+        fit.leverage,
+        list(map(float, reference.leverage)),
+        rtol=0,
+        atol=1e-7 if name == "Filip" else min(1e-11, 10**-minimum_lre),
+    )
+    np.testing.assert_allclose(
+        fit.beta, list(map(float, reference.beta)), rtol=10**-minimum_lre, atol=0
+    )
     for index, row in enumerate(np.eye(x.shape[1])):
+        weights = row.tolist()
+        exact_se = reference.sd * math.sqrt(reference.covariance(weights, weights))
         beta, se = fit.estimate(row)
+        assert se == pytest.approx(exact_se, rel=10**-minimum_lre, abs=1e-11)
         beta_expected, se_expected = _certified_row(header, f"B{index + start} ")
-        _assert_certified(beta / scales[index] / scale, beta_expected, minimum_lre)
-        _assert_certified(se / scales[index] / scale, se_expected, minimum_lre)
+        _assert_certified(beta / scales[index], beta_expected, minimum_lre)
+        _assert_certified(se / scales[index], se_expected, minimum_lre)
 
     reduced = [0] if intercept else []
     added = list(range(len(reduced), x.shape[1]))
     ss, f, _ = fit.nested_test(reduced, added)
-    _assert_anova(
-        fit, (len(added), ss, f), header, ("Regression", "Residual "), minimum_lre, scale=scale
-    )
+    _assert_anova(fit, (len(added), ss, f), header, ("Regression", "Residual "), minimum_lre)

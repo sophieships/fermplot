@@ -76,6 +76,15 @@ class CurationConflictError(CurationError):
         super().__init__(message, code, headers=headers, **{"message": message, **fields})
 
 
+class RemapSupersededError(CurationConflictError):
+    """A later mapping change prevents reversing this remap."""
+
+    code = "curation_remap_superseded"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, self.code)
+
+
 class RemapMetricError(CurationError):
     """Raised when remap_metric records a failed action."""
 

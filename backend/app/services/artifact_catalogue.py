@@ -16,6 +16,7 @@ from app.schemas.artifacts import (
     ResponseTableSpec,
     SeriesPayload,
     TimeseriesSpec,
+    read_stored_artifact_spec,
 )
 from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
 from app.services.artifact_markdown import inline_nodes
@@ -35,10 +36,9 @@ def supports_async_preparation(kind: str) -> bool:
     return next(entry[4] for entry in KIND_REGISTRY if entry[0] == kind)
 
 
-def definition_scope(kind: str, spec: dict[str, object]) -> ArtifactScope:
+def definition_scope(spec: dict[str, object]) -> ArtifactScope:
     """Count what one stored definition names, for a listing to say what it covers."""
-    model = next(entry[1] for entry in KIND_REGISTRY if entry[0] == kind)
-    definition = model.model_validate(spec)
+    definition = read_stored_artifact_spec(spec)
     if isinstance(definition, MarkdownSpec):
         cited = {
             node.materialization_id
@@ -56,7 +56,7 @@ def definition_scope(kind: str, spec: dict[str, object]) -> ArtifactScope:
         metrics = definition.query.metric_ids
         return ArtifactScope(
             run_count=len(definition.query.run_ids),
-            metric_count=len(metrics) if metrics is not None else None,
+            metric_count=(len(metrics) or None) if metrics is not None else None,
             response_count=None,
             citation_count=None,
         )

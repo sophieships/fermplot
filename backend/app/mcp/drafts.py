@@ -164,7 +164,7 @@ class Drafts:
         )
 
     def _result(
-        self, entry: DraftCommand, receipt: dict[str, Any], *, recovered: bool
+        self, entry: DraftCommand, receipt: dict[str, Any], *, recovered: bool, replayed: bool
     ) -> dict[str, Any]:
         """Return the committed draft; the read of what it created is best effort."""
         return {
@@ -172,30 +172,28 @@ class Drafts:
             "operation": entry.operation,
             "operation_id": entry.key,
             "recovered": recovered,
-            "replayed": entry.replayed,
+            "replayed": replayed,
             "attempts": entry.attempts,
             "receipt": receipt,
             **self._kinds[entry.operation].created(self._api, self._settings, receipt),
         }
 
     def _submit(self, entry: DraftCommand, *, recovered: bool) -> dict[str, Any]:
-        """Send the command and settle the entry only on an answer that settles it.
+        """Submit the command and keep its key reserved while a commit remains possible.
 
-        A refusal proves the command did not commit only on its first attempt. Once an
-        attempt ended without an answer, a later refusal may come from a gate the API
-        checks before it looks up the receipt (admission, live authority), so the entry
-        stays open and the same command can be repeated.
+        A refusal can precede the API's receipt lookup. It cannot rule out a commit by
+        another attempt, whether that attempt is still running or lost its response.
         """
         try:
             response = self._kinds[entry.operation].send(self._api, entry)
         except ApiRefusal as exc:
             payload = refusal_payload(exc)
-            if entry.attempts == 1 and not outcome_unsettled(exc):
-                self._journal.refuse(entry.key, payload)
+            unsettled = outcome_unsettled(exc)
+            if not unsettled and self._journal.refuse(entry, payload):
                 raise tool_error(payload) from None
             if exc.status_code == 401:
                 payload["repair"] = self._restart_repair(entry)
-            elif outcome_unsettled(exc) or "repair" not in payload:
+            elif unsettled or "repair" not in payload:
                 payload["repair"] = RECOVERY_REPAIR
             raise tool_error({**payload, "operation_id": entry.key}) from None
         except ApiUnreachable as exc:
@@ -203,18 +201,18 @@ class Drafts:
                 "response_lost", operation_id=entry.key, detail=str(exc), repair=RECOVERY_REPAIR
             ) from None
         except CredentialUnusable:
-            if entry.attempts == 1:
-                self._journal.refuse(entry.key, dict(CREDENTIAL_UNUSABLE))
-                raise tool_error(dict(CREDENTIAL_UNUSABLE)) from None
+            payload = dict(CREDENTIAL_UNUSABLE)
+            if self._journal.refuse(entry, payload):
+                raise tool_error(payload) from None
             raise tool_error(
                 {
-                    **CREDENTIAL_UNUSABLE,
+                    **payload,
                     "operation_id": entry.key,
                     "repair": self._restart_repair(entry),
                 }
             ) from None
-        self._journal.commit(entry.key, response.body, replayed=response.replayed)
-        return self._result(entry, response.body, recovered=recovered)
+        self._journal.commit(entry, response.body, replayed=response.replayed)
+        return self._result(entry, response.body, recovered=recovered, replayed=response.replayed)
 
     def draft(self, key: str, kind: DraftKind, arguments: dict[str, Any]) -> dict[str, Any]:
         """Send a draft command under the caller's key, or answer from its kept receipt.
@@ -232,7 +230,7 @@ class Drafts:
                 "choose a new draft_key or call get_operation to read the first one.",
             ) from None
         if entry.receipt is not None:
-            return self._result(entry, entry.receipt, recovered=False)
+            return self._result(entry, entry.receipt, recovered=False, replayed=entry.replayed)
         return self._submit(entry, recovered=False)
 
     def recover(self, key: str) -> dict[str, Any]:
@@ -241,7 +239,7 @@ class Drafts:
         Raises:
             ToolError: This process did not issue the key, or the repeat was refused or lost.
         """
-        entry = self._journal.get(key)
+        entry = self._journal.claim_recovery(key)
         if entry is None:
             raise adapter_refusal(
                 "unknown_operation",
@@ -251,7 +249,7 @@ class Drafts:
                 "instead of committing it twice.",
             )
         if entry.receipt is not None:
-            return self._result(entry, entry.receipt, recovered=False)
+            return self._result(entry, entry.receipt, recovered=False, replayed=entry.replayed)
         if entry.status == "refused":
             return {
                 "status": "refused",
@@ -260,7 +258,6 @@ class Drafts:
                 "attempts": entry.attempts,
                 "refusal": entry.refusal,
             }
-        entry.attempts += 1
         return self._submit(entry, recovered=True)
 
 

@@ -26,7 +26,8 @@ def test_candidate_range_fails_in_both_blocks_even_when_the_average_fits(study):
     effects = _effects(study)
     early, late = effects["responses"][0]["fit"]["candidates"]
     average = _prediction(study, effects, early["natural"])
-    assert average["prediction"]["prediction"] == pytest.approx([5.485965, 5.835806], abs=1e-6)
+    assert average["prediction"]["estimate"] == pytest.approx(5.660886, abs=1e-6)
+    assert average["prediction"]["prediction"] is average["prediction"]["one_sided"] is None
     assert average["limit"]["verdict"] == "unknown"
     assert average["limit"]["bounds"] is None
     for candidate, block in [(early, "early"), (late, "late")]:

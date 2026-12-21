@@ -130,16 +130,16 @@ def test_a_density_series_is_linear_between_readings_and_never_capped():
 def test_the_growth_correction_bends_at_every_reading_of_the_scale_and_the_density():
     record = ReactorRecord(
         volume=WeightOverDensity(
-            Series([0, 1, 3, 4], [2000.0] * 4),
+            Series([0, 1, 3, 4], [2000.0, 2000.0, 4000.0, 4000.0]),
             DensitySeries(Series([0, 2, 4], [1000.0, 2000.0, 1000.0])),
         ),
         concentrations_g_per_l={"x": Series([0, 1, 4], [1.0, 1.0, 1.0])},
         sampled_volume_l=Series([0, 1, 3, 4], [0.0, 0.1, 0.3, 0.4]),
     )
     corrected = _value(corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=2), Series)
-    to_one = 0.15 * math.log(1.5)
-    to_four = to_one + 0.3 * math.log(4 / 3) + 0.3 * math.log(4 / 3) + 0.15 * math.log(1.5)
-    expected = [math.log(2), math.log(4 / 3) + to_one, math.log(2) + to_four]
+    # On 1–2 h, rho/M = 0.5 + 500/M. On 2–3 h, rho/M = -0.5 + 3500/M.
+    to_four = 0.0625 + 0.05 * math.log(1.5) + 0.35 * math.log(4 / 3) + 0.03125
+    expected = [math.log(2), math.log(4 / 3) + 0.0625, math.log(4) + to_four]
     assert corrected.values == pytest.approx(expected, rel=1e-12)
 
 
@@ -267,3 +267,18 @@ def test_a_volume_or_density_outside_its_forms_cannot_be_built():
     ):
         with pytest.raises(ValueError, match=reason):
             build()
+
+
+def test_continuous_sampling_ratio_survives_extreme_finite_mass_scale():
+    """Extreme finite positive mass ratios do not overflow the linear-ratio weights."""
+    run = ReactorRecord(
+        volume=WeightOverDensity(
+            Series([0, 1, 2], [1e-155, 1e154, 1e154]),
+            DensitySeries(Series([0, 1, 2], [1e-155, 1e154, 1e154])),
+        ),
+        concentrations_g_per_l={"x": Series([0, 1, 2], [5.0, 5.0, 5.0])},
+        sampled_volume_l=Series([0, 1, 2], [0.0, 0.1, 0.2]),
+    )
+    corrected = _value(corrected_log_amounts(run, "x", 0, 2, max_bracket_gap_hours=2), Series)
+    expected = [math.log(5.0) + c for c in (0.0, 0.1, 0.2)]
+    assert corrected.values == pytest.approx(expected, rel=1e-12)

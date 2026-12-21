@@ -44,18 +44,15 @@ DELIMITERS: dict[Delimiter, str] = {"comma": ",", "semicolon": ";", "tab": "\t",
 
 @dataclass(frozen=True)
 class Table:
-    """The physical lines of a file and where its header, units and data rows are.
+    """A delimited table indexed by physical line, starting at zero.
 
     Attributes:
-        lines: Every line of the decoded file; position ``i`` is row index ``i``.
-        delimiter: The declared delimiter character.
-        header_index: The row index of the header.
-        units: The units row's cells, when the profile declares one and the file has it.
-        data_start: The row index of the first row below the header and units.
-        data_end: The row index past the last data row: the end of the read block.
-        block_start: The row index of the read block's marker line.
-        series_rows: Each read block's series, marker row index and count of data rows
-            that hold a non-blank cell, in file order.
+        data_start: The first row below the header and units.
+        data_end: The row past the last line of the read block.
+        block_start: The read block's marker line.
+        series_rows: Each read block's series, marker row index and nonblank data row
+            count, in file order.
+        blocks: All declared blocks, including those left unread, in file order.
     """
 
     lines: list[str]
@@ -67,6 +64,7 @@ class Table:
     data_end: int | None = None
     block_start: int | None = None
     series_rows: tuple[tuple[str, int, int], ...] = ()
+    blocks: tuple[Block, ...] = ()
 
     @property
     def total_rows(self) -> int:
@@ -83,6 +81,12 @@ class Table:
     def flagged(self, index: int, position: int) -> bool:
         """Return False: a delimited cell is text and holds no error value."""
         return False
+
+    def preamble(self, limit: int) -> Iterator[tuple[int, int, str]]:
+        start = self.block_start or 0
+        for row in range(start, min(self.header_index, start + limit)):
+            for column, text in enumerate(loose_cells(self.lines[row], self.delimiter)):
+                yield row, column, text
 
     def sample_row(self, index: int, cells: Sequence[Cell]) -> list[str]:
         """Return a data row's cells as an inspection's sample shows them: as tokenized."""
@@ -111,7 +115,40 @@ class Table:
         return {
             "preamble_rows": self.header_index - self.block_start,
             "rows_outside_block": self.total_rows - (self.data_end - self.block_start),
+            "block_sample": self._block_sample(),
         }
+
+    def _block_sample(self) -> list[dict[str, object]]:
+        assert self.block_start is not None and self.data_end is not None
+        read = {start for _, start, _ in self.series_rows}
+        positions = set(range(min(REPORTED_ROW_LIMIT, self.total_rows)))
+        positions.update(
+            range(self.header_index, min(self.data_start + REPORTED_ROW_LIMIT, self.data_end))
+        )
+        blocks = iter(self.blocks)
+        block = next(blocks, None)
+        sample: list[dict[str, object]] = []
+        for index in sorted(positions):
+            while block is not None and index >= block.end:
+                block = next(blocks, None)
+            inside = block if block is not None and index >= block.start else None
+            scope = "outside"
+            if inside:
+                scope = "other" if inside.start in read else "unread"
+                if inside.start == self.block_start:
+                    scope = "selected"
+            sample.append(
+                {
+                    "row": index + 1,
+                    "cells": [
+                        echo(cell)
+                        for cell in loose_cells(self.lines[index], self.delimiter)[:MAX_COLUMNS]
+                    ],
+                    "scope": scope,
+                    "marker": inside.marker if inside else None,
+                }
+            )
+        return sample
 
 
 def require_one_series(series_rows: Sequence[tuple[str, int, int]]) -> None:
@@ -338,8 +375,7 @@ def find_blocks(lines: list[str], delimiter: str, markers: frozenset[str]) -> li
     return found
 
 
-def _declared_blocks(lines: list[str], delimiter: str, blocks: Blocks) -> dict[str, Block]:
-    found = find_blocks(lines, delimiter, blocks.markers())
+def _declared_blocks(found: Sequence[Block], blocks: Blocks) -> dict[str, Block]:
     starts: dict[str, list[int]] = {}
     for block in found:
         starts.setdefault(block.marker, []).append(block.start)
@@ -414,7 +450,8 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
             units=units,
             data_start=start,
         )
-    located = _declared_blocks(lines, delimiter, profile.blocks)
+    found = find_blocks(lines, delimiter, profile.blocks.markers())
+    located = _declared_blocks(found, profile.blocks)
     chosen = profile.read_block()
     series: list[tuple[str, int, int]] = []
     picked: tuple[Block, int, list[str] | None, int] | None = None
@@ -437,6 +474,7 @@ def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContaine
         data_end=block.end,
         block_start=block.start,
         series_rows=tuple(series),
+        blocks=tuple(found),
     )
 
 

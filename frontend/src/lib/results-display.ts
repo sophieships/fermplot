@@ -29,6 +29,7 @@ type DisplayedBalance = Pick<
 type ReasonCode =
   | components['schemas']['ReasonCode']
   | 'balance_role_invalid'
+  | 'analytical_withdrawal_missing'
   | 'final_harvest_withdrawal_missing'
   | 'liquid_fraction_missing'
   | 'productivity_outflow_missing';
@@ -68,6 +69,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   phase_binding_missing: 'this run has no bound phase',
   event_missing: 'the named event was not recorded for this run',
   harvest_continuous_run: 'continuous runs have no final harvest',
+  analytical_withdrawal_missing: 'an analytical sample is missing its time or volume',
   final_harvest_withdrawal_missing:
     'the final harvest withdrawal has no recorded volume at the event',
   liquid_fraction_missing: 'the supernatant assay needs a declared liquid fraction',
@@ -227,7 +229,9 @@ export function balanceDisplay(
     const productivity = result.productivity;
     const detail = productivity
       ? [
-          `Sample share ${formatMeasurement(productivity.sample_share * 100, '%')}`,
+          productivity.sample_share === null
+            ? 'Sample share unavailable'
+            : `Sample share ${formatMeasurement(productivity.sample_share * 100, '%')}`,
           productivity.turnaround_label,
           productivity.start_event_kind
             ? `Start event ${humanizeCode(productivity.start_event_kind)}`
@@ -238,7 +242,8 @@ export function balanceDisplay(
       : null;
     return { outcome, text: formatMeasurement(value, symbol), detail };
   }
-  const channel = role ? ` for ${roleLabel(role)}` : '';
+  const channel =
+    role && reason !== 'analytical_withdrawal_missing' ? ` for ${roleLabel(role)}` : '';
   const time = time_hours == null ? '' : ` at ${formatMeasurement(time_hours, 'h')}`;
   if (reason === 'run_fact_acquisition_ambiguous') {
     return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
