@@ -89,7 +89,7 @@ export function profileMatch(
     new: added,
     absent: [],
     next_revision:
-      kind === 'partial'
+      kind !== 'exact'
         ? {
             source_file_id: '11111111-1111-4111-8111-111111111111',
             timezone: 'UTC',

@@ -146,18 +146,22 @@ export function LayoutReviewPreview({
   stale,
   rule,
   shows = EVERY_SERIES,
+  preambleOnly,
 }: {
   preview: SourceFilePreview;
   zone: string;
   stale: boolean;
   rule?: (series: PreviewSeries) => ReactNode;
   shows?: (series: PreviewSeries) => boolean;
+  preambleOnly?: boolean;
 }) {
   const { refusal, accounting } = preview;
   const refused = refusal && (
     <LayoutRefusalAlert title="Refused under these answers" refusal={refusal} />
   );
   if (refused && preview.series.length === 0) return refused;
+  if (preambleOnly)
+    return accounting && <Selection accounting={{ ...accounting, selected_sample: [] }} />;
   return (
     <>
       {refused}
