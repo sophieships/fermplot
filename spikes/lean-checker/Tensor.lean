@@ -7,29 +7,47 @@ namespace Spike.Linear
 
 abbrev Proper (b : Box) := b.a.lo ≤ b.a.hi ∧ b.b.lo ≤ b.b.hi ∧ b.c.lo ≤ b.c.hi
 
--- Share the five sampled slices across every coefficient of the next axis.
-private structure Samples (α : Type) where
-  a : α
-  b : α
-  c : α
-  d : α
-  k : α
+private def nodes (w : Interval) : Vector Rat 5 :=
+  let r := step w
+  #v[w.lo, w.lo + r, w.lo + 2*r, w.lo + 3*r, w.lo + 4*r]
 
-private def tab (w : Interval) (f : Rat → α) : Samples α :=
-  ⟨f w.lo, f (w.lo + step w), f (w.lo + 2*step w), f (w.lo + 3*step w), f (w.lo + 4*step w)⟩
+-- A function-valued grid recomputes the preceding axis at every lookup.
+abbrev Grid (α : Type) := Vector (Vector (Vector α 5) 5) 5
 
-private def combine (s : Samples α) (i : Fin 5) (g : α → Rat) :=
-  ctrl i (g s.a) (g s.b) (g s.c) (g s.d) (g s.k)
+private def tab (f : Fin 5 → Fin 5 → Fin 5 → α) : Grid α :=
+  Vector.ofFn fun i => Vector.ofFn fun j => Vector.ofFn (f i j)
 
-private def samples (w : Box) (f : Point Rat → Rat) :=
-  tab w.c fun z => tab w.b fun y => tab w.a fun x => f ⟨x,y,z⟩
+private def get (s : Grid α) (i j k : Fin 5) := s[i][j][k]
 
-private def control (s : Samples (Samples (Samples Rat))) (i j k : Fin 5) :=
-  combine s k fun slab => combine slab j fun row => combine row i id
+private theorem get_tab (f : Fin 5 → Fin 5 → Fin 5 → α) (i j k : Fin 5) :
+    get (tab f) i j k = f i j k := by
+  simp [get, tab]
+
+def samples (w : Box) (f : Point Rat → α) : Grid α :=
+  let a := nodes w.a
+  let b := nodes w.b
+  let c := nodes w.c
+  tab fun i j k => f ⟨a[i], b[j], c[k]⟩
+
+private def transform (v : Vec 5 Rat) (i : Fin 5) := ctrl i (v 0) (v 1) (v 2) (v 3) (v 4)
+
+private def controls (s : Fin 5 → Fin 5 → Fin 5 → Rat) : Grid Rat :=
+  let rows := tab fun i j k => transform (fun n => s n j k) i
+  let slabs := tab fun i j k => transform (fun n => get rows i n k) j
+  tab fun i j => transform (get slabs i j)
+
+private def signs (c : Grid Rat) (strict : Bool) : Bool :=
+  decide (∀ i j k : Fin 5, if strict then 0 < get c i j k else 0 ≤ get c i j k)
+
+def boundedOn (s : Grid α) (strict : Bool) (pick : α → Rat) : Bool :=
+  signs (controls fun i j k => pick (get s i j k)) strict
 
 def bounded (w : Box) (strict : Bool) (f : Point Rat → Rat) : Bool :=
-  let s := samples w f
-  decide (∀ i j k : Fin 5, if strict then 0 < control s i j k else 0 ≤ control s i j k)
+  boundedOn (samples w f) strict id
+
+theorem boundedOn_samples (w : Box) (strict : Bool) (f : Point Rat → α) (pick : α → Rat) :
+    boundedOn (samples w f) strict pick = bounded w strict (fun p => pick (f p)) := by
+  simp only [bounded, boundedOn, samples, get_tab, id]
 
 variable {R : Type} [CommRing R] [LE R] [LT R] (e : Embedding R)
 
@@ -78,8 +96,10 @@ theorem bounded_sound (w : Box) (hw : Proper w) (strict : Bool) (f : Point Rat �
     (coeff_closed e w.b j row (fun y => coeff_closed e w.a i (fun x z => g ⟨x,y,z⟩)
       (fun x => degree.2.2 x y))) hw.2.2 ?_ p.c hp.2.2
   intro k
-  have eq : e.cast (control (samples w f) i j k) =
+  let v := get (controls (get (samples w f))) i j k
+  have eq : e.cast v =
       coeff e w.c k (fun z => coeff e w.b j (fun y => row y z)) := by
+    simp only [v, controls, samples, get_tab, transform]
     change e.cast (coeff rationals w.c k (fun z => coeff rationals w.b j
       (fun y => coeff rationals w.a i (fun x => f ⟨x,y,z⟩)))) = _
     refine coeff_map e _ _ _ _ (fun z => coeff_map e _ _ _ _ (fun y =>
@@ -88,7 +108,7 @@ theorem bounded_sound (w : Box) (hw : Proper w) (strict : Bool) (f : Point Rat �
   have h := (_root_.of_decide_eq_true ok) i j k
   cases strict
   · simpa only [Sign, Bool.false_eq_true, ↓reduceIte, e.zero] using
-      e.le (show 0 ≤ control (samples w f) i j k from h)
-  · simpa only [Sign, ↓reduceIte, e.zero] using e.lt (show 0 < control (samples w f) i j k from h)
+      e.le (show 0 ≤ v from h)
+  · simpa only [Sign, ↓reduceIte, e.zero] using e.lt (show 0 < v from h)
 
 end Spike.Linear

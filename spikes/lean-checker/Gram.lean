@@ -15,14 +15,21 @@ def Inverse.matrix (D : Inverse p) : Mat p p Rat :=
   fun i j => D.scaled i j * (D.d : Rat)⁻¹
 
 def gramCheck (X : Mat n p Rat) (D : Inverse p) : Bool :=
-  decide (0 < D.d ∧ ∀ i j, dot (gram X i) (tr D.scaled j) = if i = j then (D.d : Rat) else 0)
+  let G := Vector.ofFn fun i => Vector.ofFn (gram X i)
+  decide (0 < D.d ∧ ∀ i j, dot (fun k => G[i][k]) (tr D.scaled j) =
+    if i = j then (D.d : Rat) else 0)
+
+theorem gramCheck_iff (X : Mat n p Rat) (D : Inverse p) :
+    gramCheck X D ↔ 0 < D.d ∧ ∀ i j, dot (gram X i) (tr D.scaled j) =
+      if i = j then (D.d : Rat) else 0 := by
+  simp [gramCheck]
 
 def RightInverse (X : Mat n p R) (B : Mat p p R) : Prop :=
   ∀ z, mv (gram X) (mv B z) = z
 
 theorem gram_sound [LE R] [LT R] (e : Embedding R) (X : Mat n p Rat) (D : Inverse p) (ok : gramCheck X D) :
     RightInverse (liftM e.cast X) (liftM e.cast D.matrix) := by
-  simp only [gramCheck, decide_eq_true_eq] at ok
+  rw [gramCheck_iff] at ok
   have hd : (D.d : Rat) ≠ 0 := Rat.ne_of_gt (Rat.intCast_pos.mpr ok.1)
   intro z
   funext i

@@ -9,8 +9,22 @@ inductive Plan where
   | split (d : Axis) (cut : Rat) (l r : Plan)
 
 def tests (m : Model) (l : Threshold) (t : Rat) (w : Box) : Bool :=
-  let f := field m.b m.inv.matrix l.side l.value t m.variance m.H
-  bounded w false (f .support) && bounded w true (f .margin) && bounded w true (f .gap)
+  let B := Vector.ofFn fun i => Vector.ofFn (m.inv.matrix i)
+  let t2 := t*t
+  let s := samples w fun p =>
+    let q := Vector.ofFn (features p)
+    let v : Vec 10 Rat := fun i => q[i]
+    let h := leverage (fun i j => B[i][j]) v
+    let r := margin l.side l.value (dot v m.b)
+    (m.H - h, r, r*r - t2*(m.variance*(1+h)))
+  boundedOn s false (·.1) && boundedOn s true (·.2.1) && boundedOn s true (·.2.2)
+
+theorem tests_eq (m : Model) (l : Threshold) (t : Rat) (w : Box) :
+    tests m l t w =
+      let f := field m.b m.inv.matrix l.side l.value t m.variance m.H
+      bounded w false (f .support) && bounded w true (f .margin) && bounded w true (f .gap) := by
+  simp [tests, boundedOn_samples]
+  rfl
 
 def covers (m : Model) (l : Threshold) (t : Rat) (w : Box) : Plan → Bool
   | .leaf => tests m l t w
@@ -45,7 +59,7 @@ variable [IsLinearOrder R] [LawfulOrderLT R] [OrderedRing R]
 theorem tests_sound (m : Model) (l : Threshold) (t : Rat) (w : Box) (hw : Proper w)
     (ok : tests m l t w) (x : Point R) (hx : Inside e.cast w x) :
     Supported e m x ∧ ClearsAt e m l x (e.cast t) := by
-  simp only [tests, Bool.and_eq_true] at ok
+  simp only [tests_eq, Bool.and_eq_true] at ok
   have sign (kind : FieldKind) (strict : Bool) :=
     fun h => bounded_sound e w hw strict _ _ (field_degree ..) (cast_field e m l t kind) h x hx
   have hs := sign .support false ok.1.1

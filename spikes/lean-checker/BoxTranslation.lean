@@ -33,7 +33,7 @@ private theorem tests_shift (m : Model) (l : Threshold) (t c : Rat) (w : Box) :
       field m.b m.inv.matrix l.side l.value t m.variance m.H kind := by
     funext x
     cases kind <;> simp only [field, shifted, cancel]
-  simp only [tests, shiftModel, shiftLimit, eq]
+  simp only [tests_eq, shiftModel, shiftLimit, eq]
 
 private theorem covers_shift (m : Model) (l : Threshold) (t c : Rat) (w : Box) (p : Plan) :
     covers (shiftModel c m) (shiftLimit c l) t w p = covers m l t w p := by

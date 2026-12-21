@@ -18,11 +18,11 @@ run: .build/Input.olean
 gram-run: .build/StudyInput.olean .build/Contrast.olean
 	$(LEAN) --run GramMain.lean "$(PROBLEM)" "$(CERT)"
 
-box-run: .build/BoxDecision.olean .build/StudyInput.olean
+box-run: .build/BoxVerify.olean
 	$(LEAN) --run BoxMain.lean "$(PROBLEM)" "$(CERT)"
 
 box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
-	leanchecker -v Bernstein Degree Tensor BoxModel BoxCover BoxDecision BoxMain BoxTranslation
+	leanchecker -v Bernstein Degree Tensor BoxModel BoxCover BoxDecision BoxVerify BoxMain BoxTranslation
 	$(LEAN) BoxAudit.lean
 	$(LEAN) BoxTests.lean
 
@@ -40,9 +40,28 @@ box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
 .build/Tensor.olean: .build/Degree.olean
 .build/BoxCover.olean: .build/Tensor.olean .build/BoxModel.olean
 .build/BoxDecision.olean: .build/BoxCover.olean
-.build/BoxMain.olean: .build/BoxDecision.olean .build/StudyInput.olean
+.build/BoxMain.olean: .build/BoxVerify.olean
+.build/BoxVerify.olean: .build/BoxDecision.olean .build/StudyInput.olean
+.build/Quantile.olean: .build/Bounds.olean
+.build/Live.olean: .build/BoxVerify.olean .build/Quantile.olean
 .build/BoxTranslation.olean: .build/BoxDecision.olean
 
 .build/%.olean: %.lean lean-toolchain
 	@mkdir -p .build
 	$(LEAN) -o $@ $<
+
+COMMON := Bounds Checker Input Linear Gram Fit Surface StudyInput Bernstein Degree Tensor BoxModel BoxCover BoxDecision BoxVerify
+.build/%.o: .build/%.olean
+	$(LEAN) -c .build/$*.c $*.lean
+	leanc -O2 -c -o $@ .build/$*.c
+.build/box: $(addprefix .build/,$(addsuffix .o,$(COMMON) BoxMain))
+	leanc -o $@ $^
+.build/live: $(addprefix .build/,$(addsuffix .o,$(COMMON) Quantile Live))
+	leanc -o $@ $^
+
+.PHONY: native live-check
+native: .build/box .build/live
+live-check: box-check .build/Live.olean
+	leanchecker -v Quantile Live
+	$(LEAN) LiveAudit.lean
+	python3 check_quantiles.py

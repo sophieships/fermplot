@@ -149,7 +149,7 @@ theorem fit_sound (X : Mat n p Rat) (y : Vec n Rat) (kind : Target) (q : Vec p R
     rw [ite_eq_left all]
     obtain ⟨hp, hn, check, hb, hr, hv, hh, hy, hs⟩ := all
     have inv := gram_sound e X c.inv check
-    have hd := (_root_.of_decide_eq_true (show gramCheck X c.inv from check)).1
+    have hd := ((gramCheck_iff X c.inv).mp check).1
     have b : liftV e.cast c.b =
         beta (liftM e.cast X) (liftM e.cast c.inv.matrix) (liftV e.cast y) := by
       rw [funext hb, beta, cast_mv, cast_mv]
