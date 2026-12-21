@@ -10,6 +10,7 @@ type Model = NonNullable<DesignProposalRequest['model']>;
 export type PlannerDraft = {
   plannedCount: number;
   blocks: string[];
+  hasUnlabeledBlock: boolean;
   block: string | null;
   newBlock: string;
   sizing: boolean;
@@ -53,6 +54,7 @@ export function initialDraft(
       '',
       ...new Set(planned.flatMap(({ block_label }) => (block_label ? [block_label] : []))),
     ].sort(),
+    hasUnlabeledBlock: planned.some(({ block_label }) => !block_label),
     block: '',
     newBlock: '',
     sizing: false,

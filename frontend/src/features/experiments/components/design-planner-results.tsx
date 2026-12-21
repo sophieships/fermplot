@@ -106,11 +106,13 @@ function measure(value: number | null) {
 function ComparisonDetails({
   proposals,
   rows,
+  followUp,
   quadratic,
   responseLabel,
 }: {
   proposals: Proposal[];
   rows: ScoreRow[];
+  followUp: boolean;
   quadratic: boolean;
   responseLabel: string;
 }) {
@@ -202,7 +204,8 @@ function ComparisonDetails({
           <div className="text-xs text-muted-foreground">
             Shared pool of {shared.pool_size} settings from the{' '}
             {shared.pool === 'corners' ? 'corners' : 'quadratic grid'} and all proposed non-center
-            settings. {countLabel(shared.fixed_count, 'run')} fixed (baseline and centers) ·{' '}
+            settings. {countLabel(shared.fixed_count, 'run')} fixed (
+            {followUp ? 'baseline and centers' : 'centers'}) ·{' '}
             {countLabel(shared.added_count, 'run')} to allocate. Lower bounds alone cannot rank
             designs.
           </div>
@@ -364,6 +367,7 @@ export function PlannerResults({
           <ComparisonDetails
             proposals={proposals}
             rows={rows}
+            followUp={followUp}
             quadratic={request.model === 'full_quadratic'}
             responseLabel={responseLabel}
           />

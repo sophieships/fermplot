@@ -89,7 +89,9 @@ function AdditionBlock({ draft, update }: Pick<Fields, 'draft' | 'update'>) {
         >
           {blocks.map((label, index) => (
             <option key={label} value={index}>
-              {plannerBlock(label || null)}
+              {label || draft.hasUnlabeledBlock
+                ? plannerBlock(label || null)
+                : 'New unlabeled block'}
             </option>
           ))}
           <option value="new">New block…</option>
@@ -453,7 +455,9 @@ export function PlannerFields(props: Fields & { responses: PlanResponse[] }) {
       )}
       <fieldset className={group}>
         <legend>
-          Run budget and order{followUp && ` · ${countLabel(draft.plannedCount, 'planned unit')}`}
+          Run budget and order
+          {followUp &&
+            ` · ${countLabel(draft.plannedCount, 'active planned unit')} · unassigned runs also count, including archived runs`}
         </legend>
         <div className={grid}>
           {!draft.sizing &&
