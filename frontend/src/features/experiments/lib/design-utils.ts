@@ -18,8 +18,15 @@ export const designSelectClass =
 export const confirmationBindingRefusals = {
   confirmation_already_bound:
     'This confirmation unit cannot accept another run. Choose a different unit.',
+  confirmation_response_changed:
+    'The response changed or was retired. Review a new prediction before assigning a run.',
   confirmation_requires_fresh_run:
-    'Choose an unused draft run created after the prediction was saved, with no observations or results.',
+    'A prediction check requires an unused draft run created after the prediction was saved, with no observations or results.',
+};
+export const confirmationStatus = {
+  awaiting_run: 'Prediction check awaiting a run',
+  bound: 'Prediction check assigned',
+  closed: 'Prediction check closed',
 };
 export const designFieldLabels: Record<string, string> = {
   name: 'Name',

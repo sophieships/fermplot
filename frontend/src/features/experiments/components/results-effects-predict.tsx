@@ -42,16 +42,29 @@ export type ConfirmationOffer = {
   result: EffectsPrediction;
 };
 
+const confirmationUnavailable: Record<
+  NonNullable<EffectsPrediction['confirmation_reason']>,
+  string
+> = {
+  execution_block_required: 'Choose an execution block.',
+  factor_units_differ: 'Current factor units differ from the fitted design.',
+  unsupported_precision: 'Use at most 38 digits and 18 decimal places per factor value.',
+  undeclared_level: 'A factor level is no longer declared.',
+};
+
 function PredictionResult({
   response,
   result,
   confidence,
+  primary,
 }: {
   response: ResponseEffects;
   result: EffectsPrediction;
   confidence: string;
+  primary: boolean;
 }) {
   const { prediction, reason, limit, blocks_differ: spread } = result;
+  const confirmationReason = primary && result.confirmation_reason;
   const unit = response.output_unit?.symbol;
   const unsupported = prediction && outsideSupport(prediction.support);
   return (
@@ -64,9 +77,7 @@ function PredictionResult({
             {confidence} confidence interval for the mean ·{' '}
             {boundsText(prediction.confidence, unit)}
           </p>
-          {prediction.prediction === null ? (
-            <p>Choose a block to predict one new run.</p>
-          ) : (
+          {prediction.prediction && (
             <p>
               {confidence} prediction interval for one new run ·{' '}
               {boundsText(prediction.prediction, unit)}
@@ -75,6 +86,11 @@ function PredictionResult({
           <p className={unsupported ? 'font-medium text-destructive' : undefined}>
             {prediction.support.message}
           </p>
+          {confirmationReason ? (
+            <p>Confirmation unavailable · {confirmationUnavailable[confirmationReason]}</p>
+          ) : (
+            prediction.prediction === null && <p>Choose a block to predict one new run.</p>
+          )}
         </>
       )}
       {reason && <p>Prediction unavailable · {humanizeCode(reason)}</p>}
@@ -352,6 +368,7 @@ export function EffectsPredict({
                 response={target}
                 result={result}
                 confidence={confidence}
+                primary={target.response_id === response.response_id}
               />
             ))}
           </div>

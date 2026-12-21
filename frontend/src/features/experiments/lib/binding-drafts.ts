@@ -6,7 +6,7 @@ import {
   ExecutionBindingBatchSchema,
 } from '@/lib/validation/experiment-membership.schema';
 import { type PreparedBatch, type UnitDraft, unitDraft } from './design-drafts';
-import { designFieldLabels, nonblank } from './design-utils';
+import { confirmationBindingRefusals, designFieldLabels, nonblank } from './design-utils';
 
 export const BINDING_LIMIT = 500;
 export type BindingDraft = {
@@ -21,6 +21,14 @@ export function bindingDraft(run: RunSummary): BindingDraft {
 export function runBindingLabel(run: Pick<RunSummary, 'name' | 'id'>): string {
   return run.name?.trim() || `Run ${run.id.slice(0, 8)}`;
 }
+export function confirmationBindingError(unit: PlannedUnit, run: RunSummary) {
+  if (!unit.confirmation_status) return null;
+  if (unit.confirmation_status !== 'awaiting_run')
+    return confirmationBindingRefusals.confirmation_already_bound;
+  return run.status === 'draft' && run.experiment_id === null
+    ? null
+    : confirmationBindingRefusals.confirmation_requires_fresh_run;
+}
 export function prepareBindings(drafts: BindingDraft[]): PreparedBatch<ExecutionBindingBatch> {
   const labels = drafts.map((draft) => runBindingLabel(draft.run));
   const errors: string[] = [];
@@ -29,7 +37,11 @@ export function prepareBindings(drafts: BindingDraft[]): PreparedBatch<Execution
       errors.push(
         `${labels[index]}: Choose an existing planned unit or create a new unit explicitly.`
       );
-    if (draft.destination === 'existing') return { run_id: draft.run.id, unit_id: draft.unit?.id };
+    if (draft.destination === 'existing') {
+      const error = draft.unit && confirmationBindingError(draft.unit, draft.run);
+      if (error) errors.push(`${labels[index]}: ${error}`);
+      return { run_id: draft.run.id, unit_id: draft.unit?.id };
+    }
     const unit = draft.newUnit;
     const binding = {
       run_id: draft.run.id,

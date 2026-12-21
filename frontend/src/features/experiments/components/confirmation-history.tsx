@@ -26,11 +26,13 @@ import { boundsText, outsideSupport } from './results-effects-candidate';
 const unavailable: Record<NonNullable<Confirmation['reason']>, string> = {
   unit_retired: 'Planned unit retired',
   binding_closed: 'Run unassigned. This check is permanently closed.',
+  response_retired: 'Response retired',
   response_changed: 'Response definition or unit changed',
   run_archived: 'Run archived',
   setting_changed: 'Run settings differ from the saved plan',
   result_not_current: 'Result is out of date',
-  no_numeric_result: 'No numeric result or unresolved censoring',
+  censored_result: 'Unresolved censoring at the reporting limit',
+  no_numeric_result: 'No numeric result',
   non_positive_response: 'Log response is zero or negative',
 };
 
@@ -57,7 +59,7 @@ export function PredictionFacts({
     <div className="space-y-2 text-sm wrap-anywhere">
       <div className="space-y-1">
         <p className="font-medium">
-          {!saved && `${review.response_label} · `}Predicted{' '}
+          {saved ? 'Original prediction' : `${review.response_label} · Predicted`}{' '}
           {formatMeasurement(point.estimate, unit)}
         </p>
         <p>
@@ -118,7 +120,7 @@ function outcome(item: Confirmation) {
     item.inside !== null &&
     confirmation
   ) {
-    return `Observed ${formatMeasurement(item.observed, responseUnit(confirmation))} · ${item.inside ? 'Inside' : 'Outside'} original interval`;
+    return `Current observation ${formatMeasurement(item.observed, responseUnit(confirmation))} · ${item.inside ? 'Inside' : 'Outside'} original interval`;
   }
   return item.reason ? `Unavailable · ${unavailable[item.reason]}` : 'Comparison unavailable';
 }
@@ -151,6 +153,11 @@ function SavedCheck({
         </span>
       </summary>
       <div className="space-y-2 px-1 pt-2 sm:pl-5">
+        {item.analysis_result_id && (
+          <p className="text-xs text-muted-foreground">
+            Current result ID · {item.analysis_result_id}
+          </p>
+        )}
         <PredictionFacts result={item.original} saved />
         <p className="text-xs">
           {fit && !('kind' in fit) ? (

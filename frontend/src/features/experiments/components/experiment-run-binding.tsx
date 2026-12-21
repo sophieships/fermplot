@@ -12,6 +12,7 @@ import {
   BINDING_LIMIT,
   type BindingDraft,
   bindingDraft,
+  confirmationBindingError,
   prepareBindings,
   runBindingLabel,
 } from '../lib/binding-drafts';
@@ -128,9 +129,11 @@ export function ExperimentRunBinding({
         current.run.status !== 'archived' &&
         [null, experiment.id].includes(current.run.experiment_id ?? null) &&
         (row.destination !== 'existing' ||
-          (current.unit?.id === row.unit?.id &&
-            !current.unit?.retired_at &&
-            (!current.unit?.current_run_id || current.unit.current_run_id === row.run.id)))
+          (current.unit &&
+            current.unit.id === row.unit?.id &&
+            !confirmationBindingError(current.unit, current.run) &&
+            !current.unit.retired_at &&
+            (!current.unit.current_run_id || current.unit.current_run_id === row.run.id)))
       );
     });
   if (!open)
@@ -301,6 +304,7 @@ export function ExperimentRunBinding({
               {draft.destination === 'existing' && (
                 <BindingUnitSelection
                   key={draft.run.id}
+                  run={draft.run}
                   experimentId={experiment.id}
                   selected={draft.unit}
                   usedIds={drafts.flatMap((row) =>

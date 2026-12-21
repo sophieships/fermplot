@@ -168,9 +168,6 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
               void save();
             }}
           >
-            <p className="text-sm">
-              Moving a run permanently closes any saved prediction check for its original unit.
-            </p>
             <ExperimentWriteAvailability
               reason={unavailable}
               onRetry={() => void capabilities.refresh()}
@@ -243,6 +240,11 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                               ? ' · New planned unit'
                               : ''}
                         </p>
+                        {review.data?.confirmationRuns.includes(row.run.id) && (
+                          <p className="text-sm text-warning">
+                            Moving this run permanently closes its prediction check.
+                          </p>
+                        )}
                       </div>
                       <div className="flex gap-2">
                         <Button
@@ -327,6 +329,7 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                       </fieldset>
                       {editing.destination === 'existing' && (
                         <BindingUnitSelection
+                          run={editing.run}
                           key={editing.experimentId}
                           experimentId={editing.experimentId}
                           selected={editing.unit}
@@ -387,7 +390,7 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
                   <LoadError error={review.error} onRetry={() => void review.refetch()} />
                 ) : review.isFetching ? (
                   <p role="status" className="text-muted-foreground text-sm">
-                    Checking current homes and destination units…
+                    Checking run assignments…
                   </p>
                 ) : (
                   review.data && (
@@ -437,8 +440,7 @@ export function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
               canAccept={!unavailable && latestCoherent && !review.error && !review.isFetching}
             >
               <p className="text-sm">
-                Review the refreshed sources, units and any reference removal above before
-                accepting.
+                Review the sources, units and reference removals before accepting.
               </p>
             </ExperimentActionFeedback>
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">

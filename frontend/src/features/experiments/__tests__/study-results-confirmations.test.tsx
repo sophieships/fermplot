@@ -274,6 +274,29 @@ it.each(['viewer', 'no capability', 'read only', 'no review', 'missing tag'])(
 );
 
 it.each([
+  ['execution_block_required', 'Choose an execution block.'],
+  ['factor_units_differ', 'Current factor units differ from the fitted design.'],
+  ['unsupported_precision', 'Use at most 38 digits and 18 decimal places per factor value.'],
+  ['undeclared_level', 'A factor level is no longer declared.'],
+] as const)('keeps the estimate when %s prevents confirmation', async (reason, message) => {
+  serve({
+    prediction: {
+      ...result,
+      prediction:
+        reason === 'execution_block_required'
+          ? { ...result.prediction, block: null, runs: null, prediction: null, one_sided: null }
+          : result.prediction,
+      confirmation: null,
+      confirmation_reason: reason,
+    },
+  });
+  await predict();
+  expect(screen.getByText('Estimate 6.8 g/L')).toBeVisible();
+  expect(screen.getByText(`Confirmation unavailable · ${message}`)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
+});
+
+it.each([
   [412, 'precondition_failed'],
   [409, 'inputs_changed'],
   [409, 'confirmation_unavailable'],
@@ -319,7 +342,7 @@ it('keeps original predictions separate for the same setting when the current mo
   await user.click(await screen.findByText(/Experiment revision 8/));
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getByText('Awaiting result')).toBeVisible();
-  expect(dialog.getByText('Observed 0 g/L · Inside original interval')).toBeVisible();
+  expect(dialog.getByText('Current observation 0 g/L · Inside original interval')).toBeVisible();
   expect(dialog.getByText(/Original model · Main effects v8 · Plan revision 1/)).toBeVisible();
   expect(dialog.getByText('95% prediction interval for one run · 0 to 2 g/L')).toBeVisible();
   expect(dialog.getByRole('link', { name: 'View assigned run' })).toHaveAttribute(
@@ -331,6 +354,40 @@ it('keeps original predictions separate for the same setting when the current mo
     dialog.getByText(/Original model · Two-factor interactions v8 · Plan revision 2/)
   ).toBeVisible();
   expect(dialog.getAllByText(/Current model · Two-factor interactions v8/)).toHaveLength(2);
+});
+
+it('refreshes the current result and verdict while keeping the original prediction', async () => {
+  const saved = [
+    entry('8', {
+      status: 'compared',
+      run_id: ids.run,
+      analysis_result_id: ids.analysisResult,
+      observed: 7,
+      inside: true,
+    }),
+  ];
+  serve({ saved });
+  const user = userEvent.setup();
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
+  await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(`Current result ID · ${ids.analysisResult}`)).toBeVisible();
+  saved[0] = {
+    ...saved[0],
+    analysis_result_id: '87888889-1111-4222-8333-444444444444',
+    observed: 9,
+    inside: false,
+  };
+  await user.click(dialog.getByRole('button', { name: 'Refresh' }));
+  expect(
+    await dialog.findByText('Current observation 9 g/L · Outside original interval')
+  ).toBeVisible();
+  expect(
+    dialog.getByText('Current result ID · 87888889-1111-4222-8333-444444444444')
+  ).toBeVisible();
+  expect(dialog.getByText('Original prediction 6.8 g/L')).toBeVisible();
+  expect(dialog.getByText('95% prediction interval for one run · 5.1 to 8.6 g/L')).toBeVisible();
 });
 
 it('pages through the saved checks as a viewer without an active response', async () => {
@@ -346,19 +403,27 @@ it('pages through the saved checks as a viewer without an active response', asyn
       entry('11', { status: 'unavailable', reason: 'response_changed' }),
       entry('10', { status: 'unavailable', reason: 'result_not_current' }),
       entry('9', { status: 'unavailable', reason: 'binding_closed' }),
+      entry('8', { status: 'unavailable', reason: 'response_retired' }),
+      entry('7', { status: 'unavailable', reason: 'censored_result' }),
     ],
   });
   const user = userEvent.setup();
   await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
   await screen.findByText('No active response.');
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
-  expect(await screen.findByText('Observed 9 g/L · Outside original interval')).toBeVisible();
+  expect(
+    await screen.findByText('Current observation 9 g/L · Outside original interval')
+  ).toBeVisible();
   expect(screen.getByText(/settings differ/)).toBeVisible();
-  expect(screen.getByText(/unresolved censoring/)).toBeVisible();
+  expect(screen.getByText('Unavailable · No numeric result')).toBeVisible();
   expect(screen.getByText(/Response definition or unit changed/)).toBeVisible();
   expect(screen.getByText(/Result is out of date/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Next' }));
   expect(await screen.findByText(/permanently closed/)).toBeVisible();
+  expect(screen.getByText('Unavailable · Response retired')).toBeVisible();
+  expect(
+    screen.getByText('Unavailable · Unresolved censoring at the reporting limit')
+  ).toBeVisible();
   await user.click(screen.getByText(/Experiment revision 9/));
-  expect(screen.getByText('Current fit unavailable')).toBeVisible();
+  expect(screen.getAllByText('Current fit unavailable')[0]).toBeVisible();
 });
