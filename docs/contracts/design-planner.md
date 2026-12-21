@@ -355,10 +355,13 @@ Average numeric contrasts equally across all labels, even after loss, following
 | Category | First label mean minus second label mean at numeric midpoints |
 | Category and numeric X | X change for the first label minus X change for the second |
 
-For mixed designs `effect` is the magnitude of the entire contrast in the table.
+Mixed designs require `contrast_size`, the magnitude of the whole contrast
+in the table. Only numeric previews accept the coded coefficient `effect`.
 Use the same analysis scale for this difference and residual SD `noise`.
 A log-scale difference is a log ratio. Both magnitudes range from 10⁻¹⁰⁰
-through 10¹⁰⁰. With fitted rows xᵢ and signed weights wᵢ, form c = Σ wᵢ xᵢ.
+through 10¹⁰⁰.
+
+With fitted rows xᵢ and signed weights wᵢ, form c = Σ wᵢ xᵢ.
 Changing the reference leaves its variance invariant since the model rows
 and contrast transform together.
 
@@ -387,6 +390,9 @@ its own midpoint mean.
   of freedom and finite power. Assume a correct model and independent normal
   errors of common SD. The diagnostic pairs carry no tests, family thresholds
   or simultaneous coverage. Power excludes selection and joint success.
+  Effects adjusts comparisons across three or more labels and does not
+  report a separate test for a specific pair of slopes. The pointwise
+  calculation does not predict the power of those adjusted comparisons.
 - For each distinct `settings` map, `one_run` drops one replicate and
   `all_runs` drops the whole group. They coincide for a singleton. Keep
   the original columns, coding, label weights and target throughout.
@@ -402,21 +408,24 @@ its own midpoint mean.
 The 128-run limit bounds each sheet to 129 SVDs including the intact fit.
 Each distinct setting costs one deletion plus a second only for repeated
 settings. At most three sheets fit, each with at most 36 model columns and
-229 comparisons. The preview saves no coding or model. Reproducing a sheet
-in Effects requires explicit numeric coding and the same model terms. When
-planning for a single selected product, retain its main effects and use only
-that product for the interaction.
+229 comparisons.
+
+The preview saves no coding or model. Reproducing a sheet
+in Effects requires explicit numeric coding and the same model terms. A
+single selected product requires a plan that supports `interaction_factor_ids`.
+Fitting every product can change residual degrees of freedom and power.
 
 Loss describes missing observations under fixed assumptions. For an executed
-unit with a current but missing response value, Effects omits the value and
-can refuse the full fit for rank loss. Stale or uncomputed responses withhold
+unit with a current but missing response value, Effects omits the value.
+It refuses a rank-deficient requested fit even if the target contrast remains
+estimable. Stale or uncomputed responses withhold
 the read. An unexecuted planned setting without a contributing match can
 instead trigger `empty_cell` before fitting, even if a midpoint restores rank.
 
 ### Independent reference
 
 Cross A, B and C with X at −1 and +1 twice. Fit label, X and their interaction.
-Use σ = √0.5 and effect 2 for the C minus A difference of X changes.
+Use σ = √0.5 and `contrast_size` 2 for the C minus A difference of X changes.
 The [reference tests](../../backend/tests/test_design_planner_mixed.py)
 also reorder and rename A, B and C to `"1"`, `"10"` and `"01"`.
 

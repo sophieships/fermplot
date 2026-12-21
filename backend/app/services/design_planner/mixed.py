@@ -6,6 +6,7 @@ from math import prod
 from uuid import UUID
 
 import numpy as np
+from pydantic import MISSING
 
 from app.schemas.design_planner import (
     ContrastPoint,
@@ -137,7 +138,8 @@ def _assess(
     ]
     power = None
     if fit.rank == matrix.shape[1] and errors[0] is not None:
-        power = pointwise_power(fit.df, request.effect, errors[0])
+        assert request.contrast_size is not MISSING
+        power = pointwise_power(fit.df, request.contrast_size, errors[0])
     return MixedAssessment(
         rank=fit.rank,
         residual_df=fit.df,

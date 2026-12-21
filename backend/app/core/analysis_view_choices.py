@@ -59,6 +59,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
             "PlannerRequest.term",
             "PlannerRequest.noise",
             "PlannerRequest.effect",
+            "PlannerRequest.contrast_size",
             "PlannerRequest.count",
             "PlannerRequest.capacity",
             "PlannerRequest.reserve",

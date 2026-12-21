@@ -109,6 +109,7 @@ def test_unbound_runs_or_incomplete_units_cannot_supply_a_followup(planning, exi
     assert result.status_code == 422
     assert result.json()["detail"]["code"] == "invalid_experiment_design"
     if mixed:
+        assert "Follow-ups require numeric factors only" in result.json()["detail"]["message"]
         assert "planned units or home runs" in result.json()["detail"]["message"]
 
 
@@ -169,6 +170,27 @@ def test_initial_search_shares_the_interactive_preparation_limit(planning):
     response = client.post(path, json=body)
     assert response.status_code == 429
     assert response.json()["detail"]["code"] == "preparation_concurrency_exceeded"
+
+
+def test_mixed_preview_distinguishes_numeric_coding_and_effects_tests(planning):
+    client, _, _ = planning
+    experiment, body = _mixed_preview(client)
+    path = f"/api/experiments/{experiment}/design-proposals/preview"
+    x = body["factors"][0]["factor_id"]
+    label = body["categorical"]["factor_id"]
+    codings = [{"factor_id": uid, "coding": "categories"} for uid in (x, label)]
+    plan = {"document": {"schema_version": 1, "factor_codings": codings}}
+    saved = _design_edit(client, experiment, "analysis-plan", plan)
+    assert saved.status_code == 200, saved.text
+    slopes = client.post(path, json=body)
+    assert slopes.status_code == 200, slopes.text
+    warnings = slopes.json()["warnings"]
+    assert any(w.endswith("categories for X.") for w in warnings)
+    assert any("pair of slopes" in w for w in warnings)
+    assert any("rank loss" in w for w in warnings)
+    labels = client.post(path, json={**body, "term": [label]})
+    assert labels.status_code == 200, labels.text
+    assert any("multiple label comparisons" in w for w in labels.json()["warnings"])
 
 
 def test_category_requires_the_latest_visible_labels_and_identity(planning):

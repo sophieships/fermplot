@@ -103,6 +103,11 @@ def _model_units(
     if isinstance(request, SizingRequest) or request.categorical is not None:
         occupied = db.execute(select(planned.exists() | runs.exists())).scalar_one()
         if experiment.status != ExperimentStatus.PLANNED or occupied:
+            if isinstance(request, PlannerRequest):
+                raise invalid_design(
+                    "Follow-ups require numeric factors only. Mixed designs require a planned "
+                    "experiment without active planned units or home runs."
+                )
             raise invalid_design(
                 "Use a planned experiment without active planned units or home runs."
             )
@@ -174,7 +179,8 @@ def load_snapshot(
         factors[axis.factor_id].kind != "numeric" for axis in request.factors
     ):
         raise invalid_design(
-            "Select all active factors and supply ranges only for numeric factors."
+            "Select all active factors. Supply ranges only for numeric factors. "
+            "Follow-ups require numeric factors only."
         )
     if isinstance(request, PlannerRequest) and (category := request.categorical):
         current = factors[category.factor_id]

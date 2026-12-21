@@ -25935,6 +25935,13 @@
             "title": "Centers",
             "type": "integer"
           },
+          "contrast_size": {
+            "description": "Magnitude of the full target contrast on the analysis scale. Required for mixed previews, even for a numeric target. Omit for numeric previews.",
+            "maximum": 1e+100,
+            "minimum": 1e-100,
+            "title": "Contrast Size",
+            "type": "number"
+          },
           "count": {
             "maximum": 128.0,
             "minimum": 1.0,
@@ -25942,6 +25949,7 @@
             "type": "integer"
           },
           "effect": {
+            "description": "Coded coefficient magnitude on the analysis scale. Required for numeric previews. Omit for mixed previews.",
             "exclusiveMinimum": 0.0,
             "maximum": 1e+100,
             "title": "Effect",
@@ -26026,7 +26034,6 @@
           "term",
           "capacity",
           "noise",
-          "effect",
           "count"
         ],
         "title": "PlannerRequest",
