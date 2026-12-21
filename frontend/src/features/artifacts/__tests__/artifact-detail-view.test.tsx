@@ -23,7 +23,7 @@ describe('artifact evidence', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(7);
     expect(within(table).getByText('Data points: Synthetic artifact titer (g/L-artifact)'));
     expect(within(table).getAllByText('Artifact run 0')).toHaveLength(3);
-    expect(screen.getByText(/6 retained of 6, 0 excluded/)).toBeInTheDocument();
+    expect(screen.getByText(/6 of 6 eligible points retained/)).toBeInTheDocument();
   });
 
   it('keeps the data table behind a control and names every run on the chart', async () => {

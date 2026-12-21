@@ -200,6 +200,7 @@ def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit,
     assert fit["candidate_refusal"] == {
         "reason": reason,
         "response_labels": ["Other response"],
+        "limited_response_ids": [str(other)],
     }
 
 

@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.services.effects.fit import STUDY_MODEL_VERSION
 from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -58,7 +59,7 @@ def test_split_plot_reference(study, split_plot):
     declare()
     fit = study.effects()["fit"]
 
-    assert fit["model_version"] == 37
+    assert fit["model_version"] == STUDY_MODEL_VERSION
     assert fit["whole_plot_error"] == pytest.approx({"sum_of_squares": 4.5, "df": 2})
     assert (fit["residual_sum_of_squares"], fit["residual_df"]) == pytest.approx((0.5, 2))
     terms = fit["terms"]

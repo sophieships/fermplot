@@ -294,6 +294,7 @@ const fit = z.strictObject({
         'split_plot_candidate_search',
       ]),
       response_labels: labels,
+      limited_response_ids: z.array(UuidSchema).optional(),
       blocks: z.array(label).optional(),
     })
     .optional(),

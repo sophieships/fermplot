@@ -36,9 +36,11 @@ def _fit_numeric_pair(levels, model=None):
 
 
 @pytest.mark.reference
-def test_nearly_collinear_numeric_factors_refuse_effects_on_a_constant_response():
+@pytest.mark.parametrize("model", ["main_effects", "two_factor_interactions"])
+@pytest.mark.parametrize("extra", [[], [("0", "0")]])
+def test_nearly_collinear_numeric_factors_refuse_effects_on_a_constant_response(model, extra):
     levels = [("-1", "-1"), ("-0.5", "-0.49999999999999"), ("0.5", "0.5"), ("1", "1")]
-    result = _fit_numeric_pair(levels, model="main_effects")
+    result = _fit_numeric_pair(levels + extra, model=model)
 
     assert isinstance(result, Refusal)
     assert (result.reason, result.factors) == ("rank_deficient", ("B",))
