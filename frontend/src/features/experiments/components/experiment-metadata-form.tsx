@@ -43,6 +43,21 @@ function draftFrom(experiment?: ExperimentDetail): Draft {
     predecessor_id: experiment?.predecessor_id ?? null,
   };
 }
+
+function changedFields(draft: Draft, baseline: ExperimentDetail): Partial<Draft> {
+  const initial = draftFrom(baseline);
+  const changed: Partial<Draft> = { ...draft };
+  for (const name of Object.keys(draft) as (keyof Draft)[]) {
+    if ((draft[name]?.trim() || null) === (initial[name]?.trim() || null)) delete changed[name];
+  }
+  return changed;
+}
+
+function ownerLabelFrom(experiment?: ExperimentDetail): string {
+  const owner = experiment?.owner;
+  return owner ? `${owner.display_name}${owner.is_active ? '' : ' (inactive)'}` : '';
+}
+
 const errorMessages: Record<string, string> = {
   ...SHARED_REFUSALS,
   owner_membership_unavailable:
@@ -81,10 +96,7 @@ export function ExperimentMetadataForm({
   const [draft, setDraft] = useState<Draft>(() => recovery.current?.draft ?? draftFrom(experiment));
   const [baseline, setBaseline] = useState(recovery.current?.baseline ?? experiment);
   const [ownerLabel, setOwnerLabel] = useState(
-    recovery.current?.ownerLabel ??
-      (experiment?.owner
-        ? `${experiment.owner.display_name}${experiment.owner.is_active ? '' : ' (inactive)'}`
-        : '')
+    recovery.current?.ownerLabel ?? ownerLabelFrom(experiment)
   );
   const [predecessorLabel, setPredecessorLabel] = useState(
     recovery.current?.predecessorLabel ?? experiment?.predecessor?.name ?? ''
@@ -122,23 +134,13 @@ export function ExperimentMetadataForm({
     setError(null);
   }
   async function save() {
-    if (writeUnavailableReason || terminal) return;
+    if (writeUnavailableReason || terminal || busy || stale) return;
     let command = pending;
     if (!command) {
-      const submitted: Partial<Draft> = { ...draft };
-      if (baseline) {
-        const initial = draftFrom(baseline);
-        for (const name of Object.keys(submitted) as (keyof Draft)[]) {
-          const previous =
-            typeof initial[name] === 'string' ? initial[name]?.trim() || null : initial[name];
-          const current =
-            typeof submitted[name] === 'string' ? submitted[name]?.trim() || null : submitted[name];
-          if (current === previous) delete submitted[name];
-        }
-        if (!Object.keys(submitted).length) {
-          onClose();
-          return;
-        }
+      const submitted = baseline ? changedFields(draft, baseline) : draft;
+      if (baseline && !Object.keys(submitted).length) {
+        onClose();
+        return;
       }
       const parsed = (
         baseline ? ExperimentCreateSchema.partial() : ExperimentCreateSchema
@@ -246,7 +248,9 @@ export function ExperimentMetadataForm({
       const current = await experimentsAPI.get(experiment.id, {
         signal: request.signal,
       });
-      if (alive.current && !request.signal.aborted) setLatest(current);
+      if (!alive.current || request.signal.aborted) return;
+      queryClient.setQueryData(['experiment', scopeKey, current.id], current);
+      setLatest(current);
     } catch (failure) {
       if (!alive.current || request.signal.aborted) return;
       if (isAccessRefusal(failure)) {
@@ -398,7 +402,7 @@ export function ExperimentMetadataForm({
                     <dt className="font-medium">{humanizeCode(name)}</dt>
                     <dd>
                       {name === 'owner_membership_id'
-                        ? (latest.owner?.display_name ?? 'Not assigned')
+                        ? ownerLabelFrom(latest) || 'Not assigned'
                         : name === 'predecessor_id'
                           ? (latest.predecessor?.name ?? 'Not assigned')
                           : value || 'Not set'}
@@ -411,7 +415,15 @@ export function ExperimentMetadataForm({
                 variant="outline"
                 disabled={busy || !isExperimentEditable(latest)}
                 onClick={() => {
-                  if (!isExperimentEditable(latest)) return;
+                  if (!baseline || !isExperimentEditable(latest)) return;
+                  const merged = { ...draftFrom(latest), ...changedFields(draft, baseline) };
+                  setDraft(merged);
+                  if (merged.owner_membership_id === latest.owner_membership_id) {
+                    setOwnerLabel(ownerLabelFrom(latest));
+                  }
+                  if (merged.predecessor_id === latest.predecessor_id) {
+                    setPredecessorLabel(latest.predecessor?.name ?? '');
+                  }
                   setBaseline(latest);
                   setStale(false);
                   setLatest(null);

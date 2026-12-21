@@ -35,7 +35,7 @@ function AuthoringSession({
   const role = principal?.active_workspace?.role;
   if (isSwitching) return null;
   const editable = !experiment || isExperimentEditable(experiment);
-  if (!editable)
+  if (!editable && !open)
     return (
       <p className="text-muted-foreground text-xs">
         {experiment.status === 'completed'
@@ -76,7 +76,9 @@ function AuthoringSession({
             key={scopeKey}
             experiment={experiment}
             recovery={recovery}
-            writeUnavailableReason={writeUnavailableReason}
+            writeUnavailableReason={
+              editable ? writeUnavailableReason : 'Experiment metadata is read-only.'
+            }
             onClose={finish}
             onDismiss={dismiss}
           />
