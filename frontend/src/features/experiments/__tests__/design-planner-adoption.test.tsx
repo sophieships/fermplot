@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import type { AdoptedDesign, DesignProposalPreview } from '@/lib/api/endpoints/design-planner';
 import type { ExperimentReceipt } from '@/lib/api/endpoints/experiments';
-import { experiment } from './analysis-plan-fixtures';
+import { experiment, plan } from './analysis-plan-fixtures';
 import {
   canRead,
   design,
@@ -33,7 +33,7 @@ const summary = {
   missing_unit_ids: [],
   missing_settings: [],
   prediction_block: null,
-  response_scale: null,
+  response_scale: 'log' as const,
   remaining_capacity: 0,
   baseline: null,
   warnings: [warning],
@@ -51,6 +51,7 @@ const record: AdoptedDesign = {
       { factor_id: pressure, low: '100000000', high: '100000000.000000000000000002' },
     ],
     term: [pressure],
+    response_id: unit,
     capacity: 4,
     count: 2,
     reserve: 2,
@@ -66,7 +67,7 @@ const record: AdoptedDesign = {
   prior_captures: { [unit]: 'capture-1' },
   factor_labels: { [id]: 'Original temperature', [pressure]: 'Original pressure (kPa)' },
   response_labels: { [unit]: 'Original yield' },
-  response_unit_symbol: null,
+  response_unit_symbol: 'g/L',
 };
 
 function receipt() {
@@ -105,6 +106,12 @@ async function open(
     factors,
     {
       apply,
+      analysis: {
+        ...plan,
+        response_options: [
+          { id: unit, label: 'Original yield', scale: 'log', unit_symbol: 'g/L', retired: false },
+        ],
+      },
       history: () => jsonResponse({ designs: [record], offset: 0, limit: 5, total: 1 }),
     }
   );
@@ -136,6 +143,10 @@ it('reviews and adopts only the selected saturated sheet, then refreshes the exp
   const dialog = await review();
   expect(dialog.getByRole('heading', { name: /Full factorial/ })).toBeVisible();
   expect(dialog.getByText(warning)).toBeVisible();
+  expect(dialog.getByText(/low-to-high change 6/)).toBeVisible();
+  expect(
+    dialog.getByText(/Original yield \(g\/L\) · natural log scale · residual SD 2/)
+  ).toBeVisible();
   expect(dialog.getByText(/Saturated design/)).toBeVisible();
   expect(
     dialog.getByText(/preserves prior Effects.*without creating units or predictions/)
@@ -157,6 +168,7 @@ it('reviews and adopts only the selected saturated sheet, then refreshes the exp
   const headers = new Headers(writes[0].headers);
   expect(headers.get('If-Match')).toBe(snapshot.etag);
   expect(headers.get('Idempotency-Key')).toBeTruthy();
+  expect(JSON.parse(String(requests[0].body))).toMatchObject({ response_id: unit, effect: 3 });
   expect(JSON.parse(String(writes[0].body))).toEqual({
     request: JSON.parse(String(requests[0].body)),
     key: 'full_factorial',
@@ -226,6 +238,9 @@ it('keeps one immutable command across busy, uncertain, dismissal and later expe
   await user.click(retry());
   expect(await screen.findByRole('alert')).toHaveTextContent(/could not be confirmed/);
   await user.click(screen.getByRole('button', { name: 'Close and recover later' }));
+  expect(screen.getByRole('button', { name: 'Compare designs' })).toHaveAccessibleDescription(
+    /Recover adoption/
+  );
   rerender(design({ ...experiment, record_revision: '2' }));
   await user.click(screen.getByRole('button', { name: 'Recover adoption' }));
   expect(screen.getByLabelText(/Reason for adoption/)).toHaveValue(reason);
@@ -276,6 +291,10 @@ it('reads paged history without a preview using only original labels, exact sett
   const region = within(screen.getByRole('region', { name: 'Adoption history' }));
   expect(region.getByText(/Robin/)).toHaveTextContent(/8 Nov 2026/);
   expect(region.getByText(reason)).toBeVisible();
+  expect(
+    region.getByText(/Original yield \(g\/L\) · natural log scale · residual SD 2/)
+  ).toBeVisible();
+  expect(region.getByText(/low-to-high change 6/)).toBeVisible();
   expect(region.getByText('old-plan')).toBeVisible();
   expect(region.getByText('new-plan')).toBeVisible();
   expect(

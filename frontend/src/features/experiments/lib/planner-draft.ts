@@ -98,8 +98,8 @@ export function initialDraft(
 }
 
 export function plannerResponseLabel(
-  response: PlanResponse | undefined,
-  assumedScale?: PlannerDraft['scale']
+  response: Pick<PlanResponse, 'label' | 'unit_symbol' | 'scale'> | undefined,
+  assumedScale?: PlannerDraft['scale'] | null
 ) {
   const scale = response?.scale ?? assumedScale;
   if (!scale) return 'Assumed response on the analysis scale';
@@ -109,6 +109,12 @@ export function plannerResponseLabel(
 
 export function plannerTermLabel(ids: string[], factors: Factor[]) {
   return termLabel(ids.map((id) => factors.find((factor) => factor.id === id)!.name));
+}
+
+export function plannedChange(request: DesignProposalRequest) {
+  if (request.effect === undefined) return `full contrast magnitude ${request.contrast_size}`;
+  const contrast = planningContrast(request.term.join(','));
+  return `${contrast.label} ${request.effect * contrast.divisor}`;
 }
 
 export function plannerTerms(factors: Factor[], { model, interaction }: PlannerDraft) {
@@ -294,6 +300,11 @@ export function plannerRequest(
     return typeof sizing === 'string' ? sizing : { ...design, ...sizing };
   }
   const noise = Number(draft.noise[0]);
+  const response = draft.response
+    ? { response_id: draft.response.id }
+    : draft.scale
+      ? { analysis_scale: draft.scale }
+      : {};
   if (category) {
     if (!draft.response && !draft.scale) return 'Choose an analysis scale.';
     const contrast_size = Number(draft.change);
@@ -302,6 +313,7 @@ export function plannerRequest(
     const { factor_id, levels, pair } = category;
     return {
       ...design,
+      ...response,
       categorical: design.term.includes(factor_id)
         ? { factor_id, levels, pair }
         : { factor_id, levels },
@@ -319,6 +331,6 @@ export function plannerRequest(
         response_id: draft.response?.id ?? null,
         block_label: nonblank(draft.block ?? draft.newBlock),
       }
-    : {};
+    : response;
   return { ...design, ...followUp, noise, effect, count, centers };
 }

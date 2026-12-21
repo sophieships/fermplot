@@ -103,6 +103,55 @@ export const proposal: DesignProposalPreview['proposals'][number] = {
   },
 };
 
+type Mixed = NonNullable<DesignProposalPreview['proposals'][number]['mixed']>;
+export function mixedPreview(metrics: Mixed | null, second?: Mixed, scale: 'raw' | 'log' = 'raw') {
+  return jsonResponse(
+    {
+      proposals: metrics
+        ? [
+            {
+              ...proposal,
+              key: 'crossed_factorial',
+              metrics: null,
+              efficiency: null,
+              mixed: metrics,
+              runs: [
+                { standard_order: 2, center: true, settings: { [id]: '01', [pressure]: '3' } },
+                { standard_order: 1, center: false, settings: { [id]: '1', [pressure]: '2' } },
+              ],
+            },
+            ...(second
+              ? [
+                  {
+                    ...proposal,
+                    key: 'crossed_face_centered_ccd',
+                    metrics: null,
+                    efficiency: null,
+                    mixed: second,
+                    runs: [
+                      { standard_order: 1, center: false, settings: second.losses[0].settings },
+                    ],
+                  },
+                ]
+              : []),
+          ]
+        : [],
+      digest: 'd'.repeat(64),
+      existing_count: 0,
+      contributing_count: 0,
+      pending_unit_ids: [],
+      missing_unit_ids: [],
+      missing_settings: [],
+      response_scale: scale,
+      prediction_block: null,
+      baseline: null,
+      remaining_capacity: 0,
+      warnings: metrics ? [] : ['No complete crossed layout fits. Increase the non-center count.'],
+    } satisfies DesignProposalPreview,
+    { headers: { ETag: snapshot.etag } }
+  );
+}
+
 export function design(row = experiment) {
   return <ExperimentDesign experiment={row} active onAssignRuns={vi.fn()} />;
 }

@@ -3,6 +3,7 @@ import type { DesignProposalRequest } from '@/lib/api/endpoints/design-planner';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { DESIGN_PAGE_SIZE, designSelectClass } from '../lib/design-utils';
+import { plannedChange } from '../lib/planner-draft';
 import { type Mixed, mixedComparison } from '../lib/planner-mixed';
 import { DesignPageNav } from './design-controls';
 import { type PlannerColumn, PlannerTable, plannerProbability } from './design-planner-table';
@@ -80,14 +81,14 @@ export function MixedTarget({
   factors: PlannerColumn[];
   responseLabel: string;
 }) {
-  const { categorical, contrast_size, noise } = request;
+  const { categorical, noise } = request;
   return (
     <div className="space-y-1 wrap-anywhere">
       <h4 className="font-medium whitespace-pre-wrap">
         Target · {mixedComparison(comparison, factors)}
       </h4>
       <div>
-        {responseLabel} · full contrast magnitude {contrast_size} · residual SD {noise}
+        {responseLabel} · {plannedChange(request)} · residual SD {noise}
       </div>
       <div className="text-xs">
         Two-sided 5% test · normal errors with common SD · no adjustment for selection or multiple

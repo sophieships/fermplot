@@ -73,6 +73,7 @@ function PlannerEditor({
   refresh: () => void;
 }) {
   const sizingReason = useId();
+  const recoveryReason = useId();
   const [draft, setDraft] = useState(() => initialDraft(factors, plan, planned));
   const followUp = planned.length > 0;
   const responses = plan.response_options.filter((item) => !item.retired);
@@ -129,7 +130,7 @@ function PlannerEditor({
       const ids = new Set(planned.map((unit) => unit.id));
       if (
         etag !== input.etag ||
-        (request.response_id && data.response_scale !== input.draft.response?.scale) ||
+        data.response_scale !== (input.draft.response?.scale ?? request.analysis_scale ?? null) ||
         [...data.missing_unit_ids, ...data.pending_unit_ids].some((id) => !ids.has(id))
       )
         return { changed: true };
@@ -211,10 +212,16 @@ function PlannerEditor({
           update={update}
         />
         {!consistent && <RefreshDesign refresh={refresh} />}
-        <div className="flex justify-end border-t pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           {draft.sizing && <SizingAnnouncement sizing={result?.sizing} />}
+          {adoption.pending && (
+            <span className="text-xs" id={recoveryReason}>
+              Use Recover adoption before starting another comparison.
+            </span>
+          )}
           <Button
             type="submit"
+            aria-describedby={adoption.pending ? recoveryReason : undefined}
             disabled={!consistent || preview.busy || adoption.busy || !!adoption.pending}
           >
             {draft.sizing
@@ -240,7 +247,7 @@ function PlannerEditor({
           preview={result.data}
           request={result.request}
           planned={planned}
-          responseLabel={plannerResponseLabel(response, draft.scale)}
+          responseLabel={plannerResponseLabel(response, result.data.response_scale)}
           factors={factors}
           units={units}
         />

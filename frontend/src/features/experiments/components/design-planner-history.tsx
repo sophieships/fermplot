@@ -11,6 +11,7 @@ import { experimentKeys } from '@/lib/experiment-query-keys';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { plannerResponseLabel } from '../lib/planner-draft';
 import { DesignUnavailable } from './design-controls';
 import { AdoptionEvidence } from './design-planner-adoption';
 import { MixedLosses } from './design-planner-mixed';
@@ -71,9 +72,16 @@ function Decision({ experimentId, record }: { experimentId: string; record: Adop
       name: factor_labels[categorical.factor_id],
       kind: 'categorical',
     });
-  const responseLabel = response_id
-    ? `${response_labels[response_id]}${response_unit_symbol ? ' (' + response_unit_symbol + ')' : ''} · ${response_scale === 'log' ? 'natural log' : 'raw'} scale`
-    : 'Assumed response on the analysis scale';
+  const responseLabel = plannerResponseLabel(
+    response_id && response_scale
+      ? {
+          label: response_labels[response_id],
+          unit_symbol: response_unit_symbol,
+          scale: response_scale,
+        }
+      : undefined,
+    response_scale
+  );
   return (
     <div className="min-w-0 space-y-3 border-t pt-3">
       <AdoptionEvidence

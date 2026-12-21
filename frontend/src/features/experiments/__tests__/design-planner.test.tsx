@@ -17,7 +17,11 @@ import {
 } from './design-planner-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
-function response(proposals = [proposal], etag = snapshot.etag) {
+function response(
+  proposals = [proposal],
+  etag = snapshot.etag,
+  scale: 'raw' | 'log' | null = null
+) {
   return jsonResponse(
     {
       proposals,
@@ -28,7 +32,7 @@ function response(proposals = [proposal], etag = snapshot.etag) {
       pending_unit_ids: [],
       missing_unit_ids: [],
       missing_settings: [],
-      response_scale: null,
+      response_scale: scale,
       prediction_block: null,
       baseline: null,
       warnings: [],
@@ -97,7 +101,12 @@ it('compares the entered count as a viewer and preserves the exact grid and run 
 });
 
 it('keeps ranges but clears assumptions when the response or its units change', async () => {
-  const { client, requests } = await openPlanner();
+  const { client, requests } = await openPlanner(
+    vi
+      .fn()
+      .mockImplementationOnce(() => response([proposal], snapshot.etag, 'raw'))
+      .mockImplementationOnce(() => response([proposal], snapshot.etag, 'log'))
+  );
   const titer = { id, label: 'Titer', scale: 'raw', unit_symbol: 'g/L', retired: false } as const;
   const yieldRate = { ...titer, id: pressure, label: 'Yield', scale: 'log', unit_symbol: '%' };
   const queryKey = ['experiment', 'viewer', id, 'design', 'analysis-plan'];
@@ -126,7 +135,11 @@ it('keeps ranges but clears assumptions when the response or its units change', 
   field(/Meaningful/, '0.6');
   compare();
   expect(await screen.findByText(/Yield .*natural log scale .*residual SD 0.2/)).toBeVisible();
-  expect(JSON.parse(String(requests[1].body))).toMatchObject({ noise: 0.2, effect: 0.3 });
+  expect(JSON.parse(String(requests[1].body))).toMatchObject({
+    noise: 0.2,
+    effect: 0.3,
+    response_id: pressure,
+  });
   client.setQueriesData(
     { queryKey },
     {

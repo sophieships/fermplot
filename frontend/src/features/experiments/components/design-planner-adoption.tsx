@@ -16,6 +16,7 @@ import { countLabel } from '@/lib/count-label';
 import { textareaClass } from '@/lib/textarea-class';
 import type { DesignReview, PlannerAdoption } from '../hooks/use-planner-adoption';
 import { termLabel } from '../lib/effects-display';
+import { plannedChange } from '../lib/planner-draft';
 import { mixedComparison } from '../lib/planner-mixed';
 import {
   plannerBlock,
@@ -116,8 +117,7 @@ export function AdoptionEvidence({
         )}
         <dt>Target</dt>
         <dd className="whitespace-pre-wrap">
-          {target} · {proposal.mixed ? 'full contrast magnitude' : 'coded coefficient magnitude'}{' '}
-          {request.contrast_size ?? request.effect}
+          {target} · {plannedChange(request)}
         </dd>
         <dt>Assumptions</dt>
         <dd>

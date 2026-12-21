@@ -7,7 +7,7 @@ import type { DesignCatalogUnit, Factor, PlannedUnit } from '@/lib/api/endpoints
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import type { PlannerAdoption } from '../hooks/use-planner-adoption';
-import { plannerTermLabel, planningContrast } from '../lib/planner-draft';
+import { plannedChange, plannerTermLabel } from '../lib/planner-draft';
 import { ReviewButton } from './design-planner-adoption';
 import { PlannerBaseline } from './design-planner-baseline';
 import { MixedCells, MixedLosses, MixedTarget, mixedHeaders } from './design-planner-mixed';
@@ -288,7 +288,6 @@ export function PlannerResults({
   const rows = scoreRows(preview, proposals, alternatives);
   const sheet = proposals.find(({ key }) => key === selected);
   const target = plannerTermLabel(request.term, factors);
-  const contrast = planningContrast(request.term.join(','));
   const warnings = new Map<string, string[]>();
   for (const proposal of proposals) {
     for (const warning of proposal.warnings)
@@ -321,8 +320,8 @@ export function PlannerResults({
       )}
       {request.effect !== undefined && (
         <div className="wrap-anywhere">
-          {responseLabel} · {target} · {contrast.label} {request.effect * contrast.divisor} ·
-          residual SD {request.noise} · two-sided 5% test
+          {responseLabel} · {target} · {plannedChange(request)} · residual SD {request.noise} ·
+          two-sided 5% test
         </div>
       )}
       <ul className="space-y-1 text-xs wrap-anywhere">
