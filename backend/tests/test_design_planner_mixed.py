@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app.kernel.refusals import Refusal
 from app.schemas.design_planner import PlannerRequest
 from app.services.design_planner.preview import compare_designs
+from app.services.design_planner.snapshot import PlanningSnapshot
 
 pytestmark = pytest.mark.reference
 X, Y, Z, W, LABEL = [UUID(int=i) for i in range(1, 6)]
@@ -95,6 +96,12 @@ def test_one_real_center_restores_rank_with_hidden_extrapolation(levels, pair):
         (pair[1], 1, -1),
     ]
     assert cell.target_support == ["tested", "hidden_extrapolation", "tested", "tested"]
+
+
+def test_extreme_signal_power_is_available_after_one_loss():
+    metrics = _sheet(effect=10, noise=1e-9).mixed
+    assert metrics.intact.target_pointwise_power == 1
+    assert _loss(metrics, "C").one_run.target_pointwise_power == 1
 
 
 def test_changed_treatment_reference_and_order_keep_named_errors():
@@ -195,6 +202,8 @@ def test_catalog_requires_a_complete_crossing_and_permits_a_saturated_fit():
 @pytest.mark.parametrize(
     "change",
     [
+        {"response_id": W},
+        {"block_label": "A"},
         {"pair": None},
         {"pair": ["A", "A"]},
         {"pair": ["A", "Z"]},
@@ -213,3 +222,8 @@ def test_catalog_requires_a_complete_crossing_and_permits_a_saturated_fit():
 def test_mixed_target_and_catalog_limits_are_closed(change):
     with pytest.raises(ValidationError):
         _request(**change)
+
+
+def test_mixed_preview_refuses_existing_commitments():
+    with pytest.raises(Refusal, match="initial design"):
+        compare_designs(_request(), "v1", PlanningSnapshot(existing_count=1))

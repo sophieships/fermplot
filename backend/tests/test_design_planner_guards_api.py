@@ -1,4 +1,4 @@
-"""Guard initial previews against hidden inputs and prior experiment commitments."""
+"""Guard design previews against hidden inputs and unsupported prior commitments."""
 
 from uuid import uuid4
 
@@ -89,10 +89,15 @@ def test_preview_requires_exactly_the_active_numeric_factor_identities(planning)
 
 
 @pytest.mark.parametrize("existing", ["planned_unit", "unbound_run", "archived_run"])
-def test_prior_commitments_cannot_enter_an_initial_comparison(planning, existing):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_unbound_runs_or_incomplete_units_cannot_supply_a_followup(planning, existing, mixed):
     client, engine, _ = planning
-    experiment = _planner_experiment(client)
-    body = _planner_request(client, experiment, capacity=50)
+    if mixed:
+        experiment, body = _mixed_preview(client)
+    else:
+        experiment = _planner_experiment(client)
+        body = _planner_request(client, experiment)
+    body["capacity"] = 50
     if existing == "planned_unit":
         unit = {"sample_role": "treatment", "position": 1}
         result = _design_edit(client, experiment, "design-units", {"units": [unit]})
@@ -103,6 +108,8 @@ def test_prior_commitments_cannot_enter_an_initial_comparison(planning, existing
     result = client.post(f"/api/experiments/{experiment}/design-proposals/preview", json=body)
     assert result.status_code == 422
     assert result.json()["detail"]["code"] == "invalid_experiment_design"
+    if mixed:
+        assert "planned units or home runs" in result.json()["detail"]["message"]
 
 
 def test_reserve_and_center_restrictions_apply_before_search(planning):
@@ -121,9 +128,11 @@ def test_reserve_and_center_restrictions_apply_before_search(planning):
         assert word in response.json()["detail"]["message"]
     for patch in (
         {"workspace_id": str(uuid4())},
+        {"run_ids": [str(uuid4())]},
+        {"response_ids": [str(uuid4())]},
         {"count": True},
         {"seed": 1.2},
-        {"block_label": "B"},
+        {"block_label": " "},
         {"max_iterations": 30},
     ):
         response = client.post(path, json={**body, **patch})

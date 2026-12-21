@@ -1,4 +1,4 @@
-# Initial design comparison
+# Initial designs, follow-ups and repairs
 
 A workspace viewer can compare run sheets with
 `POST /api/experiments/{experiment_id}/design-proposals/preview`.
@@ -6,18 +6,31 @@ The read checks one snapshot and releases it before searching.
 The search uses the shared interactive preparation allowance.
 It saves no planned units, [analysis plan](analysis-plan.md) or results.
 The response includes the experiment ETag. The digest covers that ETag,
-the validated request including defaults, and the ordered proposals.
+the validated request including defaults, the commitment count, eligible planned
+rows, their selected result IDs and response scale, and the ordered proposals.
 
 ## Inputs
 
-Use a planned experiment with no active planned units or home runs.
-Even an unbound or archived home run counts. Reference runs stay outside
-the design. An active split-plot declaration precludes this independent-run model.
+For an initial design use a planned experiment with no active planned units
+or home runs. For a follow-up use a planned or active experiment with at
+least one eligible planned treatment or control. The server reads the prior
+design from the experiment. Request settings describe the new runs.
+
+Count each active planned unit once, including a unit bound to a run.
+Count each home run without an active unit once, even if archived. Retired
+units and reference runs consume no capacity. The response reports this
+total as `existing_count`.
+
+Only independent treatments and controls enter
+the design. Exclude validation units, blanks, archived executions and runs
+without an active unit. An active split-plot declaration, a whole-plot
+label or grouped or undeclared replication on a model unit prevents this
+independent-run comparison.
 
 The request must name every active factor exactly once. Supply numeric axes
 in `factors`. The [mixed design catalog](#mixed-design-catalog) also accepts
-one active categorical factor in `categorical`.
-A hidden experiment or unknown, retired or foreign factor returns `404 not_found`.
+one active categorical factor in `categorical` for an initial design.
+A hidden experiment or unknown, retired or foreign factor or response returns `404 not_found`.
 The request body limit is 16 KiB.
 
 Each numeric axis supplies a decimal `low`, a greater `high` and an optional positive
@@ -30,10 +43,17 @@ can code it differently.
 
 The proposed `count` includes `centers` and cannot exceed 128.
 The confirmation `reserve` consumes capacity without allocating runs.
-Require `count + reserve ≤ capacity ≤ 500`, at least two non-center runs
-and a storable joint midpoint on the grid for any centers.
-The preview withholds scores if any factor lacks two distinct values
-among the non-center runs.
+Require `existing_count + count + reserve ≤ capacity ≤ 500` and a storable
+joint midpoint on the grid for any centers. Initial designs need at least
+two non-center runs. A follow-up can add a single observation or only centers.
+
+Only the reserved center runs carry the center role. Repeats, foldovers and
+repairs keep their treatment role even at the new ranges’ joint midpoint.
+
+Withhold scores if any factor lacks two distinct planned non-center values
+across the original design and additions. Each original model unit must have
+complete planned settings within the requested ranges and use the current
+units of measure. Recorded settings never fill gaps.
 
 ## Numeric designs
 
@@ -54,6 +74,53 @@ For a square hold the other factors at their midpoints and use the absolute gap
 between the midpoint response and the average endpoint response. The positive
 `noise` is the assumed residual standard deviation σ on the same scale.
 
+### Prior information and missing values
+
+Omit `response_id` to count every eligible planned unit as fixed information,
+including units awaiting execution. Supply an active `response_id` to count
+only runs with a current numeric value for that response. `contributing_count`
+gives the number of fixed rows. Use `response_scale` for both the assumed
+noise and coefficient size. Zero counts on the raw scale. A log response
+requires positive results and assumptions on the natural-log scale.
+
+A stale, uncomputed or unavailable result on an eligible run requires a refresh.
+Resolve ambiguous or incompatible outcomes first. Apply the [Effects censoring
+rule](study-effects.md#experimental-units-and-inputs) before treating an
+observation as numeric or missing. For example, a left-censored limit below
+an observed maximum cannot change that maximum. Other responses and excluded
+runs do not block a comparison.
+
+- `pending_unit_ids` lists eligible slots without a bound run.
+- `missing_unit_ids` lists executed units with a current missing outcome for
+  the selected response, in planned order. Losing a replicate counts even
+  when another run at that setting has a value.
+- `missing_settings` lists distinct exact settings among those losses that
+  have no contributing replicate in any block.
+
+Each sheet assumes every proposed run yields a value. Withhold scores when
+an existing model block would still lack a result or a pending setting would
+still have no value anywhere. Executed missing units can remain unmeasured
+at individual settings. The comparison checks statistical rank separately.
+
+### Blocks and prediction
+
+Use `block_label` to assign all additions to one execution block. Omission
+or null selects the unlabeled group. Allow at most twelve blocks including
+the additions. Append an indicator for each other block in lexical order.
+This fixed additive model assumes a common shift across settings as in
+[Effects](study-effects.md#linear-model-coding-and-model-selection).
+`shared_settings` counts distinct settings shared directly with contributors.
+
+`baseline` scores the fixed rows alone and is null without contributions.
+Predict in `prediction_block`, the requested execution block. For an unseen
+block the baseline uses its first observed block as reference and omits
+prediction errors. The baseline has no proposed losses.
+
+When every original block contributes, `alternative_phase` scores the same
+additions in a separate block if the request joins an existing block, or in
+the first observed block if the request starts a new one. Predict in that
+alternative block for this comparison. `alternative_label` describes the change.
+
 ### Sheets and order
 
 Match the requested count and center allocation to two-level factorials,
@@ -64,14 +131,32 @@ following [Xiao, Lin and Bai (2012)](https://doi.org/10.1080/00224065.2012.11917
 Omit layouts requiring unavailable midpoints and singular Plackett–Burman
 sheets for a quadratic model.
 
-Version 3 searches corners with replication. For quadratics cross the endpoints
+Offer `surface_points` for a follow-up of two axial points per factor on
+two or more axes. `repeats` uses distinct original non-center settings.
+For a [mirror foldover](https://www.itl.nist.gov/div898/handbook/pri/section3/pri3381.htm),
+subtract each original coordinate from the sum of its requested endpoints.
+Both sheets use complete copies of the eligible set and a distinct subset
+for any remainder. A previous treatment at the new midpoint stays a treatment.
+
+The `repair` sheet replaces each missing observation at its exact original
+setting when the count fits. Keep duplicate losses. Count losses at the joint
+midpoint toward the requested centers first, then add any extra centers.
+Pending slots remain separate.
+
+Retain historical points between new steps in
+the original design at their exact values. They cannot supply repeats or
+foldovers. Omit the repair sheet if any replacement falls off the grid.
+
+Version 4 searches corners with replication. For quadratics cross the endpoints
 with each available midpoint or the nearest interior pair on odd grids.
 Exclude the joint center from the search. On one axis use the nearest
 noncentral interior pair or the quarter points without a step.
 Discard interior values outside storage precision.
 
-Let M = XᵀX, c select the target, v = cᵀM⁻¹c and A sum the non-intercept
-diagonal of M⁻¹. Include the reserved centers in M.
+Let M = XᵀX, c select the target, v = cᵀM⁻¹c and A sum the diagonal
+of M⁻¹ over factor terms only. Include the prior contributions and
+reserved centers in M. Leave block variances out of A so the reference choice
+cannot affect it.
 
 The targeted search minimizes v^0.85 × A^0.15. These weights are planner
 choices following the compound criterion approach of
@@ -83,10 +168,10 @@ chapter 12.
 Enumerate up to 1,024 multisets when their count times the run count and
 squared model width is at most 8,000,000. Otherwise use bounded single-row
 exchanges from multiple starts with pivoted QR to supply independent rows.
-Also start each search from every matching standard sheet whose non-center
-settings all belong to the search grid.
+Also start each targeted, D and I search from every matching standard sheet
+whose non-center settings all belong to the search grid.
 
-For k non-center runs, allow k to 4k steps per start. If the budget would
+For k exchangeable runs, allow k to 4k steps per start. If the budget would
 allow only b < k steps comparing all k removals, compare b removals at
 each of k steps instead. Cycle through consecutive run positions and
 compare each with every grid point. Accept at most one improving exchange
@@ -98,7 +183,9 @@ meeting the non-center rule.
 
 For the target, prefer finalists retaining rank after every single loss.
 Within 1% of the best targeted criterion among those eligible, minimize the
-worst remaining target variance. The [Sherman–Morrison update](https://doi.org/10.1214/aoms/1177729893)
+worst remaining target variance. For repeat and foldover remainders search
+distinct subsets for minimum v and apply the loss tie-break within 0.1%
+of the best v. The [Sherman–Morrison update](https://doi.org/10.1214/aoms/1177729893)
 treats one minus leverage at or below 10⁻¹² as rank loss during search.
 A deficient starting design can return a diagnostic sheet alone.
 Search results establish neither global optimality nor infeasibility.
@@ -131,8 +218,17 @@ error. Withhold power without positive residual degrees of freedom or a finite
 calculation. See Montgomery, *Design and Analysis of Experiments*, eighth
 edition, chapters 3 and 10.
 
-Refit after losing each single run, including a center, under the original
-coding. Equivalent deletions of replicates share a calculation.
+For a finite absolute noncentrality of at least 10(1 + t), with t the
+positive critical value, power rounds to one in binary64. Failing to reject
+then requires a standard normal deviation of at least 10 against the signal
+or a residual SD above 10σ. With d ≥ 1 residual degrees of freedom, the
+chi-square moment generating function bounds the latter probability by
+(100 exp(−99))^(d/2). Adding the normal tail gives less than 4 × 10⁻²¹.
+This bound avoids evaluating noncentral t tails outside their numeric range.
+
+Refit after losing each single proposed run, including a center. Keep all
+prior rows, the original coding and every block column through each deletion.
+Equivalent deletions of replicates share a calculation.
 Report target estimability and full rank separately across all losses.
 Worst power requires full rank and available power for every deletion.
 
@@ -148,13 +244,21 @@ For a 3 × 3 grid at −1, 0 and 1 plus one extra center, use the full quadratic
 Independent noncentral F calculations give power 0.41710973 and worst
 single-loss power 0.27465943.
 
+In a 12-run Plackett–Burman screen using the first eight columns and
+X2 × X3, losing responses 4 and 11 leaves rank 9 of 10. At unit noise
+and coefficient magnitude one, repeating both losses in a separate block
+gives rank 11 of 11, one residual degree of freedom and power 0.079905.
+Six distinct foldovers in that block give five residual degrees of freedom,
+power 0.844215 and worst single-loss power 0.665545.
+
 ### Common-pool efficiency bounds
 
 Every proposal uses the union of the search grid and all nonreserved settings
 offered by any sheet. The `pool` label names the base grid and `pool_size`
-counts the union. Hold the reserved centers fixed with information H.
-Competitors assign nonnegative fractional weights totaling k remaining runs
-across this pool.
+counts distinct coded points in the union. Hold prior contributions and
+reserved centers fixed with information H. Competitors assign nonnegative
+fractional weights totaling k remaining runs across this pool, all in the
+proposed block. Omit bounds for additions consisting entirely of centers.
 
 Let B = M⁻¹ for the proposal, p its model width, W the average prediction-row
 outer product and L(G) = tr(GH) + k maxₓ xᵀGx over the pool.
@@ -179,6 +283,10 @@ row count exceeds 1,000,000 or p times the maximum scaled design or pool
 entry bit length exceeds 2,048.
 
 ## Mixed design catalog
+
+Use a planned experiment without active planned units or home runs.
+Leave `response_id` and `block_label` unset. Follow-ups, repairs and
+[run count sizing](design-sizing.md) require all factors to be numeric.
 
 Supply one through four numeric axes and a `categorical` object with its
 `factor_id` and all two through six current `levels` in allocation order.

@@ -60,6 +60,13 @@ def test_four_cell_boundaries(
     assert prior.intact.first_found.metrics[0].probability == pytest.approx(before, abs=1e-9)
 
 
+def test_extreme_detection_signal_does_not_hide_the_first_qualifying_sheet():
+    read = _size(noise=[1e-9], goal={"kind": "detection", "change": 10})
+    assert read.intact.first_found.count == 5
+    assert read.any_one_loss.first_found.count == 8
+    assert read.any_one_loss.first_found.metrics[0].worst_loss_probability == 1.0
+
+
 @pytest.mark.parametrize("difference", [-0.25, 0.25])
 def test_two_one_sided_tests_use_the_declared_alternative(difference):
     read = _size(goal={**EQUIVALENCE, "true_difference": difference})
@@ -170,6 +177,7 @@ def test_repeating_a_screen_must_restore_rank_after_each_loss():
 @pytest.mark.parametrize(
     "patch",
     [
+        {"categorical": {"factor_id": IDS[2], "levels": ["A", "B"]}},
         {"noise": []},
         {"noise": [0]},
         {"noise": [True]},

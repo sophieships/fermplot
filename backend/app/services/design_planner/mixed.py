@@ -232,7 +232,7 @@ def mixed_proposals(
         ]
         rows = [points[i // len(labels) % len(points)] for i in range(treatments)]
         rows.extend([tuple(axis[1] for axis in axes)] * request.centers)
-        runs = run_sheet(request, rows)
+        runs = run_sheet(request, rows, request.center_orders())
         for run in runs:
             index = run.standard_order - 1 - (treatments if run.center else 0)
             run.settings[category.factor_id] = labels[index % len(labels)]
@@ -248,6 +248,9 @@ def mixed_proposals(
                 runs=runs,
                 metrics=None,
                 mixed=metrics,
+                shared_settings=0,
+                alternative_phase=None,
+                alternative_label=None,
                 warnings=warnings,
                 algorithm_version=1,
             )

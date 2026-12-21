@@ -1,10 +1,10 @@
-"""Requests and reproducible comparisons for initial experiment designs."""
+"""Requests and reproducible comparisons for experiment designs."""
 
 from decimal import Decimal, localcontext
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.analysis_plans import EffectsModel
@@ -120,6 +120,11 @@ class PlannerRequest(PlannerDesign):
     effect: FiniteNumber = Field(gt=0, le=1e100)
     count: JsonInteger = Field(ge=1, le=128, strict=True)
     centers: JsonInteger = Field(0, ge=0, le=128, strict=True)
+    response_id: UUID | None = None
+    block_label: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+        | None
+    ) = None
 
     def factor_ids(self) -> list[UUID]:
         ids = super().factor_ids()
@@ -127,11 +132,16 @@ class PlannerRequest(PlannerDesign):
             ids.append(self.categorical.factor_id)
         return ids
 
+    def center_orders(self) -> range:
+        return range(self.count - self.centers + 1, self.count + 1)
+
     @model_validator(mode="after")
     def check_preview(self) -> Self:
         if self.centers > self.count:
             raise ValueError("Center runs count toward the proposed runs")
         if category := self.categorical:
+            if self.response_id is not None or self.block_label is not None:
+                raise ValueError("Mixed previews cannot select a response or execution block")
             if len(self.factors) > 4 or min(self.noise, self.effect) < 1e-100:
                 raise ValueError("Use up to four numeric axes and magnitudes of at least 1e-100")
             if self.term.count(category.factor_id) != int(category.pair is not None):
@@ -156,8 +166,8 @@ class PlannerMetrics(ResponseModel):
     columns: int
     residual_df: int
     estimable: bool
-    worst_loss_estimable: bool
-    worst_loss_full_rank: bool
+    worst_loss_estimable: bool | None
+    worst_loss_full_rank: bool | None
     standard_error: FiniteFloat | None
     power: FiniteFloat | None
     worst_loss_power: FiniteFloat | None
@@ -242,7 +252,10 @@ class PlannerProposal(ResponseModel):
     runs: list[PlannerRun]
     metrics: PlannerMetrics | None
     warnings: list[str]
-    algorithm_version: int = 3
+    shared_settings: int
+    alternative_phase: PlannerMetrics | None
+    alternative_label: str | None
+    algorithm_version: int = 4
     efficiency: PlannerEfficiency | None = None
     mixed: MixedMetrics | None = Field(None, exclude_if=lambda value: value is None)
 
@@ -251,6 +264,14 @@ class PlannerPreview(ResponseModel):
     """A comparison pinned to one snapshot of the study and all planner inputs."""
 
     digest: Digest
+    existing_count: int
+    contributing_count: int
+    pending_unit_ids: list[UUID]
+    missing_unit_ids: list[UUID]
+    missing_settings: list[dict[UUID, str]]
+    response_scale: Literal["raw", "log"] | None
+    prediction_block: str | None
+    baseline: PlannerMetrics | None
     remaining_capacity: int
     proposals: list[PlannerProposal]
     warnings: list[str]

@@ -20,10 +20,11 @@ def efficiency(
     pool: np.ndarray,
     predictions: np.ndarray,
     target: int,
+    existing: int,
     centers: int,
     model: str,
 ) -> PlannerEfficiency | None:
-    """Bound D, I and target efficiency with the last center rows held fixed.
+    """Bound D, I and target efficiency holding prior rows and reserved centers fixed.
 
     The common pool includes every nonreserved row of every proposal. The
     guarantees start at the binary64 model rows, after coding the decimal values.
@@ -35,8 +36,8 @@ def efficiency(
     rows, _ = integer_rows(np.vstack((design, pool)))
     if p * max(abs(rows).flat).bit_length() > 2048:
         return None
-    k = n - centers
-    fixed = rows[k:n]
+    k = n - existing - centers
+    fixed = np.vstack((rows[:existing], rows[n - centers : n]))
     candidates = rows[n:]
     prior = fixed.T @ fixed
     inverse = adjugate(rows[:n].T @ rows[:n])
@@ -56,7 +57,7 @@ def efficiency(
     return PlannerEfficiency(
         pool="quadratic_grid" if model == "full_quadratic" else "corners",
         pool_size=len(pool),
-        fixed_count=centers,
+        fixed_count=existing + centers,
         added_count=k,
         d_efficiency_lower_bound=_down(p * determinant, limit(adj)),
         i_efficiency_lower_bound=_down(
