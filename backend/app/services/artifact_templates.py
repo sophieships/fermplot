@@ -31,7 +31,7 @@ from app.schemas.scientific_queries import (
 from app.services.artifact_effects import LoadedEffectsArtifact
 from app.services.artifact_kinds import prepare_artifact, render_artifact
 from app.services.artifact_preparation import PreparedArtifact
-from app.services.scientific_queries import estimate_series
+from app.services.scientific_queries import CohortCache, estimate_series
 from app.services.starter_templates import NARRATIVE_KIND, StarterTemplate, TemplateItem
 
 _SPECS = TypeAdapter(ArtifactSpec)
@@ -267,9 +267,10 @@ def prepare_template(
     loaded: dict[str, PreparedArtifact | LoadedEffectsArtifact] = {}
     with scientific_read_session(engine) as snapshot:
         _project(snapshot, actor, specs, allowance)
+        cohorts: CohortCache = {}
         for item_key, spec in specs.items():
             allowance.assert_time_remains()
-            result = prepare_artifact(snapshot, actor, spec)
+            result = prepare_artifact(snapshot, actor, spec, cohorts=cohorts)
             if isinstance(result, PreparedArtifact):
                 allowance.spend_artifact(item_key, result)
             loaded[item_key] = result
