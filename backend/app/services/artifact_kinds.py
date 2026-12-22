@@ -69,7 +69,7 @@ from app.services.artifact_response_evidence import (
 )
 from app.services.artifact_timeseries import prepare_timeseries
 from app.services.cohort import resolve_cohort
-from app.services.scientific_queries import build_prepared_study_and_cohort
+from app.services.scientific_queries import CohortCache, build_prepared_study_and_cohort
 from app.services.study_summary import summarize_study
 
 
@@ -164,10 +164,12 @@ def _prepared_edges(
 
 
 def _prepare_response_table(
-    db: Session, actor: Principal, spec: ResponseTableSpec
+    db: Session, actor: Principal, spec: ResponseTableSpec, cohorts: CohortCache | None
 ) -> ArtifactEvidence:
     workspace_id = active_workspace(actor).id
-    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query, by_treatment=True)
+    study, cohort = build_prepared_study_and_cohort(
+        db, actor, spec.query, by_treatment=True, cohorts=cohorts
+    )
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
     warnings: list[dict[str, object]] = (
         [{"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}]
@@ -253,7 +255,9 @@ def kpi_payload(study: PreparedStudy, spec: KpiSpec) -> KpiPayload:
     )
 
 
-def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEvidence:
+def _prepare_kpi(
+    db: Session, actor: Principal, spec: KpiSpec, cohorts: CohortCache | None = None
+) -> ArtifactEvidence:
     workspace_id = active_workspace(actor).id
     query = (
         spec.query.model_copy(update={"sort_response_id": None})
@@ -261,7 +265,12 @@ def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEviden
         else spec.query
     )
     study, cohort = build_prepared_study_and_cohort(
-        db, actor, query, by_treatment=spec.by_treatment, whole_cohort=spec.by_treatment
+        db,
+        actor,
+        query,
+        by_treatment=spec.by_treatment,
+        whole_cohort=spec.by_treatment,
+        cohorts=cohorts,
     )
     payload = kpi_payload(study, spec)
     pinned = pinned_cells(study, cohort, {spec.response_id})
@@ -288,6 +297,7 @@ def prepare_artifact(
     spec: TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec,
     *,
     expected_capture: CompareCapture | None = None,
+    cohorts: CohortCache | None = None,
 ) -> PreparedArtifact: ...
 
 
@@ -298,6 +308,7 @@ def prepare_artifact(
     spec: ArtifactSpec,
     *,
     expected_capture: CompareCapture | None = None,
+    cohorts: CohortCache | None = None,
 ) -> PreparedArtifact | LoadedEffectsArtifact: ...
 
 
@@ -307,6 +318,7 @@ def prepare_artifact(
     spec: ArtifactSpec,
     *,
     expected_capture: CompareCapture | None = None,
+    cohorts: CohortCache | None = None,
 ) -> PreparedArtifact | LoadedEffectsArtifact:
     """Prepare artifact evidence in the caller's snapshot, deferring Effects fitting.
 
@@ -323,9 +335,9 @@ def prepare_artifact(
         case TimeseriesSpec():
             evidence = prepare_timeseries(db, actor, spec, expected_capture)
         case ResponseTableSpec():
-            evidence = _prepare_response_table(db, actor, spec)
+            evidence = _prepare_response_table(db, actor, spec, cohorts)
         case KpiSpec():
-            evidence = _prepare_kpi(db, actor, spec)
+            evidence = _prepare_kpi(db, actor, spec, cohorts)
         case MarkdownSpec():
             evidence = prepare_markdown(db, actor, spec)
         case EffectsSpec():

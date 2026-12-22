@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import require_auth
 from app.main import app
 from app.models.domain import Artifact, Board
-from app.services import starter_templates
+from app.services import scientific_queries, starter_templates
 from tests.artifact_fixtures import (
     _board,
     _comparison_bindings,
@@ -154,6 +154,25 @@ def test_a_foreign_binding_leaves_no_partial_board_or_artifact(artifact_study):
     assert foreign_response.status_code == 422, foreign_response.text
     assert foreign_response.json()["detail"]["code"] == "artifact_response_not_selected"
     assert _counts(artifact_study.engine) == before
+
+
+def test_review_table_and_indicator_read_the_cohort_once_per_snapshot(artifact_study, monkeypatch):
+    reads = []
+    prepare = scientific_queries.prepare_cohort
+
+    def counted(*args, **kwargs):
+        cohort = prepare(*args, **kwargs)
+        reads.append(cohort.experiment_id)
+        return cohort
+
+    monkeypatch.setattr(scientific_queries, "prepare_cohort", counted)
+    bindings = _review_bindings(artifact_study)
+    preview = _preview(artifact_study, REVIEW, bindings)
+    assert preview.status_code == 200, preview.text
+    assert reads == [artifact_study.experiment_id]
+    created = _instantiate(artifact_study, REVIEW, bindings)
+    assert created.status_code == 201, created.text
+    assert reads == [artifact_study.experiment_id, artifact_study.experiment_id]
 
 
 def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):

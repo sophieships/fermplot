@@ -71,6 +71,8 @@ from app.services.series_queries import (
     resolve_series_scope,
 )
 
+type CohortCache = dict[tuple[UUID, UUID, str, bool], PreparedStudy]
+
 
 class QueryRefused(Refusal):
     """One typed query exceeded a ceiling; the whole operation is refused."""
@@ -369,16 +371,24 @@ def _read_prepared_and_cohort(
     *,
     by_treatment: bool = False,
     whole_cohort: bool = False,
+    cohorts: CohortCache | None = None,
 ) -> tuple[PreparedStudy, PreparedStudy]:
     try:
         workspace_id = active_workspace(actor).id
-        cohort = prepare_cohort(
-            db,
+        selection = _prepared_selection(query)
+        key = (
             workspace_id,
             query.experiment_id,
-            _prepared_selection(query),
-            require_complete=whole_cohort,
+            selection.model_dump_json(exclude_unset=True),
+            whole_cohort,
         )
+        cohort = cohorts.get(key) if cohorts is not None else None
+        if cohort is None:
+            cohort = prepare_cohort(
+                db, workspace_id, query.experiment_id, selection, require_complete=whole_cohort
+            )
+            if cohorts is not None:
+                cohorts[key] = cohort
         positions = None
         if by_treatment:
             factor = FactorDefinition
@@ -658,6 +668,7 @@ def build_prepared_study_and_cohort(
     *,
     by_treatment: bool = False,
     whole_cohort: bool = False,
+    cohorts: CohortCache | None = None,
 ) -> tuple[PreparedStudy, PreparedStudy]:
     """Read a prepared matrix projection and every candidate run it was filtered from.
 
@@ -668,7 +679,7 @@ def build_prepared_study_and_cohort(
     if refusals:
         raise QueryRefused(refusals)
     prepared, cohort = _read_prepared_and_cohort(
-        db, actor, query, by_treatment=by_treatment, whole_cohort=whole_cohort
+        db, actor, query, by_treatment=by_treatment, whole_cohort=whole_cohort, cohorts=cohorts
     )
     if cohort_refusals := _cohort_refusals(prepared):
         raise QueryRefused(cohort_refusals)
