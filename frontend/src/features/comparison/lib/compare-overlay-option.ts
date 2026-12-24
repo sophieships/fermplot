@@ -344,7 +344,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           const color = panelSlotColor(entry.slot, theme);
           const dash = overlayMetricDash(metricOrder.get(panel.code) ?? 0);
           const width = overlayRunLineWidth(entry.dash);
-          return dimSeries<LineSeriesOption>(
+          return dimSeries(
             {
               ...baseSeries(),
               name: `${entry.seriesName} — ${panel.name}`,
