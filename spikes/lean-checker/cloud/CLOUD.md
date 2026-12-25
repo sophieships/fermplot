@@ -52,6 +52,29 @@ All three inputs map to the same binary64 code even when rounded only once. Exac
 
 On the combined revision, Linux and macOS agreed on three settings at nine widths each. For every setting, the center and zero-width check passed. All eight positive-width checks reported violations. Keep physical and stored-row findings separate when evaluating support policy.
 
+## A false detection with eight observations in case 43
+
+[The contrast check](factor_contrast.py) uses two differences to eliminate the slope of B in an additive fit. Use the backend environment of either the baseline or combined candidate.
+
+```sh
+PYTHONPATH="$APP/backend" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/factor_contrast.py"
+```
+
+Repeat each row for C equal to −1 and +1. Set all four factors to numeric. Use the model selected by the application.
+
+| A | B | D | Reading |
+| ---: | ---: | ---: | ---: |
+| 0.7 | 0.70 | −1 | 0 |
+| 0.7 | 0.71 | +1 | 1 |
+| 0.9 | 0.92 | −1 | 2 |
+| 0.9 | 0.90 | +1 | 0 |
+
+At fixed A and C, changing D gives two reading differences, 1 and −2. Let u and v denote the corresponding changes in B. The D contrast is (v + 2u) / (v − u). The entered decimals give u = 0.01 and v = −0.02, so the contrast is zero. The stored B codes give exactly −1/2456508887656634.
+
+For the reference and combined revisions on Linux x86-64 and macOS arm64, the term and contrast both report detection, with a term p-value of zero. The estimate is about −4.07 × 10⁻¹⁶. The readings are exact integers. The result follows from the stored level codes, even with exact arithmetic on those codes.
+
+With B set to 0, 0.125, 1 and 0.75 in row order, the changes still cancel but the codes are exactly representable. Both revisions give a zero contrast and a term p-value of one. On each design, adding either +2⁻²⁴ or −2⁻²⁴ to the D = +1 readings preserves the corresponding genuine detection. These six checks isolate the mechanism in this example. They do not establish how often it occurs.
+
 ## Case catalog
 
 The catalog preserves the original 64 identifiers. Use it to look up a case. An entry here does not indicate that a job is pending or that its result has been reproduced.
