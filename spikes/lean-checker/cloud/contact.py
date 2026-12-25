@@ -12,10 +12,9 @@ from app.services.effects.fit import (
     coded_value,
     fit_study_effects,
 )
-from support_repro import Oracle
+from support_oracle import LIMIT, Oracle
 
 LEVELS = ("1000000", "1000000.000001", "1000001", "1000001")
-LIMIT = Fraction(1_000_000_001, 1_000_000_000)
 POINTS = (
     "1000000.0000010000000005",
     "1000000.00000100000000050000049",

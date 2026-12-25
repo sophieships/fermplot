@@ -41,19 +41,22 @@ from app.services.effects.fit.ols_certify import prediction_covariance_error_bou
 from app.services.effects.fit.predictions import FittedRegion
 from app.services.exact_design import adjugate, integer_rows
 
-LIMIT = 1 + F(1, 10**9)
+from support_oracle import LIMIT, Oracle
+
 HIDDEN = "hidden_extrapolation"
 OFFSETS = (-1e-6, -1e-7, -1e-8, -3e-9, 5e-9, 1e-8, 1e-7, 1e-6)
 RESPONSE = ResponseEffects.model_construct(response_id=UUID(int=1), inputs_digest="0" * 64)
 
 
 # Shipped computation
-def fit(points, model="main_effects", number=False, blocks=None):
+def fit(points, model="main_effects", number=False, blocks=None, *, readings=None):
     predictions.FittedRegion = FittedRegion  # Undo install() for each new fit.
     names = "ABCDEF"[: len(points[0])]
+    if readings is None:
+        readings = (i * 7 % 5 for i in range(len(points)))
     units = [
-        StudyUnit(f"{i:03d}", blocks and blocks[i], dict(zip(names, p)), [float(i * 7 % 5)], True)
-        for i, p in enumerate(points)
+        StudyUnit(f"{i:03d}", blocks and blocks[i], dict(zip(names, p)), [float(y)], True)
+        for i, (p, y) in enumerate(zip(points, readings, strict=True))
     ]
     settings = {"test_level": 0.05, "power": 0.8, "declared_numeric": names}
     if not number:
@@ -72,31 +75,6 @@ def by_natural(predictor, point):
 
 def status(predictor, values):
     return predictor.predict(dict(zip(predictor.design.factors, values)))["support"]["status"]
-
-
-# Rational oracle, using no shipped arithmetic
-class Oracle:
-    def __init__(self, x):
-        rows = [[F(v) for v in r] for r in x.tolist()]
-        p = range(len(rows[0]))
-        self.gram = [[sum(r[i] * r[j] for r in rows) for j in p] for i in p]
-        self.h = [self.leverage(r) for r in rows]
-        self.top = max(self.h)
-
-    def leverage(self, row):
-        row = [F(v) for v in row]
-        a = [g + [v] for g, v in zip(self.gram, row)]
-        for i in range(len(a)):
-            k = next(r for r in range(i, len(a)) if a[r][i])
-            a[i], a[k] = a[k], a[i]
-            a[i] = [v / a[i][i] for v in a[i]]
-            for r in range(len(a)):
-                if r != i and a[r][i]:
-                    a[r] = [v - a[r][i] * w for v, w in zip(a[r], a[i])]
-        return sum(v * r[-1] for v, r in zip(row, a))
-
-    def hidden(self, row):
-        return self.leverage(row) > self.top * LIMIT
 
 
 def stored(fit_, row):

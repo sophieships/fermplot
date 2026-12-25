@@ -13,7 +13,7 @@ Contract, proved in SupportMain.lean for every input text:
   A fitted row is within at every slack >= 0 if ‖UᵀXᵀXU − I‖∞ <= k <= 10⁻⁸  (checkSupport_tested).
 
 Finite sample, checked here. The compiled program gives the expected word on the listed inputs.
-  truth()  support_repro.Oracle eliminates on XᵀX in rational arithmetic and never sees U or k.
+  truth()  support_oracle.Oracle eliminates on XᵀX in rational arithmetic and never sees U or k.
            Every expected within or beyond must equal it.
   model()  a Python copy of the Lean rule. It is the only source of an expected unresolved.
 The counts of resolved near-boundary rows describe these designs and this machine's QR.
@@ -36,8 +36,9 @@ HERE = Path(__file__).resolve().parent
 
 from check_covariance import PM, QUAD, cases, collinear, designs, form, shipped, tr  # noqa: E402
 from replay_covariance import CAP, agree, below, require, tokens  # noqa: E402
+from support_oracle import Oracle  # noqa: E402
 from support_repro import (  # noqa: E402
-    CASES, HIDDEN, Oracle, Refusal, by_natural, fit, pairs, prediction_covariance_error_bound,
+    CASES, HIDDEN, Refusal, by_natural, fit, pairs, prediction_covariance_error_bound,
     standard,
 )
 

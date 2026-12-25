@@ -94,6 +94,27 @@ On the combined revision, the two local platforms each checked 56 fits, 5,580 po
 
 [measure_support.py](measure_support.py) uses three full quadratic sizes with nominal and measured levels. It reports the median of three first predictions and three first equipment checks using a fresh predictor for each, with fitting excluded. It also reports the mean time and ordered labels for 120 queries on a warmed predictor per design. Compare labels at fixed seeds before comparing timings. Use the same hardware, backend dependencies and single-thread controls on both checkouts. The command is a diagnostic and has no time threshold.
 
+## Repeat the optimizer searches from case 63
+
+[replay_searches.py](replay_searches.py) generates the inputs from a fixed seed. It runs the optimizer, checks the returned coordinates against the fitted ranges and computes leverage by rational elimination on the stored rows. The boundary flag uses the lower threshold of 1 − 10⁻⁹. Support uses the upper threshold of 1 + 10⁻⁹. Record and compare on the same host with the same numerical libraries.
+
+```sh
+record=$(mktemp)
+PYTHONPATH="$PWD/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/replay_searches.py" --record "$record"
+PYTHONPATH="$APP/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/replay_searches.py" --compare "$record"
+```
+
+The two runs on each platform accepted the same 299 of 318 synthetic designs. Each accepted fit supplied one minimization and one maximization. The script checks the completed search set and fails the comparison if a flag is wrong or a chosen point lies outside support.
+
+| Platform | Baseline wrong flags | Baseline outside | Combined wrong flags | Combined outside | Changed settings | Worse estimates |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| macOS arm64 | 86 | 0 | 0 | 0 | 93 | 6 |
+| Linux x86-64 | 59 | 1 | 0 | 0 | 113 | 13 |
+
+The last two columns compare both coordinates on the combined fit. A worse estimate means a lower predicted value for a maximum or a higher one for a minimum. Every worse pair differed by less than 10⁻⁹ in normalized objective units and lacked a covariance error bound. One of the Linux baseline choices was outside support.
+
+For example, minimizing on the macOS sample `slope 2^18, design 3` changed the estimate from 26.44448 to 44.69443. Both points were supported. The normalized difference was about 2.24 × 10⁻¹¹, within the [documented tie tolerance](../../../docs/contracts/study-effects.md#response-surfaces-predictions-and-confirmation-runs). A correct boundary flag alone cannot establish the quality of the chosen setting. These deliberately ill-conditioned samples give no estimate of how often such ties occur.
+
 ## Case catalog
 
 The catalog preserves the original 64 identifiers. Use it to look up a case. An entry here does not indicate that a job is pending or that its result has been reproduced.
