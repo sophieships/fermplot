@@ -74,6 +74,21 @@ def test_mean_specific_consumption_carries_bounds_and_a_common_display_value():
     assert (result.bounds.lower, result.bounds.upper) == pytest.approx((1.9999, 2.0))
 
 
+def test_mean_specific_rate_keeps_its_scalar_when_a_censored_interior_assay_has_no_effect():
+    inputs = {
+        "volume": [(0, 1), (1, 1), (2, 1.2)],
+        "biomass": [(0, 1), (1, 2), (2, 4)],
+        "species": [
+            (0, 5),
+            Observation("interior", ACQUISITION, "good", 0.1, 1, censoring="left"),
+            (2, 1),
+        ],
+    }
+    result = _evaluate("mean_specific_rate:v1", inputs, direction="consumption")
+    assert _value(result) == pytest.approx((5 - 1.2) / 4.9)
+    assert result.bounds is None
+
+
 def test_fitted_specific_rate_reads_exposure_at_species_observations():
     inputs = {
         "volume": [(0, 1), (3, 1)],
@@ -335,3 +350,47 @@ def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
     )
     assert result.unit == "pmol/cell/day"
     assert result.value == pytest.approx(0.366348, abs=0.00001)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("method", "per_gram_hour"),
+    [
+        # Exposure is 0, 36 and 108 (10^9 cells·h). Consumption is 0, 2 and 4.9 to 5 g.
+        ("mean_specific_rate:v1", (4.9 / 108, 5 / 108)),
+        ("specific_rate:v1", (270 / 6048, 276 / 6048)),
+    ],
+)
+@pytest.mark.parametrize(("formula", "grams_per_mole"), [(None, 1), ("C6H12O6", 180.156)])
+def test_viable_cell_consumption_bounds_use_the_reporting_unit(
+    method, per_gram_hour, formula, grams_per_mole
+):
+    inputs = {
+        "biomass": run_input([(0, 1), (24, 2), (48, 4)]),
+        "species": run_input(
+            [
+                (0, 5),
+                (24, 3),
+                Observation("residual", ACQUISITION, "good", 0.1, 48, censoring="left"),
+            ]
+        ),
+    }
+    spec = balance_spec(method, inputs, gap=24, direction="consumption")
+    spec.inputs["species"] = spec.inputs["species"].model_copy(update={"metric_id": OTHER_RUN})
+    facts, channels = vessel_facts(RUN, UNIT, [(0, 1), (24, 1), (48, 1)])
+    identities = {
+        UNIT: MetricIdentity("concentration", "viable_cells", canonical_symbol="10^6 cells/mL"),
+        OTHER_RUN: MetricIdentity("concentration", "glucose"),
+    }
+    glucose = SpeciesIdentity(Formula({"C": 6, "H": 12, "O": 6}) if formula else None, "yes")
+    result = evaluate_balance_spec(
+        spec, inputs, identities, {"glucose": glucose}, facts=facts, channels=channels
+    )
+    assert (result.outcome, result.unit) == (
+        "bounded",
+        "pmol/cell/day" if formula else "pg/cell/day",
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
+        tuple(rate / 1e9 * 24e12 / grams_per_mole for rate in per_gram_hour)
+    )

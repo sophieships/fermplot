@@ -7,7 +7,6 @@ reduces admitted observations and turns balance refusals into no-result reasons 
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import cast
@@ -33,7 +32,7 @@ from app.services.balance.evaluator.results import (
     account_for_record,
     refused,
 )
-from app.services.balance.evaluator.specific_rates import specific_rate_scale
+from app.services.balance.evaluator.specific_rates import convert_rate, specific_rate_scale
 from app.services.balance.kernel import (
     Channel,
     ReactorRecord,
@@ -271,12 +270,7 @@ def evaluate_amount(
         reducer = definition.reduce
         assert reducer is not None
         reduced = reducer(given, *admitted.bounds, parameters)
-        if isinstance(reduced, BalanceReduction) and reduced.value is not None and unit is not None:
-            value = reduced.value * scale
-            if not math.isfinite(value):
-                return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
-            return replace(reduced, value=value)
-        return reduced
+        return reduced if unit is None else convert_rate(reduced, scale)
 
     if admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
@@ -287,6 +281,7 @@ def evaluate_amount(
             names.get(censored_role, censored_role),
             admitted.censored_assays,
             reduce,
+            rate_scale=scale,
         )
     else:
         reduced = reduce(record)

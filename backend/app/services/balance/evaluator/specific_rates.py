@@ -1,6 +1,7 @@
 """Reduce the reactor's specific rate terms to scalar responses."""
 
 import math
+from dataclasses import replace
 
 from app.core.composition import molar_mass
 from app.db.seeds.cell_units import (
@@ -39,6 +40,16 @@ def specific_rate_scale(unit: CellSpecificUnit | None, numerator: SpeciesIdentit
         return float(_PICOGRAMS_PER_CELL_DAY)
     assert numerator is not None and numerator.formula is not None
     return float(_PICOMOLES_PER_CELL_DAY) / molar_mass(numerator.formula)
+
+
+def convert_rate(reduced: BalanceReduction | Refusal, scale: float) -> BalanceReduction | Refusal:
+    """Express a rate in its reporting unit, refusing one that leaves the number range."""
+    if isinstance(reduced, Refusal) or reduced.value is None:
+        return reduced
+    value = reduced.value * scale
+    if not math.isfinite(value):
+        return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
+    return replace(reduced, value=value)
 
 
 def reduce_viable_cell_integrals(
@@ -90,7 +101,7 @@ def reduce_specific_rate(
     check_consumption = direction < 0 and require_positive_consumption
     net = terms.formation.values
     times = terms.formation.times_hours
-    if check_consumption and net[-1] >= 0:
+    if check_consumption and terms.net_formation_g >= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     reason = None
     outcome = Outcome.VALUE
@@ -102,7 +113,7 @@ def reduce_specific_rate(
         reduced = fit.finish()
         value, outcome, reason = reduced.value, reduced.outcome, reduced.reason
     else:
-        value = direction * net[-1] / terms.exposure[-1]
+        value = direction * terms.net_formation_g / terms.exposure[-1]
     if check_consumption and value is not None and value <= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     if value is not None and not math.isfinite(value):

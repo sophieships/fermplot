@@ -32,6 +32,7 @@ class SpecificRateTerms:
     """Paired cumulative exposure and species formation on their common observation span."""
 
     formation: Series
+    net_formation_g: float
     exposure: tuple[float, ...]
     species_observations: frozenset[float]
     opening: OpeningAmountEvidence | None
@@ -162,10 +163,14 @@ def specific_rate_terms(
             balance = numerator.balance(left, right, (), opening if left == start else None)
             assert balance.net_formation_g is not None
             steps.append(balance.net_formation_g)
+        # The summed steps read every interior assay twice, and rounding keeps the two from
+        # cancelling. The window's own balance reads only the assays its answer depends on.
+        net = numerator.balance(start, end, (), opening).net_formation_g
+        assert net is not None
     except BalanceRefused as refused:
         return refused.refusal
     amounts = tuple(accumulate(steps, initial=0.0))
-    if not all(map(math.isfinite, amounts)):
+    if not all(map(math.isfinite, (*amounts, net))):
         return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
     assert balance is not None
-    return SpecificRateTerms(Series(times, amounts), exposure, fit_times, opening, balance)
+    return SpecificRateTerms(Series(times, amounts), net, exposure, fit_times, opening, balance)
