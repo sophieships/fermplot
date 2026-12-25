@@ -75,6 +75,12 @@ For the reference and combined revisions on Linux x86-64 and macOS arm64, the te
 
 With B set to 0, 0.125, 1 and 0.75 in row order, the changes still cancel but the codes are exactly representable. Both revisions give a zero contrast and a term p-value of one. On each design, adding either +2⁻²⁴ or −2⁻²⁴ to the D = +1 readings preserves the corresponding genuine detection. These six checks isolate the mechanism in this example. They do not establish how often it occurs.
 
+## A distinct decimal that shares a fitted code in case 63
+
+The last two records from [contact.py](contact.py) use levels 20, 20.00000000573765, 21 and 21. The second level and a different input, `20.000000005737650049`, both map to `-0x1.ffffff9d6d8c6p-1`. The typed query exceeds the physical leverage limit by a relative 1.60801635 × 10⁻⁸. The stored query equals the fitted row. Its relative excess is −9.99999999 × 10⁻¹⁰. Both platforms label the stored row tested.
+
+With the combined candidate, the macOS arm64 run passed the zero-width check and found a violation for the different input at half-width 10⁻¹⁸. The local Linux x86-64 run withheld both as `covariance_unresolved`. Record the covariance check on every run. An exact comparison after coding cannot recover the original decimal distinction.
+
 ## Case catalog
 
 The catalog preserves the original 64 identifiers. Use it to look up a case. An entry here does not indicate that a job is pending or that its result has been reproduced.

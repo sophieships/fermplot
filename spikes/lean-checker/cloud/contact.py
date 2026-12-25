@@ -24,9 +24,9 @@ POINTS = (
 WIDTHS = ("0", "1e-6", "1e-8", "1e-9", "1e-10", "1e-11", "1e-12", "1e-13", "1e-15")
 
 
-def physical_excess(x):
+def physical_excess(x, levels=LEVELS):
     """Compute leverage by interpolating three independent level means."""
-    nodes = tuple(map(Fraction, LEVELS[:3]))
+    nodes = tuple(map(Fraction, levels[:3]))
     weights = [prod((x - y) / (t - y) for y in nodes if y != t) for t in nodes]
     # The last mean has two observations. Each singleton has leverage one.
     h = weights[0] ** 2 + weights[1] ** 2 + weights[2] ** 2 / 2
@@ -52,9 +52,7 @@ def rounded_boundary():
     return sent
 
 
-def main():
-    if rounded_boundary() != POINTS[-1]:
-        raise AssertionError("the generated input has changed")
+def check_points(levels, points, widths):
     units = [
         StudyUnit(
             str(i),
@@ -62,9 +60,9 @@ def main():
             {"A": v},
             [float((7 * i) % 5)],
             True,
-            center=v not in (LEVELS[0], LEVELS[-1]),
+            center=v not in (levels[0], levels[-1]),
         )
-        for i, v in enumerate(LEVELS)
+        for i, v in enumerate(levels)
     ]
     result = fit_study_effects(
         units,
@@ -79,28 +77,33 @@ def main():
     coding = p.design.coding["A"]
     stored = Oracle(p.fit.x)
     rows = set()
-    for point in POINTS:
+    for point in points:
         x = Fraction(point)
-        exact = physical_excess(x)
+        exact = physical_excess(x, levels)
         code = coded_value(coding, Decimal(point))
         once = float((x - Fraction(coding.center)) / Fraction(coding.half_range))
         row = p.design.row({0: code})
         rows.add(tuple(row.tolist()))
         excess = stored.leverage(row) / (stored.top * LIMIT) - 1
-        if code != once or (exact > 0) != (point == POINTS[-1]) or excess >= 0:
+        if code != once or (exact > 0) != (point == points[-1]) or excess >= 0:
             raise AssertionError(f"unexpected rounding or reference sign at {point}")
         checks = {}
-        for width in WIDTHS:
+        center_reason = None
+        for width in widths:
             width = format(Decimal(width), "f")
             answer = check_equipment_setting(
                 p, [], {"A": point}, half_widths={"A": width}
             )
+            if width == "0":
+                center_reason = answer["center"]["reason"]
             checks[width] = [answer["center"]["status"], answer["tolerance"]["status"]]
         print(
             json.dumps(
                 {
                     "point": point,
                     "binary64": code.hex(),
+                    "stored_label": p.predict({"A": code})["support"]["status"],
+                    "zero_width_reason": center_reason,
                     "physical_excess": float(exact),
                     "stored_excess": float(excess),
                     "center_and_tolerance": checks,
@@ -112,4 +115,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if rounded_boundary() != POINTS[-1]:
+        raise AssertionError("the generated input has changed")
+    check_points(LEVELS, POINTS, WIDTHS)
+    coincident = ("20", "20.00000000573765", "21", "21")
+    check_points(coincident, (coincident[1], "20.000000005737650049"), ("0", "1e-18"))
