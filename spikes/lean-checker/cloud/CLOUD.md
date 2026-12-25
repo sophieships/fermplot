@@ -1,0 +1,96 @@
+# Numerical verification index
+
+**For a checkout with PR #1008, compare the combined candidate. For the original application, use the standalone candidate.** Both contain the same support correction. Applying both would duplicate it. These are review branches. Keep existing assignments, patches, holds and review decisions intact.
+
+The [measurements and reproduction record](../../../docs/evidence/2026-12-25-effects-verification.md) distinguishes the results on two platforms. The [checker guide](../README.md) states exactly what Lean proves. To reproduce the key result without installing Lean, use [challenge.py](challenge.py) with the backend environment.
+
+## Git revisions
+
+Use revision `2837f1d9ca714b1f879e0e366c5d89dc1abc00c9` for reference results. Record the actual parent and head when testing a different revision.
+
+| Contents | Git branch | Exact commit |
+| --- | --- | --- |
+| Baseline and all 112 Lean sources | research/20261224-verified-checker | `7eedcf87376731f4c8a87a5919588547817ab7cc` |
+| Standalone support correction, independent model 39 and split-plot 37 | research/20261224-support-candidate | `f3d29667fba3f95466aa705c727fcd30e121771e` |
+| Equivalence change alone, independent model 39 and split-plot 38 | PR #1008 at measurement | `5e7fc1edd72413480ec8db0629362278fc2004d2` |
+| Support after the equivalence change, independent model 40 and split-plot 38 | research/20261225-support-after-1008 | `c14e564dbdcd646721424c745ba1f1ab36ab5767` |
+
+The combined commit has the measured PR head as its only parent. The independent changes conflict in model.py, the independent read fixture and the study-effects contract. Check the current parent before applying an incremental diff. Additional residual or split-plot changes need a fresh version and digest review. Do not commit a digest produced by a different set of rules.
+
+## Compare the two boxes
+
+Use separate clean copies. The following commands leave the current branch and any open work untouched. The project copy containing this file supplies the checker. Its application tree is the reference version. Set APP to the root of the candidate checkout.
+
+```sh
+# Start at the root of the checkout containing this index.
+KIT="$PWD/spikes/lean-checker"
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+make -C "$APP" backend-env
+PYTHONPATH="$PWD/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/challenge.py"
+PYTHONPATH="$APP/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/challenge.py" --candidate
+```
+
+The first call records the actual baseline. Platform differences are expected. The second requires both disputed rows to be outside support, both direct interval checks to fail and an interior box to pass. When the covariance bound is unavailable, the public result must be unresolved for that reason. The script records this separately from the named prediction and the direct box test.
+
+## Case catalog
+
+The catalog preserves the original 64 identifiers. Use it to look up a case. An entry here does not indicate that a job is pending or that its result has been reproduced.
+
+| Cases | Coverage |
+| --- | --- |
+| [01–16](checks-01-16.md) | Sizing, equivalence, statistical decisions, display and grid behavior |
+| [17–32](checks-17-32.md) | Identifiability, regression, allocation, search and Lean extensions |
+| [33–48](checks-33-48.md) | Support, box comparisons, runtime, coding and residuals |
+| [49–64](checks-49-64.md) | Formal results, independent reproduction and combined checks |
+
+### Where to extend the current work
+
+- **33–38, 59, 62–64.** Compare point and box decisions against an independent calculation. Include a case just outside the threshold, multiple varying factors and a legitimate near-boundary interior control. Measure setup and search costs before considering adoption. Check the exact treatment of deficient or very wide matrices.
+- **39–42, 49.** Separate rounding before the fit from the geometry of the fitted model. Check that the pure-error and residual calculations use the same response vector and nested spaces. See [NestedRSS](../NestedRSS.lean) and [the independent calculation](../residual_oracle.py).
+- **13, 25, 28, 31, 32, 50.** Start from [WidthFloor](../WidthFloor.lean), [Press](../Press.lean), [GridRegret](../GridRegret.lean), [FitClearance](../FitClearance.lean), [Reparameterize](../Reparameterize.lean), [RowOrder](../RowOrder.lean) and [CornerMaximum](../CornerMaximum.lean). Check the connection between the theorem hypotheses and actual calls.
+- **57.** Validate extracted result folders with [the collector](collect_results.py). It checks the reported evidence structure. Independently reproduce the calculation before accepting its conclusion.
+
+### Evidence format
+
+Use synthetic inputs. Keep the original application and the comparison copy separate. Read the relevant specification in docs/contracts before interpreting a disagreement. An unresolved certificate cannot establish impossibility. A fitted-model inequality cannot establish a future observation.
+
+Put each report and its code in a directory named for the case, such as `33-point-correction`. Record a complete revision, actual commands, a control that detects an incorrect answer, assumptions and limits. Distinguish measured results from drafts. Leave `review` pending until another reviewer has reproduced the result. Record failures as well as successes.
+
+The statuses are `verified`, `discrepancy`, `inconclusive` and `blocked`. For executed cases use `tested = matched + mismatched`. Use this structure for result.json.
+
+```json
+{"id":"33","base":"<full Git SHA>","status":"inconclusive","claim":"<precise rule>","entrypoint":"<public function or theorem>","commands":[],"tested":0,"matched":0,"mismatched":0,"controls":{"run":0,"caught":0},"artifacts":[],"assumptions":[],"limitations":[],"review":"pending"}
+```
+
+Run these from the directory containing this file. The collector reads reports without executing their commands. It flags results from other revisions for separate review.
+
+```sh
+python3 -B -m unittest -q test_results
+python3 -I -B collect_results.py "$RESULTS" --json
+```
+
+## Common numerical fixtures
+
+Recompute the reference on each platform. For A–C use independent rows in listed order, numeric coding, raw response `(7*i) mod 5` indexed from zero, 0.05 test level and power 0.8. Use integer row labels padded to five digits. Inspect `effects/fit/{design,ols,ols_certify,predictions,equipment,equipment_bounds,optimum}.py` and `exact_design.py`. The explicit numeric path constructs StudyEffectsDesign and calls fit_effects_design. Recheck final decisions through named_prediction or check_equipment_setting where possible.
+
+For a full-rank design X and row x, let G = XᵀX and h(x) = xᵀG⁻¹x. The support threshold is the maximum h over training rows multiplied by **1000000001/1000000000**. Also apply the documented range, categorical and execution-block checks. Compare stored binary64 rows as exact fractions separately from the intended natural decimal values.
+
+Record the covariance gate independently. Its 10⁻⁸ cap applies to the factor and excludes stored training leverage and floating query evaluation. Machine-dependent failures on a constructed design do not estimate prevalence.
+
+### Fixture A — False rejection candidate
+
+One numeric factor with levels 0, 1, 1, 10000000 and a full quadratic. Query the training point 0. Repeat with 33554432 as the final level. A three-column fit with three distinct levels interpolates each level mean, so the singleton at 0 has leverage one.
+### Fixture B — False acceptance candidate
+
+Main effects on (A,B) = [(1,1048576),(2,2097150),(0,2),(4,4194304),(0,0),(-4,-4194304)]. Use the query strings -2.5 and -2621441.289692420592648498. Centers are zero and half ranges are 4 and 4194304. Check immediate floating neighbors, honest interior/exterior controls and all 720 row permutations if affordable.
+### Fixture C — Positive-width box
+
+Repeat the following ordered eight rows 16 times as independent units, in order. Use [(-4,-4194304),(-1,-1048577),(3,3145728),(-3,-3145726),(-3,-3145726),(0,1),(4,4194304),(3,3145729)]. Use main effects with A = 0.5 with zero width. B = 524290.287955870810267322 with half width 0.000000001. Determine the minimum and maximum leverage throughout by checking endpoints and the quadratic vertex.
+### Fixture D — Nested projections
+
+Iterate b, a, c in {0,1} in that order. b is the block, a and c are numeric factors. Use main effects and observations offset + (3b + 4a + 7c + j·a·c)/10. Form these in decimal before converting. Try (offset,j) = (5000,0) and (10000,2).
+
+Compare decimal and binary interpretations. For a fixed response and nested model spaces, pure-error sum of squares cannot exceed residual sum of squares.
+### Fixture E — Decimal midpoint
+
+Use midpoint 0, half range 3 and natural input string 1.00000000000000002775557561562791351059. Compare the exact fraction rounded once to binary64 with decimal division at precision 28 followed by binary64 conversion. Verify whether callers admit the input and whether the final decision changes.
