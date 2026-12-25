@@ -84,8 +84,10 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _FIXED,
         _EFFECTS,
         "tost_interval",
-        1,
-        "Use a 1 − 2α interval at the pinned test level for two one-sided tests.",
+        2,
+        "Use a 1 − 2α interval at the pinned test level for two one-sided tests."
+        " With zero standard error, a change equal to a margin at the precision of the recorded"
+        " decimals is not shown equivalent.",
         "tests/test_study_effects_reference.py::test_equivalence_matches_the_reference",
         schema_paths=("EffectsFit.equivalence.result.interval_level",),
     ),
