@@ -22,13 +22,13 @@ box-run: .build/BoxVerify.olean
 	$(LEAN) --run BoxMain.lean "$(PROBLEM)" "$(CERT)"
 
 box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
-	leanchecker -v Bernstein Degree Tensor BoxModel BoxCover BoxDecision BoxVerify BoxMain BoxTranslation
+	leanchecker -v Bernstein Degree Tensor BoxModel SupportGap BoxCover BoxDecision BoxVerify BoxMain BoxTranslation
 	$(LEAN) BoxAudit.lean
 	$(LEAN) BoxTests.lean
 
-gap-check: .build/SupportGap.olean
+gap-check: .build/GapVerify.olean
 	$(LEAN) -o .build/GapAudit.olean GapAudit.lean
-	leanchecker -v SupportGap GapAudit
+	leanchecker -v SupportGap GapVerify GapAudit
 	$(LEAN) GapTests.lean
 
 .build/Checker.olean .build/Linear.olean: .build/Bounds.olean
@@ -43,11 +43,12 @@ gap-check: .build/SupportGap.olean
 .build/BoxModel.olean: .build/Tensor.olean
 .build/Degree.olean: .build/Surface.olean .build/Bernstein.olean
 .build/Tensor.olean: .build/Degree.olean
-.build/BoxCover.olean: .build/Tensor.olean .build/BoxModel.olean
+.build/SupportGap.olean: .build/BoxModel.olean
+.build/BoxCover.olean: .build/SupportGap.olean
 .build/BoxDecision.olean: .build/BoxCover.olean
 .build/BoxMain.olean: .build/BoxVerify.olean
 .build/BoxVerify.olean: .build/BoxDecision.olean .build/StudyInput.olean
-.build/SupportGap.olean: .build/BoxVerify.olean
+.build/GapVerify.olean: .build/BoxVerify.olean
 .build/Binary64.olean .build/Quantile.olean: .build/Bounds.olean
 .build/Live.olean: .build/BoxVerify.olean .build/Quantile.olean .build/Binary64.olean
 .build/BoxTranslation.olean: .build/BoxDecision.olean
@@ -56,7 +57,7 @@ gap-check: .build/SupportGap.olean
 	@mkdir -p .build
 	$(LEAN) -o $@ $<
 
-COMMON := Bounds Checker Input Linear Gram Fit Surface StudyInput Bernstein Degree Tensor BoxModel BoxCover BoxDecision BoxVerify
+COMMON := Bounds Checker Input Linear Gram Fit Surface StudyInput Bernstein Degree Tensor BoxModel SupportGap BoxCover BoxDecision BoxVerify
 .build/%.o: .build/%.olean
 	$(LEAN) -c .build/$*.c $*.lean
 	leanc -O2 -c -o $@ .build/$*.c

@@ -174,10 +174,13 @@ def fallback_faults():
         changed = deepcopy(record)
         changed["result"]["result"][key][field] = value
         check(name,packet(changed),"withheld mismatch")
-    check("missing child",(raw,receipt,cert.rsplit(" ",1)[0]),"reject")
-    check("producer exhausted",packet(record,budget=0),"withheld incomplete")
     other, _, candidate = packet(capture("edges"))
     check("valid reused splits",(raw,receipt,raw + candidate[len(other):]),"fallback")
+    check("algebraic support without splits",packet(record,budget=0),"fallback")
+    record = capture("saddle-wide")
+    raw, receipt, cert = packet(record)
+    check("missing child",(raw,receipt,cert.rsplit(" ",1)[0]),"reject")
+    check("producer exhausted",packet(record,budget=0),"withheld incomplete")
     _, rows, box = observed(record, inputs(record)[0])
     small = [(mid-Q(1,1000), mid+Q(1,1000)) for lo,hi in box for mid in [(lo+hi)/2]]
     s = record["source"]
@@ -215,7 +218,7 @@ if __name__ == "__main__":
     compare("zero-limit","pass","verified")
     compare("large-limit","pass","verified")
     compare("double-round","pass","withheld mismatch")
-    compare("skew","budget_exhausted","withheld incomplete")
+    compare("skew","budget_exhausted","fallback")
     for case in ["curved","saddle","saddle-wide"]:
         compare(case,"budget_exhausted","fallback")
     compare("curved-low","budget_exhausted","withheld uncleared")

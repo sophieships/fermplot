@@ -1,5 +1,5 @@
 import Lean
-import SupportGap
+import GapVerify
 
 open Std Lean.Grind Spike Spike.Linear
 

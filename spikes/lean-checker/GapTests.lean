@@ -1,4 +1,4 @@
-import SupportGap
+import GapVerify
 open Spike Spike.Linear
 
 private def cube : Box := ⟨⟨-1, 1⟩, ⟨-1, 1⟩, ⟨-1, 1⟩⟩
@@ -36,10 +36,14 @@ private def skewed : IO Unit := do
   test "one-sided box" (raw.replace box "0 1/10 -1/10 0 0 1/20") model bound true
   test "single setting" (raw.replace box "0 0 0 0 0 0") model bound true
 
-  -- The coefficient test cannot use this argument, so its answer stays incomplete.
   for plan in ["leaf", "split A 0 split B 0 leaf leaf split B 0 leaf leaf"] do
     let got := verifyBox raw (raw ++ model ++ "cover " ++ plan)
-    unless got = .incomplete do throw (IO.userError s!"equipment cover: got {got.output.1}")
+    unless got = .accept do throw (IO.userError s!"equipment cover: got {got.output.1}")
+  let close := raw.replace "upper 11 2 2" "upper 10 2 2"
+  unless verifyBox close (close ++ model ++ "cover leaf") = .incomplete do
+    throw (IO.userError "support alone cannot prove a strict margin")
+  unless verifyBox close (close ++ model ++ "point 0 0 0") = .uncleared ⟨0,0,0⟩ do
+    throw (IO.userError "expected a failing margin at the supported center")
   let wide := raw.replace box "-1 1 -1 1 -1 1"
   test "wider box" wide model bound false
   unless verifyBox wide (wide ++ model ++ "point 1 1 1") = .unsupported ⟨1,1,1⟩ do
