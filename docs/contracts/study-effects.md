@@ -27,7 +27,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 39 and split-plot version 38 fit differences from a common reference. On the raw scale use the point in the range of contributing readings closest to zero, so subtracting a large reading cannot erase variation among small ones. Take differences before averaging grouped runs. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 40 and split-plot version 38 fit differences from a common reference. On the raw scale use the point in the range of contributing readings closest to zero, so subtracting a large reading cannot erase variation among small ones. Take differences before averaging grouped runs. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 On the log scale take natural logarithms of the represented readings and average within each unit at 50 decimal digits of precision. Round unit means to 40 fractional places to discard guard digits. Subtract the point in the range of these means closest to zero before converting differences to binary64. For example, readings 2 and 8 in one unit give the same fitted input as a single 4, even when both appear together in an otherwise constant fit.
 
@@ -150,7 +150,7 @@ Contact gives `not_shown_equivalent` with `p = 0.5`, the value of the one-sided 
 ## Response surfaces, predictions, and confirmation runs
 
 - **Canonical analysis:** for fitted full quadratics with `≥ 2` numeric factors, eigenvalues of the symmetric second-order matrix `B` classify the stationary point solving `2 B x = −b` as `maximum`, `minimum`, `saddle`, or `ridge`. Rank deficiency uses relative tolerance `10⁻⁹` or the centered response tolerance, following [NIST/SEMATECH Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm) and Golub & Van Loan, 4th ed., section 5.4.1.
-- **Supported region and prediction intervals:** for setting row `x` with leverage `h = x (XᵀX)⁻¹ xᵀ`, confidence intervals use `s √h`, two-sided prediction intervals for `m` new units use `s √(h + 1/m)`, and one-sided bounds use `s √(h + 1)`. Intervals follow Montgomery, Peck, and Vining, chapter 3. A setting is **supported** when inside fitted numeric ranges, present in fitted categorical combinations, and satisfying `h ≤ h_max (1 + 10⁻⁹)` (hidden extrapolation otherwise).
+- **Supported region and prediction intervals:** for setting row `x` with leverage `h = x (XᵀX)⁻¹ xᵀ`, confidence intervals use `s √h`, two-sided prediction intervals for `m` new units use `s √(h + 1/m)`, and one-sided bounds use `s √(h + 1)`. Intervals follow Montgomery, Peck, and Vining, chapter 3. A setting is **supported** when inside fitted numeric ranges, present in fitted categorical combinations, and satisfying `h ≤ h_max (1 + 10⁻⁹)` (hidden extrapolation otherwise). Integer arithmetic decides this comparison, and the search's boundary flag, from the binary64 model rows. The reported leverages are rounded separately.
 - **Optimum search:** for maximizing or minimizing full quadratics, SciPy SLSQP searches each fitted categorical combination within its numeric ranges and leverage bound. The method follows Kraft (1988), *A Software Package for Sequential Quadratic Programming*, DFVLR-FB 88-28. Starts include fitted design points, the box center and any supported stationary point off a ridge. Divide the linear and quadratic coefficients by the largest absolute coefficient, or one if all vanish. Among normalized objective values within `10⁻⁹ × max(1, |best|)` of the best, prefer smaller coded coordinates in factor order with tolerance `10⁻⁶`.
 - **Limit verdicts:** a single limit uses one-sided bounds for one new unit at the pinned confidence level. Ranges use the two-sided prediction interval. Strict containment passes. Bounds wholly outside the limits, including contact from outside, fail. Other cases are `unknown`. Block spread exceeding `s` emits `blocks_differ`.
 - **Execution blocks.** Search each named fitted block separately, fixing its indicator row for the objective, leverage, prediction interval and every limited response. The single unblocked search and an unblocked prediction with no block selected return `block = null`. The unblocked prediction includes the interval for one new run.
@@ -248,6 +248,12 @@ that crosses zero. Where the threshold comparison is uncertain, include both
 zero and every possible nonzero mean.
 
 Sum squared projection bounds through the inverse QR factor to bound leverage.
+Also certify the leverage limit in exact arithmetic on the stored model rows.
+For a row box with midpoint c, radius r and inverse Gram matrix H, use the
+upper bound cᵀHc + 2rᵀ|Hc| + rᵀ|H|r. It follows by expanding the quadratic
+and bounding each term over the row intervals. If this check is inconclusive,
+keep subdividing within the existing budget.
+
 Widen the centered interval for one new unit, then restore the response origin
 to each endpoint before back-transformation. For the interval arithmetic and
 dot product error bounds see Moore, Kearfott and Cloud,

@@ -48,7 +48,7 @@ from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 from app.services.effects.fit.split_plot import SplitPlotOLS
 
-INDEPENDENT_MODEL_VERSION = 39
+INDEPENDENT_MODEL_VERSION = 40
 STUDY_MODEL_VERSION = 38
 
 

@@ -26,7 +26,6 @@ from app.services.effects.fit.predictions import (
     EffectsPredictor,
     FittedRegion,
     SettingPrediction,
-    SettingSupport,
     limit_verdict,
 )
 
@@ -145,7 +144,7 @@ def _pick(
 def _search(
     region: FittedRegion,
     fitted: set[tuple[float, ...]],
-    leverage: Callable[[Iterable[float]], float],
+    model_row: Callable[[Iterable[float]], np.ndarray],
     linear: np.ndarray,
     quadratic: np.ndarray,
     sign: int,
@@ -168,7 +167,7 @@ def _search(
         return sign * (scaled_linear + 2 * scaled_quadratic @ point)
 
     def slacks(point: np.ndarray) -> list[float]:
-        values = [region.max_leverage - leverage(point)]
+        values = [region.max_leverage - region.fit.prediction_leverage(model_row(point))]
         if limits:
             setting = coded_setting(point)
             for limit in limits:
@@ -176,7 +175,7 @@ def _search(
         return values
 
     def feasible(point: tuple[float, ...]) -> bool:
-        if not region.contains(point, leverage(point)):
+        if not region.contains(point, model_row(point)):
             return False
         setting = coded_setting(point)
         return all(limit.passes(setting, block) for limit in limits)
@@ -188,7 +187,7 @@ def _search(
         point = tuple(map(float, stationary_point(linear, quadratic)))
         if (curvature > 0).all() and feasible(point):
             return point
-        if region.contains(point, leverage(point)):
+        if region.contains(point, model_row(point)):
             starts.add(point)
 
     if limits:
@@ -227,8 +226,9 @@ def supports_optimum_search(
     )
 
 
-def _on_leverage_boundary(support: SettingSupport) -> bool:
-    return support["leverage"] >= support["max_leverage"] * (1 - TOLERANCE)
+def _on_leverage_boundary(predictor: EffectsPredictor, setting: Setting, block: Level) -> bool:
+    row = predictor.evaluate(setting, block=block).row
+    return predictor.region.exact_support.reaches_boundary(row)
 
 
 def search_optima(
@@ -282,9 +282,8 @@ def search_optima(
         if design.blocked and block is not None:
             fixed[0] = block
 
-        def leverage(numeric: Iterable[float], fixed: dict[int, str] = fixed) -> float:
-            row = design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
-            return fit.prediction_leverage(row)
+        def model_row(numeric: Iterable[float], fixed: dict[int, str] = fixed) -> np.ndarray:
+            return design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
 
         def coded_setting(
             numeric: Iterable[float], fixed: dict[int, str] = fixed
@@ -295,7 +294,7 @@ def search_optima(
         best = _search(
             region,
             region.points[category],
-            leverage,
+            model_row,
             linear,
             quadratic,
             sign,
@@ -326,10 +325,8 @@ def search_optima(
             natural=natural,
             prediction=prediction,
             label="Run design point" if support["status"] == "tested" else "Predicted, not run",
-            on_leverage_boundary=_on_leverage_boundary(support)
-            or any(
-                _on_leverage_boundary(limit.predictor.evaluate(coded, block=block).support)
-                for limit in limits
+            on_leverage_boundary=any(
+                _on_leverage_boundary(item, coded, block) for item in predictors
             ),
             on_box_face=any(
                 min(abs(value - low), abs(value - high)) <= TOLERANCE

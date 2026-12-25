@@ -101,7 +101,7 @@ class PredictionSurface:
         norm2 = float(np.square(np.maximum(abs(low), abs(high))).sum())
         rounding = 4 * (len(row) + 2) * sys.float_info.epsilon
         leverage = _up(norm2 + rounding * (norm2 + sys.float_info.min))
-        if not leverage <= region.leverage_limit:
+        if not leverage <= region.leverage_limit or not region.exact_support.covers(row):
             return False
         centered = _mean_bounds(row, fit)
         error = _up(_up(math.sqrt(leverage)) * fit.sd)
