@@ -35,7 +35,7 @@ def compare(name, api, expected):
     df = record["effects"]["responses"][0]["fit"]["residual_df"]
     print(f"{name} DF {df} estimate {record['display']}, "
           f"API {api} {record['seconds']:.4f}s splits {tolerance['splits']}, "
-          f"propose {elapsed:.4f}s leaves {files[2].count('leaf')}")
+          f"propose {elapsed:.4f}s leaves {files[2].count('leaf') + files[2].count('sos ')}")
     check(name, files, expected)
 
 
@@ -178,8 +178,8 @@ def fallback_faults():
         changed = deepcopy(record)
         changed["result"]["result"][key][field] = value
         check(name,packet(changed),"withheld mismatch")
-    other, _, candidate = packet(capture("edges"))
-    check("valid reused splits",(raw,receipt,raw + candidate[len(other):]),"fallback")
+    model = cert.split("cover ", 1)[0]
+    check("alternate split",(raw,receipt,model + "cover split A 0 leaf leaf"),"fallback")
     check("algebraic support without splits",packet(record,budget=0),"fallback")
     record = capture("saddle-wide")
     raw, receipt, cert = packet(record)
@@ -228,7 +228,7 @@ if __name__ == "__main__":
     compare("curved-low","budget_exhausted","withheld uncleared")
     compare("saddle-low","violation","withheld uncleared")
     compare("slack","pass","withheld unsupported")
-    compare("straddle","budget_exhausted","withheld unresolved")
+    compare("straddle","budget_exhausted","withheld uncleared")
     compare("validation","budget_exhausted","withheld grouped")
     for case in ["independent", "shift"]:
         compare(case,"budget_exhausted","fallback (training leverage 1)")
@@ -238,6 +238,14 @@ if __name__ == "__main__":
         compare(case+"-shift","budget_exhausted","fallback"+note)
         compare(case+"-offset","pass","verified"+note)
         compare(case+"-wide","violation","withheld outside")
+    for case in ["axial", "axial-shift", "axial-wide"]:
+        compare(case, "budget_exhausted", "fallback")
+    compare("axial-offset", "pass", "verified")
+    raw, receipt, cert = packet(capture("axial-offset"))
+    fields = receipt.split()
+    for i in (7, 12, 17):
+        fields[i] = "42/25"
+    check("axial range substituted for factorial range", (raw, " ".join(fields), cert), "reject")
     bindings()
     mutations()
     fallback_faults()

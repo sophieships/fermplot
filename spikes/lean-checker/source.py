@@ -1,4 +1,4 @@
-"""Independent retained-scalar input projection for the d84c4deb6 spike."""
+"""Independent retained-scalar input projection for a fixed experimental snapshot."""
 
 from hashlib import sha256
 from math import isfinite

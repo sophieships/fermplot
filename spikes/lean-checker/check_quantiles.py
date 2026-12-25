@@ -20,6 +20,8 @@ from functools import cache
 from math import isqrt
 from pathlib import Path
 
+from beta_oracle import certifies
+
 
 def root(x: Fraction, upper: bool) -> Fraction:
     """Enclose sqrt(x) to one grid step by flooring its scaled square first."""
@@ -86,8 +88,10 @@ def table() -> dict[int, tuple[Fraction, Fraction]]:
         raise ValueError(f"expected df 1 through 20, got {rows}")
     for key, left, right in rows:
         df, lo, hi = int(key), Fraction(left), Fraction(right)
-        if not (0 < lo < hi and hi - lo <= Fraction(1, 10**12)):
+        if not (0 < lo < hi and hi - lo == Fraction(1, 10**17)):
             raise ValueError(f"df {df} invalid interval [{lo}, {hi}]")
+        if not certifies(df, lo, hi):
+            raise ValueError(f"df {df} failed the incomplete beta check")
         if not cdf(df, lo, upper=True) < Fraction(19, 20) < cdf(df, hi, upper=False):
             raise ValueError(f"df {df} cannot certify 95th percentile in [{lo}, {hi}]")
     return {int(key): (Fraction(left), Fraction(right)) for key, left, right in rows}

@@ -10,7 +10,7 @@ def binary64Step (e : Nat) : Rat := 2^e / 2^1074
 def binary64GapBelow (e : Nat) (m : Int) : Rat :=
   if 0 < e ∧ m = 2^52 then binary64Step e / 2 else binary64Step e
 
-private def binade (q : Rat) : Nat :=
+def binade (q : Rat) : Nat :=
   if q = 0 then 0 else q.num.natAbs.log2 + 1022 - q.den.log2
 
 private def withinHalf (m : Int) (err gap : Rat) : Bool :=
@@ -35,10 +35,15 @@ theorem nearest64_sound (exact observed : Rat) (ok : nearest64 exact observed) :
   simp only [nearest64, withinHalf, Bool.and_eq_true, decide_eq_true_eq] at ok
   grind
 
+-- For a quotient that is not dyadic, binade can be one too large.
+def exactBinade (q : Rat) : Nat :=
+  let e := min 2045 (binade q)
+  if q.abs < 2^52 * binary64Step e then e - 1 else e
+
 -- Public raw means use fsum followed by division. The fit still uses the exact mean.
 def reportedMean (mean : Rat) (n : Nat) (reported : Rat) : Bool :=
   let total := mean * n
-  let step := binary64Step (min 2045 (binade total))
+  let step := binary64Step (exactBinade total)
   let lower : Rat := (total / step).floor * step
   let valid := fun v => nearest64 total v && nearest64 (v / n) reported
   decide (0 < n) && (valid lower || valid (lower + step))

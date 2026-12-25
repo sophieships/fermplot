@@ -204,6 +204,11 @@ def test_capture(study):
 
 def _design(name):
     signs = (-1,1)
+    if name == "axial":
+        corners = list(product(signs, repeat=3))
+        axes = [tuple(1.68 * sign if i == j else 0 for i in range(3))
+                for j in range(3) for sign in signs]
+        return corners + axes + [(0, 0, 0)]
     if name == "corners":
         inner = [(a/2, 7*b/8, 3*c/4) for a,b,c in product(signs, repeat=3)]
         outer = [(a,b,0) for a,b in product(signs,repeat=2)]
@@ -219,7 +224,7 @@ def _design(name):
 
 @pytest.mark.integration
 @pytest.mark.parametrize("study", [("box-behnken","maximize")], indirect=True)
-@pytest.mark.parametrize("name", ["edges", "thirds", "corners", "skew"])
+@pytest.mark.parametrize("name", ["edges", "thirds", "corners", "skew", "axial"])
 def test_design(study, name):
     points = _design(name)
     units = study.client.get(study.root + "/design-units").json()["units"]

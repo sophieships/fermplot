@@ -1,10 +1,12 @@
 import SupportGap
+import SOS
 
 open Std Lean.Grind
 namespace Spike.Linear
 
 inductive Plan where
   | leaf
+  | sos (support margin gap : List SquareTerm)
   | split (d : Axis) (cut : Rat) (l r : Plan)
 
 def tests (m : Model) (l : Threshold) (t : Rat) (w : Box) : Bool :=
@@ -29,11 +31,15 @@ theorem tests_eq (m : Model) (l : Threshold) (t : Rat) (w : Box) :
 
 def covers (m : Model) (l : Threshold) (t : Rat) (w : Box) : Plan → Bool
   | .leaf => tests m l t w
+  | .sos a b c =>
+    sosField m l t .support w false a &&
+    sosField m l t .margin w true b &&
+    sosField m l t .gap w true c
   | .split d cut a b =>
     covers m l t (left w d cut) a && covers m l t (right w d cut) b
 
 def wellSplit (w : Box) : Plan → Bool
-  | .leaf => true
+  | .leaf | .sos .. => true
   | .split d cut a b =>
     decide ((axis w d).lo < cut ∧ cut < (axis w d).hi) &&
       wellSplit (left w d cut) a && wellSplit (right w d cut) b
@@ -85,6 +91,14 @@ theorem covers_sound (m : Model) (l : Threshold) (t : Rat) (w : Box) (p : Plan)
     Supported e m x ∧ ClearsAt e m l x (e.cast t) := by
   induction p generalizing w with
   | leaf => exact tests_sound e _ _ _ _ hw ok x hx
+  | sos a b c =>
+    simp only [covers, Bool.and_eq_true] at ok
+    have hs := sosField_sound e m l t .support w hw false a ok.1.1 x hx
+    have hm := sosField_sound e m l t .margin w hw true b ok.1.2 x hx
+    have hg := sosField_sound e m l t .gap w hw true c ok.2 x hx
+    simp only [field, Sign, Bool.false_eq_true, ↓reduceIte] at hs hm hg
+    unfold Supported ClearsAt Above
+    exact ⟨by grind, hm, by grind⟩
   | split d cut a b iha ihb =>
     simp only [wellSplit, Bool.and_eq_true, decide_eq_true_eq] at valid
     simp only [covers, Bool.and_eq_true] at ok

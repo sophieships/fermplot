@@ -26,19 +26,17 @@ private theorem shifted (b : Vec 10 Rat) (x : Point Rat) (c : Rat) :
 private theorem cancel (a b c : Rat) (s : Side) : margin s (a-c) (b-c) = margin s a b := by
   cases s <;> simp only [margin] <;> grind
 
-private theorem tests_shift (m : Model) (l : Threshold) (t c : Rat) (w : Box) :
-    tests (shiftModel c m) (shiftLimit c l) t w = tests m l t w := by
-  have eq (kind : FieldKind) :
-      field (diff m.b (intercept c)) m.inv.matrix l.side (l.value-c) t m.variance m.H kind =
+private theorem field_shift (m : Model) (l : Threshold) (t c : Rat) (kind : FieldKind) :
+    field (diff m.b (intercept c)) m.inv.matrix l.side (l.value-c) t m.variance m.H kind =
       field m.b m.inv.matrix l.side l.value t m.variance m.H kind := by
-    funext x
-    cases kind <;> simp only [field, shifted, cancel]
-  simp only [tests_eq, shiftModel, shiftLimit, eq]
+  funext x
+  cases kind <;> simp only [field, shifted, cancel]
 
 private theorem covers_shift (m : Model) (l : Threshold) (t c : Rat) (w : Box) (p : Plan) :
     covers (shiftModel c m) (shiftLimit c l) t w p = covers m l t w p := by
   induction p generalizing w with
-  | leaf => exact tests_shift m l t c w
+  | leaf => simp only [covers, tests_eq, shiftModel, shiftLimit, field_shift]
+  | sos _ _ _ => simp only [covers, sosField_eq, shiftModel, shiftLimit, field_shift]
   | split _ _ _ _ ih jh => simp only [covers, ih, jh]
 
 private theorem inspect_shift (m : Model) (l : Threshold) (c : Rat) (w : Box) (ex : Exhibit) :

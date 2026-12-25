@@ -1,6 +1,7 @@
 import BoxVerify
 import Quantile
 import Binary64
+import Factorial
 
 open Std Lean.Grind
 namespace Spike.Linear.Live
@@ -117,7 +118,8 @@ structure Derived where
 def derive (s : Source) : Option Derived := do
   let rows ← aggregate s.rows
   let t ← quantile (rows.length-10)
-  let coding : Box := ⟨← basis rows Point.a, ← basis rows Point.b, ← basis rows Point.c⟩
+  let spans : Box := ⟨← basis rows Point.a, ← basis rows Point.b, ← basis rows Point.c⟩
+  let coding := (factorialBasis (rows.map Batch.levels)).getD spans
   let r := rows.get
   let study : Study rows.length :=
     ⟨s.revision, s.settings.map Setting.unit, s.unit, zip limits coding s.settings,

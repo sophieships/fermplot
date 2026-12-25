@@ -5,6 +5,8 @@ from fractions import Fraction as Q
 from itertools import pairwise, product
 from math import lcm
 
+from sos import support_sos
+
 Box = Sequence[tuple[Q, Q]]
 Vector = tuple[Q, ...]
 _GRID = tuple(product(range(5), repeat=3))
@@ -84,7 +86,10 @@ def _tokens(values: Iterable[object]) -> str:
     return " ".join(map(str, values))
 
 
-def _exhibit(box: Box, sample: Callable[[Vector], Vector], maxima: Sequence[Vector], budget: int) -> str:
+def _exhibit(
+    box: Box, sample: Callable[[Vector], Vector], maxima: Sequence[Vector],
+    inverse: list[list[Q]], bound: Q, budget: int,
+) -> str:
     values = [sample(_position(box, index)) for index in _GRID]
     root = tuple(map(_controls, zip(*values, strict=True)))
     witness = None
@@ -94,6 +99,11 @@ def _exhibit(box: Box, sample: Callable[[Vector], Vector], maxima: Sequence[Vect
         cell, nets = pending.pop()
         support, margin, low, high = nets
         gap = low if witness else high
+        if min(support) < 0 < min(margin) and min(gap) > 0:
+            proof = next((s for row in maxima if (s := support_sos(inverse, bound, cell, row))), None)
+            if proof:
+                plan.append(f"sos {proof} 0 0")
+                continue
         for net, strict in ((support, False), (margin, True), (gap, True)):
             worst = min(net)
             if worst < 0 or (strict and worst == 0):
@@ -176,4 +186,4 @@ def propose(
         width = variance * (1 + h)
         return bound - h, margin, *(margin**2 - u**2 * width for u in t)
 
-    return model + "\n" + _exhibit(box, sample, maxima, budget)
+    return model + "\n" + _exhibit(box, sample, maxima, inverse, bound, budget)

@@ -21,18 +21,29 @@ def boxRequest : Read BoxRequest := do
   guard ((← word).toNat? = some (n - 10))
   return ⟨n, ← readStudy revision response n⟩
 
+private def readAxis : Read Axis := do
+  match ← word with
+  | "A" => return .a
+  | "B" => return .b
+  | "C" => return .c
+  | _ => failure
+
+private def readSquares : Read (List SquareTerm) := do
+  let n ← StateT.lift (← word).toNat?
+  guard (n ≤ (← get).length)
+  (List.range n).mapM fun _ => do
+    match ← word with
+    | "free" => return .free (← rat) (← vec 10 rat)
+    | "axis" => return .axis (← readAxis) (← rat) (← vec 4 rat)
+    | _ => failure
+
 private def readPlan : Nat → Read Plan
   | 0 => failure
   | n+1 => do
     match ← word with
     | "leaf" => return .leaf
-    | "split" =>
-      let d ← match ← word with
-        | "A" => pure Axis.a
-        | "B" => pure Axis.b
-        | "C" => pure Axis.c
-        | _ => failure
-      return .split d (← rat) (← readPlan n) (← readPlan n)
+    | "sos" => return .sos (← readSquares) (← readSquares) (← readSquares)
+    | "split" => return .split (← readAxis) (← rat) (← readPlan n) (← readPlan n)
     | _ => failure
 
 def readModel : Read Model := do return ⟨← readInverse 10, ← vec 10 rat, ← rat, ← rat⟩

@@ -29,6 +29,8 @@ theorem positive_leaf :
 #print axioms checked_sound
 #print axioms spans_sound
 #print axioms spans_needed
+#print axioms sosCheck_sound
+#print axioms sosField_sound
 #print axioms tests_sound
 #print axioms covers_sound
 #print axioms box_sound
@@ -41,7 +43,7 @@ theorem positive_leaf :
 
 open Lean in
 run_elab do
-  for thm in [``verifyBox_sound, ``box_translated, ``equality_counterexample, ``bad_split,
+  for thm in [``verifyBox_sound, ``box_translated, ``sosCheck_sound, ``sosField_sound, ``equality_counterexample, ``bad_split,
               ``unsampled_dip, ``positive_leaf] do
     for ax in ← collectAxioms thm do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
