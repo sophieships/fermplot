@@ -40,7 +40,8 @@ from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
 from app.services.effects.fit.predictions import EffectsPredictor
 
-LIMIT = 1 + F(1, 10**9)
+from support_oracle import LIMIT, physical_excess
+
 MATERIAL = F(1, 10**12)  # Smaller excesses are rounding at the limit itself. Counted separately.
 SUPPORTED = ("tested", "untested")
 RESPONSE = ResponseEffects.model_construct(response_id=UUID(int=1), inputs_digest="0" * 64)
@@ -112,31 +113,6 @@ class Oracle:
         return [(-qb - root) / qa, (-qb + root) / qa]
 
 
-def decimal_leverage(rows, row):
-    """Second oracle: modified Gram-Schmidt twice in 120-digit decimal."""
-    with localcontext(prec=120):
-        def dec(v):
-            return D(F(v).numerator) / D(F(v).denominator)
-        q = [[dec(r[j]) for r in rows] for j in range(3)]
-        y, total = [dec(v) for v in row], D(0)
-        for j in range(3):
-            for i in list(range(j)) * 2:
-                c = sum(u * v for u, v in zip(q[i], q[j]))
-                q[j] = [v - c * u for u, v in zip(q[i], q[j])]
-                y[j] -= c * y[i]
-            norm = sum(v * v for v in q[j]).sqrt()
-            q[j], y[j] = [v / norm for v in q[j]], y[j] / norm
-            total += y[j] ** 2
-        return total
-
-
-def second(points, a, b):
-    """Oracle.excess again in planned units. Affine coding leaves leverage unchanged."""
-    plain = [(1, int(u), int(v)) for u, v in points]
-    top = max(decimal_leverage(plain, r) for r in set(plain))
-    return F(decimal_leverage(plain, (1, F(a), F(b)))) / (F(top) * LIMIT) - 1
-
-
 # Error anatomy
 def text(value, digits):
     """Round an exact number to decimal text in planned units."""
@@ -180,6 +156,18 @@ def condition(x):
 def by_text(p, a, b):
     setting = [f"{IDS['A']}:{a}", f"{IDS['B']}:{b}"]
     return named_prediction(RESPONSE, p, None, IDS, setting, None).prediction.support
+
+
+def baseline_label(p, a, b, k):
+    """The baseline rounds its query and fitted maximum separately on each platform."""
+    row = np.array([1.0, *coded(a, b, k)])
+    measured = p.fit.prediction_leverage(row)
+    maximum = float(p.fit.leverage.max())
+    expected = "untested" if measured <= maximum * float(LIMIT) else "hidden_extrapolation"
+    result = by_text(p, a, b)
+    assert (result.leverage, result.max_leverage) == (measured, maximum)
+    assert result.status == expected
+    return result
 
 
 def equipment(p, a, b, width_a="0", width_b="0"):
@@ -319,15 +307,15 @@ def cases(*names):
             return by_text(q, a, value).status in SUPPORTED
 
         row = (1.0, *coded(a, b, k))
-        got, (e, one, must) = by_text(p, a, b), anatomy(ols, oracle, row)
+        got, (e, one, must) = baseline_label(p, a, b, k), anatomy(ols, oracle, row)
         print(f"\n{name}: runs {points}\n  query A={a} B={b}: {got.status}, shipped h"
               f" {got.leverage!r}, shipped h_max {got.max_leverage!r}")
         print(f"  condition {condition(ols.x):.1e}, covariance bound"
               f" {'unavailable' if bound is None else f'{float(bound):.1e}'}")
         print(f"  exact h / (h_max (1 + 1e-9)) - 1: stored codes {float(oracle.excess(row)):.4e},"
               f" decimal setting {float(exact(b)):.4e}")
-        assert abs(second(points, a, b) - exact(b)) < F(1, 10**60)
-        assert got.status in SUPPORTED and oracle.excess(row) > 0 and exact(b) > 0
+        assert abs(physical_excess(points, a, b) - exact(b)) < F(1, 10**60)
+        assert oracle.excess(row) > 0 and exact(b) > 0
         print(f"  errors: {show(e)}; enough alone {sorted(one)}; necessary {sorted(must)}")
 
         for width in ("0", "0.000000000000000001", "0.000001", "0.01"):
@@ -336,8 +324,11 @@ def cases(*names):
                   f" ({center['reason']}), tolerance {box['status']}, {box['splits']} splits")
 
         kept = [t for d in range(19) for t in [text(F(b), d)] if exact(t) > 0 and shipped(t)]
-        print(f"  shortest B text still accepted past the limit: {kept[0]}"
-              f" (excess {float(exact(kept[0])):.2e}); {len(kept)} of 19 roundings")
+        if kept:
+            print(f"  shortest B text still accepted past the limit: {kept[0]}"
+                  f" (excess {float(exact(kept[0])):.2e}); {len(kept)} of 19 roundings")
+        else:
+            print("  no outside rounding accepted among the 19 decimal widths")
 
         # Walk outward and inward one code at a time.
         out = 1 if exact(text(F(b) + F(b) / 2**40, 18)) > exact(b) else -1
@@ -380,13 +371,14 @@ def box(i, n, copies, k, a, b):
     ols, x = p.fit, p.fit.x.tolist()
     oracle, bound = Oracle(x), prediction_covariance_error_bound(ols)
     e, one, must = anatomy(ols, oracle, (1.0, *coded(a, b, k)))
+    bound_text = "unavailable" if bound is None else f"{float(bound):.1e}"
     print(f"{len(points)} runs, pattern {i} repeated {copies} times, k={k}, production fit and gate"
           f" {time.process_time() - start:.1f} CPU s\n  runs {points[:n]}\n  A={a} B={b}:"
-          f" {by_text(p, a, b).status}; covariance bound {float(bound):.1e}; {show(e)};"
+          f" {by_text(p, a, b).status}; covariance bound {bound_text}; {show(e)};"
           f" enough alone {sorted(one)}, necessary {sorted(must)}")
     y = F(a) / 4
     if len(points) <= 128:
-        assert abs(second(points, a, b) - oracle.excess((1, y, F(b) / half))) < F(1, 10**60)
+        assert abs(physical_excess(points, a, b) - oracle.excess((1, y, F(b) / half))) < F(1, 10**60)
     vertex = sum(oracle.roots(y, F(0))) / 2
     for digits in range(12, 0, -1):
         width = D(1).scaleb(-digits)

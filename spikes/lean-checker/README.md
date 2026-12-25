@@ -13,6 +13,8 @@ make -j1 replay-grid check-support
 make -j1 oracles
 ```
 
+Run these targets against the application in this checkout. For the [candidate comparison](cloud/CLOUD.md), use a separate application checkout. The fixed outside examples have the same exact answer on Linux and macOS. The baseline can accept, reject or withhold a setting depending on the numerical library. The checks record its actual leverage comparison and covariance decision separately from the exact result. The interval tests require the exact calculation to reject every disputed box and distinguish the nearby inside and crossing controls.
+
 `proofs` compiles every top-level Lean module with warnings as errors, asks `leanchecker` to replay its declarations, runs negative controls on the proof auditor and checks the axiom dependencies of the compiled modules. The auditor permits only `propext`, `Classical.choice` and `Quot.sound`. It checks imports in batches to limit memory. The Student table also has two Python checks based on rational enclosures. Run in a fresh source tree when switching branches to avoid old compiled modules.
 
 The optional analysis layer uses Mathlib v4.37.1, commit `58f6e1abecd1dd1ec62c854c5c1d0aa266502bcf`. Set `MATHLIB_DIR` to the absolute path of a separate checkout. To prepare a new one, use an empty location and fetch only the required module caches.

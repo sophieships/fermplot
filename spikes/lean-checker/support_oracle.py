@@ -1,5 +1,7 @@
-"""Compute leverage from supplied model rows by exact rational elimination."""
+"""Reference leverage calculations on stored model rows and original inputs."""
 
+from decimal import Decimal as D
+from decimal import localcontext
 from fractions import Fraction as F
 
 LIMIT = 1 + F(1, 10**9)
@@ -27,3 +29,30 @@ class Oracle:
 
     def hidden(self, row):
         return self.leverage(row) > self.top * LIMIT
+
+
+def decimal_leverage(rows, row):
+    """Second oracle: modified Gram-Schmidt twice in 120-digit decimal."""
+    with localcontext(prec=120):
+
+        def dec(v):
+            return D(F(v).numerator) / D(F(v).denominator)
+
+        q = [[dec(r[j]) for r in rows] for j in range(3)]
+        y, total = [dec(v) for v in row], D(0)
+        for j in range(3):
+            for i in list(range(j)) * 2:
+                c = sum(u * v for u, v in zip(q[i], q[j]))
+                q[j] = [v - c * u for u, v in zip(q[i], q[j])]
+                y[j] -= c * y[i]
+            norm = sum(v * v for v in q[j]).sqrt()
+            q[j], y[j] = [v / norm for v in q[j]], y[j] / norm
+            total += y[j] ** 2
+        return total
+
+
+def physical_excess(points, a, b):
+    """Use the original units to check a second calculation on coded rows."""
+    plain = [(1, int(u), int(v)) for u, v in points]
+    top = max(decimal_leverage(plain, r) for r in set(plain))
+    return F(decimal_leverage(plain, (1, F(a), F(b)))) / (F(top) * LIMIT) - 1
