@@ -32,6 +32,26 @@ PYTHONPATH="$APP/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/ch
 
 The first call records the actual baseline. Platform differences are expected. The second requires both disputed rows to be outside support, both direct interval checks to fail and an interior box to pass. When the covariance bound is unavailable, the public result must be unresolved for that reason. The script records this separately from the named prediction and the direct box test.
 
+## Exact decimal contact in case 62
+
+[The contact check](contact.py) reproduces the disputed center using a one-factor quadratic on 1000000, 1000000.000001 and two observations at 1000001. Run it with the same KIT, APP and thread settings as the box comparison.
+
+```sh
+PYTHONPATH="$APP/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/contact.py"
+```
+
+| Input in planned units | Relative excess for the exact physical design |
+| --- | ---: |
+| `1000000.0000010000000005` | −9.9950100 × 10⁻¹⁶ |
+| `1000000.00000100000000050000049` | −1.9501981 × 10⁻¹⁷ |
+| `1000000.00000100000000050000050` | +4.9799950 × 10⁻¹⁹ |
+
+The last input comes from 70 bisections followed by serialization to 30 significant digits. That serialization crosses the physical threshold. Shortening the text to the first input changes the answer. The physical reference interpolates the three independent level means with rational Lagrange weights.
+
+All three inputs map to the same binary64 code even when rounded only once. Exact arithmetic on the stored model rows gives a relative excess of approximately −7.9827810 × 10⁻¹³ for all three. A comparison based only on those rows cannot distinguish the physical inputs.
+
+On the combined revision, Linux and macOS agreed on three settings at nine widths each. For every setting, the center and zero-width check passed. All eight positive-width checks reported violations. Keep physical and stored-row findings separate when evaluating support policy.
+
 ## Case catalog
 
 The catalog preserves the original 64 identifiers. Use it to look up a case. An entry here does not indicate that a job is pending or that its result has been reproduced.
