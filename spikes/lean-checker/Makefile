@@ -27,8 +27,8 @@ box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
 	$(LEAN) BoxTests.lean
 
 gap-check: .build/SupportGap.olean
-	leanchecker -v SupportGap
-	$(LEAN) GapAudit.lean
+	$(LEAN) -o .build/GapAudit.olean GapAudit.lean
+	leanchecker -v SupportGap GapAudit
 	$(LEAN) GapTests.lean
 
 .build/Checker.olean .build/Linear.olean: .build/Bounds.olean
