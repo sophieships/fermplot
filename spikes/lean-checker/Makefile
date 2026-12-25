@@ -1,7 +1,7 @@
 export LEAN_PATH := .build
 LEAN := lean -DwarningAsError=true
 
-.PHONY: check run gram-check gram-run box-check box-run
+.PHONY: check run gram-check gram-run box-check box-run gap-check
 check: .build/Main.olean
 	leanchecker -v Bounds Checker Input Main
 	$(LEAN) Audit.lean
@@ -26,6 +26,11 @@ box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
 	$(LEAN) BoxAudit.lean
 	$(LEAN) BoxTests.lean
 
+gap-check: .build/SupportGap.olean
+	leanchecker -v SupportGap
+	$(LEAN) GapAudit.lean
+	$(LEAN) GapTests.lean
+
 .build/Checker.olean .build/Linear.olean: .build/Bounds.olean
 .build/Input.olean: .build/Checker.olean
 .build/Main.olean: .build/Input.olean
@@ -42,6 +47,7 @@ box-check: gram-check .build/BoxMain.olean .build/BoxTranslation.olean
 .build/BoxDecision.olean: .build/BoxCover.olean
 .build/BoxMain.olean: .build/BoxVerify.olean
 .build/BoxVerify.olean: .build/BoxDecision.olean .build/StudyInput.olean
+.build/SupportGap.olean: .build/BoxVerify.olean
 .build/Binary64.olean .build/Quantile.olean: .build/Bounds.olean
 .build/Live.olean: .build/BoxVerify.olean .build/Quantile.olean .build/Binary64.olean
 .build/BoxTranslation.olean: .build/BoxDecision.olean
@@ -61,7 +67,7 @@ COMMON := Bounds Checker Input Linear Gram Fit Surface StudyInput Bernstein Degr
 
 .PHONY: native live-check
 native: .build/box .build/live
-live-check: box-check .build/Live.olean
+live-check: box-check gap-check .build/Live.olean
 	leanchecker -v Binary64 Quantile Live
 	$(LEAN) LiveAudit.lean
 	$(LEAN) LiveTests.lean

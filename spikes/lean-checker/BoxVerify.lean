@@ -35,22 +35,35 @@ private def readPlan : Nat → Read Plan
       return .split d (← rat) (← readPlan n) (← readPlan n)
     | _ => failure
 
+def readModel : Read Model := do return ⟨← readInverse 10, ← vec 10 rat, ← rat, ← rat⟩
+
 def boxProof : Read BoxProof := do
-  let m : Model := ⟨← readInverse 10, ← vec 10 rat, ← rat, ← rat⟩
+  let m ← readModel
   match ← word with
   | "cover" => return ⟨m, .cover (← readPlan (← get).length)⟩
   | "point" => return ⟨m, .point (← point)⟩
   | "straddle" => return ⟨m, .straddle (← point) (← readPlan (← get).length)⟩
   | _ => failure
 
-def verifyBox (raw cert : String) : Answer :=
+def submitted (read : Read α) (raw cert : String) : Option (BoxRequest × α) := do
   let a := tokens raw
   let b := tokens cert
-  if b.take a.length = a then
-    match parse boxRequest a, parse boxProof (b.drop a.length) with
-    | some r, some c => boxCheck r.study c.model c.exhibit
-    | _, _ => .reject
-  else .reject
+  guard (b.take a.length = a)
+  return (← parse boxRequest a, ← parse read (b.drop a.length))
+
+theorem submitted_echo {read : Read α} {raw cert : String} {r : BoxRequest} {c : α}
+    (h : submitted read raw cert = some (r, c)) :
+    ∃ tail, tokens cert = tokens raw ++ tail ∧ parse boxRequest (tokens raw) = some r ∧
+      parse read tail = some c := by
+  simp [submitted, Option.bind_eq_some_iff, guard] at h
+  have echo := List.take_append_drop (tokens raw).length (tokens cert)
+  rw [h.1] at echo
+  exact ⟨_, echo.symm, h.2⟩
+
+def verifyBox (raw cert : String) : Answer :=
+  match submitted boxProof raw cert with
+  | some (r, c) => boxCheck r.study c.model c.exhibit
+  | none => .reject
 
 variable {R : Type} [CommRing R] [LE R] [LT R] [IsLinearOrder R] [LawfulOrderLT R] [OrderedRing R]
 
@@ -59,15 +72,9 @@ theorem verifyBox_sound (e : Embedding R) (raw cert : String) (ok : verifyBox ra
       parse boxProof tail = some c ∧ BoxResult e r.study c.model c.exhibit (verifyBox raw cert) := by
   simp only [verifyBox] at ok ⊢
   split at ok
-  · rename_i same
-    rw [ite_eq_left same]
-    split at ok
-    · rename_i r c hr hc
-      have h := List.take_append_drop (tokens raw).length (tokens cert)
-      rw [same] at h
-      refine ⟨r, c, _, h.symm, hr, hc, ?_⟩
-      simpa only [hr, hc] using box_sound e _ _ _ ok
-    · contradiction
+  · rename_i r c h
+    obtain ⟨tail, echo, hr, hc⟩ := submitted_echo h
+    exact ⟨r, c, tail, echo, hr, hc, by simpa only [h] using box_sound e _ _ _ ok⟩
   · contradiction
 
 def Answer.output : Answer → String × UInt32
