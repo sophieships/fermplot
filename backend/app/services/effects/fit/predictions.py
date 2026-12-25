@@ -14,6 +14,7 @@ from scipy.stats import t
 from app.schemas.study_effects import EffectsNumericCoding
 from app.schemas.study_effects_candidates import EffectsFittedGrid
 from app.services.effects.fit.design import EffectsDesign, Level, natural_value
+from app.services.effects.fit.exact_support import ExactSupport
 from app.services.effects.fit.ols import EffectsOLS
 
 __all__ = [
@@ -81,6 +82,7 @@ class SettingEvaluation:
     """The point estimate, standard error, and support before back-transformation."""
 
     fit: EffectsOLS
+    row: np.ndarray
     centered: float
     error: float
     support: SettingSupport
@@ -189,9 +191,10 @@ class EffectsPredictor:
         if design.blocked and block is not None:
             fixed[0] = block
         row = design.row(fixed)
-        leverage = fit.prediction_leverage(row)
-        support = self.region.support(point, leverage, block=block)
-        return SettingEvaluation(fit, fit.centered_estimate(row), fit.standard_error(row), support)
+        support = self.region.support(point, row, block=block)
+        return SettingEvaluation(
+            fit, row, fit.centered_estimate(row), fit.standard_error(row), support
+        )
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
@@ -219,6 +222,7 @@ class FittedRegion:
         fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
     ) -> None:
         self.design = design
+        self.fit = fit
         self.numeric = tuple(i - design.offset for i in design.codes)
         self.categorical = tuple(i - design.offset for i in design.categorical)
         self.max_leverage = float(fit.leverage.max())
@@ -234,6 +238,11 @@ class FittedRegion:
         points = (point for group in self.points.values() for point in group)
         self.bounds = tuple((min(axis), max(axis)) for axis in zip(*points, strict=True))
 
+    @cached_property
+    def exact_support(self) -> ExactSupport:
+        """Factor the fitted rows once, when a setting inside the ranges first needs it."""
+        return ExactSupport(self.fit.x)
+
     def _outside_axes(self, numeric: Sequence[float]) -> list[int]:
         return [
             i
@@ -241,14 +250,18 @@ class FittedRegion:
             if not low <= value <= high
         ]
 
-    def contains(self, numeric: Sequence[float], leverage: float) -> bool:
+    def contains(self, numeric: Sequence[float], row: np.ndarray) -> bool:
         """Check the box and leverage constraint within a fitted categorical combination."""
-        return leverage <= self.leverage_limit and not self._outside_axes(numeric)
+        return not self._outside_axes(numeric) and self.exact_support.contains(row)
 
     def support(
-        self, point: tuple[str | float, ...], leverage: float, *, block: Level = None
+        self, point: tuple[str | float, ...], row: np.ndarray, *, block: Level = None
     ) -> SettingSupport:
-        """Classify a coded setting against the fitted response's support."""
+        """Classify a coded setting and its model row against the fitted response's support.
+
+        The reported leverages are binary64 estimates. The status does not depend on them.
+        """
+        leverage = self.fit.prediction_leverage(row)
         numeric = tuple(float(point[i]) for i in self.numeric)
         category = tuple(str(point[i]) for i in self.categorical)
         matching = self.points.get(category, ())
@@ -261,7 +274,7 @@ class FittedRegion:
             return SettingSupport(
                 status="outside_range", leverage=leverage, max_leverage=maximum, factors=factors
             )
-        if leverage > self.leverage_limit:
+        if not self.exact_support.contains(row):
             return SettingSupport(
                 status="hidden_extrapolation", leverage=leverage, max_leverage=maximum
             )
@@ -334,7 +347,7 @@ def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
         point = coordinates[::-1]
         row = design.row(dict(zip(design.codes, point, strict=True)))
         value = None
-        if region.contains(point, fit.prediction_leverage(row)):
+        if region.contains(point, row):
             try:
                 value = fit.back(fit.estimate(row)[0])
             except OverflowError:

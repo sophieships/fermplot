@@ -81,7 +81,7 @@ def _replay(
         and prediction["prediction"] == fit.report_interval(row, fit.critical * radius)[1:]
         and prediction["one_sided"]
         == fit.report_interval(row, predictor.one_sided_critical * radius)[1:]
-        and support == predictor.region.support(tuple(coded.values()), leverage, block=block)
+        and support == predictor.region.support(tuple(coded.values()), row, block=block)
     )
 
 
