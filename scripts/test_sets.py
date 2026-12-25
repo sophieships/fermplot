@@ -158,17 +158,24 @@ def _conformance_tags() -> dict[str, set[str]]:
         tree = ast.parse(test.read_text())
         swept = {
             value
-            for statement in tree.body if isinstance(statement, ast.Assign)
+            for statement in ast.walk(tree) if isinstance(statement, ast.Assign | ast.Call)
             if any(
                 isinstance(call, ast.Call) and getattr(call.func, "id", "") == "operations"
-                for call in ast.walk(statement.value)
+                for call in ast.walk(statement)
             )
-            for node in ast.walk(statement.value)
+            for node in ast.walk(statement)
             if isinstance(node, ast.Constant) and isinstance(value := node.value, str) and value in known
         }
+        # A module can keep its paths in a `_<name>_cases.py` file beside it.
+        shared = [
+            ast.parse((CONFORMANCE / f"{node.module.rsplit('.', 1)[1]}.py").read_text())
+            for node in tree.body if isinstance(node, ast.ImportFrom)
+            if node.module and node.module.startswith("tests.contract_conformance._")
+        ]
         pinned = {
             tag
-            for node in ast.walk(tree)
+            for source in (tree, *shared)
+            for node in ast.walk(source)
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
             for tag in operation_tags.get(node.value, ())
         }

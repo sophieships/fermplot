@@ -112,7 +112,7 @@ SCIENTIFIC_CASE_INPUTS = (
     "backend/app/db/corpus/",
     "backend/tests/fixtures/scientific_regression/",
     "backend/tests/scientific_regression/",
-    "sample-data/",
+    "backend/sample-data/",
 )
 
 # What the synthetic-data generator tests read besides the application code they import.
@@ -237,7 +237,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             and repo_path.name in {"action.yml", "action.yaml"}
         ):
             lanes.enable("backend")
-        elif is_inert(path) or path.startswith("sample-data/"):
+        elif is_inert(path):
             continue
         elif path.startswith(("frontend/", "docker/frontend/")):
             lanes.enable("frontend")

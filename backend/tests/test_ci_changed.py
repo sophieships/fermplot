@@ -121,7 +121,7 @@ def test_a_checked_document_selects_the_plain_language_check(path):
     [
         ("backend/app/services/scientific_methods.py", True),
         ("backend/tests/fixtures/scientific_regression/profile.json", True),
-        ("sample-data/company/manifest.json", True),
+        ("backend/sample-data/v3/company_history_preview/manifest.jsonl", True),
         ("backend/uv.lock", True),
         ("backend/app/services/boards.py", True),
         ("frontend/package.json", False),

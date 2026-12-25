@@ -26,6 +26,7 @@ from ci_changed import (  # noqa: E402
     GATE_DEFINITION,
     GOLDEN_OPENAPI,
     PROPOSER_INPUTS,
+    SCIENTIFIC_SPECIFICATIONS,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -52,8 +53,10 @@ GATE_TEST_FILES = (
     "backend/tests/test_ci_gate.py",
     "backend/tests/test_conformance_selection.py",
     "backend/tests/test_core_selection.py",
+    "backend/tests/test_github_action_pins.py",
     "backend/tests/test_golden_fixture_selection.py",
     "backend/tests/test_scientific_selection.py",
+    "backend/tests/test_script_test_selection.py",
     "backend/tests/test_test_changed.py",
 )
 GOLDEN = "docs/contracts/fixtures/golden/"
@@ -79,11 +82,11 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         name = module_name(path)
         if name is None:
             return [], True
-        if name.startswith("tests.") and Path(raw).name.startswith("test_") and raw.endswith(".py"):
+        is_test = name.startswith("tests.") and Path(raw).name.startswith("test_")
+        if is_test:
             if name not in graph:
                 return [], True
             selected.add(raw)
-            continue
         importers = dependents(graph, name)
         # pytest hands a conftest's fixtures to tests that never import it.
         if name.startswith("tests.") and any(
@@ -93,7 +96,7 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         affected = {
             f"backend/{test_name.replace('.', '/')}.py" for test_name in tests & (importers - {name})
         }
-        if not affected:
+        if not affected and not is_test:
             return [], True
         if not include_synth and raw not in PROPOSER_INPUTS:
             affected = {test for test in affected if not test.startswith(SYNTH_TESTS)}
@@ -208,6 +211,16 @@ def golden_reader_tests(paths: list[str], graph: dict[str, set[str]]) -> list[st
     )
 
 
+def unmapped_contracts(paths: list[str]) -> list[str]:
+    """Return the changed contract files that tests read and no other rule maps to them."""
+    mapped = {GOLDEN_OPENAPI, SCIENTIFIC_SPECIFICATIONS}
+    return [
+        path for path in paths
+        if path.startswith("docs/contracts/") and path not in mapped
+        and classify_paths([path])[0].backend
+    ]
+
+
 def gate_plan(
     paths: list[str],
     backend: dict[str, set[str]],
@@ -236,11 +249,13 @@ def gate_plan(
     backend_paths = [p for p in paths if p.startswith("backend/")]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
     selected = sorted({*selected, *script_tests(paths)})
+    contracts = unmapped_contracts(paths)
+    fail_open = fail_open or bool(contracts)
     over_cap = len(selected) > BACKEND_SELECTION_CAP
     unit_fallback = fail_open or over_cap
     if unit_fallback:
         reason = (
-            "backend change the import graph cannot classify"
+            "backend or contract change the import graph cannot classify"
             if fail_open
             else f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}"
         )
@@ -277,10 +292,14 @@ def gate_plan(
         select_frontend_tests(frontend_paths, frontend) if frontend_paths else ([], False)
     )
     frontend_tests = sorted({*frontend_tests, *golden_reader_tests(paths, frontend)})
+    fail_open = fail_open or any(
+        path.startswith("docs/contracts/fixtures/") and not path.startswith(GOLDEN)
+        for path in contracts
+    )
     over_frontend_cap = len(frontend_tests) > FRONTEND_SELECTION_CAP
     if fail_open or over_frontend_cap:
         reason = (
-            "frontend change the import graph cannot classify"
+            "frontend or fixture change the import graph cannot classify"
             if fail_open
             else f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}"
         )

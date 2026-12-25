@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import test_changed  # noqa: E402
@@ -46,6 +48,25 @@ def test_an_upload_route_change_runs_its_conformance_pins(cached_backend_graph):
     )
 
     assert _conformance(selected) == [CONFORMANCE + "test_upload.py"]
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "module"),
+    [
+        ("vessels", "test_vessels.py"),
+        ("balance_methods", "test_balance_methods.py"),
+        ("analysis_choices", "test_analysis_choices.py"),
+        ("run_calibrations", "test_run_calibrations.py"),
+    ],
+)
+def test_pins_named_in_a_decorator_or_a_shared_case_file_are_selected(
+    cached_backend_graph, endpoint, module
+):
+    _, selected, *_ = test_changed.gate_plan(
+        [f"backend/app/api/endpoints/{endpoint}.py"], cached_backend_graph(), {}
+    )
+
+    assert CONFORMANCE + module in selected
 
 
 def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why(

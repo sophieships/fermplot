@@ -37,10 +37,32 @@ def test_a_changed_module_selects_every_test_whose_closure_reaches_it():
     ]
 
 
-def test_a_changed_test_file_selects_itself_only():
-    tests, fail_open = test_changed.select_backend_tests(["backend/tests/test_unrelated.py"], GRAPH)
+def test_a_changed_test_file_selects_itself_and_the_tests_that_import_it():
+    graph = {**GRAPH, "tests.test_bulk_values": {"tests.test_bulk"}}
 
+    tests, fail_open = test_changed.select_backend_tests(["backend/tests/test_unrelated.py"], graph)
     assert (tests, fail_open) == (["backend/tests/test_unrelated.py"], False)
+
+    tests, fail_open = test_changed.select_backend_tests(["backend/tests/test_bulk.py"], graph)
+    assert (tests, fail_open) == (
+        ["backend/tests/test_bulk.py", "backend/tests/test_bulk_values.py"],
+        False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("path", "whole_frontend_suite"),
+    [
+        ("docs/contracts/delegated-credentials.md", False),
+        ("docs/contracts/fixtures/csv-formula-cells.json", True),
+        ("docs/contracts/fixtures/artifact-payloads/kpi-v1.json", True),
+    ],
+)
+def test_a_contract_file_that_tests_read_runs_the_whole_unit_suites(path, whole_frontend_suite):
+    lanes, *_, unit_fallback = test_changed.gate_plan([path], {}, {})
+
+    assert unit_fallback
+    assert ("ci-frontend-test" in lanes) == whole_frontend_suite
 
 
 def test_a_helper_no_conftest_loads_selects_the_tests_that_import_it():
@@ -225,8 +247,10 @@ def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli
         "backend/tests/test_ci_gate.py",
         "backend/tests/test_conformance_selection.py",
         "backend/tests/test_core_selection.py",
+        "backend/tests/test_github_action_pins.py",
         "backend/tests/test_golden_fixture_selection.py",
         "backend/tests/test_scientific_selection.py",
+        "backend/tests/test_script_test_selection.py",
         "backend/tests/test_test_changed.py",
     ]
 
