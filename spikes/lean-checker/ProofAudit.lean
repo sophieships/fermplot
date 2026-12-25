@@ -168,9 +168,13 @@ def run (root : FilePath) (names : List Name) (extra : List FilePath) : IO UInt3
   let mut environments := 0
   let mut imported : NameSet := {}
   for batch in batches targets do
-    let loaded ← try pure #[(← load batch, batch)]
-      catch e => if batch.size == 1 then throw e else batch.mapM fun t => return (← load #[t], #[t])
-    for (env, part) in loaded do
+    let combined ← try pure (some (← load batch))
+      catch e => if batch.size == 1 then throw e else pure none
+    let parts := if combined.isSome then #[batch] else batch.map fun t => #[t]
+    for part in parts do
+      let env ← match combined with
+        | some env => pure env
+        | none => load part
       environments := environments + 1
       totals ← auditBatch env part totals
       for m in env.header.moduleNames do imported := imported.insert m

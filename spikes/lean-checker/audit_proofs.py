@@ -88,12 +88,13 @@ def audit(lean: list[str], paths: list[Path]) -> bool:
     passed = True
     for root, files in groups.items():
         others = [r for r in groups if r != root]
-        passed &= (
-            subprocess.run(
-                [*lean, *lean_args(root, files, others)], check=False
-            ).returncode
-            == 0
-        )
+        # Separate processes release Lean import environments between batches.
+        for start in range(0, len(files), 8):
+            batch = files[start : start + 8]
+            result = subprocess.run([*lean, *lean_args(root, batch, others)], check=False)
+            if result.returncode:
+                print(f"FAIL {root}: audit at {batch[0].stem} exited {result.returncode}")
+                passed = False
         if old := stale(root, files):
             print(f"FAIL {root}: source newer than compiled module: {', '.join(old)}")
             passed = False
@@ -102,7 +103,8 @@ def audit(lean: list[str], paths: list[Path]) -> bool:
             if missing := sorted(
                 s.stem for s in root.parent.glob("*.lean") if s.stem not in built
             ):
-                print(f"note: no compiled module, so not audited: {', '.join(missing)}")
+                print(f"FAIL {root}: uncompiled sources: {', '.join(missing)}")
+                passed = False
     return passed
 
 

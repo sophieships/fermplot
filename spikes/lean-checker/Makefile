@@ -47,7 +47,7 @@ gap-check: .build/GapVerify.olean
 .build/Bernstein.olean: .build/Bounds.olean
 .build/BoxModel.olean: .build/Tensor.olean
 .build/Degree.olean: .build/Surface.olean .build/Bernstein.olean
-.build/Tensor.olean: .build/Degree.olean
+.build/Tensor.olean: .build/Degree.olean .build/Bernstein.olean .build/Linear.olean
 .build/SupportGap.olean .build/SOS.olean: .build/BoxModel.olean
 .build/BoxCover.olean: .build/SupportGap.olean .build/SOS.olean
 .build/BoxDecision.olean: .build/BoxCover.olean
@@ -184,3 +184,45 @@ oracles:
 	$(RUN) support_repro.py
 	$(RUN) support_sign.py cases
 	$(RUN) support_sign.py box 1 8 16 20 0.5 524290.287955870810267322
+
+.build/RowBoxMain.olean: .build/RowBoxOutside.olean .build/StudyInput.olean
+.build/row-box: $(addprefix .build/,$(addsuffix .o,$(MATRIX) $(COVARIANCE) StableSupport RowBox RowBoxOutside RowBoxMain))
+	leanc -o $@ $^
+.build/GridReplay.olean: .build/Grid.olean
+
+.PHONY: replay-grid
+replay-grid: .build/GridReplay.olean
+	$(RUN) replay_grid.py
+
+.PHONY: replay-witnesses
+replay-witnesses: .build/row-box .build/support
+	$(RUN) replay_witnesses.py
+
+.build/Press.olean: .build/LeaveOneOut.olean
+.build/FitClearance.olean: .build/FitBounds.olean .build/Checker.olean
+.build/NestedRSS.olean .build/Reparameterize.olean .build/WidthFloor.olean: .build/Fit.olean
+.build/RowOrder.olean: .build/RowBox.olean
+.build/GridRegret.olean: .build/Grid.olean
+.build/FitClearanceTests.olean: .build/FitClearance.olean
+.build/NestedRSSTests.olean: .build/NestedRSS.olean
+.build/PressTests.olean: .build/Press.olean
+.build/ReparameterizeTests.olean: .build/Reparameterize.olean
+.build/RowOrderTests.olean: .build/RowOrder.olean
+.build/WidthFloorTests.olean: .build/WidthFloor.olean
+.build/GridRegretTests.olean: .build/GridRegret.olean
+
+.PHONY: check-support
+check-support: replay-witnesses
+	$(RUN) box_support_checks.py
+	$(RUN) mixed_support.py planner 8 1224 + control 4 + stress
+
+.build/CornerMaximum.olean .build/RowBoxOutside.olean: .build/RowBox.olean
+.build/CornerMaximumTests.olean: .build/CornerMaximum.olean
+.build/RowBoxOutsideTests.olean: .build/RowBoxOutside.olean
+
+.PHONY: verify verify-captures
+verify: proofs replay-matrices replay-planner replay-grid check-support oracles
+	python3 check_sos.py
+
+verify-captures: replay-live
+	$(RUN) coding_oracle.py "$(CAPTURES)"

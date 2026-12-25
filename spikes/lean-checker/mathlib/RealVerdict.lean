@@ -8,8 +8,10 @@ import StudentTable
 
 `verdict` is the pure function whose name `main` prints and whose code it returns. The theorems
 start from that pair and end at the strict one-sided inequality, with the Student t quantile
-defined by its distribution function, at every real setting within the declared tolerances. The
-data, side, limit and tolerances are the ones parsed from the raw snapshot.
+defined by its distribution function, at every real setting within the declared tolerances. Each
+of those settings also lies, in the snapshot's own units, within the range of the fitted rows on
+every axis, and its leverage is at most that of some fitted row. The data, side, limit and
+tolerances are the ones parsed from the raw snapshot.
 
 The conclusion is an inequality between computed quantities. Nothing here models the responses as
 random, so it carries no statement about how often a future run meets the limit.
@@ -29,26 +31,71 @@ noncomputable def nominal (s : Source) : Point ℝ :=
 
 noncomputable def lift (x : Point Rat) : Point ℝ := x.map fun q : Rat => (q : ℝ)
 
-/-- One observation for each run in the snapshot. -/
+/-- One observation for each admitted run: `source` drops reference, archived, blank and validation
+rows before it builds this list. -/
 noncomputable def runs (rows : List Run) : Data := rows.map fun r => (lift r.levels, (r.value : ℝ))
 
 /-- One observation for each batch mean. -/
 noncomputable def means (bs : List Batch) : Data := bs.map fun b => (lift b.levels, (b.mean : ℝ))
 
-/-- The fit exists, and one real `q` is the 95th percentile of Student's t on `n - 10` degrees of
-freedom and clears the snapshot's limit on its declared side at every real setting in the box. -/
+/-- The rows of the fit support a prediction at `z`: on each axis some row lies at or below `z` and
+some row at or above it, and some row has leverage at least that of `z`. -/
+structure Supports (l : Data) (z : Point ℝ) : Prop where
+  a : (∃ r ∈ l, r.1.a ≤ z.a) ∧ ∃ r ∈ l, z.a ≤ r.1.a
+  b : (∃ r ∈ l, r.1.b ≤ z.b) ∧ ∃ r ∈ l, z.b ≤ r.1.b
+  c : (∃ r ∈ l, r.1.c ≤ z.c) ∧ ∃ r ∈ l, z.c ≤ r.1.c
+  leverage : ∃ r ∈ l, lev l z ≤ lev l r.1
+
+theorem Supports.perm {l k : Data} {z : Point ℝ} (h : l.Perm k) (c : Supports l z) :
+    Supports k z := by
+  have hv : lev l = lev k := by funext z; rw [lev, lev, normal_perm h]
+  obtain ⟨ha, hb, hc, hl⟩ := c
+  simp only [h.mem_iff, hv] at ha hb hc hl
+  exact ⟨ha, hb, hc, hl⟩
+
+/-- Support in coded factors is support in the original ones. -/
+theorem Supports.of_recode {c : Box} (pos : Positive c) {l : Data} {z : Point ℝ}
+    (same : ∀ z, lev (recode c l) (encodeReal c z) = lev l z)
+    (h : Supports (recode c l) (encodeReal c z)) : Supports l z := by
+  have back {p : Point ℝ × ℝ → Prop} (ex : ∃ r ∈ recode c l, p r) :
+      ∃ r ∈ l, p (encodeReal c r.1, r.2) := by
+    obtain ⟨_, coded, hp⟩ := ex
+    obtain ⟨r, hr, rfl⟩ := List.mem_map.1 coded
+    exact ⟨r, hr, hp⟩
+  have axis {i : Interval} (hi : 0 < i.hi) {x y : ℝ}
+      (le : (x - i.lo) / i.hi ≤ (y - i.lo) / i.hi) : x ≤ y :=
+    (sub_le_sub_iff_right _).1 ((div_le_div_iff_of_pos_right (by exact_mod_cast hi)).1 le)
+  have both {i : Interval} (hi : 0 < i.hi) {f : Point ℝ → ℝ}
+      (hf : ∀ x, f (encodeReal c x) = (f x - i.lo) / i.hi)
+      (hx : (∃ r ∈ recode c l, f r.1 ≤ f (encodeReal c z)) ∧
+        ∃ r ∈ recode c l, f (encodeReal c z) ≤ f r.1) :
+      (∃ r ∈ l, f r.1 ≤ f z) ∧ ∃ r ∈ l, f z ≤ f r.1 := by
+    obtain ⟨⟨r, hr, lo⟩, ⟨t, ht, up⟩⟩ := And.intro (back hx.1) (back hx.2)
+    rw [hf, hf] at lo up
+    exact ⟨⟨r, hr, axis hi lo⟩, ⟨t, ht, axis hi up⟩⟩
+  obtain ⟨r, hr, le⟩ := back h.leverage
+  rw [same, same] at le
+  exact ⟨both (f := Point.a) pos.1 (fun _ => rfl) h.a,
+    both (f := Point.b) pos.2.1 (fun _ => rfl) h.b,
+    both (f := Point.c) pos.2.2 (fun _ => rfl) h.c, r, hr, le⟩
+
+/-- The fit exists and supports every real setting in the box, and one real `q` is the 95th
+percentile of Student's t on `n - 10` degrees of freedom and clears the snapshot's limit on its
+declared side at every one of those settings. -/
 structure Certified (s : Source) (l : Data) : Prop where
   size : 10 < l.length
   rank : IsUnit (normal l).det
   nominal : Within s (nominal s)
+  supports : ∀ z, Within s z → Supports l z
   clears : ∃ q : ℝ, 0 < q ∧ (∀ y, Student.cdf (l.length - 10) y = 19 / 20 ↔ y = q) ∧
     ∀ z, Within s z → Clears s.side s.limit l q z
 
 theorem Certified.perm {s : Source} {l k : Data} (h : l.Perm k) (c : Certified s l) :
     Certified s k := by
-  obtain ⟨size, rank, mid, q, pos, hq, all⟩ := c
+  obtain ⟨size, rank, mid, held, q, pos, hq, all⟩ := c
   rw [h.length_eq] at size hq
-  exact ⟨size, normal_perm h ▸ rank, mid, q, pos, hq, fun z hz => (all z hz).perm h⟩
+  exact ⟨size, normal_perm h ▸ rank, mid, fun z hz => (held z hz).perm h, q, pos, hq,
+    fun z hz => (all z hz).perm h⟩
 
 private theorem scaled_mem {v w c h : Rat} {x : ℝ} (hh : 0 < h) (hx : |x - v| ≤ w) :
     (((v - w - c) / h : Rat) : ℝ) ≤ (x - c) / h ∧
@@ -128,13 +175,25 @@ theorem certified_of_agreement {raw observed cert : String} {r : Replay} {k : Cl
   rw [coded] at rank dev hp hv
   obtain ⟨rank', same, slev⟩ := recode_fit _ _ rank
   rw [deviation_recode _ _ rank] at dev
+  have held (z : Point ℝ) (hz : Within r.input z) :
+      Supports (means (List.ofFn r.data.batches)) z := by
+    have mem (i) : (lift (r.data.study.points i), (r.data.study.y i : ℝ)) ∈
+        recode r.data.coding (means (List.ofFn r.data.batches)) :=
+      coded ▸ List.mem_ofFn.2 ⟨i, rfl⟩
+    obtain ⟨⟨⟨i₁, h₁⟩, i₂, h₂⟩, ⟨⟨i₃, h₃⟩, i₄, h₄⟩, ⟨i₅, h₅⟩, i₆, h₆⟩ := (claim _ (inside z hz)).1
+    obtain ⟨i, train⟩ := training_bound reals a.box _ (inside z hz)
+    simp only [design_eq, hv] at train
+    exact .of_recode (derive_coded a.derived).positive slev
+      ⟨⟨⟨_, mem i₁, h₁⟩, _, mem i₂, h₂⟩, ⟨⟨_, mem i₃, h₃⟩, _, mem i₄, h₄⟩,
+        ⟨⟨_, mem i₅, h₅⟩, _, mem i₆, h₆⟩, _, mem i, train⟩
   obtain ⟨q, ⟨above, below⟩, hq⟩ := Student.quantile_sound ht
   have pos := Student.pos_of_cdf_eq df ((hq q).2 rfl)
-  refine ⟨by rwa [len], rank', mid proper, q, pos, by rwa [len], fun z hz => ?_⟩
+  refine ⟨by rwa [len], rank', mid proper, held, q, pos, by rwa [len], fun z hz => ?_⟩
   exact clears_of_above pos.le var_nonneg (lev_nonneg _) dev ((hp _).trans (same z))
     ((hv _).trans (slev z)) ((claim _ (inside z hz)).2.2 q above.le below.le)
 
-/-- Independent claims, printed as `verified` or `fallback`: every row of the fit is one run. -/
+/-- Independent claims, printed as `verified` or `fallback`: every row of the fit is one
+admitted run, and every setting in the box is supported by those runs. -/
 theorem independent_verdict {raw observed cert name : String} {code : UInt32}
     (result : verdict raw observed cert = (name, code)) (ok : code ∈ [0, 4, 5, 6]) :
     (name, code) ∈ [("verified", 0), ("verified (training leverage 1)", 5),
@@ -159,7 +218,8 @@ theorem independent_verdict {raw observed cert name : String} {code : UInt32}
     rcases printed with ⟨rfl, rfl, -⟩ | ⟨rfl, rfl, -⟩ <;> simp
 
 /-- Grouped calculations, printed as `calculation_only grouped`: each row of the fit is a batch
-mean, and some run belongs to a declared group. -/
+mean, some admitted run belongs to a declared group, and every setting in the box is supported by
+the batches. -/
 theorem grouped_verdict {raw observed cert name : String}
     (result : verdict raw observed cert = (name, 3)) :
     name = "calculation_only grouped" ∧
@@ -181,8 +241,9 @@ end Spike.Linear.Live
 
 open Lean Spike.Linear.Live in
 run_elab do
-  for decl in [``predict_least, ``recode_fit, ``checked_fit, ``clears_of_above, ``derive_threshold,
-      ``certified_of_agreement, ``independent_verdict, ``grouped_verdict] do
+  for decl in [``predict_least, ``recode_fit, ``checked_fit, ``clears_of_above, ``Supports.perm,
+      ``Supports.of_recode, ``Certified.perm, ``derive_threshold, ``certified_of_agreement,
+      ``independent_verdict, ``grouped_verdict] do
     for ax in ← collectAxioms decl do
       unless [``propext, ``Classical.choice, ``Quot.sound].contains ax do
         throwError "Unexpected dependency {ax}"

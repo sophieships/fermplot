@@ -72,7 +72,7 @@ def certificate(raw, d, c, peak) -> str:
 
 
 def proved(case, kind, bound):
-    """The claim with a correct certificate, and whether the claim is true."""
+    """Return a certificate and whether the bound follows from the sensitivity ratio."""
     raw, (d, c, gains) = problem(case, kind, bound), proof(case, kind)
     covered = set(case.parts()[1]) <= set(case.pool)
     return raw, certificate(raw, d, c, max(gains)), covered and F(bound) <= exact(case).exact[KINDS[kind]]
