@@ -42,7 +42,7 @@ private def readRun : Read (String × Option Run) := do
   let role ← word
   let design ← word
   if status = "archived" ∨ role = "blank" ∨ design = "validation" then return (id, none)
-  guard ((status = "completed" ∨ status = "draft") ∧ (role = "treatment" ∨ role = "control"))
+  guard ((status = "completed" ∨ status = "draft" ∨ status = "running") ∧ (role = "treatment" ∨ role = "control"))
   guard (design = "factorial" ∨ design = "center_point")
   let unit ← word
   let group ← match ← word with
@@ -178,10 +178,11 @@ def fitsRead (d : Derived) (o : Observed d.n) (i : Fin d.n) : Bool :=
   let r := o.rows i
   codedRead x r.coded && reportedMean (d.study.y i) (d.batches i).members.length r.mean
 
--- Both numbers must be strictly inside the same four-significant-figure rounding cell.
+-- Immediately below a power of ten the spacing is ten times finer.
 def sameCell (v label q : Rat) : Bool :=
-  decide (q ∈ ([1/1000000,1/100000,1/10000,1/1000,1/100,1/10,1,10,100] : List Rat) ∧
-    (label/q).den = 1 ∧ 1000*q ≤ v ∧ v < 10000*q ∧ label-q/2 < v ∧ v < label+q/2)
+  decide (q ∈ ([1/1000000,1/100000,1/10000,1/1000,1/100,1/10,1,10,100,1000] : List Rat) ∧
+    (label/q).den = 1 ∧ 1000*q ≤ label ∧ label < 10000*q ∧ 1/1000 ≤ v ∧ v < 1000000 ∧
+    label-q/2 < v ∧ v < label+q/2 ∧ (label = 1000*q → label-q/20 < v))
 
 theorem display_bound {a b label q : Rat} (ha : sameCell a label q) (hb : sameCell b label q) :
     a - b < q ∧ b - a < q := by
@@ -277,16 +278,23 @@ theorem training_bound (e : Embedding R) {s : Study n} {m : Model} {ex : Exhibit
   obtain ⟨_,_,_,_,_,_,⟨i,hi⟩,_⟩ := fit
   exact ⟨i, le_trans (claim x hx).2.1 (le_of_eq hi)⟩
 
+structure Agreement (e : Embedding R) (raw observed cert : String) (r : Replay) (k : Claim) : Prop where
+  echo : ∃ tail, tokens cert = tokens raw ++ tail ∧ parse boxProof tail = some r.proof
+  input : parse source (tokens raw) = some r.input
+  derived : derive r.input = some r.data
+  observedData : parse (receipt r.input r.data) (tokens observed) = some r.actual
+  center : r.actual.center = "pass"
+  clean : r.actual.clean
+  coordinates : codedRead r.data.center r.actual.codes
+  allowed : Allowed r.input r.actual k
+  rows : ∀ i, fitsRead r.data r.actual i
+  displayed : sameCell r.actual.estimate r.actual.displayed r.actual.quantum
+  prediction : sameCell (dot (features r.data.center) r.proof.model.b) r.actual.displayed r.actual.quantum
+  box : BoxResult e r.data.study r.proof.model r.proof.exhibit .accept
+
 theorem agreement_sound (e : Embedding R) (raw observed cert : String) (r : Replay) (k : Claim)
     (h : decode raw observed cert = some r) (ok : r.claim r.result = some k) :
-    (∃ tail, tokens cert = tokens raw ++ tail ∧ parse boxProof tail = some r.proof) ∧
-    parse source (tokens raw) = some r.input ∧ derive r.input = some r.data ∧
-    parse (receipt r.input r.data) (tokens observed) = some r.actual ∧
-    r.actual.center = "pass" ∧ r.actual.clean ∧ codedRead r.data.center r.actual.codes ∧ Allowed r.input r.actual k ∧
-    (∀ i, fitsRead r.data r.actual i) ∧
-    sameCell r.actual.estimate r.actual.displayed r.actual.quantum ∧
-    sameCell (dot (features r.data.center) r.proof.model.b) r.actual.displayed r.actual.quantum ∧
-    BoxResult e r.data.study r.proof.model r.proof.exhibit .accept := by
+    Agreement e raw observed cert r k := by
   simp only [Replay.claim, Replay.result, Replay.matches, decide_eq_true_eq] at ok
   obtain ⟨⟨accept,a,clean,codes,rows,label,mean⟩,ha⟩ := required ok
   have result := box_sound e r.data.study r.proof.model r.proof.exhibit (by rw [accept]; decide)
@@ -303,31 +311,32 @@ theorem agreement_sound (e : Embedding R) (raw observed cert : String) (r : Repl
   rw [eq] at echo
   exact ⟨⟨_,echo.symm,hc⟩,hs,hd,ho⟩
 
+def label (k : Claim) (maximum : Rat) : String × UInt32 :=
+  match k with
+  | .verified =>
+    if maximum = 1 then ("verified (training leverage 1)", 5) else ("verified", 0)
+  | .grouped => ("calculation_only grouped", 3)
+  | .fallback =>
+    if maximum = 1 then ("fallback (training leverage 1)", 6) else ("fallback", 4)
+
+def verdict (raw observed cert : String) : String × UInt32 :=
+  match decode raw observed cert with
+  | none => ("reject", 1)
+  | some r =>
+    let out := r.result
+    match r.claim out with
+    | some k => label k r.proof.model.H
+    | none =>
+      let reason := if out != .accept then out.output.1
+        else if r.matches && exhausted r.input r.actual && !independent r.input then "grouped"
+        else "mismatch"
+      ("withheld " ++ reason, 2)
+
 end Spike.Linear.Live
 
 open Spike.Linear.Live in
 def main (args : List String) : IO UInt32 := do
   let [raw, observed, cert] := args | throw (IO.userError "expected snapshot, receipt and proof")
-  let some r := decode (← IO.FS.readFile raw) (← IO.FS.readFile observed) (← IO.FS.readFile cert)
-    | IO.println "reject"; return 1
-  let out := r.result
-  match r.claim out with
-  | some .verified =>
-    if r.proof.model.H == 1 then
-      IO.println "verified (training leverage 1)"
-      return 5
-    IO.println "verified"
-    return 0
-  | some .grouped => IO.println "calculation_only grouped"; return 3
-  | some .fallback =>
-    if r.proof.model.H == 1 then
-      IO.println "fallback (training leverage 1)"
-      return 6
-    IO.println "fallback"
-    return 4
-  | none =>
-    let reason := if out != .accept then out.output.1
-      else if r.matches && exhausted r.input r.actual && !independent r.input then "grouped"
-      else "mismatch"
-    IO.println s!"withheld {reason}"
-    return 2
+  let (result, code) := verdict (← IO.FS.readFile raw) (← IO.FS.readFile observed) (← IO.FS.readFile cert)
+  IO.println result
+  return code

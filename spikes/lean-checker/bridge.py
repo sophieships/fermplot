@@ -77,7 +77,9 @@ def _binding(record):
            and response["convention_version"] == s["convention"]
            and response["response_id"] == answer["response_id"] == rid, "wrong study or revision")
     fit, binding = response["fit"], info["equipment"][rid]
-    _check(response["outcome"] == "fitted" and binding["objective"] == s["objective"]
+    _check(response["outcome"] == "fitted" and response["refusal"] is None
+           and response["withheld"] is None and response["not_current"] == []
+           and fit is not None and binding["objective"] == s["objective"]
            and not binding["block_required"] and answer["execution_block"] is None
            and set(answer["limited_responses"]) == {rid}
            and fit["scale"] == response["scale"] == s["scale"] and fit["model"] == s["model"]
@@ -134,7 +136,7 @@ def observed(record, revision):
     _check(sep and suffix == s["symbol"] == unit["symbol"], "changed display unit")
     estimate = actual["estimate"]
     _check(estimate is not None and estimate > 0, "no positive displayed estimate")
-    q = Q(10) ** (Decimal.from_float(estimate).adjusted()-3)
+    q = Q(10) ** (Decimal(label).adjusted()-3)
     clear = actual["reason"] is None and actual["response_id"] is None and tolerance["counterexample"] is None
     data.extend((actual["status"], tolerance["status"], tolerance["splits"], int(clear),
                  Q(estimate), Q(label), q))
@@ -145,7 +147,9 @@ def packet(record, budget=128):
     revision, raw = inputs(record)
     receipt, rows, box = observed(record, revision)
     s = record["source"]
-    proof = propose(rows,box,s["side"],Q(s["limit"]),table()[len(rows)-10],budget)
+    df = len(rows) - 10
+    _check(df in table(), f"no Student t interval for {df} residual degrees of freedom")
+    proof = propose(rows,box,s["side"],Q(s["limit"]),table()[df],budget)
     return raw, receipt, raw + proof
 
 

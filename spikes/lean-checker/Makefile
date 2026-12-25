@@ -52,6 +52,9 @@ gap-check: .build/GapVerify.olean
 .build/Binary64.olean .build/Quantile.olean: .build/Bounds.olean
 .build/Live.olean: .build/BoxVerify.olean .build/Quantile.olean .build/Binary64.olean
 .build/BoxTranslation.olean: .build/BoxDecision.olean
+.build/Interpolation.olean: .build/BoxModel.olean
+.build/Aggregation.olean: .build/Live.olean
+.build/Verdict.olean: .build/Interpolation.olean .build/Aggregation.olean
 
 .build/%.olean: %.lean lean-toolchain
 	@mkdir -p .build
@@ -68,8 +71,8 @@ COMMON := Bounds Checker Input Linear Gram Fit Surface StudyInput Bernstein Degr
 
 .PHONY: native live-check
 native: .build/box .build/live
-live-check: box-check gap-check .build/Live.olean
-	leanchecker -v Binary64 Quantile Live
+live-check: box-check gap-check .build/Verdict.olean
+	leanchecker -v Binary64 Quantile Live Interpolation Aggregation Verdict
 	$(LEAN) LiveAudit.lean
 	$(LEAN) LiveTests.lean
 	python3 check_quantiles.py

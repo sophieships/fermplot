@@ -27,3 +27,19 @@ open Spike.Linear Spike.Linear.Live
 #guard !reportedMean ((1 + 1/2^53)/3) 3 (6004799503160662/2^54)
 #guard reportedMean ((-1 - 1/2^53)/3) 3 (-6004799503160661/2^54)
 #guard !reportedMean 0 0 0
+
+#guard sameCell (10 - 1/2^49) 10 (1/100)
+#guard sameCell (10 + 1/2^49) 10 (1/100)
+#guard sameCell (10 + 1/250) 10 (1/100)
+#guard !sameCell (10 - 1/250) 10 (1/100)
+#guard !sameCell (10 - 1/2000) 10 (1/100)
+#guard !sameCell (10 + 1/200) 10 (1/100)
+#guard !sameCell 10 10 (1/1000)
+#guard sameCell 999999 1000000 1000
+
+private def row (id : String) (g : Option String) (a value : Rat) : Run :=
+  ⟨id,id,g,⟨a,0,0⟩,value⟩
+
+#guard ((aggregate [row "b" (some "a") 0 2, row "a" none 0 10, row "c" (some "a") 0 6]).map
+    (fun bs => bs.map fun b => (b.id, b.mean))) = some [("a", 10), ("b", 4)]
+#guard (aggregate [row "a" (some "g") 0 2, row "b" (some "g") 1 6]).isNone

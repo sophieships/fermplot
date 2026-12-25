@@ -64,6 +64,9 @@ def bindings():
         ("another experiment", ("effects",), capture("edges")["effects"], "wrong study or revision"),
         ("block", ("result","execution_block"), "B1", "unsupported fit"),
         ("subset", ("effects","model_factor_ids"), ["A"], "unsupported fit"),
+        ("refusal", ("effects","responses",0,"refusal"), {"reason":"undeclared_replicates"}, "unsupported fit"),
+        ("withheld", ("effects","responses",0,"withheld"), "censored_response", "unsupported fit"),
+        ("stale runs", ("effects","responses",0,"not_current"), [{"run_id":"stale"}], "unsupported fit"),
     ]:
         changed = deepcopy(record)
         parent = changed
@@ -106,9 +109,10 @@ def mutations():
         if key != "kind":
             run["role"] = value
         check(name, packet(changed), "reject")
-    changed = deepcopy(record)
-    changed["source"]["runs"][0]["status"] = "completed"
-    check("completed run", packet(changed), "verified")
+    for status in ("completed", "running"):
+        changed = deepcopy(record)
+        changed["source"]["runs"][0]["status"] = status
+        check(status + " run", packet(changed), "verified")
     changed = deepcopy(record)
     changed["display"] = "5.369 g/L"
     check("wrong display",packet(changed),"withheld mismatch")
