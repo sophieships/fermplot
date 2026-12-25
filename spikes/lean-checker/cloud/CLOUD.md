@@ -81,6 +81,19 @@ The last two records from [contact.py](contact.py) use levels 20, 20.00000000573
 
 With the combined candidate, the macOS arm64 run passed the zero-width check and found a violation for the different input at half-width 10⁻¹⁸. The local Linux x86-64 run withheld both as `covariance_unresolved`. Record the covariance check on every run. An exact comparison after coding cannot recover the original decimal distinction.
 
+## Compare threshold decisions and call costs
+
+Use [replay_thresholds.py](replay_thresholds.py) with the support candidate on top of the equivalence change. It checks point support and the optimum boundary predicate on both sides of their different thresholds. It uses the exact corner maximum for the two-factor linear test boxes. The procedure checks the predicate used in optimum searches without running the optimizer. A direct interval check that declines an inside box is counted separately from a false pass.
+
+```sh
+PYTHONPATH="$APP/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/replay_thresholds.py"
+PYTHONPATH="$APP/backend:$KIT" "$APP/backend/.venv/bin/python" -B "$KIT/cloud/measure_support.py"
+```
+
+On the combined revision, the two local platforms each checked 56 fits, 5,580 point queries and 3,348 boxes. All support and boundary decisions matched the rational reference. The direct interval test accepted 630 boxes, none outside. It withheld another 873 whose exact corner values were within the limit. Subdivision and the public equipment verdict are separate steps.
+
+[measure_support.py](measure_support.py) uses three full quadratic sizes with nominal and measured levels. It reports the median of three first predictions and three first equipment checks using a fresh predictor for each, with fitting excluded. It also reports the mean time and ordered labels for 120 queries on a warmed predictor per design. Compare labels at fixed seeds before comparing timings. Use the same hardware, backend dependencies and single-thread controls on both checkouts. The command is a diagnostic and has no time threshold.
+
 ## Case catalog
 
 The catalog preserves the original 64 identifiers. Use it to look up a case. An entry here does not indicate that a job is pending or that its result has been reproduced.
