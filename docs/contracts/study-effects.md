@@ -46,7 +46,9 @@ Five corrections can fall short when readings differ by many orders of magnitude
 
 For larger systems outside that budget, keep the QR factors. Form each defect exactly from the stored rows, represented response and accumulated corrections, rounding once per element. Continue for at most 16 more corrections. Withhold the fit if the projected defect still exceeds both the residual norm and the applicable response floor. This keeps the solve linear in the number of settings for a fixed number of columns.
 
-Compare norms before squaring. If a reported mean square is subnormal, compute its root from the unsquared norm. For a Type II ratio with either mean square subnormal, square the ratio of these roots. Withhold the fit with `non_finite_response` if a required sum of squares or mean square overflows binary64 or underflows to zero, or if a fitted comparison, studentized residual, block ratio or interval overflows its reporting scale. The same refusal applies when a Type II term has positive error variance and its F statistic overflows. These fit-level refusals name no unit.
+Compare norms before squaring. If a reported mean square is subnormal, compute its root from the unsquared norm. For a Type II ratio with either mean square subnormal, square the ratio of these roots.
+
+Withhold the fit with `non_finite_response` if a required sum of squares or mean square overflows binary64 or underflows to zero, or if a fitted comparison, studentized residual, block ratio or interval overflows its reporting scale. Also withhold the fit when a log estimate or bound exponentiates to zero, or when a term with positive error variance has an overflowing F statistic. These fit-level refusals name no unit.
 
 For an outlier whose removal accounts for at least half the fitted residual SS, compute its studentized residual as `r s / s_deleted` from the two unsquared scales. For the other units use `r √((ν − 1) / (ν − r²))` directly.
 
@@ -268,7 +270,17 @@ The tests allow absolute quantile error 0.002 for these cases. Fixed quadrature 
 
 ### Equivalence within a declared margin (TOST)
 
-For each declared [equivalence target](analysis-plan.md), `tost_interval:v1` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+For each declared [equivalence target](analysis-plan.md), `tost_interval:v2` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+
+The estimate, standard error and endpoints come from the fit to the represented readings. The verdict must agree with the numbers shown, so require strict inclusion of the endpoints as reported in binary64. On `log` responses also require it for the logarithms, before converting the endpoints back to ratios. An endpoint that rounds onto its bound is not inside, even when the unrounded value would be.
+
+**Positive standard error.** The two one-sided tests ([Schuirmann 1987](https://doi.org/10.1007/BF01068419)) use the represented fit alone. Within rounding of a bound, the `p`-value can fall just below α while the verdict is `not_shown_equivalent`. The verdict follows the endpoints. Testing the reciprocal ratio against reciprocal bounds can differ within the same rounding.
+
+For independent fits and split-plot strata within the rational calculation budget above, compute the contrast and squared standard error from the same exact normal equations as the pointwise check. Subtract the marginal rows with exact equal weights. Use a 50-digit decimal context and 128 bisections for the Student quantile. Keep the same context through subtraction and conversion to ratios.
+
+For odd error degrees of freedom start with `I_z(1/2,1/2) = 2 asin(√z)/π` and raise the second parameter using [NIST DLMF 8.17.21](https://dlmf.nist.gov/8.17.E21). Recheck the larger one-sided tail with this central probability calculation when it is within 2⁻²⁰ relative to α.
+
+Above the solve limit, use the usual Student interval. When the contrast is near zero or an endpoint is near its bound, refine the coefficients using the exact defect of the fitted rows. Keep each coefficient as a fraction through the final dot product. Withhold the test if the distance from an endpoint to its bound is at most `max(10⁻¹², εκ) (√ν + t) SE + 2 ulp(|estimate| + half-width)`. Here t is the two-sided critical value for a pointwise interval and ν is the residual degrees of freedom.
 
 ## Response surfaces, predictions, and confirmation runs
 

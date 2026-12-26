@@ -23,13 +23,13 @@ from app.services.effects.fit.contrasts import (
     ComparisonPlan,
     EquivalenceContrast,
     fitted_margins,
-    judge_equivalence,
 )
 from app.services.effects.fit.design import (
     CellBudgetExceeded,
     StudyUnit,
     check_study_units,
 )
+from app.services.effects.fit.equivalence import judge_equivalence
 from app.services.effects.fit.fit_checks import study_fit_checks
 from app.services.effects.fit.matrix import (
     Refusal,

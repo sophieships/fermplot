@@ -1,17 +1,26 @@
 """Least-squares inference for Effects on the selected model's columns."""
 
 import math
+from collections.abc import Sequence
+from fractions import Fraction
 from functools import cached_property
 
 import numpy as np
 from scipy import optimize, stats
 
-from app.services.effects.fit.measurements import StratumMeans, UnitMeans, response_origin
+from app.services.effects.fit.design import binary_weights
+from app.services.effects.fit.measurements import (
+    StratumMeans,
+    UnitMeans,
+    reported_exp,
+    response_origin,
+)
 from app.services.effects.fit.refinement import (
     ROUNDING,
     PrefixQR,
     UnrepresentableSum,
     refine,
+    refine_defect,
     response_rounding,
     vector_norm,
 )
@@ -108,7 +117,7 @@ class EffectsOLS:
         self.test_level = test_level
         self.critical = float(stats.t.isf(test_level / 2, self.df))
         self.log_scale = log_scale
-        self.back = math.exp if log_scale else float
+        self.back = reported_exp if log_scale else float
 
     def sum_of_squares(self, values: np.ndarray, source: np.ndarray) -> float:
         """Suppress projection noise relative to the vector being projected."""
@@ -127,16 +136,38 @@ class EffectsOLS:
         parts, coefficients = weights, self._correction.tolist()
         if low is not None:
             parts, coefficients = [*parts, *low.tolist()], [*coefficients, *base]
-        correction = math.sumprod(parts, coefficients)
+        estimate = value + math.sumprod(parts, coefficients)
+        return 0.0 if self.rounds_to_zero(row, estimate) else estimate
+
+    def rounds_to_zero(self, row: np.ndarray, estimate: float) -> bool:
+        """Whether only rounding separates a centered estimate from zero."""
         precision = self._contrast_precision if row[0] == 0 else self._precision
-        estimate = value + correction
         threshold = abs(row) @ precision
         if abs(estimate) <= threshold:
-            return 0.0
-        if row[0] == 0 and self._contrast_change is not None:
-            if abs(estimate + row @ self._contrast_change) <= threshold:
-                return 0.0
-        return estimate
+            return True
+        if row[0] != 0 or self._contrast_change is None:
+            return False
+        return bool(abs(estimate + row @ self._contrast_change) <= threshold)
+
+    @cached_property
+    def _refined(self) -> list[Fraction]:
+        """Keep every digit of the coefficients. Two binary64 parts lose a mean of 1 beside 2¹¹⁰."""
+        parts = self._base, self._correction
+        return refine_defect(self.boundary, PrefixQR(self.x), parts, self._response_rounding)[0]
+
+    def refined_estimate(self, row: Sequence[Fraction]) -> Fraction:
+        """Evaluate an exact row without an elimination, for systems too large to solve.
+
+        One exact sum lets large coefficients cancel. `refinement_error` bounds what remains.
+        """
+        value = sum((a * b for a, b in zip(row, self._refined, strict=True)), Fraction())
+        if self.rounds_to_zero(binary_weights(row)[0], float(value)):
+            value = Fraction()
+        return value + row[0] * Fraction(self.origin)
+
+    def refinement_error(self, error: float) -> float:
+        """Bound the rounding of a refined estimate and its interval from its standard error."""
+        return self._rounding * (math.sqrt(self.df) + self.critical) * error
 
     @property
     def centered_weights(self) -> np.ndarray:
@@ -152,6 +183,19 @@ class EffectsOLS:
         """Return the estimate and its standard error on the analysis scale."""
         value = self.centered_estimate(row) + float(row[0]) * self.origin
         return value, self.standard_error(row)
+
+    def recording_error(self, row: np.ndarray) -> float:
+        """Bound the error in a contrast from storing recorded decimals in binary64."""
+        weights = np.abs(self.x @ (self.r_inv @ (self.r_inv.T @ row)))
+        spacing = np.spacing(1.0 if self.log_scale else np.abs(self.y + self.origin))
+        return float(np.sum(weights * spacing))
+
+    def comparison_guard(self, row: np.ndarray) -> float:
+        """Select contrasts that need exact evaluation before a comparison."""
+        size = float(np.abs(self.y).max()) * float(
+            np.abs(row) @ np.hypot.reduce(self.r_inv, axis=1)
+        )
+        return 2.0**-20 * size + 4 * self.recording_error(row)
 
     def prediction_leverage(self, row: np.ndarray) -> float:
         """Return the leverage of a prediction row."""

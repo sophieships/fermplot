@@ -3,6 +3,8 @@
 Every expected value is planted or comes from a rational fit in another coding.
 """
 
+import math
+from decimal import Decimal, localcontext
 from itertools import permutations, product
 
 import pytest
@@ -143,3 +145,23 @@ def test_large_cells_do_not_hide_the_error_of_a_stratum(exponent):
         fit = _fit(rows, plots)
         assert fit.residual_sum_of_squares == pytest.approx(0.75, rel=1e-12)
         assert fit.whole_plot_error.sum_of_squares == pytest.approx(0.75, rel=1e-12)
+
+
+def test_a_split_plot_endpoint_on_its_bound_is_not_equivalent():
+    """Two error degrees of freedom give t(0.95) = 0.9 √(2 / 0.19) in closed form."""
+    readings = {("0", 1): (3, 5), ("0", 2): (6, 7), ("1", 1): (6, 9), ("1", 2): (9, 11)}
+    rows = [((a, str(b)), y) for (a, _), pair in readings.items() for b, y in enumerate(pair)]
+    plots = [f"{a}{plot}" for a, plot in readings for _ in range(2)]
+    with localcontext(prec=50):
+        t = Decimal("0.9") * (2 / Decimal("0.19")).sqrt()
+        # The changes 2, 1, 3 and 2 within plots leave a residual sum of squares of 1/2.
+        upper = float(2 + t * (Decimal("0.5") / 2 / 2).sqrt())
+    for bound, verdict in (
+        (upper, "not_shown_equivalent"),
+        (math.nextafter(upper, 9), "equivalent"),
+    ):
+        fit = _fit(rows, plots, bounds={"B": ("1", "0", -1, bound)})
+        assert (fit.equivalence[0].result.high, fit.equivalence[0].result.verdict) == (
+            upper,
+            verdict,
+        )

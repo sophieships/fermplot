@@ -9,7 +9,12 @@ from functools import cached_property, lru_cache
 import numpy as np
 from scipy import stats
 
-from app.services.effects.fit.measurements import StratumMeans, UnitMeans, centered_parts
+from app.services.effects.fit.measurements import (
+    StratumMeans,
+    UnitMeans,
+    centered_parts,
+    reported_exp,
+)
 from app.services.exact_design import (
     GRAM_BITS,
     adjugate,
@@ -253,6 +258,41 @@ class BoundaryTest:
         beta, denominator = self.full
         estimates = [Fraction(v, denominator) for v in (c @ beta).tolist()]
         return estimates, variance, Fraction(1, scale * self.scale)
+
+    def equivalence(
+        self,
+        row: Sequence[Fraction],
+        level: float,
+        margins: tuple[float, float],
+        *,
+        log_scale: bool,
+    ) -> tuple[float, float, float, float, bool] | None:
+        """Evaluate both one-sided tests and their interval on the same unrounded contrast.
+
+        Return nothing without a positive residual variance within the work limit.
+        """
+        if not self.solvable or self.residual is None or not self.residual[0]:
+            return None
+        estimates, variance, scale = self._contrast(row)
+        estimate = estimates[0] * scale
+        squared_error = variance * self.residual[0] * scale**2 / self.df
+        with localcontext(prec=50):
+            value = Decimal(estimate.numerator) / estimate.denominator
+            error = (Decimal(squared_error.numerator) / squared_error.denominator).sqrt()
+            width = _critical(self.df, 2 * level) * error
+            low, high = value - width, value + width
+            lower, upper = map(Decimal.from_float, margins)
+            if log_scale:
+                lower, upper = lower.ln(), upper.ln()
+            statistic = max(lower - value, value - upper) / error
+            probability = float(stats.t.cdf(float(statistic), self.df))
+            if math.isclose(probability, level, rel_tol=RECHECK):
+                square = statistic**2
+                mass = _student_mass(square / (self.df + square), self.df)
+                probability = float((1 - mass if statistic < 0 else 1 + mass) / 2)
+            inside = lower < low and high < upper
+            report = reported_exp if log_scale else float
+            return report(value), report(low), report(high), probability, inside
 
     def pointwise(
         self, row: Sequence[Fraction], level: float

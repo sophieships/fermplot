@@ -141,6 +141,20 @@ def test_strict_one_run_endpoints_use_the_actual_reported_precision(multiplier):
     assert _check(predictor, [window], "32.5", "0.1")["tolerance"]["status"] == "pass"
 
 
+def test_log_underflow_leaves_the_point_and_a_box_containing_it_unresolved():
+    response = _curve(lambda x: 1e-100 if x == 1 else 1e-300, scale="log")
+    limit = _limit(response, lower=0)
+    point = _check(_curve(lambda x: x), [limit], "31", "0")
+    assert point["center"]["status"] == "unresolved"
+    assert point["tolerance"]["counterexample"] is None
+
+    # The center and both ends are representable, but the minimum at 31 is not.
+    box = _check(response, [], "31.3", "0.6")
+    assert box["center"]["status"] == "pass"
+    assert box["tolerance"]["status"] == "unresolved"
+    assert box["tolerance"]["counterexample"] is None
+
+
 def test_origin_is_restored_after_widening_at_a_strict_endpoint():
     response = _noisy_curve(lambda x: 2**40 + 5 - x * x)
     # At x = 0.3, rounding the mean first would reduce this endpoint by one ulp.
