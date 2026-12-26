@@ -17,13 +17,15 @@ with the source code, follow the source code and fix this file.
   Require both `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL`; never point them at a
   development or production database. Avoid `make test-db-prune PRUNE_ARGS='--all-test-databases --yes'`
   while other worktrees are active, because it drops every checkout's test database on the server.
-- `CI success` runs `make ci-pr` in two jobs (integration lane and static/unit/frontend lane),
-  selecting static checks, the `core` test set, and diff-selected tests (capped at 30 backend
-  and 25 frontend files). Added or modified test files always run outside the caps. When
-  selection exceeds a cap or cannot classify the diff, unit suites run in full and integration
-  runs `core`, relevant contract pins, scientific reference suites, analysis scoring, and
-  edited test files.
+- `CI success` splits the bounded `make ci-pr` gate across two integration jobs and one
+  static/unit/frontend job. It runs static checks, `core` and diff-selected tests (up to
+  30 backend and 25 frontend files). Added or modified test files always run outside the
+  caps. If either import graph exceeds its cap or cannot map an input, that side runs its
+  full unit suite. Backend fallback keeps integration bounded to `core`, relevant contract
+  pins, scientific reference suites, analysis scoring and edited test files.
   Run targeted integration tests with `make test-integration TEST_PATHS=...` when a cap triggers.
+- The bounded gate reports unknown repository paths and keeps the other selections.
+  Unknown paths select all lanes on the merge train and in `make ci-changed`.
 - Migration diffs (`SENSITIVE` in `scripts/ci_changed.py`) run full lanes on the PR.
   Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus gate tests on the PR
   and full lanes on the merge train.

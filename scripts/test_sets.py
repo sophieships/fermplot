@@ -6,7 +6,7 @@ import ast
 import json
 from pathlib import Path
 
-from backend_import_graph import closure, module_name
+from backend_import_graph import closure, import_names, module_name
 from ci_changed import SCIENTIFIC_CASE_INPUTS, SCIENTIFIC_SPECIFICATIONS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,17 +32,39 @@ ANALYSIS_SCORING_TESTS = (
 ANALYSIS_SCORING = "backend/scripts/analysis_scoring/"
 
 
+def _affected_scripts(scripts: list[Path]) -> set[str]:
+    changed = {path.stem for path in scripts if len(path.parts) == 2 and path.suffix == ".py"}
+    if not changed:
+        return set()
+    graph = {
+        path.stem: import_names(path, ast.parse(path.read_text(), filename=str(path)))
+        for path in (REPO_ROOT / "scripts").glob("*.py")
+    }
+    return changed | {name for name in graph if closure(graph, name) & changed}
+
+
 def script_tests(paths: list[str]) -> list[str]:
-    """Return the backend tests that name a changed root ``scripts/`` file or its directory."""
+    """Return tests that load a changed script, its directory or a script that imports it."""
     scripts = [Path(path) for path in paths if path.startswith("scripts/")]
+    if not scripts:
+        return []
+    modules = _affected_scripts(scripts)
     names = [path.name for path in scripts]
     names += ["/".join(path.parts[:2]) for path in scripts if len(path.parts) > 2]
-    if not names:
-        return []
+    names += [f"{module}.py" for module in modules]
+
+    def loads_script(test: Path) -> bool:
+        source = test.read_text()
+        if any(name in source for name in names):
+            return True
+        return any(module in source for module in modules) and not modules.isdisjoint(
+            import_names(test, ast.parse(source, filename=str(test)))
+        )
+
     return sorted(
         str(test.relative_to(REPO_ROOT))
         for test in (BACKEND / "tests").glob("test_*.py")
-        if any(name in test.read_text() for name in names)
+        if loads_script(test)
     )
 
 

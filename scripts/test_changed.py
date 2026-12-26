@@ -3,7 +3,7 @@
 
 Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
 frontend tests through relative and ``@/`` imports under ``frontend/src``. If backend
-selection exceeds its cap or cannot classify the diff, run the whole unit suite and
+selection exceeds its cap or cannot map a backend input, run the backend unit suite and
 keep the bounded integration selection. The test files the diff adds or edits always run.
 Uncommitted changes count. ``--gate`` runs a sensitive diff's full lanes instead.
 """

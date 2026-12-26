@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import test_sets
 
@@ -18,3 +20,20 @@ def test_a_root_script_still_selects_the_tests_that_name_its_file():
     assert "backend/tests/test_pack_ambr_station.py" in test_sets.script_tests(
         ["scripts/pack_ambr_station.py"]
     )
+
+
+@pytest.mark.parametrize("helper", ["check_session_commits", "backend_import_graph"])
+def test_a_shared_checker_selects_the_tests_of_both_importers(helper):
+    selected = test_sets.script_tests([f"scripts/{helper}.py"])
+
+    assert "backend/tests/test_fake_db_doubles_check.py" in selected
+    assert "backend/tests/test_http_exception_check.py" in selected
+
+
+@pytest.mark.parametrize("helper", ["backend_import_graph", "ci_changed", "test_sets"])
+def test_a_gate_helper_selects_tests_that_load_the_selector_by_path_or_import(helper):
+    selected = test_sets.script_tests([f"scripts/{helper}.py"])
+
+    assert "backend/tests/test_conflict_marker_check.py" in selected
+    assert "backend/tests/test_doc_style_check.py" in selected
+    assert "backend/tests/test_conformance_selection.py" in selected

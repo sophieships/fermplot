@@ -487,11 +487,19 @@ def test_an_ordinary_change_does_not_audit_dependencies():
     assert "ci-security" not in test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})[0]
 
 
-def test_an_unclassified_path_runs_the_bounded_gate_and_says_so():
-    lanes, selected, _, notes, _ = test_changed.gate_plan(["brand-new-toolchain.toml"], {}, {})
+@pytest.mark.parametrize(
+    ("other_paths", "expected"),
+    [([], []), (["backend/tests/bulk_helper.py"], ["backend/tests/test_bulk_rows.py"])],
+)
+def test_an_unknown_path_keeps_the_bounded_selection_and_says_so(other_paths, expected):
+    lanes, selected, _, notes, fallback = test_changed.gate_plan(
+        ["brand-new-toolchain.toml", *other_paths], GRAPH, {}
+    )
 
-    assert selected == []
-    assert {"test-unit", "test-integration"} <= set(lanes)
+    assert selected == expected
+    assert {"test-unit", "test-integration", "ci-frontend-static"} <= set(lanes)
+    assert not fallback
+    assert "ci-frontend-test" not in lanes
     assert any("brand-new-toolchain.toml" in note for note in notes)
 
 

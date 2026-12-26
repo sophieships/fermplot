@@ -24,8 +24,8 @@ def module_name(path: Path, *, backend: Path | None = None) -> str | None:
     return ".".join(parts)
 
 
-def imported_modules(path: Path, tree: ast.AST) -> set[str]:
-    """Return the tracked modules a Python syntax tree imports."""
+def import_names(path: Path, tree: ast.AST) -> set[str]:
+    """Return the names a Python syntax tree imports, resolving backend relative imports."""
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -44,7 +44,14 @@ def imported_modules(path: Path, tree: ast.AST) -> set[str]:
             # A from-import may name a submodule or a package attribute; retain both edges.
             for alias in node.names:
                 found.add(f"{imported}.{alias.name}")
-    return {name for name in found if name.split(".")[0] in TRACKED_ROOTS + ("tests",)}
+    return found
+
+
+def imported_modules(path: Path, tree: ast.AST) -> set[str]:
+    """Return the tracked backend modules a Python syntax tree imports."""
+    return {
+        name for name in import_names(path, tree) if name.split(".")[0] in TRACKED_ROOTS + ("tests",)
+    }
 
 
 def closure(graph: dict[str, set[str]], start: str) -> set[str]:
