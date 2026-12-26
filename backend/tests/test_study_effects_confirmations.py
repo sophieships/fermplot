@@ -148,6 +148,17 @@ def test_one_log_observation_retains_the_recorded_value(live):
     assert group.observed_runs_per_unit == (1, 1)
 
 
+@pytest.mark.parametrize(("value", "verdict"), [(0.0, "pass"), (-1.0, "fail")])
+def test_a_nonpositive_run_keeps_its_limit_and_the_log_forecast(live, value, verdict):
+    current, other = live.run(value), live.run(4.0)
+    (group,) = live.read(current, other, scale=Scale.LOG).fit.confirmations
+
+    assert (group.m, group.units, group.reason) == (2, 2, "non_positive_response")
+    assert (group.mean, group.inside, group.observed_runs_per_unit) == (None, None, None)
+    assert group.prediction.interval[0] < group.prediction.estimate < group.prediction.interval[1]
+    assert _observed(group) == {current.id: (value, verdict), other.id: (4.0, "pass")}
+
+
 def test_rounding_onto_the_largest_fitted_level_does_not_extend_the_range(live):
     (group,) = live.read(live.run(8.0, dose="2.000000000000000001")).fit.confirmations
     assert group.prediction.support.status == "outside_range"

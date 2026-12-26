@@ -176,7 +176,7 @@ it('identifies the fitted units that made each range too narrow', async () => {
   );
 });
 
-it('distinguishes a single held-out run from the fitted group averages and explains censoring', async () => {
+it('distinguishes a single held-out run from the fitted group averages and explains missing verdicts', async () => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];
   const fit = response.fit!;
@@ -222,16 +222,32 @@ it('distinguishes a single held-out run from the fitted group averages and expla
       ],
       reason: 'censored_result',
     },
+    {
+      ...group,
+      block: 'final',
+      observed_runs_per_unit: undefined,
+      mean: null,
+      inside: null,
+      runs: [
+        { run_id: '00000000-0000-4000-8000-000000000013', run_name: 'Final', value: 0, limits: [] },
+      ],
+      reason: 'non_positive_response',
+    },
   ];
+  response.scale = 'log';
+  fit.scale = 'log';
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
   await renderAt('/', <EffectsView effects={effects} />);
   const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
-  expect(section.getByText('95% for one group average (2 runs)')).toBeVisible();
+  expect(section.getAllByText('95% for one group average (2 runs)')).toHaveLength(2);
   expect(section.getByText('Outside')).toBeVisible();
   expect(section.getByText('This check uses one run. The fit used 2 runs per unit.')).toBeVisible();
   expect(section.getByText('Unavailable')).toBeVisible();
   expect(
     section.getByText('A reading above or below a reporting limit could change the result.')
+  ).toBeVisible();
+  expect(
+    section.getByText('A zero or negative value prevents a log-scale comparison.')
   ).toBeVisible();
 });
 

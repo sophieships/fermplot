@@ -104,6 +104,7 @@ const confirmation = z.strictObject({
       'prediction_out_of_bounds',
       'no_current_values',
       'censored_result',
+      'non_positive_response',
       'execution_block_not_fitted',
     ])
     .nullable(),

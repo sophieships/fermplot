@@ -16,6 +16,7 @@ ConfirmationReason = Literal[
     "replicate_group_inconsistent",
     "prediction_out_of_bounds",
     "censored_result",
+    "non_positive_response",
     "no_current_values",
     "execution_block_not_fitted",
 ]
@@ -69,5 +70,5 @@ class EffectsConfirmation(ClosedStrict):
     inside: Annotated[bool | None, NotAChoice("Reports whether the mean lies inside the interval.")]
     runs: list[EffectsConfirmationRun]
     reason: Annotated[
-        ConfirmationReason | None, NotAChoice("Explains an unavailable prediction or interval.")
+        ConfirmationReason | None, NotAChoice("Explains an unavailable prediction or comparison.")
     ]

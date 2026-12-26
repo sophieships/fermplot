@@ -27,6 +27,7 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
     'A replicate group spans settings, blocks or whole plots, or shares a name with a fitted group. Give each group a unique name and one setting, block and whole plot.',
   prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
   no_current_values: 'No run has a current value.',
+  non_positive_response: 'A zero or negative value prevents a log-scale comparison.',
   censored_result: 'A reading above or below a reporting limit could change the result.',
   execution_block_not_fitted: 'These runs do not identify a block used in the fit.',
 };

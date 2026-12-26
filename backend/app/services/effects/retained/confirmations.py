@@ -197,6 +197,9 @@ def _comparison(
         reason = reason or "execution_block_not_fitted"
     else:
         prediction, reason = _prediction(predictor, natural, coded, block, count, reason)
+    # A nonpositive log observation prevents a comparison but leaves the forecast intact.
+    if reason is None and observed is None:
+        reason = "non_positive_response"
     interval = prediction.interval if prediction is not None else None
     return EffectsConfirmation(
         natural=natural,

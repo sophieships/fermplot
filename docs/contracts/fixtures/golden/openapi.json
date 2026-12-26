@@ -12603,6 +12603,7 @@
                   "replicate_group_inconsistent",
                   "prediction_out_of_bounds",
                   "censored_result",
+                  "non_positive_response",
                   "no_current_values",
                   "execution_block_not_fitted"
                 ],
