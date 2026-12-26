@@ -221,6 +221,16 @@ class Vessel:
 
     def volume_correction(self, time: float) -> RebuiltVolumeCorrection | None:
         """Read the correction terms at this time when all their inputs are usable."""
+        correction = self.correction_source(time)
+        return correction[0] if correction is not None else None
+
+    def volume_warning(self, correction: RebuiltVolumeCorrection | None) -> str | None:
+        if self.uncorrected_volume_read or (self.rebuilt is not None and correction is None):
+            return "rebuilt volume: gas exchange and evaporation not counted"
+        return None
+
+    def correction_source(self, time: float) -> tuple[RebuiltVolumeCorrection, Density] | None:
+        """Include the selected density series so rate weights can interpolate it exactly."""
         form = self.rebuilt
         evaporation = self.evaporation
         if (
@@ -248,7 +258,7 @@ class Vessel:
             )
         except BalanceRefused:
             return None
-        return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density)
+        return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density), source
 
     def _volume_terms(self, time: float) -> tuple[float, float]:
         volume = online(self.series, Channel.VOLUME, None, time, self.gap)

@@ -1,41 +1,51 @@
 """Build cumulative species formation and biomass exposure from one reactor record."""
 
 import math
-from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import accumulate, pairwise
+from operator import mul
+from sys import float_info
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.balance.kernel.balance import (
     MIN_BALANCE_OBSERVATIONS,
     _apply_opening,
     _opening,
-    _Species,
 )
-from app.services.balance.kernel.balance_results import SpeciesBalance
+from app.services.balance.kernel.balance_results import RebuiltVolumeCorrection
+from app.services.balance.kernel.rate_weights import (
+    MAX_READING_DENOMINATOR_BITS,
+    RateRange,
+    liquid_fraction,
+    rate_range,
+    volume_at,
+)
 from app.services.balance.kernel.reading import (
     check_call,
+    exact,
+    exact_linear,
     knots,
-    linear,
     observations,
     trapezoid,
-    trapezoid_step,
 )
 from app.services.balance.kernel.record import ReactorRecord, Series
 from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
+from app.services.balance.kernel.species import _Species
 from app.services.balance.kernel.vessel import BalanceRefused, Vessel, check_span, refuse
 
 
 @dataclass(frozen=True, slots=True)
 class SpecificRateTerms:
-    """Paired cumulative exposure and species formation on their common observation span."""
+    """The full window, its evidence and the rate, absent for a degenerate fit."""
 
-    formation: Series
-    exposure: tuple[float, ...]
-    species_observations: frozenset[float]
-    opening: OpeningAmountEvidence | None
-    closing_balance: SpeciesBalance
+    start_hours: float
+    end_hours: float
+    opening_amount: OpeningAmountEvidence | None
+    volume_correction: RebuiltVolumeCorrection | None
+    volume_warning: str | None
+    rates: RateRange | None
 
 
 def _biomass_exposure(cells: _Species, start: float, end: float) -> tuple[Series, Sequence[float]]:
@@ -57,18 +67,58 @@ def _biomass_exposure(cells: _Species, start: float, end: float) -> tuple[Series
     return series, cumulative
 
 
-def _exposure_at(
-    times: Sequence[float], amounts: Series, cumulative: Sequence[float]
-) -> tuple[float, ...]:
-    exposure = []
-    clock = amounts.times_hours
-    for time in times:
-        left = bisect_right(clock, time) - 1
-        exposure.append(
-            cumulative[left]
-            + trapezoid_step(time - clock[left], amounts.values[left], linear(amounts, time))
+def _integers(values: Sequence[float | Fraction]) -> tuple[list[int], int]:
+    """Return the values as integers over one shared denominator, rounding them if it is long."""
+    ratios = [value.as_integer_ratio() for value in values]
+    shared = 1
+    for _, denominator in ratios:
+        shared = math.lcm(shared, denominator)
+        if shared.bit_length() > MAX_READING_DENOMINATOR_BITS:
+            rounded = [float(value) for value in values]
+            if any(value and not result for value, result in zip(values, rounded, strict=True)):
+                raise refuse(RefusalReason.OUT_OF_RANGE, species="biomass")
+            return _integers(rounded)
+    return [numerator * (shared // denominator) for numerator, denominator in ratios], shared
+
+
+def _rate_weights(
+    times: Sequence[float], cells: _Species, start: float, end: float
+) -> tuple[list[int], Fraction] | None:
+    """Compute observation weights on the same clock for scalar and censored rates."""
+    vessel = cells.vessel
+    check_span(vessel.series, Channel.VOLUME, None, start, end, vessel.gap)
+    biomass_times = knots(start, end, vessel.clock, cells.concentration.times_hours)
+    density = cells.concentration
+    biomass = []
+    for t in biomass_times:
+        amount = (
+            exact_linear(density.times_hours, density.values, t)
+            * vessel.record.cell_density_scale
+            * volume_at(vessel, t)
+            * liquid_fraction(cells, t)
         )
-    return tuple(exposure)
+        if amount < 0:
+            raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species, time=t)
+        if amount > float_info.max:
+            raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species, time=t)
+        biomass.append(amount)
+    if not any(biomass):
+        raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species)
+    clock = knots(times[0], times[-1], biomass_times, times)
+    hours, per_hour = _integers([exact(time) for time in clock])
+    amounts, per_amount = _integers([exact_linear(biomass_times, biomass, time) for time in clock])
+    doubled_areas = (
+        (a_a + a_b) * (t_b - t_a)
+        for (t_a, a_a), (t_b, a_b) in pairwise(zip(hours, amounts, strict=True))
+    )
+    cumulative = dict(zip(clock, accumulate(doubled_areas, initial=0), strict=True))
+    exposure = [cumulative[time] for time in times]
+    total = sum(exposure)
+    deviations = [len(times) * value - total for value in exposure]
+    spread = sum(map(mul, deviations, exposure))
+    if not spread:
+        return None
+    return deviations, Fraction(2 * per_hour * per_amount, spread)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,8 +164,13 @@ def specific_rate_terms(
     *,
     max_bracket_gap_hours: float,
     minimum_fit_observations: int | None,
+    limits: Mapping[float, float] | None = None,
 ) -> SpecificRateTerms | Refusal:
-    """Evaluate the cumulative species ledger and in-vessel biomass exposure."""
+    """Evaluate the species ledger against in-vessel biomass exposure.
+
+    The rate is the least-squares slope over the species observations, or the slope between
+    the window's two ends without ``minimum_fit_observations``.
+    """
     check_call(start, end, max_bracket_gap_hours)
     try:
         vessel = Vessel(record, max_bracket_gap_hours)
@@ -136,6 +191,7 @@ def specific_rate_terms(
                     if opening.source != "measured" and species_times:
                         _apply_opening(numerator, opening, species_times[0])
                         species_times = [start, *(t for t in species_times if t > start)]
+                        limits = {t: limit for t, limit in (limits or {}).items() if t > start}
         biomass_times = observations(cells.concentration.times_hours, start, end)
         for reader, clock in ((numerator, species_times), (cells, biomass_times)):
             if len(clock) < MIN_BALANCE_OBSERVATIONS:
@@ -146,26 +202,21 @@ def specific_rate_terms(
         )
         if start >= end:
             return Refusal(RefusalReason.NO_SHARED_INTERVAL)
-        fit_times = frozenset(observations(observed_times, start, end))
+        fit_times = observations(observed_times, start, end)
         if minimum_fit_observations is not None and len(fit_times) < minimum_fit_observations:
             return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS)
-        times = knots(start, end, species_times, biomass_times)
         if opening is not None and opening.time_hours != start:
             opening = None
-        biomass_amounts, cumulative = _biomass_exposure(cells, start, end)
-        if cumulative[-1] <= 0:
-            return Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=biomass)
-        exposure = _exposure_at(times, biomass_amounts, cumulative)
-        steps = []
-        balance = None
-        for left, right in pairwise(times):
-            balance = numerator.balance(left, right, (), opening if left == start else None)
-            assert balance.net_formation_g is not None
-            steps.append(balance.net_formation_g)
+        times = fit_times if minimum_fit_observations is not None else [start, end]
+        weights = _rate_weights(times, cells, start, end)
+        rates = (
+            None
+            if weights is None
+            else rate_range(numerator, start, end, times, *weights, limits or {})
+        )
+        correction = vessel.volume_correction(end)
+        return SpecificRateTerms(
+            start, end, opening, correction, vessel.volume_warning(correction), rates
+        )
     except BalanceRefused as refused:
         return refused.refusal
-    amounts = tuple(accumulate(steps, initial=0.0))
-    if not all(map(math.isfinite, amounts)):
-        return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
-    assert balance is not None
-    return SpecificRateTerms(Series(times, amounts), exposure, fit_times, opening, balance)
