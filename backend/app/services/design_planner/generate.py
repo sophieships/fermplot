@@ -160,7 +160,8 @@ def worst_variance(
     scaled_trace = np.sum(weights**2) * others + leverage * np.sum(coefficients**2, axis=1)
     clear = others > (CLEAR_RANK * cutoff) ** 2 * scaled_trace
     increase = leverage[clear] * coefficients[clear, target] ** 2 / others[clear]
-    worst = weights[target] @ weights[target] + increase.max(initial=0)
+    # Near the cutoff a refit can round below the intact variance. Compare only losses.
+    worst = weights[target] @ weights[target] + increase.max(initial=-np.inf)
     if not clear.all():
         ordered = canonical(rows, existing)
         for row in np.unique(rows[existing:][~clear], axis=0):
