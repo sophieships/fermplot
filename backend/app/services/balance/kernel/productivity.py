@@ -6,10 +6,11 @@ from fractions import Fraction
 from math import fsum, isfinite
 
 from app.schemas.balance_specs import ProductivityParameters
-from app.services.balance.kernel.balance import _apply_opening, _opening, _Species
+from app.services.balance.kernel.balance import _apply_opening, _opening
 from app.services.balance.kernel.balance_results import SpeciesBalance
 from app.services.balance.kernel.record import ReactorRecord, Series
 from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
+from app.services.balance.kernel.species import _Species
 from app.services.balance.kernel.vessel import (
     BalanceRefused,
     Vessel,
