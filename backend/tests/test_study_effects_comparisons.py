@@ -51,6 +51,193 @@ def test_unbalanced_dunnett_matches_high_precision_multivariate_t():
     assert criticals == pytest.approx([2.74316981] * 7, abs=1e-4)
 
 
+def _blocked_comparisons(b, plan):
+    groups = {"a": ((0,), (0,)), "b": ((b,), ()), "c": ((), (-5,)), "d": ((-4, -6), (-4, -6))}
+    units = [
+        _unit(f"{level}-{block}-{i}", {"A": level}, value, block=str(block))
+        for level, blocks in groups.items()
+        for block, values in enumerate(blocks, start=1)
+        for i, value in enumerate(values)
+    ]
+    fit = fit_study_effects(units, ("A",), Scale.RAW, test_level=0.05, power=0.8, comparisons=plan)
+    assert isinstance(fit, StudyEffects)
+    return {e.level: e for e in fit.effects if e.factor == "A"}
+
+
+@pytest.mark.reference
+def test_blocked_dunnett_keeps_zero_inside_the_interval_at_the_detection_boundary():
+    effects = _blocked_comparisons(6.452495, ComparisonPlan(controls={"A": "a"}))
+
+    effect = effects["b"]
+    assert effect.resolution_threshold / effect.standard_error == pytest.approx(
+        4.32846584657, abs=1e-10
+    )
+    assert effect.resolution_threshold == pytest.approx(6.452495914144, abs=1e-10)
+    assert effect.detectable_effect == pytest.approx(8.368496093776, abs=1e-10)
+    assert (effect.low, effect.high) == pytest.approx((-0.000000914144, 12.904990914144), abs=1e-10)
+    assert not effect.resolved
+
+
+@pytest.mark.reference
+def test_blocked_hsu_matches_the_one_sided_quantile_before_clipping():
+    effects = _blocked_comparisons(5.0, ComparisonPlan(objective=ResponseObjective.MAXIMIZE))
+
+    runner_up = effects["a"]
+    assert runner_up.high == pytest.approx(0.01287956538, abs=1e-10)
+    assert (runner_up.high - runner_up.estimate) / runner_up.standard_error == pytest.approx(
+        3.36274184136, abs=1e-10
+    )
+    assert runner_up.best_call == "could_be_best" and not runner_up.resolved
+
+
+@pytest.mark.reference
+def test_blocked_hsu_excludes_the_runner_up_at_its_one_sided_boundary():
+    effects = _blocked_comparisons(5.01291, ComparisonPlan(objective=ResponseObjective.MAXIMIZE))
+
+    best, runner_up = effects["b"], effects["a"]
+    assert best.low == 0 < best.high
+    assert best.best_call == "best" and best.resolved
+    assert runner_up.low < 0 == runner_up.high
+    assert runner_up.best_call == "not_best" and runner_up.resolved
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("epsilon", "one_sided", "expected"),
+    [
+        (1e-6, False, 3.563989232952),
+        (1e-10, True, 2.953116089569),
+        (0, False, 3.563988770215),
+        (0, True, 2.953116089545),
+    ],
+)
+def test_nearly_planar_dunnett_matches_spherical_integration(epsilon, one_sided, expected):
+    # The reference integrates the F(3, 4) radial tail over spherical regions of constant winner.
+    shape = np.array([[1, 0.5, -0.5], [0.5, 1, 0.5], [-0.5, 0.5, 1]])
+    batch = ComparisonCriticals(4, 0.05)
+    family = batch.admit((1 - epsilon) * shape + epsilon * np.eye(3), one_sided=one_sided)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(expected, abs=1e-10)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("one_sided", "expected"), [(False, 3.641989660851), (True, 3.049465478930)]
+)
+def test_dunnett_matches_spherical_integration_with_a_dominant_negative_correlation(
+    one_sided, expected
+):
+    shape = np.array([[1, -0.6, 0.3], [-0.6, 1, 0.2], [0.3, 0.2, 1]])
+    batch = ComparisonCriticals(4, 0.05)
+    family = batch.admit(shape, one_sided=one_sided)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(expected, abs=1e-10)
+
+
+@pytest.mark.reference
+def test_trivariate_upper_tail_can_reach_the_union_bound_to_rounding_precision():
+    shape = np.full((3, 3), -0.499)
+    np.fill_diagonal(shape, 1.0)
+    batch = ComparisonCriticals(1_000_000, 1e-5)
+    family = batch.admit(shape, one_sided=True)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(4.504086211439, abs=1e-10)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(("sign", "expected"), [(1, 1.782287555649), (-1, 2.178812829663)])
+def test_numerically_collinear_families_respect_the_direction_of_each_contrast(sign, expected):
+    angles = np.array([0, 0.0000016, 0])
+    shape = np.cos(angles[:, None] - angles) * np.outer([1, sign, 1], [1, sign, 1])
+    batch = ComparisonCriticals(12, 0.05)
+    family = batch.admit(shape, one_sided=True)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(expected, abs=1e-9)
+
+
+@pytest.mark.reference
+def test_repeated_direction_allows_a_negative_one_sided_quantile():
+    # For two orthogonal directions and df = 2, P(max ≤ −1) = 1/4 − 1/(3√3).
+    batch = ComparisonCriticals(2, 0.75 + 1 / (3 * math.sqrt(3)))
+    family = batch.admit(np.array([[1, 1, 0], [1, 1, 0], [0, 0, 1.0]]), one_sided=True)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(-1.0, abs=1e-10)
+
+
+@pytest.mark.reference
+def test_nearly_opposite_contrasts_retain_the_cauchy_tail_overlap():
+    # At df = 1 the angular integral has primitive asin(sin(θ) / √(1 + c²)).
+    batch = ComparisonCriticals(1, 0.05)
+    family = batch.admit(np.array([[1, -0.999999], [-0.999999, 1]]), one_sided=True)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(12.706203138061, abs=1e-10)
+
+
+@pytest.mark.reference
+def test_hsu_with_a_nearly_confounded_covariate_keeps_the_middle_level_in_contention():
+    units = [
+        _unit(f"{i}-{j}", {"A": str(i), "X": str(200 * i + j)}, value)
+        for i in range(3)
+        for j, value in enumerate((1, -1, -1, 1))
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A", "X"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        declared_numeric={"X"},
+        comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE),
+    )
+
+    assert isinstance(fit, StudyEffects)
+    middle = next(e for e in fit.effects if e.factor == "A" and e.level == "1")
+    assert middle.high == pytest.approx(145.85817950193, abs=1e-8)
+    assert middle.low < 0
+    assert middle.best_call == "could_be_best" and not middle.resolved
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("levels", "slope", "upper", "call"),
+    [
+        ((3, 7, 0, 5, 6, 1, 2, 4), 7.0975, 0.002734416299, "could_be_best"),
+        ((1, 3, 2, 4, 7, 9, 5, 6, 0, 8), 14.9546, 0.016884788560, "could_be_best"),
+        ((5, 12, 10, 7, 3, 9, 4, 6, 0, 8, 11, 1, 2, 13), 7.8828, 0.0, "not_best"),
+    ],
+)
+def test_quadratic_hsu_calls_match_the_planar_integral_for_the_second_factor(
+    levels, slope, upper, call
+):
+    units = [
+        _unit(f"u{i}", {"A": str(i), "B": str(b)}, i**3 + slope * b) for i, b in enumerate(levels)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A", "B"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="full_quadratic",
+        declared_numeric={"A", "B"},
+        comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE),
+    )
+
+    assert isinstance(fit, StudyEffects)
+    effect = next(e for e in fit.effects if e.factor == "B" and e.level == "0")
+    assert effect.low < 0
+    assert effect.high == pytest.approx(upper, abs=1e-8)
+    assert effect.best_call == call
+    assert effect.resolved == (call == "not_best")
+
+
 def test_large_signed_product_family_matches_an_independent_integral():
     loadings = np.repeat([-0.85, 0.85], [249, 250])
     shape = np.outer(loadings, loadings)
@@ -536,6 +723,7 @@ def test_central_composite_levels_are_compared_with_the_best(objective, best):
     assert {e.adjustment for e in fit.effects if e.factor} == {"hsu"}
 
 
+@pytest.mark.reference
 def test_central_composite_dunnett_critical_value_matches_the_exact_integral():
     fit = _central_composite_fit(ComparisonPlan(controls={"A": "1.95"}))
 
@@ -543,7 +731,7 @@ def test_central_composite_dunnett_critical_value_matches_the_exact_integral():
         (e.high - e.estimate) / e.standard_error for e in fit.effects if e.adjustment == "dunnett"
     ]
     assert len(critical) == 4
-    assert critical == pytest.approx([2.86837] * 4, abs=0.004)
+    assert critical == pytest.approx([2.868369896444] * 4, abs=1e-10)
 
 
 def test_an_ill_conditioned_full_rank_family_keeps_the_integrated_critical_value():

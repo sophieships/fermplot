@@ -88,9 +88,8 @@ def test_nine_quadratic_levels_are_compared_with_the_best(study):
     }
 
 
-@pytest.mark.parametrize("study", [("numeric-budget", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-budget", "maximize")], indirect=True)
 def test_over_budget_response_leaves_room_for_the_next_response(study):
-    _choose_quadratic(study)
     add_other_response(study, study.experiment_id, primary=False)
     refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
     study.refresh(study.run_ids, "Other response")
