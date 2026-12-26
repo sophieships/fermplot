@@ -12,35 +12,21 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
-import { compareLevelOrder, decimalKey, type LevelOrder } from '@/lib/level-order';
+import { compareLevelOrder } from '@/lib/level-order';
 import type { NiceAxisExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
 import { coincidentPointOffset, plotExtent } from './factor-plot';
-import { type FactorUnitLabels, factorUnitLabel } from './factor-unit-label';
+import {
+  conditionText,
+  type FactorUnitLabels,
+  factorUnitLabel,
+  levelKey,
+  levelOrder,
+  MISSING,
+  versionKey,
+} from './factor-unit-label';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
-const MISSING = 'missing';
-
-function versionKey(condition: SummaryPlotCondition): string {
-  return JSON.stringify([condition.factor_version_id, condition.unit_id, condition.dimensionless]);
-}
-
-export function levelKey(condition: SummaryPlotCondition | null): string {
-  return condition
-    ? JSON.stringify([
-        versionKey(condition),
-        condition.value_numeric === null
-          ? condition.value_categorical
-          : decimalKey(condition.value_numeric),
-      ])
-    : MISSING;
-}
-
-export function levelOrder(condition: SummaryPlotCondition): LevelOrder {
-  return condition.value_numeric === null
-    ? (condition.value_categorical ?? '')
-    : Number(condition.value_numeric);
-}
 
 function compareLevels(
   left: SummaryPlotCondition | null,
@@ -51,16 +37,6 @@ function compareLevels(
     versionKey(left).localeCompare(versionKey(right)) ||
     compareLevelOrder(levelOrder(left), levelOrder(right))
   );
-}
-
-export function conditionText(
-  condition: SummaryPlotCondition | null,
-  source: string,
-  units: FactorUnitLabels = {}
-): string {
-  if (!condition) return `No ${source} value`;
-  const unit = condition.value_numeric === null ? '' : factorUnitLabel(condition, units);
-  return `${condition.factor_name}: ${condition.value_numeric ?? condition.value_categorical}${unit ? ` ${unit}` : ''}`;
 }
 
 export interface SummaryPlotLevel {

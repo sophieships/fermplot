@@ -67,11 +67,13 @@ it('shows decoded comparison origins in point order in the table', () => {
 vi.mock('@/components/charts/metric-panel', () => ({
   MetricPanel: ({
     chart,
+    gutterPx,
     onCursorChange,
     onYScaleChange,
     onExportPng,
     logUnavailableReason,
   }: {
+    gutterPx?: number;
     chart: {
       metricName: string;
       series?: { flaggedPoints?: { quality: string }[] }[];
@@ -91,6 +93,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
         data-x-axis-name={chart.xAxisName}
         data-aligned={String(chart.alignedToEvent)}
         data-y-scale={chart.yScale ?? 'linear'}
+        data-gutter={gutterPx}
         data-log-reason={logUnavailableReason ?? ''}
         data-flagged={(chart.series ?? [])
           .flatMap((entry) => entry.flaggedPoints ?? [])
@@ -423,4 +426,22 @@ describe('CohortPanelGrid y scale (#895)', () => {
       'Log needs values above 0; 2 points are 0 or below.'
     );
   });
+});
+
+it('gives panels on one time axis one gutter, and follows a scale change', () => {
+  const close: CohortPanel = {
+    ...PANEL,
+    code: 'pressure',
+    metricCode: 'pressure',
+    name: 'Pressure',
+    yDomain: [1013.0101, 1013.0104],
+  };
+  renderGrid([close, PANEL, { ...PANEL, code: 'other', coordinateKey: 'batch' }]);
+  const gutters = () => screen.getAllByTestId('metric-panel').map((panel) => panel.dataset.gutter);
+  const [pressure, titer, other] = gutters();
+  expect(Number(pressure)).toBeGreaterThan(54);
+  expect(titer).toBe(pressure);
+  expect(other).toBe('54');
+  fireEvent.click(screen.getByRole('button', { name: 'Pressure log' }));
+  expect(gutters()).toEqual(['54', '54', '54']);
 });

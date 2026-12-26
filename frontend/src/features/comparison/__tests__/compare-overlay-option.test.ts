@@ -1,5 +1,16 @@
-import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import {
+  CustomChart,
+  type CustomSeriesOption,
+  LineChart,
+  type LineSeriesOption,
+  ScatterChart,
+  type ScatterSeriesOption,
+} from 'echarts/charts';
+import { GridComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
 import { describe, expect, it } from 'vitest';
+import { platformApi } from 'zrender/lib/core/platform.js';
 import { seriesOf } from '@/__tests__/chart-series';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { type MetricPanelEventBand, panelSlotColor } from '@/components/charts/metric-panel-option';
@@ -93,6 +104,22 @@ function optionFor(
     theme,
     highlightRunId,
   });
+}
+
+function renderSvg(option: ReturnType<typeof optionFor>): string {
+  echarts.use([CustomChart, GridComponent, LineChart, ScatterChart, SVGRenderer]);
+  const chart = echarts.init(null, undefined, {
+    renderer: 'svg',
+    ssr: true,
+    width: 640,
+    height: 320,
+  });
+  try {
+    chart.setOption(option);
+    return chart.renderToSVGString();
+  } finally {
+    chart.dispose();
+  }
 }
 
 function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
@@ -515,6 +542,87 @@ describe('buildCompareOverlayOption', () => {
       splitLine: { show: false },
     });
   });
+
+  it('fits a metric that spans zero beside one whose values nearly coincide', () => {
+    const option = optionFor([
+      panel({ yDomain: [1.000000000005, 1.00000000000501] }),
+      panel({ code: 'orp', name: 'Redox', unit: 'mV', yDomain: [-1, 1] }),
+    ]);
+    const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
+
+    expect(axes[0]).toMatchObject({ min: 1.000000000005, max: 1.0000000000052, interval: 1e-13 });
+    expect(axes[1]).toMatchObject({ min: -2, max: 2, interval: 2 });
+  });
+
+  it('labels closely spaced ticks on both axes whole, inside gutters that fit them', () => {
+    const theme = { ...TEST_CHART_THEME, mono: "'Overlay Mono', monospace" };
+    const measureText = platformApi.measureText;
+    echarts.setPlatformAPI({
+      measureText: (text: string, font?: string) =>
+        font?.includes('Overlay Mono')
+          ? ({ width: 0.6 * Number(/(\d+)px/.exec(font)?.[1]) * text.length } as TextMetrics)
+          : measureText(text, font),
+    });
+    try {
+      const svg = renderSvg(
+        optionFor(
+          [
+            panel({ yDomain: [1013.1, 1013.45] }),
+            panel({ code: 'mass', name: 'Mass', unit: 'g', yDomain: [-123456.4, -123456.1] }),
+          ],
+          theme
+        )
+      );
+      const texts = Array.from(svg.matchAll(/<text[^>]*>([^<]+)<\/text>/g), ([, text]) => text);
+      const left = texts.filter((text) => text.startsWith('1013'));
+      const right = texts.filter((text) => text.startsWith('-123456'));
+      expect(left).toEqual(['1013.1', '1013.2', '1013.3', '1013.4', '1013.5']);
+      expect(right).toHaveLength(left.length);
+      expect(new Set(right).size).toBe(right.length);
+      expect(right).toContain('-123456.4');
+    } finally {
+      echarts.setPlatformAPI({ measureText });
+    }
+  });
+
+  it.each([
+    { high: 7.9e307, redoxAxis: 'left', drawn: [true, true] },
+    { high: 7.9e307, redoxAxis: 'right', drawn: [true, true] },
+    { high: 1e308, redoxAxis: 'left', drawn: [true, false] },
+    { high: 1e308, redoxAxis: 'right', drawn: [true, false] },
+  ])(
+    'draws what fits an axis and says what does not: -1e308 to $high on the $redoxAxis',
+    ({ high, redoxAxis, drawn }) => {
+      const titer = panel();
+      const redox = panel({
+        code: 'orp',
+        name: 'Redox',
+        unit: 'mV',
+        yDomain: [-1e308, high],
+        series: [
+          runSeries({
+            slot: 1,
+            points: [
+              [0, -1e308],
+              [12, high],
+            ],
+            flaggedPoints: [{ hours: 12, value: high, quality: 'suspect' }],
+          }),
+        ],
+      });
+
+      const svg = renderSvg(optionFor(redoxAxis === 'left' ? [redox, titer] : [titer, redox]));
+
+      const hasCurve = (slot: number) =>
+        new RegExp(
+          `<path d="M[\\d.]+ [\\d.]+L[^"]+"[^>]*stroke="${panelSlotColor(slot, TEST_CHART_THEME)}"`
+        ).test(svg);
+      expect([hasCurve(0), hasCurve(1)]).toEqual(drawn);
+      expect(svg.includes('Range too wide to draw')).toBe(!drawn[1]);
+      if (drawn[1]) expect(svg).not.toMatch(/>[-\d.]+(?:…|\.\.\.)<\/text>/);
+      expect(svg).not.toMatch(/NaN|Infinity/);
+    }
+  );
 
   it('names the x axis after the frame and each y axis after its unit', () => {
     const option = optionFor([

@@ -8,10 +8,11 @@ import type {
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import {
+  AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
-  EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
   type RunEventMarker,
+  tickGutterPx,
 } from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import {
@@ -29,6 +30,7 @@ import {
   panelXAxisName,
   panelXAxisTickFormatter,
 } from '@/components/charts/metric-panel-option';
+import { EVENT_LABEL_STRIP_PX } from '@/components/charts/panel-style';
 import {
   type EventAnnotationSeries,
   eventAnnotationSeries,
@@ -40,11 +42,13 @@ import {
   type ChartGapSpan,
   EVENT_BAND_ALPHA,
   GAP_SPAN_ALPHA,
+  unplottableAxis,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { formatTickValue } from '@/lib/format-measurement';
 import {
   alignedNiceExtent,
+  axisTicks,
   type NiceAxisExtent,
   niceExtent,
   numericExtent,
@@ -80,22 +84,12 @@ const OVERLAY_X_AXIS_BAND_PX = 36;
 const OVERLAY_GUTTER_PX = 44;
 const OVERLAY_RIGHT_PX = 8;
 const LABEL_SIZE_PX = 12;
-const AXIS_LABEL_MARGIN_PX = 8;
 const OVERLAY_Y_TICKS = 4;
 
 export const OVERLAY_CHART_HEIGHT_PX =
   OVERLAY_TOP_PX + OVERLAY_PLOT_HEIGHT_PX + OVERLAY_X_AXIS_BAND_PX;
 
 export const MAX_OVERLAY_METRICS = 2;
-
-function overlayRightPx(axisGroups: number): number {
-  return axisGroups > 1 ? OVERLAY_GUTTER_PX : OVERLAY_RIGHT_PX;
-}
-
-/** The plot's left and right edges on a chart `width` pixels wide with `axisGroups` y axes. */
-export function overlayPlotSpanPx(width: number, axisGroups: number): [number, number] {
-  return [OVERLAY_GUTTER_PX, width - overlayRightPx(axisGroups)];
-}
 
 /** The time of the drawn sample nearest `hours` inside the visible window. */
 export function nearestOverlayHours(
@@ -306,22 +300,27 @@ function gapMarkArea(
  * Each axis covers its panels' union with headroom, on round steps; the second axis takes
  * as many steps as the first, so its ticks fall on the first axis's gridlines.
  */
-function alignedAxisExtents(axes: readonly CohortPlot[][]): (NiceAxisExtent | null)[] {
-  const unions = axes.map((group) =>
-    numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
-  );
+function alignedAxisExtents(
+  unions: readonly ([number, number] | null)[]
+): (NiceAxisExtent | null)[] {
   const first = niceExtent(unions[0] ?? null, OVERLAY_Y_TICKS);
   return unions.map((union, index) => {
     if (index === 0) return first;
     return first
-      ? alignedNiceExtent(union, Math.round((first.max - first.min) / first.interval))
+      ? alignedNiceExtent(union, axisTicks(first).length - 1)
       : niceExtent(union, OVERLAY_Y_TICKS);
   });
 }
 
-export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOverlayOption {
+export function buildCompareOverlayOption(
+  input: CompareOverlayInput
+): CompareOverlayOption & { grid: { left: number; right: number } } {
   const { theme } = input;
   const axes = overlayAxisGroup(input.panels);
+  const unions = axes.map((group) =>
+    numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
+  );
+  const yExtents = alignedAxisExtents(unions);
   const labelStyle = {
     color: theme.axis,
     fontFamily: theme.mono,
@@ -350,7 +349,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
               name: `${entry.seriesName} — ${panel.name}`,
               type: 'line',
               yAxisIndex: axisIndex,
-              data: entry.points.map(([hours, value]) => [hours, value]),
+              data: yExtents[axisIndex] ? entry.points.map(([hours, value]) => [hours, value]) : [],
               showSymbol: false,
               symbol: 'circle',
               symbolSize: LINE_SYMBOL_SIZE_PX,
@@ -371,7 +370,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
   // The overlay cannot mark quality on the curve itself, so without these it draws a
   // default read's `suspect` points as ordinary data (`docs/contracts/run-data.md`).
   const markers: ScatterSeriesOption[] = axes.flatMap((group, axisIndex) =>
-    group.flatMap((panel) =>
+    (yExtents[axisIndex] ? group : []).flatMap((panel) =>
       panel.series.flatMap((entry) => {
         const name = `${entry.seriesName} — ${panel.name}`;
         const color = panelSlotColor(entry.slot, theme);
@@ -390,7 +389,6 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   const plotted = axes.flat();
   const xDomain = cohortXDomain(plotted) ?? input.xDomain;
-  const rightPx = overlayRightPx(axes.length);
   const eventMarkers = overlayEventMarkers(input, plotted);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin =
@@ -398,14 +396,14 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       ? null
       : axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)));
   const events = overlayEventSeries(input, xDomain, eventMarkers, axisOrigin);
-  const yExtents = alignedAxisExtents(axes);
+  const gutters = yExtents.map((extent) => tickGutterPx(extent, OVERLAY_GUTTER_PX, theme.mono));
   const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);
 
   return {
     animation: CHART_ANIMATION,
     grid: {
-      left: OVERLAY_GUTTER_PX,
-      right: rightPx,
+      left: gutters[0] ?? OVERLAY_GUTTER_PX,
+      right: gutters[1] ?? OVERLAY_RIGHT_PX,
       top: OVERLAY_TOP_PX,
       bottom: OVERLAY_X_AXIS_BAND_PX,
       outerBoundsMode: 'none',
@@ -483,15 +481,16 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           align: right ? ('left' as const) : ('right' as const),
           padding: right ? [0, 0, 0, AXIS_LABEL_MARGIN_PX] : [0, AXIS_LABEL_MARGIN_PX, 0, 0],
         },
-        nameTruncate: { maxWidth: OVERLAY_GUTTER_PX - AXIS_LABEL_MARGIN_PX },
+        nameTruncate: { maxWidth: gutters[index] - AXIS_LABEL_MARGIN_PX },
         axisLabel: {
           ...labelStyle,
           showMinLabel: Boolean(extent),
-          formatter: (value: number) => formatMeasurementValue(value),
-          width: OVERLAY_GUTTER_PX - AXIS_LABEL_MARGIN_PX,
+          formatter: (value: number) => formatTickValue(value, extent?.interval),
+          width: gutters[index] - AXIS_LABEL_MARGIN_PX,
           overflow: 'truncate' as const,
         },
         axisPointer: { show: false },
+        ...(unions[index] && !extent ? unplottableAxis(theme.axis, right) : {}),
       };
     }),
     series: [...series, ...markers, ...(events ? [events] : [])],

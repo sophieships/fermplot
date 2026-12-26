@@ -35,8 +35,8 @@ import {
   overlayMetricChoices,
   overlayMetricDash,
   overlayPickerNote,
-  overlayPlotSpanPx,
 } from '@/features/comparison/lib/compare-overlay-option';
+import { plotLabelWithRange } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';
@@ -169,13 +169,14 @@ export function CompareOverlay({
         (hours) => Number(instance.convertToPixel({ xAxisIndex: 0 }, hours)),
         (px) => instance.containPixel({ gridIndex: 0 }, [px, y])
       );
-      const [left, right] = overlayPlotSpanPx(box.width, axes.length);
+      const { left, right } = option.grid;
       setEventHours(onEvent);
       setCursorHours(
-        onEvent ?? nearestOverlayHours(axes.flat(), hoursAt(x), [hoursAt(left), hoursAt(right)])
+        onEvent ??
+          nearestOverlayHours(axes.flat(), hoursAt(x), [hoursAt(left), hoursAt(box.width - right)])
       );
     },
-    [instance, eventMarkers, axes]
+    [instance, option, eventMarkers, axes]
   );
 
   // After the chart component applies a rebuilt option or a highlight, which drop the
@@ -246,7 +247,10 @@ export function CompareOverlay({
         ref={plotRef}
         className="mt-1"
         role="img"
-        aria-label={`${plotted.length} metrics for ${countLabel(runCount, member)} on one axis group`}
+        aria-label={plotLabelWithRange(
+          `${plotted.length} metrics for ${countLabel(runCount, member)} on one axis group`,
+          option.yAxis
+        )}
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <EChart

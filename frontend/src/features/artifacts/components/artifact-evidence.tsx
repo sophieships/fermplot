@@ -2,7 +2,6 @@ import { Link } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { LineSample } from '@/components/charts/line-sample';
-import { panelSlotColor } from '@/components/charts/metric-panel-option';
 import { ChoiceDetails } from '@/components/choice-details';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,7 +19,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type { ArtifactChoiceEvidence } from '@/lib/api/endpoints/artifacts';
-import { useChartTheme } from '@/lib/chart-theme';
+import { useChartTheme, useSlotColor } from '@/lib/chart-theme';
 import { choiceLabel, choiceOrigin } from '@/lib/choice-display';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
@@ -252,6 +251,7 @@ function ChartLegend({
   onToggle: (seriesId: string) => void;
 }) {
   const theme = useChartTheme();
+  const slotColor = useSlotColor();
   return (
     <ul aria-label="Runs on this chart" className="flex flex-wrap gap-x-4 gap-y-1">
       {cohortConditionGroups(chart.series).map(({ key, condition, runs }) => {
@@ -269,7 +269,7 @@ function ChartLegend({
                 )}
               >
                 <LineSample
-                  color={off ? theme.mutedForeground : panelSlotColor(series.slot, theme)}
+                  color={off ? theme.mutedForeground : slotColor(series.slot)}
                   dash={series.dash}
                 />
                 {series.name}

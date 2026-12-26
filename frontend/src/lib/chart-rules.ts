@@ -3,7 +3,8 @@
  * 1. `smooth: false`, `animation: false`, `connectNulls: false`: a curve or an animation
  *    shows readings the run never had, and joining across a null fills a gap the data does not.
  * 2. Value axes are `scale: true`: a zero anchor flattens a narrow-band curve (pH 6.8-7.2).
- * 3. Every plotted value goes through `formatMeasurement` (`lib/format-measurement.ts`).
+ * 3. Every plotted value goes through `formatMeasurement` (`lib/format-measurement.ts`), and
+ *    every value-axis tick through `formatTickValue`, so close ticks keep different labels.
  * 4. Colour by slot order within one chart, stable while shown, never from a global identity.
  * 5. Colours come from `lib/chart-theme.ts` tokens, never hex.
  * 6. Run events are `--event` markLines and nothing else on a chart is that colour.
@@ -14,6 +15,7 @@
 export const CHART_ANIMATION = false;
 export const GAP_SPAN_ALPHA = 0.08;
 export const EVENT_BAND_ALPHA = 0.06;
+const UNPLOTTABLE_INSET_PX = 12;
 
 export interface ChartGapSpan {
   from: number;
@@ -61,6 +63,42 @@ export function baseValueAxis(): { type: 'value'; scale: true } {
 
 export function baseLogAxis(): { type: 'log'; logBase: 10 } {
   return { type: 'log', logBase: 10 };
+}
+
+const RANGE_NOTICE = 'Range too wide to draw';
+
+type NamedAxis = { name?: string };
+
+export function plotLabelWithRange(
+  label: string,
+  axis: NamedAxis | NamedAxis[] | undefined
+): string {
+  const axes = Array.isArray(axis) ? axis : [axis];
+  const messages = axes.flatMap((entry, index) => {
+    if (entry?.name !== RANGE_NOTICE) return [];
+    if (axes.length === 1) return [RANGE_NOTICE];
+    return [index === 0 ? 'Left axis range too wide to draw' : 'Right axis range too wide to draw'];
+  });
+  return [label, ...messages].join('. ');
+}
+
+/**
+ * Spread last into the value axis when `niceExtent` has none for the data; its series must be
+ * empty too. Drawn by the chart, not laid over it, so an exported image says why it has no curve.
+ */
+export function unplottableAxis(color: string, right = false) {
+  return {
+    min: 0,
+    max: 1,
+    name: RANGE_NOTICE,
+    nameLocation: 'middle' as const,
+    nameRotate: 0,
+    nameGap: -UNPLOTTABLE_INSET_PX,
+    nameTruncate: {},
+    nameTextStyle: { color, fontSize: 12, align: right ? ('right' as const) : ('left' as const) },
+    splitLine: { show: false },
+    axisLabel: { show: false },
+  };
 }
 
 export interface LogSafeSeries {

@@ -1,8 +1,10 @@
 import type { Censoring } from '@/lib/api/endpoints/samples';
 
-// Rule 3 of `lib/chart-rules.ts`: at most four significant figures, no trailing zeros.
+// Four significant figures unless a comparison needs more.
 const SIGNIFICANT_FIGURES = 4;
 const ROUND_TRIP_FIGURES = 17;
+// Every decimal of fifteen figures survives binary64; figures past it can be noise.
+const NOISE_FREE_FIGURES = 15;
 
 // Outside this band a plain decimal is a screenful of zeros, so exponent notation is used.
 const DECIMAL_MIN = 1e-3;
@@ -10,7 +12,7 @@ const DECIMAL_MAX = 1e6;
 
 export const NO_VALUE = '--';
 
-/** `1.0e7`, not `1e7`: the decimal says the figure was rounded, not measured as a round number. */
+/** Keep a decimal place on a rounded power of ten. */
 function trimMantissa(mantissa: string): string {
   if (!mantissa.includes('.')) return `${mantissa}.0`;
   const trimmed = mantissa.replace(/0+$/, '');
@@ -33,7 +35,13 @@ function formatNumber(
 
   const magnitude = Math.abs(value);
   if (magnitude < DECIMAL_MIN || magnitude >= DECIMAL_MAX) {
-    const [mantissa, exponent] = value.toExponential(precision - 1).split('e');
+    // Without an argument the digits are the fewest that read back as `value`.
+    const digits = precision < ROUND_TRIP_FIGURES ? precision - 1 : undefined;
+    const rounded = value.toExponential(digits);
+    // Rounding the largest finite values up to four figures can produce infinity.
+    const [mantissa, exponent] = (
+      Number.isFinite(Number(rounded)) ? rounded : value.toExponential()
+    ).split('e');
     return `${trimMantissa(mantissa)}${trimExponent(exponent)}`;
   }
 
@@ -55,6 +63,16 @@ export function formatMeasurementBounds(lower: number | null, upper: number | nu
     labels = formatted();
   }
   return labels;
+}
+
+/** Print enough of each axis tick to distinguish adjacent labels. */
+export function formatTickValue(value: number, interval?: number): string {
+  // ECharts adds the interval repeatedly. Drop accumulated noise below a thousandth of a step.
+  const digits =
+    interval && value
+      ? Math.max(SIGNIFICANT_FIGURES, Math.ceil(Math.log10(Math.abs(value) / interval)) + 3)
+      : NOISE_FREE_FIGURES;
+  return formatNumber(value, Math.min(digits, NOISE_FREE_FIGURES));
 }
 
 /** A censored result reads as its bound behind the sign, `< 10.04`. */

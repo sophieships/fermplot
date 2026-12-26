@@ -1,6 +1,6 @@
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useId, useMemo, useState } from 'react';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/panel-style';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
