@@ -122,11 +122,13 @@ def _assess(
     rows = layout.rows(count)
     matrix = design_matrix(rows, terms)
     fit = Precision(matrix)
-    covariance = fit.weights @ fit.weights.T
+    variance = float(fit.weights[column] @ fit.weights[column])
     scale = [item.sd * read.coefficient_multiplier for item in read.scenarios]
-    errors = [s * sqrt(covariance[column, column]) for s in scale]
+    errors = [s * sqrt(variance) for s in scale]
     intact = probabilities(read.inputs, fit.df, errors)
-    worst = worst_variance(matrix, covariance, column)
+    worst = worst_variance(
+        matrix, fit.fitted_space, fit.weights, column, existing=0, cutoff=fit.cutoff
+    )
     loss_status: LossStatus = "estimable"
     loss_errors: list[float | None] = [None] * len(errors)
     loss: list[float | None] = [None] * len(errors)
@@ -233,6 +235,7 @@ def size_design(
         context.prec = 80
         layouts = _layouts(request, terms)
         read = SizingRead(
+            algorithm_version=2,
             inputs=request,
             warnings=list(snapshot.adoption_warnings),
             response_label=label,

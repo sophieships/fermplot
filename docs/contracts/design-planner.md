@@ -175,7 +175,7 @@ Retain historical points between new steps in
 the original design at their exact values. They cannot supply repeats or
 foldovers. Omit the repair sheet if any replacement falls off the grid.
 
-Version 4 searches corners with replication. For quadratics cross the endpoints
+Version 5 searches corners with replication. For quadratics cross the endpoints
 with each available midpoint or the nearest interior pair on odd grids.
 Exclude the joint center from the search. On one axis use the nearest
 noncentral interior pair or the quarter points without a step.
@@ -213,10 +213,31 @@ For the target, prefer finalists retaining rank after every single loss.
 Within 1% of the best targeted criterion among those eligible, minimize the
 worst remaining target variance. For repeat and foldover remainders search
 distinct subsets for minimum v and apply the loss tie-break within 0.1%
-of the best v. The [Sherman–Morrison update](https://doi.org/10.1214/aoms/1177729893)
-treats one minus leverage at or below 10⁻¹² as rank loss during search.
-A deficient starting design can return a diagnostic sheet alone.
+of the best v. A deficient starting design can return a diagnostic sheet alone.
 Search results establish neither global optimality nor infeasibility.
+
+Compute both parts of each loss from the singular value decomposition
+X = USVᵀ. Let uᵢ be row i of U, hᵢ = uᵢᵀuᵢ its leverage and zᵢ = VS⁻¹uᵢ. By the
+[Sherman–Morrison update](https://doi.org/10.1214/aoms/1177729893), losing
+run i raises v by (cᵀzᵢ)² / (1 − hᵢ).
+
+It also adds ‖zᵢ‖² / (1 − hᵢ) to the trace of M⁻¹. The smallest singular value
+of the remaining rows is at least the inverse square root of the new trace.
+Rank survives when this bound exceeds 100 times the
+[singular value cutoff](#precision-and-loss) of X, which is never below the
+cutoff of the remaining rows. Otherwise refit those rows as in the reported
+losses and take both the rank and the variance from the refit.
+
+Sum (uⱼᵀuᵢ)² over the other rows j to get hᵢ(1 − hᵢ) without cancellation.
+With as many rows as columns, every loss reduces the rank. With only one
+proposed run, every choice leaves the same rows after its loss. Compare those
+choices by the targeted criterion alone.
+
+A fixed limit on 1 − hᵢ cannot replace this rule. For a condition number κ and
+machine epsilon ε, rounding leaves about (εκ)² after a true rank loss.
+Neighboring settings can give a smaller true value in a well-conditioned X.
+For example, two original runs at 9,999,999 and 10⁷ on a range from 0 to 10⁷
+leave 5 × 10⁻¹⁵ for an added run at 0. The original runs still separate the slope.
 
 Score the decimal settings in canonical row order. The supplied `seed`
 only shuffles execution order. Each run retains its one-based `standard_order`.

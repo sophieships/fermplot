@@ -25610,7 +25610,7 @@
         "description": "A complete ordered run sheet and the assumptions for its interpretation.",
         "properties": {
           "algorithm_version": {
-            "default": 4,
+            "default": 5,
             "title": "Algorithm Version",
             "type": "integer"
           },
@@ -44776,8 +44776,10 @@
       "SizingRead": {
         "properties": {
           "algorithm_version": {
-            "const": 1,
-            "default": 1,
+            "enum": [
+              1,
+              2
+            ],
             "title": "Algorithm Version",
             "type": "integer"
           },
@@ -44909,8 +44911,10 @@
             "type": "array"
           },
           "algorithm_version": {
-            "const": 1,
-            "default": 1,
+            "enum": [
+              1,
+              2
+            ],
             "title": "Algorithm Version",
             "type": "integer"
           },

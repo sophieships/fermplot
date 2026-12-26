@@ -89,8 +89,8 @@ class Precision:
 
     def __init__(self, matrix: np.ndarray) -> None:
         u, singular, vt = np.linalg.svd(matrix, full_matrices=False)
-        cutoff = singular.max(initial=0.0) * max(matrix.shape) * np.finfo(float).eps
-        self.rank = int(np.count_nonzero(singular > cutoff))
+        self.cutoff = singular.max(initial=0.0) * max(matrix.shape) * np.finfo(float).eps
+        self.rank = int(np.count_nonzero(singular > self.cutoff))
         self.df = len(matrix) - self.rank
         basis = vt[: self.rank]
         self.fitted_space = u[:, : self.rank]
@@ -161,6 +161,12 @@ class Precision:
         return float((sums * variances).max(initial=1))
 
 
+def canonical(rows: np.ndarray, existing: int) -> np.ndarray:
+    """Sort the proposed rows so SVD roundoff cannot change with the execution order."""
+    additions = rows[existing:]
+    return np.vstack((rows[:existing], additions[np.lexsort(additions.T[::-1])]))
+
+
 def _loss(
     matrix: np.ndarray, column: int, noise: float, effect: float, existing: int
 ) -> tuple[bool | None, bool | None, float | None]:
@@ -193,11 +199,9 @@ def score(
     blocks: Blocks = Blocks(),
 ) -> PlannerMetrics:
     """Score a target coefficient, mean-response precision and single-run losses."""
-    # SVD roundoff must not change with the execution order.
     existing = len(blocks.prior)
-    additions = x[existing:]
-    x = np.vstack((x[:existing], additions[np.lexsort(additions.T[::-1])]))
-    unseen = not len(additions) and blocks.phase not in blocks.prior
+    x = canonical(x, existing)
+    unseen = len(x) == existing and blocks.phase not in blocks.prior
     if unseen:
         blocks = Blocks(blocks.prior, min(blocks.prior))
     matrix = blocks.combined(design_matrix(x, terms))
