@@ -26,7 +26,6 @@ src/features/comparison/hooks/use-run-conditions.ts -> src/features/experiments/
 src/features/comparison/lib/compare-evidence.ts -> src/features/artifacts/lib/artifact-drafts.ts
 src/features/comparison/lib/compare-evidence.ts -> src/features/artifacts/lib/save-evidence.ts
 src/features/comparison/lib/run-conditions.ts -> src/features/experiments/lib/factor-unit-label.ts
-src/features/comparison/lib/run-conditions.ts -> src/features/experiments/lib/summary-plot-option.ts
 src/features/dashboard/components/experiments-overview.tsx -> src/features/experiments/components/experiment-status-badge.tsx
 src/features/data-library/__tests__/use-ingestion-jobs.test.tsx -> src/features/upload/hooks/use-ingestion-jobs.ts
 src/features/data-library/data-library-view.tsx -> src/features/upload/components/job-output.tsx

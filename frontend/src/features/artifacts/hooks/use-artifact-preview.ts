@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/panel-style';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { useChartTheme } from '@/lib/chart-theme';

@@ -92,11 +92,11 @@ _EFFECTS_INPUTS = TypeAdapter(EffectsInputs)
 
 @dataclass(frozen=True, slots=True)
 class FittedEffects:
-    """The read payload, available predictors and runs consumed by the requested fits."""
+    """The read payload, available predictors and runs of the fitted units."""
 
     effects: StudyEffectsRead
     predictors: Mapping[UUID, EffectsPredictor]
-    consumed_runs: frozenset[UUID]
+    fitted_runs: frozenset[UUID]
 
 
 def _model_origin(
@@ -326,7 +326,7 @@ def load_effects_inputs(
 
 def fit_effects(inputs: EffectsInputs, *, purpose: EffectsPurpose = "display") -> FittedEffects:
     """Fit a loaded study without a database session."""
-    effects, predictors, consumed_runs = study_effects(
+    effects, predictors, fitted_runs = study_effects(
         inputs.study,
         inputs.factors,
         inputs.scales,
@@ -338,4 +338,4 @@ def fit_effects(inputs: EffectsInputs, *, purpose: EffectsPurpose = "display") -
         response_ids=inputs.response_ids,
         purpose=purpose,
     )
-    return FittedEffects(effects, predictors, consumed_runs)
+    return FittedEffects(effects, predictors, fitted_runs)

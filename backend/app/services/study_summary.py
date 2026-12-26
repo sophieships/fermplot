@@ -1,7 +1,7 @@
 """Summarize retained scalar values with declared roles, blocks and exact conditions."""
 
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from decimal import Decimal, localcontext
 from statistics import mean
 from typing import cast
@@ -75,12 +75,12 @@ def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason |
     )
 
 
-def output_unit(study: PreparedStudy, response_id: UUID) -> RetainedUnit | None:
+def output_unit(runs: Iterable[PreparedRun], response_id: UUID) -> RetainedUnit | None:
     """Return the output unit of the response's first eligible value, or none without one."""
     return next(
         (
             cell.evidence.output_unit
-            for run in study.rows
+            for run in runs
             for cell in run.cells
             if cell.response_id == response_id
             and cell.evidence is not None
@@ -302,7 +302,7 @@ def _response_summary(
         blocks[label].append(entry)
     return ResponseSummary(
         response=response,
-        output_unit=output_unit(study, response.id),
+        output_unit=output_unit(study.rows, response.id),
         balance_unit=next(
             (
                 cell.scalar.basis or cell.scalar.unit

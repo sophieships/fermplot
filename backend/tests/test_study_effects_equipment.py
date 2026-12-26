@@ -63,6 +63,7 @@ def test_equipment_accepts_the_exact_natural_values_of_a_fitted_optimum(effects_
     fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
     optima = search_optima(*fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE)
     candidate = optima[()]
+    assert candidate is not None
     values = {name: str(x) for name, x in candidate["natural"].items()}
     result = check_equipment_setting(
         EffectsPredictor(*fit), [], values, half_widths=dict.fromkeys("ABC", "0")

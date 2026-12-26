@@ -305,6 +305,7 @@ const fit = z.strictObject({
         'limited_response_not_fitted',
         'no_feasible_setting',
         'prediction_interval_too_wide',
+        'prediction_out_of_bounds',
         'split_plot_candidate_search',
         'exploratory_model',
       ]),
@@ -312,6 +313,7 @@ const fit = z.strictObject({
       response_runs_per_unit: z.array(runsPerUnit.nullable()).optional(),
       limited_response_ids: z.array(UuidSchema).optional(),
       blocks: labels.optional(),
+      out_of_bounds_blocks: labels.optional(),
     })
     .optional(),
   confirmations: z.array(confirmation).optional(),

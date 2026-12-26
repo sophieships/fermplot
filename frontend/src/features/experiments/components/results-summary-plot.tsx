@@ -12,13 +12,8 @@ import type {
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { blockLabel } from '@/lib/results-display';
-import type { FactorUnitLabels } from '../lib/factor-unit-label';
-import {
-  conditionText,
-  pointDescription,
-  summaryPlotModel,
-  summaryPlotOption,
-} from '../lib/summary-plot-option';
+import { conditionText, type FactorUnitLabels } from '../lib/factor-unit-label';
+import { pointDescription, summaryPlotModel, summaryPlotOption } from '../lib/summary-plot-option';
 
 echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 

@@ -94,6 +94,7 @@ def test_optima_match_every_reference_fixture(effects_prediction_fit, name, mode
                 category[factor_name] = level
                 point.extend(indicators)
         optimum = actual[tuple(category.values())]
+        assert optimum is not None
         _check_support(optimum)
         for factor_name, (levels, index) in numeric.items():
             low, high = map(Decimal, (levels[0], levels[-1]))
@@ -141,6 +142,7 @@ def test_box_behnken_optimum_lies_on_the_leverage_boundary(
         unit["response"] *= response_scale
     fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
     optimum = search_optima(*fit, model="full_quadratic", objective=objective_type(objective))[()]
+    assert optimum is not None
     _check_support(optimum)
 
     assert tuple(optimum["coded"].values()) == pytest.approx(coded, abs=1e-6)
@@ -219,6 +221,7 @@ def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
         objective=ResponseObjective.MINIMIZE,
         limits=[constraint],
     )[()]
+    assert result is not None
     assert not constraint.passes({"A": 0.0, "B": 0.0, "C": 0.0}, None)
     assert constraint.passes(result["coded"], None)
     assert 0 < float(result["coded"]["A"]) < 1e-6
@@ -256,7 +259,9 @@ def test_constrained_search_finds_an_interior_or_stationary_optimum_per_level(
         *fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE, limits=[constraint]
     )
     for group, expected in [("M", -0.62544785), ("N", 0)]:
-        point = optima[(group,)]["coded"]
+        optimum = optima[(group,)]
+        assert optimum is not None
+        point = optimum["coded"]
         assert point["Group"] == group
         assert point["X"] == pytest.approx(expected, abs=1e-6)
         assert constraint.passes(point, None)
@@ -269,6 +274,7 @@ def test_box_optimum_is_outside_the_supported_region(effects_prediction_fit):
     box = predict_setting(*fit, setting)
     optimum = search_optima(*fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE)[()]
 
+    assert optimum is not None
     _check_support(optimum)
     assert box["support"]["leverage"] == pytest.approx(1.0828, abs=5e-5)
     assert box["support"]["status"] == "hidden_extrapolation"

@@ -22,10 +22,8 @@ from tests.artifact_fixtures import (
 BOARD = UUID("7d5b2a1c-4e3f-4a6b-9c8d-1e2f3a4b5c6d")
 
 
-@pytest.fixture
-def study(artifact_study, monkeypatch):
-    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
-    with Session(artifact_study.engine) as db:
+def _add_board(engine):
+    with Session(engine) as db:
         db.add(
             Board(
                 id=BOARD,
@@ -41,6 +39,12 @@ def study(artifact_study, monkeypatch):
             )
         )
         db.commit()
+
+
+@pytest.fixture
+def study(artifact_study, monkeypatch):
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
+    _add_board(artifact_study.engine)
     return artifact_study
 
 
