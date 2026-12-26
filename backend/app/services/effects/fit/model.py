@@ -37,19 +37,22 @@ from app.services.effects.fit.matrix import (
     design_matrix,
     model_matrix,
 )
-from app.services.effects.fit.ols import EffectsOLS, term_tests
+from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.outliers import (
     OutlierUnavailableReason,
     study_outlier_test,
 )
-from app.services.effects.fit.predictions import EffectsPredictor, unit_size_range
+from app.services.effects.fit.predictions import EffectsPredictor, block_spread, unit_size_range
+from app.services.effects.fit.refinement import UnrepresentableSum
+from app.services.effects.fit.replicate_cycles import Replicates
 from app.services.effects.fit.result import Scale, StudyEffects, UnitFit, response_units
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 from app.services.effects.fit.split_plot import SplitPlotOLS
+from app.services.effects.fit.term_tests import term_tests
 
-INDEPENDENT_MODEL_VERSION = 41
-STUDY_MODEL_VERSION = 39
+INDEPENDENT_MODEL_VERSION = 42
+STUDY_MODEL_VERSION = 40
 
 
 def fit_study_effects(
@@ -125,7 +128,7 @@ def fit_effects_design(
     responses = response_units(selection.units, values, scale)
     if isinstance(responses, Refusal):
         return selection.deferred_interaction_refusal or responses
-    used, left_out, y, origin = responses
+    used, left_out, means = responses
     if split is not None and left_out:
         return Refusal(RefusalReason.SPLIT_PLOT_MISSING_UNIT, unit_id=left_out[0].unit_id)
     missing = {unit.unit_id for unit in left_out}
@@ -166,10 +169,11 @@ def fit_effects_design(
                 aliases = selection.aliases(setting_cells, None)
                 if isinstance(aliases, Refusal):
                     return aliases
+                assert means is not None
                 return fit_screening(
                     design,
                     basis,
-                    y,
+                    means.centered,
                     model=selection.model,
                     model_version=INDEPENDENT_MODEL_VERSION,
                     scale=scale.value,
@@ -198,54 +202,135 @@ def fit_effects_design(
     aliases = selection.aliases(setting_cells, x)
     if isinstance(aliases, Refusal):
         return aliases
-    split_fit = (
-        SplitPlotOLS(
-            x, y, split, origin=origin, log_scale=scale is Scale.LOG, test_level=test_level
+    declared, max_contrasts = comparisons.reserve(design, max_contrasts)
+    assert means is not None
+    try:
+        split_fit = (
+            SplitPlotOLS(
+                x,
+                means.centered,
+                split,
+                origin=means.origin,
+                log_scale=scale is Scale.LOG,
+                test_level=test_level,
+                means=means,
+            )
+            if split is not None
+            else None
         )
-        if split is not None
-        else None
-    )
-    fit = split_fit or EffectsOLS(
-        x, y, origin=origin, log_scale=scale is Scale.LOG, test_level=test_level
-    )
+        fit = split_fit or EffectsOLS(
+            x,
+            means.centered,
+            origin=means.origin,
+            log_scale=scale is Scale.LOG,
+            test_level=test_level,
+            means=means,
+            replicates=Replicates(means, setting_cells, settings.offset),
+        )
+        tests = (
+            term_tests(
+                design,
+                split_fit.sub,
+                whole=split_fit.whole,
+                whole_factors=split_fit.layout.whole_factors,
+            )
+            if split_fit
+            else term_tests(design, fit)
+        )
+    except (UnrepresentableSum, OverflowError):
+        return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     contrast_fit = split_fit.contrast_fit if split_fit is not None else None
-    comparisons_result = fitted_margins(
-        design,
-        fit,
-        power,
-        cells,
-        comparisons,
-        max_contrasts=max_contrasts,
-        contrast_fit=contrast_fit,
-    )
-    if isinstance(comparisons_result, Refusal):
-        return comparisons_result
-    margins, effects, best_levels = comparisons_result
-    fits = [
-        UnitFit(
-            unit.unit_id, response, count, fit.standardized(index) if split_fit is None else None
+
+    def refit_rss_without(index: int) -> float:
+        # The omitted reading can set the origin. Recreate the differences from the
+        # supplied readings, since stored unit means may have lost a fractional step.
+        removed = used[index][0].unit_id
+        remaining = response_units(
+            selection.units,
+            [
+                () if unit.unit_id == removed else row
+                for unit, row in zip(selection.units, values, strict=True)
+            ],
+            scale,
         )
-        for index, (unit, response, count) in enumerate(used)
-    ]
-    cell_means, interaction_means = fitted_cell_means(design, fit, cells, pairs)
-    fit_checks, warnings = (
-        _split_plot_checks()
-        if split_fit
-        else study_fit_checks(
+        assert not isinstance(remaining, Refusal)
+        _, _, retained = remaining
+        assert retained is not None
+        points = setting_cells[:index] + setting_cells[index + 1 :]
+        return fit.deleted_residual_sum_of_squares(
+            index, Replicates(retained, points, settings.offset)
+        )
+
+    try:
+        comparisons_result = fitted_margins(
+            design,
             fit,
-            settings,
-            setting_cells,
-            all_numeric_coded=all(
-                isinstance(settings.coding.get(name), EffectsNumericCoding)
-                for name in declared_numeric
-            ),
-            two_factor_matrix=lambda: (
-                x
-                if design is selection.full_design
-                else design_matrix(selection.full_design, cells)
-            ),
+            power,
+            cells,
+            comparisons,
+            declared=declared,
+            max_contrasts=max_contrasts,
+            contrast_fit=contrast_fit,
         )
-    )
+        if isinstance(comparisons_result, Refusal):
+            return comparisons_result
+        margins, effects, best_levels = comparisons_result
+        if fit.log_scale and design.blocked:
+            # The ratio of the extreme blocks can overflow even when every ratio
+            # to the reference block is finite.
+            block_spread(settings, fit)
+        fits = [
+            UnitFit(
+                unit.unit_id,
+                response,
+                count,
+                fit.standardized(index) if split_fit is None else None,
+            )
+            for index, (unit, response, count) in enumerate(used)
+        ]
+        cell_means, interaction_means = fitted_cell_means(design, fit, cells, pairs)
+        verdicts = (
+            judge_equivalence(
+                design,
+                fit,
+                equivalence,
+                [unit.levels for unit in selection.units if not unit.center],
+                contrast_fit,
+            )
+            if equivalence
+            else []
+        )
+        fit_checks, warnings = (
+            _split_plot_checks()
+            if split_fit
+            else study_fit_checks(
+                fit,
+                settings,
+                setting_cells,
+                all_numeric_coded=all(
+                    isinstance(settings.coding.get(name), EffectsNumericCoding)
+                    for name in declared_numeric
+                ),
+                two_factor_matrix=lambda: (
+                    x
+                    if design is selection.full_design
+                    else design_matrix(selection.full_design, cells)
+                ),
+            )
+        )
+        outlier_test = (
+            OutlierUnavailableReason.SPLIT_PLOT
+            if split_fit
+            else study_outlier_test(
+                ((unit.unit_id, unit.standardised_residual) for unit in fits),
+                residual_df=fit.df,
+                residual_sum_of_squares=fit.rss,
+                significance_level=test_level,
+                refit_rss_without=refit_rss_without,
+            )
+        )
+    except (UnrepresentableSum, OverflowError):
+        return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     return StudyEffects(
         model_version=STUDY_MODEL_VERSION if split_fit else INDEPENDENT_MODEL_VERSION,
         model=selection.model,
@@ -270,11 +355,7 @@ def fit_effects_design(
         residual_sd=fit.sd,
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
-        terms=term_tests(
-            design, fit, whole=split_fit.whole, whole_factors=split_fit.layout.whole_factors
-        )
-        if split_fit
-        else term_tests(design, fit),
+        terms=tests,
         omitted_interactions=aliases.interactions,
         omitted_main_effects=aliases.mains,
         cells=cell_means,
@@ -282,26 +363,10 @@ def fit_effects_design(
         margins=tuple(margins),
         effects=tuple(effects),
         best_levels=best_levels,
-        equivalence=judge_equivalence(
-            design,
-            fit,
-            equivalence,
-            [unit.levels for unit in selection.units if not unit.center],
-            contrast_fit,
-        )
-        if equivalence
-        else [],
+        equivalence=verdicts,
         units=tuple(fits),
         left_out=tuple(left_out),
-        outlier_test=OutlierUnavailableReason.SPLIT_PLOT
-        if split_fit
-        else study_outlier_test(
-            ((unit.unit_id, unit.standardised_residual) for unit in fits),
-            residual_df=fit.df,
-            residual_sum_of_squares=fit.rss,
-            significance_level=test_level,
-            refit_rss_without=fit.deleted_residual_sum_of_squares,
-        ),
+        outlier_test=outlier_test,
         fit_checks=fit_checks,
         canonical_analysis=(
             canonical_analysis(
@@ -314,7 +379,10 @@ def fit_effects_design(
         predictor=None
         if split_fit
         else EffectsPredictor(
-            settings, fit, contributing, unit_size_range([unit.value_count for unit in fits])
+            settings,
+            fit,
+            contributing,
+            runs_per_unit=unit_size_range([unit.value_count for unit in fits]),
         ),
         whole_plot_error=EffectsWholePlotError(
             sum_of_squares=split_fit.whole.rss, df=split_fit.whole.df

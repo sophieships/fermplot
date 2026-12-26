@@ -9,12 +9,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.services.effects.fit import ols
+from app.services.effects.fit import refinement
 from app.services.effects.fit.design import StudyUnit
-from app.services.effects.fit.model import fit_study_effects
+from app.services.effects.fit.model import fit_effects_design, fit_study_effects
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.outliers import OutlierTest
 from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.fit.selection import StudyEffectsDesign
 
 pytestmark = pytest.mark.reference
 
@@ -104,6 +105,20 @@ def _two_groups(values, scale=Scale.RAW):
     )
     assert isinstance(result, StudyEffects)
     return result
+
+
+@pytest.mark.parametrize(
+    "step, noise, statistic, detected",
+    [(2.0**-536, 1.0, 18.5761, True), (2.0**-537, 1.1, 15.35214876033058, False)],
+)
+def test_a_subnormal_mean_square_keeps_the_same_term_and_contrast(step, noise, statistic, detected):
+    # With two units per level the standard error is the noise and F is the squared t ratio.
+    result = _two_groups([-noise * step, noise * step, 4.31 * step, 4.31 * step])
+    (term,) = result.terms
+    (effect,) = result.effects
+    assert result.residual_sd / step == pytest.approx(noise, rel=1e-14)
+    assert term.f_statistic == pytest.approx(statistic, rel=1e-14)
+    assert term.resolved is effect.resolved is detected
 
 
 @pytest.mark.parametrize("offset", [0, 1000, 2**39, 2**40, -(2**40)])
@@ -202,33 +217,95 @@ def test_weighted_rows_do_not_imply_a_unit_intercept():
     assert fit.rss == pytest.approx(6.4)
 
 
-@pytest.mark.parametrize("offset", [0, 2**40])
-def test_split_plot_uncertainty_stays_in_each_stratum(offset):
+def _split_plot(readings, factors=("A", "B")) -> StudyEffects:
+    """Fit two whole plots per `A` level, each holding both `B` levels in turn."""
     units = [
         StudyUnit(
             str(i),
             None,
             {"A": str(i // 4), "B": str(i % 2)},
-            [float(offset + v)],
+            [float(value)],
             True,
             whole_plot_label=str(i // 2),
         )
-        for i, v in enumerate((10, 12, 11, 14, 15, 16, 13, 15))
+        for i, value in enumerate(readings)
     ]
     result = fit_study_effects(
         units,
-        ["A", "B"],
+        factors,
         Scale.RAW,
         test_level=0.05,
         power=0.8,
         factor_strata={"A": "whole_plot", "B": "sub_plot"},
     )
     assert isinstance(result, StudyEffects)
+    return result
+
+
+@pytest.mark.parametrize("offset", [0, 2**40])
+def test_split_plot_uncertainty_stays_in_each_stratum(offset):
+    result = _split_plot([offset + v for v in (10, 12, 11, 14, 15, 16, 13, 15)])
     assert result.whole_plot_error is not None
     assert result.whole_plot_error.sum_of_squares == pytest.approx(4.5)
     assert result.residual_sum_of_squares == pytest.approx(0.5)
     assert [t.f_statistic for t in result.terms] == pytest.approx([8, 32, 2])
     assert [e.standard_error for e in result.effects] == pytest.approx([1.0606601718, 0.3535533906])
+
+
+@pytest.mark.parametrize("factors", [("A", "B"), ("B", "A")])
+@pytest.mark.parametrize(
+    "readings, exact, noisy, standard_error, threshold, detectable",
+    [
+        ((0, 2, 2, 0, 0, 2, 2, 0), "A", "B", 2**0.5, 6.08486981, 7.99524119),
+        ((10, 12, 11, 13, 13, 15, 15, 17), "B", "A", 1.25**0.5, 4.81051191, 6.32079315),
+    ],
+)
+def test_zero_error_in_one_stratum_leaves_the_other_its_detectable_effect(
+    readings, exact, noisy, standard_error, threshold, detectable, factors
+):
+    effects = {effect.factor: effect for effect in _split_plot(readings, factors).effects}
+    assert (effects[exact].standard_error, effects[exact].detectable_effect) == (0, 0)
+    effect = effects[noisy]
+    assert effect.standard_error == pytest.approx(standard_error)
+    assert effect.resolution_threshold == pytest.approx(threshold)
+    assert effect.detectable_effect == pytest.approx(detectable)
+
+
+@pytest.mark.parametrize("factors", [("A", "B"), ("B", "A")])
+@pytest.mark.parametrize("step", [0, 1])
+@pytest.mark.parametrize(
+    "factor, offset, tenths, raised, difference",
+    [
+        # Equal plot totals: `A` moves by half a step when one of its two readings does.
+        ("A", 3000, (1, 2, 2, 1, 3, 0, 3, 0), (5, 7), 0.05),
+        # `B` differences of +3 and -3 tenths cancel over the `A` levels.
+        ("B", 10**6, (1, 4, 11, 14, 6, 3, 16, 13), (1, 3, 5, 7), 0.1),
+    ],
+)
+def test_a_zero_error_stratum_detects_one_recorded_step_but_not_decimal_conversion(
+    factor, offset, tenths, raised, difference, step, factors
+):
+    readings = [
+        Decimal(offset) + Decimal(tenth + step * (i in raised)) / 10
+        for i, tenth in enumerate(tenths)
+    ]
+    result = _split_plot(readings, factors)
+    effect = next(e for e in result.effects if e.factor == factor)
+    term = next(t for t in result.terms if t.factors == (factor,))
+    assert {e.standard_error == 0 for e in result.effects} == {True, False}
+    assert effect.standard_error == 0
+    assert effect.estimate == pytest.approx(step * difference, rel=1e-6, abs=0)
+    assert effect.resolved is term.resolved is bool(step)
+
+
+def test_a_zero_error_stratum_ignores_projection_noise_beside_a_large_effect():
+    # Readings of both signs skip the decimal check, leaving only the threshold.
+    result = _split_plot([-9999.2, 9999.3, -9999.2, 9999.3, -10000, 10000.1, -9999.8, 9999.9])
+    a, b = result.effects
+    assert (a.estimate, a.standard_error, a.resolved) == (0, 0, False)
+    assert b.estimate == pytest.approx(19999.2)
+    assert b.standard_error > 0
+    assert b.resolved
 
 
 @pytest.mark.parametrize("offset", [0, 2**40])
@@ -274,15 +351,15 @@ def test_log_ratios_keep_variation_in_a_distant_group(unit):
 
 @pytest.mark.parametrize("offset, error", [(1000, 1e-5), (2**40, 1e-3)])
 def test_slope_error_in_the_initial_solve_does_not_reach_the_contrast(monkeypatch, offset, error):
-    solve = ols.solve_triangular
+    solve = refinement.solve_triangular
 
     def perturb_slope(matrix, rhs):
-        monkeypatch.setattr(ols, "solve_triangular", solve)
+        monkeypatch.setattr(refinement, "solve_triangular", solve)
         coefficients = solve(matrix, rhs)
         coefficients[1] += error
         return coefficients
 
-    monkeypatch.setattr(ols, "solve_triangular", perturb_slope)
+    monkeypatch.setattr(refinement, "solve_triangular", perturb_slope)
     fit = _two_groups([offset + v for v in (0.0, 2.0, 2.0, 4.0)])
     (effect,) = fit.effects
     assert (effect.estimate, effect.low, effect.high) == pytest.approx(
@@ -312,6 +389,55 @@ def test_additive_decimal_readings_have_no_interaction_or_residual(model, offset
             0,
             False,
         )
+
+
+@pytest.mark.parametrize("control", [0.0, -3.0, 0.3])
+@pytest.mark.parametrize("last, detected", [(2095.0, False), (2095.1, True)])
+def test_one_low_reading_does_not_turn_decimal_rounding_into_an_interaction(
+    control, last, detected
+):
+    cells = {("1", "1"): 2097.8, ("1", "2"): 2098.6, ("2", "2"): 2095.8, ("2", "1"): last}
+    readings = [("treated", b, c, value) for (b, c), value in cells.items() for _ in range(4)]
+    units = [
+        StudyUnit(f"{i:02d}", None, {"A": a, "B": b, "C": c}, [value], True)
+        for i, (a, b, c, value) in enumerate([*readings, ("none", "1", "1", control)])
+    ]
+    result = fit_study_effects(
+        units,
+        ["A", "B", "C"],
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="two_factor_interactions",
+        interaction_factors=["B", "C"],
+    )
+    assert isinstance(result, StudyEffects)
+    interaction = next(term for term in result.terms if term.factors == ("B", "C"))
+    assert result.residual_sum_of_squares == 0
+    assert (interaction.sum_of_squares > 0, interaction.resolved) == (detected, detected)
+
+
+def test_equal_whole_plot_means_have_no_effect_beside_readings_of_both_signs():
+    plots = ((-9999.1, 9999.3), (-9999.1, 9999.3), (-9999.3, 9999.5), (-9999.9, 10000.1))
+    units = [
+        StudyUnit(
+            f"{plot}{b}", None, {"A": str(plot // 2), "B": str(b)}, [value], True,
+            whole_plot_label=str(plot),
+        )
+        for plot, pair in enumerate(plots)
+        for b, value in enumerate(pair)
+    ]  # fmt: skip
+    result = fit_study_effects(
+        units,
+        ["A", "B"],
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        factor_strata={"A": "whole_plot", "B": "sub_plot"},
+    )
+    assert isinstance(result, StudyEffects)
+    whole = next(term for term in result.terms if term.factors == ("A",))
+    assert (whole.sum_of_squares, whole.p_value, whole.resolved) == (0, 1, False)
 
 
 def test_equal_decimal_margins_in_an_exact_interaction_fit():
@@ -380,6 +506,30 @@ def test_nearly_collinear_numeric_fit_recognizes_exact_responses_and_deleted_fit
     assert contrasts and all(effect.estimate == 0 and not effect.resolved for effect in contrasts)
     assert result.predictor is not None
     assert result.predictor.predict({"A": 1.0, "B": 1.0})["estimate"] == pytest.approx(8)
+
+
+@pytest.mark.parametrize(
+    "scale, readings",
+    [
+        (Scale.RAW, (10.1, 10.2, 10.3, 0)),
+        (Scale.RAW, (10.1, 10.2, 10.3, -1)),
+        (Scale.LOG, (200, 400, 800, 1600, 3200, 0.5)),
+    ],
+)
+def test_deleting_an_outlier_recomputes_the_origin_from_the_supplied_readings(scale, readings):
+    units = [StudyUnit(str(i), None, {"x": str(i)}, [], True) for i in range(len(readings))]
+    design = StudyEffectsDesign(units, ("x",), "main_effects", numeric_factors=("x",))
+    result = fit_effects_design(
+        design,
+        [[value] for value in readings],
+        scale,
+        test_level=0.05,
+        power=0.8,
+        max_cells=None,
+        declared_numeric=("x",),
+    )
+    assert isinstance(result, StudyEffects)
+    assert result.outlier_test == "exact_fit_without_one_unit"
 
 
 def test_distant_first_log_group_keeps_represented_differences_near_one():

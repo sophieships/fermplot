@@ -473,6 +473,20 @@ describe('Study effects', () => {
     expect(run.getByText('Recomputing')).toBeVisible();
   });
 
+  it('identifies a numerical refusal of the fit when every run is finite', async () => {
+    const effects = read();
+    const [, , refused] = effects.responses;
+    Object.assign(refused.refusal!, {
+      reason: 'non_finite_response',
+      unit_id: null,
+      unit_name: null,
+    });
+    await openEffects(effects);
+    expect(await selectResponse('Acetate')).toHaveTextContent(
+      'The fitted results exceed the supported numeric range.'
+    );
+  });
+
   it('shows neutral text for an unfamiliar scale, refusal and withheld reason', async () => {
     const effects = read();
     const [fitted, , refused, withheld] = effects.responses;

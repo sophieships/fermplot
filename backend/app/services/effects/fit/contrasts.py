@@ -4,6 +4,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import combinations
+from typing import NamedTuple
 
 import numpy as np
 from scipy.stats import t
@@ -65,6 +66,13 @@ class Effect:
     best_call: EffectBestCall | None = None
 
 
+class _Family(NamedTuple):
+    factor: str | None
+    levels: tuple[Level, ...]
+    control: int | None
+    use_mcb: bool
+
+
 @dataclass(frozen=True, slots=True)
 class ComparisonPlan:
     """Declarations that set the comparison family and order for one response."""
@@ -74,6 +82,41 @@ class ComparisonPlan:
     primary_question: PrimaryQuestion | None = None
     has_response_limits: bool = False
     value_cache: ComparisonValueCache | None = None
+
+    @property
+    def optimizing(self) -> bool:
+        return self.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+
+    def reserve(
+        self, design: EffectsDesign, remaining: int | None
+    ) -> tuple[list[_Family], int | None]:
+        """Charge the declared contrasts before solving for any response values.
+
+        A further best-versus-runner-up contrast depends on the ranking and the control.
+        """
+        declared = []
+        for variable, levels in enumerate(design.variables):
+            factor = design.factor(variable)
+            target = self.controls.get(factor) if factor is not None else None
+            control = levels.index(target) if target in levels else None
+            unrestricted = factor is not None and control is None
+            use_mcb = (
+                unrestricted
+                and self.optimizing
+                and not self.has_response_limits
+                and len(levels) > 2
+            )
+            if remaining is not None:
+                if use_mcb:
+                    remaining -= len(levels)
+                elif unrestricted:
+                    remaining -= math.comb(len(levels), 2)
+                else:
+                    remaining -= len(levels) - 1
+                if remaining < 0:
+                    raise CellBudgetExceeded
+            declared.append(_Family(factor, levels, control, use_mcb))
+        return declared, remaining
 
 
 def _control_correlation(fit: EffectsOLS, rows: np.ndarray, control: int) -> np.ndarray:
@@ -159,6 +202,7 @@ def fitted_margins(
     cells: Sequence[tuple[Level, ...]],
     plan: ComparisonPlan,
     *,
+    declared: Sequence[_Family],
     max_contrasts: int | None,
     contrast_fit: Callable[[str | None], EffectsOLS] | None = None,
 ) -> tuple[list[LevelMean], list[Effect], dict[str, str]] | Refusal:
@@ -167,7 +211,6 @@ def fitted_margins(
     best_levels: dict[str, str] = {}
     multipliers: dict[tuple[int, float], float] = {}
     control_first = plan.primary_question == "difference_from_control"
-    optimizing = plan.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
 
     def critical_values(error: EffectsOLS) -> ComparisonCriticals:
         return ComparisonCriticals(error.df, error.test_level, plan.value_cache)
@@ -183,10 +226,10 @@ def fitted_margins(
         critical: float,
     ) -> Effect:
         key = (error_fit.df, critical)
-        if key not in multipliers:
-            multipliers[key] = (
-                error_fit.detectable_multiplier(power, critical) if error_fit.sd else 0.0
-            )
+        # Two strata can share degrees of freedom while only one has zero error.
+        if error_fit.sd and key not in multipliers:
+            multipliers[key] = error_fit.detectable_multiplier(power, critical)
+        multiplier = multipliers[key] if error_fit.sd else 0.0
         estimate, error = error_fit.estimate(level[1] - reference[1])
         width = critical * error
         return Effect(
@@ -197,21 +240,20 @@ def fitted_margins(
             fit.back(estimate - width),
             fit.back(estimate + width),
             fit.back(width),
-            fit.back(multipliers[key] * error),
+            fit.back(multiplier * error),
             abs(estimate) > width,
             error,
             adjustment,
         )
 
-    for variable, levels in enumerate(design.variables):
-        factor = design.factor(variable)
+    for variable, (factor, levels, control, use_mcb) in enumerate(declared):
         error_fit = contrast_fit(factor) if contrast_fit is not None else fit
         criticals = criticals_by_df.setdefault(error_fit.df, critical_values(error_fit))
         rows = np.array([design.row({variable: level}) for level in levels])
         indices = range(len(levels))
         best = None
         best_pair = None
-        if factor is not None and optimizing:
+        if factor is not None and plan.optimizing:
             observed = {cell[variable] for cell in cells}
             ranked = sorted(
                 (i for i in indices if levels[i] in observed),
@@ -225,25 +267,9 @@ def fitted_margins(
             if len(ranked) > 1:
                 best_pair = (ranked[0], ranked[1])
 
-        control_level = plan.controls.get(factor) if factor is not None else None
-        control = levels.index(control_level) if control_level in levels else None
         separate_lead = best_pair is not None and control not in best_pair
-        use_mcb = (
-            factor is not None
-            and optimizing
-            and control is None
-            and not plan.has_response_limits
-            and len(levels) > 2
-        )
-        if max_contrasts is not None:
-            if use_mcb:
-                max_contrasts -= len(levels)
-            else:
-                max_contrasts -= (
-                    math.comb(len(levels), 2)
-                    if factor is not None and control is None
-                    else len(levels) - 1 + int(separate_lead)
-                )
+        if max_contrasts is not None and control is not None and separate_lead:
+            max_contrasts -= 1
             if max_contrasts < 0:
                 raise CellBudgetExceeded
         family: CriticalFamily | HsuFamilies | None = None

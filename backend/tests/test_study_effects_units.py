@@ -2,7 +2,7 @@
 
 import math
 from itertools import combinations
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -358,6 +358,22 @@ def test_f_is_null_when_the_residual_is_exactly_zero(prepared_studies, titer):
     assert entry.fit.residual_sum_of_squares == 0
     assert [term.f_statistic for term in entry.fit.terms] == [None]
     assert entry.model_dump(mode="json")["fit"]["terms"][0]["f_statistic"] is None
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("order", ["0011", "0101", "0110", "1001", "1010", "1100"])
+def test_an_overflowing_term_f_with_positive_error_refuses_the_fit(prepared_studies, titer, order):
+    step = 2.0**-515
+    values = iter((-step, step))
+    runs = [
+        prepared_studies.run(
+            {titer.id: next(values) if dose == "0" else 1}, {DOSE.id: dose}, id=UUID(int=i)
+        )
+        for i, dose in enumerate(order, start=1)
+    ]
+    entry = _entry(prepared_studies, titer, runs)
+    assert (entry.outcome, entry.fit) == ("refused", None)
+    assert (entry.refusal.reason, entry.refusal.unit_id) == ("non_finite_response", None)
 
 
 @pytest.fixture

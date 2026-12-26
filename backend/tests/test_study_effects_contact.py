@@ -8,8 +8,10 @@ import pytest
 
 from app.core.study_levels import FactorStratum
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.services.effects.fit import term_precision
 from app.services.effects.fit.contrasts import ComparisonPlan
 from app.services.effects.fit.design import (
+    CellBudgetExceeded,
     StudyUnit,
     coded_value,
 )
@@ -188,3 +190,16 @@ def test_a_stationary_point_at_the_high_level_keeps_the_planned_endpoint():
     assert surface.stationary_point is not None
     x, _ = surface.stationary_point
     assert x.in_range and x.natural == Decimal("0.999999999999999999")
+
+
+def test_an_over_budget_fit_stops_before_recovering_a_small_residual(monkeypatch):
+    def unexpected(*_):
+        raise AssertionError("solved before the budget refusal")
+
+    delta = 2.0**-480
+    rows = [(("a",), [delta]), (("a",), [-delta]), (("b",), [1]), (("b",), [1])]
+    monkeypatch.setattr(term_precision, "adjugate", unexpected)
+    with pytest.raises(CellBudgetExceeded):
+        _fit(rows, max_cells=2)
+    with pytest.raises(AssertionError, match="budget refusal"):
+        _fit(rows, max_cells=3)

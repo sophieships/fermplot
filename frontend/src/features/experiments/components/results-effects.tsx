@@ -106,7 +106,10 @@ const REFUSAL_TEXT: Record<
   split_plot_no_error_df: () => 'Both strata need error degrees of freedom.',
   split_plot_quadratic_not_estimable: () =>
     'The split-plot design cannot estimate the requested quadratic.',
-  non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
+  non_finite_response: (refusal, unit) =>
+    refusal.unit_name
+      ? `${unit} has a value that is not a finite number.`
+      : 'The fitted results exceed the supported numeric range.',
   non_positive_response: (_, unit) =>
     `${unit} has a value at or below zero, which the log scale cannot take.`,
 };

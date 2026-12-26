@@ -1,0 +1,145 @@
+"""Marginal means and contrasts whose large readings cancel, against exact arithmetic.
+
+Every expected value is planted or comes from a rational fit in another coding.
+"""
+
+from itertools import permutations, product
+
+import pytest
+
+from app.core.study_levels import FactorStratum
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
+from app.services.effects.fit.contrasts import ComparisonPlan, EquivalenceContrast
+from app.services.effects.fit.design import StudyUnit
+from app.services.effects.fit.model import fit_effects_design
+from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.fit.selection import StudyEffectsDesign
+
+pytestmark = pytest.mark.reference
+
+
+def _fit(
+    rows,
+    plots=None,
+    *,
+    model="two_factor_interactions",
+    numeric=(),
+    scale=Scale.RAW,
+    bounds=None,
+    **plan,
+):
+    """Fit ``(levels, reading)`` rows. ``bounds`` declares each factor's equivalence target."""
+    names = "ABCD"[: len(rows[0][0])]
+    units = [
+        StudyUnit(
+            f"{i:03}",
+            None,
+            dict(zip(names, levels, strict=True)),
+            [float(reading)],
+            True,
+            whole_plot_label=plots[i] if plots else None,
+        )
+        for i, (levels, reading) in enumerate(rows)
+    ]
+    strata: dict[str, FactorStratum] | None = (
+        {"A": "whole_plot", "B": "sub_plot"} if plots else None
+    )
+    design = StudyEffectsDesign(units, names, model, numeric_factors=numeric, factor_strata=strata)
+    targets = [
+        EquivalenceContrast(
+            AnalysisPlanEquivalenceTarget.model_construct(
+                level=level,
+                reference_level=reference,
+                low=low,
+                high=high,
+                ratio_low=None,
+                ratio_high=None,
+            ),
+            factor,
+            False,
+        )
+        for factor, (level, reference, low, high) in (bounds or {}).items()
+    ]
+    result = fit_effects_design(
+        design,
+        [unit.responses for unit in design.units],
+        scale,
+        test_level=0.05,
+        power=0.8,
+        max_cells=None,
+        declared_numeric=numeric,
+        equivalence=targets,
+        comparisons=ComparisonPlan(**plan),
+    )
+    assert isinstance(result, StudyEffects), result
+    return result
+
+
+def _margins(fit, factor):
+    return {m.level: (m.low, m.estimate, m.high) for m in fit.margins if m.factor == factor}
+
+
+@pytest.mark.parametrize("order", ["0011", "0101", "0110", "1001", "1010", "1100"])
+@pytest.mark.parametrize("exponent", [60, 160, 515])
+def test_a_tiny_replicate_difference_survives_any_row_order(order, exponent):
+    deviation = 2.0**-exponent
+    small = iter((deviation, -deviation))
+    # A 1/16 difference keeps F finite even when the residual variance is subnormal.
+    fit = _fit(
+        [((level,), next(small) if level == "0" else 1 / 16) for level in order],
+        model="main_effects",
+    )
+    assert fit.residual_sum_of_squares == 2 * deviation**2
+
+
+def test_repeated_settings_retain_a_small_positive_residual_beyond_256_rows():
+    delta = 2.0**-480
+    rows = [(("0",), delta), (("0",), -delta)] + [(("1",), 1.0)] * 255
+    for ordered in (rows, rows[::-1]):
+        fit = _fit(ordered, model="main_effects")
+        assert fit.residual_sum_of_squares == 2.0**-959
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_a_wide_interaction_keeps_the_residual_and_equivalence_in_both_orders(split):
+    rows, plots = [], []
+    for a, replicate, b in product(range(19), range(2), (0, 1, 5)):
+        reading = {0: (-1) ** replicate / 8, 1: 0.25}.get(a, 2.0**160)
+        rows.append(((f"{a:02}", str(b)), reading))
+        plots.append(f"{a:02}-{replicate}")
+    for step in (1, -1):
+        fit = _fit(
+            rows[::step],
+            plots[::step] if split else None,
+            numeric=("B",),
+            bounds={"A": ("01", "00", -1, 1)},
+            controls={"A": "00"},
+        )
+        # Only the six readings at A00 vary, each by one eighth.
+        rss = fit.whole_plot_error.sum_of_squares if split else fit.residual_sum_of_squares
+        assert rss == pytest.approx(0.09375, rel=1e-14)
+        result = fit.equivalence[0].result
+        assert result.estimate == pytest.approx(0.25, rel=1e-14)
+        assert result.verdict == "equivalent"
+
+
+@pytest.mark.parametrize("last", [False, True])
+def test_a_large_level_does_not_move_the_intercept(last):
+    rows = [(("0",), 3e40), (("0",), 5e40), (("1",), 1e90), (("1",), 1e90)]
+    fit = _fit(rows[::-1] if last else rows, model="main_effects")
+    assert fit.residual_sum_of_squares == pytest.approx(2e80, rel=1e-12)
+    assert _margins(fit, "A")["0"][1] == 4e40
+    assert fit.predictor.fit.beta[0] == pytest.approx(4e40, rel=1e-12)
+
+
+@pytest.mark.parametrize("exponent", [54, 200, 500])
+def test_large_cells_do_not_hide_the_error_of_a_stratum(exponent):
+    for order in permutations((2.0**exponent, 0.0, 1.0)):
+        rows, plots = [], []
+        for a, large in enumerate(order):
+            for plot, deviation in enumerate((0.5, -0.5)):
+                rows += [((str(a), "0"), deviation), ((str(a), "1"), large)]
+                plots += [f"{a}{plot}"] * 2
+        fit = _fit(rows, plots)
+        assert fit.residual_sum_of_squares == pytest.approx(0.75, rel=1e-12)
+        assert fit.whole_plot_error.sum_of_squares == pytest.approx(0.75, rel=1e-12)

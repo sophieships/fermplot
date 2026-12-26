@@ -46,6 +46,7 @@ def study_outlier_test(
         return OutlierUnavailableReason.ZERO_RESIDUAL_SUM_OF_SQUARES
     df = residual_df - 1
     mean_square = residual_sum_of_squares / residual_df
+    scale = math.sqrt(df * mean_square)
     refit_threshold = residual_sum_of_squares / 2
     candidates = []
     for index, (unit_id, residual) in enumerate(residuals):
@@ -57,12 +58,24 @@ def study_outlier_test(
             deleted_rss = refit_rss_without(index)
         if deleted_rss == 0:
             return OutlierUnavailableReason.EXACT_FIT_WITHOUT_ONE_UNIT
-        studentized = residual * math.sqrt(df * mean_square / deleted_rss)
+        studentized = residual * (scale / math.sqrt(deleted_rss))
+        if not math.isfinite(studentized):
+            raise OverflowError("studentized residual exceeds the reported scale")
         candidates.append((unit_id, studentized))
     if not candidates:
         return OutlierUnavailableReason.NO_DEFINED_RESIDUALS
     unit_id, studentized = max(candidates, key=lambda candidate: abs(candidate[1]))
-    p_value = 2 * float(stats.t.sf(abs(studentized), df))
+    t = abs(studentized)
+    # SciPy squares t. Only the one- and two-degree tails can remain
+    # representable when that square overflows.
+    if df == 1:
+        p_value = 2 * math.atan2(1, t) / math.pi
+    elif df == 2:
+        # Direct subtraction in 1 − t/h loses the entire tail for large t.
+        h = math.hypot(t, math.sqrt(2))
+        p_value = (1 / h) / (h / 2 + t / 2)
+    else:
+        p_value = 2 * float(stats.t.sf(t, df))
     adjusted_p = min(1.0, len(candidates) * p_value)
     return OutlierTest(
         unit_id=unit_id,
