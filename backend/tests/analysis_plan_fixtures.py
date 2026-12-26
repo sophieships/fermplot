@@ -92,7 +92,7 @@ def study(scalar_fixture, api_client, request):
         "wide-categorical": 40,
         "numeric-nine": 9,
         "numeric-near-budget": 57,
-        "numeric-budget": 60,
+        "blocked-budget": 60,
     }.get(variant)
     names = (
         [item["name"] for item in reference_design["factors"]]
@@ -133,18 +133,21 @@ def study(scalar_fixture, api_client, request):
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
     elif comparison_levels is not None:
-        categories = variant in ("blocked-categorical", "wide-categorical")
+        categories = variant in ("blocked-categorical", "wide-categorical", "blocked-budget")
         levels = [
             f"Level {index:02}" if categories else str(index**2)
             for index in range(comparison_levels)
         ]
-        replicates = {"blocked-categorical": 4, "numeric-near-budget": 1, "numeric-budget": 1}.get(
+        replicates = {"blocked-categorical": 4, "numeric-near-budget": 1, "blocked-budget": 1}.get(
             variant, 2
         )
         settings = [[level] for level in levels for _ in range(replicates)]
         if categories:
             categorical = {"Dose": {level: level for level in levels}}
-        if variant == "blocked-categorical":
+        if variant == "blocked-budget":
+            settings.extend([[levels[1]], [levels[0]]])
+            blocks = [f"B{i % 2 + 1}" for i in range(len(settings))]
+        elif variant == "blocked-categorical":
             blocks = [
                 "B1" if position < 1 + 2 * (level % 2) else "B2"
                 for level in range(comparison_levels)
