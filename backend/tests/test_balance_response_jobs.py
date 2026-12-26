@@ -278,9 +278,7 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(
     assert current["analysis_result_id"] != previous["analysis_result_id"]
     result = current["scalar"]
     assert (result["outcome"], result["unit"], result["value"]) == ("bounded", unit, None)
-    assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(
-        bounds, abs=5e-7
-    )
+    assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(bounds, abs=5e-7)
     assert result["display_value"] == display
 
 
