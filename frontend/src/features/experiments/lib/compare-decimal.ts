@@ -4,7 +4,7 @@ function parseDecimal(text: string) {
   const fraction = match[3] ?? match[4] ?? '';
   const written = `${match[2] ?? ''}${fraction}`;
   const digits = written.replace(/^0+/, '');
-  if (!digits) return { sign: 0, digits, power: 0n };
+  if (!digits) return { sign: 0, digits, power: BigInt(0) };
   return {
     sign: match[1] === '-' ? -1 : 1,
     digits,
