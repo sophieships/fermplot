@@ -9,9 +9,11 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import product
 
+import numpy as np
 import pytest
 from scipy import stats
 
+from app.services.effects.fit.refined_tests import RefinedTest
 from tests.test_study_effects_cancellation import _fit
 
 pytestmark = pytest.mark.reference
@@ -304,3 +306,89 @@ def test_a_term_with_two_degrees_at_the_test_level_above_the_elimination_limit(r
         assert term.resolved is detected
         if reading == 14:
             assert (term.sum_of_squares, term.f_statistic, term.p_value) == (152, 19, 0.05)
+
+
+@pytest.mark.parametrize("step", ["1e-50", "1e-160", "1e-300"])
+@pytest.mark.parametrize("blocks", [2, 15, 40])
+def test_an_endpoint_just_above_a_midpoint_rounds_up_at_any_size(step, blocks):
+    """RSS is 38, and the variance factor 2 + 4 step² / 3 is not quite the 2 of an exact width."""
+    rows = [(("a", "0", "00"), 15.0), (("b", step, "00"), 1.0000000000000004)]
+    rows += [(("c", b, "00"), y) for b, y in (("0", 1), ("0", 8), ("0", 9), ("1", 6))]
+    rows += [(("a", "-1", f"{c:02}"), c % 3) for c in range(1, blocks)]
+    bound = math.nextafter(4.0, 5)
+    for ordered in (rows, rows[::-1]):
+        fit = _fit(
+            ordered, model="main_effects", numeric=("B",), bounds={"A": ("b", "a", -40, bound)}
+        )
+        result = fit.equivalence[0].result
+        assert (result.low, result.high, result.verdict) == (-32, bound, "not_shown_equivalent")
+
+
+@pytest.mark.parametrize("blocks", [2, 30, 40])
+def test_an_endpoint_on_a_midpoint_rounds_to_even_at_any_size(blocks):
+    """The slope of B across level c is zero and no code reaches a or b, so the width is 18."""
+    rows = [(("a", "0", "00"), 15.0), (("b", "0", "00"), 1.0000000000000004)]
+    rows += [(("c", b, "00"), y) for b, y in (("0", -5), ("-0.75", 2), ("0.5", 3), ("1", 0))]
+    rows += [(("a", "-1", "01"), 0.00012345678901234567)]
+    rows += [(("a", "1e-9", f"{c:02}"), c % 3) for c in range(2, blocks)]
+    bound = math.nextafter(4.0, 5)
+    for ordered in (rows, rows[::-1]):
+        fit = _fit(
+            ordered, model="main_effects", numeric=("B",), bounds={"A": ("b", "a", -40, bound)}
+        )
+        result = fit.equivalence[0].result
+        assert (result.low, result.high, result.verdict) == (-32, 4, "equivalent")
+
+
+@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize("levels", [4, 6, 32])
+def test_only_an_exact_zero_is_reported_as_a_zero_sum_of_squares(levels, split):
+    """Opposite slopes of 2⁴⁰ cancel in pairs, and a reading of 1 at each step adds its square."""
+    large, plots = 2.0**40, 1 + split
+
+    def fits(step):
+        rows, labels = [], []
+        for a, plot in product(range(levels), range(plots)):
+            for b, y in (("-1", (-1) ** a * large), (step, 1.0), ("1", -((-1) ** a) * large)):
+                rows.append(((f"{a:02}", b), y))
+                labels.append(f"{a}-{plot}")
+        for ordered, names in _orders(rows, labels):
+            fit = _fit(ordered, names if split else None, numeric=("B",))
+            yield next(t for t in fit.terms if t.factors == ("B",))
+
+    for term in fits("0"):
+        assert (term.sum_of_squares, term.f_statistic, term.p_value) == (0, 0, 1)
+    square = Fraction(1e-150) ** 2
+    for term in fits("1e-150"):
+        assert term.sum_of_squares == float(2 * levels * plots * square / (9 + 3 * square))
+        assert not term.resolved
+    # The square of 1e-200 is positive but rounds to zero.
+    with pytest.raises(AssertionError, match="non_finite_response"):
+        next(fits("1e-200"))
+
+
+@pytest.mark.parametrize("reading, tied", [(1.0, False), (1.0000000000000004, True)])
+def test_past_the_exact_solve_limit_only_an_undecided_endpoint_is_withheld(reading, tied):
+    """A group with 24 unrelated codes fits its own 25 readings and leaves the rest unchanged."""
+    draw, size = random.Random(1), 24
+    x = np.zeros((5 + size + 1, 4 + size))
+    x[:, 0] = x[1, 1] = x[2:5, 2] = x[5:, 3] = 1
+    x[5:, 4:] = [
+        [draw.uniform(-1, 1) * 10 ** -draw.uniform(0, 300) for _ in range(size)]
+        for _ in range(size + 1)
+    ]
+    y = np.array([15, reading, 1, 8, 9, *(draw.randrange(9) for _ in range(size + 1))])
+    boundary = RefinedTest(x, y, None, 2, 38.0)
+    contrast = [Fraction(int(j == 1)) for j in range(4 + size)]
+    # The half-width is 18, so the high end is reading + 3.
+    for bound, inside in ((4.0, False), (math.nextafter(4.0, 5), True)):
+        result = boundary.equivalence(contrast, 0.05, (-40, bound), log_scale=False)
+        if tied and result is None:
+            continue
+        assert result is not None
+        assert (result[1], result[2], result[4]) == (reading - 33, 4, inside)
+    others = [j for j in range(4 + size) if j != 1]
+    squares = (Fraction(reading) - 15) ** 2 / 2
+    tested = boundary.term(others, [1], 0.05)
+    assert tested is not None
+    assert tested[:2] == (float(squares), float(squares / 19))

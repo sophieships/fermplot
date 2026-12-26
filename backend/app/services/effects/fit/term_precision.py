@@ -2,13 +2,16 @@
 
 import math
 from collections.abc import Sequence
-from decimal import Decimal, getcontext, localcontext
+from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import cached_property, lru_cache
+from functools import cached_property
+from itertools import product
+from typing import NamedTuple
 
 import numpy as np
 from scipy import stats
 
+from app.services.effects.fit.distribution_tails import f_tail, student_mass, student_quantile
 from app.services.effects.fit.measurements import (
     StratumMeans,
     UnitMeans,
@@ -25,90 +28,10 @@ from app.services.exact_design import (
 
 # This only selects calculations to repeat. The decision still uses a strict comparison.
 RECHECK = 2.0**-20
+# The squares of two tiny codes can leave an endpoint only 1e-1300 from a midpoint.
+_MAX_DIGITS = 1600
 # Forming a Gram matrix costs this many entries times the column count.
 _MAX_ENTRIES = 2**15
-
-
-def _beta_series(z: Decimal, exponent: Decimal, count: int) -> Decimal:
-    """Evaluate the regularized incomplete beta function with an integer second shape."""
-    total = term = Decimal(1)
-    for i in range(1, count):
-        term *= (exponent + i - 1) * (1 - z) / i
-        total += term
-    return z**exponent * total
-
-
-def _atan(x: Decimal) -> Decimal:
-    """Sum the alternating series after reducing the argument to at most √2 − 1."""
-    step = -x * x
-    angle = term = x
-    k = 1
-    while True:
-        term *= step
-        k += 2
-        updated = angle + term / k
-        if updated == angle:
-            return angle
-        angle = updated
-
-
-@lru_cache(maxsize=8)
-def _pi(digits: int) -> Decimal:
-    with localcontext(prec=digits):
-        return 16 * _atan(Decimal(1) / 5) - 4 * _atan(Decimal(1) / 239)
-
-
-def _student_mass(z: Decimal, df: int) -> tuple[Decimal, Decimal]:
-    """Return I_z(1/2, df/2) and the increment for raising the second shape by one."""
-    if df % 2:
-        pi = _pi(getcontext().prec)
-        x = z.sqrt() / (1 + (1 - z).sqrt())
-        total = 8 * _atan(x / (1 + (1 + x * x).sqrt())) / pi
-        increment = 2 * (z * (1 - z)).sqrt() / pi
-    else:
-        total = z.sqrt()
-        increment = total * (1 - z) / 2
-    # DLMF 8.17.21. The increment is also 2 z (1 − z) / df times the density at z.
-    for k in range(1 if df % 2 else 2, df, 2):
-        total += increment
-        increment *= (k + 1) * (1 - z) / (k + 2)
-    return total, increment
-
-
-@lru_cache(maxsize=128)
-def _critical(df: int, level: float, digits: int) -> Decimal:
-    """Invert the two-sided Student tail to the precision of the endpoint subtraction."""
-    with localcontext(prec=digits + 10):
-        target = 1 - Decimal(str(level))
-        square = Decimal.from_float(float(stats.t.isf(level / 2, df))) ** 2
-        z = square / (df + square)
-        # Newton iteration doubles the accurate digits of the starting quantile.
-        for _ in range(digits.bit_length()):
-            mass, increment = _student_mass(z, df)
-            z += (target - mass) * 2 * z * (1 - z) / (df * increment)
-        return (df * z / (1 - z)).sqrt()
-
-
-def _tail(statistic: Fraction, df1: int, df2: int) -> float:
-    """Evaluate the F tail near the cutoff by finite incomplete beta recurrences."""
-    with localcontext(prec=50):
-        share = df2 / (df2 + df1 * statistic)
-        if df1 % 2 and df2 % 2:
-            z = Decimal(share.numerator) / share.denominator
-            value, increment = _student_mass(z, df1)
-            # Raise the first shape from 1/2 to df2/2 by the symmetric recurrence.
-            increment *= df1
-            for k in range(1, df2, 2):
-                value -= increment
-                increment *= (k + df1) * z / (k + 2)
-            return float(value)
-        if df1 % 2 == 0:
-            exponent, count = Decimal(df2) / 2, df1 // 2
-        else:
-            share, exponent, count = 1 - share, Decimal(df1) / 2, df2 // 2
-        z = Decimal(share.numerator) / share.denominator
-        value = _beta_series(z, exponent, count)
-        return float(value if df1 % 2 == 0 else 1 - value)
 
 
 def _decimal(value: Fraction) -> Decimal:
@@ -137,29 +60,35 @@ def _near_midpoint(value: Decimal, uncertainty: Decimal) -> bool:
     return abs(2 * abs(difference) - spacing) <= uncertainty
 
 
+class Span(NamedTuple):
+    """The ends of an interval that holds a number. They coincide after an exact solve."""
+
+    low: Fraction
+    high: Fraction
+
+
 def _interval(
     estimate: Fraction, squared_error: Fraction, df: int, level: float, *, contact: bool = False
-) -> tuple[Decimal, Endpoint, Endpoint, Endpoint]:
-    """Keep exact midpoint ties and the smaller endpoint after severe cancellation."""
+) -> tuple[Decimal, Endpoint, Endpoint, Endpoint, bool]:
+    """Return the error, half-width and ends, and whether each end rounds only one way."""
     exact = abs(estimate) if contact else _exact_width(squared_error, level) if df == 2 else None
     digits = 50
     while True:
         with localcontext(prec=digits):
             error = _decimal(squared_error).sqrt()
             if exact is not None:
-                return error, exact, estimate - exact, estimate + exact
-            value, width = _decimal(estimate), _critical(df, level, digits) * error
+                return error, exact, estimate - exact, estimate + exact, True
+            value, width = _decimal(estimate), student_quantile(df, level, digits) * error
             low, high = value - width, value + width
             uncertainty = (abs(value) + width).scaleb(4 - digits)
-            # At 700 digits cancellation across the whole binary64 range still leaves
-            # room to round a subnormal endpoint of an interval near the largest float.
-            if digits == 700 or (
+            settled = (
                 min(abs(low), abs(high)) >= width.scaleb(25 - digits)
                 and not _near_midpoint(low, uncertainty)
                 and not _near_midpoint(high, uncertainty)
-            ):
-                return error, width, low, high
-            digits = min(digits * 2, 700)
+            )
+            if settled or digits == _MAX_DIGITS:
+                return error, width, low, high, settled
+            digits *= 2
 
 
 def _ratio(value: Endpoint) -> float:
@@ -247,88 +176,129 @@ class BoundaryTest:
         defect = self.values[:, 0] * (scale // self.scale) - products[self.setting]
         return np.array([value / scale for value in defect.tolist()])
 
-    def _explained(self, columns: list[int]) -> list[Fraction] | None:
-        """Return the sum of squares of the fit on some columns, if it is within the limit."""
-        kinds = range(self.values.shape[1])
-        # A nested test puts its own columns last. The cached coefficients are in design order.
-        full = len(columns) == len(self._every)
-        rows = self.rows if full else self.rows[:, columns]
+    def _merged(self, columns: list[int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return the distinct rows of some columns with their unit counts and totals."""
+        if len(columns) == len(self._every):
+            return self.rows, self.counts, self.totals
         settings: dict[tuple[int, ...], list[int]] = {}
-        for index, row in enumerate(map(tuple, rows.tolist())):
+        for index, row in enumerate(map(tuple, self.rows[:, columns].tolist())):
             settings.setdefault(row, []).append(index)
-        if len(settings) == len(columns):
+        groups = settings.values()
+        return (
+            np.array(list(settings), dtype=object),
+            np.array([self.counts[i].sum() for i in groups], dtype=object),
+            np.array([self.totals[i].sum(axis=0) for i in groups], dtype=object),
+        )
+
+    def _explained(self, columns: list[int]) -> list[Span] | None:
+        """Return the sum of squares of the fit on some columns, if it is within the limit."""
+        rows, counts, totals = self._merged(columns)
+        if len(rows) == len(columns):
             # The columns are independent, so they fit any mean at each of these settings.
-            groups = [(self.totals[i].sum(axis=0), self.counts[i].sum()) for i in settings.values()]
-            return [sum((Fraction(t[k] ** 2, n) for t, n in groups), Fraction()) for k in kinds]
-        if not self._affordable(columns):
+            sums = [
+                sum((Fraction(t**2, n) for t, n in zip(kind, counts, strict=True)), Fraction())
+                for kind in totals.T.tolist()
+            ]
+        elif not self._affordable(columns):
             return None
-        rhs = rows.T @ self.totals
-        if full:
-            numerator, determinant = self.full
         else:
-            result = solve_gram((rows.T * self.counts) @ rows, rhs)
-            assert result is not None
-            numerator, determinant = result
-        return [Fraction(v, determinant) for v in (rhs * numerator).sum(axis=0).tolist()]
+            # A nested test puts its own columns last. The cached solution is in design order.
+            rhs = rows.T @ totals
+            if len(columns) == len(self._every):
+                numerator, determinant = self.full
+            else:
+                result = solve_gram((rows.T * counts) @ rows, rhs)
+                assert result is not None
+                numerator, determinant = result
+            sums = [Fraction(v, determinant) for v in (rhs * numerator).sum(axis=0).tolist()]
+        return [Span(v, v) for v in sums]
 
     @cached_property
-    def residual(self) -> list[Fraction] | None:
-        """Return the exact residual sum of squares, if it is within the work limit."""
+    def _residual_bounds(self) -> list[Span] | None:
+        """Return the residual sum of squares, if it is within the work limit."""
         explained = self._explained(self._every)
         if explained is None:
             return None
         squares = (self.values * self.values).sum(axis=0).tolist()
-        return [t - e for t, e in zip(squares, explained, strict=True)]
+        return [Span(t - e.high, t - e.low) for t, e in zip(squares, explained, strict=True)]
 
-    def _test(
-        self, sums: list[Fraction], residual: list[Fraction], count: int, level: float
-    ) -> tuple[float, float, float]:
-        statistic = sums[0] * self.df / (residual[0] * count)
+    @cached_property
+    def residual(self) -> list[Fraction] | None:
+        """Return exact sums only when the two limits coincide on every response."""
+        bounds = self._residual_bounds
+        if bounds is None or any(low != high for low, high in bounds):
+            return None
+        return [total.low for total in bounds]
+
+    @property
+    def _error(self) -> list[Span] | None:
+        """Return the residual only when it is certainly positive."""
+        return (
+            self._residual_bounds
+            if self._residual_bounds is not None and self._residual_bounds[0].low > 0
+            else None
+        )
+
+    def _test(self, sums: list[Fraction], count: int, level: float) -> tuple[float, float]:
+        """Return F and its tail for sums of squares in represented and recorded units."""
+        assert self._residual_bounds is not None
+        statistic, *recorded = [
+            total * self.df / (error.high * count)
+            for total, error in zip(sums, self._residual_bounds, strict=True)
+            if error.high
+        ]
         probability = float(stats.f.sf(float(statistic), count, self.df))
         if math.isclose(probability, level, rel_tol=RECHECK):
             # The series subtracts from one, so its digits only serve a tail of this size.
-            probability = _tail(statistic, count, self.df)
-            if len(residual) == 2 and residual[1]:
-                recorded = sums[1] * self.df / (residual[1] * count)
-                if _tail(recorded, count, self.df) == level:
-                    probability = level
-        return float(sums[0] / self.scale**2), float(statistic), probability
+            probability = f_tail(statistic, count, self.df)
+            if any(f_tail(value, count, self.df) == level for value in recorded):
+                probability = level
+        return float(statistic), probability
 
-    def _added(self, reduced: list[int], added: list[int]) -> list[Fraction] | None:
-        before, after = self._explained(reduced), self._explained(reduced + added)
+    def _added(self, reduced: list[int], added: list[int]) -> list[Span] | None:
+        after = self._explained(reduced + added)
+        before = None if after is None else self._explained(reduced)
         if before is None or after is None:
             return None
-        return [a - b for a, b in zip(after, before, strict=True)]
+        return [Span(a.low - b.high, a.high - b.low) for a, b in zip(after, before, strict=True)]
 
     def term(
         self, reduced: list[int], added: list[int], level: float
     ) -> tuple[float, float, float] | None:
-        """Test a term against the residual from the same calculation."""
-        sums = self._added(reduced, added)
-        residual = self.residual
-        if sums is None or residual is None or not residual[0]:
+        """Test a term against the residual from the same calculation.
+
+        Raises:
+            OverflowError: The mean square is positive but rounds to zero.
+        """
+        if self._error is None or (sums := self._added(reduced, added)) is None:
             return None
-        if sums[0] and not float(sums[0] / (self.scale**2 * len(added))):
+        least = [max(total.low, Fraction()) for total in sums]
+        if sums[0].high and not float(least[0] / (self.scale**2 * len(added))):
             raise OverflowError("term mean square underflows binary64")
-        return self._test(sums, residual, len(added), level)
+        return float(least[0] / self.scale**2), *self._test(least, len(added), level)
 
     def at_floor(self, reduced: list[int], added: list[int], floor: float) -> Fraction | None:
         """Check projection length against the response floor before rounding the norm."""
         sums = self._added(reduced, added)
         if sums is None:
             return None
-        if min(sums) <= (Fraction(floor) * self.scale) ** 2:
+        if min(total.low for total in sums) <= (Fraction(floor) * self.scale) ** 2:
             return Fraction()
-        return sums[0] / self.scale**2
+        return sums[0].low / self.scale**2
 
-    def _contrast(self, row: Sequence[Fraction]) -> tuple[list[Fraction], Fraction, Fraction]:
-        scale = math.lcm(*(v.denominator for v in row))
-        c = np.array([int(v * scale) for v in row], dtype=object) * self.widths
+    def _contrast(self, c: np.ndarray, unit: Fraction) -> tuple[list[Span], Span]:
+        """Return cᵀb for each response and its variance factor, in integer units."""
         adj, determinant = self.inverse
         variance = Fraction(int(c @ adj @ c), determinant)
         beta, denominator = self.full
         estimates = [Fraction(v, denominator) for v in (c @ beta).tolist()]
-        return estimates, variance, Fraction(1, scale * self.scale)
+        return [Span(v, v) for v in estimates], Span(variance, variance)
+
+    def _weights(self, row: Sequence[Fraction]) -> tuple[np.ndarray, Fraction]:
+        """Clear a row's denominators. Return the unit of cᵀb on the response scale."""
+        scale = math.lcm(*(v.denominator for v in row))
+        c = np.array([int(v * scale) for v in row], dtype=object) * self.widths
+        return c, Fraction(1, scale * self.scale)
 
     def equivalence(
         self,
@@ -340,15 +310,36 @@ class BoundaryTest:
     ) -> tuple[float, float, float, float, bool] | None:
         """Evaluate both one-sided tests and their interval on the same unrounded contrast.
 
-        Return nothing without a positive residual variance within the work limit.
+        Return nothing if the residual variance could be zero, or if the work limit leaves a
+        reported endpoint undecided.
         """
-        if not self.solvable or self.residual is None or not self.residual[0]:
+        if (error := self._error) is None:
             return None
-        estimates, variance, scale = self._contrast(row)
-        estimate = estimates[0] * scale
-        squared_error = variance * self.residual[0] * scale**2 / self.df
+        c, scale = self._weights(row)
+        estimates, variance = self._contrast(c, scale)
+        squares = {v * e * scale**2 / self.df for v, e in zip(variance, error[0], strict=True)}
+        results = [
+            self._tost(estimate * scale, square, level, margins, log_scale=log_scale)
+            for estimate, square in product(set(estimates[0]), squares)
+        ]
+        settled = [result for result in results if result is not None]
+        if len(settled) < len(results) or len({(r[1], r[2], r[4]) for r in settled}) > 1:
+            return None
+        return max(settled, key=lambda result: result[3])
+
+    def _tost(
+        self,
+        estimate: Fraction,
+        squared_error: Fraction,
+        level: float,
+        margins: tuple[float, float],
+        *,
+        log_scale: bool,
+    ) -> tuple[float, float, float, float, bool] | None:
         with localcontext(prec=50):
-            error, _, low, high = _interval(estimate, squared_error, self.df, 2 * level)
+            error, _, low, high, settled = _interval(estimate, squared_error, self.df, 2 * level)
+            if not settled:
+                return None
             lower, upper = map(Decimal.from_float, margins)
             if log_scale:
                 lower, upper = lower.ln(), upper.ln()
@@ -360,34 +351,35 @@ class BoundaryTest:
             probability = float(stats.t.cdf(float(statistic), self.df))
             if math.isclose(probability, level, rel_tol=RECHECK):
                 square = statistic**2
-                mass, _ = _student_mass(square / (self.df + square), self.df)
+                mass, _ = student_mass(square / (self.df + square), self.df)
                 probability = float((1 - mass if statistic < 0 else 1 + mass) / 2)
-            inside = lower < low and high < upper
             report = _ratio if log_scale else float
-            return report(estimate), report(low), report(high), probability, inside
+            ends = report(low), report(high)
+            # The working digits need not separate an end from its bound. Compare after
+            # rounding, which cannot move an end from its bound to strictly inside.
+            inside = margins[0] < ends[0] and ends[1] < margins[1]
+            return report(estimate), *ends, probability, inside
 
     def pointwise(
         self, row: Sequence[Fraction], level: float
     ) -> tuple[float, float, float, float, float, bool] | None:
         """Test cᵀβ = 0 using the same full-model mean square as a one-column term.
 
-        Return nothing without a positive residual variance within the work limit.
+        Return nothing if the residual variance could be zero.
         """
-        if not self.solvable or self.residual is None or not self.residual[0]:
+        if (error := self._error) is None:
             return None
-        estimates, variance, scale = self._contrast(row)
-        sums = [v * v / variance for v in estimates]
-        probability = self._test(sums, self.residual, 1, level)[2]
-        estimate = estimates[0] * scale
-        squared_error = variance * self.residual[0] * scale**2 / self.df
-        error, width, low, high = _interval(
+        c, scale = self._weights(row)
+        estimates, variance = self._contrast(c, scale)
+        least = [
+            Fraction() if v.low <= 0 <= v.high else min(v.low**2, v.high**2) / variance.high
+            for v in estimates
+        ]
+        probability = self._test(least, 1, level)[1]
+        estimate = (estimates[0].low + estimates[0].high) / 2 * scale
+        squared_error = variance.high * error[0].high * scale**2 / self.df
+        *interval, _ = _interval(
             estimate, squared_error, self.df, level, contact=probability == level
         )
-        return (
-            float(estimate),
-            float(error),
-            float(width),
-            float(low),
-            float(high),
-            probability < level,
-        )
+        deviation, width, low, high = map(float, interval)
+        return float(estimate), deviation, width, low, high, probability < level
