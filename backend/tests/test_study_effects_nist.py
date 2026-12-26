@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 
 from app.services.effects.fit.design import EffectsDesign
-from app.services.effects.fit.ols import EffectsOLS, term_tests
+from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.term_tests import term_tests
 from tests.high_precision_ols import fit_high_precision_ols
 
 pytestmark = pytest.mark.reference

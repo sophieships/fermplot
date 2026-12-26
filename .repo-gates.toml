@@ -212,6 +212,7 @@ include_hosted = true
 "Pull-request gate integration (core and selected)" = 450
 "Pull-request gate integration (core and selected) (1)" = 450
 "Pull-request gate integration (core and selected) (2)" = 450
+"Support proof (Lean)" = 180
 "Synthetic-data generator tests" = 380
 "Synthetic-data generator tests (1)" = 380
 "Synthetic-data generator tests (2)" = 380

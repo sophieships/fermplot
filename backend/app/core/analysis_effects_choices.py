@@ -84,10 +84,11 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _FIXED,
         _EFFECTS,
         "tost_interval",
-        2,
+        3,
         "Use a 1 − 2α interval at the pinned test level for two one-sided tests."
-        " With zero standard error, a change equal to a margin at the precision of the recorded"
-        " decimals is not shown equivalent.",
+        " Both reported endpoints must lie strictly inside the margins. Round ratios"
+        " after exponentiation. With zero standard error, a bound at or between the"
+        " represented and recorded changes precludes equivalence.",
         "tests/test_study_effects_reference.py::test_equivalence_matches_the_reference",
         schema_paths=("EffectsFit.equivalence.result.interval_level",),
     ),
@@ -171,7 +172,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "effects_one_new_run_limit",
         2,
         "Judge each limit with the one-sided bound or a range with the two-sided interval"
-        " for one new run in the candidate's block (Montgomery, Peck, and Vining, chapter 3).",
+        " for one new unit like those fitted for that response in the candidate's block"
+        " (Montgomery, Peck, and Vining, chapter 3).",
         "tests/test_study_effects_candidates_api.py::test_candidate_limit_uses_the_prediction_bounds",
         schema_paths=("EffectsCandidateLimit.verdict", "EffectsCandidateLimit.bounds"),
     ),

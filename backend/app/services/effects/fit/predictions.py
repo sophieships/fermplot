@@ -1,20 +1,23 @@
 """Predict settings and check support and response limits for an Effects fit."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from functools import cached_property
+from fractions import Fraction
+from functools import cached_property, partial
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
 
-import numpy as np
 from scipy.stats import t
 
 from app.schemas.study_effects import EffectsNumericCoding
-from app.schemas.study_effects_candidates import EffectsFittedGrid
-from app.services.effects.fit.design import EffectsDesign, Level, natural_value
+from app.schemas.study_effects_candidates import EffectsFittedGrid, RunsPerUnit
+from app.services.effects.fit.design import EffectsDesign, Level, coded_value
+from app.services.effects.fit.margins import variable_margin
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.ols_prediction import PredictionPrecision, reported_prediction
+from app.services.effects.fit.recorded import RepresentedFit
 
 __all__ = [
     "BlockSpread",
@@ -28,10 +31,16 @@ __all__ = [
     "fitted_grid",
     "limit_verdict",
     "predict_setting",
+    "unit_size_range",
 ]
 
 TOLERANCE = 1e-9
 Bounds = tuple[float, float]
+
+
+def unit_size_range(counts: Sequence[int]) -> RunsPerUnit:
+    """Return the range of contributing run counts among nonempty units."""
+    return min(counts), max(counts)
 
 
 class SettingSupport(TypedDict):
@@ -76,31 +85,53 @@ class BlockSpread(TypedDict):
     residual_sd_multiple: float
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class SettingEvaluation:
-    """The point estimate, standard error, and support before back-transformation."""
+    """The point estimate, standard error, and support before back-transformation.
+
+    A fit without residual variance supplies ``exact`` for its represented mean. It
+    returns nothing at an untested setting of a system too large to solve.
+    """
 
     fit: EffectsOLS
     centered: float
     error: float
     support: SettingSupport
+    exact: Callable[[], float | None] | None = None
+    refined: Fraction | None = None
 
     @property
     def estimate(self) -> float:
-        return self.fit.origin + self.centered
+        return self.fit.origin + self.centered if self.refined is None else float(self.refined)
+
+    @cached_property
+    def point(self) -> float | None:
+        """Return the rounded fitted value when the residual variance is zero."""
+        return None if self.exact is None else self.exact()
+
+    @property
+    def reported(self) -> float:
+        """Return the estimate on the response scale."""
+        if self.point is not None:
+            return self.point
+        return reported_prediction(self.fit, self.centered, self.refined)
 
     def mean(self) -> SettingMean:
+        estimate = self.reported
         return SettingMean(
-            estimate=self.fit.back(self.estimate),
+            estimate=estimate,
             confidence=self.bounds(self.fit.critical * self.error),
             support=self.support,
         )
 
     def bounds(self, width: float) -> Bounds:
         """Back-transform the endpoints of a symmetric analysis-scale interval."""
-        low = self.fit.origin + (self.centered - width)
-        high = self.fit.origin + (self.centered + width)
-        return self.fit.back(low), self.fit.back(high)
+        if self.point is not None:
+            return self.point, self.point
+        return (
+            reported_prediction(self.fit, self.centered, self.refined, -width),
+            reported_prediction(self.fit, self.centered, self.refined, width),
+        )
 
     def prediction_bounds(self, runs: int) -> Bounds:
         """Return the two-sided prediction bounds for a mean of independent units."""
@@ -118,6 +149,12 @@ class EffectsPredictor:
     design: EffectsDesign
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
+    runs_per_unit: RunsPerUnit | None = None
+
+    @property
+    def exact(self) -> RepresentedFit | None:
+        """Return the solution behind every mean of a fit without residual variance."""
+        return self.fit.exact
 
     def physical_bounds(self, axis: int) -> tuple[Decimal, Decimal]:
         """Range of contributed decimal levels before rounding to coded binary64."""
@@ -125,17 +162,18 @@ class EffectsPredictor:
         return min(levels), max(levels)
 
     def check_physical_range(
-        self, support: SettingSupport, natural: Mapping[str, str | Decimal]
+        self, support: SettingSupport, settings: Sequence[Mapping[str, str | Decimal]]
     ) -> None:
-        """Reject out-of-range decimals even if their coded values round onto an endpoint."""
+        """Check all planned decimals even if their coded values round onto an endpoint."""
         outside = []
         for axis in self.region.numeric:
             name = self.design.factors[axis]
             low, high = self.physical_bounds(axis)
-            if not low <= Decimal(natural[name]) <= high:
+            if any(not low <= Decimal(setting[name]) <= high for setting in settings):
                 outside.append(name)
         if outside:
             support["status"] = "outside_range"
+            support.pop("message", None)
             support["factors"] = tuple(dict.fromkeys([*support.get("factors", ()), *outside]))
 
     @cached_property
@@ -161,11 +199,15 @@ class EffectsPredictor:
     def one_sided_critical(self) -> float:
         return float(t.isf(self.fit.test_level, self.fit.df))
 
+    @cached_property
+    def precision(self) -> PredictionPrecision:
+        return PredictionPrecision(self.design, self.fit)
+
     def evaluate(
         self, setting: Mapping[str, str | float], *, block: str | None = None
     ) -> SettingEvaluation:
         """Evaluate the prediction row before forming response-scale bounds."""
-        design, fit = self.design, self.fit
+        design, fit, exact = self.design, self.fit, self.fit.errorless
         if block is not None and block not in self.fitted_blocks:
             raise ValueError(f"Unknown block {block!r}")
         if setting.keys() != set(design.factors):
@@ -191,14 +233,22 @@ class EffectsPredictor:
         row = design.row(fixed)
         leverage = fit.prediction_leverage(row)
         support = self.region.support(point, leverage, block=block)
-        return SettingEvaluation(fit, fit.centered_estimate(row), fit.standard_error(row), support)
+        centered, refined = self.precision.center(fixed, row)
+        return SettingEvaluation(
+            fit,
+            centered,
+            fit.standard_error(row),
+            support,
+            exact=None if exact is None else partial(exact.reported_marginal, design, fixed),
+            refined=refined,
+        )
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
     ) -> SettingPrediction:
         """Predict at a setting on this response's fitted region."""
         if type(runs) is not int or runs < 1:
-            raise ValueError("A prediction requires a positive integer run count")
+            raise ValueError("A prediction requires a positive integer unit count")
         evaluated = self.evaluate(setting, block=block)
         return SettingPrediction(
             **evaluated.mean(),
@@ -303,9 +353,10 @@ def block_spread(design: EffectsDesign, fit: EffectsOLS) -> BlockSpread | None:
     """Return a warning when the largest block margin difference exceeds the residual SD."""
     if not design.blocked:
         return None
-    margins = [fit.centered_estimate(design.row({0: block})) for block in design.variables[0]]
-    low, high = min(margins), max(margins)
-    spread = high - low
+    # A large common factor effect can round distinct block margins to the same value.
+    margin = variable_margin(design, fit, fit, 0)
+    changes = [0.0, *(margin.contrast(i, 0)[0] for i in range(1, len(margin.rows)))]
+    spread = max(changes) - min(changes)
     if spread <= fit.sd:
         return None
     multiple = spread / fit.sd if fit.sd else math.inf
@@ -319,24 +370,49 @@ def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
     design, fit = predictor.design, predictor.fit
     if design.categorical or len(design.codes) not in (1, 2):
         return None
-    region = predictor.region
-    grid = [tuple(map(float, np.linspace(low, high, 25))) for low, high in region.bounds]
-    axes = []
-    for name, points in zip(design.factors, grid, strict=True):
+    region, exact = predictor.region, fit.errorless
+    axes, grid = [], []
+    for i, (name, levels) in enumerate(zip(design.factors, design.codes.values(), strict=True)):
         coding = design.coding[name]
         assert isinstance(coding, EffectsNumericCoding)
-        axis = [float(natural_value(coding, point)) for point in points]
-        if not all(map(math.isfinite, axis)) or len(set(axis)) < 2:
+        start, end = predictor.physical_bounds(i)
+        low, high = Fraction(start), Fraction(end)
+        try:
+            axis = [float(low + (high - low) * step / 24) for step in range(25)]
+        except OverflowError:
             return None
+        if len(set(axis)) < 2:
+            return None
+        # Preserve extra planned digits only when the displayed value identifies one level.
+        planned: dict[float, float | None] = {}
+        for level, code in levels.items():
+            x = float(level)
+            planned[x] = code if x not in planned and start <= Decimal(level) <= end else None
+        codes: list[float | None] = []
+        for x in axis:
+            match = planned.get(x)
+            if match is not None:
+                codes.append(match)
+            else:
+                natural = Decimal(str(x))
+                codes.append(coded_value(coding, natural) if start <= natural <= end else None)
         axes.append(axis)
+        grid.append(codes)
     estimates = []
     for coordinates in product(*reversed(grid)):
-        point = coordinates[::-1]
-        row = design.row(dict(zip(design.codes, point, strict=True)))
+        point = tuple(x for x in reversed(coordinates) if x is not None)
+        if len(point) != len(coordinates):
+            estimates.append(None)
+            continue
+        fixed = dict(zip(design.codes, point, strict=True))
+        row = design.row(fixed)
         value = None
         if region.contains(point, fit.prediction_leverage(row)):
             try:
-                value = fit.back(fit.estimate(row)[0])
+                if exact is not None:
+                    value = exact.reported_marginal(design, fixed)
+                if value is None:
+                    value = reported_prediction(fit, *predictor.precision.center(fixed, row))
             except OverflowError:
                 pass
         estimates.append(value if value is not None and math.isfinite(value) else None)
@@ -353,7 +429,7 @@ def limit_verdict(
         if lower >= upper:
             raise ValueError("The lower response limit must be below the upper limit")
         if prediction["runs"] != 1:
-            raise ValueError("A range verdict requires a prediction interval for one new run")
+            raise ValueError("A range verdict requires a prediction interval for one new unit")
         bounds = prediction["prediction"]
     else:
         bounds = prediction["one_sided"]

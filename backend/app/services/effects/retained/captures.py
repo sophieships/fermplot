@@ -39,6 +39,7 @@ from app.services.analysis_plans import (
 )
 from app.services.command_receipts import CommandRequest
 from app.services.command_transactions import InputsChanged
+from app.services.effects.fit import searched_limit_ids
 from app.services.effects.retained.inputs import EffectsInputs, fit_effects, load_effects_inputs
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import (
@@ -388,6 +389,7 @@ def capture_revision_effects(
                 for response in effects.responses
                 if response.response_id in scope.affected
                 or (isinstance(response.fit, EffectsFit) and response.fit.candidates)
+                or searched_limit_ids(response)
             ]
             captures.update(
                 capture_effects(

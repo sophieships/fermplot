@@ -2,7 +2,7 @@
 
 import math
 from itertools import combinations
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -256,6 +256,66 @@ def test_the_block_is_the_design_units_block_label(prepared_studies, titer, bloc
     assert (block.level, block.reference) == ("2", "1")
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    "scale, rows, difference, ratio",
+    [
+        (Scale.RAW, [(0, 0, 0), (0, 1, 2**54), (1, 0, 1)], 1, None),
+        (Scale.RAW, [(0, 0, 0), (0, 1, 2**56), (1, 0, -1), (2, 0, 1)], 2, None),
+        (
+            Scale.LOG,
+            [(0, 0, 1), (0, 1, 2**64), (1, 0, 1.0000000000000002)],
+            None,
+            1.0000000000000002,
+        ),
+    ],
+)
+def test_block_spread_survives_equal_rounded_margins(
+    prepared_studies, titer, scale, rows, difference, ratio
+):
+    runs = [
+        prepared_studies.run(
+            {titer.id: value}, {DOSE.id: str(dose)}, block_label=str(block), id=UUID(int=i)
+        )
+        for i, (block, dose, value) in enumerate(rows * 2, start=1)
+    ]
+    fit = _entry(prepared_studies, titer, runs, scale=scale).fit
+    assert fit.residual_sd == 0
+    assert "blocks_differ" in fit.warnings
+    spread = fit.blocks_differ
+    assert (spread.difference, spread.ratio) == (difference, ratio)
+    assert spread.residual_sd_multiple is None
+
+
+@pytest.mark.reference
+def test_unrepresentable_ratio_between_nonreference_blocks_refuses_the_fit(prepared_studies, titer):
+    runs = [
+        prepared_studies.run({titer.id: value}, {DOSE.id: dose}, block_label=block)
+        for block, value in (("0", 1), ("1", 1e-160), ("2", 1e160))
+        for dose in ("0", "1")
+    ]
+    entry = _entry(prepared_studies, titer, runs, scale=Scale.LOG)
+    assert (entry.refusal.reason, entry.refusal.unit_id) == ("non_finite_response", None)
+
+
+def test_confirmation_sizes_count_current_values_in_each_nonempty_unit(
+    prepared_studies, titer, blocked
+):
+    confirmations = [
+        prepared_studies.run(
+            {titer.id: value},
+            {DOSE.id: "1"},
+            design_role="validation",
+            replicate_kind="grouped",
+            replicate_group=name,
+        )
+        for name, value in (("A", 9), ("A", 11), ("A", None), ("B", 12), ("B", None), ("C", None))
+    ]
+    [group] = _fitted(prepared_studies, titer, [*blocked, *confirmations]).fit.confirmations
+    assert (group.m, group.units, group.observed_runs_per_unit) == (3, 2, (1, 2))
+    assert group.mean == 11
+
+
 @pytest.mark.parametrize(("freshness", "value"), [("stale", 10.0), ("current", None)])
 def test_current_zero_keeps_its_verdict_when_another_block_has_no_current_value(
     prepared_studies, titer, freshness, value
@@ -282,9 +342,11 @@ def test_current_zero_keeps_its_verdict_when_another_block_has_no_current_value(
     assert group.block == "1"
     assert group.prediction.estimate == pytest.approx(0.0)
     assert (group.m, group.units, group.mean) == (1, 1, 0.0)
+    assert group.observed_runs_per_unit == (1, 1)
     assert [(run.run_id, run.value) for run in group.runs] == [(zero.id, 0.0)]
     assert (pending.block, pending.m, pending.reason) == ("2", 0, "no_current_values")
     assert pending.inside is None
+    assert pending.observed_runs_per_unit is None
     assert [(run.run_id, run.value) for run in pending.runs] == [(other.id, None)]
 
 
@@ -338,6 +400,22 @@ def test_f_is_null_when_the_residual_is_exactly_zero(prepared_studies, titer):
     assert entry.fit.residual_sum_of_squares == 0
     assert [term.f_statistic for term in entry.fit.terms] == [None]
     assert entry.model_dump(mode="json")["fit"]["terms"][0]["f_statistic"] is None
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("order", ["0011", "0101", "0110", "1001", "1010", "1100"])
+def test_an_overflowing_term_f_with_positive_error_refuses_the_fit(prepared_studies, titer, order):
+    step = 2.0**-515
+    values = iter((-step, step))
+    runs = [
+        prepared_studies.run(
+            {titer.id: next(values) if dose == "0" else 1}, {DOSE.id: dose}, id=UUID(int=i)
+        )
+        for i, dose in enumerate(order, start=1)
+    ]
+    entry = _entry(prepared_studies, titer, runs)
+    assert (entry.outcome, entry.fit) == ("refused", None)
+    assert (entry.refusal.reason, entry.refusal.unit_id) == ("non_finite_response", None)
 
 
 @pytest.fixture
@@ -410,7 +488,7 @@ def test_a_fittable_twenty_factor_grid_is_refused_before_the_first_prediction(
     def unexpected_prediction(*_):
         pytest.fail("the oversized grid reached its first prediction")
 
-    monkeypatch.setattr(EffectsOLS, "interval", unexpected_prediction)
+    monkeypatch.setattr(EffectsOLS, "marginal_interval", unexpected_prediction)
     study = prepared_studies.study([titer], runs)
     with pytest.raises(ExperimentRefused) as refused:
         study_effects(study, factors, prepared_studies.raw(study), EFFECTS_PLAN)

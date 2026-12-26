@@ -87,6 +87,107 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
     assert ("test-synth" in lanes.make_targets().split()) == synth
 
 
+@pytest.mark.parametrize(
+    ("path", "proof"),
+    [
+        ("verification/support/Joint.lean", True),
+        ("verification/support/lean-toolchain", True),
+        ("verification/support/replay_deletion.py", True),
+        ("verification/support/replay_joint.py", True),
+        # The joint driver imports the first of these, which imports the other two.
+        ("backend/app/services/balance/kernel/rate_weights.py", True),
+        ("backend/app/services/balance/kernel/reading.py", True),
+        ("backend/app/services/balance/kernel/vessel.py", True),
+        ("backend/app/services/balance/kernel/__init__.py", True),
+        ("backend/app/services/balance/kernel/specific_rates.py", True),
+        ("backend/app/services/balance/kernel/balance_results.py", True),
+        ("backend/app/services/design_planner/generate.py", True),
+        ("backend/app/services/design_planner/certificates.py", True),
+        # The deletion driver imports the first of these, and the planner metrics import the other.
+        ("backend/app/services/exact_design.py", True),
+        ("backend/app/schemas/design_planner.py", True),
+        ("backend/.python-version", True),
+        ("backend/uv.lock", True),
+        (".github/actions/toolchain/action.yml", True),
+        (".github/workflows/ci.yml", True),
+        ("make/support-proof.mk", True),
+        ("backend/app/services/boards.py", False),
+        ("backend/app/schemas/experiments.py", True),
+        ("backend/tests/test_reactor_balance.py", False),
+        ("docs/contracts/reactor-balance.md", False),
+        ("frontend/src/router.tsx", False),
+    ],
+)
+def test_only_changes_that_can_affect_the_support_proof_select_it(path, proof):
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert lanes.support_proof == proof
+
+
+@pytest.fixture
+def replay_tree(tmp_path, monkeypatch):
+    """Reach a third import, a relative import and a cycle through a package initializer."""
+    sources = {
+        "verification/support/replay.py": "from app.services import engine\n",
+        "verification/support/replay_other.py": "from app.services.planner import Plan\n",
+        "backend/app/services/engine.py": "",
+        "backend/app/services/__init__.py": "from . import constants\n",
+        "backend/app/services/constants.py": "import app.services\n",
+        "backend/app/services/planner.py": "from app.schemas.plans import Plan\n",
+        "backend/app/schemas/plans.py": "from app.schemas.boards import Board\n",
+        "backend/app/schemas/boards.py": "",
+    }
+    for path, source in sources.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(source)
+    monkeypatch.setattr(sys.modules["backend_import_graph"], "BACKEND", tmp_path / "backend")
+    monkeypatch.setattr(ci_changed, "REPO_ROOT", tmp_path)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("path", "proof"),
+    [
+        ("backend/app/services/engine.py", True),
+        ("backend/app/services/planner.py", True),
+        ("backend/app/schemas/plans.py", True),
+        ("backend/app/schemas/boards.py", True),
+        ("backend/app/services/__init__.py", True),
+        ("backend/app/services/constants.py", True),
+        ("backend/app/services/unrelated.py", False),
+    ],
+)
+@pytest.mark.usefixtures("replay_tree")
+def test_replays_follow_imports_through_packages_and_cycles(path, proof):
+    lanes, _ = ci_changed.classify_paths([path])
+
+    assert lanes.support_proof == proof
+
+
+@pytest.mark.parametrize(
+    ("path", "proof"),
+    [("backend/app/schemas/boards.py", True), ("frontend/src/router.tsx", False)],
+)
+def test_an_unreadable_driver_selects_the_proof_only_for_application_changes(
+    replay_tree, path, proof
+):
+    (replay_tree / "verification/support/replay_other.py").write_text("def unfinished(:\n")
+
+    lanes, unknown = ci_changed.classify_paths([path])
+
+    assert unknown == []
+    assert lanes.support_proof == proof
+
+
+def test_a_proof_change_adds_no_other_test_lane_and_no_local_lean_target():
+    lanes, unknown = ci_changed.classify_paths(["verification/support/Joint.lean"])
+
+    assert unknown == []
+    assert lanes == ci_changed.LaneSelection(support_proof=True, docs_prose=True)
+    assert lanes.make_targets() == "ci-doc-style"
+
+
 def test_an_unchecked_document_selects_only_the_doc_style_lane():
     lanes, unknown = ci_changed.classify_paths(["docs/performance/README.md"])
 
@@ -99,6 +200,7 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
     [
         "docs/adr/0042-one-vessel.md",
         "docs/contracts/run-data.md",
+        "docs/contracts/fixtures/value-fidelity/README.md",
         "docs/verification-commands.md",
         "frontend/README.md",
         "scripts/doc-style-exempt.txt",
@@ -121,7 +223,7 @@ def test_a_checked_document_selects_the_plain_language_check(path):
     [
         ("backend/app/services/scientific_methods.py", True),
         ("backend/tests/fixtures/scientific_regression/profile.json", True),
-        ("sample-data/company/manifest.json", True),
+        ("backend/sample-data/v3/company_history_preview/manifest.jsonl", True),
         ("backend/uv.lock", True),
         ("backend/app/services/boards.py", True),
         ("frontend/package.json", False),
@@ -166,8 +268,15 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
         "scripts/check-worker-compose.py",
         "scripts/layout_skeleton/skeleton_times.py",
         "scripts/ops/pg-backup-to-s3.sh",
+        "scripts/ops/pg-restore-rehearsal.sh",
+        "scripts/ops/invariant-probes.sql",
+        "scripts/ops/delete-personal-data.sql",
+        "scripts/ops/export-personal-data.sql",
+        "scripts/ops/personal-data-subject.sql",
         "scripts/ops/deploy.sh",
+        "scripts/ops/stale-images.sh",
         "infra/alpha/bootstrap-host.sh",
+        "docs/run-bundle-pandas.md",
     ],
 )
 def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path):
@@ -180,7 +289,7 @@ def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path
 
 
 def test_an_untested_operations_script_selects_no_test_lane():
-    lanes, unknown = ci_changed.classify_paths(["scripts/ops/pg-restore-rehearsal.sh"])
+    lanes, unknown = ci_changed.classify_paths(["scripts/ops/maintenance-page-rehearsal.sh"])
 
     assert unknown == []
     assert not lanes.backend
@@ -214,6 +323,9 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
         ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
         (".gitignore", False),
+        (".repo-gates.toml", False),
+        ("verification/support/replay_deletion.py", False),
+        ("verification/support/replay_joint.py", False),
         (".github/actions/toolchain/action.yml", False),
         ("frontend/src/router.tsx", True),
         ("frontend/src/globals.css", True),
@@ -271,18 +383,34 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git
     [
         (
             "frontend/vitest.config.ts",
-            "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false",
+            (
+                "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false\n"
+                "support_proof=false"
+            ),
+        ),
+        (
+            "verification/support/Joint.lean",
+            (
+                "backend=false\nfrontend=false\ndocstyle=false\ndocs_models=false\nsynth=false\n"
+                "support_proof=true"
+            ),
         ),
         (
             "backend/app/db/test_database.py",
-            "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false\nsynth=false",
+            (
+                "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false\nsynth=false\n"
+                "support_proof=false"
+            ),
         ),
         (
             "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-            "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false",
+            (
+                "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false\n"
+                "support_proof=false"
+            ),
         ),
     ],
-    ids=["frontend-only", "backend-only", "shared-test-input"],
+    ids=["frontend-only", "support-proof", "backend-only", "shared-test-input"],
 )
 def test_train_dispatch_selects_lanes_from_the_batch_diff(
     github_diff, tmp_path, monkeypatch, capsys, path, expected
@@ -379,7 +507,7 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
     assert (
         result.stdout.strip()
         == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true\n"
-        "golden_openapi=false"
+        "support_proof=true\ngolden_openapi=false"
     )
     assert mode.stdout.strip() == "mode=full"
 

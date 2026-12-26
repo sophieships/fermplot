@@ -12,6 +12,7 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects_equipment import EquipmentInputError, EquipmentValue
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.equipment import check_equipment_setting
+from app.services.effects.fit.equipment_bounds import PredictionSurface
 from app.services.effects.fit.model import fit_study_effects
 from app.services.effects.fit.optimum import ResponseConstraint, search_optima
 from app.services.effects.fit.predictions import EffectsPredictor, limit_verdict
@@ -63,6 +64,7 @@ def test_equipment_accepts_the_exact_natural_values_of_a_fitted_optimum(effects_
     fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
     optima = search_optima(*fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE)
     candidate = optima[()]
+    assert candidate is not None
     values = {name: str(x) for name, x in candidate["natural"].items()}
     result = check_equipment_setting(
         EffectsPredictor(*fit), [], values, half_widths=dict.fromkeys("ABC", "0")
@@ -140,6 +142,20 @@ def test_strict_one_run_endpoints_use_the_actual_reported_precision(multiplier):
     assert _check(predictor, [window], "32.5", "0.1")["tolerance"]["status"] == "pass"
 
 
+def test_log_underflow_leaves_the_point_and_a_box_containing_it_unresolved():
+    response = _curve(lambda x: 1e-100 if x == 1 else 1e-300, scale="log")
+    limit = _limit(response, lower=0)
+    point = _check(_curve(lambda x: x), [limit], "31", "0")
+    assert point["center"]["status"] == "unresolved"
+    assert point["tolerance"]["counterexample"] is None
+
+    # The center and both ends are representable, but the minimum at 31 is not.
+    box = _check(response, [], "31.3", "0.6")
+    assert box["center"]["status"] == "pass"
+    assert box["tolerance"]["status"] == "unresolved"
+    assert box["tolerance"]["counterexample"] is None
+
+
 def test_origin_is_restored_after_widening_at_a_strict_endpoint():
     response = _noisy_curve(lambda x: 2**40 + 5 - x * x)
     # At x = 0.3, rounding the mean first would reduce this endpoint by one ulp.
@@ -186,6 +202,15 @@ def test_box_within_the_row_zero_threshold_keeps_the_prediction_width():
     witness = outside["tolerance"]["counterexample"]
     assert witness is not None and witness["natural"] == {"A": "0.000000000002"}
     assert witness["estimate"] > 1.9e-12
+
+
+def test_a_box_cannot_pass_contact_near_the_numerical_zero_threshold():
+    """At √3 × 10⁻¹², one correction can move the fitted line across the zero threshold."""
+    response = _noisy_curve(lambda x: x)
+    x = 1.73196e-12
+    lower = response.predict({"A": x})["one_sided"][0]
+    surface = PredictionSurface(response, _limit(response, lower=lower))
+    assert not surface.passes(None, ((x - 1e-18, x + 1e-18),))
 
 
 def test_sub_ulp_range_violation_has_a_physical_witness_even_at_the_same_code():

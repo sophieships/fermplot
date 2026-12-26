@@ -1,6 +1,6 @@
 """Fit experiment effects and compute predictions."""
 
-from app.services.effects.fit.candidates import report_candidates
+from app.services.effects.fit.candidates import report_candidates, searched_limit_ids
 from app.services.effects.fit.contrasts import ComparisonPlan, EquivalenceContrast
 from app.services.effects.fit.critical_values import ComparisonValueCache
 from app.services.effects.fit.design import (
@@ -19,10 +19,16 @@ from app.services.effects.fit.model import (
     fit_study_effects,
 )
 from app.services.effects.fit.ols import EffectsOLS
-from app.services.effects.fit.optimum import ResponseConstraint
+from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.payload import fit_payload, refusal_payload
 from app.services.effects.fit.prediction_read import named_prediction, setting_values
-from app.services.effects.fit.predictions import TOLERANCE, EffectsPredictor, fitted_grid
+from app.services.effects.fit.predictions import (
+    TOLERANCE,
+    EffectsPredictor,
+    fitted_grid,
+    unit_size_range,
+)
+from app.services.effects.fit.recorded import reported_mean
 from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 
@@ -54,6 +60,10 @@ __all__ = [
     "named_prediction",
     "refusal_payload",
     "report_candidates",
+    "reported_mean",
     "search_equipment_grid",
+    "searched_limit_ids",
     "setting_values",
+    "supports_optimum_search",
+    "unit_size_range",
 ]

@@ -10,9 +10,10 @@ import {
   type MetricPanelInput,
   metricPanelLogOmissions,
   PANEL_WIDTH,
-  PANEL_X_AXIS_BAND_PX,
+  panelGutterPx,
   panelSlotColor,
 } from '../metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX, PANEL_X_AXIS_BAND_PX } from '../panel-style';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {
@@ -34,11 +35,11 @@ function annotationSeries(option: ReturnType<typeof buildMetricPanelOption>) {
 }
 
 /** The y tick labels from the bottom of the axis up. */
-function yTickLabels(svg: string): string[] {
+function yTickLabels(svg: string, gutter = PANEL_Y_GUTTER_PX): string[] {
   return [
     ...svg.matchAll(
       new RegExp(
-        `<text[^>]*text-anchor="end"[^>]*monospace[^>]*transform="translate\\(${PANEL_Y_GUTTER_PX - 8} ([\\d.]+)\\)"[^>]*>([^<]+)<`,
+        `<text[^>]*text-anchor="end"[^>]*monospace[^>]*transform="translate\\(${gutter - 8} ([\\d.]+)\\)"[^>]*>([^<]+)<`,
         'g'
       )
     ),
@@ -126,7 +127,7 @@ describe('buildMetricPanelOption', () => {
     expect(yTickLabels(svg)).toEqual(['0', '10', '20', '30']);
   });
 
-  it('prints five- and six-glyph decimal ticks whole instead of cutting them to an ellipsis', () => {
+  it('prints every tick whole and different from its neighbours, widening the gutter when needed', () => {
     // happy-dom has no canvas, so zrender would measure a mono glyph at 1em; the browser's
     // JetBrains Mono advance is 0.6em (7.2px at 12px). A font only this test uses keeps
     // zrender's width cache from carrying these widths into other tests.
@@ -138,23 +139,66 @@ describe('buildMetricPanelOption', () => {
           ? ({ width: 0.6 * Number(/(\d+)px/.exec(font)?.[1]) * text.length } as TextMetrics)
           : measureText(text, font),
     });
-    const ticks = (low: number, high: number) =>
-      yTickLabels(
-        renderSvg(
-          buildMetricPanelOption(
-            input({
-              theme,
-              points: [
-                [12, low],
-                [36, high],
-              ],
-            })
-          )
-        )
+    const ticks = (low: number, high: number, yScale: 'linear' | 'log' = 'linear') => {
+      const option = buildMetricPanelOption(
+        input({
+          theme,
+          yScale,
+          yDomain: [low, high],
+          points: [
+            [12, low],
+            [36, high],
+          ],
+        })
       );
+      return yTickLabels(renderSvg(option), option.grid.left);
+    };
     try {
       expect(ticks(0.052, 0.058)).toEqual(['0.052', '0.054', '0.056', '0.058', '0.06']);
       expect(ticks(0.0125, 0.0135)).toEqual(['0.0125', '0.013', '0.0135', '0.014']);
+      expect(ticks(1013.1, 1013.45)).toEqual(['1013.1', '1013.2', '1013.3', '1013.4', '1013.5']);
+      expect(ticks(-1013.45, -1013.1)).toEqual([
+        '-1013.5',
+        '-1013.4',
+        '-1013.3',
+        '-1013.2',
+        '-1013.1',
+        '-1013',
+      ]);
+      expect(ticks(123456.1, 123456.4)).toEqual([
+        '123456.1',
+        '123456.2',
+        '123456.3',
+        '123456.4',
+        '123456.5',
+      ]);
+      expect(ticks(2.00001e-7, 2.00004e-7)).toEqual([
+        '2.00001e-7',
+        '2.00002e-7',
+        '2.00003e-7',
+        '2.00004e-7',
+        '2.00005e-7',
+      ]);
+      expect(ticks(1, 1 + 4e-13)).toEqual([
+        '1',
+        '1.0000000000001',
+        '1.0000000000002',
+        '1.0000000000003',
+        '1.0000000000004',
+        '1.0000000000005',
+      ]);
+      const finest = ticks(-1013 - 2e-13, -1013);
+      expect(finest.length).toBeGreaterThan(1);
+      expect(new Set(finest).size).toBe(finest.length);
+      for (const [low, high] of [
+        [1013.1, 1013.45],
+        [95, 1000.4],
+        [2, 4e7],
+      ]) {
+        const labels = ticks(low, high, 'log');
+        expect(labels).not.toHaveLength(0);
+        expect(new Set(labels).size).toBe(labels.length);
+      }
     } finally {
       echarts.setPlatformAPI({ measureText });
     }
@@ -358,8 +402,8 @@ describe('buildMetricPanelOption', () => {
     expect(annotationSeries(dark)?.markLine?.lineStyle?.color).toBe(TEST_DARK_CHART_THEME.event);
   });
 
-  it('reserves the gutter and the x band the tick labels and the axis title need', () => {
-    const option = buildMetricPanelOption(input());
+  it('keeps the minimum gutter and the x band on a plot with short tick labels', () => {
+    const option = buildMetricPanelOption(input({ yDomain: [0, 2] }));
 
     expect(option.grid).toMatchObject({
       left: PANEL_Y_GUTTER_PX,
@@ -640,18 +684,17 @@ describe('buildMetricPanelOption', () => {
 
 describe('event kinds', () => {
   it('marks an incident hanging from the top of the plot, with no rule or label', () => {
-    const svg = renderSvg(
-      buildMetricPanelOption(
-        input({
-          xDomain: [0, 48],
-          productionBand: null,
-          events: [
-            { hours: 12, label: 'Induction', kind: 'induction' },
-            { hours: 20, label: 'Antifoam addition', kind: 'antifoam_addition' },
-          ],
-        })
-      )
+    const option = buildMetricPanelOption(
+      input({
+        xDomain: [0, 48],
+        productionBand: null,
+        events: [
+          { hours: 12, label: 'Induction', kind: 'induction' },
+          { hours: 20, label: 'Antifoam addition', kind: 'antifoam_addition' },
+        ],
+      })
     );
+    const svg = renderSvg(option);
     const geometry = eventGeometry(svg);
     const marks = [
       ...svg.matchAll(
@@ -668,7 +711,7 @@ describe('event kinds', () => {
     const [, baseY, , , tipX, tipY] = marks[0];
     expect(baseY).toBeCloseTo(geometry.rules[0].top, 0);
     expect(tipY).toBeGreaterThan(baseY);
-    const plotWidth = PANEL_WIDTH - PANEL_Y_GUTTER_PX - PANEL_RIGHT_PX;
+    const plotWidth = PANEL_WIDTH - option.grid.left - PANEL_RIGHT_PX;
     expect(Math.abs(tipX - geometry.rules[0].x - ((20 - 12) / 48) * plotWidth)).toBeLessThan(1);
   });
 
@@ -989,5 +1032,56 @@ describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
         })
       )
     ).toEqual({ omitted: 3, drawn: 2 });
+  });
+});
+
+describe('buildMetricPanelOption — values at the ends of the number range', () => {
+  const readings = (values: number[]) =>
+    values.map((value, index): [number, number] => [index * 20, value]);
+
+  /** The height of each vertex the curve is drawn through. */
+  function curveHeights(svg: string): number[] {
+    const curve = new RegExp(
+      `<path d="([^"]*)"[^>]*stroke="${panelSlotColor(0, TEST_CHART_THEME)}"`
+    ).exec(svg);
+    return [...(curve?.[1] ?? '').matchAll(/[ML]\S+ ([^ML]+)/g)].map((match) => Number(match[1]));
+  }
+
+  it.each([
+    ['a span only headroom takes past the largest number', [-1e308, 0, 7.9e307]],
+    ['the widest span there is', [-Number.MAX_VALUE / 2, 0, Number.MAX_VALUE / 2]],
+    ['subnormal readings', [0, 2e-322, 4e-322]],
+    ['the smallest step from zero', [0, Number.MIN_VALUE, 0]],
+  ])('draws each reading at its place on the axis: %s', (_, values) => {
+    const option = buildMetricPanelOption(input({ points: readings(values), events: [] }));
+    const { min, max } = option.yAxis as { min: number; max: number };
+    const { top, bottom } = option.grid as { top: number; bottom: number };
+    const plotHeight = PANEL_CHART_HEIGHT_PX - top - bottom;
+
+    const heights = curveHeights(renderSvg(option));
+
+    expect(heights).toHaveLength(values.length);
+    values.forEach((value, index) => {
+      const expected = top + plotHeight * (1 - (value - min) / (max - min));
+      expect(Math.abs(heights[index] - expected)).toBeLessThanOrEqual(1);
+    });
+  });
+
+  it('says why there is no curve when no axis can span the readings', () => {
+    const chart = input({
+      unit: 'g/L',
+      points: readings([-1e308, 0, 1e308]),
+      assayPoints: [{ hours: 10, value: 1e308, quality: 'good' }],
+      flaggedPoints: [{ hours: 0, value: -1e308, quality: 'suspect' }],
+      events: [],
+    });
+
+    const svg = renderSvg(buildMetricPanelOption(chart));
+
+    expect(renderedTexts(svg)).toContain('Range too wide to draw');
+    expect(yTickLabels(svg)).toEqual([]);
+    expect(svg).not.toMatch(new RegExp(`<path d="M[^>]*"${panelSlotColor(0, TEST_CHART_THEME)}"`));
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    expect(panelGutterPx(chart)).toBe(PANEL_Y_GUTTER_PX);
   });
 });

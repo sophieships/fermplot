@@ -1,4 +1,4 @@
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/panel-style';
 
 function Block({ className, style }: { className?: string; style?: React.CSSProperties }) {
   return <span className={`block rounded bg-muted ${className ?? ''}`} style={style} />;

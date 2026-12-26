@@ -1,4 +1,4 @@
-import { SERIES_LINE_WIDTH_PX, seriesLineDash } from './metric-panel-option';
+import { SERIES_LINE_WIDTH_PX, seriesLineDash } from './panel-style';
 
 export function LineSample({
   color,

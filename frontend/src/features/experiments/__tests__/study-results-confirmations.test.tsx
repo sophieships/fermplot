@@ -33,6 +33,7 @@ const result = {
   response_id: response.response_id,
   inputs_digest: response.inputs_digest,
   prediction: {
+    runs_per_unit: [1, 1],
     runs: 1,
     block: 'B1',
     natural: { Temperature: setting, IPTG: '0.1' },
@@ -204,6 +205,43 @@ async function review() {
   await user.type(screen.getByLabelText('Unit label (optional)'), 'Trial A');
   return { user, rerender };
 }
+
+const averaged: EffectsPrediction = {
+  ...result,
+  prediction: { ...result.prediction, runs_per_unit: [2, 2] },
+};
+
+it('warns before committing one run against a group average', async () => {
+  serve({ prediction: averaged });
+  await review();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('95% prediction interval for one group average (2 runs)');
+  expect(dialog).toHaveTextContent('This check uses one run. The fit used 2 runs per unit.');
+  expect(within(dialog).getByRole('button', { name: 'Create validation unit' })).toBeEnabled();
+});
+
+it('keeps the saved unit beside the verdict and leaves older units unknown', async () => {
+  const legacy = { ...result, prediction: { ...result.prediction, runs_per_unit: undefined } };
+  serve({
+    saved: [
+      entry('9', { original: averaged, status: 'compared', observed: 9, inside: false }),
+      entry('8', { original: legacy, status: 'compared', observed: 6, inside: true }),
+      entry('7', { original: averaged, status: 'unavailable', reason: 'no_numeric_result' }),
+    ],
+  });
+  const user = userEvent.setup();
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await user.click(await screen.findByRole('button', { name: 'Saved predictions' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(
+    await dialog.findByText('This check uses one run. The fit used 2 runs per unit.')
+  ).toBeVisible();
+  expect(
+    dialog.getByText(/original prediction did not record the number of runs per unit/)
+  ).toBeVisible();
+  await user.click(dialog.getByText(/Experiment revision 8/));
+  expect(dialog.getByText('95% prediction interval for one unit · 5.1 to 8.6 g/L')).toBeVisible();
+});
 
 it('reviews a single named block and retries the exact locked setting after a lost reply', async () => {
   const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);
@@ -405,14 +443,14 @@ it('keeps original predictions separate for the same setting when the current mo
 });
 
 it.each([
-  [26.468657, 27, '26.47', '27', '26.28', '27.41'],
-  [26.999, 27, '26.999', '27', '26.28', '27.41'],
-  [27, 27.001, '27', '27.001', '26.28', '27.41'],
-  [26.28, 27, '26.28', '27', '26.2799', '27.41'],
-  [26.9, 27.40551, '26.9', '27.40551', '26.28', '27.40552'],
+  [26.468657, 27, '26.47', '27', '26.28', '33.29', '27.41', '32.16'],
+  [26.999, 27, '26.999', '27', '26.28', '33.29', '27.41', '32.16'],
+  [27, 27.001, '27', '27.001', '26.28', '33.29', '27.41', '32.16'],
+  [26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.4055', '32.1597'],
+  [26.9, 27.40551, '26.9', '27.40551', '26.28', '33.29', '27.41', '32.16'],
 ] as const)(
   'shows observation %s inside the original interval but below %s',
-  async (value, lower, observedText, minimumText, intervalStart, forecastBound) => {
+  async (value, lower, observedText, minimumText, intervalStart, intervalEnd, forecastLower, forecastUpper) => {
     const original: EffectsPrediction = {
       ...result,
       prediction: {
@@ -453,14 +491,61 @@ it.each([
     );
     expect(
       dialog.getByText(
-        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound ${forecastBound} g/L · 95% upper bound 32.16 g/L`
+        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound ${forecastLower} g/L · 95% upper bound ${forecastUpper} g/L`
       )
     ).toBeVisible();
     expect(
-      dialog.getByText(`95% prediction interval for one run · ${intervalStart} to 33.29 g/L`)
+      dialog.getByText(
+        `95% prediction interval for one run · ${intervalStart} to ${intervalEnd} g/L`
+      )
     ).toBeVisible();
   }
 );
+
+const close = {
+  ...result,
+  prediction: {
+    ...result.prediction,
+    estimate: 10.0004,
+    confidence: [10.0002, 10.0006],
+    prediction: [10.0001, 10.0007],
+    one_sided: [10.00016, 10.00064],
+  },
+  limit: { lower: null, upper: 11, verdict: 'pass', bounds: [10.00016, 10.00064] },
+} satisfies EffectsPrediction;
+
+it('reviews a prediction whose interval four figures would collapse', async () => {
+  serve({ prediction: close });
+  await review();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('Titer · Predicted 10.0004 g/L');
+  expect(dialog).toHaveTextContent('10.0001 to 10.0007 g/L');
+});
+
+it('prints a saved estimate and observation in order with every bound beside them', async () => {
+  serve({
+    saved: [
+      entry('8', {
+        original: close,
+        status: 'compared',
+        run_id: ids.run,
+        analysis_result_id: ids.analysisResult,
+        observed: 10.00018,
+        inside: true,
+        meets_original_limit: true,
+      }),
+    ],
+  });
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Saved predictions' }));
+  await userEvent.click(
+    await screen.findByText('Current observation 10.00018 g/L · Inside original interval')
+  );
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('Original prediction 10.0004 g/L');
+  expect(dialog).toHaveTextContent('10.0001 to 10.0007 g/L');
+  expect(dialog).toHaveTextContent('lower bound 10.00016 g/L · 95% upper bound 10.00064 g/L');
+});
 
 it('refreshes the current result and verdict while keeping the original prediction', async () => {
   const saved = [

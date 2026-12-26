@@ -6,8 +6,9 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from app.schemas.design_adoption import PlannerHistory
 from app.schemas.design_sizing import SizingRequest
-from app.services.design_planner.sizing import size_design
+from app.services.design_planner.sizing import size_design, sizing_selection
 
 pytestmark = pytest.mark.reference
 
@@ -194,3 +195,30 @@ def test_repeating_a_screen_must_restore_rank_after_each_loss():
 def test_invalid_assumptions_are_rejected(patch):
     with pytest.raises(ValidationError):
         _size(**patch)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_history_reads_the_version_and_scores_used_at_adoption(version):
+    selection = sizing_selection(_size(), "any_one_loss")
+    assert selection is not None
+    decision = selection.model_dump(mode="json")
+    decision["algorithm_version"] = version
+    record = {
+        **decision,
+        "record_revision": "2",
+        "created_at": "2026-12-01T00:00:00Z",
+        "actor": "Scientist",
+        "actor_principal_id": UUID(int=20),
+        "reason": "Qualified",
+        "preview_digest": "a" * 64,
+        "prior_revision_id": UUID(int=21),
+        "revision_id": UUID(int=22),
+        "prior_captures": {},
+        "factor_labels": {},
+        "response_labels": {},
+        "response_unit_symbol": None,
+        "added_unit_ids": [],
+    }
+    page = PlannerHistory.model_validate({"designs": [record], "total": 1, "limit": 1, "offset": 0})
+    [saved] = page.model_dump(mode="json")["designs"]
+    assert {key: saved[key] for key in decision} == decision

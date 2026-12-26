@@ -15,11 +15,11 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   nearestPlottedHours,
-  PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
   panelCursorLabel,
   zonedClockLabel,
 } from '../metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from '../panel-style';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import {
   renderedTexts,

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { MetricPanelProps } from './metric-panel-chart';
-import { PANEL_CHART_HEIGHT_PX } from './metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from './panel-style';
 
 const MetricPanelChart = lazy(() =>
   import('./metric-panel-chart').then((module) => ({ default: module.MetricPanel }))

@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Mapping
+from decimal import Decimal
 from uuid import UUID
 
 from app.core.choice_records import choice_record
@@ -17,9 +18,11 @@ from app.schemas.study_effects_candidates import (
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
+from app.services.effects.fit.design import EffectsDesign, planned_value
 from app.services.effects.fit.optimum import (
     ResponseConstraint,
     SettingOptimum,
+    finite_prediction,
     search_optima,
     supports_optimum_search,
 )
@@ -58,8 +61,12 @@ def block_spread_payload(predictor: EffectsPredictor) -> EffectsBlockSpread | No
     )
 
 
-def _prediction_payload(prediction: SettingPrediction) -> EffectsCandidatePrediction:
-    return EffectsCandidatePrediction.model_validate(prediction)
+def _prediction_payload(
+    prediction: SettingPrediction, predictor: EffectsPredictor
+) -> EffectsCandidatePrediction:
+    return EffectsCandidatePrediction.model_validate(
+        {**prediction, "runs_per_unit": predictor.runs_per_unit}
+    )
 
 
 def unavailable_prediction_reason(response: ResponseEffects) -> PredictionUnavailable:
@@ -92,6 +99,7 @@ def _limit_payload(
     predictor: EffectsPredictor,
     limited: EffectsPredictor | None,
     optimum: SettingOptimum,
+    natural: dict[str, str | Decimal],
 ) -> EffectsCandidateLimit:
     block = optimum["prediction"]["block"]
     prediction = None
@@ -103,7 +111,12 @@ def _limit_payload(
     elif limited is predictor:
         prediction = optimum["prediction"]
     else:
-        prediction = limited.predict(optimum["coded"], block=block)
+        # The search can leave this response's support, where a log mean can overflow.
+        prediction = finite_prediction(limited, optimum["coded"], block)
+        if prediction is None:
+            reason = "prediction_out_of_bounds"
+        else:
+            limited.check_physical_range(prediction["support"], [natural])
     verdict = response_limit_verdict(limit, prediction)
     unsupported = prediction is not None and prediction["support"]["status"] not in (
         "tested",
@@ -117,9 +130,22 @@ def _limit_payload(
         upper=limit.upper,
         verdict="unknown" if unsupported else verdict.verdict,
         bounds=verdict.bounds,
-        prediction=_prediction_payload(prediction) if prediction is not None else None,
+        prediction=_prediction_payload(prediction, limited)
+        if prediction is not None and limited is not None
+        else None,
         reason=reason,
     )
+
+
+def _planned_setting(design: EffectsDesign, optimum: SettingOptimum) -> dict[str, str | Decimal]:
+    """Give a fitted level its planned value, which the inverse of a rounded code can miss."""
+    natural = dict(optimum["natural"])
+    for i, codes in design.codes.items():
+        name = design.factors[i - design.offset]
+        value, coded = natural[name], optimum["coded"][name]
+        assert isinstance(value, Decimal) and not isinstance(coded, str)
+        natural[name] = planned_value(codes, coded, value)
+    return natural
 
 
 def _candidate_refused(
@@ -128,6 +154,20 @@ def _candidate_refused(
     return response.model_copy(
         update={"fit": fit.model_copy(update={"candidate_refusal": refusal})}
     )
+
+
+def searched_limit_ids(response: ResponseEffects) -> set[UUID]:
+    """Return the limited responses whose results the candidates or search refusal used."""
+    fit = response.fit
+    if not isinstance(fit, EffectsFit):
+        return set()
+    limited = {limit.response_id for candidate in fit.candidates for limit in candidate.limits}
+    refusal = fit.candidate_refusal
+    # Only a search constrained by limits sets response_labels. A model that never searches
+    # also lists limited_response_ids for manual checks, but no limited result affects it.
+    if refusal is not None and refusal.response_labels:
+        limited.update(refusal.limited_response_ids)
+    return limited
 
 
 def report_candidates(
@@ -163,9 +203,7 @@ def report_candidates(
         for identity, limit in limits.items()
         if constrain
     ]
-    too_wide = [
-        responses[item.limit.response_id].label for item in constraints if item.interval_too_wide()
-    ]
+    too_wide = [item for item in constraints if item.interval_too_wide()]
     if too_wide:
         return _candidate_refused(
             response,
@@ -173,7 +211,8 @@ def report_candidates(
             EffectsCandidateRefusal(
                 reason="prediction_interval_too_wide",
                 limited_response_ids=list(limits),
-                response_labels=too_wide,
+                response_labels=[responses[item.limit.response_id].label for item in too_wide],
+                response_runs_per_unit=[item.predictor.runs_per_unit for item in too_wide],
             ),
         )
 
@@ -181,6 +220,7 @@ def report_candidates(
     blocks = design.variables[0] if design.blocked else (None,)
     unlabeled = design.blocked and None in blocks
     unsuccessful: list[str] = []
+    out_of_bounds: list[str | None] = []
     for block in blocks:
         if design.blocked and block is None:
             continue
@@ -195,12 +235,16 @@ def report_candidates(
         )
         if not optima and block is not None:
             unsuccessful.append(block)
-        for optimum in optima.values():
+        if None in optima.values():
+            out_of_bounds.append(block)
+        for optimum in filter(None, optima.values()):
+            prediction = optimum["prediction"]
+            natural = _planned_setting(design, optimum)
             fit.candidates.append(
                 EffectsCandidate(
                     coded=optimum["coded"],
-                    natural=optimum["natural"],
-                    prediction=_prediction_payload(optimum["prediction"]),
+                    natural=natural,
+                    prediction=_prediction_payload(prediction, predictor),
                     limits=[
                         _limit_payload(
                             limits[item.response_id],
@@ -208,6 +252,7 @@ def report_candidates(
                             predictor,
                             predictors.get(item.response_id),
                             optimum,
+                            natural,
                         )
                         for item in limited
                     ],
@@ -215,15 +260,21 @@ def report_candidates(
                     on_box_face=optimum["on_box_face"],
                 )
             )
-    if unlabeled or unsuccessful or (constraints and not fit.candidates):
+    if unlabeled or unsuccessful or out_of_bounds or (constraints and not fit.candidates):
         response = _candidate_refused(
             response,
             fit,
             EffectsCandidateRefusal(
-                reason="execution_block_required" if unlabeled else "no_feasible_setting",
+                reason="execution_block_required"
+                if unlabeled
+                else "prediction_out_of_bounds"
+                if out_of_bounds
+                else "no_feasible_setting",
                 limited_response_ids=list(limits),
                 response_labels=[item.label for item in limited] if constraints else [],
+                response_runs_per_unit=[item.predictor.runs_per_unit for item in constraints],
                 blocks=unsuccessful,
+                out_of_bounds_blocks=[block for block in out_of_bounds if block is not None],
             ),
         )
     if fit.candidates:
@@ -235,5 +286,7 @@ def report_candidates(
             ]
         )
         if limited:
-            response.choices.append(choice_record("effects_limit_verdict", "One new run"))
+            response.choices.append(
+                choice_record("effects_limit_verdict", "One new unit per response")
+            )
     return response

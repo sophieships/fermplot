@@ -83,6 +83,11 @@ async function openMenu() {
 }
 
 describe('MetricPanel y axis scale (#803)', () => {
+  it('explains an unrepresentable value span to screen readers', () => {
+    renderPanel({ chart: chart({ yDomain: [-1e308, 1e308] }) });
+    expect(screen.getByRole('img')).toHaveAccessibleName(/Range too wide to draw/);
+  });
+
   it('offers the scale only when the page can act on it', async () => {
     renderPanel();
     await openMenu();

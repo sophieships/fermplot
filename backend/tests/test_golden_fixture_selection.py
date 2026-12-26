@@ -1,12 +1,42 @@
-"""The bounded gate runs the frontend tests that read a changed golden fixture."""
+"""The bounded gate runs the tests that read a changed fixture."""
 
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import test_changed
 
 GOLDEN = "docs/contracts/fixtures/golden/"
+
+
+@pytest.mark.parametrize(
+    ("fixture", "reader"),
+    [
+        (
+            "docs/contracts/fixtures/run-data-bounded-selection.json",
+            "test_retained_measurements.py",
+        ),
+        ("docs/contracts/fixtures/golden/run-data-sources.json", "test_clock_alignment.py"),
+        ("backend/tests/fixtures/pilot_fedbatch/expected.toml", "test_pilot_fedbatch.py"),
+    ],
+)
+def test_a_fixture_keeps_its_integration_reader_during_unit_fallback(fixture, reader):
+    paths = [fixture, "docs/contracts/delegated-credentials.md"]
+    _, selected, _, _, fallback = test_changed.gate_plan(paths, {}, {})
+
+    assert fallback
+    assert f"backend/tests/{reader}" in selected
+
+
+def test_fixture_documentation_does_not_trigger_a_unit_fallback():
+    lanes, _, _, _, fallback = test_changed.gate_plan(
+        ["docs/contracts/fixtures/value-fidelity/README.md"], {}, {}
+    )
+
+    assert not fallback
+    assert "ci-frontend-test" not in lanes
 
 
 def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, monkeypatch):
@@ -60,6 +90,14 @@ def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(
     command, options = calls[0]
     assert "test-frontend" in command
     assert "check-changed-api" in command
+    assert {
+        "tests/test_changed_test_file_selection.py",
+        "tests/test_check_changed_api.py",
+        "tests/test_conformance_selection.py",
+        "tests/test_scientific_selection.py",
+        "tests/test_test_changed.py",
+        "tests/contract_conformance/test_registry.py",
+    } <= set(options["env"]["TEST_PATHS"].split())
     assert (
         "src/lib/validation/__tests__/state-vocabularies.test.ts"
         in options["env"]["FRONTEND_TEST_PATHS"].split()

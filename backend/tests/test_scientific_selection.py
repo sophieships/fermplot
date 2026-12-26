@@ -43,7 +43,7 @@ def _over_the_cap():
         ("backend/app/services/balance/retained/resolve.py", _over_the_cap()),
         ("backend/tests/fixtures/scientific_regression/profile.json", {}),
         ("backend/app/db/corpus/loader.py", _over_the_cap()),
-        ("sample-data/company/manifest.json", {}),
+        ("backend/sample-data/v3/company_history_preview/manifest.jsonl", {}),
     ],
 )
 def test_a_scientific_input_change_runs_the_scientific_regression_beyond_the_cap(
@@ -88,7 +88,7 @@ HAND_KEPT_LIST = (
     "backend/app/services/unit_resolution.py",
     "backend/tests/fixtures/scientific_regression/",
     "backend/tests/scientific_regression/",
-    "sample-data/",
+    "backend/sample-data/",
 )
 
 
@@ -97,7 +97,7 @@ def test_every_file_the_hand_kept_list_selected_still_runs_the_scientific_regres
 ):
     graph = cached_backend_graph()
     tracked = subprocess.run(
-        ["git", "ls-files", "backend/app", "backend/tests", "sample-data"],
+        ["git", "ls-files", "backend/app", "backend/tests", "backend/sample-data"],
         cwd=REPO_ROOT,
         check=True,
         capture_output=True,

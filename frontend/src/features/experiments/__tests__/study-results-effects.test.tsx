@@ -272,9 +272,7 @@ describe('Study effects', () => {
     expect(
       within(panel).getByRole('heading', { name: 'Type II ANOVA · Each term judged alone at 95%' })
     ).toBeVisible();
-    expect(
-      within(panel).getByRole('columnheader', { name: 'Detection threshold (t × SE)' })
-    ).toBeVisible();
+    expect(within(panel).getByRole('columnheader', { name: 'Detection threshold' })).toBeVisible();
     expect(
       within(panel).getByRole('columnheader', {
         name: 'Effect detected 80% of the time, at the noise this experiment measured (estimate)',
@@ -471,6 +469,20 @@ describe('Study effects', () => {
     );
     expect(run.getByText('Stale: the run data changed')).toBeVisible();
     expect(run.getByText('Recomputing')).toBeVisible();
+  });
+
+  it('identifies a numerical refusal of the fit when every run is finite', async () => {
+    const effects = read();
+    const [, , refused] = effects.responses;
+    Object.assign(refused.refusal!, {
+      reason: 'non_finite_response',
+      unit_id: null,
+      unit_name: null,
+    });
+    await openEffects(effects);
+    expect(await selectResponse('Acetate')).toHaveTextContent(
+      'The fitted results exceed the supported numeric range.'
+    );
   });
 
   it('shows neutral text for an unfamiliar scale, refusal and withheld reason', async () => {

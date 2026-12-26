@@ -13,7 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth")
+from backend_import_graph import module_name, source_closure
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth", "support_proof")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
 OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -30,6 +33,14 @@ GATE_DEFINITION = (
     "scripts/test_sets.py",
     "scripts/ci_gate.py",
 )
+RELEASE_SCRIPTS = {
+    "scripts/ops/alpha-deploy.sh",
+    "scripts/ops/deploy-lock.sh",
+    "scripts/ops/deploy.sh",
+    "scripts/ops/detached.sh",
+    "scripts/ops/stale-images.sh",
+    "scripts/ops/undo-migration.sh",
+}
 # Root scripts and script directories whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
@@ -42,23 +53,31 @@ BACKEND_SCRIPTS = (
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",
     "scripts/pack_ambr_station.py",
-    "scripts/ops/alpha-deploy.sh",
     "scripts/ops/alpha-slot.sh",
-    "scripts/ops/deploy-lock.sh",
-    "scripts/ops/deploy.sh",
-    "scripts/ops/detached.sh",
     "scripts/ops/pg-backup-to-s3.sh",
-    "scripts/ops/undo-migration.sh",
-    "infra/alpha/bootstrap-host.sh",
+    *RELEASE_SCRIPTS,
 )
 
 # Files outside backend/ that backend tests read; a change to one runs Backend.
+CONFIG_TESTS = {
+    ".gitignore": "backend/tests/test_operator_database.py",
+    ".repo-gates.toml": "backend/tests/test_review_rules_check.py",
+    "docs/run-bundle-pandas.md": "backend/tests/test_run_bundle_pandas.py",
+    "infra/alpha/bootstrap-host.sh": "backend/tests/test_alpha_bootstrap_host.py",
+    "verification/support/replay_deletion.py": "backend/tests/test_ci_changed.py",
+    "verification/support/replay_joint.py": "backend/tests/test_ci_changed.py",
+}
 BACKEND_TEST_INPUTS = {
-    ".gitignore",
+    *CONFIG_TESTS,
     "docs/ops/canonical-unit-plan-20260905.json",
     "docs/ops/canonical-unit-plan-20261027.json",
     "scripts/check-conflict-markers.sh",
     "scripts/check_doc_style.py",
+    "scripts/ops/delete-personal-data.sql",
+    "scripts/ops/export-personal-data.sql",
+    "scripts/ops/invariant-probes.sql",
+    "scripts/ops/personal-data-subject.sql",
+    "scripts/ops/pg-restore-rehearsal.sh",
     "scripts/ops/stuck-states-to-cloudwatch.sh",
     "scripts/ops/stuck_states_metrics.py",
     "scripts/reformat-branch",
@@ -71,6 +90,7 @@ TESTED_CONTRACTS = (
     "docs/contracts/delegated-credentials.md",
     SCIENTIFIC_SPECIFICATIONS,
 )
+SUPPORT_PROOF = "verification/support/"
 INERT_PREFIXES = (
     ".claude/",
     ".codex/",
@@ -80,6 +100,7 @@ INERT_PREFIXES = (
     "docker/nginx/",
     "infra/",
     "scripts/ops/",
+    SUPPORT_PROOF,
 )
 INERT_NAMES = {
     ".editorconfig",
@@ -106,13 +127,39 @@ DEPENDENCY_FILES = (
     "backend/pyproject.toml",
     "backend/uv.lock",
 )
+# What can change the support proof's result besides the files `selects_support_proof` derives.
+SUPPORT_PROOF_INPUTS = (
+    SUPPORT_PROOF,
+    ".github/actions/toolchain/",
+    "backend/.python-version",
+    "backend/app/services/design_planner/",
+    *DEPENDENCY_FILES,
+)
+
+
+def selects_support_proof(paths: list[str]) -> bool:
+    """Select the proof on transitive replay inputs or when imports cannot be resolved."""
+    if any(path.startswith(SUPPORT_PROOF_INPUTS) for path in paths):
+        return True
+    changed = {
+        name
+        for path in paths
+        if path.startswith("backend/") and (name := module_name(REPO_ROOT / path))
+    }
+    try:
+        return bool(changed and changed.intersection(source_closure(REPO_ROOT / SUPPORT_PROOF)))
+    except (ImportError, OSError, SyntaxError, ValueError) as error:
+        print(f"Cannot read the support proof's imports; selecting it: {error}", file=sys.stderr)
+        return True
+
+
 # What a scientific-regression case reads besides application code; the code that can
 # change a result is derived from imports (`scientific_modules` in scripts/test_sets.py).
 SCIENTIFIC_CASE_INPUTS = (
     "backend/app/db/corpus/",
     "backend/tests/fixtures/scientific_regression/",
     "backend/tests/scientific_regression/",
-    "sample-data/",
+    "backend/sample-data/",
 )
 
 # What the synthetic-data generator tests read besides the application code they import.
@@ -157,6 +204,7 @@ class LaneSelection:
     docstyle: bool = False
     docs_models: bool = False
     synth: bool = False
+    support_proof: bool = False
     docs_prose: bool = False
 
     @classmethod
@@ -168,6 +216,7 @@ class LaneSelection:
             docstyle=True,
             docs_models=True,
             synth=True,
+            support_proof=True,
             docs_prose=True,
         )
 
@@ -181,7 +230,7 @@ class LaneSelection:
         return "\n".join(f"{name}={str(getattr(self, name)).lower()}" for name in LANE_NAMES)
 
     def make_targets(self) -> str:
-        """Render canonical Make targets in full-gate order."""
+        """Render canonical Make targets in full-gate order, without the Lean support proof."""
         targets: list[str] = []
         if self.docs_prose:
             targets.append("ci-doc-style")
@@ -200,6 +249,10 @@ class LaneSelection:
         return " ".join(targets)
 
 
+def is_action_manifest(path: str) -> bool:
+    return path.startswith(".github/actions/") and path.endswith(("/action.yml", "/action.yaml"))
+
+
 def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
     """Classify repository paths and return any unsafe unknown paths."""
     if not paths:
@@ -207,6 +260,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
 
     # Checked docs link outside the checked set, so any rename or delete can break a link.
     lanes = LaneSelection(docs_prose=True)
+    if selects_support_proof([path.strip() for path in paths]):
+        lanes.enable("support_proof")
     unknown: list[str] = []
     for raw_path in paths:
         repo_path = PurePosixPath(raw_path.strip())
@@ -226,18 +281,15 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             ("docker/db/", "docker-compose")
         ) or path == ".env.prod.example":
             lanes.enable("backend")
-        elif path.startswith("docs/contracts/fixtures/"):
+        elif path.startswith("docs/contracts/fixtures/") and not path.endswith(".md"):
             lanes.enable("backend", "frontend")
         elif path.startswith(TESTED_CONTRACTS) or (
             path.startswith("docs/contracts/") and path.endswith(".json")
         ):
             lanes.enable("backend")
-        elif path in BACKEND_TEST_INPUTS or (
-            path.startswith(".github/actions/")
-            and repo_path.name in {"action.yml", "action.yaml"}
-        ):
+        elif path in BACKEND_TEST_INPUTS or is_action_manifest(path):
             lanes.enable("backend")
-        elif is_inert(path) or path.startswith("sample-data/"):
+        elif is_inert(path):
             continue
         elif path.startswith(("frontend/", "docker/frontend/")):
             lanes.enable("frontend")
@@ -464,6 +516,8 @@ def main() -> int:
         print(f"golden_openapi={str(golden_changed).lower()}")
     else:
         print(lanes.make_targets())
+        if lanes.support_proof:
+            print("CI also runs `make ci-support-proof` for this diff; it needs Lean.", file=sys.stderr)
     return 0
 
 

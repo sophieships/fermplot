@@ -1,15 +1,19 @@
 """Code planned Effects levels and build model rows."""
 
+import copy
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
+from fractions import Fraction
+from functools import cached_property
 from itertools import combinations, product
 
 import numpy as np
 
-from app.core.study_levels import ordered_study_levels
+from app.core.numeric_coding import coded_coordinate
+from app.core.study_levels import ordered_study_levels, study_level_label
 from app.schemas.study_effects import EffectsCategoricalCoding, EffectsNumericCoding
 
 Level = str | None
@@ -172,26 +176,58 @@ def _numeric_codes(
         )
         half_range = (high - low) / 2
         center = low + half_range
-        return (
-            center,
-            half_range,
-            {
-                level: float((number - center) / half_range)
-                for level, number in zip(levels, numbers, strict=True)
-            },
-        )
+    return (
+        center,
+        half_range,
+        {
+            level: coded_coordinate(number, center, half_range)
+            for level, number in zip(levels, numbers, strict=True)
+        },
+    )
 
 
 def coded_value(coding: EffectsNumericCoding, natural: Decimal) -> float:
     """Convert a planned numeric value to its fitted coordinate."""
-    return float((natural - coding.center) / coding.half_range)
+    return coded_coordinate(natural, coding.center, coding.half_range)
+
+
+def planned_value(codes: Mapping[str, float], coded: float, natural: Decimal) -> Decimal:
+    """Keep the entered decimal when it shares the fitted coordinate of an inverse value."""
+    levels = [Decimal(level) for level, code in codes.items() if code == coded]
+    return levels[0] if levels and natural not in levels else natural
 
 
 def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
-    """Convert a numeric coordinate to its planned units."""
-    with localcontext() as context:
-        context.prec += len(coding.center.as_tuple().digits)
-        return coding.half_range.fma(Decimal(str(coded)), coding.center)
+    """Return the shortest decimal in planned units that has exactly this fitted coordinate.
+
+    Rounding a setting can move it across a strict limit, so the decimal must code back unchanged.
+
+    Raises:
+        ArithmeticError: The planned setting cannot reproduce a finite coordinate.
+    """
+    if coded == 0:
+        return coding.center
+    half_range = Fraction(coding.half_range)
+    exact = Fraction(coding.center) + half_range * Fraction(coded)
+    # Start coarser than the rounding interval and refine until a decimal lies inside it.
+    # A power of two can have different spacings on its two sides.
+    spacing = half_range * Fraction(math.ulp(coded))
+    order = Decimal(spacing.denominator).adjusted() - Decimal(spacing.numerator).adjusted()
+    for places in range(order - 2, order + 3):
+        units = exact * Fraction(10) ** places
+        for whole in (round(units), math.floor(units), math.ceil(units)):
+            natural = Decimal(study_level_label(f"{whole}E{-places}"))
+            if coded_value(coding, natural) == coded:
+                return natural
+    raise ArithmeticError("No decimal setting reproduces this coordinate")
+
+
+def binary_weights(row: Sequence[Fraction]) -> tuple[np.ndarray, np.ndarray]:
+    """Round exact weights such as one third to binary64 and keep what rounding removed."""
+    high = [float(value) for value in row]
+    return np.array(high), np.array(
+        [float(v - Fraction(h)) for v, h in zip(row, high, strict=True)]
+    )
 
 
 class EffectsDesign:
@@ -251,6 +287,7 @@ class EffectsDesign:
         if quadratic:
             self.terms += [(index, index) for index in modeled if index in self.codes]
         self.powers = [Counter(term) for term in self.terms]
+        self._averages: dict[tuple[object, ...], list[Fraction]] = {}
         self.ends, end = [], 1
         for term in self.terms:
             end += math.prod(1 if v in self.codes else len(self.variables[v]) - 1 for v in term)
@@ -282,18 +319,127 @@ class EffectsDesign:
             return (code**power,)
         if variable not in fixed:
             return (1 / len(levels),) * (len(levels) - 1)
-        return tuple(float(fixed[variable] == level) for level in levels[1:])
+        return tuple(int(fixed[variable] == level) for level in levels[1:])
 
     def row(self, fixed: Mapping[int, Level | float], *, through: int | None = None) -> np.ndarray:
         """Build a row from levels or numeric codes, averaging unfixed variables equally."""
-        bases = [self.basis(i, fixed) for i in range(len(self.variables))]
         values = [1.0]
         for term in self.terms[:through]:
-            if len(term) == 2 and term[0] == term[1]:
-                values.extend(self.basis(term[0], fixed, 2))
-            else:
-                values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
+            values.extend(self._term_values(term, fixed))
         return np.array(values)
+
+    def _term_values(
+        self, term: tuple[int, ...], fixed: Mapping[int, Level | float]
+    ) -> Sequence[float]:
+        if len(term) == 2 and term[0] == term[1]:
+            return self.basis(term[0], fixed, 2)
+        return [math.prod(combo) for combo in product(*(self.basis(v, fixed) for v in term))]
+
+    def exact_row(self, fixed: Mapping[int, Level | float]) -> list[Fraction]:
+        """Average the binary64 rows over the unfixed variables' levels without rounding."""
+        values = [Fraction(1)]
+        for term in self.terms:
+            if all(v in fixed for v in term):
+                values.extend(map(Fraction, self._term_values(term, fixed)))
+            else:
+                values.extend(self._term_average(term, {v: fixed[v] for v in term if v in fixed}))
+        return values
+
+    def exact_contrast(self, variable: int, level: Level, reference: Level) -> list[Fraction]:
+        """Keep equal weights such as one third exact through subtraction."""
+        a = self.exact_row({variable: level})
+        b = self.exact_row({variable: reference})
+        return [x - y for x, y in zip(a, b, strict=True)]
+
+    @cached_property
+    def entered_codes(self) -> dict[int, dict[str, Fraction]]:
+        """Keep the exact planned codes for checking the effect of level rounding."""
+        codes = {}
+        for variable, levels in self.codes.items():
+            coding = self.coding[self.factors[variable - self.offset]]
+            assert isinstance(coding, EffectsNumericCoding)
+            center, half_range = Fraction(coding.center), Fraction(coding.half_range)
+            codes[variable] = {
+                level: (Fraction(Decimal(level)) - center) / half_range for level in levels
+            }
+        return codes
+
+    @cached_property
+    def integer_coding(self) -> tuple[dict[int, int], dict[int, dict[str, float]]]:
+        """Scale each entered axis to integers with a common denominator."""
+        scales = {}
+        codes: dict[int, dict[str, float]] = {}
+        for variable, levels in self.entered_codes.items():
+            scale = math.lcm(*(value.denominator for value in levels.values()))
+            scales[variable] = scale
+            codes[variable] = {level: int(value * scale) for level, value in levels.items()}
+        return scales, codes
+
+    @cached_property
+    def has_rounded_terms(self) -> bool:
+        """Whether a code, square or interaction changes on the way to the fitted rows."""
+        codes = self.entered_codes
+        if codes != self.codes:
+            return True
+        for term in self.terms:
+            if len(term) != 2 or any(v not in codes for v in term):
+                continue
+            a, b = term
+            if a == b:
+                if any(x**2 != float(x) ** 2 for x in codes[a].values()):
+                    return True
+            elif any(
+                x * y != float(x) * float(y)
+                for x, y in product(codes[a].values(), codes[b].values())
+            ):
+                return True
+        return False
+
+    @cached_property
+    def unrounded(self) -> "EffectsDesign | None":
+        """Return the model on integer codes when a code or product was rounded.
+
+        A factor's integer codes are its unrounded codes times one constant. The scaled
+        columns span the same model, so they have the same fitted means.
+        """
+        if not self.has_rounded_terms:
+            return None
+        design = copy.copy(self)
+        design.codes, design._averages = self.integer_coding[1], {}
+        return design
+
+    def fitted_levels(self, row: Sequence[float]) -> dict[int, Level]:
+        """Read the modeled levels of a planned setting back from its model row."""
+        fixed: dict[int, Level] = {}
+        for index, term in enumerate(self.terms):
+            if len(term) == 1:
+                (variable,) = term
+                columns = [row[i] for i in self.columns(index)]
+                candidates = self.codes.get(variable, self.variables[variable])
+                fixed[variable] = next(
+                    level
+                    for level in candidates
+                    if list(self.basis(variable, {variable: level})) == columns
+                )
+        return fixed
+
+    def _term_average(
+        self, term: tuple[int, ...], fixed: Mapping[int, Level | float]
+    ) -> list[Fraction]:
+        # Cells that share this term's fixed levels share its average over the others.
+        key = (term, *fixed.items())
+        if (average := self._averages.get(key)) is None:
+            free = sorted({v for v in term if v not in fixed})
+            rows = [
+                self._term_values(term, {**fixed, **dict(zip(free, levels, strict=True))})
+                for levels in product(*(self.variables[v] for v in free))
+            ]
+            average = [
+                sum(map(Fraction, column), Fraction()) / len(rows)
+                for column in zip(*rows, strict=True)
+            ]
+            self._averages[key] = average
+        return average
 
     def columns(self, index: int) -> list[int]:
         """Return a term's column indices."""

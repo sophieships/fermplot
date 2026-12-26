@@ -21,6 +21,7 @@ import {
   useState,
 } from 'react';
 import { LineSample } from '@/components/charts/line-sample';
+import { ColumnValue } from '@/components/column-value';
 import { StatusBadge } from '@/components/ui/badge';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
@@ -31,7 +32,7 @@ import {
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
-import { decimalsForColumn } from '@/lib/metric-columns';
+import { columnDecimals } from '@/lib/metric-columns';
 import { formatDuration } from '@/lib/run-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import { AddColumnPopover } from './add-column-popover';
@@ -292,7 +293,7 @@ export function CohortSummaryTable({
                 : null,
             column
           );
-          const decimals = decimalsForColumn(
+          const { decimals, places } = columnDecimals(
             data
               .map((row) => row.cells[key]?.value)
               .filter((value): value is number => typeof value === 'number')
@@ -309,13 +310,16 @@ export function CohortSummaryTable({
             cell: ({ row }) => {
               const cell = row.original.cells[key];
               const result = cell?.atTime;
-              const value =
-                cell?.value != null
-                  ? `${formatColumnValue(cell.value, decimals)}${cellUnits.size > 1 && result?.unit ? ` ${formatUnitSymbol(result.unit)}` : ''}`
-                  : null;
               return (
                 <>
-                  {value ?? <span className="text-muted-foreground">{cell?.note ?? '—'}</span>}
+                  {cell?.value != null ? (
+                    <>
+                      <ColumnValue text={formatColumnValue(cell.value, decimals)} places={places} />
+                      {cellUnits.size > 1 && result?.unit && ` ${formatUnitSymbol(result.unit)}`}
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">{cell?.note ?? '—'}</span>
+                  )}
                   {result?.distance_hours != null && (
                     <span className="flex justify-end gap-2 text-xs text-muted-foreground">
                       {(result.tie_count ?? 0) < 2 && result.observation_hours != null && (

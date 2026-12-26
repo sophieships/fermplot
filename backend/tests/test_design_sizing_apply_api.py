@@ -96,6 +96,7 @@ def test_adopt_first_qualifying_quadratic_allocation_in_execution_order(planning
     assert record["added_unit_ids"] == [unit["id"] for unit in units]
     assert record["preview_digest"] == body["digest"]
     assert record["policy"] == policy
+    assert record["algorithm_version"] == read["algorithm_version"]
     assert record["proposal"] == sheet
     assert record["request"] == read["inputs"]
     assert record["contrast"] == "endpoint_average_minus_midpoint"

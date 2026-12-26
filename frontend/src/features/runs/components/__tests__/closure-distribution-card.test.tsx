@@ -129,6 +129,18 @@ describe('Study response closure cards', () => {
     expectShareTotal(electrons.getByRole('table', { name: 'Share of input' }));
   });
 
+  it('prints a ratio near 1 on its own side of 1', async () => {
+    renderClosures([
+      studyClosure('Under', { value: 0.99996, closure: carbonLedger }),
+      studyClosure('Over', { value: 1.00006, closure: carbonLedger }),
+    ]);
+
+    const under = within(await screen.findByRole('region', { name: /Under/ }));
+    expect(under.getByText('0.99996 mol/mol')).toBeVisible();
+    const over = within(screen.getByRole('region', { name: /Over/ }));
+    expect(over.getByText('1.0001 mol/mol')).toBeVisible();
+  });
+
   it('includes the signed oxygen term in the electron shares', async () => {
     const electronLedger: ElementLedger = {
       ...carbonLedger,

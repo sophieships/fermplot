@@ -10,8 +10,11 @@ from pydantic import Field, PlainSerializer
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.common import Closed, ClosedStrict, Digest
 from app.schemas.experiment_design import stored_decimal
+from app.schemas.study_effects_candidates import RunsPerUnit
 
-EQUIPMENT_VALUE_LENGTH = 80
+# A fitted half-range can have 19 fractional places. A binary64 coordinate adds up to 324.
+SETTING_PLACES = 19 + 324
+EQUIPMENT_VALUE_LENGTH = 1 + 38 + 1 + SETTING_PLACES
 
 
 class EffectsEquipmentInputs(ClosedStrict):
@@ -128,4 +131,5 @@ class EffectsEquipmentRead(ClosedStrict):
     inputs_digest: Digest
     execution_block: str | None
     limited_responses: dict[UUID, str]
+    limit_runs_per_unit: dict[UUID, RunsPerUnit | None]
     result: EquipmentCheck | EquipmentGrid

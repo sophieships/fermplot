@@ -2,28 +2,39 @@
 
 import math
 from collections import OrderedDict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from threading import Lock
+from typing import NamedTuple
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.spatial.distance import cdist
-from scipy.special import ndtr, ndtri, roots_legendre
-from scipy.stats import chi, chi2, multivariate_t, norm, qmc, studentized_range, t
+from scipy.sparse.csgraph import connected_components
+from scipy.special import ndtr
+from scipy.stats import norm, studentized_range, t
 
 from app.core.digests import sha256_hex
+from app.services.effects.fit.comparison_integration import (
+    bonferroni_upper,
+    chi_rule,
+    integrated_critical,
+    normal_rule,
+    steep_grid,
+)
+from app.services.effects.fit.comparison_simulation import (
+    contrast_spectrum,
+    simulated_best_criticals,
+    simulated_critical,
+)
 
 _RESPONSE_COMPARISON_BUDGET = 3_600
 _INTEGRATION_LIMIT = 7
-_SIMULATION_DRAWS = 2**18
-_DRAW_CHUNK = 2**14
-_DRAW_ELEMENTS = 2**21
 _PRODUCT_TOLERANCE = 1e-10
 _UNIT_TOLERANCE = 1e-12
 
-type CriticalFamily = tuple[int | tuple[float, ...] | str, bool]
+type _Product = tuple[float, ...]
+type CriticalFamily = tuple[int | _Product | str, bool]
 type _CacheKey = tuple[CriticalFamily, int, float]
 type _FallbackValue = float | tuple[float, ...]
 type ComparisonValueCache = dict[_CacheKey, _FallbackValue]
@@ -38,6 +49,12 @@ class HsuFamilies:
 
     controls: tuple[CriticalFamily | None, ...]
     simulation: CriticalFamily | None = None
+
+
+class _Fallback(NamedTuple):
+    matrix: np.ndarray
+    simulate: bool
+    cost: int
 
 
 def _cached_fallback(key: _CacheKey, compute: Callable[[], _FallbackValue]) -> _FallbackValue:
@@ -80,15 +97,11 @@ def _product_loadings(shape: np.ndarray) -> np.ndarray | None:
     return loadings if np.abs(residual).max() <= _PRODUCT_TOLERANCE else None
 
 
-@lru_cache(maxsize=8)
-def _legendre_rule(order: int) -> tuple[np.ndarray, np.ndarray]:
-    return roots_legendre(order)
-
-
-def _quadrature(low: np.ndarray, high: np.ndarray, order: int) -> tuple[np.ndarray, np.ndarray]:
-    nodes, weights = _legendre_rule(order)
-    half_width = (high - low)[..., None] / 2
-    return (high + low)[..., None] / 2 + half_width * nodes, half_width * weights
+def _product_key(shape: np.ndarray, one_sided: bool) -> _Product | None:
+    loadings = _product_loadings(shape)
+    if loadings is None:
+        return None
+    return tuple(np.sort(np.round(loadings if one_sided else np.abs(loadings), 14)))
 
 
 def _conditional_probability(
@@ -108,19 +121,6 @@ def _conditional_probability(
     return np.prod(probability, axis=-1)
 
 
-def _steep_grid(
-    loadings: np.ndarray, sd: np.ndarray, one_sided: bool
-) -> tuple[np.ndarray, np.ndarray]:
-    steep = np.abs(loadings) > 0.85
-    if not steep.any():
-        return np.empty(0), np.empty(0)
-    # A transition at limit / loading is within a few of its own widths of ±limit.
-    width = float(np.min(sd[steep] / np.abs(loadings[steep])))
-    steps = width * 4.0 ** np.arange(1 + math.ceil(math.log(2 / width, 4)))
-    signs = np.unique(np.sign(loadings[steep])) if one_sided else np.ones(1)
-    return np.r_[-steps[::-1], 0, steps], signs
-
-
 def _normal_probability(
     limits: np.ndarray,
     loadings: np.ndarray,
@@ -130,17 +130,8 @@ def _normal_probability(
     one_sided: bool,
     order: int,
 ) -> np.ndarray:
-    low = -10.0 if one_sided else 0.0
-    high = 10.0
+    z, weights = normal_rule(limits, grid, one_sided, order // 8)
     symmetry = 1 if one_sided else 2
-    panels = np.broadcast_to(np.linspace(low, high, 11), (len(limits), 11))
-    offsets, signs = grid
-    if signs.size:
-        centers = limits[:, None, None] * signs[None, :, None]
-        edges = np.clip((centers + offsets).reshape(len(limits), -1), low, high)
-        panels = np.sort(np.column_stack((panels, edges)), axis=1)
-    z, weights = _quadrature(panels[:, :-1], panels[:, 1:], order // 8)
-    z, weights = z.reshape(len(limits), -1), weights.reshape(len(limits), -1)
     probability = np.ones_like(z)
     batch_size = max(1, 2**21 // z.size)
     for start in range(0, len(loadings), batch_size):
@@ -157,118 +148,45 @@ def _normal_probability(
 
 @lru_cache(maxsize=256)
 def _product_critical(
-    key: tuple[float, ...], df: int, alpha: float, *, one_sided: bool, order: int = 128
+    key: tuple[_Product, ...], df: int, alpha: float, *, one_sided: bool, order: int = 128
 ) -> float:
-    loadings, counts = np.unique(key if one_sided else np.abs(key), return_counts=True)
-    sd = np.sqrt(1 - loadings**2)
-    grid = _steep_grid(loadings, sd, one_sided)
-    mode = math.sqrt(df - 1)
-    root_df = math.sqrt(df)
+    groups = []
+    for group in key:
+        loadings, counts = np.unique(group, return_counts=True)
+        sd = np.sqrt(1 - loadings**2)
+        groups.append((loadings, sd, counts, steep_grid(loadings, sd, one_sided)))
 
     def difference(critical: float) -> float:
-        cutoff = 12 * root_df / max(abs(critical), 1e-12)
-        high = min(mode + 10, cutoff)
-        low = min(max(0, mode - 10), high)
-        r, weights = _quadrature(np.asarray(low), np.asarray(high), order if df < 5 else order // 2)
-        probability = _normal_probability(
-            critical * r / root_df, loadings, sd, counts, grid, one_sided, order
-        )
-        density_weights = weights * chi.pdf(r, df)
+        limits, density_weights = chi_rule(critical, df, order if df < 5 else order // 2)
+        # The blocks are independent only before dividing by the shared residual scale.
+        probability = np.ones_like(limits)
+        for group in groups:
+            probability *= _normal_probability(limits, *group, one_sided, order)
         if critical >= 0:
             return alpha - float((1 - probability) @ density_weights)
         return float(probability @ density_weights) - (1 - alpha)
 
-    tails = 1 if one_sided else 2
     return brentq(
         difference,
         float(t.isf(alpha, df)) - 1e-8 if one_sided else 0.0,
-        float(t.isf(alpha / (tails * len(key)), df)),
+        bonferroni_upper(sum(map(len, key)), df, alpha, one_sided),
         xtol=1e-10,
     )
 
 
-def _eigen_loadings(shape: np.ndarray) -> np.ndarray:
-    eigenvalues, vectors = np.linalg.eigh(shape)
-    kept = eigenvalues > _UNIT_TOLERANCE * eigenvalues.max()
-    return vectors[:, kept] * np.sqrt(eigenvalues[kept])
-
-
-def _draw_chunk(size: int) -> int:
-    return min(_DRAW_CHUNK, 1 << ((_DRAW_ELEMENTS // size).bit_length() - 1))
-
-
-def _simulation_chunks(
-    loadings: np.ndarray, df: int, chunk: int
-) -> Iterator[tuple[np.ndarray, np.ndarray]]:
-    sobol = qmc.Sobol(d=loadings.shape[1] + 1, scramble=True, seed=0)
-    for _ in range(_SIMULATION_DRAWS // chunk):
-        draws = sobol.random(chunk)
-        statistics = ndtri(draws[:, :-1]) @ loadings.T
-        scale = np.sqrt(chi2.ppf(draws[:, -1], df) / df)
-        yield statistics, scale
-
-
-def _simulated_critical(loadings: np.ndarray, df: int, target: float, one_sided: bool) -> float:
-    maxima = np.empty(_SIMULATION_DRAWS)
-    chunk = _draw_chunk(len(loadings))
-    for index, (statistics, scale) in enumerate(_simulation_chunks(loadings, df, chunk)):
-        if not one_sided:
-            np.abs(statistics, out=statistics)
-        maxima[index * chunk : (index + 1) * chunk] = statistics.max(axis=1) / scale
-    return float(np.quantile(maxima, target))
-
-
-def _simulated_best_criticals(
-    rows: np.ndarray, controls: Sequence[int], df: int, target: float
-) -> np.ndarray:
-    sd = np.linalg.norm(rows, axis=1)
-    standardized = rows / sd[:, None]
-    loadings = _eigen_loadings(standardized @ standardized.T) * sd[:, None]
-    errors = cdist(rows, rows)
-    opponents = [np.flatnonzero(errors[i] > 0) for i in controls]
-    inverse_errors = [1 / errors[i, rivals] for i, rivals in zip(controls, opponents, strict=True)]
-
-    position = (_SIMULATION_DRAWS - 1) * target
-    fraction = position % 1
-    chunk = _draw_chunk(len(rows))
-    tail = np.full((len(controls), chunk + _SIMULATION_DRAWS - int(position)), -np.inf)
-    for means, scale in _simulation_chunks(loadings, df, chunk):
-        means /= scale[:, None]
-        for output, i, rivals, inverse in zip(
-            tail, controls, opponents, inverse_errors, strict=True
-        ):
-            output[:chunk] = ((means[:, rivals] - means[:, [i]]) * inverse).max(axis=1)
-        tail.partition(chunk, axis=1)
-    if not fraction:
-        return tail[:, chunk]
-    tail.partition((chunk, chunk + 1), axis=1)
-    lower, upper = tail[:, chunk : chunk + 2].T
-    return lower + fraction * (upper - lower)
-
-
-def _integrated_critical(shape: np.ndarray, df: int, alpha: float, *, one_sided: bool) -> float:
-    size = len(shape)
-    target = 1 - alpha
-
-    def difference(critical: float) -> float:
-        return (
-            float(
-                multivariate_t.cdf(
-                    np.full(size, critical),
-                    shape=shape,
-                    df=df,
-                    allow_singular=True,
-                    lower_limit=None if one_sided else np.full(size, -critical),
-                    maxpts=50_000,
-                    random_state=0,
-                )
-            )
-            - target
-        )
-
-    lower = float(t.ppf(target / 2, df)) if one_sided else 0.0
-    tails = 1 if one_sided else 2
-    return brentq(difference, lower, float(t.isf(alpha / (tails * size), df)), xtol=1e-6)
+def _independent_products(shape: np.ndarray, one_sided: bool) -> tuple[_Product, ...] | None:
+    """Find independent groups of normal numerators with one common normal per group."""
+    count, labels = connected_components(shape != 0, directed=False)
+    if count == 1:
+        return None
+    groups = []
+    for i in range(count):
+        mask = labels == i
+        key = _product_key(shape[np.ix_(mask, mask)], one_sided)
+        if key is None:
+            return None
+        groups.append(key)
+    return tuple(sorted(groups))
 
 
 def _analytic_family(shape: np.ndarray, one_sided: bool) -> CriticalFamily | None:
@@ -276,21 +194,57 @@ def _analytic_family(shape: np.ndarray, one_sided: bool) -> CriticalFamily | Non
         return (0, one_sided)
     if np.allclose(np.abs(shape), 1, rtol=0, atol=_UNIT_TOLERANCE):
         return (1 if one_sided and np.all(shape > 0) else 2, one_sided)
-    loadings = _product_loadings(shape)
-    if loadings is None:
+    # Nearly opposite contrasts can make the product integral miss the small overlap.
+    if len(shape) == 2:
         return None
-    if not one_sided:
-        loadings = np.abs(loadings)
-    return (tuple(np.sort(np.round(loadings, 14))), one_sided)
+    key = _product_key(shape, one_sided)
+    return (key, one_sided) if key is not None else None
 
 
 def _simulation_cost(work_per_draw: int) -> int:
     return 256 + work_per_draw
 
 
-def _product_cost(key: tuple[float, ...], df: int, one_sided: bool) -> int:
+def _matrix_family(shape: np.ndarray, one_sided: bool) -> tuple[CriticalFamily, np.ndarray]:
+    rounded = np.round(shape, 14)
+    rounded[rounded == 0] = 0
+    return (sha256_hex(rounded.tobytes()), one_sided), rounded
+
+
+def _fallback_method(rounded: np.ndarray, one_sided: bool) -> _Fallback:
+    size = len(rounded)
+    loadings, _ = contrast_spectrum(rounded)
+    rank = loadings.shape[1]
+    if rank <= 2:
+        directions = size if one_sided else 2 * size
+        cost = 2 + math.ceil(directions / 16) + size**3 // 1_000_000
+        return _Fallback(loadings, False, cost)
+    if size == 3:
+        return _Fallback(rounded, False, 3 if one_sided else 4)
+    if rank < size or size > _INTEGRATION_LIMIT:
+        return _Fallback(loadings, True, _simulation_cost(size * rank))
+    if size == 4:
+        return _Fallback(rounded, False, 100 if one_sided else 180)
+    if size == 5 and one_sided:
+        return _Fallback(rounded, False, 180)
+    return _Fallback(rounded, False, 250 + 28 * size)
+
+
+def _fallback_critical(method: _Fallback, df: int, alpha: float, one_sided: bool) -> float:
+    matrix = method.matrix
+    if method.simulate:
+        return simulated_critical(matrix, df, 1 - alpha, one_sided)
+    # Factor after admission so the numerical shortcut cannot change which Hsu controls share draws.
+    if matrix.shape in ((6, 6), (7, 7)):
+        groups = _independent_products(matrix, one_sided)
+        if groups is not None:
+            return _product_critical(groups, df, alpha, one_sided=one_sided)
+    return integrated_critical(matrix, df, alpha, one_sided=one_sided)
+
+
+def _product_cost(key: _Product, df: int, one_sided: bool) -> int:
     loadings = np.unique(key)
-    offsets, signs = _steep_grid(loadings, np.sqrt(1 - loadings**2), one_sided)
+    offsets, signs = steep_grid(loadings, np.sqrt(1 - loadings**2), one_sided)
     work = len(loadings) * (10 + offsets.size * signs.size) * (2 if df < 5 else 1)
     return 4 + math.ceil(work * (1 if one_sided else 2) / 6)
 
@@ -306,7 +260,7 @@ class ComparisonCriticals:
         self._values = value_cache if value_cache is not None else {}
         self._cost = 0
         self._admitted: set[CriticalFamily] = set()
-        self._fallback: dict[CriticalFamily, tuple[np.ndarray, bool]] = {}
+        self._fallback: dict[CriticalFamily, _Fallback] = {}
         self._shared: dict[CriticalFamily, tuple[np.ndarray, list[int]]] = {}
 
     def _read_value(
@@ -329,13 +283,6 @@ class ComparisonCriticals:
         self._cost += cost
         self._admitted.add(family)
         return True
-
-    def _fits_response(self, trial: Callable[[], bool]) -> bool:
-        state = self._cost, set(self._admitted), dict(self._fallback)
-        try:
-            return trial()
-        finally:
-            self._cost, self._admitted, self._fallback = state
 
     def admit_tukey(self, count: int) -> bool:
         """Reserve the studentized range calculation for this number of levels."""
@@ -362,43 +309,51 @@ class ComparisonCriticals:
         if analytic is not None:
             return analytic if self._reserve_analytic(analytic) else None
 
-        rounded = np.round(shape, 14)
-        rounded[rounded == 0] = 0
-        family = (sha256_hex(rounded.tobytes()), one_sided)
+        family, rounded = _matrix_family(shape, one_sided)
         if family not in self._fallback:
-            size = len(shape)
-            loadings = _eigen_loadings(rounded)
-            rank = loadings.shape[1]
-            simulate = rank < size or size > _INTEGRATION_LIMIT
-            cost = _simulation_cost(size * rank) if simulate else 250 + 28 * size
-            if not self._reserve(family, cost):
+            method = _fallback_method(rounded, one_sided)
+            if not self._reserve(family, method.cost):
                 return None
-            self._fallback[family] = (loadings if simulate else rounded, simulate)
+            self._fallback[family] = method
         return family
 
     def admit_hsu(self, shapes: Iterable[np.ndarray], rows: np.ndarray) -> HsuFamilies | None:
-        """Integrate each small control family the response can afford, else share a simulation."""
-        shapes = list(shapes)
-        integrate = len(rows) - 1 <= _INTEGRATION_LIMIT and self._fits_response(
-            lambda: all(self.admit(shape, one_sided=True) is not None for shape in shapes)
-        )
-        families = []
-        for shape in shapes:
-            if integrate:
-                family = self.admit(shape, one_sided=True)
-                if family is None:
+        """Reserve individual families when feasible, else share a simulation across controls."""
+        families: list[CriticalFamily | None] = []
+        controls = []
+        pending: dict[CriticalFamily, _Fallback] = {}
+        cost = 0
+        shared_cost = _simulation_cost(len(rows) ** 2)
+        share = False
+        for i, shape in enumerate(shapes):
+            family = _analytic_family(shape, True)
+            if family is not None:
+                if not self._reserve_analytic(family):
                     return None
             else:
-                family = _analytic_family(shape, True)
-                if family is not None and not self._reserve_analytic(family):
-                    return None
+                controls.append(i)
+                if not share:
+                    family, rounded = _matrix_family(shape, True)
+                    if family not in self._fallback and family not in pending:
+                        method = _fallback_method(rounded, True)
+                        pending[family] = method
+                        cost += method.cost
+                        share = len(rows) - 1 > _INTEGRATION_LIMIT and method.simulate
             families.append(family)
-        controls = [i for i, family in enumerate(families) if family is None]
-        if not controls:
+            # Stop decomposing matrices as soon as the individual plan cannot fit.
+            share = share or self._cost + cost > _RESPONSE_COMPARISON_BUDGET
+            if share and shared_cost > _RESPONSE_COMPARISON_BUDGET:
+                return None
+        if not share:
+            self._cost += cost
+            self._admitted.update(pending)
+            self._fallback.update(pending)
             return HsuFamilies(tuple(families))
+        for i in controls:
+            families[i] = None
         digest = sha256_hex(rows.tobytes() + np.asarray(controls, dtype=np.int64).tobytes())
         shared = (f"hsu:{rows.shape}:{digest}", True)
-        if not self._reserve(shared, _simulation_cost(len(rows) ** 2)):
+        if not self._reserve(shared, shared_cost):
             return None
         self._shared[shared] = (rows, controls)
         return HsuFamilies(tuple(families), shared)
@@ -410,7 +365,7 @@ class ComparisonCriticals:
             rows, controls = self._shared[families.simulation]
             simulations = self._read_value(
                 families.simulation,
-                lambda: tuple(_simulated_best_criticals(rows, controls, self.df, 1 - self.alpha)),
+                lambda: tuple(simulated_best_criticals(rows, controls, self.df, 1 - self.alpha)),
                 fallback=True,
             )
         assert isinstance(simulations, tuple)
@@ -428,19 +383,15 @@ class ComparisonCriticals:
                 family, lambda: float(t.isf(self.alpha / key, self.df)) if key else 0.0
             )
         elif isinstance(key, str):
-            matrix, simulate = self._fallback[family]
+            method = self._fallback[family]
             value = self._read_value(
                 family,
-                lambda: (
-                    _simulated_critical(matrix, self.df, 1 - self.alpha, one_sided)
-                    if simulate
-                    else _integrated_critical(matrix, self.df, self.alpha, one_sided=one_sided)
-                ),
+                lambda: _fallback_critical(method, self.df, self.alpha, one_sided),
                 fallback=True,
             )
         else:
             value = self._read_value(
-                family, lambda: _product_critical(key, self.df, self.alpha, one_sided=one_sided)
+                family, lambda: _product_critical((key,), self.df, self.alpha, one_sided=one_sided)
             )
         assert isinstance(value, float)
         return value

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { PANEL_Y_GUTTER_PX } from '../event-label-placement';
 import { buildMetricPanelOption, PANEL_WIDTH } from '../metric-panel-option';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import {
@@ -82,10 +81,10 @@ describe('metric panel x axis', () => {
 
 describe('the event a metric panel counts hours from', () => {
   it('names the x axis after the event at hour 0 and draws no rule over the y axis for it', () => {
-    const svg = renderSvg(buildMetricPanelOption(input()));
+    const svg = renderSvg(buildMetricPanelOption(input({ gutterPx: 74 })));
     const { rules, labels } = eventGeometry(svg);
 
-    expect(rules.map(({ x }) => x)).not.toContain(PANEL_Y_GUTTER_PX + 0.5);
+    expect(rules.map(({ x }) => x)).not.toContain(74.5);
     expect(rules).toHaveLength(1);
     expect(labels.map((label) => label.text)).toEqual(['Feed start']);
     expect(renderedTexts(svg)).toContain('Hours from inoculation');
@@ -185,13 +184,14 @@ describe('the event a metric panel counts hours from', () => {
             },
             { label: 'Harvest', from: 40, to: 44, everyRun: true },
           ],
+          gutterPx: 74,
           xAxisName: 'Hours from contamination detected',
         })
       )
     );
     const { rules, labels } = eventGeometry(svg);
 
-    expect(rules.map(({ x }) => x)).not.toContain(PANEL_Y_GUTTER_PX + 0.5);
+    expect(rules.map(({ x }) => x)).not.toContain(74.5);
     expect(labels.map((label) => label.text)).toEqual(['Harvest']);
     expect(renderedTexts(svg)).toContain('Hours from contamination detected');
   });
@@ -202,6 +202,7 @@ describe('the event a metric panel counts hours from', () => {
         input({
           events: [],
           eventBands: [{ label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true }],
+          gutterPx: 74,
           xAxisName: 'Hours from Unassigned',
           alignedToEvent: true,
         })
@@ -209,7 +210,7 @@ describe('the event a metric panel counts hours from', () => {
     );
     const { rules, labels } = eventGeometry(svg);
 
-    expect(rules.map(({ x }) => x)).toContain(PANEL_Y_GUTTER_PX + 0.5);
+    expect(rules.map(({ x }) => x)).toContain(74.5);
     expect(labels.map((label) => label.text)).toEqual(['Transfer']);
     expect(renderedTexts(svg)).toContain('Hours from Unassigned');
   });

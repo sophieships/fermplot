@@ -96,6 +96,42 @@ def _publish(study, root, run_id, value):
     study.refresh([run_id])
 
 
+@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+def test_a_saved_interval_keeps_its_group_average_target_for_one_bound_run(study, scalar_fixture):
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {"document": {"schema_version": 1, "effects_model": "main_effects"}},
+    )
+    refresh_effects_values(study, [1, 3, 5, 7.2, 7, 9, 11, 13.2])
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {
+                    "id": unit["id"],
+                    "replicate_kind": "grouped",
+                    "replicate_group": f"Preparation {i % 4}",
+                }
+                for i, unit in enumerate(sorted(units, key=lambda unit: unit["position"]))
+            ]
+        },
+    )
+    original, body, headers = _review(study, Dose="2", Feed="2")
+    assert original["prediction"]["runs_per_unit"] == [2, 2]
+    assert original["prediction"]["prediction"][1] < 7
+    item = _commit(study, body, headers)
+    run_id = _draft(study)
+    _bind(study, item["unit_id"], run_id)
+    _publish(study, scalar_fixture.root, run_id, 7)
+    [check] = _history(study)
+    assert check["original"] == original
+    assert check["observed"] == 7
+    assert check["inside"] is False
+
+
 @pytest.mark.reference
 @pytest.mark.parametrize("study", ["factorial"], indirect=True)
 def test_model_changes_before_the_result_and_only_the_original_interval_governs(

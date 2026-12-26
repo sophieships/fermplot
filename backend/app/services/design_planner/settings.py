@@ -2,8 +2,10 @@
 
 from collections.abc import Collection
 from decimal import Decimal
+from fractions import Fraction
 from random import Random
 
+from app.core.numeric_coding import coded_coordinate
 from app.core.study_levels import study_level_label
 from app.schemas.design_planner import PlannerDesign, PlannerFactor, PlannerRun
 from app.schemas.experiment_design import stored_decimal
@@ -28,9 +30,9 @@ def middle(axis: PlannerFactor) -> Decimal:
 
 
 def coded_value(axis: PlannerFactor, value: Decimal) -> float:
-    """Center the stored decimal before conversion to binary64."""
-    center = middle(axis)
-    return float((value - center) / (Decimal(axis.high) - center))
+    """Center and scale the stored decimal exactly before conversion to binary64."""
+    low, high = Fraction(axis.low), Fraction(axis.high)
+    return coded_coordinate(value, (low + high) / 2, (high - low) / 2)
 
 
 def interior_levels(axis: PlannerFactor, *, single_axis: bool) -> dict[float, Decimal]:

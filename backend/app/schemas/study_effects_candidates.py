@@ -3,12 +3,16 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, FiniteFloat
+from pydantic import Field, FiniteFloat, PositiveInt
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, DecimalRead
 
 Bounds = tuple[FiniteFloat, FiniteFloat]
+RunsPerUnit = Annotated[
+    tuple[PositiveInt, PositiveInt],
+    Field(description="Minimum and maximum numbers of runs contributing a value to one unit."),
+]
 
 
 @choice_bearing()
@@ -43,6 +47,9 @@ class EffectsPointPrediction(ClosedStrict):
     estimate: FiniteFloat
     confidence: Annotated[Bounds, NotAChoice("Reports the interval for the fitted mean.")]
     support: EffectsPredictionSupport
+    runs_per_unit: Annotated[
+        RunsPerUnit | None, NotAChoice("Minimum and maximum runs contributing to a fitted unit.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 @choice_bearing()
@@ -93,18 +100,27 @@ class EffectsCandidateRefusal(ClosedStrict):
             "limited_response_not_fitted",
             "no_feasible_setting",
             "prediction_interval_too_wide",
+            "prediction_out_of_bounds",
             "split_plot_candidate_search",
             "exploratory_model",
         ],
         NotAChoice("Reports why a candidate is unavailable."),
     ]
     response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
+    response_runs_per_unit: Annotated[
+        list[RunsPerUnit | None],
+        NotAChoice("Reports fitted unit sizes for each limited response in label order."),
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
     limited_response_ids: Annotated[
         list[UUID], NotAChoice("Identifies every response to check at a manually entered setting.")
     ] = Field(default_factory=list, exclude_if=lambda value: not value)
     blocks: Annotated[list[str], NotAChoice("Identifies named blocks where the search failed.")] = (
         Field(default_factory=list, exclude_if=lambda value: not value)
     )
+    out_of_bounds_blocks: Annotated[
+        list[str],
+        NotAChoice("Identifies named blocks with an optimum outside the numeric range."),
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 @choice_bearing()

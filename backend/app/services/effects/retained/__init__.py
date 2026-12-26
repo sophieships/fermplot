@@ -17,6 +17,7 @@ from app.services.effects.retained.commitments import (
     predict_effects,
     prepare_confirmation,
 )
+from app.services.effects.retained.confirmations import confirmed_runs
 from app.services.effects.retained.equipment import check_effects_equipment
 from app.services.effects.retained.inputs import (
     EffectsInputs,
@@ -24,6 +25,7 @@ from app.services.effects.retained.inputs import (
     load_effects_inputs,
 )
 from app.services.effects.retained.queries import read_effects_suggestions
+from app.services.effects.retained.read import effects_model_version
 
 __all__ = [
     "EffectsInputs",
@@ -34,7 +36,9 @@ __all__ = [
     "check_confirmation_visibility",
     "check_effects_equipment",
     "commit_confirmation",
+    "confirmed_runs",
     "effects_capture_read",
+    "effects_model_version",
     "fit_effects",
     "load_effects_inputs",
     "load_revision_batches",

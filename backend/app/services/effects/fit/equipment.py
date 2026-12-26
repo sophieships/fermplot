@@ -4,6 +4,7 @@ import math
 from collections import deque
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation, localcontext
+from fractions import Fraction
 from itertools import islice, product
 from operator import itemgetter
 
@@ -16,6 +17,7 @@ from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
 from app.schemas.study_effects_equipment import (
     EQUIPMENT_VALUE_LENGTH,
+    SETTING_PLACES,
     EquipmentAxis,
     EquipmentCheck,
     EquipmentGrid,
@@ -27,6 +29,7 @@ from app.schemas.study_effects_equipment import (
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
 from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
+from app.services.effects.fit.ols_prediction import rounded_prediction
 from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.predictions import EffectsPredictor, SettingPrediction, limit_verdict
 
@@ -35,10 +38,7 @@ __all__ = ["EquipmentAxis", "check_equipment_setting", "search_equipment_grid"]
 _MAX_SPLITS = 128
 _MAX_POINTS = 4096
 _MAX_BOXES = 32
-# A fitted half-range can have 19 fractional places. A binary64 code in
-# decimal can add 324 more, and adding a width can carry one digit.
-_SETTING_PLACES = 19 + 324
-_BOX_PRECISION = 38 + _SETTING_PLACES + 1
+_BOX_PRECISION = 38 + SETTING_PLACES + 1
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
 
@@ -72,15 +72,28 @@ def _replay(
     if not all(map(math.isfinite, values)):
         return False
 
-    mean, low, high = fit.report_interval(row, fit.critical * error)
+    widths = (fit.critical * error, fit.critical * radius, predictor.one_sided_critical * radius)
+    weights, exact = row.tolist(), fit.errorless
+    mean = exact.reported(weights) if exact is not None and exact.covers(weights) else None
+    if mean is not None:
+        confidence = paired = single = [mean, mean]
+    elif (center := predictor.precision.center(fixed, row)[1]) is not None:
+        mean = rounded_prediction(fit, center)
+        confidence, paired, single = (
+            [rounded_prediction(fit, center - width), rounded_prediction(fit, center + width)]
+            for width in map(Fraction, widths)
+        )
+    else:
+        (mean, *confidence), (_, *paired), (_, *single) = (
+            fit.report_interval(row, width) for width in widths
+        )
     return (
         prediction["runs"] == 1
         and prediction["block"] == block
         and prediction["estimate"] == mean
-        and prediction["confidence"] == (low, high)
-        and prediction["prediction"] == fit.report_interval(row, fit.critical * radius)[1:]
-        and prediction["one_sided"]
-        == fit.report_interval(row, predictor.one_sided_critical * radius)[1:]
+        and prediction["confidence"] == tuple(confidence)
+        and prediction["prediction"] == tuple(paired)
+        and prediction["one_sided"] == tuple(single)
         and support == predictor.region.support(tuple(coded.values()), leverage, block=block)
     )
 
@@ -276,8 +289,8 @@ def _setting_decimal(value: str, factor: str) -> Decimal:
     except InvalidOperation as exc:
         raise ValueError(f"{label} must be finite decimals") from exc
     exponent = number.as_tuple().exponent
-    if not isinstance(exponent, int) or exponent < -_SETTING_PLACES or number.adjusted() >= 38:
-        raise ValueError(f"{label} allow 38 integer digits and {_SETTING_PLACES} fractional places")
+    if not isinstance(exponent, int) or exponent < -SETTING_PLACES or number.adjusted() >= 38:
+        raise ValueError(f"{label} allow 38 integer digits and {SETTING_PLACES} fractional places")
     return number
 
 

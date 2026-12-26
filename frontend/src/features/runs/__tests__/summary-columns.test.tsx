@@ -97,6 +97,44 @@ describe('summary columns', () => {
     expect(metricCell(dataRows()[0])).not.toHaveTextContent('g/L');
   });
 
+  it.each([
+    [
+      [-0.49999, 1000],
+      ['-0.5', '1000'],
+      [null, '.0'],
+    ],
+    [
+      [4.1234, 999.96],
+      ['4.1', '1000'],
+      [null, '.0'],
+    ],
+    [
+      [0.0123, 1234.5],
+      ['0.01', '1235'],
+      [null, '.00'],
+    ],
+    [
+      [24.65, 22.8],
+      ['24.65', '22.80'],
+      [null, null],
+    ],
+  ])(
+    'keeps small values of %j and lines their points up with blank space',
+    async (values, texts, blanks) => {
+      await renderTable(
+        values.map((_, index) => run(index)),
+        values.map((value, index) => entry(index, { metrics: [summaryMetric({ value })] }))
+      );
+      const cells = values.map((_, index) =>
+        metricCell(screen.getByRole('row', { name: new RegExp(`Run ${index}`) }))
+      );
+      expect(cells.map((cell) => cell.textContent)).toEqual(texts);
+      expect(
+        cells.map((cell) => cell.querySelector('[data-blank]')?.getAttribute('data-blank') ?? null)
+      ).toEqual(blanks);
+    }
+  );
+
   it('puts the reader’s metric columns after Duration', async () => {
     await renderTable([run(1)], [entry(1)]);
 

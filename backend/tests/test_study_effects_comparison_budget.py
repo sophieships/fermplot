@@ -55,6 +55,46 @@ def test_two_five_level_hsu_factors_fit_within_the_response_limit():
     assert {effect.factor for effect in fit.effects if effect.adjustment == "hsu"} == {"A", "B"}
 
 
+def _quadratic_rows(count):
+    x = np.linspace(-1, 1, count)
+    return np.column_stack((np.ones(count), x, x**2))
+
+
+def _admit_controls(batch, rows):
+    def correlations():
+        for i, row in enumerate(rows):
+            contrasts = np.delete(rows - row, i, axis=0)
+            standardized = contrasts / np.linalg.norm(contrasts, axis=1, keepdims=True)
+            yield standardized @ standardized.T
+
+    return batch.admit_hsu(correlations(), rows)
+
+
+def test_sixty_planar_controls_fit_in_the_remaining_budget_and_are_charged_once():
+    batch = ComparisonCriticals(12, 0.05)
+    assert all(batch.admit_tukey(count) for count in range(3, 11))
+
+    first = _admit_controls(batch, _quadratic_rows(60))
+    assert first is not None
+    assert _admit_controls(batch, _quadratic_rows(60)) == first
+    assert _admit_controls(batch, _quadratic_rows(61)) is None
+
+
+def test_repeated_hsu_controls_share_one_simulation_charge():
+    batch = ComparisonCriticals(12, 0.05)
+    assert all(batch.admit_tukey(count) for count in range(3, 11))
+    rows = np.column_stack((np.eye(9), np.arange(9)))
+
+    first = _admit_controls(batch, rows)
+    assert first is not None
+    assert _admit_controls(batch, rows.copy()) == first
+    assert not batch.admit_tukey(11)
+
+
+def test_large_planar_control_families_still_have_a_bounded_cost():
+    assert _admit_controls(ComparisonCriticals(12, 0.05), _quadratic_rows(200)) is None
+
+
 def test_an_expensive_product_family_is_refused():
     loadings = np.r_[np.linspace(-0.99999, -0.9, 250), np.linspace(0.9, 0.9999, 249)]
     shape = np.outer(loadings, loadings)
@@ -69,6 +109,18 @@ def test_a_response_charges_each_distinct_family_once():
     assert all(criticals.admit_tukey(count) for count in range(3, 12))
     assert not criticals.admit_tukey(12)
     assert criticals.admit_tukey(3)
+
+
+def test_independent_blocks_share_one_full_family_reservation():
+    criticals = ComparisonCriticals(14, 0.05)
+    assert all(criticals.admit_tukey(count) for count in range(3, 10))
+    blocks = np.array([0, 0, 0, 1, 1, 1, 1])
+    shape = (np.eye(7) + 3 * (blocks[:, None] == blocks)) / 4
+
+    first = criticals.admit(shape, one_sided=True)
+    assert first is not None
+    assert criticals.admit(shape, one_sided=True) == first
+    assert criticals.admit(shape, one_sided=False) is None
 
 
 def test_cached_families_are_charged_to_each_response():
@@ -91,7 +143,11 @@ def test_cached_families_are_charged_to_each_response():
 
 
 def test_a_read_reuses_its_critical_value_through_process_cache_eviction(monkeypatch):
-    shape = np.array([[1.0, 0.2, 0.3], [0.2, 1.0, -0.1], [0.3, -0.1, 1.0]])
+    shape = np.eye(6)
+    shape[0, 1] = shape[1, 0] = 0.2
+    shape[1, 2] = shape[2, 1] = 0.1
+    shape[2, 3] = shape[3, 2] = 0.3
+    shape[4, 5] = shape[5, 4] = 0.4
     values = {}
     first = ComparisonCriticals(12, 0.05, values)
     family = first.admit(shape, one_sided=False)

@@ -2171,6 +2171,27 @@
       "responses": [
         {"key": "yield", "method": "yield:v1", "unit": "1", "basis": "g/g", "expected": [0.500000, 0.505051]}
       ]
+    },
+    {
+      "key": "balance-bounded-specific-rate",
+      "kind": "balance",
+      "responses": [
+        {"key": "fitted", "method": "specific_rate:v1", "unit": "pg/cell/day", "expected": [928.571429, 961.904762]}
+      ]
+    },
+    {
+      "key": "balance-bounded-mean-specific-rate",
+      "kind": "balance",
+      "responses": [
+        {"key": "mean", "method": "mean_specific_rate:v1", "unit": "pmol/cell/day", "expected": [6.044144, 6.167494]}
+      ]
+    },
+    {
+      "key": "balance-interior-mean-specific-rate",
+      "kind": "balance",
+      "responses": [
+        {"key": "mean", "method": "mean_specific_rate:v1", "unit": "pmol/cell/day", "expected": 4.304659}
+      ]
     }
   ]
 }

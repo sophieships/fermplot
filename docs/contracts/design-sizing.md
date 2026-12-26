@@ -86,7 +86,13 @@ independent of the normal contrast estimate. The test level is 5%.
 
 Check every single-row loss, including centers, with the original coding.
 Use the [Planner variance update](design-planner.md#sheets-and-order)
-and its rank threshold. At fixed remaining degrees of freedom the largest
+and its rank rule, including the refits near the cutoff. Version 2 takes both from
+the singular value decomposition of the design matrix. Version 1 used the
+inverse of XᵀX.
+This can change a recorded loss score and its digest even when the count
+stays the same. History retains the version and scores used at adoption.
+
+At fixed remaining degrees of freedom the largest
 standard error gives the lowest probability for all three goals. For
 equivalence both distances m ± δ are positive, so increasing e decreases
 both conditional normal arguments. Lower the residual degrees of freedom
@@ -102,7 +108,7 @@ informative loss adjustment applies.
 
 ## Search scope
 
-Version 1 sweeps integer counts through the smaller of 128 and
+Version 2 sweeps integer counts through the smaller of 128 and
 `capacity − reserve`. At each count try eligible layouts in response order,
 starting at their `base_count`. Keep the first qualifying sheet for each
 question. `intact` requires every SD scenario on that sheet to pass.

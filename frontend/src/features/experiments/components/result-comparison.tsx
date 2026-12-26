@@ -22,6 +22,7 @@ import { humanizeCode } from '@/lib/status';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { UuidSchema } from '@/lib/validation/common.schema';
 import { percent } from '../lib/effects-display';
+import { intervalFormatter } from '../lib/printed-comparisons';
 import { EffectsView } from './results-effects';
 import { ReviewRuns } from './review-runs';
 
@@ -85,12 +86,12 @@ function effectsIndex(effects: ResponseEffects | null, versions: Record<string, 
 function changedValue<T>(
   saved: Map<string, T | null>,
   current: Map<string, T | null>,
-  value: (row: T) => number | null
+  value: (row: T) => number | null,
+  print = (row: T) => formatMeasurementValue(value(row))
 ) {
   for (const [key, row] of saved) {
     const match = current.get(key);
-    if (row && match && formatMeasurementValue(value(row)) !== formatMeasurementValue(value(match)))
-      return true;
+    if (row && match && value(row) !== value(match) && print(row) !== print(match)) return true;
   }
   return false;
 }
@@ -103,8 +104,8 @@ function DraftNote({ note, review }: { note: Note; review: ResultReview }) {
   function citationText(part: Citation) {
     const key = treatmentKey(note.factor_version_ids, part.levels);
     if (review.whole_current || !key) return 'Unresolved';
-    const value =
-      part.request === 'means' ? means.get(key)?.[part.field] : estimates.get(key)?.[part.field];
+    const estimate = part.request === 'means' ? null : estimates.get(key);
+    const value = part.request === 'means' ? means.get(key)?.[part.field] : estimate?.[part.field];
     if (value == null) return 'Unresolved';
     const unit =
       part.field === 'units' || part.field === 'eligible_count'
@@ -112,7 +113,7 @@ function DraftNote({ note, review }: { note: Note; review: ResultReview }) {
         : part.request === 'means'
           ? kpi?.unit_symbol
           : effects?.output_unit?.symbol;
-    return formatMeasurement(value, unit);
+    return (estimate ? intervalFormatter(estimate) : formatMeasurement)(value, unit);
   }
 
   return (
@@ -209,18 +210,23 @@ function treatmentRows(kpi: Kpi | null, effects: ResponseEffects | null) {
       method: kpi ? KPI_STATISTIC_LABELS[kpi.statistic] : '',
       label: row.levels.map((l) => l.factor_name + ' ' + l.level).join(' · '),
       value: row.value,
+      format: formatMeasurement,
       unit: kpi && kpiUnit(kpi),
       count: countLabel(row.eligible_count, 'run'),
       interval: null,
     })),
-    ...(fit?.cells ?? []).map((row) => ({
-      method: 'Effects',
-      label: row.levels.map((level, i) => factors[i] + ' ' + level).join(' · ') || 'Model center',
-      value: row.estimate,
-      unit: effects?.output_unit?.symbol,
-      count: row.run ? countLabel(row.units, 'unit') : 'Predicted',
-      interval: `${interval} · ${formatMeasurementValue(row.low)} to ${formatMeasurementValue(row.high)}`,
-    })),
+    ...(fit?.cells ?? []).map((row) => {
+      const format = intervalFormatter(row);
+      return {
+        method: 'Effects',
+        label: row.levels.map((level, i) => factors[i] + ' ' + level).join(' · ') || 'Model center',
+        value: row.estimate,
+        format,
+        unit: effects?.output_unit?.symbol,
+        count: row.run ? countLabel(row.units, 'unit') : 'Predicted',
+        interval: `${interval} · ${format(row.low)} to ${format(row.high)}`,
+      };
+    }),
   ];
 }
 
@@ -270,7 +276,7 @@ function Results({ kpi, effects, title }: ResultProps) {
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">{row.method}</TableCell>
                 <TableCell className="font-mono font-medium" title={String(row.value ?? '')}>
-                  {formatMeasurement(row.value, row.unit)}
+                  {row.format(row.value, row.unit)}
                   {row.interval && (
                     <div className="text-muted-foreground font-sans text-xs whitespace-normal sm:hidden">
                       {row.interval}
@@ -337,7 +343,8 @@ export default function ResultComparison({
         changedValue(
           effectsIndex(savedEffects, savedVersions),
           effectsIndex(effects, review.effects_factor_version_ids),
-          (row) => row.estimate
+          (row) => row.estimate,
+          (row) => intervalFormatter(row)(row.estimate)
         )));
   return (
     <div className="min-w-0 space-y-5 text-sm wrap-anywhere">

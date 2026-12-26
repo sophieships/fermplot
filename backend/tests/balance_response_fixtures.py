@@ -17,7 +17,7 @@ from tests.response_fixtures import (
     claim_response,
     publish_claimed_response,
 )
-from tests.retained_balance_fixtures import _online, _probe, _upload
+from tests.retained_balance_fixtures import _declare_probe, _online, _probe, _upload
 from tests.retained_execution_fixtures import SyntheticAttemptGuard
 from tests.unit_resolution_support import keyed
 
@@ -74,13 +74,17 @@ def _prepare_version(lab, version, plan):
 def jobs_lab(lab, guarded_database):
     lab.database_url = guarded_database.database_url
     lab.root = f"/api/experiments/{lab.experiment}"
+    _review_metrics(lab, ethanol_conc="g/L", dry_cell_weight="g/L")
+    return lab
+
+
+def _review_metrics(lab, **units):
     with Session(lab.fixture.engine) as db, db.begin():
-        for code in ("ethanol_conc", "dry_cell_weight"):
+        for code, unit in units.items():
             metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
-            metric.default_unit_id = lab.units["g/L"]
+            metric.default_unit_id = lab.units[unit]
             metric.is_reviewed = True
             lab.metrics[code] = (metric.id, metric.default_unit_id)
-    return lab
 
 
 def _write(lab, method, path, status, **body):
@@ -93,14 +97,14 @@ def _inoculate(lab):
     _write(lab, "POST", "/events", 201, event_type="inoculation", event_ts_utc=ORIGIN)
 
 
-def _assays(lab, rows, *codes, draw=False):
+def _assays(lab, rows, *codes, draw=False, unit="g/L"):
     headers = ["Sample", "Time (h)"]
     roles = [SAMPLE_CODE, HOURS]
     if draw:
         headers.append("Draw")
         roles.append({"role": "sample_volume", "unit": "L"})
     headers.extend(codes)
-    roles.extend(analyte(code, "g/L") for code in codes)
+    roles.extend(analyte(code, unit) for code in codes)
     _upload(
         lab,
         "assays.csv",
@@ -261,6 +265,34 @@ def _amount_growth(lab):
     )
     growth["calculation"]["parameters"]["max_bracket_gap_hours"] = 2
     return growth
+
+
+def _cell_consumption(
+    lab,
+    method,
+    substrate,
+    *,
+    readings=((0, 5), (24, "<0.2"), (48, "<0.1")),
+    unit="g/L",
+    end_volume=1,
+    end_hours=48,
+):
+    _review_metrics(lab, viable_cell_density="cells/mL", **{substrate: "g/L"})
+    _online(
+        lab,
+        "viable-cells.csv",
+        f"0,1,1000000\n24,1,2000000\n{end_hours},{end_volume},4000000\n",
+        {"Volume": ("vessel_volume", "L"), "Viable cells": ("viable_cell_density", "cells/mL")},
+    )
+    _declare_probe(lab)
+    rows = "".join(f"S{time},{time},{value}\n" for time, value in readings)
+    _assays(lab, rows, substrate, unit=unit)
+    spec = balance_spec(
+        method, species=lab.metrics[substrate][0], biomass=lab.metrics["viable_cell_density"][0]
+    )
+    spec["inputs"]["biomass"]["source_kind"] = "measurements"
+    spec["calculation"]["parameters"].update(direction="consumption", max_bracket_gap_hours=24)
+    return spec
 
 
 def _fed_yield(lab):

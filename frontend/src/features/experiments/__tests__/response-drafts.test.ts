@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ScalarResponseDefinition as ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { compareDecimal } from '@/lib/compare-decimal';
 import {
   type ScientificSpecV1,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
-import { compareDecimal, moveDraft, prepareResponses, responseDraft } from '../lib/response-drafts';
+import { moveDraft, prepareResponses, responseDraft } from '../lib/response-drafts';
 import { buildSpec, specDraft } from '../lib/response-spec-drafts';
 
 const metric = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -269,6 +270,11 @@ describe('response drafts', () => {
     expect(compareDecimal('0.1', '0.10')).toBe(0);
     expect(compareDecimal('9007199254740993', '9007199254740992')).toBe(1);
     expect(compareDecimal('-1e2', '5')).toBe(-1);
+    expect(compareDecimal('-1.5', '-1.25')).toBe(-1);
+    expect(compareDecimal('-0.0', '0')).toBe(0);
+    expect(compareDecimal('39.9996', '1e999999999')).toBe(-1);
+    expect(compareDecimal('1e9007199254740993', '5e9007199254740992')).toBe(1);
+    expect(compareDecimal('39.9996', '1e-999999999')).toBe(1);
     const original = definition();
     const range = {
       ...responseDraft(original),

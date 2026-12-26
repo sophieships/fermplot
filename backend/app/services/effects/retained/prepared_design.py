@@ -19,7 +19,7 @@ from app.services.prepared_matrix_values import FactorLevel, treatment_level
 from app.services.study_summary import cohort_exclusion
 
 type PlannedLevels = tuple[tuple[str, FactorLevel], ...]
-type UnitShape = tuple[str | None, tuple[FactorLevel, ...] | None]
+type UnitShape = tuple[str | None, str | None, tuple[FactorLevel, ...] | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +70,7 @@ class EffectsRunSetting:
 
     @property
     def shape(self) -> UnitShape:
-        """Return the block and exact levels a preparation must share."""
+        """Return the block, whole plot and exact levels a preparation must share."""
         return _shape(self.unit, self.conditions)
 
 
@@ -121,7 +121,7 @@ def _replicate_group(unit: PreparedUnit) -> str | None:
 
 def _shape(unit: PreparedUnit, levels: PlannedLevels | None) -> UnitShape:
     point = tuple(identity for _, identity in levels) if levels is not None else None
-    return unit.block_label, point
+    return unit.block_label, unit.whole_plot_label, point
 
 
 def prepare_effects_design(

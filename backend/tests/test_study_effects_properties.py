@@ -117,6 +117,7 @@ def test_factor_units_and_order_preserve_term_tests_and_interior_stationary_opti
         model=changed.model,
         objective=objective,
     )[()]
+    assert optimum is not None
     assert optimum["prediction"]["estimate"] == pytest.approx(5, abs=1e-11)
     for name, center, step, t in zip(_FACTORS, centers, steps, target, strict=True):
         assert optimum["coded"][name] == pytest.approx(t, abs=1e-11)

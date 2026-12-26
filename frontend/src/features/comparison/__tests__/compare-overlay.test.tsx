@@ -45,6 +45,11 @@ function plottedNames() {
 }
 
 describe('CompareOverlay metric picker (#895)', () => {
+  it('identifies which axis is too wide even without the canvas labels', () => {
+    renderOverlay([PANELS[0], { ...PANELS[1], yDomain: [-1e308, 1e308] }]);
+    expect(screen.getByRole('img')).toHaveAccessibleName(/Right axis range too wide to draw/);
+  });
+
   it('states the limit and names the metrics it leaves out', () => {
     renderOverlay();
 

@@ -271,6 +271,121 @@ def _history(settings, blocks, *, lost=(), centers=()):
     return PlanningSnapshot(len(rows), rows, "raw")
 
 
+def _followup(high, prior, count, **overrides):
+    axes = [PlannerFactor(factor_id=i, low="0", high=high, step="1") for i in IDS[: len(prior[0])]]
+    request = _request(len(axes), count, **overrides).model_copy(update={"factors": axes})
+    rows = tuple(
+        PlanningRow(
+            unit_id=UUID(int=i),
+            values=tuple(map(Decimal, values)),
+            block="",
+            center=False,
+            pending=False,
+            missing=False,
+            result_id=UUID(int=i + 10),
+        )
+        for i, values in enumerate(prior, 1)
+    )
+    preview = compare_designs(request, "v1", PlanningSnapshot(len(rows), rows, "raw"))
+    return next(item for item in preview.proposals if item.key == "targeted")
+
+
+@pytest.mark.parametrize(
+    ("high", "prior", "error"),
+    [
+        # Two runs give a slope variance of 2 over the squared distance between their codes.
+        ("1000", [("999",)], 2**0.5 / 1.998),
+        # The line through the original runs almost reaches the corner (0, 20).
+        ("20", [("6", "13"), ("13", "5")], 1.1419115721),
+    ],
+)
+def test_saturated_followup_ignores_rounding_that_hides_a_certain_rank_loss(high, prior, error):
+    metrics = _followup(high, prior, 1).metrics
+    assert metrics.standard_error == pytest.approx(error)
+    assert not metrics.worst_loss_full_rank
+
+
+@pytest.mark.parametrize("high", [10**3, 10**6, 10**8, 10**10, 10**13])
+@pytest.mark.parametrize(
+    ("gaps", "additions", "centers", "block", "retained"),
+    [
+        # Two copies of one setting need the new run for a slope.
+        ((1, 1), "L", 0, None, False),
+        ((1, 1), "LL", 0, None, True),
+        ((1, 1), "L", 1, None, True),
+        # Losing either run of a new block leaves its shift confounded with the slope.
+        ((1, 1), "LH", 0, "B", False),
+        # Neighboring settings still separate the slope from the mean, however imprecisely.
+        ((0, 1), "L", 0, None, True),
+        ((0, 1), "LH", 0, "B", True),
+    ],
+)
+def test_followup_far_from_clustered_runs_at_any_spacing(
+    high, gaps, additions, centers, block, retained
+):
+    prior = [high - gap for gap in gaps]
+    sheet = _followup(
+        str(high),
+        [(str(value),) for value in prior],
+        len(additions) + centers,
+        centers=centers,
+        block_label=block,
+    )
+    chosen = [int(value) for run in sheet.runs for value in run.settings.values()]
+    ends = {"L": 0, "H": high}
+    assert sorted(chosen) == sorted([ends[end] for end in additions] + [high // 2] * centers)
+    # A slope variance is the inverse sum of squared codes about each block mean.
+    groups = [prior, chosen] if block else [prior + chosen]
+    squares = sum(
+        (Fraction(2 * value, high) - Fraction(2 * sum(group), high * len(group))) ** 2
+        for group in groups
+        for value in group
+    )
+    assert sheet.metrics.standard_error == pytest.approx(float(squares) ** -0.5)
+    assert sheet.metrics.worst_loss_full_rank is retained
+
+
+@pytest.mark.parametrize(
+    ("high", "prior", "error"),
+    [
+        # Whole-number settings whose six original runs barely support five slopes.
+        (
+            640,
+            [
+                (0, 0, 0, 0, 0),
+                (0, 0, 0, 0, 1),
+                (0, 0, 0, 1, 640),
+                (0, 0, 1, 640, 0),
+                (0, 1, 640, 0, 0),
+                (1, 640, 0, 0, 0),
+            ],
+            0.6125,
+        ),
+        (45 * 10**13, [(45 * 10**13 - 1,), (45 * 10**13,)], (3 / 8) ** 0.5),
+        # Many repeats raise the rank cutoff for the whole design.
+        (10**13, [(10**13 - 1,), *[(10**13,)] * 53], (55 / 216) ** 0.5),
+    ],
+)
+def test_one_added_run_is_chosen_for_precision_as_every_choice_shares_its_loss(high, prior, error):
+    settings = [tuple(map(str, values)) for values in prior]
+    metrics = _followup(str(high), settings, 1).metrics
+    assert metrics.standard_error == pytest.approx(error, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    ("high", "prior"),
+    [
+        (12 * 10**6, [(0, 0), (0, 1), (1, 12 * 10**6)]),
+        (19 * 10**13, [(19 * 10**13 - 1,), (19 * 10**13,)]),
+    ],
+)
+def test_blocked_followup_keeps_a_precise_pair_whose_losses_only_just_retain_rank(high, prior):
+    sheet = _followup(str(high), [tuple(map(str, row)) for row in prior], 2, block_label="B")
+    assert sorted(int(run.settings[IDS[0]]) for run in sheet.runs) == [0, high]
+    assert sheet.metrics.standard_error == pytest.approx(0.5**0.5)
+    assert sheet.metrics.worst_loss_full_rank
+
+
 def test_followup_capacity_includes_prior_commitments_and_reserve():
     request = _request(1, 2, capacity=4, reserve=1)
     with pytest.raises(Refusal, match="capacity"):

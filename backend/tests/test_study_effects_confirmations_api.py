@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run, Unit
 from tests.analysis_plan_fixtures import (
+    add_other_response,
     effects_artifact_spec,
     refresh_effects_reference,
     set_retained_peak,
@@ -71,6 +72,7 @@ def _confirm(study, root, rows, *, block=None, replicate_group=None, replicate_k
                 for unit in units
                 if unit["position"] >= start
                 for factor, value in zip(factors, rows[unit["position"] - start][0], strict=True)
+                if value is not None
             ]
         },
     )
@@ -290,6 +292,74 @@ def test_confirmations_compare_each_block_and_keep_stale_and_missing_evidence(
     assert missing["fit"]["confirmations"] == stale["fit"]["confirmations"]
 
 
+@pytest.mark.usefixtures("enable_effects_artifacts")
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_only_a_compared_runs_result_changes_the_digest_and_saved_effects(study, scalar_fixture):
+    refresh_effects_reference(study, "F")
+    compared, incomplete = _confirm(
+        study,
+        scalar_fixture.root,
+        [(("3.1", "1.5", "6.05"), 6.5), (("3.1", "1.5", None), 6.5)],
+    )
+    saved = study.effects()
+    [group] = saved["fit"]["confirmations"]
+    assert [run["run_id"] for run in group["runs"]] == [str(compared)]
+    artifact = _created_artifact(study, effects_artifact_spec(study))
+
+    def recalculate(run_id):
+        with Session(study.engine) as db, db.begin():
+            set_retained_peak(db, run_id, 6.4)
+            db.get_one(Run, run_id).data_revision += 1
+        study.refresh([run_id])
+        return study.effects()["inputs_digest"], _head(study, artifact)["freshness"]
+
+    digest, freshness = recalculate(incomplete)
+    assert digest == saved["inputs_digest"]
+    assert freshness["data_state"] == "fresh"
+
+    digest, freshness = recalculate(compared)
+    assert digest != saved["inputs_digest"]
+    assert "result_changed" in freshness["reasons"]
+
+
+@pytest.mark.usefixtures("enable_effects_artifacts")
+@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+def test_a_confirmation_result_never_supplies_a_candidate_limits_unit(study, scalar_fixture):
+    spec = effects_artifact_spec(study)
+    other = add_other_response(study, study.experiment_id, primary=False)
+    revised = _revise(
+        study.client,
+        study.experiment_id,
+        {**EMPTY, "response_limits": [{"response_id": other, "upper": 8}]},
+    )
+    assert revised.status_code == 200, revised.text
+    refresh_effects_reference(study, "F")
+    [confirmation] = _confirm(study, scalar_fixture.root, [(("3.1", "1.5", "6.05"), 6.5)])
+
+    def read():
+        result = study.client.get(
+            study.root + "/effects", params={"response_ids": spec["response_id"]}
+        )
+        assert result.status_code == 200, result.text
+        [response] = result.json()["responses"]
+        [candidate] = response["fit"]["candidates"]
+        return response, candidate["limits"][0]["unit"]
+
+    saved, unit = read()
+    assert unit is None
+    artifact = _created_artifact(study, spec)
+
+    study.refresh([confirmation], "Other response")
+    assert read() == (saved, None)
+    assert _head(study, artifact)["freshness"]["data_state"] == "fresh"
+
+    study.refresh(study.run_ids[:1], "Other response")
+    changed, unit = read()
+    assert unit == changed["output_unit"]["symbol"]
+    assert changed["inputs_digest"] != saved["inputs_digest"]
+    assert _head(study, artifact)["freshness"]["reasons"] == ["result_changed"]
+
+
 @pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
 def test_confirmation_with_a_different_factor_unit_has_no_prediction(study, scalar_fixture):
     refresh_effects_reference(study, "F")
@@ -345,7 +415,7 @@ def test_unspecified_confirmation_runs_have_no_independent_unit_count(study, sca
     assert group["reason"] == "undeclared_replicates"
 
 
-@pytest.mark.parametrize("conflict", ["settings", "blocks", "fit"])
+@pytest.mark.parametrize("conflict", ["settings", "blocks", "whole plots", "fit"])
 def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, conflict):
     study.refresh(study.run_ids)
     preparation = "Same preparation"
@@ -366,14 +436,16 @@ def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, con
         [(("2",), 4), (("10" if conflict == "settings" else "2",), 3)],
         replicate_group=preparation,
     )
-    if conflict == "blocks":
+    if conflict in ("blocks", "whole plots"):
+        field = "block_label" if conflict == "blocks" else "whole_plot_label"
+        shared = study.effects()
+        assert [group["reason"] for group in shared["fit"]["confirmations"]] == [None]
         units = study.client.get(study.root + "/design-units").json()["units"]
-        study.write(
-            "PUT", "/design-units", {"units": [{"id": units[-1]["id"], "block_label": "late"}]}
-        )
+        study.write("PUT", "/design-units", {"units": [{"id": units[-1]["id"], field: "late"}]})
+        assert study.effects()["inputs_digest"] != shared["inputs_digest"]
 
     groups = study.effects()["fit"]["confirmations"]
-    assert len(groups) == (1 if conflict == "fit" else 2)
+    assert len(groups) == (1 if conflict in ("whole plots", "fit") else 2)
     for group in groups:
         if group["block"] == "late":
             assert group["prediction"] is None

@@ -1,9 +1,9 @@
-import type { FactorUnitLabels } from '@/features/experiments/lib/factor-unit-label';
 import {
   conditionText,
+  type FactorUnitLabels,
   levelKey,
   levelOrder,
-} from '@/features/experiments/lib/summary-plot-option';
+} from '@/features/experiments/lib/factor-unit-label';
 import type { Condition } from '@/lib/api/endpoints/experiment-design';
 import type { SummaryPlotCondition } from '@/lib/api/endpoints/study-results';
 import type { RunCondition } from '@/lib/run-styles';
