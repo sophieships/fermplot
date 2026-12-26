@@ -58,7 +58,14 @@ export function formatMeasurementBounds(lower: number | null, upper: number | nu
   const formatted = () =>
     [lower, upper].map((bound) => (bound === null ? null : formatNumber(bound, precision, true)));
   let labels = formatted();
-  while (lower !== upper && labels[0] === labels[1] && precision < ROUND_TRIP_FIGURES) {
+  // Compared as numbers: `1.0e-3` and `0.001000` are one bound in two notations.
+  while (
+    lower !== null &&
+    upper !== null &&
+    lower !== upper &&
+    Number(labels[0]) === Number(labels[1]) &&
+    precision < ROUND_TRIP_FIGURES
+  ) {
     precision += 1;
     labels = formatted();
   }

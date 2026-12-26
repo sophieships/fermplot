@@ -4,6 +4,7 @@ import {
   formatColumnValue,
   formatElapsedHours,
   formatMeasurement,
+  formatMeasurementBounds,
   formatMeasurementValue,
   NO_VALUE,
 } from '../format-measurement';
@@ -60,6 +61,22 @@ describe('formatMeasurement', () => {
 
   it('does not put a unit on a missing value', () => {
     expect(formatMeasurement(null, 'g/L')).toBe(NO_VALUE);
+  });
+});
+
+describe('formatMeasurementBounds', () => {
+  it.each([
+    [0.0009999999, 0.0010000001, ['9.999999e-4', '0.001000000']],
+    [-0.0010000001, -0.0009999999, ['-0.001000000', '-9.999999e-4']],
+    [999999.96, 1000000.04, ['999999.96', '1.0e6']],
+    [1.00001, 1.00002, ['1.00001', '1.00002']],
+    [0.001, 0.002, ['0.001000', '0.002000']],
+    [5, 5, ['5.000', '5.000']],
+    [Number.MIN_VALUE, 2 * Number.MIN_VALUE, ['4.941e-324', '9.881e-324']],
+    [null, 0, [null, '0']],
+    [0.5, null, ['0.5000', null]],
+  ])('prints %p and %p as different numbers unless they are one', (lower, upper, printed) => {
+    expect(formatMeasurementBounds(lower, upper)).toEqual(printed);
   });
 });
 
