@@ -209,6 +209,12 @@ class EffectsOLS:
         value = self.centered_estimate(row) + float(row[0]) * self.origin
         return value, self.standard_error(row)
 
+    def recording_error(self, row: np.ndarray) -> float:
+        """Bound the error in a contrast from storing recorded decimals in binary64."""
+        weights = np.abs(self.x @ (self.r_inv @ (self.r_inv.T @ row)))
+        spacing = np.spacing(1.0 if self.log_scale else np.abs(self.y + self.origin))
+        return float(np.sum(weights * spacing))
+
     def prediction_leverage(self, row: np.ndarray) -> float:
         """Return the leverage of a prediction row."""
         weights = row @ self.r_inv

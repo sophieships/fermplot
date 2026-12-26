@@ -528,3 +528,86 @@ def test_equivalence_matches_the_reference(name):
     )
     assert result.p_value == pytest.approx(expected["p"], rel=1e-8, abs=1e-12)
     assert result.verdict == expected["verdict"].replace(" ", "_")
+
+
+def _equivalence(units, margins, scale=Scale.RAW, *, factor="A", strata=None, reverse=False):
+    names = ("ratio_low", "ratio_high") if scale is Scale.LOG else ("low", "high")
+    reference, level = ("hi", "lo") if reverse else ("lo", "hi")
+    target = AnalysisPlanEquivalenceTarget(
+        response_id="00000000-0000-4000-8000-000000000001",
+        factor_id="00000000-0000-4000-8000-000000000002",
+        level=level,
+        reference_level=reference,
+        **dict(zip(names, margins, strict=True)),
+    )
+    design = StudyEffectsDesign(
+        units, tuple(units[0].levels), "main_effects", numeric_factors=(), factor_strata=strata
+    )
+    result = fit_effects_design(
+        design,
+        [unit.responses for unit in design.units],
+        scale,
+        test_level=0.05,
+        power=0.8,
+        max_cells=None,
+        declared_numeric=(),
+        equivalence=[EquivalenceContrast(target, factor, False)],
+    )
+    assert isinstance(result, StudyEffects), result
+    return result.equivalence[0].result
+
+
+def _pairs(*pairs, blocked):
+    return [
+        StudyUnit(f"{index}-{level}", str(index) if blocked else None, {"A": level}, [value], True)
+        for index, pair in enumerate(pairs)
+        for level, value in zip(("lo", "hi"), pair, strict=True)
+    ]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    ("pairs", "blocked", "scale", "margins"),
+    [
+        (((7.0, 7.1),) * 2, False, Scale.RAW, (-0.1, 0.1)),
+        (((3.0, 3.1),) * 2, False, Scale.RAW, (-0.1, 0.1)),
+        (((0.0, 0.1),) * 2, False, Scale.RAW, (-0.1, 0.1)),
+        (((1.1, 1.2), (1.2, 1.3)), True, Scale.RAW, (-0.1, 0.1)),
+        (((900.1, 900.2), (900.2, 900.3)), True, Scale.RAW, (-0.1, 0.1)),
+        (((10, 11),) * 2, False, Scale.LOG, (1 / 1.1, 1.1)),
+        (((10, 12),) * 2, False, Scale.LOG, (1 / 1.2, 1.2)),
+    ],
+)
+def test_recorded_change_equal_to_a_margin_is_not_equivalent(
+    pairs, blocked, scale, margins, reverse
+):
+    result = _equivalence(_pairs(*pairs, blocked=blocked), margins, scale, reverse=reverse)
+    assert (result.verdict, result.p_value) == ("not_shown_equivalent", 0.5)
+
+
+@pytest.mark.parametrize(
+    ("high", "verdict", "p"),
+    [(7.09, "equivalent", 0), (7.0999, "equivalent", 0), (7.1001, "not_shown_equivalent", 1)],
+)
+def test_recorded_change_beside_a_margin_keeps_its_side(high, verdict, p):
+    result = _equivalence(_pairs((7.0, high), (7.0, high), blocked=False), (-0.1, 0.1))
+    assert (result.verdict, result.p_value) == (verdict, p)
+
+
+@pytest.mark.parametrize("factor", ["A", "B"])
+def test_split_plot_change_equal_to_a_margin_is_not_equivalent(factor):
+    changes = {"A": (0.1, 0.4), "B": (0.4, 0.1)}[factor]
+    units = [
+        StudyUnit(
+            f"{plot}-{a}-{b}",
+            None,
+            {"A": a, "B": b},
+            [round(7 + changes[0] * (a == "hi") + changes[1] * (b == "hi"), 1)],
+            True,
+            whole_plot_label=f"{plot}-{a}",
+        )
+        for plot, a, b in product("12", ("lo", "hi"), ("lo", "hi"))
+    ]
+    strata = {"A": "whole_plot", "B": "sub_plot"}
+    result = _equivalence(units, (-0.1, 0.1), factor=factor, strata=strata)
+    assert (result.verdict, result.p_value) == ("not_shown_equivalent", 0.5)

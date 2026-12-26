@@ -363,6 +363,14 @@ class EquivalenceContrast:
     after_results: bool
 
 
+def _touches(fit: EffectsOLS, contrast: np.ndarray, estimate: float, bound: float) -> bool:
+    """Return whether the recorded decimals could put an exact estimate on a bound."""
+    error = fit.recording_error(contrast) + math.ulp(bound)
+    if fit.log_scale:
+        error += math.ulp(1.0)
+    return abs(estimate - bound) <= error
+
+
 def _tost(
     fit: EffectsOLS, contrast: np.ndarray, target: AnalysisPlanEquivalenceTarget
 ) -> EffectsEquivalenceResult:
@@ -375,11 +383,13 @@ def _tost(
     estimate, se = fit.estimate(contrast)
     width = float(t.isf(fit.test_level, fit.df)) * se
     low, high = estimate - width, estimate + width
-    equivalent = lower < low and high < upper
+    # Without residual spread, storing 7.1 - 7.0 just under 0.1 would pass a 0.1 margin.
+    on_bound = not se and any(_touches(fit, contrast, estimate, bound) for bound in (lower, upper))
+    equivalent = lower < low and high < upper and not on_bound
     if se:
         p = float(t.cdf(max(lower - estimate, estimate - upper) / se, fit.df))
     else:
-        p = 0.0 if equivalent else 0.5 if estimate in (lower, upper) else 1.0
+        p = 0.5 if on_bound else 0.0 if equivalent else 1.0
     return EffectsEquivalenceResult(
         interval_level=1 - 2 * fit.test_level,
         estimate=fit.back(estimate),

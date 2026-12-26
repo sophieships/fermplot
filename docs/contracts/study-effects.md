@@ -27,7 +27,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 38 and split-plot version 37 fit differences from a common reference. On the raw scale use the point in the range of contributing readings closest to zero, so subtracting a large reading cannot erase variation among small ones. Take differences before averaging grouped runs. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 39 and split-plot version 38 fit differences from a common reference. On the raw scale use the point in the range of contributing readings closest to zero, so subtracting a large reading cannot erase variation among small ones. Take differences before averaging grouped runs. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 On the log scale take natural logarithms of the represented readings and average within each unit at 50 decimal digits of precision. Round unit means to 40 fractional places to discard guard digits. Subtract the point in the range of these means closest to zero before converting differences to binary64. For example, readings 2 and 8 in one unit give the same fitted input as a single 4, even when both appear together in an otherwise constant fit.
 
@@ -139,7 +139,13 @@ Detection threshold is `c · SE`; an effect is **Detected** when `|estimate| > c
 
 ### Equivalence within a declared margin (TOST)
 
-For each declared [equivalence target](analysis-plan.md), `tost_interval:v1` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+For each declared [equivalence target](analysis-plan.md), `tost_interval:v2` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+
+When the standard error is zero, recorded decimals decide contact with a bound. Binary64 stores 7.1 − 7.0 just below 0.1 and 3.1 − 3.0 just above it, so comparing stored values would give opposite verdicts for the same recorded change and margin. Count the estimate as on a bound when they differ by at most `Σᵢ |wᵢ| ulp(yᵢ) + ulp(bound)`, where `wᵢ` are the contrast's weights on the unit responses. On the log scale use ε for each `ulp(yᵢ)` and add ε for the ratio bound.
+
+Contact gives `not_shown_equivalent` with `p = 0.5`, the value of the one-sided test at its bound. This is a numerical reporting convention. It does not apply when the standard error is positive.
+
+*Reference cases.* With a margin of ±0.1 and identical replicates, 7.0 to 7.1, 0 to 0.1 and 3.0 to 3.1 all give `p = 0.5`. So do blocks (1.1, 1.2) and (1.2, 1.3), and a ratio of 11 to 10 against bounds of 0.9 and 1.1. A change from 7.0 to 7.09 is `equivalent`.
 
 ## Response surfaces, predictions, and confirmation runs
 
