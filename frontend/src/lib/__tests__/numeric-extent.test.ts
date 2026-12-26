@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { alignedNiceExtent, niceExtent, numericExtent } from '../numeric-extent';
+import { formatTickValue } from '../format-measurement';
+import {
+  alignedNiceExtent,
+  axisTicks,
+  type NiceAxisExtent,
+  niceExtent,
+  numericExtent,
+} from '../numeric-extent';
 
 describe('numericExtent', () => {
   it('returns the smallest and the largest, whatever order they arrive in', () => {
@@ -54,5 +61,69 @@ describe('alignedNiceExtent', () => {
   it('fits the data into the number of steps the other axis has', () => {
     expect(alignedNiceExtent([27, 39], 2)).toEqual({ min: 20, max: 40, interval: 10 });
     expect(alignedNiceExtent([27, 39], 5)).toEqual({ min: 25, max: 50, interval: 5 });
+  });
+
+  it('ends on whole steps, without the noise that adding steps to the minimum leaves', () => {
+    expect(alignedNiceExtent([-2.449e-8, -1.135788e-8], 6)).toEqual({
+      min: -2.5e-8,
+      max: 5e-9,
+      interval: 5e-9,
+    });
+  });
+
+  it('spans zero on the steps of an axis whose values nearly coincide', () => {
+    const narrow = niceExtent([1.000000000005, 1.00000000000501], 4);
+    const intervals = axisTicks(narrow!).length - 1;
+
+    expect(intervals).toBe(2);
+    expect(alignedNiceExtent([-1, 1], intervals)).toEqual({ min: -2, max: 2, interval: 2 });
+  });
+
+  // One round step holds only one sign, so no width of it ever covers these.
+  it('returns equal steps over the data when no round step fits', () => {
+    expect(alignedNiceExtent([-1, 1], 1)).toEqual({ min: -1, max: 1.1, interval: 2.1 });
+  });
+});
+
+describe('extents at the ends of the number range', () => {
+  const { MAX_VALUE, MIN_VALUE } = Number;
+  const extents: [number, number][] = [
+    [0, 0],
+    [0, MIN_VALUE],
+    [MIN_VALUE, MIN_VALUE],
+    [-MIN_VALUE, MIN_VALUE],
+    [-1e-322, 3e-322],
+    [1e-310, 1.0000000000001e-310],
+    [0, MAX_VALUE],
+    [MAX_VALUE, MAX_VALUE],
+    [-MAX_VALUE, -MAX_VALUE],
+    [-MAX_VALUE, MAX_VALUE],
+    [-1e308, 1.7e308],
+  ];
+
+  function expectReadable(axis: NiceAxisExtent | null, [low, high]: [number, number]) {
+    const { min, max, interval } = axis!;
+    const ticks = axisTicks(axis!);
+    expect([min, max, interval, ...ticks].every(Number.isFinite)).toBe(true);
+    expect(min).toBeLessThanOrEqual(low);
+    expect(max).toBeGreaterThanOrEqual(high);
+    expect(ticks.length).toBeGreaterThanOrEqual(3);
+    expect([ticks[0], ticks.at(-1)]).toEqual([min, max]);
+    expect(ticks.every((tick, index) => index === 0 || tick > ticks[index - 1])).toBe(true);
+    expect(new Set(ticks.map(formatTickValue)).size).toBe(ticks.length);
+    return ticks;
+  }
+
+  it('keeps the span a finite number where the data allows it', () => {
+    const { min, max } = niceExtent([-1e308, 5e307], 4)!;
+    expect(max - min).toBeLessThan(Number.POSITIVE_INFINITY);
+  });
+
+  it.each(extents)('covers %p to %p with finite, distinct ticks', (low, high) => {
+    expectReadable(niceExtent([low, high], 4), [low, high]);
+    for (const intervals of [2, 3, 4, 5, 6]) {
+      const ticks = expectReadable(alignedNiceExtent([low, high], intervals), [low, high]);
+      expect(ticks).toHaveLength(intervals + 1);
+    }
   });
 });

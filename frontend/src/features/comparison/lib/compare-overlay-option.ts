@@ -47,6 +47,7 @@ import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatTickValue } from '@/lib/format-measurement';
 import {
   alignedNiceExtent,
+  axisTicks,
   type NiceAxisExtent,
   niceExtent,
   numericExtent,
@@ -306,7 +307,7 @@ function alignedAxisExtents(axes: readonly CohortPlot[][]): (NiceAxisExtent | nu
   return unions.map((union, index) => {
     if (index === 0) return first;
     return first
-      ? alignedNiceExtent(union, Math.round((first.max - first.min) / first.interval))
+      ? alignedNiceExtent(union, axisTicks(first).length - 1)
       : niceExtent(union, OVERLAY_Y_TICKS);
   });
 }

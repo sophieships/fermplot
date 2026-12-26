@@ -527,6 +527,17 @@ describe('buildCompareOverlayOption', () => {
     });
   });
 
+  it('fits a metric that spans zero beside one whose values nearly coincide', () => {
+    const option = optionFor([
+      panel({ yDomain: [1.000000000005, 1.00000000000501] }),
+      panel({ code: 'orp', name: 'Redox', unit: 'mV', yDomain: [-1, 1] }),
+    ]);
+    const axes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis];
+
+    expect(axes[0]).toMatchObject({ min: 1.000000000005, max: 1.0000000000052, interval: 1e-13 });
+    expect(axes[1]).toMatchObject({ min: -2, max: 2, interval: 2 });
+  });
+
   it('labels closely spaced ticks on both axes whole, inside gutters that fit them', () => {
     const theme = { ...TEST_CHART_THEME, mono: "'Overlay Mono', monospace" };
     const measureText = platformApi.measureText;
