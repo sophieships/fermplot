@@ -26,6 +26,8 @@ it.each([
 });
 
 it.each([
+  [0, 0, 'Bounded at 0'],
+  [1, 1, 'Bounded at 1.000'],
   [0.50001, 0.50004, '0.50001 to 0.50004'],
   [12345.6, 23456.7, '12350 to 23460'],
 ])('formats the balance range %s to %s as %s', (lower, upper, text) => {

@@ -7,13 +7,13 @@ reduces admitted observations and turns balance refusals into no-result reasons 
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from dataclasses import replace
+from fractions import Fraction
 from typing import cast
 
 from app.db.seeds.cell_units import CELLS_PER_LITER, MILLION_CELLS_PER_MILLILITER
-from app.schemas.balance_roles import cell_biomass_role, cell_rate_unit
+from app.schemas.balance_roles import CellSpecificUnit, cell_biomass_role, cell_rate_unit
 from app.schemas.balance_specs import (
     CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
@@ -33,7 +33,7 @@ from app.services.balance.evaluator.results import (
     account_for_record,
     refused,
 )
-from app.services.balance.evaluator.specific_rates import specific_rate_scale
+from app.services.balance.evaluator.specific_rates import reduce_specific_rate
 from app.services.balance.kernel import (
     Channel,
     ReactorRecord,
@@ -46,7 +46,13 @@ from app.services.balance.kernel import (
 )
 from app.services.balance.run_facts import apply_run_facts
 from app.services.scientific_methods import Outcome, RateFit, ResolvedEventInstant
-from app.services.unit_conversion import ConversionOverflowError, normalize_value
+from app.services.unit_conversion import (
+    ConversionOverflowError,
+    conversion_coefficients,
+    normalize_value,
+)
+
+_CELL_DENSITY_SCALE, _ = conversion_coefficients(MILLION_CELLS_PER_MILLILITER, CELLS_PER_LITER)
 
 
 def _net_formation(
@@ -116,9 +122,13 @@ def _record(
     series: Mapping[str, Series],
     names: Mapping[str, str],
     count_role: str | None,
+    unit: CellSpecificUnit | None,
 ) -> ReactorRecord:
     densities: dict[str, Series] = {}
-    if count_role is not None:
+    if unit is not None:
+        assert count_role is not None
+        densities[count_role] = series[count_role]
+    elif count_role is not None:
         density = series[count_role]
         densities[count_role] = Series(
             density.times_hours,
@@ -140,7 +150,8 @@ def _record(
             for role, delivered in SPECIES_ROLES.items()
             if role in series and delivered in series
         },
-        cell_densities_per_l=densities,
+        cell_densities=densities,
+        cell_density_scale=_CELL_DENSITY_SCALE if unit is not None else Fraction(1),
     )
 
 
@@ -240,7 +251,7 @@ def evaluate_amount(
         }
     parameters = calculation.parameters
     try:
-        base_record = _record(admitted.series, names, count_role)
+        base_record = _record(admitted.series, names, count_role, unit)
     except ConversionOverflowError:
         return refused(admitted.result, Refusal(RefusalReason.OUT_OF_RANGE), count_role)
     record = apply_run_facts(
@@ -260,25 +271,25 @@ def evaluate_amount(
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_role(record, admitted.result))
     result = account_for_record(admitted.result, record)
-    species = role_species.get("species")
-    scale = specific_rate_scale(
-        unit, evaluation.species.get(species) if species is not None else None
-    )
 
     def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
         if isinstance(calculation, ProductivityCalculation):
             return reduce_productivity(evaluation, given, *admitted.bounds, calculation)
         reducer = definition.reduce
         assert reducer is not None
-        reduced = reducer(given, *admitted.bounds, parameters)
-        if isinstance(reduced, BalanceReduction) and reduced.value is not None and unit is not None:
-            value = reduced.value * scale
-            if not math.isfinite(value):
-                return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
-            return replace(reduced, value=value)
-        return reduced
+        return reducer(given, *admitted.bounds, parameters)
 
-    if admitted.censored_assays and censored_role is not None:
+    if isinstance(calculation, SpecificRateCalculation):
+        species = role_species.get("species")
+        reduced = reduce_specific_rate(
+            record,
+            *admitted.bounds,
+            calculation,
+            admitted.censored_assays,
+            unit,
+            evaluation.species.get(species) if species is not None else None,
+        )
+    elif admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
             record,
             calculation.method,
