@@ -149,7 +149,7 @@ export function ResultsSummaryPlot({
                     <th scope="row" className="max-w-64 p-2 font-normal">
                       <span className="font-medium">{datum.run.name}</span>
                       <span className="text-muted-foreground block">
-                        {pointDescription(datum, response, options, factorUnits)
+                        {pointDescription(datum, response, options, model)
                           .slice(options.second_factor_id ? 4 : 3)
                           .join(' · ')}
                       </span>

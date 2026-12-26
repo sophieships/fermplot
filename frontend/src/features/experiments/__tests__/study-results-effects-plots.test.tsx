@@ -220,6 +220,88 @@ it('shows a fitted dose curve and response surface from the retained prediction 
   expect(heatmap).toHaveTextContent('IPTG');
 });
 
+it('gives closely spaced settings and responses different axis labels', async () => {
+  const effects = plottedResponses();
+  const [dose, surface] = effects.responses;
+  const grid = (low: number, high: number) =>
+    Array.from({ length: 25 }, (_, index) => low + ((high - low) * index) / 24);
+  dose.fit!.factor_coding.Temperature = {
+    kind: 'numeric',
+    center: '1013.25',
+    half_range: '0.2',
+    unit: 'mbar',
+  };
+  dose.fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[1013.05, 1013.25, 1013.45]],
+    estimates: [2500.1, 2500.3, 2500.2],
+  };
+  surface.fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [grid(1013.05, 1013.45), grid(0, 1)],
+    estimates: Array.from({ length: 625 }, (_, index) => 3 + index / 625),
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  const labels = (element: Element) =>
+    Array.from(element.querySelectorAll('text'), (text) => text.textContent ?? '');
+  const response = labels(await chart('Fitted dose curve')).filter((text) => /^2500/.test(text));
+  expect(response).toContain('2500.2');
+  expect(new Set(response).size).toBe(response.length);
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+  const settings = labels(await chart('Fitted response surface', 'Titer (log)'));
+  for (const label of ['1013.05', '1013.15', '1013.25', '1013.35', '1013.45', '0.25', '0.75']) {
+    expect(settings).toContain(label);
+  }
+});
+
+it('tells 25 settings within two parts in 10¹¹ apart and lists the plotted numbers', async () => {
+  const effects = plottedResponses();
+  const [dose, surface] = effects.responses;
+  const settings = Array.from({ length: 25 }, (_, index) => 1 + (1.9e-11 * index) / 24);
+  dose.fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[30, 34, 37]],
+    estimates: [3, 5.12345, null],
+  };
+  surface.fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [settings, [0.1, 0.5]],
+    estimates: Array.from({ length: 50 }, (_, index) => 10.0001 + index * 1e-6),
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  await chart('Fitted dose curve');
+  await userEvent.click(panel('Titer').getByText('Plot data · Titer (g/L)'));
+  const curve = within(
+    panel('Titer').getByRole('table', { name: 'Fitted Titer by Temperature.' })
+  ).getAllByRole('row');
+  expect(curve.map((row) => row.textContent)).toEqual([
+    'Temperature (°C)Fitted value',
+    '303',
+    '345.123',
+    '37--',
+  ]);
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+  const heatmap = await chart('Fitted response surface', 'Titer (log)');
+  const axis = Array.from(heatmap.querySelectorAll('text'), (text) => text.textContent ?? '');
+  const settingLabels = axis.filter((text) => /^1(\.0{8}\d*)?$/.test(text));
+  expect(settingLabels.length).toBeGreaterThan(1);
+  expect(new Set(settingLabels).size).toBe(settingLabels.length);
+
+  await userEvent.click(panel('Titer (log)').getByText(/^Plot data/));
+  const table = within(
+    panel('Titer (log)').getByRole('table', { name: /^Heatmap of fitted Titer/ })
+  );
+  const headings = table.getAllByRole('columnheader').map((cell) => cell.textContent);
+  expect(headings).toHaveLength(26);
+  expect(new Set(headings).size).toBe(26);
+  const [first, ...others] = within(table.getByRole('row', { name: /^0.1 / })).getAllByRole('cell');
+  expect(first).toHaveTextContent(/^10\.0001$/);
+  expect(others.at(-1)).not.toHaveTextContent(/^10\.0001$/);
+});
+
 it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {
   await renderAt('/', <EffectsView effects={effectsPayload} />);
 

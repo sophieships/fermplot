@@ -1,3 +1,4 @@
+import { decimalPlaces, formatColumnValue } from '@/lib/format-measurement';
 import { numericExtent } from '@/lib/numeric-extent';
 import { readStoredJson, removeStored, writeStoredJson } from '@/lib/storage';
 import {
@@ -77,6 +78,13 @@ function decimalsIn(value: number): number {
   // Exponent notation carries no decimals a column can align on.
   if (point < 0 || text.includes('e')) return 0;
   return text.length - point - 1;
+}
+
+/** How a column prints `values`: their shared decimals, and the most any one of them needs. */
+export function columnDecimals(values: readonly number[]) {
+  const decimals = decimalsForColumn(values);
+  const places = values.map((value) => decimalPlaces(formatColumnValue(value, decimals)));
+  return { decimals, places: numericExtent(places)?.[1] ?? 0 };
 }
 
 export function decimalsForColumn(values: readonly number[]): number {

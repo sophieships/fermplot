@@ -309,6 +309,28 @@ variation. This is an upper bound when maximizing and a lower bound when
 minimizing. An unresolved or unchecked box ranked ahead of the choice,
 including an earlier tie, prevents declaring the choice optimal. Only a complete exclusion supports infeasibility.
 
+## Printed numbers
+
+Decisions use the stored values, never the printed ones. Print a value to at most four significant
+figures. Print declared limits and margins in full.
+
+Where a value stands beside a limit, margin, interval, detection threshold or test level, its printed
+digits must give the same order as the stored values: below, equal or above. If four figures change
+that order, add figures to the values involved until they agree. A value and the interval printed for
+it gain figures together. The last resort is the shortest text that reads back as the stored value.
+Values that differ never count as equal.
+
+Compare an estimate with every interval printed for it, including one-sided bounds. On the log scale
+also compare each interval end with a ratio of 1.
+
+The same rule applies to the run values, plotted points and statistics of a study summary with a
+declared range. Compare them with the range as decimals, because declared text can carry more figures
+than binary64 holds.
+
+When residual error is zero, an estimate can count as on a TOST margin although its stored value is
+just inside or outside. Print that stored value in full and state that it is on the margin at recorded
+precision. An interval of no width with p = 0.5 identifies this contact.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `model_factor_unavailable`, `split_plot_requires_all_factors`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `omitted_factor_confounded`, `comparison_family_too_large`.

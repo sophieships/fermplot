@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  comparisonFormatter,
+  formatColumnValue,
   formatElapsedHours,
   formatMeasurement,
   formatMeasurementValue,
@@ -13,6 +15,8 @@ describe('formatMeasurementValue', () => {
     [18.42, '18.42'],
     [1234.5, '1235'],
     [1e7, '1.0e7'],
+    [Number.MAX_VALUE, '1.7976931348623157e308'],
+    [-Number.MAX_VALUE, '-1.7976931348623157e308'],
     [0, '0'],
     [0.001, '0.001'],
     [999999, '1000000'],
@@ -70,5 +74,50 @@ describe('formatElapsedHours', () => {
 
   it('prints a missing time as the no-value dash', () => {
     expect(formatElapsedHours(null)).toBe(NO_VALUE);
+  });
+});
+
+describe('formatColumnValue', () => {
+  it.each([
+    [-0.49999, 0, '-0.5'],
+    [0.0123, 1, '0.01'],
+    [0, 2, '0.00'],
+    [4.1234, 1, '4.1'],
+    [999.96, 1, '1000'],
+    [123.456, 2, '123.5'],
+    [2.5e-7, 2, '2.5e-7'],
+  ])('prints %p in a column of %p decimals as %p', (value, decimals, text) => {
+    expect(formatColumnValue(value, decimals)).toBe(text);
+  });
+});
+
+describe('comparisonFormatter', () => {
+  const order = (left: number, right: number) => ({
+    values: [left, right],
+    compare: (a: number, b: number) => Math.sign(a - b),
+  });
+  const printed = (left: number, right: number) => {
+    const format = comparisonFormatter([order(left, right)]);
+    return [format(left), format(right)];
+  };
+
+  it.each([
+    [12.26, 13.4, '12.26', '13.4'],
+    [1234.51, 1234.52, '1234.51', '1234.52'],
+    [-0.121544, -0.12154, '-0.121544', '-0.12154'],
+    [1.00004e-7, 1e-7, '1.00004e-7', '1.0e-7'],
+    [1234566.5, 1234567, '1.2345665e6', '1.234567e6'],
+    [7, 7, '7', '7'],
+    [10.1234567890123, 10.12345678901229, '10.1234567890123', '10.12345678901229'],
+    [0.1 + 0.2, 0.3, '0.30000000000000004', '0.3'],
+    [1e-7, 1.0000000000000001e-7, '1.0e-7', '1.0000000000000001e-7'],
+  ])('keeps the order of %p and %p', (left, right, leftText, rightText) => {
+    expect(printed(left, right)).toEqual([leftText, rightText]);
+  });
+
+  it('leaves values outside the comparisons at four figures', () => {
+    const format = comparisonFormatter([order(1234.51, 1234.52)]);
+    expect(format(1234.53, 'g/L')).toBe('1235 g/L');
+    expect(format(null, 'g/L')).toBe(NO_VALUE);
   });
 });

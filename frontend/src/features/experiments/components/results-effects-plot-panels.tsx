@@ -68,6 +68,46 @@ function PlotPanel({ plot }: { plot: EffectsPlot }) {
           style={{ height: 240, width: '100%' }}
         />
       </div>
+      {plot.table && (
+        <details className="mt-1 text-xs">
+          <summary className="cursor-pointer rounded py-1 focus-visible:outline-2 focus-visible:outline-ring">
+            Plot data · {plot.table.label}
+          </summary>
+          <div
+            role="region"
+            aria-label={`Plot data for ${plot.title}`}
+            tabIndex={0}
+            className="max-h-56 overflow-auto rounded border"
+          >
+            <table className="w-full text-left tabular-nums">
+              <caption className="sr-only">{plot.description}</caption>
+              <thead className="border-b">
+                <tr>
+                  {plot.table.headings.map((heading) => (
+                    <th key={heading} scope="col" className="p-2">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {plot.table.rows.map(([setting, ...values]) => (
+                  <tr key={setting}>
+                    <th scope="row" className="p-2 font-normal">
+                      {setting}
+                    </th>
+                    {values.map((value, index) => (
+                      <td key={plot.table?.headings[index + 1]} className="p-2">
+                        {value}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
     </section>
   );
 }

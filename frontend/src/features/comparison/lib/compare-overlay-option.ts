@@ -8,10 +8,12 @@ import type {
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import {
+  AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
   EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
   type RunEventMarker,
+  tickGutterPx,
 } from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import {
@@ -42,7 +44,7 @@ import {
   GAP_SPAN_ALPHA,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { formatTickValue } from '@/lib/format-measurement';
 import {
   alignedNiceExtent,
   type NiceAxisExtent,
@@ -80,22 +82,12 @@ const OVERLAY_X_AXIS_BAND_PX = 36;
 const OVERLAY_GUTTER_PX = 44;
 const OVERLAY_RIGHT_PX = 8;
 const LABEL_SIZE_PX = 12;
-const AXIS_LABEL_MARGIN_PX = 8;
 const OVERLAY_Y_TICKS = 4;
 
 export const OVERLAY_CHART_HEIGHT_PX =
   OVERLAY_TOP_PX + OVERLAY_PLOT_HEIGHT_PX + OVERLAY_X_AXIS_BAND_PX;
 
 export const MAX_OVERLAY_METRICS = 2;
-
-function overlayRightPx(axisGroups: number): number {
-  return axisGroups > 1 ? OVERLAY_GUTTER_PX : OVERLAY_RIGHT_PX;
-}
-
-/** The plot's left and right edges on a chart `width` pixels wide with `axisGroups` y axes. */
-export function overlayPlotSpanPx(width: number, axisGroups: number): [number, number] {
-  return [OVERLAY_GUTTER_PX, width - overlayRightPx(axisGroups)];
-}
 
 /** The time of the drawn sample nearest `hours` inside the visible window. */
 export function nearestOverlayHours(
@@ -319,7 +311,9 @@ function alignedAxisExtents(axes: readonly CohortPlot[][]): (NiceAxisExtent | nu
   });
 }
 
-export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOverlayOption {
+export function buildCompareOverlayOption(
+  input: CompareOverlayInput
+): CompareOverlayOption & { grid: { left: number; right: number } } {
   const { theme } = input;
   const axes = overlayAxisGroup(input.panels);
   const labelStyle = {
@@ -390,7 +384,6 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   const plotted = axes.flat();
   const xDomain = cohortXDomain(plotted) ?? input.xDomain;
-  const rightPx = overlayRightPx(axes.length);
   const eventMarkers = overlayEventMarkers(input, plotted);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin =
@@ -399,13 +392,14 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       : axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)));
   const events = overlayEventSeries(input, xDomain, eventMarkers, axisOrigin);
   const yExtents = alignedAxisExtents(axes);
+  const gutters = yExtents.map((extent) => tickGutterPx(extent, OVERLAY_GUTTER_PX));
   const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);
 
   return {
     animation: CHART_ANIMATION,
     grid: {
-      left: OVERLAY_GUTTER_PX,
-      right: rightPx,
+      left: gutters[0] ?? OVERLAY_GUTTER_PX,
+      right: gutters[1] ?? OVERLAY_RIGHT_PX,
       top: OVERLAY_TOP_PX,
       bottom: OVERLAY_X_AXIS_BAND_PX,
       outerBoundsMode: 'none',
@@ -483,12 +477,12 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
           align: right ? ('left' as const) : ('right' as const),
           padding: right ? [0, 0, 0, AXIS_LABEL_MARGIN_PX] : [0, AXIS_LABEL_MARGIN_PX, 0, 0],
         },
-        nameTruncate: { maxWidth: OVERLAY_GUTTER_PX - AXIS_LABEL_MARGIN_PX },
+        nameTruncate: { maxWidth: gutters[index] - AXIS_LABEL_MARGIN_PX },
         axisLabel: {
           ...labelStyle,
           showMinLabel: Boolean(extent),
-          formatter: (value: number) => formatMeasurementValue(value),
-          width: OVERLAY_GUTTER_PX - AXIS_LABEL_MARGIN_PX,
+          formatter: (value: number) => formatTickValue(value),
+          width: gutters[index] - AXIS_LABEL_MARGIN_PX,
           overflow: 'truncate' as const,
         },
         axisPointer: { show: false },

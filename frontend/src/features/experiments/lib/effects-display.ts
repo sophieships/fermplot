@@ -28,8 +28,14 @@ export function responseStatus({ outcome, fit, refusal, withheld }: ResponseEffe
   return 'Unavailable';
 }
 
-export function formatPValue(value: number): string {
-  return value < 0.0001 ? '< 0.0001' : value.toFixed(4);
+/** Four decimals, or as many as keep `value` on its own side of the test level. */
+export function formatPValue(value: number, level: number): string {
+  if (value < 0.0001) return '< 0.0001';
+  let decimals = 4;
+  while (Math.sign(Number(value.toFixed(decimals)) - level) !== Math.sign(value - level)) {
+    decimals += 1;
+  }
+  return value.toFixed(decimals);
 }
 
 export const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;

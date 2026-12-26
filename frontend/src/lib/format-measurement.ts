@@ -1,8 +1,10 @@
 import type { Censoring } from '@/lib/api/endpoints/samples';
 
-// Rule 3 of `lib/chart-rules.ts`: at most four significant figures, no trailing zeros.
+// Four significant figures unless a comparison needs more.
 const SIGNIFICANT_FIGURES = 4;
 const ROUND_TRIP_FIGURES = 17;
+// Every decimal of fifteen figures survives binary64; figures past it can be noise.
+const NOISE_FREE_FIGURES = 15;
 
 // Outside this band a plain decimal is a screenful of zeros, so exponent notation is used.
 const DECIMAL_MIN = 1e-3;
@@ -10,7 +12,7 @@ const DECIMAL_MAX = 1e6;
 
 export const NO_VALUE = '--';
 
-/** `1.0e7`, not `1e7`: the decimal says the figure was rounded, not measured as a round number. */
+/** Keep a decimal place on a rounded power of ten. */
 function trimMantissa(mantissa: string): string {
   if (!mantissa.includes('.')) return `${mantissa}.0`;
   const trimmed = mantissa.replace(/0+$/, '');
@@ -33,7 +35,13 @@ function formatNumber(
 
   const magnitude = Math.abs(value);
   if (magnitude < DECIMAL_MIN || magnitude >= DECIMAL_MAX) {
-    const [mantissa, exponent] = value.toExponential(precision - 1).split('e');
+    // Without an argument the digits are the fewest that read back as `value`.
+    const digits = precision < ROUND_TRIP_FIGURES ? precision - 1 : undefined;
+    const rounded = value.toExponential(digits);
+    // Rounding the largest finite values up to four figures can produce infinity.
+    const [mantissa, exponent] = (
+      Number.isFinite(Number(rounded)) ? rounded : value.toExponential()
+    ).split('e');
     return `${trimMantissa(mantissa)}${trimExponent(exponent)}`;
   }
 
@@ -57,6 +65,11 @@ export function formatMeasurementBounds(lower: number | null, upper: number | nu
   return labels;
 }
 
+/** Print enough of each axis tick to distinguish adjacent labels. */
+export function formatTickValue(value: number): string {
+  return formatNumber(value, NOISE_FREE_FIGURES);
+}
+
 /** A censored result reads as its bound behind the sign, `< 10.04`. */
 export function formatAssayValue(
   value: number | null | undefined,
@@ -74,13 +87,27 @@ export function formatAssayValue(
   }
 }
 
-/** A table column's value at the column's shared decimals, so the points line up. */
+/**
+ * A table column's value at the column's shared decimals, or at the decimal of its first figure
+ * when that is smaller, so it never prints as 0. Decimals past four significant figures are left
+ * off, since zeros there would claim lost precision; `ColumnValue` lines the points up instead.
+ */
 export function formatColumnValue(value: number | null | undefined, decimals: number): string {
   const text = formatMeasurementValue(value);
   // Outside the decimal band the value is in exponent notation, and re-expanding it would
   // print a screenful of zeros.
-  if (text === NO_VALUE || text.includes('e')) return text;
-  return Number(text).toFixed(decimals);
+  if (value == null || text === NO_VALUE || text.includes('e')) return text;
+  const exponent = Number(Number(text).toExponential().split('e')[1]);
+  const covered = SIGNIFICANT_FIGURES - 1 - exponent;
+  return covered < 0 ? text : value.toFixed(Math.min(Math.max(decimals, -exponent), covered));
+}
+
+export function decimalPlaces(text: string): number {
+  return text.includes('e') ? 0 : (text.split('.')[1]?.length ?? 0);
+}
+
+function withUnit(text: string, unit?: string | null): string {
+  return text === NO_VALUE || !unit ? text : `${text} ${unit}`;
 }
 
 export function formatMeasurement(
@@ -88,10 +115,67 @@ export function formatMeasurement(
   unit?: string | null,
   censoring?: Censoring | null
 ): string {
-  const formatted = formatAssayValue(value, censoring);
-  if (formatted === NO_VALUE || !unit) return formatted;
-  return `${formatted} ${unit}`;
+  return withUnit(formatAssayValue(value, censoring), unit);
 }
+
+/** Numbers a reader compares, and their order as a negative, zero or positive result. */
+export interface PrintedComparison {
+  values: readonly number[];
+  compare: (...values: number[]) => number;
+}
+
+/** `value` against both ends of an interval printed beside it, all three at one precision. */
+export function intervalComparisons(
+  value: number | null | undefined,
+  interval: readonly [number, number] | null | undefined
+): PrintedComparison[] {
+  if (value == null || !interval) return [];
+  return [
+    {
+      values: [value, ...interval],
+      compare: (printed, low, high) => 3 * Math.sign(printed - low) + Math.sign(printed - high),
+    },
+  ];
+}
+
+/**
+ * `ordinary` text with figures added only where rounding would change a comparison. The last
+ * resort is the shortest text that reads back as the stored value, which always agrees.
+ */
+export function comparisonFormatter(
+  comparisons: readonly PrintedComparison[],
+  ordinary: (value: number | null | undefined) => string = formatMeasurementValue
+) {
+  const figures = new Map<number, number>();
+  const print = (value: number | null | undefined) => {
+    const precision = value == null ? undefined : figures.get(value);
+    return precision === undefined ? ordinary(value) : formatNumber(value, precision);
+  };
+  const contradicted = ({ values, compare }: PrintedComparison) =>
+    values.some((value) => (figures.get(value) ?? 0) < ROUND_TRIP_FIGURES) &&
+    compare(...values.map((value) => Number(print(value)))) !== compare(...values);
+
+  let settled = false;
+  while (!settled) {
+    settled = true;
+    for (const comparison of comparisons) {
+      while (contradicted(comparison)) {
+        settled = false;
+        const current = comparison.values.map(
+          (value) => figures.get(value) ?? SIGNIFICANT_FIGURES - 1
+        );
+        const most = Math.max(...current);
+        const next = current.every((precision) => precision === most) ? most + 1 : most;
+        for (const value of comparison.values) {
+          figures.set(value, Math.min(ROUND_TRIP_FIGURES, next));
+        }
+      }
+    }
+  }
+  return (value: number | null | undefined, unit?: string | null) => withUnit(print(value), unit);
+}
+
+export type MeasurementFormatter = ReturnType<typeof comparisonFormatter>;
 
 export function formatElapsedHours(hours: number | null | undefined, decimals = 1): string {
   if (hours == null || !Number.isFinite(hours)) return NO_VALUE;

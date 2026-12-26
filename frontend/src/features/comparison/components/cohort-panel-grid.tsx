@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { PANEL_Y_GUTTER_PX } from '@/components/charts/event-label-placement';
 import {
   type HoverCardAnchor,
   MetricHoverCard,
@@ -14,6 +15,7 @@ import {
   type MetricPanelEventBand,
   metricPanelLogOmissions,
   panelEventMarkers,
+  panelGutterPx,
   type RunTimeAxisMode,
   type YAxisScale,
 } from '@/components/charts/metric-panel-option';
@@ -149,6 +151,15 @@ export function CohortPanelGrid({
   const charts = scales.map((scale, index) =>
     scale === 'log' ? logCharts[index] : linearCharts[index]
   );
+  const linearGutters = useMemo(() => linearCharts.map(panelGutterPx), [linearCharts]);
+  const groupGutterPx = (coordinateKey: string) =>
+    Math.max(
+      ...panels.flatMap((panel, index) =>
+        panel.coordinateKey === coordinateKey
+          ? [scales[index] === 'log' ? PANEL_Y_GUTTER_PX : linearGutters[index]]
+          : []
+      )
+    );
   const setPanelScale = useCallback((code: string, scale: YAxisScale) => {
     setLogCodes((current) => {
       const next = new Set(current);
@@ -233,6 +244,7 @@ export function CohortPanelGrid({
                   <MetricPanel
                     groupId={`${groupId}-${panel.coordinateKey}`}
                     chart={charts[index]}
+                    gutterPx={groupGutterPx(panel.coordinateKey)}
                     dimmedSeriesKeys={dimmedSeriesKeys}
                     showSlotSwatch={false}
                     titleMeta={

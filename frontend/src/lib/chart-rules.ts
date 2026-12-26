@@ -3,7 +3,8 @@
  * 1. `smooth: false`, `animation: false`, `connectNulls: false`: a curve or an animation
  *    shows readings the run never had, and joining across a null fills a gap the data does not.
  * 2. Value axes are `scale: true`: a zero anchor flattens a narrow-band curve (pH 6.8-7.2).
- * 3. Every plotted value goes through `formatMeasurement` (`lib/format-measurement.ts`).
+ * 3. Every plotted value goes through `formatMeasurement` (`lib/format-measurement.ts`), and
+ *    every value-axis tick through `formatTickValue`, so close ticks keep different labels.
  * 4. Colour by slot order within one chart, stable while shown, never from a global identity.
  * 5. Colours come from `lib/chart-theme.ts` tokens, never hex.
  * 6. Run events are `--event` markLines and nothing else on a chart is that colour.

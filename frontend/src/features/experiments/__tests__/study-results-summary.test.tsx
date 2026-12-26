@@ -431,4 +431,52 @@ describe('Descriptive study summary', () => {
     expect(screen.getByText('Within range 2 · below 1 · above 0')).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
   });
+
+  it('prints run values on the side of the declared range that its counts put them', async () => {
+    const base = summary();
+    const [first] = base.responses;
+    summaryRead.mockResolvedValue({
+      ...base,
+      responses: [
+        {
+          ...first,
+          response: {
+            ...preparedResponse,
+            objective: 'within_range',
+            range_low: '10',
+            range_high: '14.0625',
+          },
+          overall: {
+            ...first.overall,
+            statistics: {
+              run_count: 3,
+              minimum: 9.9996,
+              median: 12.0049,
+              maximum: 14.0625,
+              mean: 12.02236,
+            },
+            range_counts: { below: 1, within: 2, above: 0 },
+          },
+          members: first.members.map((member, index) => ({
+            ...member,
+            value: index === 0 ? 9.9996 : 14.0625,
+            rank: null,
+            score: null,
+            tied: false,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    const all = within(screen.getByRole('region', { name: 'All blocks' }));
+    const [, ...statistics] = all.getAllByRole('definition').map((item) => item.textContent);
+    expect(statistics.slice(0, 4)).toEqual([
+      '9.9996 frozen g/L',
+      '12 frozen g/L',
+      '14.0625 frozen g/L',
+      '12.02 frozen g/L',
+    ]);
+    const members = within(screen.getByRole('region', { name: /Eligible runs for Peak titer/ }));
+    expect(members.getByRole('cell', { name: '9.9996 frozen g/L' })).toBeInTheDocument();
+  });
 });

@@ -1,5 +1,16 @@
-import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import {
+  CustomChart,
+  type CustomSeriesOption,
+  LineChart,
+  type LineSeriesOption,
+  ScatterChart,
+  type ScatterSeriesOption,
+} from 'echarts/charts';
+import { GridComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
 import { describe, expect, it } from 'vitest';
+import { platformApi } from 'zrender/lib/core/platform.js';
 import { seriesOf } from '@/__tests__/chart-series';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
 import { type MetricPanelEventBand, panelSlotColor } from '@/components/charts/metric-panel-option';
@@ -514,6 +525,48 @@ describe('buildCompareOverlayOption', () => {
       interval: 0.2,
       splitLine: { show: false },
     });
+  });
+
+  it('labels closely spaced ticks on both axes whole, inside gutters that fit them', () => {
+    const theme = { ...TEST_CHART_THEME, mono: "'Overlay Mono', monospace" };
+    const measureText = platformApi.measureText;
+    echarts.setPlatformAPI({
+      measureText: (text: string, font?: string) =>
+        font?.includes('Overlay Mono')
+          ? ({ width: 0.6 * Number(/(\d+)px/.exec(font)?.[1]) * text.length } as TextMetrics)
+          : measureText(text, font),
+    });
+    echarts.use([CustomChart, GridComponent, LineChart, ScatterChart, SVGRenderer]);
+    const chart = echarts.init(null, undefined, {
+      renderer: 'svg',
+      ssr: true,
+      width: 640,
+      height: 320,
+    });
+    try {
+      chart.setOption(
+        optionFor(
+          [
+            panel({ yDomain: [1013.1, 1013.45] }),
+            panel({ code: 'mass', name: 'Mass', unit: 'g', yDomain: [-123456.4, -123456.1] }),
+          ],
+          theme
+        )
+      );
+      const texts = Array.from(
+        chart.renderToSVGString().matchAll(/<text[^>]*>([^<]+)<\/text>/g),
+        ([, text]) => text
+      );
+      const left = texts.filter((text) => text.startsWith('1013'));
+      const right = texts.filter((text) => text.startsWith('-123456'));
+      expect(left).toEqual(['1013.1', '1013.2', '1013.3', '1013.4', '1013.5']);
+      expect(right).toHaveLength(left.length);
+      expect(new Set(right).size).toBe(right.length);
+      expect(right).toContain('-123456.4');
+    } finally {
+      chart.dispose();
+      echarts.setPlatformAPI({ measureText });
+    }
   });
 
   it('names the x axis after the frame and each y axis after its unit', () => {

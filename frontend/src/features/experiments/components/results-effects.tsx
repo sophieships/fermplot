@@ -129,7 +129,7 @@ function outlierText(test: OutlierTest): string {
     return `Outlier test unavailable: ${OUTLIER_UNAVAILABLE_TEXT[test.reason]}`;
   }
   const level = formatMeasurementValue(100 * test.significance_level);
-  const p = formatPValue(test.adjusted_p_value);
+  const p = formatPValue(test.adjusted_p_value, test.significance_level);
   if (test.flagged) {
     const residual = formatMeasurementValue(test.studentized_residual);
     return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;

@@ -272,9 +272,7 @@ describe('Study effects', () => {
     expect(
       within(panel).getByRole('heading', { name: 'Type II ANOVA · Each term judged alone at 95%' })
     ).toBeVisible();
-    expect(
-      within(panel).getByRole('columnheader', { name: 'Detection threshold (t × SE)' })
-    ).toBeVisible();
+    expect(within(panel).getByRole('columnheader', { name: 'Detection threshold' })).toBeVisible();
     expect(
       within(panel).getByRole('columnheader', {
         name: 'Effect detected 80% of the time, at the noise this experiment measured (estimate)',

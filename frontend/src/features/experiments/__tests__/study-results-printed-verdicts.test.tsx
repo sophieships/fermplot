@@ -1,0 +1,492 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
+import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
+import { renderAt } from '@/__tests__/memory-router';
+import type { EffectsFit } from '@/lib/api/endpoints/study-results';
+import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
+import { EffectsView } from '../components/results-effects';
+
+vi.mock('@/hooks/use-analysis-choices', () => ({
+  useAnalysisChoices: () => ({ data: undefined }),
+}));
+
+type Candidate = NonNullable<EffectsFit['candidates']>[number];
+type Verdict = Candidate['limits'][number]['verdict'];
+type Confirmation = NonNullable<EffectsFit['confirmations']>[number];
+
+async function renderFit(change: (fit: EffectsFit) => void, scale: 'raw' | 'log' = 'raw') {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[scale === 'log' ? 1 : 0];
+  const fit = response.fit!;
+  change(fit);
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  if (scale === 'log') await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+  return within(screen.getByRole('region', { name: `Effects of ${response.label}` }));
+}
+
+const setting = {
+  coded: { Temperature: '30', IPTG: '0.1' },
+  natural: { Temperature: '30', IPTG: '0.1' },
+};
+
+it.each<
+  [
+    string,
+    [number | null, number | null],
+    Verdict,
+    number,
+    [number, number],
+    [string, string, string],
+  ]
+>([
+  [
+    'an ordinary pass',
+    [null, 40],
+    'pass',
+    38.4123,
+    [36.8123, 39.7123],
+    ['38.41', '36.81 to 39.71', '< 40'],
+  ],
+  [
+    'a pass just under the limit',
+    [null, 40],
+    'pass',
+    38.4,
+    [36.8, 39.9996],
+    ['38.4', '36.8 to 39.9996', '< 40'],
+  ],
+  ['a bound on the limit', [null, 40], 'unknown', 38.4, [36.8, 40], ['38.4', '36.8 to 40', '< 40']],
+  [
+    'a limit of five figures',
+    [23.781, null],
+    'unknown',
+    24.4,
+    [23.7805, 25],
+    ['24.4', '23.78 to 25', '> 23.781'],
+  ],
+  [
+    'an estimate rounding onto the limit',
+    [null, 40],
+    'unknown',
+    39.998,
+    [39.1, 40.9],
+    ['39.998', '39.1 to 40.9', '< 40'],
+  ],
+  [
+    'a negative range',
+    [-0.12154, 0.1216],
+    'unknown',
+    -0.05,
+    [-0.121544, 0.03],
+    ['-0.05', '-0.121544 to 0.03', '-0.12154 to 0.1216'],
+  ],
+  [
+    'a small limit',
+    [null, 1e-7],
+    'unknown',
+    9e-8,
+    [8e-8, 1.00004e-7],
+    ['9.0e-8', '8.0e-8 to 1.00004e-7', '< 1e-7'],
+  ],
+  [
+    'a large limit',
+    [null, 1234567],
+    'pass',
+    1200000,
+    [1165000, 1234566.5],
+    ['1.2e6', '1.165e6 to 1.2345665e6', '< 1234567'],
+  ],
+])(
+  'prints a proposed setting beside its limit: %s',
+  async (_, [lower, upper], verdict, estimate, bounds, [estimateText, boundsText, limitText]) => {
+    const prediction: Candidate['prediction'] = {
+      estimate,
+      confidence: bounds,
+      prediction: bounds,
+      one_sided: bounds,
+      support: { status: 'tested', leverage: 0.4, max_leverage: 0.6 },
+      runs: 1,
+      block: null,
+    };
+    const panel = await renderFit((fit) => {
+      fit.candidates = [
+        {
+          ...setting,
+          prediction,
+          limits: [
+            {
+              response_id: '381737ce-0f38-4152-9bd9-7ce83fd316d7',
+              label: 'Acetate',
+              unit: 'g/L',
+              lower,
+              upper,
+              verdict,
+              bounds,
+              prediction,
+              reason: null,
+            },
+          ],
+          on_leverage_boundary: false,
+          on_box_face: false,
+        },
+      ];
+    });
+    const row = within(panel.getByRole('row', { name: /^Acetate/ }));
+    const [forecast, limit, judged] = row.getAllByRole('cell');
+    expect(within(forecast).getByText(`${estimateText} g/L`)).toBeVisible();
+    expect(within(forecast).getByText(`${boundsText} g/L`)).toBeVisible();
+    expect(limit).toHaveTextContent(new RegExp(`^${limitText} g/L$`));
+    expect(judged).toHaveTextContent(`${verdict}${boundsText} g/L`);
+  }
+);
+
+it('prints an estimate inside every bound the candidate table shows for it', async () => {
+  const prediction: Candidate['prediction'] = {
+    estimate: 10.0004,
+    confidence: [10.0002, 10.0006],
+    prediction: [10.0001, 10.0007],
+    one_sided: [10.00016, 10.00064],
+    support: { status: 'tested', leverage: 0.4, max_leverage: 0.6 },
+    runs: 1,
+    block: null,
+  };
+  const panel = await renderFit((fit) => {
+    fit.candidates = [
+      {
+        ...setting,
+        prediction,
+        limits: [
+          {
+            response_id: '381737ce-0f38-4152-9bd9-7ce83fd316d7',
+            label: 'Acetate',
+            unit: 'g/L',
+            lower: null,
+            upper: 11,
+            verdict: 'pass',
+            bounds: [10.00016, 10.00064],
+            prediction,
+            reason: null,
+          },
+        ],
+        on_leverage_boundary: false,
+        on_box_face: false,
+      },
+    ];
+  });
+  const [forecast, , judged] = within(panel.getByRole('row', { name: /^Acetate/ })).getAllByRole(
+    'cell'
+  );
+  expect(within(forecast).getByText('10.0004 g/L')).toBeVisible();
+  expect(within(forecast).getByText('10.0002 to 10.0006 g/L')).toBeVisible();
+  expect(judged).toHaveTextContent('pass10.0002 to 10.0006 g/L');
+});
+
+function confirmation(
+  value: number,
+  interval: [number, number],
+  inside: boolean,
+  limit: Confirmation['runs'][number]['limits'][number]
+): Confirmation {
+  return {
+    ...setting,
+    block: null,
+    prediction: {
+      estimate: (interval[0] + interval[1]) / 2,
+      support: { status: 'tested', leverage: 0.4, max_leverage: 0.6 },
+      interval,
+    },
+    m: 1,
+    units: 1,
+    grouped_units: false,
+    mean: value,
+    inside,
+    runs: [
+      {
+        run_id: '00000000-0000-4000-8000-000000000011',
+        run_name: 'New run',
+        value,
+        limits: [limit],
+      },
+    ],
+    reason: null,
+  };
+}
+
+it.each([
+  ['fails just below', 271.46, 'fail', '271.46'],
+  ['passes on', 271.5, 'pass', '271.5'],
+  ['passes above', 272.04, 'pass', '272'],
+  ['passes on', 270.1234567890123, 'pass', '270.1234567890123', 270.1234567890123],
+  ['fails one step below', 0.3, 'fail', '0.3', 0.1 + 0.2],
+] as const)(
+  'prints a new run that %s an inclusive limit (%s)',
+  async (_, value, verdict, text, lower = 271.5) => {
+    const limit = { lower, upper: null, verdict };
+    const panel = await renderFit((fit) => {
+      fit.confirmations = [confirmation(value, [0.1, 278], true, limit)];
+    });
+    expect(panel.getByRole('columnheader', { name: `Limit ≥ ${lower} g/L` })).toBeVisible();
+    expect(panel.getByRole('row', { name: `New run ${text} g/L ${verdict}` })).toBeVisible();
+  }
+);
+
+it('prints a mean outside its prediction interval outside it', async () => {
+  const limit = { lower: 5, upper: null, verdict: 'pass' as const };
+  const panel = await renderFit((fit) => {
+    fit.confirmations = [confirmation(12.2633, [6.407, 12.2567], false, limit)];
+  });
+  const section = within(panel.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('Outside')).toBeVisible();
+  expect(section.getAllByText('12.263 g/L')).toHaveLength(2);
+  expect(section.getByText('6.407 to 12.257 g/L')).toBeVisible();
+});
+
+type Equivalence = EffectsFit['equivalence'][number];
+
+it.each<
+  [
+    string,
+    'raw' | 'log',
+    [number, number],
+    Omit<NonNullable<Equivalence['result']>, 'interval_level'>,
+    string[],
+  ]
+>([
+  [
+    'inside a raw margin',
+    'raw',
+    [-1.5, 1.5],
+    { estimate: 0.5333, low: -0.4332, high: 1.49993, p_value: 0.04996, verdict: 'equivalent' },
+    ['0.5333 g/L', '-0.4332 to 1.4999 g/L', '0.04996', 'Equivalent'],
+  ],
+  [
+    'across a negative end printed in full',
+    'raw',
+    [-0.12154, 0.1216],
+    {
+      estimate: -0.0758,
+      low: -0.121544,
+      high: -0.03006,
+      p_value: 0.05002,
+      verdict: 'not_shown_equivalent',
+    },
+    ['-0.0758 g/L', '-0.121544 to -0.03006 g/L', '0.05002', 'Not shown equivalent'],
+  ],
+  [
+    'inside a ratio margin',
+    'log',
+    [0.8, 1.25],
+    { estimate: 1.02, low: 0.80003, high: 1.24998, p_value: 0.0441, verdict: 'equivalent' },
+    ['1.02 ×', '0.80003 to 1.24998 ×', '0.0441', 'Equivalent'],
+  ],
+  [
+    'just clear of no change within a ratio margin',
+    'log',
+    [0.8, 1.25],
+    { estimate: 1.02, low: 1.00002, high: 1.0404, p_value: 0.0021, verdict: 'equivalent' },
+    ['1.02 ×', '1.00002 to 1.04 ×', '0.0021', 'Equivalent'],
+  ],
+  [
+    'on the margin at zero residual error',
+    'raw',
+    [-1.2344, 1.2344],
+    {
+      estimate: 1.2343999999999997,
+      low: 1.2343999999999997,
+      high: 1.2343999999999997,
+      p_value: 0.5,
+      verdict: 'not_shown_equivalent',
+    },
+    [
+      '1.2343999999999997 g/L',
+      '1.2343999999999997 to 1.2343999999999997 g/L',
+      '0.5000',
+      'Not shown equivalent · On the margin at recorded precision',
+    ],
+  ],
+  [
+    'on a ratio margin at zero residual error',
+    'log',
+    [0.8, 1.25],
+    {
+      estimate: 1.2499999999999998,
+      low: 1.2499999999999998,
+      high: 1.2499999999999998,
+      p_value: 0.5,
+      verdict: 'not_shown_equivalent',
+    },
+    [
+      '1.2499999999999998 ×',
+      '1.2499999999999998 to 1.2499999999999998 ×',
+      '0.5000',
+      'Not shown equivalent · On the margin at recorded precision',
+    ],
+  ],
+  [
+    'centred on a margin with residual error',
+    'raw',
+    [-0.5, 0.5],
+    { estimate: 0.5, low: 0.31, high: 0.69, p_value: 0.5, verdict: 'not_shown_equivalent' },
+    ['0.5 g/L', '0.31 to 0.69 g/L', '0.5000', 'Not shown equivalent'],
+  ],
+  [
+    'outside the margin at zero residual error',
+    'raw',
+    [-0.5, 0.5],
+    { estimate: 0.7, low: 0.7, high: 0.7, p_value: 1, verdict: 'not_shown_equivalent' },
+    ['0.7 g/L', '0.7 to 0.7 g/L', '1.0000', 'Not shown equivalent'],
+  ],
+  [
+    'on the margin of large recorded values',
+    'raw',
+    [-0.1, 0.1],
+    {
+      estimate: 0.09999999997671694,
+      low: 0.09999999997671694,
+      high: 0.09999999997671694,
+      p_value: 0.5,
+      verdict: 'not_shown_equivalent',
+    },
+    [
+      '0.09999999997671694 g/L',
+      '0.09999999997671694 to 0.09999999997671694 g/L',
+      '0.5000',
+      'Not shown equivalent · On the margin at recorded precision',
+    ],
+  ],
+])(
+  'prints an equivalence interval %s as its verdict reads it',
+  async (_, scale, [low, high], result, texts) => {
+    const panel = await renderFit((fit) => {
+      const target = {
+        response_id: effectsPayload.responses[scale === 'log' ? 1 : 0].response_id,
+        factor_id: '00000000-0000-4000-8000-000000000001',
+        level: '37',
+        reference_level: '30',
+      };
+      fit.equivalence = [
+        {
+          target:
+            scale === 'log'
+              ? { ...target, ratio_low: low, ratio_high: high }
+              : { ...target, low, high },
+          factor: 'Temperature',
+          after_results: false,
+          result: { interval_level: 0.9, ...result },
+        },
+      ];
+    }, scale);
+    const target = within(panel.getByText('Temperature 37 vs 30').closest('li')!);
+    const [estimate, interval, p, verdict] = texts;
+    expect(target.getAllByRole('definition').map((item) => item.textContent)).toEqual([
+      scale === 'log' ? `${low} to ${high}×` : `${low} to ${high} g/L`,
+      estimate,
+      interval,
+      p,
+      verdict,
+    ]);
+    const scorecard = within(screen.getByRole('region', { name: 'Equivalence across responses' }));
+    const row = scorecard.getByRole('row', { name: new RegExp(`${interval} ${verdict}`) });
+    expect(within(row).getByRole('cell', { name: estimate })).toBeVisible();
+  }
+);
+
+it.each([
+  [
+    'an interval just clear of no change',
+    'log',
+    { estimate: 1.0498, low: 1.00031, high: 1.1018, resolution_threshold: 1.04962, resolved: true },
+    ['×1.0498', '×1.0003 to ×1.102', 'Detected', '×1.0496'],
+  ],
+  [
+    'a ratio below one',
+    'log',
+    {
+      estimate: 0.95256,
+      low: 0.90762,
+      high: 0.99973,
+      resolution_threshold: 1.04951,
+      resolved: true,
+    },
+    ['×0.95256', '×0.9076 to ×0.9997', 'Detected', '×1.0495'],
+  ],
+  [
+    'a ratio whose reciprocal only just clears its threshold',
+    'log',
+    {
+      estimate: 0.66666666666655,
+      low: 0.5,
+      high: 0.9,
+      resolution_threshold: 1.5,
+      resolved: true,
+    },
+    ['×0.6666666666665', '×0.5 to ×0.9', 'Detected', '×1.5'],
+  ],
+  [
+    'an interval that covers no change',
+    'log',
+    {
+      estimate: 1.0492,
+      low: 0.99996,
+      high: 1.1009,
+      resolution_threshold: 1.04924,
+      resolved: false,
+    },
+    ['×1.0492', '×0.99996 to ×1.101', 'Not detected', '×1.04924'],
+  ],
+  [
+    'a negative difference beyond its threshold',
+    'raw',
+    {
+      estimate: -0.35004,
+      low: -0.70006,
+      high: -0.00003,
+      resolution_threshold: 0.35001,
+      resolved: true,
+    },
+    ['-0.35004 g/L', '-0.7001 g/L to -3.0e-5 g/L', 'Detected', '0.35001 g/L'],
+  ],
+] as const)('prints %s as its detection reads it', async (_, scale, change, texts) => {
+  const panel = await renderFit((fit) => {
+    const effect = fit.effects.find((item) => item.factor === 'Temperature')!;
+    fit.effects = [{ ...effect, ...change }];
+  }, scale);
+  const table = within(panel.getByRole('region', { name: /^Effects for/ }));
+  const row = within(table.getByRole('row', { name: /^Temperature/ }));
+  const cells = row.getAllByRole('cell').map((cell) => cell.textContent);
+  expect(cells.slice(1, 5)).toEqual(texts);
+});
+
+it.each([
+  [0.0312, true, '0.0312'],
+  [0.04996, true, '0.04996'],
+  [0.0499999999996, true, '0.0499999999996'],
+  [0.049999999999999996, true, '0.049999999999999996'],
+  [0.05, false, '0.0500'],
+  [0.05004, false, '0.05004'],
+  [0.00002, true, '< 0.0001'],
+])('prints a term p of %s on its side of the test level', async (p, resolved, text) => {
+  const panel = await renderFit((fit) => {
+    fit.terms = fit.terms.map((term) =>
+      term.factors.join() === 'Temperature' ? { ...term, p_value: p, resolved } : term
+    );
+    fit.fit_checks.lack_of_fit = {
+      sum_of_squares: 0.3,
+      df: 1,
+      f_statistic: 5.2,
+      p_value: p,
+      reason: null,
+    };
+    if (fit.outlier_test.kind !== 'tested') throw new Error('Expected a tested outlier');
+    fit.outlier_test.adjusted_p_value = p;
+    fit.outlier_test.flagged = resolved;
+  });
+  const row = within(panel.getByRole('region', { name: 'Terms for Titer' })).getByRole('row', {
+    name: /^Temperature \d/,
+  });
+  expect(within(row).getByRole('cell', { name: text })).toBeVisible();
+  expect(panel.getByText('Lack of fit').parentElement).toHaveTextContent(`5.2 · p ${text}`);
+  expect(panel.getByText(/outlier at 5%/)).toHaveTextContent(`adjusted p ${text}`);
+});

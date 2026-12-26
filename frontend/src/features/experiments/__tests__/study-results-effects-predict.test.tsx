@@ -380,3 +380,80 @@ it('offers every planned level when a categorical factor has no fitted margin', 
   const url = new URL(String(fetchMock.mock.calls[0][0]), window.location.origin);
   expect(url.searchParams.getAll('setting')).toContain('ffffffff-1111-4222-8333-555555555552:0.5');
 });
+
+it('prints a predicted setting on the side of the declared limit that its verdict needs', async () => {
+  const { effects, response, limited, fit, prediction } = candidateEffects();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const id = new URL(String(input), window.location.origin).searchParams.get('response_id');
+      const target = id === response.response_id ? response : limited;
+      return Response.json({
+        response_id: target.response_id,
+        inputs_digest: target.inputs_digest,
+        prediction:
+          target === limited
+            ? {
+                ...prediction,
+                runs_per_unit: [1, 1],
+                estimate: 8.2996,
+                confidence: [8.1, 8.29987],
+                one_sided: [7.9, 8.4],
+              }
+            : { ...prediction, runs_per_unit: [1, 1] },
+        limit:
+          target === limited
+            ? { lower: null, upper: 8.29951, verdict: 'unknown', bounds: [7.9, 8.4] }
+            : null,
+      });
+    })
+  );
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Predict' }));
+  const results = within(await screen.findByRole('status'));
+  expect(results.getByText('Estimate 8.2996 g/L')).toBeVisible();
+  expect(
+    results.getByText('95% confidence interval for the mean · 8.1 to 8.2999 g/L')
+  ).toBeVisible();
+  expect(
+    results.getByText(
+      'Unknown · < 8.29951 g/L · each limit at 95% for one new run · 7.9 to 8.4 g/L'
+    )
+  ).toBeVisible();
+});
+
+it('prints an estimate inside its one-sided bounds as well as its intervals', async () => {
+  const { effects, response, fit, prediction } = candidateEffects();
+  fit.candidates = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async () =>
+      Response.json({
+        response_id: response.response_id,
+        inputs_digest: response.inputs_digest,
+        prediction: {
+          ...prediction,
+          runs_per_unit: [1, 1],
+          estimate: 10.0004,
+          confidence: [10.0002, 10.0006],
+          prediction: [10.0001, 10.0007],
+          one_sided: [10.00016, 10.00064],
+        },
+        limit: { lower: null, upper: 11, verdict: 'pass', bounds: [10.00016, 10.00064] },
+      })
+    )
+  );
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Predict' }));
+  const results = within(await screen.findByRole('status'));
+  expect(results.getByText('Estimate 10.0004 g/L')).toBeVisible();
+  expect(
+    results.getByText(/confidence interval for the mean · 10.0002 to 10.0006 g/)
+  ).toBeVisible();
+  expect(results.getByText(/one new run · 10.0001 to 10.0007 g\/L$/)).toBeVisible();
+  expect(results.getByText(/^Pass · < 11 g\/L.* · 10.0002 to 10.0006 g\/L$/)).toBeVisible();
+});

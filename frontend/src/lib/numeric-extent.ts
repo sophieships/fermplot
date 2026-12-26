@@ -47,9 +47,20 @@ function nextStep(step: number): number {
   return snap((NICE_FACTORS.find((candidate) => candidate > factor) ?? 10) * magnitude);
 }
 
+// The figures every decimal keeps through binary64, and the precision a tick label prints to.
+const TICK_FIGURES = 15;
+
 // `0.1 * 3` is `0.30000000000000004`; an axis bound that long prints as a tick label.
 function snap(value: number): number {
-  return Number(value.toPrecision(12));
+  return Number(value.toPrecision(TICK_FIGURES));
+}
+
+/** The step nearest `(high - low) / ticks`, wide enough that no two ticks share a label. */
+function axisStep(low: number, high: number, ticks: number): number {
+  const magnitude = Math.max(Math.abs(low), Math.abs(high));
+  // One figure in hand: headroom can carry the last tick past the next power of ten.
+  const finest = 10 ** (Math.floor(Math.log10(magnitude)) + 2 - TICK_FIGURES);
+  return niceStep(Math.max((high - low) / ticks, finest));
 }
 
 function paddedExtent([min, max]: readonly [number, number]): [number, number] {
@@ -67,7 +78,7 @@ export function niceExtent(
 ): NiceAxisExtent | null {
   if (!extent || !Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
   const [low, high] = paddedExtent(extent);
-  const interval = niceStep((high - low) / ticks);
+  const interval = axisStep(low, high, ticks);
   return {
     min: snap(Math.floor(low / interval) * interval),
     max: snap(Math.ceil(high / interval) * interval),
@@ -82,7 +93,7 @@ export function alignedNiceExtent(
 ): NiceAxisExtent | null {
   if (!extent || !Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
   const [low, high] = paddedExtent(extent);
-  let interval = niceStep((high - low) / intervals);
+  let interval = axisStep(low, high, intervals);
   for (;;) {
     const min = Math.floor(low / interval) * interval;
     if (min + intervals * interval >= high) {
@@ -90,4 +101,12 @@ export function alignedNiceExtent(
     }
     interval = nextStep(interval);
   }
+}
+
+/** The ticks drawn on a nice extent, both ends included. */
+export function axisTicks({ min, max, interval }: NiceAxisExtent): number[] {
+  // Counted in whole steps from zero: adding steps to `min` leaves 5.6e-17 where zero belongs.
+  const first = Math.round(min / interval);
+  const last = Math.round(max / interval);
+  return Array.from({ length: last - first + 1 }, (_, index) => snap((first + index) * interval));
 }

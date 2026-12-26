@@ -20,13 +20,18 @@ import {
   logSafeSeries,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
-import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
+import {
+  formatElapsedHours,
+  formatMeasurementValue,
+  formatTickValue,
+} from '@/lib/format-measurement';
 import { formatClock } from '@/lib/format-timestamp';
 import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
+  AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
   EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
@@ -34,6 +39,7 @@ import {
   PANEL_RIGHT_PX,
   PANEL_Y_GUTTER_PX,
   type RunEventMarker,
+  tickGutterPx,
 } from './event-label-placement';
 import {
   ASSAY_GOOD_MARKER_PX,
@@ -71,7 +77,6 @@ const PANEL_TOP_PX = EVENT_LABEL_STRIP_PX + 2;
 export const AXIS_NAME_SIZE_PX = 11;
 const X_AXIS_NAME_GAP_PX = 22;
 const Y_AXIS_NAME_GAP_PX = 8;
-const AXIS_LABEL_MARGIN_PX = 8;
 
 /** Canvas height; skeleton and failed panels reserve the same box. */
 export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX;
@@ -164,6 +169,8 @@ export interface MetricPanelInput {
   slot?: number;
   /** Defaults to linear; on `log` the axis is base 10 and nonpositive points are omitted. */
   yScale?: YAxisScale;
+  /** The y gutter a linked group shares (`panelGutterPx`); omitted, the panel's own. */
+  gutterPx?: number;
   theme: ChartTheme;
 }
 
@@ -539,8 +546,22 @@ function logAxisExtent(
   };
 }
 
+function panelYExtent(
+  { yScale, yDomain, xDomain }: Pick<MetricPanelInput, 'yScale' | 'yDomain' | 'xDomain'>,
+  plotted: readonly MetricPanelSeriesInput[]
+) {
+  return yScale === 'log' ? null : niceExtent(yDomain ?? plottedValueExtent(plotted, xDomain));
+}
+
+/** The y gutter one panel's tick labels need. A linked group uses its widest on every panel. */
+export function panelGutterPx(input: Omit<MetricPanelInput, 'theme'>): number {
+  return tickGutterPx(panelYExtent(input, metricPanelSeriesInputs(input)), PANEL_Y_GUTTER_PX);
+}
+
 /** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
-export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOption {
+export function buildMetricPanelOption(
+  input: MetricPanelInput
+): MetricPanelOption & { grid: { left: number } } {
   const { theme } = input;
   const log = input.yScale === 'log';
   const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
@@ -551,9 +572,8 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       ? null
       : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
   const annotation = panelAnnotationSeries(input, panelEventMarkers(input), axisOrigin);
-  const yExtent = log
-    ? null
-    : niceExtent(input.yDomain ?? plottedValueExtent(plotted, input.xDomain));
+  const yExtent = panelYExtent(input, plotted);
+  const gutter = input.gutterPx ?? tickGutterPx(yExtent, PANEL_Y_GUTTER_PX);
 
   const labelStyle = {
     color: theme.axis,
@@ -564,7 +584,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
   return {
     animation: CHART_ANIMATION,
     grid: {
-      left: PANEL_Y_GUTTER_PX,
+      left: gutter,
       right: PANEL_RIGHT_PX,
       top: PANEL_TOP_PX,
       bottom: PANEL_X_AXIS_BAND_PX,
@@ -653,15 +673,16 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
         align: 'right',
         padding: [0, AXIS_LABEL_MARGIN_PX, 0, 0],
       },
-      nameTruncate: { maxWidth: PANEL_Y_GUTTER_PX - AXIS_LABEL_MARGIN_PX },
+      nameTruncate: { maxWidth: gutter - AXIS_LABEL_MARGIN_PX },
       axisLabel: {
         ...labelStyle,
         // A rounded minimum is a tick like any other; a log minimum is a data bound.
         showMinLabel: yExtent !== null,
-        formatter: (value: number) => formatMeasurementValue(value),
+        formatter: (value: number) =>
+          log ? formatMeasurementValue(value) : formatTickValue(value),
         // A label wider than the gutter must truncate visibly; clipping at the canvas
         // edge turns it into a different number.
-        width: PANEL_Y_GUTTER_PX - AXIS_LABEL_MARGIN_PX,
+        width: gutter - AXIS_LABEL_MARGIN_PX,
         overflow: 'truncate',
       },
       axisPointer: { show: false },

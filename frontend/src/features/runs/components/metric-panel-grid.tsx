@@ -12,12 +12,13 @@ import {
   PanelFailureBanner,
   usePanelFailures,
 } from '@/components/charts/metric-panel-boundary';
-import type {
-  MetricPanelAssayPoint,
-  MetricPanelFlaggedPoint,
-  MetricPanelPhaseBand,
-  RunTimeAxisMode,
-  YAxisScale,
+import {
+  type MetricPanelAssayPoint,
+  type MetricPanelFlaggedPoint,
+  type MetricPanelPhaseBand,
+  panelGutterPx,
+  type RunTimeAxisMode,
+  type YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import { eventLabelsAt } from '@/components/charts/run-event-markers';
 import type { ChartGapSpan } from '@/lib/chart-rules';
@@ -127,6 +128,8 @@ export function MetricPanelGrid({
     [panels, events, productionBand, xDomain, xMode, clockOriginMs, logMetrics, slotOf]
   );
 
+  const gutterPx = useMemo(() => Math.max(...charts.map(panelGutterPx)), [charts]);
+
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     setPointer({ x: event.clientX, y: event.clientY });
   }, []);
@@ -213,6 +216,7 @@ export function MetricPanelGrid({
                 groupId={groupId}
                 footnote={originLabel ? `${originLabel} · ${panel.footnote}` : panel.footnote}
                 chart={charts[slot]}
+                gutterPx={gutterPx}
                 titleDetail={
                   (panel.descriptors?.length ?? 0) > 1
                     ? `Acquisitions ${panel.descriptors?.map((entry) => entry.acquisition.id).join(', ')}`

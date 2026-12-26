@@ -1,7 +1,8 @@
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
-import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { comparisonFormatter, type MeasurementFormatter, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { percent } from '../lib/effects-display';
+import { effectComparisons } from '../lib/printed-comparisons';
 import { ComparisonEquivalence, NO_MARGIN } from './results-effects-equivalence';
 
 const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
@@ -29,11 +30,9 @@ export function EffectsTable({
   label: string;
   unit?: string;
 }) {
-  const value = (input: number | null) => {
+  const show = (format: MeasurementFormatter) => (input: number | null) => {
     if (input === null) return '—';
-    return fit.scale === 'log'
-      ? `×${formatMeasurementValue(input)}`
-      : formatMeasurement(input, unit);
+    return fit.scale === 'log' ? `×${format(input)}` : format(input, unit);
   };
   const level = (input: string | null, factor: string | null) => {
     if (factor === null) return blockLabel(input);
@@ -62,7 +61,7 @@ export function EffectsTable({
               `${percent(1 - fit.test_level)} interval`,
               'Difference test',
               ...(fit.equivalence.length ? ['Equivalence'] : []),
-              'Detection threshold (t × SE)',
+              'Detection threshold',
               `Effect detected ${percent(fit.power)} of the time, at the noise this experiment measured (estimate)`,
               'Coding',
             ].map((heading) => (
@@ -73,54 +72,59 @@ export function EffectsTable({
           </tr>
         </thead>
         <tbody className="divide-y">
-          {fit.effects.map((effect) => (
-            <tr
-              key={JSON.stringify([
-                effect.factor,
-                effect.level,
-                effect.reference,
-                effect.adjustment,
-              ])}
-            >
-              <th scope="row" className="px-3 py-2 text-left font-medium">
-                {effect.factor ?? 'Block'}
-              </th>
-              <td className="px-3 py-2">
-                {level(effect.level, effect.factor)} vs{' '}
-                {effect.best_call ? 'best of others' : level(effect.reference, effect.factor)}
-                {effect.best_vs_runner_up && (
-                  <span className="text-muted-foreground block text-xs">Best vs runner-up</span>
-                )}
-                {effect.priority && (
-                  <span className="text-muted-foreground block text-xs">
-                    {effect.priority === 'primary' ? 'Primary' : 'Secondary'}
-                  </span>
-                )}
-                {effect.adjustment && (
-                  <span className="text-muted-foreground block text-xs">
-                    {ADJUSTMENT_LABELS[effect.adjustment]}
-                  </span>
-                )}
-              </td>
-              <td className={FIGURE}>{value(effect.estimate)}</td>
-              <td className={FIGURE}>
-                {value(effect.low)} to {value(effect.high)}
-              </td>
-              <td className="px-3 py-2">
-                {effect.best_call ? BEST_CALL_LABELS[effect.best_call] : detection(effect.resolved)}
-              </td>
-              {fit.equivalence.length > 0 && (
+          {fit.effects.map((effect) => {
+            const value = show(comparisonFormatter(effectComparisons(effect, fit.scale)));
+            return (
+              <tr
+                key={JSON.stringify([
+                  effect.factor,
+                  effect.level,
+                  effect.reference,
+                  effect.adjustment,
+                ])}
+              >
+                <th scope="row" className="px-3 py-2 text-left font-medium">
+                  {effect.factor ?? 'Block'}
+                </th>
                 <td className="px-3 py-2">
-                  <ComparisonEquivalence fit={fit} effect={effect} />
+                  {level(effect.level, effect.factor)} vs{' '}
+                  {effect.best_call ? 'best of others' : level(effect.reference, effect.factor)}
+                  {effect.best_vs_runner_up && (
+                    <span className="text-muted-foreground block text-xs">Best vs runner-up</span>
+                  )}
+                  {effect.priority && (
+                    <span className="text-muted-foreground block text-xs">
+                      {effect.priority === 'primary' ? 'Primary' : 'Secondary'}
+                    </span>
+                  )}
+                  {effect.adjustment && (
+                    <span className="text-muted-foreground block text-xs">
+                      {ADJUSTMENT_LABELS[effect.adjustment]}
+                    </span>
+                  )}
                 </td>
-              )}
-              <td className={FIGURE}>{value(effect.resolution_threshold)}</td>
-              <td className={FIGURE}>{value(effect.detectable_effect)}</td>
-              <td className="px-3 py-2 capitalize">
-                {effect.factor === null ? '—' : fit.factor_coding[effect.factor].kind}
-              </td>
-            </tr>
-          ))}
+                <td className={FIGURE}>{value(effect.estimate)}</td>
+                <td className={FIGURE}>
+                  {value(effect.low)} to {value(effect.high)}
+                </td>
+                <td className="px-3 py-2">
+                  {effect.best_call
+                    ? BEST_CALL_LABELS[effect.best_call]
+                    : detection(effect.resolved)}
+                </td>
+                {fit.equivalence.length > 0 && (
+                  <td className="px-3 py-2">
+                    <ComparisonEquivalence fit={fit} effect={effect} />
+                  </td>
+                )}
+                <td className={FIGURE}>{value(effect.resolution_threshold)}</td>
+                <td className={FIGURE}>{value(effect.detectable_effect)}</td>
+                <td className="px-3 py-2 capitalize">
+                  {effect.factor === null ? '—' : fit.factor_coding[effect.factor].kind}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

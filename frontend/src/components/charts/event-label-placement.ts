@@ -1,5 +1,7 @@
 import { format } from 'echarts/core';
 import { subPixelOptimize } from 'zrender/lib/graphic/helper/subPixelOptimize.js';
+import { formatTickValue } from '@/lib/format-measurement';
+import { axisTicks, type NiceAxisExtent } from '@/lib/numeric-extent';
 
 // 54, not the design's 34: a narrow range nices to six-glyph ticks (`0.0125`, `36.985`), and
 // with `outerBoundsMode: 'none'` a narrower gutter cuts them to `0…` or clips them into a
@@ -8,6 +10,15 @@ import { subPixelOptimize } from 'zrender/lib/graphic/helper/subPixelOptimize.js
 export const PANEL_Y_GUTTER_PX = 54;
 export const PANEL_RIGHT_PX = 8;
 export const PANEL_LABEL_SIZE_PX = 12;
+export const AXIS_LABEL_MARGIN_PX = 8;
+const TICK_GLYPH_PX = 0.6 * PANEL_LABEL_SIZE_PX;
+
+/** The gutter that prints every tick of `extent` whole, never narrower than `minimum`. */
+export function tickGutterPx(extent: NiceAxisExtent | null, minimum: number): number {
+  if (!extent) return minimum;
+  const glyphs = Math.max(...axisTicks(extent).map((tick) => formatTickValue(tick).length));
+  return Math.max(minimum, Math.ceil(glyphs * TICK_GLYPH_PX) + AXIS_LABEL_MARGIN_PX + 1);
+}
 
 export const EVENT_LABEL_SIZE_PX = 11;
 const EVENT_LABEL_LINE_PX = EVENT_LABEL_SIZE_PX + 2;

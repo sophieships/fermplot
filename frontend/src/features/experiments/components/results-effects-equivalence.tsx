@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
-import { formatMeasurement } from '@/lib/format-measurement';
-import {
-  equivalenceInterval,
-  equivalenceMargin,
-  equivalenceTargetKey,
-} from '../lib/analysis-plan-display';
+import { comparisonFormatter } from '@/lib/format-measurement';
+import { equivalenceMargin, equivalenceTargetKey } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 import { formatPValue, percent, responseStatus } from '../lib/effects-display';
+import { equivalenceComparisons, onMargin } from '../lib/printed-comparisons';
+import { boundsText } from './results-effects-candidate';
 
 type Equivalence = EffectsFit['equivalence'][number];
 
@@ -24,7 +22,8 @@ function comparisonLabel({ factor, target }: Equivalence) {
 
 function verdict({ result }: Equivalence) {
   if (!result) return 'Contrast unavailable in this fit';
-  return result.verdict === 'equivalent' ? 'Equivalent' : 'Not shown equivalent';
+  if (result.verdict === 'equivalent') return 'Equivalent';
+  return `Not shown equivalent${onMargin(result) ? ' · On the margin at recorded precision' : ''}`;
 }
 
 function Declaration({ afterResults }: { afterResults: boolean }) {
@@ -125,6 +124,7 @@ export function EquivalenceScorecard({ responses }: { responses: ResponseEffects
               const unit = response.output_unit?.symbol;
               const ratio = response.scale === 'log';
               const scaleUnit = ratio ? '×' : unit;
+              const format = comparisonFormatter(entry ? equivalenceComparisons(entry) : []);
               return (
                 <tr key={response.response_id}>
                   <th scope="row" className="min-w-28 wrap-anywhere px-3 py-2 font-medium">
@@ -132,14 +132,14 @@ export function EquivalenceScorecard({ responses }: { responses: ResponseEffects
                   </th>
                   <td className="px-3 py-2">{ratio ? 'Ratio' : 'Difference'}</td>
                   <td className="px-3 py-2 tabular-nums">
-                    {result ? formatMeasurement(result.estimate, scaleUnit) : '—'}
+                    {result ? format(result.estimate, scaleUnit) : '—'}
                   </td>
                   <td className="px-3 py-2 tabular-nums">
                     {entry ? equivalenceMargin(entry.target, unit) : '—'}
                   </td>
                   <td className="px-3 py-2 tabular-nums">
                     {result
-                      ? `${percent(result.interval_level)} · ${equivalenceInterval(result.low, result.high, scaleUnit)}`
+                      ? `${percent(result.interval_level)} · ${boundsText([result.low, result.high], scaleUnit, format)}`
                       : '—'}
                   </td>
                   <td className="px-3 py-2">
@@ -173,6 +173,7 @@ export function EquivalenceResults({ fit, unit }: { fit: EffectsFit; unit?: stri
       <ul className="divide-y rounded-md border">
         {fit.equivalence.map((entry) => {
           const { target, result, after_results } = entry;
+          const format = comparisonFormatter(equivalenceComparisons(entry));
           return (
             <li
               className="space-y-1 px-3 py-2 text-sm [overflow-wrap:anywhere]"
@@ -191,17 +192,17 @@ export function EquivalenceResults({ fit, unit }: { fit: EffectsFit; unit?: stri
                   <>
                     <div>
                       <dt className="text-muted-foreground text-xs">Estimate</dt>
-                      <dd>{formatMeasurement(result.estimate, scaleUnit)}</dd>
+                      <dd>{format(result.estimate, scaleUnit)}</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground text-xs">
                         {percent(result.interval_level)} interval
                       </dt>
-                      <dd>{equivalenceInterval(result.low, result.high, scaleUnit)}</dd>
+                      <dd>{boundsText([result.low, result.high], scaleUnit, format)}</dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground text-xs">TOST p</dt>
-                      <dd>{formatPValue(result.p_value)}</dd>
+                      <dd>{formatPValue(result.p_value, fit.test_level)}</dd>
                     </div>
                   </>
                 )}

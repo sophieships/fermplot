@@ -44,7 +44,8 @@ export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string 
               {check.f_statistic !== null && check.p_value !== null && (
                 <dd className="font-mono tabular-nums">
                   F({check.df}, {fit.fit_checks.pure_error.df}){' '}
-                  {formatMeasurementValue(check.f_statistic)} · p {formatPValue(check.p_value)}
+                  {formatMeasurementValue(check.f_statistic)} · p{' '}
+                  {formatPValue(check.p_value, fit.test_level)}
                 </dd>
               )}
               {check.reason && (

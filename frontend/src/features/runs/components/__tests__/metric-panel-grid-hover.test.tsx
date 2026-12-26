@@ -16,6 +16,7 @@ type RenderedSeries = { type: string; name: string; data: unknown[] };
 const instances = vi.hoisted(() => ({
   dispatched: [] as unknown[][],
   series: [] as RenderedSeries[],
+  plotLeft: new Map<unknown, number>(),
 }));
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -33,9 +34,10 @@ vi.mock('echarts-for-react/lib/core', async () => {
       option,
     }: {
       onChartReady: (chart: unknown) => void;
-      option: { series: RenderedSeries[] };
+      option: { series: RenderedSeries[]; grid: { left: number } };
     }) {
       instances.series.push(...option.series);
+      instances.plotLeft.set(option.series[0].name, option.grid.left);
       const [dispatched] = useState(() => {
         const actions: unknown[] = [];
         instances.dispatched.push(actions);
@@ -86,6 +88,7 @@ let plotBox: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   instances.dispatched = [];
   instances.series = [];
+  instances.plotLeft.clear();
   plotBox = vi
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 182, height: 200 }));
@@ -94,6 +97,44 @@ beforeEach(() => {
 afterEach(() => {
   plotBox.mockRestore();
   vi.unstubAllGlobals();
+});
+
+it('starts every linked plot at the gutter its widest tick labels need', async () => {
+  const panels = [
+    panel('Pressure', {
+      points: [
+        [0, 1013.0101],
+        [6, 1013.0104],
+      ],
+    }),
+    panel('Titer', {
+      points: [
+        [0, 0.1],
+        [6, 1.2],
+      ],
+    }),
+  ];
+  const grid = (logMetrics?: ReadonlySet<string>) => (
+    <MetricPanelGrid
+      panels={panels}
+      logMetrics={logMetrics}
+      groupId="test-group"
+      xDomain={[0, 12]}
+      xMode="relative"
+      clockOriginMs={null}
+      events={[]}
+      productionBand={null}
+      slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+      seriesSlots={new Map()}
+    />
+  );
+  const { rerender } = render(grid());
+  await screen.findByRole('img', { name: 'Titer against elapsed hours' });
+  expect(instances.plotLeft.get('Pressure')).toBeGreaterThan(54);
+  expect(instances.plotLeft.get('Titer')).toBe(instances.plotLeft.get('Pressure'));
+
+  rerender(grid(new Set(['pressure'])));
+  expect([...instances.plotLeft.values()]).toEqual([54, 54]);
 });
 
 async function renderGridAndHoverGlucose(

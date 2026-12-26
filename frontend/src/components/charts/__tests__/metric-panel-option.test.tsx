@@ -34,11 +34,11 @@ function annotationSeries(option: ReturnType<typeof buildMetricPanelOption>) {
 }
 
 /** The y tick labels from the bottom of the axis up. */
-function yTickLabels(svg: string): string[] {
+function yTickLabels(svg: string, gutter = PANEL_Y_GUTTER_PX): string[] {
   return [
     ...svg.matchAll(
       new RegExp(
-        `<text[^>]*text-anchor="end"[^>]*monospace[^>]*transform="translate\\(${PANEL_Y_GUTTER_PX - 8} ([\\d.]+)\\)"[^>]*>([^<]+)<`,
+        `<text[^>]*text-anchor="end"[^>]*monospace[^>]*transform="translate\\(${gutter - 8} ([\\d.]+)\\)"[^>]*>([^<]+)<`,
         'g'
       )
     ),
@@ -126,7 +126,7 @@ describe('buildMetricPanelOption', () => {
     expect(yTickLabels(svg)).toEqual(['0', '10', '20', '30']);
   });
 
-  it('prints five- and six-glyph decimal ticks whole instead of cutting them to an ellipsis', () => {
+  it('prints every tick whole and different from its neighbours, widening the gutter when needed', () => {
     // happy-dom has no canvas, so zrender would measure a mono glyph at 1em; the browser's
     // JetBrains Mono advance is 0.6em (7.2px at 12px). A font only this test uses keeps
     // zrender's width cache from carrying these widths into other tests.
@@ -138,23 +138,66 @@ describe('buildMetricPanelOption', () => {
           ? ({ width: 0.6 * Number(/(\d+)px/.exec(font)?.[1]) * text.length } as TextMetrics)
           : measureText(text, font),
     });
-    const ticks = (low: number, high: number) =>
-      yTickLabels(
-        renderSvg(
-          buildMetricPanelOption(
-            input({
-              theme,
-              points: [
-                [12, low],
-                [36, high],
-              ],
-            })
-          )
-        )
+    const ticks = (low: number, high: number, yScale: 'linear' | 'log' = 'linear') => {
+      const option = buildMetricPanelOption(
+        input({
+          theme,
+          yScale,
+          yDomain: [low, high],
+          points: [
+            [12, low],
+            [36, high],
+          ],
+        })
       );
+      return yTickLabels(renderSvg(option), option.grid.left);
+    };
     try {
       expect(ticks(0.052, 0.058)).toEqual(['0.052', '0.054', '0.056', '0.058', '0.06']);
       expect(ticks(0.0125, 0.0135)).toEqual(['0.0125', '0.013', '0.0135', '0.014']);
+      expect(ticks(1013.1, 1013.45)).toEqual(['1013.1', '1013.2', '1013.3', '1013.4', '1013.5']);
+      expect(ticks(-1013.45, -1013.1)).toEqual([
+        '-1013.5',
+        '-1013.4',
+        '-1013.3',
+        '-1013.2',
+        '-1013.1',
+        '-1013',
+      ]);
+      expect(ticks(123456.1, 123456.4)).toEqual([
+        '123456.1',
+        '123456.2',
+        '123456.3',
+        '123456.4',
+        '123456.5',
+      ]);
+      expect(ticks(2.00001e-7, 2.00004e-7)).toEqual([
+        '2.00001e-7',
+        '2.00002e-7',
+        '2.00003e-7',
+        '2.00004e-7',
+        '2.00005e-7',
+      ]);
+      expect(ticks(1, 1 + 4e-13)).toEqual([
+        '1',
+        '1.0000000000001',
+        '1.0000000000002',
+        '1.0000000000003',
+        '1.0000000000004',
+        '1.0000000000005',
+      ]);
+      const finest = ticks(-1013 - 2e-13, -1013);
+      expect(finest.length).toBeGreaterThan(1);
+      expect(new Set(finest).size).toBe(finest.length);
+      for (const [low, high] of [
+        [1013.1, 1013.45],
+        [95, 1000.4],
+        [2, 4e7],
+      ]) {
+        const labels = ticks(low, high, 'log');
+        expect(labels).not.toHaveLength(0);
+        expect(new Set(labels).size).toBe(labels.length);
+      }
     } finally {
       echarts.setPlatformAPI({ measureText });
     }
