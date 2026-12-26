@@ -299,6 +299,17 @@ def test_one_step_beside_contact_keeps_the_interval_and_decision_together(revers
     assert effect.high != 0
 
 
+@pytest.mark.parametrize(
+    "reading, detected", [(22.007792174426893, True), (22.00779217442689, False)]
+)
+def test_one_degree_of_error_uses_the_same_cauchy_tail_for_the_term_and_effect(reading, detected):
+    # 2 atan(√3 / reading) / π rounds below 0.05 in the first case and onto it in the second.
+    result = _fit("A", [((0,), -1), ((0,), 1), ((1,), reading)])
+    term, effect = result.terms[0], result.effects[0]
+    assert term.resolved is effect.resolved is detected
+    assert (effect.low > 0) is detected
+
+
 def test_ordinary_exact_trend_needs_no_rational_residual_solve(monkeypatch):
     def unexpected(*_):
         raise AssertionError("refit would invert a Gram matrix for every omitted term")

@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from decimal import Decimal, localcontext
+from decimal import Decimal, getcontext, localcontext
 from fractions import Fraction
 from functools import cached_property, lru_cache
 
@@ -38,54 +38,70 @@ def _beta_series(z: Decimal, exponent: Decimal, count: int) -> Decimal:
     return z**exponent * total
 
 
-def _student_mass(z: Decimal, df: int) -> Decimal:
-    """Evaluate I_z(1/2, df/2), the central Student probability at z = t²/(df+t²)."""
-    if df % 2 == 0:
-        return _beta_series(z, Decimal("0.5"), df // 2)
-
-    # I_z(1/2, 1/2) = 2 asin(√z) / π. Two half angles bound the
-    # arctangent argument by √2 − 1, even for a very small tail.
-    pi = Decimal("3.14159265358979323846264338327950288419716939937510582097494")
-    x = z.sqrt() / (1 + (1 - z).sqrt())
-    x /= 1 + (1 + x * x).sqrt()
+def _atan(x: Decimal) -> Decimal:
+    """Sum the alternating series after reducing the argument to at most √2 − 1."""
     step = -x * x
     angle = term = x
     k = 1
-    while abs(term) > Decimal("1e-52"):
+    while True:
         term *= step
         k += 2
-        angle += term / k
+        updated = angle + term / k
+        if updated == angle:
+            return angle
+        angle = updated
 
-    # DLMF 8.17.21 raises the second beta parameter one unit at a time.
-    total = 8 * angle / pi
-    increment = 2 * (z * (1 - z)).sqrt() / pi
-    for k in range(1, df, 2):
+
+@lru_cache(maxsize=8)
+def _pi(digits: int) -> Decimal:
+    with localcontext(prec=digits):
+        return 16 * _atan(Decimal(1) / 5) - 4 * _atan(Decimal(1) / 239)
+
+
+def _student_mass(z: Decimal, df: int) -> tuple[Decimal, Decimal]:
+    """Return I_z(1/2, df/2) and the increment for raising the second shape by one."""
+    if df % 2:
+        pi = _pi(getcontext().prec)
+        x = z.sqrt() / (1 + (1 - z).sqrt())
+        total = 8 * _atan(x / (1 + (1 + x * x).sqrt())) / pi
+        increment = 2 * (z * (1 - z)).sqrt() / pi
+    else:
+        total = z.sqrt()
+        increment = total * (1 - z) / 2
+    # DLMF 8.17.21. The increment is also 2 z (1 − z) / df times the density at z.
+    for k in range(1 if df % 2 else 2, df, 2):
         total += increment
         increment *= (k + 1) * (1 - z) / (k + 2)
-    return total
+    return total, increment
 
 
 @lru_cache(maxsize=128)
-def _critical(df: int, level: float) -> Decimal:
-    """Invert the two-sided Student tail before rounding either endpoint."""
-    with localcontext(prec=50):
+def _critical(df: int, level: float, digits: int) -> Decimal:
+    """Invert the two-sided Student tail to the precision of the endpoint subtraction."""
+    with localcontext(prec=digits + 10):
         target = 1 - Decimal(str(level))
-        low, high = Decimal(0), Decimal(1)
-        for _ in range(128):
-            middle = (low + high) / 2
-            if _student_mass(middle, df) < target:
-                low = middle
-            else:
-                high = middle
-        return (df * middle / (1 - middle)).sqrt()
+        square = Decimal.from_float(float(stats.t.isf(level / 2, df))) ** 2
+        z = square / (df + square)
+        # Newton iteration doubles the accurate digits of the starting quantile.
+        for _ in range(digits.bit_length()):
+            mass, increment = _student_mass(z, df)
+            z += (target - mass) * 2 * z * (1 - z) / (df * increment)
+        return (df * z / (1 - z)).sqrt()
 
 
 def _tail(statistic: Fraction, df1: int, df2: int) -> float:
-    """Evaluate the F tail using a finite beta series when either degree is even."""
-    if df1 % 2 and df2 % 2:
-        return float(stats.f.sf(float(statistic), df1, df2))
+    """Evaluate the F tail near the cutoff by finite incomplete beta recurrences."""
     with localcontext(prec=50):
         share = df2 / (df2 + df1 * statistic)
+        if df1 % 2 and df2 % 2:
+            z = Decimal(share.numerator) / share.denominator
+            value, increment = _student_mass(z, df1)
+            # Raise the first shape from 1/2 to df2/2 by the symmetric recurrence.
+            increment *= df1
+            for k in range(1, df2, 2):
+                value -= increment
+                increment *= (k + df1) * z / (k + 2)
+            return float(value)
         if df1 % 2 == 0:
             exponent, count = Decimal(df2) / 2, df1 // 2
         else:
@@ -93,6 +109,27 @@ def _tail(statistic: Fraction, df1: int, df2: int) -> float:
         z = Decimal(share.numerator) / share.denominator
         value = _beta_series(z, exponent, count)
         return float(value if df1 % 2 == 0 else 1 - value)
+
+
+def _decimal(value: Fraction) -> Decimal:
+    return Decimal(value.numerator) / value.denominator
+
+
+def _interval(
+    estimate: Fraction, squared_error: Fraction, df: int, level: float, *, contact: bool = False
+) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal]:
+    """Keep the digits of the smaller endpoint even after severe cancellation."""
+    digits = 50
+    while True:
+        with localcontext(prec=digits):
+            value, error = _decimal(estimate), _decimal(squared_error).sqrt()
+            width = abs(value) if contact else _critical(df, level, digits) * error
+            low, high = value - width, value + width
+            # At 700 digits cancellation across the whole binary64 range still leaves
+            # room to round a subnormal endpoint of an interval near the largest float.
+            if contact or digits == 700 or min(abs(low), abs(high)) >= width.scaleb(25 - digits):
+                return value, error, width, low, high
+            digits = min(digits * 2, 700)
 
 
 class BoundaryTest:
@@ -277,18 +314,18 @@ class BoundaryTest:
         estimate = estimates[0] * scale
         squared_error = variance * self.residual[0] * scale**2 / self.df
         with localcontext(prec=50):
-            value = Decimal(estimate.numerator) / estimate.denominator
-            error = (Decimal(squared_error.numerator) / squared_error.denominator).sqrt()
-            width = _critical(self.df, 2 * level) * error
-            low, high = value - width, value + width
+            value, error, _, low, high = _interval(estimate, squared_error, self.df, 2 * level)
             lower, upper = map(Decimal.from_float, margins)
             if log_scale:
                 lower, upper = lower.ln(), upper.ln()
-            statistic = max(lower - value, value - upper) / error
+                distance = max(lower - value, value - upper)
+            else:
+                distance = _decimal(max(Fraction(lower) - estimate, estimate - Fraction(upper)))
+            statistic = distance / error
             probability = float(stats.t.cdf(float(statistic), self.df))
             if math.isclose(probability, level, rel_tol=RECHECK):
                 square = statistic**2
-                mass = _student_mass(square / (self.df + square), self.df)
+                mass, _ = _student_mass(square / (self.df + square), self.df)
                 probability = float((1 - mass if statistic < 0 else 1 + mass) / 2)
             inside = lower < low and high < upper
             report = reported_exp if log_scale else float
@@ -308,17 +345,14 @@ class BoundaryTest:
         probability = self._test(sums, self.residual, 1, level)[2]
         estimate = estimates[0] * scale
         squared_error = variance * self.residual[0] * scale**2 / self.df
-        # Rounding the two terms before subtraction can reverse the sign
-        # of the endpoint adjacent to an exact contact.
-        with localcontext(prec=50):
-            value = Decimal(estimate.numerator) / estimate.denominator
-            error = (Decimal(squared_error.numerator) / squared_error.denominator).sqrt()
-            width = abs(value) if probability == level else _critical(self.df, level) * error
-            return (
-                float(value),
-                float(error),
-                float(width),
-                float(value - width),
-                float(value + width),
-                probability < level,
-            )
+        value, error, width, low, high = _interval(
+            estimate, squared_error, self.df, level, contact=probability == level
+        )
+        return (
+            float(value),
+            float(error),
+            float(width),
+            float(low),
+            float(high),
+            probability < level,
+        )

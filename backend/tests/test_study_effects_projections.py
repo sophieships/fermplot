@@ -31,6 +31,32 @@ def _even_df_quantile(df):
     return middle
 
 
+@pytest.mark.parametrize("step", [1e-40, 1e-210, math.ulp(0.0)])
+@pytest.mark.parametrize("direction", [1, -1])
+def test_a_tiny_equivalence_endpoint_on_its_bound_survives_cancellation(step, direction):
+    # RSS = 38 on two degrees of freedom. The exact 90% half-width is 18.
+    rows = [
+        (("a",), direction * step),
+        (("b",), direction * 18),
+        *((("c",), y) for y in (-5, 2, 3)),
+    ]
+    low, high = (-step, 40) if direction == 1 else (-40, step)
+    fit = _fit(rows, model="main_effects", bounds={"A": ("b", "a", low, high)})
+    result = fit.equivalence[0].result
+    assert result is not None
+    assert (result.low, result.high) == ((-step, 36) if direction == 1 else (-36, step))
+    assert result.verdict == "not_shown_equivalent"
+
+
+def test_a_raw_change_at_a_bound_has_half_the_probability_at_any_resolution():
+    rows = [(("a",), -(2.0**-200)), (("a",), 2.0**-200), (("b",), 0.1)]
+    fit = _fit(rows, model="main_effects", bounds={"A": ("b", "a", -1, 0.1)})
+    result = fit.equivalence[0].result
+    assert result is not None
+    assert result.p_value == 0.5
+    assert result.verdict == "not_shown_equivalent"
+
+
 @pytest.mark.parametrize("split", [False, True])
 @pytest.mark.parametrize(("height", "width", "replicates"), [(2, 2, 3), (2, 2, 67), (3, 13, 3)])
 def test_an_equivalence_endpoint_on_its_bound_is_exact_at_any_size(

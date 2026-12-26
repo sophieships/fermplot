@@ -236,7 +236,6 @@ def fitted_margins(
         if (
             adjustment == "pointwise"
             and error
-            and error_fit.df % 2 == 0
             and math.isclose(abs(estimate), width, rel_tol=RECHECK)
         ):
             row = design.exact_contrast(variable, levels[level], levels[reference])
