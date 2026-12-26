@@ -244,6 +244,20 @@ def test_an_unrepresentable_sum_of_squares_withholds_the_fit(scale):
     assert result.reason == "non_finite_response"
 
 
+def test_a_term_too_small_to_report_withholds_the_fit_beside_a_large_interaction():
+    units = [
+        StudyUnit(str(i), None, {"A": str(i // 4), "B": str(i // 2 % 2)}, [value], True)
+        for i, value in enumerate(
+            (1e-140, 1e-140, -1e-140, -1e-140, -4e-162, 4e-162, 2e-162, 2e-162)
+        )
+    ]
+    result = fit_study_effects(
+        units, ["A", "B"], Scale.RAW, test_level=0.05, power=0.8, model="two_factor_interactions"
+    )
+    assert isinstance(result, Refusal)
+    assert result.reason == "non_finite_response"
+
+
 @pytest.mark.parametrize("step, offset", [(0.1, 0), (0.01, 0), (0.1, 10000)])
 @pytest.mark.parametrize("grouped", [True, False])
 def test_decimal_observations_at_the_f_boundary_remain_unresolved(step, offset, grouped):

@@ -49,6 +49,20 @@ def test_a_tiny_equivalence_endpoint_on_its_bound_survives_cancellation(step, di
     assert result.verdict == "not_shown_equivalent"
 
 
+@pytest.mark.parametrize(
+    "reading, endpoint", [(1.0000000000000013, 4.000000000000002), (1.0000000000000004, 4.0)]
+)
+def test_a_halfway_endpoint_rounds_to_the_even_neighbor_before_the_verdict(reading, endpoint):
+    # The exact high end is reading − 15 + 18, halfway between two binary64 values.
+    rows = [(("a",), 15), (("b",), reading), *((("c",), y) for y in (1, 8, 9))]
+    for ordered in (rows, rows[::-1]):
+        fit = _fit(ordered, model="main_effects", bounds={"A": ("b", "a", -40, endpoint)})
+        result = fit.equivalence[0].result
+        assert result is not None
+        assert result.high == endpoint
+        assert result.verdict == "not_shown_equivalent"
+
+
 def test_a_raw_change_at_a_bound_has_half_the_probability_at_any_resolution():
     rows = [(("a",), -(2.0**-200)), (("a",), 2.0**-200), (("b",), 0.1)]
     fit = _fit(rows, model="main_effects", bounds={"A": ("b", "a", -1, 0.1)})

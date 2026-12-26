@@ -115,21 +115,55 @@ def _decimal(value: Fraction) -> Decimal:
     return Decimal(value.numerator) / value.denominator
 
 
+type Endpoint = Fraction | Decimal
+
+
+def _exact_width(squared_error: Fraction, level: float) -> Fraction | None:
+    """For two error degrees of freedom, the central probability is t / √(2 + t²)."""
+    mass = 1 - Fraction(str(level))
+    square = squared_error * 2 * mass**2 / (1 - mass**2)
+    width = Fraction(math.isqrt(square.numerator), math.isqrt(square.denominator))
+    return width if width * width == square else None
+
+
+def _near_midpoint(value: Decimal, uncertainty: Decimal) -> bool:
+    """Can the last working digits decide which binary64 neighbor is closer?"""
+    rounded = float(value)
+    if not math.isfinite(rounded):
+        return False
+    difference = value - Decimal.from_float(rounded)
+    neighbor = math.nextafter(rounded, -math.inf if difference < 0 else math.inf)
+    spacing = Decimal.from_float(abs(neighbor - rounded))
+    return abs(2 * abs(difference) - spacing) <= uncertainty
+
+
 def _interval(
     estimate: Fraction, squared_error: Fraction, df: int, level: float, *, contact: bool = False
-) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal]:
-    """Keep the digits of the smaller endpoint even after severe cancellation."""
+) -> tuple[Decimal, Endpoint, Endpoint, Endpoint]:
+    """Keep exact midpoint ties and the smaller endpoint after severe cancellation."""
+    exact = abs(estimate) if contact else _exact_width(squared_error, level) if df == 2 else None
     digits = 50
     while True:
         with localcontext(prec=digits):
-            value, error = _decimal(estimate), _decimal(squared_error).sqrt()
-            width = abs(value) if contact else _critical(df, level, digits) * error
+            error = _decimal(squared_error).sqrt()
+            if exact is not None:
+                return error, exact, estimate - exact, estimate + exact
+            value, width = _decimal(estimate), _critical(df, level, digits) * error
             low, high = value - width, value + width
+            uncertainty = (abs(value) + width).scaleb(4 - digits)
             # At 700 digits cancellation across the whole binary64 range still leaves
             # room to round a subnormal endpoint of an interval near the largest float.
-            if contact or digits == 700 or min(abs(low), abs(high)) >= width.scaleb(25 - digits):
-                return value, error, width, low, high
+            if digits == 700 or (
+                min(abs(low), abs(high)) >= width.scaleb(25 - digits)
+                and not _near_midpoint(low, uncertainty)
+                and not _near_midpoint(high, uncertainty)
+            ):
+                return error, width, low, high
             digits = min(digits * 2, 700)
+
+
+def _ratio(value: Endpoint) -> float:
+    return reported_exp(_decimal(value) if isinstance(value, Fraction) else value)
 
 
 class BoundaryTest:
@@ -276,6 +310,8 @@ class BoundaryTest:
             residual = [Fraction(rss) * self.scale**2]
         if sums is None or not residual[0]:
             return None
+        if sums[0] and not float(sums[0] / (self.scale**2 * len(added))):
+            raise OverflowError("term mean square underflows binary64")
         return self._test(sums, residual, len(added), level)
 
     def at_floor(self, reduced: list[int], added: list[int], floor: float) -> Fraction | None:
@@ -314,10 +350,11 @@ class BoundaryTest:
         estimate = estimates[0] * scale
         squared_error = variance * self.residual[0] * scale**2 / self.df
         with localcontext(prec=50):
-            value, error, _, low, high = _interval(estimate, squared_error, self.df, 2 * level)
+            error, _, low, high = _interval(estimate, squared_error, self.df, 2 * level)
             lower, upper = map(Decimal.from_float, margins)
             if log_scale:
                 lower, upper = lower.ln(), upper.ln()
+                value = _decimal(estimate)
                 distance = max(lower - value, value - upper)
             else:
                 distance = _decimal(max(Fraction(lower) - estimate, estimate - Fraction(upper)))
@@ -328,8 +365,8 @@ class BoundaryTest:
                 mass, _ = _student_mass(square / (self.df + square), self.df)
                 probability = float((1 - mass if statistic < 0 else 1 + mass) / 2)
             inside = lower < low and high < upper
-            report = reported_exp if log_scale else float
-            return report(value), report(low), report(high), probability, inside
+            report = _ratio if log_scale else float
+            return report(estimate), report(low), report(high), probability, inside
 
     def pointwise(
         self, row: Sequence[Fraction], level: float
@@ -345,11 +382,11 @@ class BoundaryTest:
         probability = self._test(sums, self.residual, 1, level)[2]
         estimate = estimates[0] * scale
         squared_error = variance * self.residual[0] * scale**2 / self.df
-        value, error, width, low, high = _interval(
+        error, width, low, high = _interval(
             estimate, squared_error, self.df, level, contact=probability == level
         )
         return (
-            float(value),
+            float(estimate),
             float(error),
             float(width),
             float(low),
