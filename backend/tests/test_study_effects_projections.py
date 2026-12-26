@@ -4,6 +4,7 @@ Every expected value is planted or follows from setting means in closed form.
 """
 
 import math
+import random
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import product
@@ -115,3 +116,75 @@ def test_an_equivalence_endpoint_near_its_bound_is_withheld_above_the_solve_limi
         )
         result = fit.equivalence[0].result
         assert (None if result is None else result.verdict) == verdict
+
+
+def _orders(rows, plots):
+    """Yield the rows as given, reversed and shuffled, with their plots."""
+    indices = list(range(len(rows)))
+    for order in (indices, indices[::-1], random.Random(1).sample(indices, len(indices))):
+        yield [rows[i] for i in order], [plots[i] for i in order]
+
+
+@pytest.mark.parametrize("levels", [31, 32])
+def test_a_small_change_beside_a_weak_direction_moves_its_equivalence_endpoint(levels):
+    """Only the slope within A00 is uncertain. It cancels between two levels at one B setting."""
+    rows = [(("00", "0"), y) for y in (-1.0, 0.0, 1.0)] + [(("00", "1e-9"), 0.0)]
+    rows += [
+        ((f"{a:02}", "-1" if a == 3 else "1"), 0.001 if a == 2 else 0) for a in range(1, levels)
+    ]
+    # The mean square is 1 on two degrees of freedom, so t(0.95) = 0.9 √(2 / 0.19).
+    width = 0.9 * math.sqrt(2 / 0.19) * math.sqrt(2)
+    for ordered, _ in _orders(rows, rows):
+        for bound, verdict in ((4.13, "not_shown_equivalent"), (4.131, "equivalent")):
+            fit = _fit(
+                ordered,
+                model="main_effects",
+                numeric=("B",),
+                bounds={"A": ("02", "01", -5, bound)},
+                objective="maximize",
+                has_response_limits=True,
+            )
+            result = fit.equivalence[0].result
+            assert (result.estimate, result.low, result.high) == pytest.approx(
+                (0.001, 0.001 - width, 0.001 + width), rel=1e-11
+            )
+            assert result.verdict == verdict
+            assert fit.best_levels["A"] == "02"
+            effect = next(e for e in fit.effects if (e.level, e.reference) == ("02", "01"))
+            assert effect.estimate == pytest.approx(0.001, rel=1e-11)
+            assert (effect.low + effect.high) / 2 == pytest.approx(0.001, rel=1e-11)
+
+
+@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize("change", [0, 2**-4, 2**-2])
+def test_a_large_interaction_does_not_hide_a_term_above_the_solve_limit(change, split):
+    """Opposite slopes in half of the A levels cancel in both main effects."""
+    codes = ("-1", "-0.20000000000000018", "0.20000000000000018", "1")
+    rows, plots = [], []
+    for a, plot, b in product(range(40), range(2), range(4)):
+        noise = ((1, -1, -1, 1), (-1, 1, 1, -1))[plot][b] / 8
+        reading = (-1) ** a * 2.0**46 * float(codes[b]) + noise + change * (b // 2 + (a < 20))
+        rows.append(((f"{a:02}", codes[b]), reading))
+        plots.append(f"{a:02}-{plot}")
+
+    readings = [(int(a), Fraction(float(b)), Fraction(y)) for (a, b), y in rows]
+    length = sum(b * b for _, b, _ in readings)
+    slope = sum(b * y for _, b, y in readings) / length
+    slopes = [sum(b * y for i, b, y in readings if i == a) / (length / 40) for a in range(40)]
+    means = [sum(y for i, _, y in readings if i == a) / 8 for a in range(40)]
+    error = sum((y - means[a] - slopes[a] * b) ** 2 for a, b, y in readings)
+    df = 320 - 80 - 40 * split
+    expected = {"B": (slope**2 * length, 1)}
+    if not split:
+        grand = sum(means) / 40
+        expected["A"] = (8 * sum((mean - grand) ** 2 for mean in means), 39)
+
+    for ordered, labels in _orders(rows, plots):
+        fit = _fit(ordered, labels if split else None, numeric=("B",))
+        assert fit.residual_sum_of_squares == pytest.approx(float(error), rel=1e-12)
+        for factor, (total, count) in expected.items():
+            term = next(t for t in fit.terms if t.factors == (factor,))
+            probability = stats.f.sf(float(total * df / (error * count)), count, df)
+            assert term.sum_of_squares == pytest.approx(float(total), rel=1e-12, abs=1e-24)
+            assert term.p_value == pytest.approx(probability, rel=1e-9, abs=0)
+            assert term.resolved is bool(probability < 0.05)

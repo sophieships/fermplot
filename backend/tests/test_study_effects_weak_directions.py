@@ -1,5 +1,6 @@
 """Small departures from a response in a nearly collinear model."""
 
+import math
 from itertools import product
 
 import pytest
@@ -283,6 +284,34 @@ def test_an_interaction_cannot_move_a_marginal_term_across_the_cutoff(interactio
         assert term.p_value == 0.05
         assert (effect.low, effect.high) == pytest.approx((0, 38), abs=1e-12)
         assert effect.low == 0
+
+
+@pytest.mark.parametrize(
+    "order", [range(6), range(5, -1, -1), (0, 1, 3, 5, 2, 4), (4, 0, 5, 2, 1, 3)]
+)
+@pytest.mark.parametrize(
+    "a, interaction", [(19 + 2**-8, 19e12 - 1), (19 - 2**-8, 19e12 - 1), (10, 15e12)]
+)
+def test_an_interaction_cannot_erase_a_marginal_term(a, interaction, order):
+    # The projected length of A is within one part in 10⁴ of 10⁻¹² times the reduced residual,
+    # or two thirds of it. The variance of the A difference is 3/4 of the mean square 26.
+    rows = [
+        ((0, 0), -1),
+        ((0, 0), 1),
+        ((0, 1), 0),
+        ((1, 0), a + interaction),
+        ((1, 1), a - interaction - 5),
+        ((1, 1), a - interaction + 5),
+    ]
+    result = _fit("AB", [rows[i] for i in order], "two_factor_interactions")
+    term = next(t for t in result.terms if t.factors == ("A",))
+    effect = next(e for e in result.effects if e.factor == "A")
+    f = a**2 / 19.5
+    assert term.f_statistic == pytest.approx(f, rel=1e-12)
+    # With two error degrees of freedom the Student tail is 1 − t / √(2 + t²).
+    assert term.p_value == pytest.approx(1 - math.sqrt(f / (2 + f)), rel=1e-10)
+    assert term.resolved is effect.resolved is (a > 19)
+    assert effect.estimate == pytest.approx(a, rel=1e-14)
 
 
 @pytest.mark.parametrize("reverse", [True, False])
