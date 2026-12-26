@@ -1,6 +1,7 @@
 """Least-squares inference for Effects on the selected model's columns."""
 
 import math
+from functools import cached_property
 
 import numpy as np
 from scipy import optimize, stats
@@ -15,6 +16,7 @@ from app.services.effects.fit.refinement import (
     vector_norm,
 )
 from app.services.effects.fit.replicate_cycles import Replicates
+from app.services.effects.fit.term_precision import RECHECK, BoundaryTest
 
 LEVERAGE_ONE = 1e-9
 RANK_RELATIVE_TOLERANCE = 1e-12
@@ -204,6 +206,11 @@ class EffectsOLS:
             upper *= 2
         return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
 
+    @cached_property
+    def boundary(self) -> BoundaryTest:
+        """Share exact normal equations across the decisions that need them."""
+        return BoundaryTest(self.x, self.y, self._observations, self.df)
+
     def nested_test(
         self, reduced: list[int], added: list[int], error: "EffectsOLS | None" = None
     ) -> tuple[float, float, float]:
@@ -215,9 +222,15 @@ class EffectsOLS:
         error = self if error is None else error
         floor = self._response_rounding.floor if error.rss == 0 else 0.0
 
+        near_floor = False
+
         def projected_ss(values: np.ndarray) -> tuple[float, float]:
+            nonlocal near_floor
             projection = added_basis.T @ values
-            if vector_norm(projection) <= max(floor, ROUNDING * vector_norm(values)):
+            length = vector_norm(projection)
+            if floor and math.isclose(length, floor, rel_tol=RECHECK):
+                near_floor = True
+            if length <= max(floor, ROUNDING * vector_norm(values)):
                 return 0.0, 0.0
             return _squares(projection, len(added))
 
@@ -229,6 +242,13 @@ class EffectsOLS:
             adjusted = residuals + (change - basis @ (basis.T @ change))
             if not projected_ss(adjusted)[0]:
                 sum_of_squares = 0.0
+        radius = ROUNDING * vector_norm(residuals)
+        if near_floor and radius <= floor:
+            floor_sum = self.boundary.at_floor(reduced, added, floor)
+            if floor_sum is not None:
+                sum_of_squares = float(floor_sum)
+                if floor_sum and sum_of_squares / len(added) == 0:
+                    raise UnrepresentableSum
         mean_error = error.rss / error.df
         if error.sd and min(mean_error, sum_of_squares / len(added)) < 2.0**-1022:
             ratio = root_mean / error.sd
@@ -238,4 +258,19 @@ class EffectsOLS:
         else:
             statistic = math.inf if sum_of_squares > 0 else 0.0
         probability = float(stats.f.sf(statistic, len(added), error.df))
+        if error.sd and error is self:
+            # Beside a large omitted interaction an absolute projection error
+            # can cross the cutoff even when the computed tail is far from it.
+            near = math.isclose(probability, self.test_level, rel_tol=RECHECK)
+            if not near and radius > RECHECK * error.sd:
+                critical = (
+                    error.critical
+                    if len(added) == 1
+                    else math.sqrt(len(added) * stats.f.isf(self.test_level, len(added), error.df))
+                )
+                near = abs(math.sqrt(sum_of_squares) - critical * error.sd) <= radius
+            if near:
+                checked = self.boundary.term(reduced, added, self.test_level, error.rss)
+                if checked is not None:
+                    return checked
         return sum_of_squares, statistic, probability

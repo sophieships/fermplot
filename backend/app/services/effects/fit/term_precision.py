@@ -2,10 +2,12 @@
 
 import math
 from collections.abc import Sequence
+from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import cached_property
+from functools import cached_property, lru_cache
 
 import numpy as np
+from scipy import stats
 
 from app.services.effects.fit.measurements import StratumMeans, UnitMeans, centered_parts
 from app.services.exact_design import (
@@ -13,10 +15,79 @@ from app.services.exact_design import (
     adjugate,
     gram_bits,
     integer_columns,
+    solve_gram,
 )
 
+# This only selects calculations to repeat. The decision still uses a strict comparison.
+RECHECK = 2.0**-20
 # Forming a Gram matrix costs this many entries times the column count.
 _MAX_ENTRIES = 2**15
+
+
+def _beta_series(z: Decimal, exponent: Decimal, count: int) -> Decimal:
+    """Evaluate the regularized incomplete beta function with an integer second shape."""
+    total = term = Decimal(1)
+    for i in range(1, count):
+        term *= (exponent + i - 1) * (1 - z) / i
+        total += term
+    return z**exponent * total
+
+
+def _student_mass(z: Decimal, df: int) -> Decimal:
+    """Evaluate I_z(1/2, df/2), the central Student probability at z = t²/(df+t²)."""
+    if df % 2 == 0:
+        return _beta_series(z, Decimal("0.5"), df // 2)
+
+    # I_z(1/2, 1/2) = 2 asin(√z) / π. Two half angles bound the
+    # arctangent argument by √2 − 1, even for a very small tail.
+    pi = Decimal("3.14159265358979323846264338327950288419716939937510582097494")
+    x = z.sqrt() / (1 + (1 - z).sqrt())
+    x /= 1 + (1 + x * x).sqrt()
+    step = -x * x
+    angle = term = x
+    k = 1
+    while abs(term) > Decimal("1e-52"):
+        term *= step
+        k += 2
+        angle += term / k
+
+    # DLMF 8.17.21 raises the second beta parameter one unit at a time.
+    total = 8 * angle / pi
+    increment = 2 * (z * (1 - z)).sqrt() / pi
+    for k in range(1, df, 2):
+        total += increment
+        increment *= (k + 1) * (1 - z) / (k + 2)
+    return total
+
+
+@lru_cache(maxsize=128)
+def _critical(df: int, level: float) -> Decimal:
+    """Invert the two-sided Student tail before rounding either endpoint."""
+    with localcontext(prec=50):
+        target = 1 - Decimal(str(level))
+        low, high = Decimal(0), Decimal(1)
+        for _ in range(128):
+            middle = (low + high) / 2
+            if _student_mass(middle, df) < target:
+                low = middle
+            else:
+                high = middle
+        return (df * middle / (1 - middle)).sqrt()
+
+
+def _tail(statistic: Fraction, df1: int, df2: int) -> float:
+    """Evaluate the F tail using a finite beta series when either degree is even."""
+    if df1 % 2 and df2 % 2:
+        return float(stats.f.sf(float(statistic), df1, df2))
+    with localcontext(prec=50):
+        share = df2 / (df2 + df1 * statistic)
+        if df1 % 2 == 0:
+            exponent, count = Decimal(df2) / 2, df1 // 2
+        else:
+            share, exponent, count = 1 - share, Decimal(df1) / 2, df2 // 2
+        z = Decimal(share.numerator) / share.denominator
+        value = _beta_series(z, exponent, count)
+        return float(value if df1 % 2 == 0 else 1 - value)
 
 
 class BoundaryTest:
@@ -107,3 +178,115 @@ class BoundaryTest:
         products = self.rows @ np.array([int(b * scale) for b in scaled], dtype=object)
         defect = self.values[:, 0] * (scale // self.scale) - products[self.setting]
         return np.array([value / scale for value in defect.tolist()])
+
+    def _explained(self, columns: list[int]) -> list[Fraction] | None:
+        """Return the sum of squares of the fit on some columns, if it is within the limit."""
+        kinds = range(self.values.shape[1])
+        # A nested test puts its own columns last. The cached coefficients are in design order.
+        full = len(columns) == len(self._every)
+        rows = self.rows if full else self.rows[:, columns]
+        settings: dict[tuple[int, ...], list[int]] = {}
+        for index, row in enumerate(map(tuple, rows.tolist())):
+            settings.setdefault(row, []).append(index)
+        if len(settings) == len(columns):
+            # The columns are independent, so they fit any mean at each of these settings.
+            groups = [(self.totals[i].sum(axis=0), self.counts[i].sum()) for i in settings.values()]
+            return [sum((Fraction(t[k] ** 2, n) for t, n in groups), Fraction()) for k in kinds]
+        if not self._affordable(columns):
+            return None
+        rhs = rows.T @ self.totals
+        if full:
+            numerator, determinant = self.full
+        else:
+            result = solve_gram((rows.T * self.counts) @ rows, rhs)
+            assert result is not None
+            numerator, determinant = result
+        return [Fraction(v, determinant) for v in (rhs * numerator).sum(axis=0).tolist()]
+
+    @cached_property
+    def residual(self) -> list[Fraction] | None:
+        """Return the exact residual sum of squares, if it is within the work limit."""
+        explained = self._explained(self._every)
+        if explained is None:
+            return None
+        squares = (self.values * self.values).sum(axis=0).tolist()
+        return [t - e for t, e in zip(squares, explained, strict=True)]
+
+    def _test(
+        self, sums: list[Fraction], residual: list[Fraction], count: int, level: float
+    ) -> tuple[float, float, float]:
+        statistic = sums[0] * self.df / (residual[0] * count)
+        probability = float(stats.f.sf(float(statistic), count, self.df))
+        if math.isclose(probability, level, rel_tol=RECHECK):
+            # The series subtracts from one, so its digits only serve a tail of this size.
+            probability = _tail(statistic, count, self.df)
+            if len(residual) == 2 and residual[1]:
+                recorded = sums[1] * self.df / (residual[1] * count)
+                if _tail(recorded, count, self.df) == level:
+                    probability = level
+        return float(sums[0] / self.scale**2), float(statistic), probability
+
+    def _added(self, reduced: list[int], added: list[int]) -> list[Fraction] | None:
+        before, after = self._explained(reduced), self._explained(reduced + added)
+        if before is None or after is None:
+            return None
+        return [a - b for a, b in zip(after, before, strict=True)]
+
+    def term(
+        self, reduced: list[int], added: list[int], level: float, rss: float
+    ) -> tuple[float, float, float] | None:
+        """Test a term, with the fitted residual if the whole model is too large to solve."""
+        sums = self._added(reduced, added)
+        residual = self.residual
+        if residual is None:
+            residual = [Fraction(rss) * self.scale**2]
+        if sums is None or not residual[0]:
+            return None
+        return self._test(sums, residual, len(added), level)
+
+    def at_floor(self, reduced: list[int], added: list[int], floor: float) -> Fraction | None:
+        """Check projection length against the response floor before rounding the norm."""
+        sums = self._added(reduced, added)
+        if sums is None:
+            return None
+        if min(sums) <= (Fraction(floor) * self.scale) ** 2:
+            return Fraction()
+        return sums[0] / self.scale**2
+
+    def _contrast(self, row: Sequence[Fraction]) -> tuple[list[Fraction], Fraction, Fraction]:
+        scale = math.lcm(*(v.denominator for v in row))
+        c = np.array([int(v * scale) for v in row], dtype=object) * self.widths
+        adj, determinant = self.inverse
+        variance = Fraction(int(c @ adj @ c), determinant)
+        beta, denominator = self.full
+        estimates = [Fraction(v, denominator) for v in (c @ beta).tolist()]
+        return estimates, variance, Fraction(1, scale * self.scale)
+
+    def pointwise(
+        self, row: Sequence[Fraction], level: float
+    ) -> tuple[float, float, float, float, float, bool] | None:
+        """Test cᵀβ = 0 using the same full-model mean square as a one-column term.
+
+        Return nothing without a positive residual variance within the work limit.
+        """
+        if not self.solvable or self.residual is None or not self.residual[0]:
+            return None
+        estimates, variance, scale = self._contrast(row)
+        sums = [v * v / variance for v in estimates]
+        probability = self._test(sums, self.residual, 1, level)[2]
+        estimate = estimates[0] * scale
+        squared_error = variance * self.residual[0] * scale**2 / self.df
+        # Rounding the two terms before subtraction can reverse the sign
+        # of the endpoint adjacent to an exact contact.
+        with localcontext(prec=50):
+            value = Decimal(estimate.numerator) / estimate.denominator
+            error = (Decimal(squared_error.numerator) / squared_error.denominator).sqrt()
+            width = abs(value) if probability == level else _critical(self.df, level) * error
+            return (
+                float(value),
+                float(error),
+                float(width),
+                float(value - width),
+                float(value + width),
+                probability < level,
+            )

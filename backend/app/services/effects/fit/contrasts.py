@@ -27,6 +27,7 @@ from app.services.effects.fit.critical_values import (
 from app.services.effects.fit.design import CellBudgetExceeded, EffectsDesign, Level
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.term_precision import RECHECK
 
 
 @dataclass(frozen=True, slots=True)
@@ -219,7 +220,7 @@ def fitted_margins(
     comparisons = []
 
     def compare(
-        factor: str | None,
+        variable: int,
         level: tuple[Level, np.ndarray],
         reference: tuple[Level, np.ndarray],
         adjustment: EffectAdjustment,
@@ -232,16 +233,28 @@ def fitted_margins(
         multiplier = multipliers[key] if error_fit.sd else 0.0
         estimate, error = error_fit.estimate(level[1] - reference[1])
         width = critical * error
+        low, high = estimate - width, estimate + width
+        resolved = abs(estimate) > width
+        if (
+            adjustment == "pointwise"
+            and error
+            and error_fit.df % 2 == 0
+            and math.isclose(abs(estimate), width, rel_tol=RECHECK)
+        ):
+            row = design.exact_contrast(variable, level[0], reference[0])
+            checked = error_fit.boundary.pointwise(row, fit.test_level)
+            if checked is not None:
+                estimate, error, width, low, high, resolved = checked
         return Effect(
-            factor,
+            design.factor(variable),
             level[0],
             reference[0],
             fit.back(estimate),
-            fit.back(estimate - width),
-            fit.back(estimate + width),
+            fit.back(low),
+            fit.back(high),
             fit.back(width),
             fit.back(multiplier * error),
-            abs(estimate) > width,
+            resolved,
             error,
             adjustment,
         )
@@ -296,7 +309,7 @@ def fitted_margins(
             )
         )
 
-    for comparison in comparisons:
+    for variable, comparison in enumerate(comparisons):
         factor, levels, rows = comparison.factor, comparison.levels, comparison.rows
         error_fit = contrast_fit(factor) if contrast_fit is not None else fit
         criticals = criticals_by_df[error_fit.df]
@@ -306,7 +319,7 @@ def fitted_margins(
         margins.extend(LevelMean(factor, level, *fit.interval(row)) for level, row in points)
         if factor is None:
             effects.extend(
-                compare(None, point, points[0], "pointwise", error_fit.critical)
+                compare(variable, point, points[0], "pointwise", error_fit.critical)
                 for point in points[1:]
             )
             continue
@@ -339,7 +352,7 @@ def fitted_margins(
                 assert isinstance(family, tuple)
                 critical = criticals.critical(family)
             controls = [
-                compare(factor, point, points[control], control_adjustment, critical)
+                compare(variable, point, points[control], control_adjustment, critical)
                 for i, point in enumerate(points)
                 if i != control
             ]
@@ -354,7 +367,7 @@ def fitted_margins(
                 )
                 if separate_lead:
                     lead = compare(
-                        factor, points[winner], points[runner_up], all_pairs_adjustment, tukey
+                        variable, points[winner], points[runner_up], all_pairs_adjustment, tukey
                     )
                     effects.append(
                         replace(
@@ -371,7 +384,7 @@ def fitted_margins(
                 if reference == best:
                     level, reference = reference, level
                 effect = compare(
-                    factor, points[level], points[reference], all_pairs_adjustment, tukey
+                    variable, points[level], points[reference], all_pairs_adjustment, tukey
                 )
                 if (level, reference) == best_pair:
                     effect = replace(effect, priority="primary", best_vs_runner_up=True)
