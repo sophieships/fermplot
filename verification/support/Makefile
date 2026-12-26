@@ -13,11 +13,15 @@ proof: .build/Check.olean
 
 replay: .build/Check.olean
 	PYTHONPATH="$(abspath $(BACKEND))" $(PYTHON) -B replay_joint.py
+	PYTHONPATH="$(abspath $(BACKEND))" $(PYTHON) -B replay_deletion.py
 
+.build/Exact.olean: .build/Linear.olean
 .build/Joint.olean: .build/Linear.olean
+.build/Deletion.olean: .build/Linear.olean
 .build/Reader.olean: .build/Linear.olean
 .build/JointReplay.olean: .build/Joint.olean .build/Reader.olean
-.build/Check.olean: .build/JointReplay.olean
+.build/DeletionReplay.olean: .build/Deletion.olean .build/Exact.olean .build/Reader.olean
+.build/Check.olean: .build/JointReplay.olean .build/DeletionReplay.olean
 
 .build/%.olean: %.lean lean-toolchain
 	@mkdir -p .build
