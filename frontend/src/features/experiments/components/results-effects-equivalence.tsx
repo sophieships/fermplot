@@ -5,7 +5,12 @@ import { comparisonFormatter } from '@/lib/format-measurement';
 import { equivalenceMargin, equivalenceTargetKey } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 import { formatPValue, percent, responseStatus } from '../lib/effects-display';
-import { equivalenceComparisons, onMargin } from '../lib/printed-comparisons';
+import {
+  decisionNote,
+  equivalenceComparisons,
+  equivalenceDecisions,
+  onMargin,
+} from '../lib/printed-comparisons';
 import { boundsText } from './results-effects-candidate';
 
 type Equivalence = EffectsFit['equivalence'][number];
@@ -20,13 +25,17 @@ function comparisonLabel({ factor, target }: Equivalence) {
   return `${factor ?? 'Unavailable factor'} ${targetDirection(target)}`;
 }
 
-function verdict({ result }: Equivalence, testLevel: number) {
+function verdict(entry: Equivalence, testLevel: number) {
+  const { result } = entry;
   if (!result) return 'Contrast unavailable in this fit';
-  if (result.verdict === 'equivalent') return 'Equivalent';
-  if (result.p_value < testLevel) {
-    return 'Not shown equivalent · The interval must be strictly inside the margin.';
-  }
-  return `Not shown equivalent${onMargin(result) ? ' · On the margin at recorded precision' : ''}`;
+  const equivalent = result.verdict === 'equivalent';
+  const label = equivalent ? 'Equivalent' : 'Not shown equivalent';
+  if (onMargin(result)) return `${label} · On the margin at recorded precision`;
+  const format = comparisonFormatter(equivalenceComparisons(entry));
+  const note = decisionNote(format, equivalenceDecisions(entry));
+  const pAgrees = equivalent ? result.p_value < testLevel : result.p_value >= testLevel;
+  if (note || pAgrees) return label + note;
+  return `${label} · The interval ${equivalent ? 'is' : 'must be'} strictly inside the margin.`;
 }
 
 function Declaration({ afterResults }: { afterResults: boolean }) {

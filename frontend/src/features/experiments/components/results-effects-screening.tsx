@@ -2,7 +2,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import type { EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { dynamic } from '@/lib/dynamic';
 import { comparisonFormatter } from '@/lib/format-measurement';
-import { screeningComparisons } from '../lib/printed-comparisons';
+import { decisionNote, screeningComparisons, screeningDecisions } from '../lib/printed-comparisons';
 
 const ScreeningPlot = dynamic(
   () => import('./results-effects-plot-panels').then((module) => module.ScreeningPlot),
@@ -38,7 +38,10 @@ export function ScreeningResults({ fit, unit }: { fit: EffectsScreeningFit; unit
                 <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
                   {fit.scale === 'log' ? `×${format(effect.effect)}` : format(effect.effect, unit)}
                 </td>
-                <td className="px-3 py-2">{effect.beyond_me ? 'Yes' : 'No'}</td>
+                <td className="px-3 py-2">
+                  {effect.beyond_me ? 'Yes' : 'No'}
+                  {decisionNote(format, screeningDecisions(effect, fit))}
+                </td>
               </tr>
             ))}
           </tbody>

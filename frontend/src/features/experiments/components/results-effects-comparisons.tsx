@@ -2,7 +2,7 @@ import type { EffectsFit } from '@/lib/api/endpoints/study-results';
 import { comparisonFormatter, type MeasurementFormatter, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { percent } from '../lib/effects-display';
-import { effectComparisons } from '../lib/printed-comparisons';
+import { decisionNote, effectComparisons, effectDecisions } from '../lib/printed-comparisons';
 import { ComparisonEquivalence, NO_MARGIN } from './results-effects-equivalence';
 
 const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
@@ -73,7 +73,8 @@ export function EffectsTable({
         </thead>
         <tbody className="divide-y">
           {fit.effects.map((effect) => {
-            const value = show(comparisonFormatter(effectComparisons(effect, fit.scale)));
+            const format = comparisonFormatter(effectComparisons(effect, fit.scale));
+            const value = show(format);
             return (
               <tr
                 key={JSON.stringify([
@@ -111,6 +112,7 @@ export function EffectsTable({
                   {effect.best_call
                     ? BEST_CALL_LABELS[effect.best_call]
                     : detection(effect.resolved)}
+                  {decisionNote(format, effectDecisions(effect, fit.scale))}
                 </td>
                 {fit.equivalence.length > 0 && (
                   <td className="px-3 py-2">

@@ -134,6 +134,24 @@ export function formatMeasurement(
 export interface PrintedComparison {
   values: readonly number[];
   compare: (...values: number[]) => number;
+  /** The result decided on unrounded values, which `values` can fail to reproduce. */
+  decided?: number;
+}
+
+/** Whether the printed numbers compare as the stored ones do, or as already decided. */
+export function printsComparison(
+  print: (value: number) => string,
+  { values, compare, decided = compare(...values) }: PrintedComparison
+): boolean {
+  return compare(...values.map((value) => Number(print(value)))) === decided;
+}
+
+function isPrintable(comparison: PrintedComparison): boolean {
+  if (comparison.decided === undefined) return true;
+  for (let precision = SIGNIFICANT_FIGURES; precision <= ROUND_TRIP_FIGURES; precision += 1) {
+    if (printsComparison((value) => formatNumber(value, precision), comparison)) return true;
+  }
+  return false;
 }
 
 /** `value` against both ends of an interval printed beside it, all three at one precision. */
@@ -152,7 +170,8 @@ export function intervalComparisons(
 
 /**
  * `ordinary` text with figures added only where rounding would change a comparison. The last
- * resort is the shortest text that reads back as the stored value, which always agrees.
+ * resort is the shortest text that reads back as the stored value. A decision that no precision
+ * can show adds no figures; `printsComparison` finds it.
  */
 export function comparisonFormatter(
   comparisons: readonly PrintedComparison[],
@@ -163,14 +182,15 @@ export function comparisonFormatter(
     const precision = value == null ? undefined : figures.get(value);
     return precision === undefined ? ordinary(value) : formatNumber(value, precision);
   };
-  const contradicted = ({ values, compare }: PrintedComparison) =>
-    values.some((value) => (figures.get(value) ?? 0) < ROUND_TRIP_FIGURES) &&
-    compare(...values.map((value) => Number(print(value)))) !== compare(...values);
+  const contradicted = (comparison: PrintedComparison) =>
+    comparison.values.some((value) => (figures.get(value) ?? 0) < ROUND_TRIP_FIGURES) &&
+    !printsComparison(print, comparison);
+  const printable = comparisons.filter(isPrintable);
 
   let settled = false;
   while (!settled) {
     settled = true;
-    for (const comparison of comparisons) {
+    for (const comparison of printable) {
       while (contradicted(comparison)) {
         settled = false;
         const current = comparison.values.map(

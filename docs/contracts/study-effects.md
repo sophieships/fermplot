@@ -311,7 +311,7 @@ including an earlier tie, prevents declaring the choice optimal. Only a complete
 
 ## Printed numbers
 
-Decisions use the stored values. Print declared limits and margins in full. Start with four
+Print declared limits and margins in full. Start with four
 significant figures for measurements and four decimal places for probabilities. Increase precision
 when rounding would put a value on the wrong side of a limit, margin, interval, detection threshold
 or test level. Keep equality and strict order distinct. When needed, use the shortest decimal that
@@ -320,6 +320,14 @@ reads back as the stored value.
 Keep an estimate, its nested intervals and one-sided bounds in order. Apply the same rule to a
 saved observation, a group mean and its runs, and the detection threshold and detectable effect
 beside a contrast. On the log scale preserve each ratio's position relative to 1.
+
+A test on the analysis scale can disagree with a comparison of separately rounded ratios.
+When no available precision resolves the discrepancy, mark the decision as made before
+rounding. If a p-value and the equivalence verdict disagree, explain
+which interval condition determined the verdict.
+
+Display a supported point on the fitted curve even if neither neighbor is supported. Leave
+a gap wherever the fit withholds an estimate.
 
 Compare summary statistics and plotted points with the declared range as decimals. When a
 threshold filters the results matrix, each visible value must remain on its side of that threshold.

@@ -482,6 +482,111 @@ it.each<
       'Not shown equivalent · On the margin at recorded precision',
     ],
   ],
+  [
+    'whose upper log reaches a ratio margin',
+    'log',
+    [0.5, 2.76],
+    {
+      estimate: 2.4,
+      low: 2.087,
+      high: 2.7599999999999993,
+      p_value: 0.05000000000000001,
+      verdict: 'not_shown_equivalent',
+    },
+    ['2.4 ×', '2.087 to 2.76 ×', '0.05000000000000001', 'Not shown equivalent'],
+  ],
+  [
+    'whose lower log reaches a ratio margin at a p-value below the test level',
+    'log',
+    [0.12, 3],
+    {
+      estimate: 0.14,
+      low: 0.12000000000000001,
+      high: 0.1633,
+      p_value: 0.04999999999999999,
+      verdict: 'not_shown_equivalent',
+    },
+    [
+      '0.14 ×',
+      '0.12 to 0.1633 ×',
+      '0.04999999999999999',
+      'Not shown equivalent · The interval must be strictly inside the margin.',
+    ],
+  ],
+  [
+    'on one ratio margin and just clear of the other',
+    'log',
+    [0.8, 2.76],
+    {
+      estimate: 1.486,
+      low: 0.80003,
+      high: 2.7599999999999993,
+      p_value: 0.05,
+      verdict: 'not_shown_equivalent',
+    },
+    ['1.486 ×', '0.80003 to 2.76 ×', '0.0500', 'Not shown equivalent'],
+  ],
+  [
+    'one step inside a ratio margin',
+    'log',
+    [0.5, 2.76],
+    {
+      estimate: 2.4,
+      low: 2.087,
+      high: 2.7599999999999993,
+      p_value: 0.04999999999999999,
+      verdict: 'equivalent',
+    },
+    ['2.4 ×', '2.087 to 2.759999999999999 ×', '0.04999999999999999', 'Equivalent'],
+  ],
+  [
+    'whose ratio cannot show the margin its log reaches',
+    'log',
+    [0.6666666666666666, 1.5],
+    {
+      estimate: 0.8,
+      low: 0.6666666666666667,
+      high: 0.96,
+      p_value: 0.04999999999999999,
+      verdict: 'not_shown_equivalent',
+    },
+    [
+      '0.8 ×',
+      '0.6667 to 0.96 ×',
+      '0.04999999999999999',
+      'Not shown equivalent · Decided before rounding',
+    ],
+  ],
+  [
+    'one step inside a raw margin at the test level',
+    'raw',
+    [-0.5, 0.5],
+    { estimate: 0.4, low: 0.3, high: 0.49999999999999994, p_value: 0.05, verdict: 'equivalent' },
+    [
+      '0.4 g/L',
+      '0.3 to 0.4999999999999999 g/L',
+      '0.0500',
+      'Equivalent · The interval is strictly inside the margin.',
+    ],
+  ],
+  [
+    'one step inside a ratio margin at zero residual error',
+    'log',
+    [0.8, 1.25],
+    {
+      estimate: 1.2499999999999998,
+      low: 1.2499999999999998,
+      high: 1.2499999999999998,
+      p_value: 0,
+      verdict: 'equivalent',
+    },
+    [
+      '1.2499999999999998 ×',
+      '1.2499999999999998 to 1.2499999999999998 ×',
+      '< 0.0001',
+      'Equivalent',
+    ],
+  ],
 ])(
   'prints an equivalence interval %s as its verdict reads it',
   async (_, scale, [low, high], result, texts) => {
@@ -598,6 +703,104 @@ it.each([
     },
     ['-0.35004 g/L', '-0.7001 g/L to -3.0e-5 g/L', 'Detected', '0.35001 g/L'],
   ],
+  [
+    'a decrease exactly on its threshold',
+    'log',
+    {
+      estimate: Math.exp(-0.2),
+      low: Math.exp(-0.4),
+      high: 1,
+      resolution_threshold: Math.exp(0.2),
+      resolved: false,
+    },
+    ['×0.8187308', '×0.6703 to ×1', 'Not detected', '×1.221403'],
+  ],
+  [
+    'an increase exactly on its threshold',
+    'log',
+    {
+      estimate: Math.exp(0.2),
+      low: 1,
+      high: Math.exp(0.4),
+      resolution_threshold: Math.exp(0.2),
+      resolved: false,
+    },
+    ['×1.221', '×1 to ×1.492', 'Not detected', '×1.221'],
+  ],
+  [
+    'a decrease clear of its threshold',
+    'log',
+    {
+      estimate: Math.exp(-0.25),
+      low: Math.exp(-0.45),
+      high: Math.exp(-0.05),
+      resolution_threshold: Math.exp(0.2),
+      resolved: true,
+    },
+    ['×0.7788', '×0.6376 to ×0.9512', 'Detected', '×1.221'],
+  ],
+  [
+    'a decrease whose interval rounds onto no change',
+    'log',
+    {
+      estimate: Math.exp(-0.2),
+      low: Math.exp(-0.4),
+      high: 1,
+      resolution_threshold: Math.exp(0.2 - 2 ** -55),
+      resolved: true,
+    },
+    ['×0.8187', '×0.6703 to ×1', 'Detected · Decided before rounding', '×1.221'],
+  ],
+  [
+    'an increase that rounds onto its threshold',
+    'log',
+    {
+      estimate: Math.exp(0.2),
+      low: 1.0000000000000002,
+      high: Math.exp(0.4),
+      resolution_threshold: Math.exp(0.2),
+      resolved: true,
+    },
+    ['×1.221', '×1.0000000000000002 to ×1.492', 'Detected · Decided before rounding', '×1.221'],
+  ],
+  [
+    'a change too small for its ratio',
+    'log',
+    { estimate: 1, low: 1, high: 1, resolution_threshold: 1, resolved: true },
+    ['×1', '×1 to ×1', 'Detected · Decided before rounding', '×1'],
+  ],
+  [
+    'a difference that rounds onto its threshold',
+    'raw',
+    { estimate: 0.2, low: 1e-18, high: 0.4, resolution_threshold: 0.2, resolved: true },
+    ['0.2 g/L', '1.0e-18 g/L to 0.4 g/L', 'Detected · Decided before rounding', '0.2 g/L'],
+  ],
+  [
+    'a level whose interval ends on no change',
+    'log',
+    {
+      estimate: 1.2,
+      low: 1,
+      high: 1.4,
+      resolution_threshold: null,
+      resolved: true,
+      best_call: 'best',
+    },
+    ['×1.2', '×1 to ×1.4', 'The best', '—'],
+  ],
+  [
+    'an open level whose interval rounds onto no change',
+    'log',
+    {
+      estimate: 1.2,
+      low: 1,
+      high: 1.4,
+      resolution_threshold: null,
+      resolved: false,
+      best_call: 'could_be_best',
+    },
+    ['×1.2', '×1 to ×1.4', 'Could be the best · Decided before rounding', '—'],
+  ],
 ] as const)('prints %s as its detection reads it', async (_, scale, change, texts) => {
   const panel = await renderFit((fit) => {
     const effect = fit.effects.find((item) => item.factor === 'Temperature')!;
@@ -607,6 +810,36 @@ it.each([
   const row = within(table.getByRole('row', { name: /^Temperature/ }));
   const cells = row.getAllByRole('cell').map((cell) => cell.textContent);
   expect(cells.slice(1, 5)).toEqual(texts);
+});
+
+it('prints decreases on their thresholds as not beyond them', async () => {
+  const widths = Array.from({ length: 40 }, (_, index) => 0.05 * (index + 1));
+  const panel = await renderFit((fit) => {
+    const effect = fit.effects.find((item) => item.factor === 'Temperature')!;
+    fit.effects = widths.map((width, index) => ({
+      ...effect,
+      level: `T${index}`,
+      estimate: Math.exp(-width),
+      low: Math.exp(-2 * width),
+      high: 1,
+      resolution_threshold: Math.exp(width),
+      detectable_effect: Math.exp(1.4 * width),
+      resolved: false,
+    }));
+  }, 'log');
+  const table = within(panel.getByRole('region', { name: /^Effects for/ }));
+  const rows = table.getAllByRole('row', { name: /^Temperature/ });
+  expect(rows).toHaveLength(widths.length);
+  for (const row of rows) {
+    const cells = within(row).getAllByRole('cell');
+    const [estimate, threshold] = [cells[1], cells[4]].map((cell) => {
+      const [whole, fraction = ''] = cell.textContent!.slice(1).split('.');
+      return { digits: BigInt(whole + fraction), places: fraction.length };
+    });
+    const one = BigInt(10) ** BigInt(estimate.places + threshold.places);
+    expect(cells[3]).toHaveTextContent(/^Not detected$/);
+    expect(estimate.digits * threshold.digits >= one, row.textContent!).toBe(true);
+  }
 });
 
 it('prints a detectable effect above the detection threshold and both above no change', async () => {

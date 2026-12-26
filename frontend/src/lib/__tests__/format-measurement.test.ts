@@ -7,6 +7,7 @@ import {
   formatMeasurementBounds,
   formatMeasurementValue,
   NO_VALUE,
+  printsComparison,
 } from '../format-measurement';
 
 describe('formatMeasurementValue', () => {
@@ -137,4 +138,22 @@ describe('comparisonFormatter', () => {
     expect(format(1234.53, 'g/L')).toBe('1235 g/L');
     expect(format(null, 'g/L')).toBe(NO_VALUE);
   });
+
+  it.each([
+    [12.344, 12.341, 0, '12.34', '12.34', true],
+    [12.344, 12.341, 1, '12.344', '12.341', true],
+    [12.341, 12.344, 1, '12.34', '12.34', false],
+  ])(
+    'prints %p and %p for a decision of %p',
+    (left, right, decided, leftText, rightText, shown) => {
+      const decision = {
+        values: [left, right],
+        compare: (a: number, b: number) => Number(a > b),
+        decided,
+      };
+      const format = comparisonFormatter([decision]);
+      expect([format(left), format(right)]).toEqual([leftText, rightText]);
+      expect(printsComparison(format, decision)).toBe(shown);
+    }
+  );
 });

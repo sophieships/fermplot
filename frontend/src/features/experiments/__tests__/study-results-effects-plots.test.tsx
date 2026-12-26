@@ -228,6 +228,21 @@ it('shows a fitted dose curve and response surface from the retained prediction 
   expect(heatmap).toHaveTextContent('IPTG');
 });
 
+it('marks isolated supported endpoints without drawing across an unsupported gap', async () => {
+  const effects = plottedResponses();
+  effects.responses[0].fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[30, 34, 37]],
+    estimates: [3, null, 4],
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+  const curve = await chart('Fitted dose curve');
+  expect(curve.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
+  for (const line of curve.querySelectorAll('path[stroke="blue"]')) {
+    expect(line.getAttribute('d')).not.toMatch(/[LC]/);
+  }
+});
+
 it('gives closely spaced settings and responses different axis labels', async () => {
   const effects = plottedResponses();
   const [dose, surface] = effects.responses;
@@ -395,6 +410,55 @@ it.each([
     }
   }
 );
+
+it('prints log screening effects as their logs decided against the margin of error', async () => {
+  const margin = 0.2;
+  const terms = [
+    { term: 'Feed', log: -margin, beyond: false },
+    { term: 'pH', log: margin, beyond: false },
+    { term: 'Temperature', log: margin + 2 ** -55, beyond: true },
+    { term: 'IPTG', log: -0.3, beyond: true },
+  ];
+  const fit: EffectsScreeningFit = {
+    kind: 'exploratory',
+    model_version: 15,
+    model: 'main_effects',
+    scale: 'log',
+    test_level: 0.05,
+    residual_df: 0,
+    effect_count: terms.length,
+    pseudo_df: terms.length / 3,
+    pse: Math.exp(0.05),
+    me: Math.exp(margin),
+    sme: Math.exp(0.5),
+    omitted_interactions: [],
+    effects: terms.map(({ term, log, beyond }, index) => ({
+      term,
+      effect: Math.exp(log),
+      abs_effect: Math.exp(Math.abs(log)),
+      plotting_position: index + 0.5,
+      beyond_me: beyond,
+      beyond_sme: false,
+    })),
+  };
+  render(<ScreeningResults fit={fit} />);
+  expect(await screen.findByRole('img')).toBeVisible();
+  expect(screen.getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
+    'Margin of error ×1.221403Simultaneous margin of error ×1.649'
+  );
+  const rows = within(screen.getByRole('table', { name: 'Screening effects' })).getAllByRole('row');
+  expect(rows.slice(1).map((row) => row.textContent)).toEqual([
+    'Feed×0.8187308No',
+    'pH×1.221403No',
+    'Temperature×1.221403Yes · Decided before rounding',
+    'IPTG×0.7408Yes',
+  ]);
+  const plot = halfNormalPlot(fit, undefined, theme);
+  expect(hover(plot, 0)).toBe('Feed<br/>Effect magnitude (ratio): 1.221403');
+  expect(hover(plot, 2)).toBe(
+    'Temperature<br/>Effect magnitude (ratio): 1.221403<br/>Beyond margin of error: Yes · Decided before rounding'
+  );
+});
 
 it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {
   await renderAt('/', <EffectsView effects={effectsPayload} />);

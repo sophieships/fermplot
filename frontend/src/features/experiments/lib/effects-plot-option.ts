@@ -1,4 +1,5 @@
 import type { EChartsOption, LineSeriesOption, ScatterSeriesOption } from 'echarts';
+import { isolatedPointSeries } from '@/components/charts/isolated-point-markers';
 import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
@@ -15,7 +16,13 @@ import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
 import { factorLevels, settingFactors } from './effects-display';
 import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
-import { intervalFormatter, orderComparisons, screeningComparisons } from './printed-comparisons';
+import {
+  decisionNote,
+  intervalFormatter,
+  orderComparisons,
+  screeningComparisons,
+  screeningDecisions,
+} from './printed-comparisons';
 
 const PREDICTED = 'Predicted, not run';
 const CENTER = 'Center point';
@@ -157,7 +164,7 @@ export function fittedResponsePlot(
   if (!x?.length || !estimates.length) return [];
   const estimateText = spreadFormatter(estimates);
   if (!y?.length) {
-    const data = x.map((point, index) => [point, grid.estimates[index]]);
+    const data = x.map<[number, number | null]>((point, index) => [point, grid.estimates[index]]);
     const format = gridFormatter(x);
     const series: LineSeriesOption = {
       type: 'line',
@@ -178,7 +185,13 @@ export function fittedResponsePlot(
       {
         title: 'Fitted dose curve',
         description: `Fitted ${label} by ${first}.`,
-        option: plotOption(axis, vertical, estimates, [series], theme),
+        option: plotOption(
+          axis,
+          vertical,
+          estimates,
+          [series, ...isolatedPointSeries(data, { color: theme.series[0] }, [])],
+          theme
+        ),
         legend: [],
         table: {
           label: vertical,
@@ -291,7 +304,12 @@ export function halfNormalPlot(
     tooltip: {
       formatter: (params) => {
         const effect = fit.effects[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
-        return tooltip([effect.term, `${vertical}: ${format(effect.abs_effect)}`]);
+        const note = decisionNote(format, screeningDecisions(effect, fit));
+        return tooltip([
+          effect.term,
+          `${vertical}: ${format(effect.abs_effect)}`,
+          ...(note ? [`Beyond margin of error: ${effect.beyond_me ? 'Yes' : 'No'}${note}`] : []),
+        ]);
       },
     },
   };
