@@ -4,16 +4,16 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 from functools import cached_property
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
 
-import numpy as np
 from scipy.stats import t
 
 from app.schemas.study_effects import EffectsNumericCoding
 from app.schemas.study_effects_candidates import EffectsFittedGrid, RunsPerUnit
-from app.services.effects.fit.design import EffectsDesign, Level, natural_value
+from app.services.effects.fit.design import EffectsDesign, Level, coded_value
 from app.services.effects.fit.ols import EffectsOLS
 
 __all__ = [
@@ -143,6 +143,7 @@ class EffectsPredictor:
                 outside.append(name)
         if outside:
             support["status"] = "outside_range"
+            support.pop("message", None)
             support["factors"] = tuple(dict.fromkeys([*support.get("factors", ()), *outside]))
 
     @cached_property
@@ -327,18 +328,39 @@ def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
     if design.categorical or len(design.codes) not in (1, 2):
         return None
     region = predictor.region
-    grid = [tuple(map(float, np.linspace(low, high, 25))) for low, high in region.bounds]
-    axes = []
-    for name, points in zip(design.factors, grid, strict=True):
+    axes, grid = [], []
+    for i, (name, levels) in enumerate(zip(design.factors, design.codes.values(), strict=True)):
         coding = design.coding[name]
         assert isinstance(coding, EffectsNumericCoding)
-        axis = [float(natural_value(coding, point)) for point in points]
-        if not all(map(math.isfinite, axis)) or len(set(axis)) < 2:
+        start, end = predictor.physical_bounds(i)
+        low, high = Fraction(start), Fraction(end)
+        try:
+            axis = [float(low + (high - low) * step / 24) for step in range(25)]
+        except OverflowError:
             return None
+        if len(set(axis)) < 2:
+            return None
+        # Preserve extra planned digits only when the displayed value identifies one level.
+        planned: dict[float, float | None] = {}
+        for level, code in levels.items():
+            x = float(level)
+            planned[x] = code if x not in planned and start <= Decimal(level) <= end else None
+        codes: list[float | None] = []
+        for x in axis:
+            match = planned.get(x)
+            if match is not None:
+                codes.append(match)
+            else:
+                natural = Decimal(str(x))
+                codes.append(coded_value(coding, natural) if start <= natural <= end else None)
         axes.append(axis)
+        grid.append(codes)
     estimates = []
     for coordinates in product(*reversed(grid)):
-        point = coordinates[::-1]
+        point = tuple(x for x in reversed(coordinates) if x is not None)
+        if len(point) != len(coordinates):
+            estimates.append(None)
+            continue
         row = design.row(dict(zip(design.codes, point, strict=True)))
         value = None
         if region.contains(point, fit.prediction_leverage(row)):

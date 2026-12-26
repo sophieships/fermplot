@@ -53,8 +53,9 @@ The request body limit is 16 KiB.
 Each numeric axis supplies a decimal `low`, a greater `high` and an optional positive
 `step` that divides the span exactly. Steps start at the low endpoint.
 Planned factor values must fit the storage limits of 38 digits and 18 fractional
-places. Subtract the midpoint and divide by the half-range in decimal before
-converting to binary64. The requested endpoints always code as −1 and +1.
+places. Version 6 subtracts the midpoint and divides by the half-range
+exactly, then rounds once to binary64 as [Effects](study-effects.md) does.
+The requested endpoints always code as −1 and +1.
 A narrower proposed range triggers a warning because [Effects](study-effects.md)
 can code it differently.
 
@@ -175,7 +176,7 @@ Retain historical points between new steps in
 the original design at their exact values. They cannot supply repeats or
 foldovers. Omit the repair sheet if any replacement falls off the grid.
 
-Version 5 searches corners with replication. For quadratics cross the endpoints
+Version 6 searches corners with replication. For quadratics cross the endpoints
 with each available midpoint or the nearest interior pair on odd grids.
 Exclude the joint center from the search. On one axis use the nearest
 noncentral interior pair or the quarter points without a step.

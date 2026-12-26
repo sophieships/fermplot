@@ -47,10 +47,8 @@ class _ValidationPoint:
     unit_ids: tuple[UUID | None, ...]
 
 
-def confirmation_inputs(
-    validation: Sequence[EffectsRunSetting], response_id: UUID
-) -> list[dict[str, object]]:
-    """Identify the validation setting, unit and cell evidence behind the comparisons."""
+def confirmation_inputs(validation: Sequence[EffectsRunSetting]) -> list[dict[str, object]]:
+    """Identify every validation run's setting and unit, which group and check the comparisons."""
     return [
         {
             "run": item.run.id,
@@ -64,10 +62,28 @@ def confirmation_inputs(
                 if item.conditions is not None
                 else None
             ),
-            "cell": cell_inputs(response_cell(item.run, response_id)),
         }
         for item in sorted(validation, key=lambda item: item.run.id)
     ]
+
+
+def confirmed_runs(response: ResponseEffects) -> set[UUID]:
+    """Return the validation runs whose results the response reports."""
+    if not isinstance(response.fit, EffectsFit):
+        return set()
+    return {run.run_id for group in response.fit.confirmations for run in group.runs}
+
+
+def confirmation_results(
+    response: ResponseEffects, validation: Sequence[EffectsRunSetting]
+) -> dict[str, object]:
+    """Identify the results the response's comparisons report, by run."""
+    reported = confirmed_runs(response)
+    return {
+        str(item.run.id): cell_inputs(response_cell(item.run, response.response_id))
+        for item in validation
+        if item.run.id in reported
+    }
 
 
 def _same_setting(left: Point, right: Point) -> bool:

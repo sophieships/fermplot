@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
+import type { EffectsFit } from '@/lib/api/endpoints/study-results';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
 
@@ -142,6 +143,10 @@ it.each([
     'prediction_interval_too_wide',
     'The prediction interval for one new unit cannot fit inside the required range for Max methanol.',
   ],
+  [
+    'prediction_out_of_bounds',
+    'An optimum that meets the limit for Max methanol has a prediction or interval that exceeds the supported numeric range.',
+  ],
 ] as const)('shows the %s search refusal in the candidate section', async (reason, message) => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];
@@ -153,6 +158,45 @@ it.each([
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
   expect(section.getByText(message)).toBeVisible();
 });
+
+it.each<{ refusal: NonNullable<EffectsFit['candidate_refusal']>; message: string }>([
+  {
+    refusal: { reason: 'prediction_out_of_bounds', response_labels: [] },
+    message: 'An optimum has a prediction or interval that exceeds the supported numeric range.',
+  },
+  {
+    refusal: {
+      reason: 'prediction_out_of_bounds',
+      response_labels: ['Acetate'],
+      blocks: ['cold'],
+      out_of_bounds_blocks: ['early', 'late'],
+    },
+    message:
+      'An optimum that meets the limit for Acetate in blocks early, late has a prediction or interval that exceeds the supported numeric range. The search found no supported candidate that meets the limit for Acetate in block cold.',
+  },
+  {
+    refusal: {
+      reason: 'execution_block_required',
+      response_labels: [],
+      out_of_bounds_blocks: ['late'],
+    },
+    message:
+      'Give unlabeled runs a block label to predict one new run. An optimum in block late has a prediction or interval that exceeds the supported numeric range.',
+  },
+])(
+  'separates an unrepresentable optimum from an infeasible block: $refusal.reason, $refusal.out_of_bounds_blocks',
+  async ({ refusal, message }) => {
+    const effects = structuredClone(effectsPayload);
+    const response = effects.responses[0];
+    response.fit!.candidates = undefined;
+    response.fit!.candidate_refusal = refusal;
+    expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+    await renderAt('/', <EffectsView effects={effects} />);
+    const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
+    expect(section.getByText(message)).toBeVisible();
+    expect(section.queryByRole('table')).toBeNull();
+  }
+);
 
 it('identifies the fitted units that made each range too narrow', async () => {
   const effects = structuredClone(effectsPayload);

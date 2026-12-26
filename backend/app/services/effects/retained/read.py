@@ -45,8 +45,9 @@ from app.services.effects.fit import (
     fitted_grid,
     refusal_payload,
     report_candidates,
+    supports_optimum_search,
 )
-from app.services.effects.retained.confirmations import report_confirmations
+from app.services.effects.retained.confirmations import confirmation_results, report_confirmations
 from app.services.effects.retained.prepared_design import (
     ActiveFactor,
     PreparedEffectsDesign,
@@ -75,7 +76,6 @@ def effects_model_version(*, split_plot: bool) -> int:
 
 
 def _response_effects(
-    study: PreparedStudy,
     response: PreparedResponse,
     design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
@@ -145,7 +145,10 @@ def _response_effects(
             response_id=response.id,
             label=response.label,
             scale=scale.value,
-            output_unit=output_unit(study, response.id),
+            # A unit from a run outside the fit would change the display but not the digest.
+            output_unit=output_unit(
+                (run for unit in units or () for run in unit.runs), response.id
+            ),
             analysis_plan_revision=plan.revision if plan is not None else None,
             convention_version=plan.convention_version if plan is not None else None,
             choices=[
@@ -303,7 +306,7 @@ def study_effects(
     response_ids: Collection[UUID] | None = None,
     purpose: EffectsPurpose = "display",
 ) -> tuple[StudyEffectsRead, dict[UUID, EffectsPredictor], frozenset[UUID]]:
-    """Return the Effects read, available predictors and runs used by the requested fits.
+    """Return the Effects read, available predictors and runs of the fitted units.
 
     Raises:
         ExperimentRefused: the cohort is incomplete, or the result exceeds the
@@ -364,7 +367,6 @@ def study_effects(
     for item in study.responses:
         try:
             response = _response_effects(
-                study,
                 item,
                 design,
                 factors,
@@ -418,29 +420,30 @@ def study_effects(
                     constrain=plan.constrain_candidates,
                 )
                 responses[item.id] = response
-            if design.validation and isinstance(response.fit, EffectsFit):
-                report_confirmations(
-                    response,
-                    predictors[item.id],
-                    design,
-                    plan.response_limits.get(item.id),
-                )
+            if not isinstance(response.fit, EffectsFit):
+                continue
+            predictor = predictors[item.id]
+            reported: dict[str, object] = {}
+            if design.validation:
+                report_confirmations(response, predictor, design, plan.response_limits.get(item.id))
+                reported["confirmations"] = confirmation_results(response, design.validation)
             if (
                 not subset
                 and dependencies
-                and isinstance(response.fit, EffectsFit)
                 and (
                     response.fit.candidates
                     or (
                         plan.constrain_candidates
-                        and response.fit.model == "full_quadratic"
-                        and item.objective
-                        in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+                        and supports_optimum_search(
+                            predictor.design, response.fit.model, item.objective
+                        )
                     )
                 )
             ):
+                reported["limits"] = dependencies
+            if reported:
                 digest = canonical_digest(
-                    {"response": response.inputs_digest, "limits": dependencies}, ARTIFACT_V1
+                    {"response": response.inputs_digest, **reported}, ARTIFACT_V1
                 )
                 responses[item.id] = response.model_copy(update={"inputs_digest": digest})
     requested = []
@@ -460,16 +463,9 @@ def study_effects(
                     update={"fit": fit.model_copy(update={"fitted_grid": grid})}
                 )
         requested.append(response)
-    consumed_runs: set[UUID] = set()
+    fitted_runs: frozenset[UUID] = frozenset()
     if any(item.inputs_digest is not None for item in requested):
-        consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)
-        consumed_runs.update(
-            run.run_id
-            for item in requested
-            if isinstance(item.fit, EffectsFit)
-            for group in item.fit.confirmations
-            for run in group.runs
-        )
+        fitted_runs = frozenset(run.id for unit in design.units or () for run in unit.runs)
     result = StudyEffectsRead(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,
@@ -484,4 +480,4 @@ def study_effects(
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
-    return result, predictors, frozenset(consumed_runs)
+    return result, predictors, fitted_runs

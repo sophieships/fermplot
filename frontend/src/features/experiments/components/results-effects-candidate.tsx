@@ -132,8 +132,14 @@ function Setting({
   );
 }
 
+function blocksText(blocks?: string[]) {
+  return blocks?.length
+    ? ` in ${blocks.length === 1 ? 'block' : 'blocks'} ${blocks.join(', ')}`
+    : '';
+}
+
 function searchMessage(refusal: NonNullable<EffectsFit['candidate_refusal']>, target: string) {
-  const { reason, response_labels, response_runs_per_unit, blocks } = refusal;
+  const { reason, response_labels, response_runs_per_unit, blocks, out_of_bounds_blocks } = refusal;
   const labels =
     response_labels
       .map((label, i) => {
@@ -144,13 +150,19 @@ function searchMessage(refusal: NonNullable<EffectsFit['candidate_refusal']>, ta
   const limits = `the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}`;
   const condition = response_labels.length ? ` that meets ${limits}` : '';
   const failedSearch = blocks?.length
-    ? `The search found no supported candidate${condition} in ${blocks.length === 1 ? 'block' : 'blocks'} ${blocks.join(', ')}.`
+    ? `The search found no supported candidate${condition}${blocksText(blocks)}.`
     : null;
+  const outOfBounds =
+    reason === 'prediction_out_of_bounds' || out_of_bounds_blocks?.length
+      ? `An optimum${condition}${blocksText(out_of_bounds_blocks)} has a prediction or interval that exceeds the supported numeric range.`
+      : null;
   switch (reason) {
     case 'execution_block_required':
-      return [`Give unlabeled runs a block label to predict ${target}.`, failedSearch]
+      return [`Give unlabeled runs a block label to predict ${target}.`, outOfBounds, failedSearch]
         .filter(Boolean)
         .join(' ');
+    case 'prediction_out_of_bounds':
+      return [outOfBounds, failedSearch].filter(Boolean).join(' ');
     case 'exploratory_model':
       return 'Automatic candidate search requires all factors in the model.';
     case 'split_plot_candidate_search':
