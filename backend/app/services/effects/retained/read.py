@@ -70,6 +70,10 @@ from app.services.prepared_matrix_values import (
 from app.services.study_summary import output_unit
 
 
+def effects_model_version(*, split_plot: bool) -> int:
+    return STUDY_MODEL_VERSION if split_plot else INDEPENDENT_MODEL_VERSION
+
+
 def _response_effects(
     study: PreparedStudy,
     response: PreparedResponse,
@@ -158,9 +162,7 @@ def _response_effects(
                     factors,
                     response,
                     scale,
-                    model_version=(
-                        STUDY_MODEL_VERSION if design.split_plot else INDEPENDENT_MODEL_VERSION
-                    ),
+                    model_version=effects_model_version(split_plot=design.split_plot),
                     plan=plan,
                     controls=controls,
                 )
@@ -472,7 +474,7 @@ def study_effects(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,
         context_revision=study.context_revision,
-        model_version=STUDY_MODEL_VERSION if design.split_plot else INDEPENDENT_MODEL_VERSION,
+        model_version=effects_model_version(split_plot=design.split_plot),
         active_responses=study.totals.active_responses,
         factor_ids={factor.name: factor.id for factor in factors},
         model_factor_ids=list(plan.model_factor_ids) if plan else [],

@@ -7,9 +7,11 @@ from typing import NamedTuple
 import numpy as np
 from scipy.linalg import circulant, qr
 
-from app.services.design_planner.metrics import Blocks, Term, design_matrix
+from app.services.design_planner.metrics import Blocks, Precision, Term, canonical, design_matrix
 
 TARGET_WEIGHT = 0.85
+# Refit near the cutoff, where rounding on the intact basis can change the decision.
+CLEAR_RANK = 100
 
 
 class _Choice(NamedTuple):
@@ -128,13 +130,47 @@ def _repair_start(fixed: np.ndarray, pool: np.ndarray, selected: np.ndarray) -> 
     return np.concatenate((partial, additions))
 
 
-def worst_variance(proposed: np.ndarray, covariance: np.ndarray, target: int) -> float:
-    """Downdate the target variance once per proposed row, including reserved centers."""
-    projected = proposed @ covariance
-    retained = 1 - np.sum(proposed * projected, axis=1)
-    if np.any(retained <= 1e-12):
+def worst_variance(
+    rows: np.ndarray,
+    basis: np.ndarray,
+    weights: np.ndarray,
+    target: int,
+    *,
+    existing: int,
+    cutoff: float,
+) -> float:
+    """Find the target variance after the worst loss of a proposed row, or infinity without rank.
+
+    `basis` is U and `weights` is V/S from the SVD of `rows`, and `cutoff` decided their rank.
+    Losing run i with leverage h adds |z|²/(1 − h) to the trace of the inverse information, for
+    z = V/S uᵢ. The smallest singular value left is at least the inverse root of that trace. A run
+    whose bound does not clear the cutoff is refitted with the rows ordered as they are scored.
+    """
+    width = rows.shape[1]
+    if len(rows) == width:
         return np.inf
-    return float(covariance[target, target] + (projected[:, target] ** 2 / retained).max())
+    proposed = basis[existing:]
+    predicted = proposed @ basis.T
+    own = np.arange(len(proposed)), np.arange(existing, len(basis))
+    leverage = predicted[own]
+    # Summing h(1 - h) over the other runs keeps the digits that 1 - h cancels.
+    predicted[own] = 0
+    others = np.sum(predicted**2, axis=1)
+    coefficients = proposed @ weights.T
+    scaled_trace = np.sum(weights**2) * others + leverage * np.sum(coefficients**2, axis=1)
+    clear = others > (CLEAR_RANK * cutoff) ** 2 * scaled_trace
+    increase = leverage[clear] * coefficients[clear, target] ** 2 / others[clear]
+    # Near the cutoff a refit can round below the intact variance. Compare only losses.
+    worst = weights[target] @ weights[target] + increase.max(initial=-np.inf)
+    if not clear.all():
+        ordered = canonical(rows, existing)
+        for row in np.unique(rows[existing:][~clear], axis=0):
+            index = existing + np.argmax((ordered[existing:] == row).all(axis=1))
+            lost = Precision(np.delete(ordered, index, axis=0))
+            if lost.rank < width:
+                return np.inf
+            worst = max(worst, lost.weights[target] @ lost.weights[target])
+    return float(worst)
 
 
 def _search(
@@ -189,8 +225,9 @@ def _search(
             stale = 0
             for step in range(steps + 1):
                 rows = np.vstack((fixed, pool[selected]))
-                _, singular, vectors = np.linalg.svd(rows, full_matrices=False)
-                if singular[-1] <= singular[0] * max(rows.shape) * np.finfo(float).eps:
+                basis, singular, vectors = np.linalg.svd(rows, full_matrices=False)
+                cutoff = singular[0] * max(rows.shape) * np.finfo(float).eps
+                if singular[-1] <= cutoff:
                     break
                 scaled = vectors.T / singular
                 covariance = scaled @ scaled.T
@@ -208,7 +245,12 @@ def _search(
                     if stale < runs:
                         continue
                 variance = covariance[target, target]
-                worst = worst_variance(rows[existing:], covariance, target)
+                # Every choice of a single run leaves the same rows after its loss.
+                worst = 0.0
+                if len(rows) > existing + 1:
+                    worst = worst_variance(
+                        rows, basis, scaled, target, existing=existing, cutoff=cutoff
+                    )
                 logdet = 2 * np.log(singular).sum()
                 integrated = np.sum(covariance * moment) if moment is not None else 0
                 trace = np.trace(covariance[1:terms, 1:terms])

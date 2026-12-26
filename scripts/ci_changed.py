@@ -30,6 +30,14 @@ GATE_DEFINITION = (
     "scripts/test_sets.py",
     "scripts/ci_gate.py",
 )
+RELEASE_SCRIPTS = {
+    "scripts/ops/alpha-deploy.sh",
+    "scripts/ops/deploy-lock.sh",
+    "scripts/ops/deploy.sh",
+    "scripts/ops/detached.sh",
+    "scripts/ops/stale-images.sh",
+    "scripts/ops/undo-migration.sh",
+}
 # Root scripts and script directories whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
@@ -42,23 +50,29 @@ BACKEND_SCRIPTS = (
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",
     "scripts/pack_ambr_station.py",
-    "scripts/ops/alpha-deploy.sh",
     "scripts/ops/alpha-slot.sh",
-    "scripts/ops/deploy-lock.sh",
-    "scripts/ops/deploy.sh",
-    "scripts/ops/detached.sh",
     "scripts/ops/pg-backup-to-s3.sh",
-    "scripts/ops/undo-migration.sh",
-    "infra/alpha/bootstrap-host.sh",
+    *RELEASE_SCRIPTS,
 )
 
 # Files outside backend/ that backend tests read; a change to one runs Backend.
+CONFIG_TESTS = {
+    ".gitignore": "backend/tests/test_operator_database.py",
+    ".repo-gates.toml": "backend/tests/test_review_rules_check.py",
+    "docs/run-bundle-pandas.md": "backend/tests/test_run_bundle_pandas.py",
+    "infra/alpha/bootstrap-host.sh": "backend/tests/test_alpha_bootstrap_host.py",
+}
 BACKEND_TEST_INPUTS = {
-    ".gitignore",
+    *CONFIG_TESTS,
     "docs/ops/canonical-unit-plan-20260905.json",
     "docs/ops/canonical-unit-plan-20261027.json",
     "scripts/check-conflict-markers.sh",
     "scripts/check_doc_style.py",
+    "scripts/ops/delete-personal-data.sql",
+    "scripts/ops/export-personal-data.sql",
+    "scripts/ops/invariant-probes.sql",
+    "scripts/ops/personal-data-subject.sql",
+    "scripts/ops/pg-restore-rehearsal.sh",
     "scripts/ops/stuck-states-to-cloudwatch.sh",
     "scripts/ops/stuck_states_metrics.py",
     "scripts/reformat-branch",
@@ -112,7 +126,7 @@ SCIENTIFIC_CASE_INPUTS = (
     "backend/app/db/corpus/",
     "backend/tests/fixtures/scientific_regression/",
     "backend/tests/scientific_regression/",
-    "sample-data/",
+    "backend/sample-data/",
 )
 
 # What the synthetic-data generator tests read besides the application code they import.
@@ -200,6 +214,10 @@ class LaneSelection:
         return " ".join(targets)
 
 
+def is_action_manifest(path: str) -> bool:
+    return path.startswith(".github/actions/") and path.endswith(("/action.yml", "/action.yaml"))
+
+
 def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
     """Classify repository paths and return any unsafe unknown paths."""
     if not paths:
@@ -226,18 +244,15 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             ("docker/db/", "docker-compose")
         ) or path == ".env.prod.example":
             lanes.enable("backend")
-        elif path.startswith("docs/contracts/fixtures/"):
+        elif path.startswith("docs/contracts/fixtures/") and not path.endswith(".md"):
             lanes.enable("backend", "frontend")
         elif path.startswith(TESTED_CONTRACTS) or (
             path.startswith("docs/contracts/") and path.endswith(".json")
         ):
             lanes.enable("backend")
-        elif path in BACKEND_TEST_INPUTS or (
-            path.startswith(".github/actions/")
-            and repo_path.name in {"action.yml", "action.yaml"}
-        ):
+        elif path in BACKEND_TEST_INPUTS or is_action_manifest(path):
             lanes.enable("backend")
-        elif is_inert(path) or path.startswith("sample-data/"):
+        elif is_inert(path):
             continue
         elif path.startswith(("frontend/", "docker/frontend/")):
             lanes.enable("frontend")

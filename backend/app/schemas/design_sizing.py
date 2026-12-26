@@ -130,7 +130,7 @@ Contrast = Literal["high_minus_low", "difference_of_differences", "endpoint_aver
 
 
 class SizingSummary(ResponseModel):
-    algorithm_version: Literal[1] = 1
+    algorithm_version: Literal[1, 2]
     scope: Literal["listed_layouts_only"] = "listed_layouts_only"
     errors: Literal["independent_gaussian_common_sd"] = "independent_gaussian_common_sd"
     alpha: FiniteFloat = 0.05

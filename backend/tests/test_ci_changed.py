@@ -99,6 +99,7 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
     [
         "docs/adr/0042-one-vessel.md",
         "docs/contracts/run-data.md",
+        "docs/contracts/fixtures/value-fidelity/README.md",
         "docs/verification-commands.md",
         "frontend/README.md",
         "scripts/doc-style-exempt.txt",
@@ -121,7 +122,7 @@ def test_a_checked_document_selects_the_plain_language_check(path):
     [
         ("backend/app/services/scientific_methods.py", True),
         ("backend/tests/fixtures/scientific_regression/profile.json", True),
-        ("sample-data/company/manifest.json", True),
+        ("backend/sample-data/v3/company_history_preview/manifest.jsonl", True),
         ("backend/uv.lock", True),
         ("backend/app/services/boards.py", True),
         ("frontend/package.json", False),
@@ -166,8 +167,15 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
         "scripts/check-worker-compose.py",
         "scripts/layout_skeleton/skeleton_times.py",
         "scripts/ops/pg-backup-to-s3.sh",
+        "scripts/ops/pg-restore-rehearsal.sh",
+        "scripts/ops/invariant-probes.sql",
+        "scripts/ops/delete-personal-data.sql",
+        "scripts/ops/export-personal-data.sql",
+        "scripts/ops/personal-data-subject.sql",
         "scripts/ops/deploy.sh",
+        "scripts/ops/stale-images.sh",
         "infra/alpha/bootstrap-host.sh",
+        "docs/run-bundle-pandas.md",
     ],
 )
 def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path):
@@ -180,7 +188,7 @@ def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path
 
 
 def test_an_untested_operations_script_selects_no_test_lane():
-    lanes, unknown = ci_changed.classify_paths(["scripts/ops/pg-restore-rehearsal.sh"])
+    lanes, unknown = ci_changed.classify_paths(["scripts/ops/maintenance-page-rehearsal.sh"])
 
     assert unknown == []
     assert not lanes.backend
@@ -214,6 +222,7 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
         ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
         (".gitignore", False),
+        (".repo-gates.toml", False),
         (".github/actions/toolchain/action.yml", False),
         ("frontend/src/router.tsx", True),
         ("frontend/src/globals.css", True),

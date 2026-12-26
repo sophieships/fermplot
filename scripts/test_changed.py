@@ -3,7 +3,7 @@
 
 Backend tests are selected through a static import graph over ``app.*``/``scripts.*``;
 frontend tests through relative and ``@/`` imports under ``frontend/src``. If backend
-selection exceeds its cap or cannot classify the diff, run the whole unit suite and
+selection exceeds its cap or cannot map a backend input, run the backend unit suite and
 keep the bounded integration selection. The test files the diff adds or edits always run.
 Uncommitted changes count. ``--gate`` runs a sensitive diff's full lanes instead.
 """
@@ -21,13 +21,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from backend_import_graph import backend_graph, closure, dependents, module_name  # noqa: E402
 from ci_changed import (  # noqa: E402
+    CONFIG_TESTS,
     DEPENDENCY_FILES,
     FRONTEND_SOURCE_SUFFIXES,
     GATE_DEFINITION,
     GOLDEN_OPENAPI,
     PROPOSER_INPUTS,
+    SCIENTIFIC_SPECIFICATIONS,
     classify_paths,
     github_paths,
+    is_action_manifest,
     sensitive_reasons,
     worktree_changed_files,
 )
@@ -35,6 +38,7 @@ from test_sets import (  # noqa: E402
     analysis_scoring_tests,
     conformance_tests,
     core_backend_tests,
+    fixture_reader_tests,
     reference_backend_tests,
     script_tests,
 )
@@ -45,16 +49,21 @@ SYNTH_TESTS = "backend/tests/test_synth_"
 SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
 BACKEND_SELECTION_CAP = 30
 FRONTEND_SELECTION_CAP = 25
-GATE_TEST_FILES = (
+OPENAPI_GATE_TESTS = (
     "backend/tests/test_changed_test_file_selection.py",
     "backend/tests/test_check_changed_api.py",
-    "backend/tests/test_ci_changed.py",
-    "backend/tests/test_ci_gate.py",
     "backend/tests/test_conformance_selection.py",
-    "backend/tests/test_core_selection.py",
-    "backend/tests/test_golden_fixture_selection.py",
     "backend/tests/test_scientific_selection.py",
     "backend/tests/test_test_changed.py",
+)
+GATE_TEST_FILES = (
+    *OPENAPI_GATE_TESTS,
+    "backend/tests/test_ci_changed.py",
+    "backend/tests/test_ci_gate.py",
+    "backend/tests/test_core_selection.py",
+    "backend/tests/test_github_action_pins.py",
+    "backend/tests/test_golden_fixture_selection.py",
+    "backend/tests/test_script_test_selection.py",
 )
 GOLDEN = "docs/contracts/fixtures/golden/"
 FRONTEND_GLOBAL_INPUTS = (
@@ -69,6 +78,7 @@ FRONTEND_GLOBAL_INPUTS = (
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed backend paths."""
     selected: set[str] = set()
+    fail_open = False
     include_synth = any(raw.startswith(SYNTH_INPUTS) for raw in paths)
     tests = {
         name for name in graph
@@ -78,27 +88,31 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         path = REPO_ROOT / raw
         name = module_name(path)
         if name is None:
-            return [], True
-        if name.startswith("tests.") and Path(raw).name.startswith("test_") and raw.endswith(".py"):
-            if name not in graph:
-                return [], True
-            selected.add(raw)
+            fail_open = True
             continue
+        is_test = name.startswith("tests.") and Path(raw).name.startswith("test_")
+        if is_test:
+            if name not in graph:
+                fail_open = True
+                continue
+            selected.add(raw)
         importers = dependents(graph, name)
         # pytest hands a conftest's fixtures to tests that never import it.
         if name.startswith("tests.") and any(
             importer.split(".")[-1] == "conftest" and importer in graph for importer in importers
         ):
-            return [], True
+            fail_open = True
+            continue
         affected = {
             f"backend/{test_name.replace('.', '/')}.py" for test_name in tests & (importers - {name})
         }
-        if not affected:
-            return [], True
+        if not affected and not is_test:
+            fail_open = True
+            continue
         if not include_synth and raw not in PROPOSER_INPUTS:
             affected = {test for test in affected if not test.startswith(SYNTH_TESTS)}
         selected.update(affected)
-    return sorted(selected), False
+    return sorted(selected), fail_open
 
 
 _IMPORT_RE = re.compile(
@@ -208,6 +222,16 @@ def golden_reader_tests(paths: list[str], graph: dict[str, set[str]]) -> list[st
     )
 
 
+def unmapped_contracts(paths: list[str]) -> list[str]:
+    """Return the changed contract files that tests read and no other rule maps to them."""
+    mapped = {GOLDEN_OPENAPI, SCIENTIFIC_SPECIFICATIONS}
+    return [
+        path for path in paths
+        if path.startswith("docs/contracts/") and path not in mapped
+        and classify_paths([path])[0].backend
+    ]
+
+
 def gate_plan(
     paths: list[str],
     backend: dict[str, set[str]],
@@ -236,32 +260,45 @@ def gate_plan(
     backend_paths = [p for p in paths if p.startswith("backend/")]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
     selected = sorted({*selected, *script_tests(paths)})
+    contracts = unmapped_contracts(paths)
+    fail_open = fail_open or bool(contracts)
     over_cap = len(selected) > BACKEND_SELECTION_CAP
     unit_fallback = fail_open or over_cap
     if unit_fallback:
-        reason = (
-            "backend change the import graph cannot classify"
-            if fail_open
-            else f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}"
-        )
+        reasons = []
+        if fail_open:
+            reasons.append("backend or contract change the import graph cannot classify")
+        if over_cap:
+            reasons.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}")
         notes.append(
-            f"{reason}: running the whole backend unit suite; integration stays bounded"
+            f"{', '.join(reasons)}: running the whole backend unit suite; integration stays bounded"
         )
+        # An unclassified change can still accompany a bounded integration selection.
+        if over_cap:
+            selected.clear()
         # The unit fallback skips synth, and the separate synth job skips integration.
         inputs = {module_name(REPO_ROOT / path) for path in PROPOSER_INPUTS.intersection(paths)}
-        selected = [
+        selected.extend(
             f"backend/{name.replace('.', '/')}.py"
             for name, imports in backend.items()
             if name.startswith("tests.test_synth_") and ":" not in name and inputs & imports
-        ]
+        )
     # Over the cap or not, a scientific input change runs the reference suites and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)
     if note:
         notes.append(note)
-    gate_tests = GATE_TEST_FILES if any(path.startswith(GATE_DEFINITION) for path in paths) else ()
+    gate_tests = {CONFIG_TESTS[path] for path in paths if path in CONFIG_TESTS}
+    if any(path.startswith(GATE_DEFINITION) for path in paths):
+        gate_tests.update(GATE_TEST_FILES)
+    if any(is_action_manifest(path) for path in paths):
+        gate_tests.add("backend/tests/test_github_action_pins.py")
+    if GOLDEN_OPENAPI in paths:
+        gate_tests.update(OPENAPI_GATE_TESTS)
+        gate_tests.add("backend/tests/contract_conformance/test_registry.py")
     selected = sorted({
         *selected,
+        *fixture_reader_tests([*contracts, *backend_paths]),
         *reference_backend_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,
@@ -277,10 +314,14 @@ def gate_plan(
         select_frontend_tests(frontend_paths, frontend) if frontend_paths else ([], False)
     )
     frontend_tests = sorted({*frontend_tests, *golden_reader_tests(paths, frontend)})
+    fail_open = fail_open or any(
+        path.startswith("docs/contracts/fixtures/") and not path.startswith(GOLDEN)
+        for path in contracts
+    )
     over_frontend_cap = len(frontend_tests) > FRONTEND_SELECTION_CAP
     if fail_open or over_frontend_cap:
         reason = (
-            "frontend change the import graph cannot classify"
+            "frontend or fixture change the import graph cannot classify"
             if fail_open
             else f"{len(frontend_tests)} frontend test files exceed the cap of {FRONTEND_SELECTION_CAP}"
         )

@@ -2,26 +2,43 @@
 
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.analysis_plans import ExperimentAnalysisPlanRevision
+from app.models.analysis_plans import (
+    ExperimentAnalysisPlanFactorCoding,
+    ExperimentAnalysisPlanRevision,
+)
 from app.models.domain import (
     ArtifactDependency,
     ArtifactInputManifest,
     ArtifactManifestKind,
+    DesignRole,
     Experiment,
+    ExperimentDesignUnit,
 )
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.artifacts import ArtifactDependencyRead
+from app.services.effects.retained import effects_model_version
 
 type Cell = tuple[UUID, UUID]
 type ConditionKeys = dict[str, str | None]
 type CatalogueUnits = dict[str, list[str]]
 type CatalogueScope = tuple[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True)
+class EffectsRevision:
+    plan_revision: int
+    model_version: int | None
+
+    @classmethod
+    def captured(cls, revision: int, version: int, digest: str | None) -> Self:
+        # A design refusal without model inputs can reuse its first capture across builds.
+        return cls(revision, version if digest is not None else None)
 
 
 @dataclass(frozen=True)
@@ -41,7 +58,7 @@ class FrozenEdge:
     analysis_result_id: UUID | None = None
     materialization_id: UUID | None = None
     capture_id: UUID | None = None
-    analysis_plan_revision: int | None = None
+    effects: EffectsRevision | None = None
     data_revision: int | None = None
     context_revision: int | None = None
     catalogue_epoch: int | None = None
@@ -54,10 +71,7 @@ type Edges = Sequence[ArtifactDependency | FrozenEdge]
 
 
 def frozen_edge(
-    edge: dict[str, Any],
-    selection: dict[str, Any],
-    *,
-    analysis_plan_revision: int | None = None,
+    edge: dict[str, Any], selection: dict[str, Any], payload: dict[str, Any]
 ) -> FrozenEdge:
     """Return the comparable identity of one prepared edge."""
     conditions = selection.get("run_condition_keys", {})
@@ -70,7 +84,15 @@ def frozen_edge(
         analysis_result_id=edge.get("analysis_result_id"),
         materialization_id=edge.get("materialization_id"),
         capture_id=edge.get("capture_id"),
-        analysis_plan_revision=analysis_plan_revision,
+        effects=(
+            EffectsRevision.captured(
+                payload["analysis_plan_revision"],
+                payload["model_version"],
+                payload["inputs_digest"],
+            )
+            if edge["edge_kind"] == "effects_capture"
+            else None
+        ),
         data_revision=edge.get("data_revision"),
         context_revision=edge.get("context_revision"),
         catalogue_epoch=edge.get("catalogue_epoch"),
@@ -138,36 +160,62 @@ def read_manifest_pins(
 
 def effects_revisions(
     db: Session, workspace_id: UUID, edges: Edges
-) -> tuple[dict[UUID, int], dict[UUID, int]]:
-    """Read the current and captured plan revisions of pinned Effects outcomes."""
+) -> tuple[dict[UUID, EffectsRevision], dict[UUID, EffectsRevision]]:
+    """Read current and pinned Effects plan and model versions without refitting."""
     experiment_ids = {edge.experiment_id for edge in edges if edge.edge_kind == "effects_capture"}
     if not experiment_ids:
         return {}, {}
     plan = ExperimentAnalysisPlanRevision
-    revision = (
-        select(plan.revision)
+    latest_id = (
+        select(plan.id)
         .where(plan.workspace_id == workspace_id, plan.experiment_id == Experiment.id)
         .order_by(plan.revision.desc())
         .limit(1)
+        .correlate(Experiment)
         .scalar_subquery()
     )
-    latest = db.execute(
-        select(Experiment.id, revision).where(
-            Experiment.workspace_id == workspace_id, Experiment.id.in_(experiment_ids)
+    unit = ExperimentDesignUnit
+    # Match prepare_effects_design even when only one half of the declaration exists.
+    strata = plan.factor_codings.any(ExperimentAnalysisPlanFactorCoding.stratum.is_not(None))
+    labels = (
+        select(unit.id)
+        .where(
+            unit.workspace_id == workspace_id,
+            unit.experiment_id == Experiment.id,
+            unit.retired_at.is_(None),
+            unit.design_role != DesignRole.VALIDATION,
+            unit.sample_role.in_(("treatment", "control")),
+            unit.whole_plot_label.is_not(None),
         )
+        .exists()
+    )
+    latest = db.execute(
+        select(Experiment.id, plan.revision, strata | labels)
+        .select_from(Experiment)
+        .join(plan, plan.id == latest_id)
+        .where(Experiment.workspace_id == workspace_id, Experiment.id.in_(experiment_ids))
     ).all()
     capture_ids = {edge.capture_id for edge in edges if edge.capture_id is not None}
     capture = ExperimentEffectsCapture
     pinned = (
         db.execute(
-            select(capture.id, plan.revision)
+            select(capture.id, plan.revision, capture.model_version, capture.inputs_digest)
             .join(plan, capture.plan_revision_id == plan.id)
             .where(capture.workspace_id == workspace_id, capture.id.in_(capture_ids))
         ).all()
         if capture_ids
         else ()
     )
-    return dict(latest), dict(pinned)
+    return (
+        {
+            experiment: EffectsRevision(revision, effects_model_version(split_plot=split))
+            for experiment, revision, split in latest
+        },
+        {
+            identity: EffectsRevision.captured(revision, version, digest)
+            for identity, revision, version, digest in pinned
+        },
+    )
 
 
 def read_edges(db: Session, manifest_id: UUID) -> list[ArtifactDependency]:

@@ -5,7 +5,14 @@ from itertools import product
 import numpy as np
 import pytest
 
-from app.services.design_planner.metrics import design_matrix, model_terms, prediction_points, score
+from app.services.design_planner.generate import worst_variance
+from app.services.design_planner.metrics import (
+    Precision,
+    design_matrix,
+    model_terms,
+    prediction_points,
+    score,
+)
 from scripts.effects_reference.designs import fraction, plackett_burman
 
 pytestmark = pytest.mark.reference
@@ -15,6 +22,25 @@ def _main(x, column=1):
     terms = model_terms(x.shape[1], "main_effects", ())
     grid = design_matrix(prediction_points(x.shape[1], "main_effects"), terms)
     return score(x, terms, column, grid, 1, 1)
+
+
+def test_losing_either_repeat_gives_the_variance_of_the_remaining_rows():
+    # Both additions are identical. Close to rank loss the intact variance can round higher.
+    x = 0.9999999999999813
+    rows = np.array(
+        [
+            [1, -1, -1, 1],
+            *[[1, x, x, 1]] * 3,
+            [1, x, 1, 1],
+            [1, 1, 1, 1],
+            [1, 1, 1, 0],
+            [1, 1, 1, 0],
+        ]
+    )
+    fit = Precision(rows)
+    variance = worst_variance(rows, fit.fitted_space, fit.weights, 1, existing=6, cutoff=fit.cutoff)
+    sensitivity = np.linalg.pinv(rows[:-1])[1]
+    assert variance == pytest.approx(sensitivity @ sensitivity, rel=1e-12)
 
 
 def test_fraction_aliases_the_first_factor_with_the_product_of_the_others():
