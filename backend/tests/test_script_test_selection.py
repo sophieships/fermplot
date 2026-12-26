@@ -31,6 +31,7 @@ def test_a_script_copied_into_the_release_fixture_selects_its_consumers(script):
 
     assert "backend/tests/test_ops_alpha_deploy.py" in selected
     assert "backend/tests/test_ops_alpha_registry_transition.py" in selected
+    assert "backend/tests/test_ops_deploy_lock.py" in selected
 
 
 @pytest.mark.parametrize("helper", ["check_session_commits", "backend_import_graph"])

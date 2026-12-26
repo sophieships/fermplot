@@ -17,6 +17,15 @@ def _conformance(selected):
     return [test for test in selected if test.startswith(CONFORMANCE)]
 
 
+@pytest.mark.parametrize("helper", ["_harness.py", "conftest.py"])
+def test_a_shared_helper_change_runs_every_conformance_module(helper):
+    _, selected, *_ = test_changed.gate_plan([CONFORMANCE + helper], {}, {})
+
+    assert _conformance(selected) == sorted(
+        CONFORMANCE + path.name for path in (REPO_ROOT / CONFORMANCE).glob("test_*.py")
+    )
+
+
 def test_every_conformance_module_except_the_registry_has_a_route_tag():
     tags = test_sets._conformance_tags()
 

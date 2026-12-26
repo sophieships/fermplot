@@ -1,4 +1,4 @@
-"""The bounded gate runs the tests that read a changed contract fixture."""
+"""The bounded gate runs the tests that read a changed fixture."""
 
 import sys
 from pathlib import Path
@@ -14,16 +14,17 @@ GOLDEN = "docs/contracts/fixtures/golden/"
 @pytest.mark.parametrize(
     ("fixture", "reader"),
     [
-        ("run-data-bounded-selection.json", "backend/tests/test_retained_measurements.py"),
-        ("golden/run-data-sources.json", "backend/tests/test_clock_alignment.py"),
+        ("docs/contracts/fixtures/run-data-bounded-selection.json", "test_retained_measurements.py"),
+        ("docs/contracts/fixtures/golden/run-data-sources.json", "test_clock_alignment.py"),
+        ("backend/tests/fixtures/pilot_fedbatch/expected.toml", "test_pilot_fedbatch.py"),
     ],
 )
-def test_a_contract_fixture_keeps_its_integration_reader_during_unit_fallback(fixture, reader):
-    paths = [f"docs/contracts/fixtures/{fixture}", "docs/contracts/delegated-credentials.md"]
+def test_a_fixture_keeps_its_integration_reader_during_unit_fallback(fixture, reader):
+    paths = [fixture, "docs/contracts/delegated-credentials.md"]
     _, selected, _, _, fallback = test_changed.gate_plan(paths, {}, {})
 
     assert fallback
-    assert reader in selected
+    assert f"backend/tests/{reader}" in selected
 
 
 def test_fixture_documentation_does_not_trigger_a_unit_fallback():

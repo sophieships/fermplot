@@ -58,6 +58,14 @@ def test_pytest_plugin_fixtures_reach_tests_without_imports(cached_backend_graph
     } <= set(selected)
 
 
+def test_a_module_run_as_a_subprocess_selects_the_test_that_calls_it(cached_backend_graph):
+    selected, _ = test_changed.select_backend_tests(
+        ["backend/app/db/pilot_catalogue.py"], cached_backend_graph()
+    )
+
+    assert "backend/tests/test_response_jobs_operator.py" in selected
+
+
 def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_graph):
     selected, fallback = test_changed.select_backend_tests(
         ["backend/tests/test_study_effects_units.py"], cached_backend_graph()

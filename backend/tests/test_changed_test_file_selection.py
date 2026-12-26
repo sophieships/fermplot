@@ -134,6 +134,15 @@ def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
     assert [n for n in notes if note in n]
 
 
+def test_an_unmapped_input_does_not_hide_the_integration_cap():
+    _, _, _, notes, _ = test_changed.gate_plan(
+        ["backend/app/core/units.py", "backend/pyproject.toml"], OVER_THE_CAP_GRAPH, {}
+    )
+
+    assert any("exceed the cap" in note for note in notes)
+    assert any("cannot classify" in note for note in notes)
+
+
 def test_a_conftest_helper_or_deleted_test_selects_no_test_file():
     paths = [
         "backend/tests/conftest.py",

@@ -53,7 +53,7 @@ def script_tests(paths: list[str]) -> list[str]:
     names += ["/".join(path.parts[:2]) for path in scripts if len(path.parts) > 2]
     names += [f"{module}.py" for module in modules]
     if RELEASE_SCRIPTS.intersection(paths):
-        modules.add("tests.ops_host_fixtures.releases")
+        modules.add("tests.ops_host_fixtures")
     symbols = {module.rsplit(".", 1)[-1] for module in modules}
 
     def loads_script(test: Path) -> bool:
@@ -71,15 +71,19 @@ def script_tests(paths: list[str]) -> list[str]:
     )
 
 
-def fixture_reader_tests(contracts: list[str]) -> list[str]:
-    """Keep direct readers of contract fixtures when the unit suite runs in full."""
-    names = {Path(path).name for path in contracts if path.startswith("docs/contracts/fixtures/")}
+def fixture_reader_tests(paths: list[str]) -> list[str]:
+    """Keep direct readers of backend and contract fixtures during unit fallback."""
+    names = {
+        Path(path).name for path in paths
+        if path.startswith(("backend/tests/fixtures/", "docs/contracts/fixtures/"))
+        and not path.endswith((".md", ".py"))
+    }
     if not names:
         return []
     return [
         str(test.relative_to(REPO_ROOT))
         for test in (BACKEND / "tests").rglob("test_*.py")
-        if "fixtures" in (source := test.read_text()) and any(name in source for name in names)
+        if (source := test.read_text()) and any(name in source for name in names)
     ]
 
 
@@ -221,6 +225,9 @@ def _conformance_tags() -> dict[str, set[str]]:
 
 def conformance_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], str | None]:
     """Return the conformance modules covering the routes a diff reaches, or all of them over the cap."""
+    helpers = {CONFORMANCE / "conftest.py", CONFORMANCE / "_harness.py"}
+    if any(REPO_ROOT / path in helpers for path in paths):
+        return sorted(_conformance_tags()), "shared harness changed, running all conformance modules"
     changed = {
         name for path in paths if path.startswith("backend/app/")
         for name in [module_name(REPO_ROOT / path)] if name is not None

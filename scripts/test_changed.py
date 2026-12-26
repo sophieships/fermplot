@@ -265,13 +265,13 @@ def gate_plan(
     over_cap = len(selected) > BACKEND_SELECTION_CAP
     unit_fallback = fail_open or over_cap
     if unit_fallback:
-        reason = (
-            "backend or contract change the import graph cannot classify"
-            if fail_open
-            else f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}"
-        )
+        reasons = []
+        if fail_open:
+            reasons.append("backend or contract change the import graph cannot classify")
+        if over_cap:
+            reasons.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}")
         notes.append(
-            f"{reason}: running the whole backend unit suite; integration stays bounded"
+            f"{', '.join(reasons)}: running the whole backend unit suite; integration stays bounded"
         )
         # An unclassified change can still accompany a bounded integration selection.
         if over_cap:
@@ -298,7 +298,7 @@ def gate_plan(
         gate_tests.add("backend/tests/contract_conformance/test_registry.py")
     selected = sorted({
         *selected,
-        *fixture_reader_tests(contracts),
+        *fixture_reader_tests([*contracts, *backend_paths]),
         *reference_backend_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,

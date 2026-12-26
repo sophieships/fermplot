@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+from itertools import pairwise
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
@@ -25,12 +26,19 @@ def module_name(path: Path, *, backend: Path | None = None) -> str | None:
 
 
 def import_names(path: Path, tree: ast.AST) -> set[str]:
-    """Return the names a Python syntax tree imports, resolving backend relative imports."""
+    """Return modules that a syntax tree imports or executes with Python's -m option."""
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            for flag, module in pairwise(node.elts):
+                if (
+                    isinstance(flag, ast.Constant) and flag.value == "-m"
+                    and isinstance(module, ast.Constant) and isinstance(module.value, str)
+                ):
+                    found.add(module.value)
         elif isinstance(node, ast.ImportFrom):
             imported = node.module or ""
             if node.level:

@@ -14,9 +14,11 @@ runs the pins in the contract-conformance modules for that router's OpenAPI tags
 `conformance_tests` in `scripts/test_sets.py` identifies those tests. This makes a
 strict-xfail pin fail before merge if the change fixes it. When more than 6 modules cover
 the changed routes, the gate runs every module in `backend/tests/contract_conformance/`.
+Changes to the shared conformance harness or its `conftest.py` also run every module.
 
 A change to a tested contract with no reader rule runs the full backend unit suite.
-The gate also selects backend tests that name the changed fixture. Shared fixture data outside
+The gate also selects backend tests that name the changed fixture under
+`docs/contracts/fixtures/` or `backend/tests/fixtures/`. Shared contract fixture data outside
 `docs/contracts/fixtures/golden/` runs the full frontend unit suite. Fixture documentation
 alone triggers neither fallback.
 
