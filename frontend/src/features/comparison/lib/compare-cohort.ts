@@ -30,7 +30,10 @@ import {
 import type { TreatmentPanelData } from './treatment-statistics';
 
 type CohortPanelSample = Omit<CohortSample, 'observationOrigin' | 'quality'> &
-  Partial<Pick<CohortSample, 'observationOrigin' | 'quality'>> & { pointNote?: string };
+  Partial<Pick<CohortSample, 'observationOrigin' | 'quality'>> & {
+    pointNote?: string;
+    valueText?: string;
+  };
 
 export interface CohortRunSeries {
   seriesId: string;
@@ -96,7 +99,7 @@ type CohortPlotSeries = Pick<
   descriptor?: SeriesDescriptor;
   samples: readonly Pick<
     CohortPanelSample,
-    'hours' | 'value' | 'sampleCode' | 'sampleName' | 'quality' | 'pointNote'
+    'hours' | 'value' | 'valueText' | 'sampleCode' | 'sampleName' | 'quality' | 'pointNote'
   >[];
 };
 
@@ -420,6 +423,7 @@ export function cohortHoverRows(
       name: rowName(entry),
       unit: panel.unit,
       value: match.withinTolerance ? (sample?.value ?? null) : null,
+      valueText: match.withinTolerance ? sample?.valueText : undefined,
       observationHours: match.observationHours,
       nearby: match.withinTolerance,
       slot: entry.slot,

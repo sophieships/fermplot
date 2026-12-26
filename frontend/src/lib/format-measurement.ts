@@ -58,7 +58,14 @@ export function formatMeasurementBounds(lower: number | null, upper: number | nu
   const formatted = () =>
     [lower, upper].map((bound) => (bound === null ? null : formatNumber(bound, precision, true)));
   let labels = formatted();
-  while (lower !== upper && labels[0] === labels[1] && precision < ROUND_TRIP_FIGURES) {
+  // Compared as numbers: `1.0e-3` and `0.001000` are one bound in two notations.
+  while (
+    lower !== null &&
+    upper !== null &&
+    lower !== upper &&
+    Number(labels[0]) === Number(labels[1]) &&
+    precision < ROUND_TRIP_FIGURES
+  ) {
     precision += 1;
     labels = formatted();
   }
@@ -92,13 +99,27 @@ export function formatAssayValue(
   }
 }
 
-/** A table column's value at the column's shared decimals, so the points line up. */
+/**
+ * A table column's value at the column's shared decimals, or at the decimal of its first figure
+ * when that is smaller, so it never prints as 0. Decimals past four significant figures are left
+ * off, since zeros there would claim lost precision; `ColumnValue` lines the points up instead.
+ */
 export function formatColumnValue(value: number | null | undefined, decimals: number): string {
   const text = formatMeasurementValue(value);
   // Outside the decimal band the value is in exponent notation, and re-expanding it would
   // print a screenful of zeros.
-  if (text === NO_VALUE || text.includes('e')) return text;
-  return Number(text).toFixed(decimals);
+  if (value == null || text === NO_VALUE || text.includes('e')) return text;
+  const exponent = Number(Number(text).toExponential().split('e')[1]);
+  const covered = SIGNIFICANT_FIGURES - 1 - exponent;
+  return covered < 0 ? text : value.toFixed(Math.min(Math.max(decimals, -exponent), covered));
+}
+
+export function decimalPlaces(text: string): number {
+  return text.includes('e') ? 0 : (text.split('.')[1]?.length ?? 0);
+}
+
+function withUnit(text: string, unit?: string | null): string {
+  return text === NO_VALUE || !unit ? text : `${text} ${unit}`;
 }
 
 export function formatMeasurement(
@@ -106,9 +127,64 @@ export function formatMeasurement(
   unit?: string | null,
   censoring?: Censoring | null
 ): string {
-  const formatted = formatAssayValue(value, censoring);
-  if (formatted === NO_VALUE || !unit) return formatted;
-  return `${formatted} ${unit}`;
+  return withUnit(formatAssayValue(value, censoring), unit);
+}
+
+/** Numbers a reader compares and the result that must survive printing. */
+interface PrintedComparison {
+  values: readonly number[];
+  compare: (...values: number[]) => number;
+}
+
+/** Keep values printed together in the same order as the original measurements. */
+export function orderComparisons(values: readonly number[]): PrintedComparison[] {
+  const ordered = [...values].sort((a, b) => a - b);
+  const steps = (items: readonly number[]) =>
+    ordered.slice(1).map((_, index) => Math.sign(items[index + 1] - items[index]));
+  const stored = steps(ordered);
+  return [
+    {
+      values: ordered,
+      compare: (...printed) => steps(printed).filter((step, i) => step === stored[i]).length,
+    },
+  ];
+}
+
+/**
+ * `ordinary` text with figures added only where rounding would change a comparison. The last
+ * resort is the shortest text that reads back as the stored value, which always agrees.
+ */
+export function comparisonFormatter(
+  comparisons: readonly PrintedComparison[],
+  ordinary: (value: number | null | undefined) => string = formatMeasurementValue
+) {
+  const figures = new Map<number, number>();
+  const print = (value: number | null | undefined) => {
+    const precision = value == null ? undefined : figures.get(value);
+    return precision === undefined ? ordinary(value) : formatNumber(value, precision);
+  };
+  const contradicted = ({ values, compare }: PrintedComparison) =>
+    values.some((value) => (figures.get(value) ?? 0) < ROUND_TRIP_FIGURES) &&
+    compare(...values.map((value) => Number(print(value)))) !== compare(...values);
+
+  let settled = false;
+  while (!settled) {
+    settled = true;
+    for (const comparison of comparisons) {
+      while (contradicted(comparison)) {
+        settled = false;
+        const current = comparison.values.map(
+          (value) => figures.get(value) ?? SIGNIFICANT_FIGURES - 1
+        );
+        const most = Math.max(...current);
+        const next = current.every((precision) => precision === most) ? most + 1 : most;
+        for (const value of comparison.values) {
+          figures.set(value, Math.min(ROUND_TRIP_FIGURES, next));
+        }
+      }
+    }
+  }
+  return (value: number | null | undefined, unit?: string | null) => withUnit(print(value), unit);
 }
 
 export function formatElapsedHours(hours: number | null | undefined, decimals = 1): string {

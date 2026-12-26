@@ -64,6 +64,7 @@ CONFIG_TESTS = {
     ".repo-gates.toml": "backend/tests/test_review_rules_check.py",
     "docs/run-bundle-pandas.md": "backend/tests/test_run_bundle_pandas.py",
     "infra/alpha/bootstrap-host.sh": "backend/tests/test_alpha_bootstrap_host.py",
+    "verification/support/replay_deletion.py": "backend/tests/test_ci_changed.py",
     "verification/support/replay_joint.py": "backend/tests/test_ci_changed.py",
 }
 BACKEND_TEST_INPUTS = {
@@ -131,6 +132,7 @@ SUPPORT_PROOF_INPUTS = (
     SUPPORT_PROOF,
     ".github/actions/toolchain/",
     "backend/.python-version",
+    "backend/app/services/design_planner/",
     *DEPENDENCY_FILES,
 )
 

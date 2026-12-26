@@ -1,9 +1,10 @@
 import { createColumnHelper, type Row } from '@tanstack/react-table';
+import { ColumnValue } from '@/components/column-value';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
 import {
   AGGREGATION_LABEL,
-  decimalsForColumn,
+  columnDecimals,
   type MetricColumn,
   metricColumnKey,
 } from '@/lib/metric-columns';
@@ -94,7 +95,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
     const values = [...byRun.values()]
       .map((entry) => valueFor(entry, column))
       .filter((value): value is number => typeof value === 'number');
-    const decimals = decimalsForColumn(values);
+    const { decimals, places } = columnDecimals(values);
     const name = shortMetricName(resolved?.name ?? humanizeCode(column.code));
     const unit = formatUnitSymbol(resolved?.unit ?? null) ?? undefined;
     const aggregation = AGGREGATION_LABEL[column.aggregation];
@@ -156,7 +157,7 @@ export function buildSummaryColumns(options: SummaryColumnOptions) {
           );
         }
         const text = formatColumnValue(value, decimals);
-        return text === NO_VALUE ? NO_SUMMARY : text;
+        return text === NO_VALUE ? NO_SUMMARY : <ColumnValue text={text} places={places} />;
       },
     });
   });

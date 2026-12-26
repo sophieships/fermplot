@@ -18,7 +18,7 @@ import {
   type TreatmentPanelData,
   type TreatmentSpread,
   treatmentPointRows,
-  treatmentSpreadText,
+  treatmentText,
 } from '../lib/treatment-statistics';
 
 interface CohortTableRow {
@@ -86,27 +86,26 @@ function TreatmentTableSheet({
 }) {
   const all = useMemo(() => treatmentPointRows(treatment), [treatment]);
   const rows = useMemo(() => all.slice(0, MAX_TABLE_ROWS), [all]);
-  const columns = useMemo(
-    () =>
-      treatmentHelper.columns([
-        treatmentHelper.accessor('time', {
-          header: panel.coordinateLabel,
-          cell: ({ getValue }) => formatMeasurementValue(getValue()),
-        }),
-        treatmentHelper.accessor('treatment', { header: 'Treatment' }),
-        treatmentHelper.accessor('statistics.n', { header: 'n' }),
-        treatmentHelper.accessor('statistics.mean', {
-          header: 'Mean',
-          cell: ({ getValue }) => formatMeasurementValue(getValue()),
-        }),
-        treatmentHelper.accessor('statistics', {
-          header: 'Spread',
-          cell: ({ getValue }) =>
-            treatmentSpreadText(getValue(), spread, treatment.quantiles) ?? NO_VALUE,
-        }),
-      ]),
-    [panel.coordinateLabel, spread, treatment.quantiles]
-  );
+  const columns = useMemo(() => {
+    const text = ({ statistics }: TreatmentRow) =>
+      treatmentText(statistics, spread, treatment.quantiles, formatMeasurementValue);
+    return treatmentHelper.columns([
+      treatmentHelper.accessor('time', {
+        header: panel.coordinateLabel,
+        cell: ({ getValue }) => formatMeasurementValue(getValue()),
+      }),
+      treatmentHelper.accessor('treatment', { header: 'Treatment' }),
+      treatmentHelper.accessor('statistics.n', { header: 'n' }),
+      treatmentHelper.accessor('statistics.mean', {
+        header: 'Mean',
+        cell: ({ row }) => text(row.original).mean,
+      }),
+      treatmentHelper.accessor('statistics', {
+        header: 'Spread',
+        cell: ({ row }) => text(row.original).note ?? NO_VALUE,
+      }),
+    ]);
+  }, [panel.coordinateLabel, spread, treatment.quantiles]);
   return (
     <PanelTableSheet
       open

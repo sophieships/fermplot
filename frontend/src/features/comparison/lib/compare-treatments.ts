@@ -1,4 +1,5 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
 import { frameAxisName, withSuffix } from '@/lib/series-identity';
@@ -16,7 +17,7 @@ import {
   type TreatmentQuantiles,
   type TreatmentSpread,
   treatmentPoint,
-  treatmentSpreadText,
+  treatmentText,
 } from './treatment-statistics';
 
 export interface CohortTreatment extends RunStyle {
@@ -54,12 +55,14 @@ function meanSeries(
   const samples = grid.times.map((hours, index) => {
     const statistics = treatmentPoint(line, index);
     const value = statistics.mean;
-    const note = treatmentSpreadText(statistics, spread, quantiles);
+    const text = treatmentText(statistics, spread, quantiles, formatMeasurementValue);
     return {
       hours,
       timeHours: hours,
       value,
-      pointNote: value === null ? undefined : `${note ? `${note}, ` : ''}n = ${statistics.n}`,
+      valueText: text.mean,
+      pointNote:
+        value === null ? undefined : `${text.note ? `${text.note}, ` : ''}n = ${statistics.n}`,
       timestampUtc: null,
       sourceTimeHours: null,
       gapAfter: false,
