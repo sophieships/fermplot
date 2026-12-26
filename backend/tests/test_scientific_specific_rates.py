@@ -98,6 +98,66 @@ def test_a_censored_interior_assay_with_zero_weight_keeps_the_rate_scalar(method
     assert [assay.assay_origin for assay in bounded.bounds.assays] == ["final"]
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("biomass", "readings", "censored", "rate"),
+    [
+        # The assay at 1 h sets only the interpolated amount at the window start.
+        pytest.param(1, [5, 0.1, 1.6, 1, 0.3], 1, 0.65, id="before-the-fit"),
+        # The assay at 3 h is at mean exposure, so its weight in the slope is zero.
+        pytest.param(0.7, [8.36, 5.18, 3.2, 0.88, 1.4], 3, 1.8 / 1.4, id="zero-weight"),
+    ],
+)
+def test_a_window_start_between_assays_leaves_the_fitted_slope_scalar(
+    biomass, readings, censored, rate
+):
+    species: list = list(enumerate(readings))
+    species[censored] = Observation(
+        "censored", ACQUISITION, "good", readings[censored], censored, censoring="left"
+    )
+    result = _evaluate(
+        "specific_rate:v1",
+        {"volume": [(0, 1), (4, 1)], "biomass": [(1.5, biomass), (4, biomass)], "species": species},
+        gap=4,
+        direction="consumption",
+    )
+    assert (result.actual_start_hours, result.actual_end_hours) == (1.5, 4)
+    assert _value(result) == pytest.approx(rate, rel=1e-15)
+    assert result.bounds is None
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("method", "start", "bounds"),
+    [
+        # Consumption since 0 h is 0.5t + 0.05t² for a final reading of 1 g/L. A final reading of 0
+        # adds 1.05 g: 1 g in the vessel and 0.05 g in the samples of the last hour.
+        ("specific_rate:v1", 0, (0.7, 0.7 + 1.05 * 2 / 10)),
+        ("specific_rate:v1", 0.5, (0.75, 0.75 + 1.05 * 1.5 / 5)),
+        ("mean_specific_rate:v1", 0.5, (0.725, 0.725 + 1.05 / 3.5)),
+    ],
+)
+def test_a_dense_sampling_channel_counts_once_in_the_consumption_bounds(method, start, bounds):
+    hours = [index / 32 for index in range(4 * 32 + 1)]
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 1), (4, 1)],
+            "sampled_volume": [(time, 0.1 * time) for time in hours],
+            "biomass": [(start, 1), (4, 1)],
+            "species": [
+                *((time, 5 - time) for time in range(4)),
+                Observation("final", ACQUISITION, "good", 1, 4, censoring="left"),
+            ],
+        },
+        gap=4,
+        direction="consumption",
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx(bounds, rel=1e-12)
+    assert [assay.assay_origin for assay in result.bounds.assays] == ["final"]
+
+
 def test_fitted_specific_rate_reads_exposure_at_species_observations():
     inputs = {
         "volume": [(0, 1), (3, 1)],

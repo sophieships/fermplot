@@ -99,35 +99,39 @@ def reduce_specific_rate(
         return terms
     direction = -1 if parameters.direction == "consumption" else 1
     check_consumption = direction < 0 and require_positive_consumption
-    net = terms.formation.values
-    times = terms.formation.times_hours
-    if check_consumption and net[-1] >= 0:
+    balance = terms.balance
+    net = balance.net_formation_g
+    assert net is not None
+    if check_consumption and net >= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     reason = None
     outcome = Outcome.VALUE
     if fitted:
         fit = RateFit(logarithmic=False)
-        for time, exposure, amount in zip(times, terms.exposure, net, strict=True):
-            if time in terms.species_observations:
-                fit.add(exposure, direction * amount)
+        for exposure, amount in terms.fitted:
+            fit.add(exposure, direction * amount)
         reduced = fit.finish()
         value, outcome, reason = reduced.value, reduced.outcome, reduced.reason
     else:
-        value = direction * net[-1] / terms.exposure[-1]
+        value = direction * net / terms.exposure
     if check_consumption and value is not None and value <= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     if value is not None and not math.isfinite(value):
         return BalanceReduction(
-            Outcome.INCOMPATIBLE, None, times[0], times[-1], ReasonCode.NON_FINITE_VALUE
+            Outcome.INCOMPATIBLE,
+            None,
+            balance.start_hours,
+            balance.end_hours,
+            ReasonCode.NON_FINITE_VALUE,
         )
     return BalanceReduction(
         outcome,
         value,
-        times[0],
-        times[-1],
+        balance.start_hours,
+        balance.end_hours,
         reason,
-        opening_amount=terms.opening,
-        volume_correction=terms.closing_balance.volume_correction,
-        volume_warning=terms.closing_balance.volume_warning,
-        sample_share_warnings=terms.closing_balance.sample_share_warnings,
+        opening_amount=balance.opening_amount,
+        volume_correction=balance.volume_correction,
+        volume_warning=balance.volume_warning,
+        sample_share_warnings=balance.sample_share_warnings,
     )

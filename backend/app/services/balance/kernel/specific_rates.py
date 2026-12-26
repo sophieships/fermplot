@@ -4,8 +4,8 @@ import math
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
-from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.balance.kernel.balance import (
     MIN_BALANCE_OBSERVATIONS,
     _apply_opening,
@@ -28,13 +28,15 @@ from app.services.balance.kernel.vessel import BalanceRefused, Vessel, check_spa
 
 @dataclass(frozen=True, slots=True)
 class SpecificRateTerms:
-    """Paired cumulative exposure and species formation on their common observation span."""
+    """Species balance and biomass exposure over a window, with the points of its fit.
 
-    formation: Series
-    exposure: tuple[float, ...]
-    species_observations: frozenset[float]
-    opening: OpeningAmountEvidence | None
-    closing_balance: SpeciesBalance
+    Each fitted point pairs the exposure and net formation since the first fitted observation,
+    so rounding what precedes it in the window cannot change the slope.
+    """
+
+    balance: SpeciesBalance
+    exposure: float
+    fitted: tuple[tuple[float, float], ...]
 
 
 def _biomass_exposure(cells: _Species, start: float, end: float) -> tuple[Series, Sequence[float]]:
@@ -56,18 +58,32 @@ def _biomass_exposure(cells: _Species, start: float, end: float) -> tuple[Series
     return series, cumulative
 
 
-def _exposure_at(
-    times: Sequence[float], amounts: Series, cumulative: Sequence[float]
-) -> tuple[float, ...]:
+def _running_exposure(times: Sequence[float], amounts: Series) -> list[float]:
+    """Return biomass exposure since the first time at each of the times."""
+    clock = knots(times[0], times[-1], amounts.times_hours)
+    values = [linear(amounts, time) for time in clock]
+    cumulative = trapezoid(Series(clock, values))
     exposure = []
-    clock = amounts.times_hours
     for time in times:
         left = bisect_right(clock, time) - 1
         exposure.append(
             cumulative[left]
-            + trapezoid_step(time - clock[left], amounts.values[left], linear(amounts, time))
+            + trapezoid_step(time - clock[left], values[left], linear(amounts, time))
         )
-    return tuple(exposure)
+    return exposure
+
+
+def _running_formation(steps: Sequence[SpeciesBalance]) -> list[float]:
+    """Return net formation since the start of consecutive balances, there and at each end."""
+    origin, transferred = steps[0].start_amount_g, 0.0
+    formation = [0.0]
+    for step in steps:
+        assert step.end_amount_g is not None and step.withdrawn_g is not None
+        transferred += step.withdrawn_g + step.removed_g - step.delivered_g
+        # Adding up each step's net formation instead would leave a rounding residue of every
+        # interior reading in the later amounts and report a false interval.
+        formation.append(step.end_amount_g - origin + transferred)
+    return formation
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,31 +161,33 @@ def specific_rate_terms(
         )
         if start >= end:
             return Refusal(RefusalReason.NO_SHARED_INTERVAL)
-        fit_times = frozenset(observations(observed_times, start, end))
+        fit_times = observations(observed_times, start, end)
         if minimum_fit_observations is not None and len(fit_times) < minimum_fit_observations:
             return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS)
-        times = (
-            knots(start, end, species_times)
-            if minimum_fit_observations is not None
-            else [start, end]
-        )
         if opening is not None and opening.time_hours != start:
             opening = None
         biomass_amounts, cumulative = _biomass_exposure(cells, start, end)
         if cumulative[-1] <= 0:
             return Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=biomass)
-        exposure = _exposure_at(times, biomass_amounts, cumulative)
-        amounts = [0.0]
-        balance = None
-        # Summing rounded steps makes later values depend on an interior
-        # reading even when its two contributions cancel exactly.
-        for time in times[1:]:
-            balance = numerator.balance(start, time, (), opening)
-            assert balance.net_formation_g is not None
-            amounts.append(balance.net_formation_g)
+        fitted: tuple[tuple[float, float], ...] = ()
+        if minimum_fit_observations is not None:
+            clock = knots(start, end, fit_times)
+            steps = [
+                numerator.balance(left, right, (), opening if left == start else None)
+                for left, right in pairwise(clock)
+            ]
+            first, last = clock.index(fit_times[0]), clock.index(fit_times[-1])
+            fitted = tuple(
+                zip(
+                    _running_exposure(fit_times, biomass_amounts),
+                    _running_formation(steps[first:last]),
+                    strict=True,
+                )
+            )
+        balance = numerator.balance(start, end, (), opening)
     except BalanceRefused as refused:
         return refused.refusal
-    if not all(map(math.isfinite, amounts)):
+    assert balance.net_formation_g is not None
+    if not all(map(math.isfinite, (balance.net_formation_g, *(amount for _, amount in fitted)))):
         return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
-    assert balance is not None
-    return SpecificRateTerms(Series(times, amounts), exposure, fit_times, opening, balance)
+    return SpecificRateTerms(balance, cumulative[-1], fitted)
