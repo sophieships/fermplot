@@ -16,7 +16,7 @@ from app.services.balance.kernel.balance import (
 )
 from app.services.balance.kernel.balance_results import RebuiltVolumeCorrection
 from app.services.balance.kernel.rate_weights import (
-    MAX_DENOMINATOR_BITS,
+    MAX_READING_DENOMINATOR_BITS,
     RateRange,
     liquid_fraction,
     rate_range,
@@ -73,7 +73,7 @@ def _integers(values: Sequence[float | Fraction]) -> tuple[list[int], int]:
     shared = 1
     for _, denominator in ratios:
         shared = math.lcm(shared, denominator)
-        if shared.bit_length() > MAX_DENOMINATOR_BITS:
+        if shared.bit_length() > MAX_READING_DENOMINATOR_BITS:
             rounded = [float(value) for value in values]
             if any(value and not result for value, result in zip(values, rounded, strict=True)):
                 raise refuse(RefusalReason.OUT_OF_RANGE, species="biomass")
@@ -93,7 +93,7 @@ def _rate_weights(
     for t in biomass_times:
         amount = (
             exact_linear(density.times_hours, density.values, t)
-            * vessel.record.cells_per_count
+            * vessel.record.cell_density_scale
             * volume_at(vessel, t)
             * liquid_fraction(cells, t)
         )

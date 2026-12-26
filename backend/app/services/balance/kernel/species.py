@@ -42,7 +42,7 @@ class _Species:
         self, vessel: Vessel, record: ReactorRecord, species: str, *, biomass: bool = False
     ) -> None:
         self.vessel, self.species, self.sort = vessel, species, record.sorts.get(species)
-        concentration = record.cell_densities_per_l.get(species) if biomass else None
+        concentration = record.cell_densities.get(species) if biomass else None
         if concentration is None:
             concentration = record.concentrations_g_per_l.get(species, Series((), ()))
         self.concentration = distinct(concentration, Channel.CONCENTRATION, species)

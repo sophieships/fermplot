@@ -152,7 +152,7 @@ The evaluator computes exact interval endpoints across the extreme assignments (
 
 For net formation and yield, take differences between finite endpoint values in exact arithmetic. A rounded difference can erase a small positive denominator when the other endpoint is large and negative. A scalar yield outside the finite range returns `out_of_range`.
 
-For both specific rate methods, compute net formation from one opening amount, one closing amount and the material transferred between them. A sum of net changes between observations would read each interior amount twice and leave a rounding residue. For the fitted slope, count exposure and formation from the first fitted observation. A window can open between two assays, and its opening amount does not change the slope. A scalar consumption rate also requires positive consumption over the full window.
+For both specific rate methods, compute net formation from one opening amount, one closing amount and the material transferred between them. A sum of net changes between observations would read each interior amount twice and leave a rounding residue. For the fitted slope, count exposure and formation from the first fitted observation. A window can open between two assays, and its opening amount does not change the slope.
 
 Both methods use the shortest decimal representation of each admitted number. Apply the cell count conversion factor in rational arithmetic when computing exposure. Compute the weights for known and censored readings together. Each observation contributes its concentration times its weight. A transfer contributes to every later amount, so its weight is the sum of their weights.
 
@@ -160,7 +160,11 @@ For a sampled-volume segment of size `ΔVs`, Simpson's rule assigns the two endp
 
 Combine all uses of each reading before multiplying by its reporting limit. Only readings with nonzero contributions enter the range evidence. Check the sign of consumption over the exact range. Convert each endpoint to the reporting unit before rounding to double precision. Return a scalar when both reported endpoints are equal. A nonzero reported value or endpoint that rounds to zero returns `out_of_range`.
 
-An endpoint above the finite range in magnitude returns `non_finite_value` before conversion and `out_of_range` after it. A sampled or delivered total outside the number range returns `out_of_range`. If the common denominator of interpolated biomass amounts exceeds 8192 bits, round those amounts to double precision before integrating exposure. Refuse with `out_of_range` if this rounds a nonzero amount to zero or if an accumulated concentration weight, transfer or unscaled endpoint needs a denominator longer than 8192 bits.
+A consumption rate requires a positive upper rate and possible positive consumption over the full window. For a scalar, every allowed assignment must give positive full-window consumption, including assignments to readings used only to interpolate a window boundary. If either sign check fails, return `non_positive_consumption`. A bounded result retains the full slope range.
+
+An endpoint above the finite range in magnitude returns `non_finite_value` before conversion and `out_of_range` after it. Return `out_of_range` if any assignment puts an evaluated inventory, sampled or delivered total, or full-window net amount outside the finite range.
+
+If the common denominator of interpolated biomass amounts exceeds 8192 bits, round those amounts to double precision before integrating exposure. Return `out_of_range` if this rounds a nonzero amount to zero or if a concentration weight needs a denominator longer than 8192 bits. Running totals of transfers, net amounts and unscaled endpoints allow up to 65,536 denominator bits before returning `out_of_range`.
 
 ## Scope exclusions
 

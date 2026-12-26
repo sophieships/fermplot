@@ -132,6 +132,68 @@ def _censored(time, limit):
 
 
 @pytest.mark.reference
+@pytest.mark.parametrize("limit", [4, 5, 10])
+def test_scalar_fit_requires_consumption_at_the_interpolated_window_end(limit):
+    # The slope is fixed at -1. The closing amount is (1 + x) / 2 versus 3 at opening.
+    result = retain_balance_result(
+        _evaluate(
+            "specific_rate:v1",
+            {
+                "volume": [(0, 1), (3, 1)],
+                "biomass": [(0, 1), (2.5, 1)],
+                "species": [(0, 3), (1, 2), (2, 1), _censored(3, limit)],
+            },
+            gap=3,
+            direction="consumption",
+        )
+    )
+    if limit == 4:
+        assert (result.outcome, result.value) == ("value", 1)
+    else:
+        assert (result.outcome, result.reason) == ("incompatible", "non_positive_consumption")
+    assert result.bounds is None
+
+
+@pytest.mark.reference
+def test_a_positive_fitted_range_cannot_establish_consumption_over_a_rising_window():
+    # Every slope is negative, but the amount increases from 1 to 2 over the full window.
+    result = retain_balance_result(
+        _evaluate(
+            "specific_rate:v1",
+            {
+                "volume": [(0, 1), (3, 1)],
+                "biomass": [(0, 1), (3, 1)],
+                "species": [(0, 1), (1, 8), _censored(2, 3), (3, 2)],
+            },
+            gap=3,
+            direction="consumption",
+        )
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "non_positive_consumption")
+    assert (result.value, result.bounds) == (None, None)
+
+
+@pytest.mark.reference
+def test_the_same_assay_cancels_in_opening_and_withdrawal_before_the_fit():
+    # Opening is x/2 + 2 and withdrawal is x/2 + 6, so net formation is always -1.
+    result = _evaluate(
+        "specific_rate:v1",
+        {
+            "volume": [(0, 1), (3, 1)],
+            "biomass": [(0.5, 1), (3, 1)],
+            "species": [_censored(0, 10), (1, 4), (2, 3), (3, 2)],
+            "sampled_volume": [(0.5, 0), (1, 2), (3, 2)],
+            "delivered": [(0.5, 0), (1, 7), (3, 7)],
+        },
+        inoculation=None,
+        gap=3,
+        direction="consumption",
+    )
+    assert _value(result) == 1
+    assert result.bounds is None
+
+
+@pytest.mark.reference
 @pytest.mark.parametrize("limit", [2, 1e17])
 @pytest.mark.parametrize(
     ("volume", "biomass", "species", "rate"),
@@ -211,6 +273,39 @@ def test_volume_and_biomass_on_unrelated_dense_clocks_keep_the_bounds():
     assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
         (22 / 56, 27 / 56), rel=1e-12
     )
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("count", [65, 66])
+def test_an_interpolated_density_can_exhaust_the_fitted_sum_denominator(count):
+    # Density cancels in the biomass amount. At t = 1, ..., n the other amount rounds
+    # to (n + 1)t, but each exact term introduces an almost 1000-bit denominator.
+    density_id = UUID(int=42)
+    end = count + 1
+    inputs = {
+        "biomass": run_input([(0, 1e-300), (end, 1)]),
+        "species": run_input([(t, t * t) for t in range(1, end)]),
+    }
+    volume = RunVolumeSourceDeclare(
+        source="weight_over_density",
+        metric_id=UNIT,
+        broth_mass_tared=True,
+        density={"form": "series", "metric_id": density_id},
+    )
+    result = retain_balance_result(
+        evaluate_balance_spec(
+            balance_spec("specific_rate:v1", inputs, gap=end, direction="formation"),
+            inputs,
+            {UNIT: MetricIdentity("concentration", "product")},
+            {},
+            facts=RunFacts(OpeningContext(RUN), volume=volume),
+            channels={UNIT: Series((0, end), (1, 1)), density_id: Series((0, end), (1e-300, 1))},
+        )
+    )
+    if count == 65:
+        assert (result.outcome, result.value) == ("value", 66)
+    else:
+        assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
 
 
 @pytest.mark.reference
@@ -542,6 +637,18 @@ def test_decimal_cell_density_and_volume_give_the_same_endpoint_amount():
 
 
 @pytest.mark.reference
+def test_decimal_cell_conversion_keeps_zero_consumption_at_both_limits():
+    result = _evaluate_cell_consumption(
+        "specific_rate:v1",
+        [(0, 1.001), (1, 1), (2, 1)],
+        [(0, 1.001), _censored(1, 10), (2, 1)],
+        volume=[(0, 1), (1, 1), (2, 1.001)],
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "non_positive_consumption")
+    assert (result.value, result.bounds) == (None, None)
+
+
+@pytest.mark.reference
 @pytest.mark.parametrize(
     ("method", "grams_per_billion_cell_hours"),
     [
@@ -638,6 +745,37 @@ def test_sampled_amounts_outside_the_number_range_are_refused(method):
     )
     assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
     assert (result.value, result.bounds) == (None, None)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+@pytest.mark.parametrize(
+    ("volume", "opening", "limit", "sampled"),
+    [
+        pytest.param(1, 1e308, 4, 1e308, id="withdrawn"),
+        pytest.param(2, 5e307, 1e308, 0, id="closing"),
+        pytest.param(1, 1, 1e308, 2, id="net"),
+    ],
+)
+def test_a_finite_slope_cannot_hide_an_overflow_at_the_assay_limit(
+    method, volume, opening, limit, sampled
+):
+    # The last interval withdraws sampled * x / 2. Only the named total reaches 2e308.
+    result = retain_balance_result(
+        _evaluate(
+            method,
+            {
+                "volume": [(0, volume), (2, volume)],
+                "biomass": [(0, 1), (2, 1)],
+                "species": [(0, opening), (1, 0), _censored(2, limit)],
+                "sampled_volume": [(0, 0), (1, 0), (2, sampled)],
+            },
+            gap=2,
+            direction="consumption",
+        )
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds, result.display_value) == (None, None, None)
 
 
 @pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])

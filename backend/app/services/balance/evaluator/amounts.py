@@ -52,7 +52,7 @@ from app.services.unit_conversion import (
     normalize_value,
 )
 
-_CELLS_PER_COUNT, _ = conversion_coefficients(MILLION_CELLS_PER_MILLILITER, CELLS_PER_LITER)
+_CELL_DENSITY_SCALE, _ = conversion_coefficients(MILLION_CELLS_PER_MILLILITER, CELLS_PER_LITER)
 
 
 def _net_formation(
@@ -150,8 +150,8 @@ def _record(
             for role, delivered in SPECIES_ROLES.items()
             if role in series and delivered in series
         },
-        cell_densities_per_l=densities,
-        cells_per_count=_CELLS_PER_COUNT if unit is not None else Fraction(1),
+        cell_densities=densities,
+        cell_density_scale=_CELL_DENSITY_SCALE if unit is not None else Fraction(1),
     )
 
 

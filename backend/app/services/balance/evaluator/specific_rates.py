@@ -126,8 +126,10 @@ def reduce_specific_rate(
         return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
     if (low and not lower) or (high and not upper):
         return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
-    if consumption and (high <= 0 or (lower == upper and rates.net_formation_g >= 0)):
-        return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="species")
+    if consumption:
+        net = rates.maximum_net_formation_g if lower == upper else rates.minimum_net_formation_g
+        if high <= 0 or net >= 0:
+            return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="species")
     if lower == upper:
         return replace(result, outcome=Outcome.VALUE, value=lower)
     contributing = tuple(

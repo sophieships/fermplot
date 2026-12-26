@@ -27,12 +27,14 @@ from app.services.balance.kernel.vessel import (
     refuse,
 )
 
-# Interpolation across unrelated clocks introduces a new denominator on each segment.
-MAX_DENOMINATOR_BITS = 8192
+# Unrelated clocks can add a denominator per segment. Only a fixed number of running
+# totals need room for their product. The smaller limit applies to each stored weight.
+MAX_READING_DENOMINATOR_BITS = 8192
+MAX_TOTAL_DENOMINATOR_BITS = 65536
 
 
-def _checked(value: Fraction) -> Fraction:
-    if value.denominator.bit_length() > MAX_DENOMINATOR_BITS:
+def _checked(value: Fraction, bits: int = MAX_TOTAL_DENOMINATOR_BITS) -> Fraction:
+    if value.denominator.bit_length() > bits:
         raise refuse(RefusalReason.OUT_OF_RANGE, species="species")
     return value
 
@@ -151,12 +153,30 @@ def _transfers(
 
 @dataclass(frozen=True, slots=True)
 class RateRange:
-    """The full-window change and extremes of the slope in the formation direction."""
+    """Full-window and slope extrema in the formation direction."""
 
-    net_formation_g: Fraction
+    minimum_net_formation_g: Fraction
+    maximum_net_formation_g: Fraction
     lower: Fraction
     upper: Fraction
     contributing: frozenset[float]
+
+
+def _shares(
+    clock: Sequence[float], time: float, factor: Fraction
+) -> Iterator[tuple[int, Fraction]]:
+    right = bisect_left(clock, time)
+    if clock[right] != time:
+        a, b = exact(clock[right - 1]), exact(clock[right])
+        left = factor * (b - exact(time)) / (b - a)
+        yield right - 1, left
+        factor -= left
+    yield right, factor
+
+
+def _check_amount(lower: Fraction, upper: Fraction, species: str) -> None:
+    if lower < -float_info.max or upper > float_info.max:
+        raise refuse(RefusalReason.OUT_OF_RANGE, species=species)
 
 
 def rate_range(
@@ -173,58 +193,71 @@ def rate_range(
     clock = concentrations.times_hours
     values = concentrations.values
     coefficients: dict[int, Fraction] = defaultdict(Fraction)
+    net_coefficients: dict[int, Fraction] = defaultdict(Fraction)
 
-    def add(time: float, factor: Fraction, weight: int) -> Fraction:
-        right = bisect_left(clock, time)
+    def add(
+        time: float, factor: Fraction, weight: int, net_weight: int
+    ) -> tuple[Fraction, Fraction]:
         amount = Fraction()
-        if clock[right] != time:
-            a, b = exact(clock[right - 1]), exact(clock[right])
-            left = factor * (b - exact(time)) / (b - a)
-            coefficients[right - 1] = _checked(coefficients[right - 1] + weight * left)
-            amount = left * exact(values[right - 1])
-            factor -= left
-        coefficients[right] = _checked(coefficients[right] + weight * factor)
-        return amount + factor * exact(values[right])
+        span = Fraction()
+        for i, share in _shares(clock, time, factor):
+            if weight:
+                coefficients[i] = _checked(
+                    coefficients[i] + weight * share, MAX_READING_DENOMINATOR_BITS
+                )
+            if clock[i] in limits:
+                span += share * exact(limits[clock[i]])
+                if net_weight:
+                    net_coefficients[i] = _checked(
+                        net_coefficients[i] + net_weight * share, MAX_READING_DENOMINATOR_BITS
+                    )
+            else:
+                amount += share * exact(values[i])
+        return amount, amount + span
+
+    def extrema(base: Fraction, weights: Mapping[int, Fraction]) -> tuple[Fraction, Fraction]:
+        negative = positive = Fraction()
+        for i, weight in weights.items():
+            if not weight:
+                continue
+            if clock[i] in limits:
+                delta = weight * exact(limits[clock[i]])
+                if delta < 0:
+                    negative = _checked(negative + delta)
+                else:
+                    positive = _checked(positive + delta)
+            else:
+                base = _checked(base + weight * exact(values[i]))
+        return _checked(base + negative), _checked(base + positive)
 
     amounts = dict(zip(times, deviations, strict=True))
     net = Fraction()
     for t in knots(start, end, times):
-        amount = add(t, volume_at(reader.vessel, t) * liquid_fraction(reader, t), amounts.get(t, 0))
-        if t == start:
-            net -= amount
-        if t == end:
-            net += amount
+        sign = int(t == end) - int(t == start)
+        factor = volume_at(reader.vessel, t) * liquid_fraction(reader, t)
+        low, high = add(t, factor, amounts.get(t, 0), sign)
+        _check_amount(low, high, reader.species)
+        net += sign * low
     # A transfer counts in every later amount. Outside the fitted span their weights sum to zero.
     later = [0] * (len(times) + 1)
     for i in reversed(range(len(times))):
         later[i] = later[i + 1] + deviations[i]
-    withdrawn = Fraction()
+    # Withdrawal weights are nonnegative. The same upper assignment maximizes every term.
+    withdrawn = maximum_withdrawn = Fraction()
     for t, factor, i in _samples(reader, start, end, times):
-        withdrawn = _checked(withdrawn + add(t, factor, later[i]))
-    if abs(withdrawn) > float_info.max:
-        raise refuse(RefusalReason.OUT_OF_RANGE, species=reader.species)
+        low, high = add(t, factor, later[i], 1)
+        withdrawn = _checked(withdrawn + low)
+        maximum_withdrawn = _checked(maximum_withdrawn + high)
+    _check_amount(withdrawn, maximum_withdrawn, reader.species)
     net = _checked(net + withdrawn)
     base = Fraction()
     for change, i in _transfers(reader, start, end, times):
         net = _checked(net + change)
         base = _checked(base + later[i] * change)
-    if abs(net) > float_info.max:
-        raise refuse(RefusalReason.OUT_OF_RANGE, species=reader.species)
-    lower = upper = base
-    contributing = set()
-    for index, coefficient in coefficients.items():
-        if not coefficient:
-            continue
-        time = clock[index]
-        if time in limits:
-            contributing.add(time)
-            delta = coefficient * exact(limits[time])
-            if delta < 0:
-                lower = _checked(lower + delta)
-            else:
-                upper = _checked(upper + delta)
-        else:
-            change = coefficient * exact(values[index])
-            lower = _checked(lower + change)
-            upper = _checked(upper + change)
-    return RateRange(net, lower * scale, upper * scale, frozenset(contributing))
+    minimum_net, maximum_net = extrema(net, net_coefficients)
+    _check_amount(minimum_net, maximum_net, reader.species)
+    lower, upper = extrema(base, coefficients)
+    contributing = frozenset(
+        clock[i] for i, weight in coefficients.items() if weight and clock[i] in limits
+    )
+    return RateRange(minimum_net, maximum_net, lower * scale, upper * scale, contributing)
