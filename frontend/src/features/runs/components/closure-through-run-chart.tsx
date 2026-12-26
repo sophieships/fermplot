@@ -7,7 +7,7 @@ import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatMeasurement, formatTickValue } from '@/lib/format-measurement';
 import { reasonLabel } from '@/lib/results-display';
-import type { ClosureEndpoint } from '../lib/closure-result';
+import { type ClosureEndpoint, formatClosureRatio } from '../lib/closure-result';
 
 echarts.use([LineChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 
@@ -32,7 +32,7 @@ export function ClosureThroughRunChart({
       const input = refusalInputLabel(totals);
       return `${reasonLabel(totals.reason)}${input ? ` for ${input}` : ''}`;
     }
-    return totals.closure_withheld ? 'Ratio withheld' : formatMeasurement(totals.closure, unit);
+    return totals.closure_withheld ? 'Ratio withheld' : formatClosureRatio(totals.closure, unit);
   });
   return (
     <figure>

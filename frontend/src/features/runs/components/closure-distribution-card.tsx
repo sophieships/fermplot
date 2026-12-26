@@ -27,6 +27,7 @@ import { humanizeCode } from '@/lib/status';
 import {
   type ClosureEndpoint,
   type ElementLedger,
+  formatClosureRatio,
   type MassLedger,
   readClosureResult,
 } from '../lib/closure-result';
@@ -284,7 +285,7 @@ function ClosureDistributionCard({
       ? withheld
         ? 'Ratio withheld'
         : display?.text
-      : formatMeasurement(ratio, ratioUnit);
+      : formatClosureRatio(ratio, ratioUnit);
   const detail = partial && reason ? reasonLabel(reason) : display?.detail;
   const unaccounted = isMass ? mass?.unaccounted_g : element?.totals.unaccounted_mol;
   const unaccountedUnit = isMass ? 'g' : element && elementUnits[element.element];

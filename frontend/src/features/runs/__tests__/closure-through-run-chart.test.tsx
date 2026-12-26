@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it, vi } from 'vitest';
@@ -43,4 +43,22 @@ it('labels every ratio and hour tick differently when closure stays close to one
   expect(new Set(hours).size).toBe(hours.length);
   expect(ratios.length).toBeGreaterThan(2);
   expect(new Set(ratios).size).toBe(ratios.length);
+});
+
+it('prints a ratio on the side of the reference line where it is drawn', () => {
+  render(
+    <ClosureThroughRunChart
+      unit="mol/mol"
+      refusalInputLabel={() => null}
+      endpoints={[0.99996, 1, 1.00006].map((closure, index) => ({
+        end_hours: index + 1,
+        totals: { closure, closure_withheld: null },
+      }))}
+    />
+  );
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    '1 h · 0.99996 mol/mol',
+    '2 h · 1 mol/mol',
+    '3 h · 1.0001 mol/mol',
+  ]);
 });
