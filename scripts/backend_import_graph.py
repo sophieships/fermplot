@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+from itertools import pairwise
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
@@ -24,13 +25,20 @@ def module_name(path: Path, *, backend: Path | None = None) -> str | None:
     return ".".join(parts)
 
 
-def imported_modules(path: Path, tree: ast.AST) -> set[str]:
-    """Return the tracked modules a Python syntax tree imports."""
+def import_names(path: Path, tree: ast.AST) -> set[str]:
+    """Return modules that a syntax tree imports or executes with Python's -m option."""
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 found.add(alias.name)
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            for flag, module in pairwise(node.elts):
+                if (
+                    isinstance(flag, ast.Constant) and flag.value == "-m"
+                    and isinstance(module, ast.Constant) and isinstance(module.value, str)
+                ):
+                    found.add(module.value)
         elif isinstance(node, ast.ImportFrom):
             imported = node.module or ""
             if node.level:
@@ -44,7 +52,14 @@ def imported_modules(path: Path, tree: ast.AST) -> set[str]:
             # A from-import may name a submodule or a package attribute; retain both edges.
             for alias in node.names:
                 found.add(f"{imported}.{alias.name}")
-    return {name for name in found if name.split(".")[0] in TRACKED_ROOTS + ("tests",)}
+    return found
+
+
+def imported_modules(path: Path, tree: ast.AST) -> set[str]:
+    """Return the tracked backend modules a Python syntax tree imports."""
+    return {
+        name for name in import_names(path, tree) if name.split(".")[0] in TRACKED_ROOTS + ("tests",)
+    }
 
 
 def closure(graph: dict[str, set[str]], start: str) -> set[str]:
@@ -155,23 +170,34 @@ def add_fixture_dependencies(
             }
 
     conftests = [name for name in consumers if name.split(".")[-1] == "conftest"]
+    plugins: set[str] = set()
+    for owner in conftests:
+        for node in test_trees[owner][1].body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "pytest_plugins" for target in node.targets
+            ):
+                plugins.update(
+                    item.value for item in ast.walk(node.value)
+                    if isinstance(item, ast.Constant) and isinstance(item.value, str) and item.value in fixtures
+                )
     overrides: dict[str, set[str]] = {}
-    for definitions in fixtures.values():
-        for name, symbol in definitions.items():
+    # A fixture of the same name in an unrelated test module is invisible.
+    for owner in [*conftests, *plugins]:
+        for name, symbol in fixtures[owner].items():
             overrides.setdefault(name, set()).add(symbol)
     for module, definitions in consumers.items():
         parents = [
             name for name in conftests if module.startswith(name.rsplit(".", 1)[0] + ".")
         ]
         visible: dict[str, set[str]] = {}
-        for owner in [*parents, module]:
+        for owner in [*parents, *plugins, module]:
             for name, symbol in fixtures[owner].items():
                 visible.setdefault(name, set()).add(symbol)
         if module not in conftests:
             for owner in parents:
                 graph[module].add(f"{owner}:<module>")
+            for owner in [*parents, *plugins, module]:
                 graph[module].update(autouse[owner])
-            graph[module].update(autouse[module])
         for symbol, consumer in definitions.items():
             arguments = ast.walk(
                 consumer.args if isinstance(consumer, (ast.FunctionDef, ast.AsyncFunctionDef)) else consumer

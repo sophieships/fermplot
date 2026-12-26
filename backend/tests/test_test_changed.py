@@ -37,10 +37,78 @@ def test_a_changed_module_selects_every_test_whose_closure_reaches_it():
     ]
 
 
-def test_a_changed_test_file_selects_itself_only():
-    tests, fail_open = test_changed.select_backend_tests(["backend/tests/test_unrelated.py"], GRAPH)
+def test_local_fixture_names_do_not_connect_unrelated_test_files(cached_backend_graph):
+    path = "backend/tests/test_delegated_credentials.py"
+    selected, fallback = test_changed.select_backend_tests([path], cached_backend_graph())
 
-    assert (tests, fail_open) == (["backend/tests/test_unrelated.py"], False)
+    assert selected == [path]
+    assert not fallback
+
+
+def test_pytest_plugin_fixtures_reach_tests_without_imports(cached_backend_graph):
+    selected, fallback = test_changed.select_backend_tests(
+        ["backend/tests/local_io_fixtures.py"], cached_backend_graph()
+    )
+
+    assert not fallback
+    assert {
+        "backend/tests/test_golden_exports.py",
+        "backend/tests/test_csv_processor.py",
+        "backend/tests/test_ambr_station_upload.py",
+    } <= set(selected)
+
+
+def test_a_module_run_as_a_subprocess_selects_the_test_that_calls_it(cached_backend_graph):
+    selected, _ = test_changed.select_backend_tests(
+        ["backend/app/db/pilot_catalogue.py"], cached_backend_graph()
+    )
+
+    assert "backend/tests/test_response_jobs_operator.py" in selected
+
+
+def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_graph):
+    selected, fallback = test_changed.select_backend_tests(
+        ["backend/tests/test_study_effects_units.py"], cached_backend_graph()
+    )
+
+    assert "backend/tests/test_study_effects_units.py" in selected
+    assert "backend/tests/test_study_effects_independent_read.py" in selected
+    assert not fallback
+
+
+@pytest.mark.parametrize(
+    ("extra", "fallback"),
+    [
+        ("backend/tests/test_delegated_credentials.py", False),
+        ("docs/contracts/delegated-credentials.md", True),
+        ("backend/pyproject.toml", True),
+        ("backend/tests/test_removed.py", True),
+        ("backend/tests/conftest.py", True),
+        ("backend/app/removed.py", True),
+    ],
+)
+def test_a_second_change_keeps_the_selected_integration_test(cached_backend_graph, extra, fallback):
+    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+        ["backend/app/db/alpha_smoke.py", extra], cached_backend_graph(), {}
+    )
+
+    assert unit_fallback is fallback
+    assert "backend/tests/test_alpha_smoke.py" in selected
+
+
+@pytest.mark.parametrize(
+    ("path", "whole_frontend_suite"),
+    [
+        ("docs/contracts/delegated-credentials.md", False),
+        ("docs/contracts/fixtures/csv-formula-cells.json", True),
+        ("docs/contracts/fixtures/artifact-payloads/kpi-v1.json", True),
+    ],
+)
+def test_a_contract_file_that_tests_read_runs_the_whole_unit_suites(path, whole_frontend_suite):
+    lanes, *_, unit_fallback = test_changed.gate_plan([path], {}, {})
+
+    assert unit_fallback
+    assert ("ci-frontend-test" in lanes) == whole_frontend_suite
 
 
 def test_a_helper_no_conftest_loads_selects_the_tests_that_import_it():
@@ -181,7 +249,12 @@ def test_an_unmapped_application_change_runs_the_owning_lane():
         ["backend/app/services/unmapped.py", "backend/app/core/units.py"], GRAPH
     )
 
-    assert (tests, fail_open) == ([], True)
+    assert fail_open
+    assert tests == [
+        "backend/tests/test_api.py",
+        "backend/tests/test_bulk.py",
+        "backend/tests/test_units.py",
+    ]
 
 
 def test_each_lane_mints_its_own_scientific_regression_invocation(monkeypatch, tmp_path):
@@ -225,8 +298,10 @@ def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli
         "backend/tests/test_ci_gate.py",
         "backend/tests/test_conformance_selection.py",
         "backend/tests/test_core_selection.py",
+        "backend/tests/test_github_action_pins.py",
         "backend/tests/test_golden_fixture_selection.py",
         "backend/tests/test_scientific_selection.py",
+        "backend/tests/test_script_test_selection.py",
         "backend/tests/test_test_changed.py",
     ]
 
@@ -463,11 +538,19 @@ def test_an_ordinary_change_does_not_audit_dependencies():
     assert "ci-security" not in test_changed.gate_plan(["backend/app/core/units.py"], GRAPH, {})[0]
 
 
-def test_an_unclassified_path_runs_the_bounded_gate_and_says_so():
-    lanes, selected, _, notes, _ = test_changed.gate_plan(["brand-new-toolchain.toml"], {}, {})
+@pytest.mark.parametrize(
+    ("other_paths", "expected"),
+    [([], []), (["backend/tests/bulk_helper.py"], ["backend/tests/test_bulk_rows.py"])],
+)
+def test_an_unknown_path_keeps_the_bounded_selection_and_says_so(other_paths, expected):
+    lanes, selected, _, notes, fallback = test_changed.gate_plan(
+        ["brand-new-toolchain.toml", *other_paths], GRAPH, {}
+    )
 
-    assert selected == []
-    assert {"test-unit", "test-integration"} <= set(lanes)
+    assert selected == expected
+    assert {"test-unit", "test-integration", "ci-frontend-static"} <= set(lanes)
+    assert not fallback
+    assert "ci-frontend-test" not in lanes
     assert any("brand-new-toolchain.toml" in note for note in notes)
 
 

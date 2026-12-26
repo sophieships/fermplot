@@ -39,7 +39,7 @@ directly or through other modules. The roots cover the evaluator, resolver, publ
 path, and scientific services that no other root imports. Changes to
 `services/scientific_readiness.py` itself also select the profile. So do changes to case
 inputs (`SCIENTIFIC_CASE_INPUTS` in `scripts/ci_changed.py`). These inputs include the
-corpus loader, the fixtures, this harness, and `sample-data/`.
+corpus loader, the fixtures, this harness, and `backend/sample-data/`.
 
 Every push to main runs the profile. Draft PRs keep the existing no-jobs policy.
 `make ci-fast` remains the no-services subset and skips the profile.

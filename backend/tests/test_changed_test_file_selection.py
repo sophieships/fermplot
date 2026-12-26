@@ -30,6 +30,24 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
 
 
 @pytest.mark.parametrize(
+    ("path", "reader"),
+    [
+        (".github/actions/pr-gate/action.yml", "backend/tests/test_github_action_pins.py"),
+        (".github/actions/toolchain/action.yaml", "backend/tests/test_github_action_pins.py"),
+        (".gitignore", "backend/tests/test_operator_database.py"),
+        (".repo-gates.toml", "backend/tests/test_review_rules_check.py"),
+        ("docs/run-bundle-pandas.md", "backend/tests/test_run_bundle_pandas.py"),
+        ("infra/alpha/bootstrap-host.sh", "backend/tests/test_alpha_bootstrap_host.py"),
+    ],
+)
+def test_repository_inputs_run_their_readers_without_a_full_suite(path, reader):
+    _, selected, _, _, fallback = test_changed.gate_plan([path], {}, {})
+
+    assert reader in selected
+    assert not fallback
+
+
+@pytest.mark.parametrize(
     ("paths", "backend_graph", "has_frontend", "fallback"),
     [
         pytest.param(["frontend/src/lib/units.ts"], {}, True, "0", id="frontend-only"),
@@ -114,6 +132,15 @@ def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
     ]
     assert {"test-unit", "test-integration"} <= set(lanes)
     assert [n for n in notes if note in n]
+
+
+def test_an_unmapped_input_does_not_hide_the_integration_cap():
+    _, _, _, notes, _ = test_changed.gate_plan(
+        ["backend/app/core/units.py", "backend/pyproject.toml"], OVER_THE_CAP_GRAPH, {}
+    )
+
+    assert any("exceed the cap" in note for note in notes)
+    assert any("cannot classify" in note for note in notes)
 
 
 def test_a_conftest_helper_or_deleted_test_selects_no_test_file():
