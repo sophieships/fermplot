@@ -11,11 +11,11 @@ import { baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { comparisonFormatter, formatTickValue } from '@/lib/format-measurement';
 import { compareLevelOrder } from '@/lib/level-order';
 import type { NiceAxisExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
-import { coincidentPointOffset, plotExtent } from './factor-plot';
+import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
 import {
   conditionText,
   type FactorUnitLabels,
@@ -25,6 +25,7 @@ import {
   MISSING,
   versionKey,
 } from './factor-unit-label';
+import { summaryComparisons } from './printed-comparisons';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
 
@@ -100,11 +101,18 @@ export function summaryPlotModel(
   ]) {
     versions.set(versionKey(condition), condition);
   }
+  const { objective, range_low, range_high } = response.response;
   const bounds =
-    response.response.objective === 'within_range'
-      ? [Number(response.response.range_low), Number(response.response.range_high)]
+    objective === 'within_range'
+      ? [
+          { side: 'Lower', declared: range_low },
+          { side: 'Upper', declared: range_high },
+        ]
       : [];
-  const yExtent = plotExtent([...points.map((point) => point.value), ...bounds]);
+  const yExtent = plotExtent([
+    ...points.map((point) => point.value),
+    ...bounds.map((bound) => Number(bound.declared)),
+  ]);
   const panels: SummaryPlotPanel[] = [];
   const primaryName = versions.values().next().value?.factor_name ?? 'primary factor';
   const definitions: [string, SummaryPlotCondition | null][] = [...versions.entries()].sort(
@@ -179,23 +187,26 @@ export function summaryPlotModel(
     bounds,
     source,
     units,
+    format: comparisonFormatter(summaryComparisons(response)),
     missingSecondary: options.second_factor_id
       ? points.filter((point) => !point.secondary).length
       : 0,
   };
 }
 
+export type SummaryPlotModel = ReturnType<typeof summaryPlotModel>;
+
 export function pointDescription(
   datum: SummaryPlotDatum,
   response: ResponseSummary,
   options: SummaryOptions,
-  units: FactorUnitLabels = {}
+  { units, format }: Pick<SummaryPlotModel, 'units' | 'format'>
 ): string[] {
   const { run, point } = datum;
   const source = options.condition_kind ?? 'planned';
   return [
     run.name,
-    `${response.response.label}: ${formatMeasurement(point.value, response.output_unit?.symbol ?? response.balance_unit)} (exact ${point.value})`,
+    `${response.response.label}: ${format(point.value, response.output_unit?.symbol ?? response.balance_unit)} (exact ${point.value})`,
     `${source}: ${conditionText(point.primary, source, units)}`,
     ...(options.second_factor_id
       ? [`${source}: ${conditionText(point.secondary, source, units)}`]
@@ -209,7 +220,7 @@ export function pointDescription(
 
 export function summaryPlotOption(
   panel: SummaryPlotPanel,
-  model: ReturnType<typeof summaryPlotModel>,
+  model: SummaryPlotModel,
   response: ResponseSummary,
   options: SummaryOptions,
   theme: ChartTheme
@@ -238,9 +249,7 @@ export function summaryPlotOption(
         formatter: (params) => {
           const datum =
             panel.points[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
-          return pointDescription(datum, response, options, model.units)
-            .map(escapeHtml)
-            .join('<br/>');
+          return pointDescription(datum, response, options, model).map(escapeHtml).join('<br/>');
         },
       },
     },
@@ -261,7 +270,7 @@ export function summaryPlotOption(
           return [
             meanLabel,
             conditionText(group, model.source, model.units),
-            `${formatMeasurement(group.statistics.mean, response.output_unit?.symbol ?? response.balance_unit)} · ${countLabel(group.statistics.run_count, 'run')}`,
+            `${model.format(group.statistics.mean, response.output_unit?.symbol ?? response.balance_unit)} · ${countLabel(group.statistics.run_count, 'run')}`,
             blockLabel(group.block_label),
           ]
             .map(escapeHtml)
@@ -269,18 +278,14 @@ export function summaryPlotOption(
         },
       },
       markLine: {
-        silent: true,
-        symbol: 'none',
+        ...REFERENCE_LINE,
         lineStyle: { color: theme.mutedForeground, type: 'dashed' },
-        label: { position: 'insideEndTop', color: theme.mutedForeground, formatter: '{b}' },
-        data: model.bounds.map((bound, index) => ({
-          yAxis: bound,
-          name: `${index ? 'Upper' : 'Lower'} limit ${formatMeasurement(bound, response.output_unit?.symbol ?? response.balance_unit)}`,
-        })),
+        data: model.bounds.map(({ declared }) => ({ yAxis: Number(declared) })),
       },
     },
   ];
   const axisStroke = { lineStyle: { color: theme.axis } };
+  const valueLabel = { color: theme.axis, formatter: (value: number) => formatTickValue(value) };
   return {
     animation: CHART_ANIMATION,
     grid: { left: 66, right: 32, top: 24, bottom: 48 },
@@ -296,7 +301,7 @@ export function summaryPlotOption(
       ? {
           ...baseValueAxis(),
           ...panel.xExtent,
-          axisLabel: { color: theme.axis, formatter: formatMeasurementValue },
+          axisLabel: valueLabel,
           axisLine: axisStroke,
           axisTick: axisStroke,
           splitLine: { show: false },
@@ -311,7 +316,7 @@ export function summaryPlotOption(
     yAxis: {
       ...baseValueAxis(),
       ...model.yExtent,
-      axisLabel: { color: theme.axis, formatter: formatMeasurementValue },
+      axisLabel: valueLabel,
       axisLine: axisStroke,
       axisTick: axisStroke,
       splitLine: { lineStyle: { color: theme.grid } },

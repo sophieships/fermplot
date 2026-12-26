@@ -50,12 +50,14 @@ type MatrixRun = Omit<PreparedRun, 'cells'> & { cells: MatrixCellData[] };
 
 function MatrixCell({
   cell,
+  filter,
   completed,
   updated,
   onHistory,
   historyLabel,
 }: {
   cell: MatrixCellData;
+  filter: MatrixValueFilter | null;
   completed: boolean;
   updated?: boolean;
   onHistory?: () => void;
@@ -63,7 +65,7 @@ function MatrixCell({
 }) {
   const historyTrigger = useRef<HTMLButtonElement>(null);
   const openHistory = useRef(false);
-  const display = cellDisplay(cell);
+  const display = cellDisplay(cell, filter);
   const freshness = freshnessDetail(cell);
   return (
     <td className="group max-w-56 px-3 py-2 align-top">
@@ -750,6 +752,7 @@ export function MatrixTable({
                     <MatrixCell
                       key={response.id}
                       cell={cell}
+                      filter={selection.valueFilter}
                       completed={completed}
                       updated={updatedCells?.has(`${row.id}:${response.id}`)}
                       onHistory={onHistory ? () => onHistory(row, response) : undefined}

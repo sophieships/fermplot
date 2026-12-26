@@ -47,7 +47,11 @@ function runHeading(row: PreparedRun): RenderCell {
   return { text: row.name, value: null, detail: parts.join(' - '), status: null };
 }
 
-function responseCell(row: PreparedRun, responseId: string): RenderCell {
+function responseCell(
+  row: PreparedRun,
+  responseId: string,
+  filter: PreparedStudy['selection']['value_filter']
+): RenderCell {
   const cell = row.cells.find((entry) => entry.response_id === responseId);
   if (!cell) {
     return {
@@ -57,7 +61,7 @@ function responseCell(row: PreparedRun, responseId: string): RenderCell {
       status: cautionStatus('Missing', 'this response was not prepared for this run'),
     };
   }
-  const display = cellDisplay(cell);
+  const display = cellDisplay(cell, filter);
   return {
     text: display.text,
     value: cell.scalar?.outcome === 'value' ? cell.scalar.value : null,
@@ -106,7 +110,9 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
             status: null,
           };
         }),
-        ...matrix.responses.map((response) => responseCell(row, response.id)),
+        ...matrix.responses.map((response) =>
+          responseCell(row, response.id, matrix.selection.value_filter)
+        ),
       ],
     })),
   };

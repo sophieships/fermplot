@@ -73,6 +73,17 @@ export function ResultsSummaryPlot({
           <span aria-hidden="true">━</span>Level mean
           {options.second_factor_id ? ' (all second-factor levels)' : ''}
         </li>
+        {model.bounds.map(({ side, declared }) => (
+          <li key={side} className="flex min-w-0 items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="w-4 shrink-0 border-t border-dashed border-muted-foreground"
+            />
+            <span className="break-words">
+              {side} limit {declared} {response.output_unit?.symbol ?? response.balance_unit}
+            </span>
+          </li>
+        ))}
       </ul>
       <div className="grid min-w-0 gap-3 xl:grid-cols-2">
         {model.panels.map((panel) => (
@@ -144,7 +155,7 @@ export function ResultsSummaryPlot({
                     <th scope="row" className="max-w-64 p-2 font-normal">
                       <span className="font-medium">{datum.run.name}</span>
                       <span className="text-muted-foreground block">
-                        {pointDescription(datum, response, options, factorUnits)
+                        {pointDescription(datum, response, options, model)
                           .slice(options.second_factor_id ? 4 : 3)
                           .join(' · ')}
                       </span>
