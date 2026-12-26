@@ -14,10 +14,15 @@ import {
 } from '@/lib/api/endpoints/study-results';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { comparisonFormatter } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
 import { factorLevels, percent, predictionTarget, settingFactors } from '../lib/effects-display';
+import {
+  blockSpreadComparisons,
+  blockSpreadText,
+  predictionComparisons,
+} from '../lib/printed-comparisons';
 import {
   boundsText,
   EffectsCandidates,
@@ -67,21 +72,28 @@ function PredictionResult({
   const confirmationReason = primary && result.confirmation_reason;
   const unit = response.output_unit?.symbol;
   const unsupported = prediction && outsideSupport(prediction.support);
+  const format = comparisonFormatter([
+    ...predictionComparisons(result),
+    ...blockSpreadComparisons(
+      spread,
+      response.fit && 'residual_sd' in response.fit ? response.fit.residual_sd : null
+    ),
+  ]);
   const target = predictionTarget(prediction?.runs_per_unit);
   return (
     <div className="space-y-1 rounded-md border bg-card p-3">
       <h5 className="font-medium">{response.label}</h5>
       {prediction && (
         <>
-          <p>Estimate {formatMeasurement(prediction.estimate, unit)}</p>
+          <p>Estimate {format(prediction.estimate, unit)}</p>
           <p>
             {confidence} confidence interval for the mean ·{' '}
-            {boundsText(prediction.confidence, unit)}
+            {boundsText(prediction.confidence, unit, format)}
           </p>
           {prediction.prediction && (
             <p>
               {confidence} prediction interval for {target} ·{' '}
-              {boundsText(prediction.prediction, unit)}
+              {boundsText(prediction.prediction, unit, format)}
             </p>
           )}
           <p className={unsupported ? 'font-medium text-destructive' : undefined}>
@@ -100,18 +112,15 @@ function PredictionResult({
           {unsupported ? 'Outside model support' : humanizeCode(limit.verdict)} ·{' '}
           {limitText(limit, unit)}
           {limit.bounds && ` · each limit at ${confidence} for ${target}`}
-          {limit.bounds && ` · ${boundsText(limit.bounds, unit)}`}
+          {limit.bounds && ` · ${boundsText(limit.bounds, unit, format)}`}
         </p>
       )}
       {spread && (
         <p>
-          Blocks differ by{' '}
-          {spread.ratio === null
-            ? formatMeasurement(spread.difference, unit)
-            : `a factor of ${formatMeasurementValue(spread.ratio)}`}
+          Blocks differ by {blockSpreadText(spread, format, unit)}
           {spread.residual_sd_multiple === null
             ? ' with zero residual variation'
-            : ` (${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD)`}
+            : ` (${format(spread.residual_sd_multiple)} times the residual SD)`}
         </p>
       )}
     </div>

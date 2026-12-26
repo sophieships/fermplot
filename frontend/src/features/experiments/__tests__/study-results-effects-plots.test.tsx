@@ -1,13 +1,16 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
-import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
+import type { EffectsScreeningFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
+import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
+import { ScreeningResults } from '../components/results-effects-screening';
+import { type EffectsPlot, halfNormalPlot, interactionPlots } from '../lib/effects-plot-option';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
@@ -55,23 +58,23 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
       residual_df: 0,
       effect_count: 7,
       pseudo_df: 7 / 3,
-      pse: 0.15,
-      me: 0.564,
-      sme: 1.352,
+      pse: 0.0015,
+      me: 0.00564,
+      sme: 0.01352,
       omitted_interactions: [],
       effects: [
         {
           term: 'Feed',
-          effect: 0.1,
-          abs_effect: 0.1,
+          effect: 0.001,
+          abs_effect: 0.001,
           plotting_position: 0.09,
           beyond_me: false,
           beyond_sme: false,
         },
         {
           term: 'Temperature',
-          effect: -1.6,
-          abs_effect: 1.6,
+          effect: -0.016,
+          abs_effect: 0.016,
           plotting_position: 1.8,
           beyond_me: true,
           beyond_sme: true,
@@ -92,8 +95,13 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
   ).toBeVisible();
   const svg = await chart('Half-normal plot');
   expect(svg.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
-  expect(svg.querySelector('path[stroke="green"]')).toBeInTheDocument();
-  expect(svg.querySelector('path[stroke="magenta"]')).toBeInTheDocument();
+  const margin = svg.querySelector('path[stroke="green"]');
+  const simultaneous = svg.querySelector('path[stroke="magenta"]');
+  expect(margin).toBeInTheDocument();
+  expect(simultaneous).toBeInTheDocument();
+  expect(margin?.getAttribute('d')).not.toEqual(simultaneous?.getAttribute('d'));
+  expect(panel('Titer').getByText('Margin of error 0.00564 g/L')).toBeVisible();
+  expect(panel('Titer').getByText('Simultaneous margin of error 0.01352 g/L')).toBeVisible();
   const table = within(panel('Titer').getByRole('table', { name: 'Screening effects' }));
   expect(table.getAllByRole('columnheader').map((column) => column.textContent)).toEqual([
     'Term',
@@ -218,6 +226,249 @@ it('shows a fitted dose curve and response surface from the retained prediction 
   const heatmap = await chart('Fitted response surface', 'Titer (log)');
   expect(heatmap).toHaveTextContent('Temperature (°C)');
   expect(heatmap).toHaveTextContent('IPTG');
+});
+
+it('marks isolated supported endpoints without drawing across an unsupported gap', async () => {
+  const effects = plottedResponses();
+  effects.responses[0].fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[30, 34, 37]],
+    estimates: [3, null, 4],
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+  const curve = await chart('Fitted dose curve');
+  expect(curve.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
+  for (const line of curve.querySelectorAll('path[stroke="blue"]')) {
+    expect(line.getAttribute('d')).not.toMatch(/[LC]/);
+  }
+});
+
+it('gives closely spaced settings and responses different axis labels', async () => {
+  const effects = plottedResponses();
+  const [dose, surface] = effects.responses;
+  const grid = (low: number, high: number) =>
+    Array.from({ length: 25 }, (_, index) => low + ((high - low) * index) / 24);
+  dose.fit!.factor_coding.Temperature = {
+    kind: 'numeric',
+    center: '1013.25',
+    half_range: '0.2',
+    unit: 'mbar',
+  };
+  dose.fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[1013.05, 1013.25, 1013.45]],
+    estimates: [2500.1, 2500.3, 2500.2],
+  };
+  surface.fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [grid(1013.05, 1013.45), grid(0, 1)],
+    estimates: Array.from({ length: 625 }, (_, index) => 3 + index / 625),
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  const labels = (element: Element) =>
+    Array.from(element.querySelectorAll('text'), (text) => text.textContent ?? '');
+  const response = labels(await chart('Fitted dose curve')).filter((text) => /^2500/.test(text));
+  expect(response).toContain('2500.2');
+  expect(new Set(response).size).toBe(response.length);
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+  const settings = labels(await chart('Fitted response surface', 'Titer (log)'));
+  for (const label of ['1013.05', '1013.15', '1013.25', '1013.35', '1013.45', '0.25', '0.75']) {
+    expect(settings).toContain(label);
+  }
+});
+
+it('tells 25 settings within two parts in 10¹¹ apart and lists the plotted numbers', async () => {
+  const effects = plottedResponses();
+  const [dose, surface] = effects.responses;
+  const settings = Array.from({ length: 25 }, (_, index) => 1 + (1.9e-11 * index) / 24);
+  dose.fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[30, 34, 37]],
+    estimates: [3, 5.12345, null],
+  };
+  surface.fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [settings, [0.1, 0.5]],
+    estimates: Array.from({ length: 50 }, (_, index) => 10.0001 + index * 1e-6),
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  await chart('Fitted dose curve');
+  await userEvent.click(panel('Titer').getByText('Plot data · Titer (g/L)'));
+  const curve = within(
+    panel('Titer').getByRole('table', { name: 'Fitted Titer by Temperature.' })
+  ).getAllByRole('row');
+  expect(curve.map((row) => row.textContent)).toEqual([
+    'Temperature (°C)Fitted value',
+    '303',
+    '345.123',
+    '37--',
+  ]);
+
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+  const heatmap = await chart('Fitted response surface', 'Titer (log)');
+  const axis = Array.from(heatmap.querySelectorAll('text'), (text) => text.textContent ?? '');
+  const settingLabels = axis.filter((text) => /^1(\.0{8}\d*)?$/.test(text));
+  expect(settingLabels.length).toBeGreaterThan(1);
+  expect(new Set(settingLabels).size).toBe(settingLabels.length);
+
+  await userEvent.click(panel('Titer (log)').getByText(/^Plot data/));
+  const table = within(
+    panel('Titer (log)').getByRole('table', { name: /^Heatmap of fitted Titer/ })
+  );
+  const headings = table.getAllByRole('columnheader').map((cell) => cell.textContent);
+  expect(headings).toHaveLength(26);
+  expect(new Set(headings).size).toBe(26);
+  const [first, ...others] = within(table.getByRole('row', { name: /^0.1 / })).getAllByRole('cell');
+  expect(first).toHaveTextContent(/^10\.0001$/);
+  expect(others.at(-1)).not.toHaveTextContent(/^10\.0001$/);
+});
+
+it('lists every setting of a grid that repeats coordinates', async () => {
+  const error = vi.spyOn(console, 'error');
+  const effects = plottedResponses();
+  const settings = Array.from({ length: 25 }, (_, index) => 1 + (2e-15 * index) / 24);
+  effects.responses[0].fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [settings, settings.slice(0, 2)],
+    estimates: Array.from({ length: 50 }, (_, index) => index),
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+  await chart('Fitted response surface');
+  await userEvent.click(panel('Titer').getByText(/^Plot data/));
+  const table = within(panel('Titer').getByRole('table', { name: /^Heatmap of fitted Titer/ }));
+  const [, ...headings] = table.getAllByRole('columnheader').map((cell) => cell.textContent);
+  expect(headings).toEqual(settings.map(String));
+  expect(new Set(headings).size).toBe(10);
+  expect(table.getAllByRole('row')).toHaveLength(3);
+  expect(error.mock.calls.flat().join()).not.toContain('same key');
+});
+
+function hover({ option }: EffectsPlot, index = 0) {
+  const formatter = [option.series].flat()[0]?.tooltip?.formatter;
+  if (typeof formatter !== 'function') throw new Error('Expected hover text');
+  return formatter({ dataIndex: index } as never, '');
+}
+
+it('prints an interaction mean inside its interval on hover', () => {
+  const fit = structuredClone(effectsPayload.responses[0].fit!);
+  fit.cells[0] = { ...fit.cells[0], estimate: 10.0002, low: 10.0001, high: 10.0003 };
+  const [plot] = interactionPlots(fit, 'g/L', theme);
+  expect(hover(plot)).toContain(
+    'Mean: 10.0002 g/L<br/>95% interval: 10.0001 g/L to 10.0003 g/L<br/>'
+  );
+});
+
+it.each([
+  ['raw', 10.0005, [-10.0006, 10.0004], [10.0006, 10.0004], ['-10.0006', '10'], ['10.0006', '10']],
+  [
+    'log',
+    1.00005,
+    [0.99994, 1.00004],
+    [1.00006, 1.00004],
+    ['×0.9999', '×1.00004'],
+    ['1.00006', '1.00004'],
+  ],
+] as const)(
+  'prints %s screening effects on their side of the margin of error',
+  async (scale, me, effects, magnitudes, texts, hovers) => {
+    const fit: EffectsScreeningFit = {
+      kind: 'exploratory',
+      model_version: 15,
+      model: 'main_effects',
+      scale,
+      test_level: 0.05,
+      residual_df: 0,
+      effect_count: 2,
+      pseudo_df: 2 / 3,
+      pse: me,
+      me,
+      sme: 20,
+      omitted_interactions: [],
+      effects: effects.map((effect, index) => ({
+        term: index ? 'Feed' : 'Temperature',
+        effect,
+        abs_effect: magnitudes[index],
+        plotting_position: 1.8 - index,
+        beyond_me: !index,
+        beyond_sme: false,
+      })),
+    };
+    render(<ScreeningResults fit={fit} />);
+    expect(await screen.findByRole('img')).toBeVisible();
+    const sign = scale === 'log' ? '×' : '';
+    expect(screen.getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
+      `Margin of error ${sign}${me}Simultaneous margin of error ${sign}20`
+    );
+    for (const [index, verdict] of ['Temperature Yes', 'Feed No'].entries()) {
+      const [term, beyond] = verdict.split(' ');
+      expect(screen.getByRole('row', { name: `${term} ${texts[index]} ${beyond}` })).toBeVisible();
+      expect(hover(halfNormalPlot(fit, undefined, theme), index)).toMatch(
+        new RegExp(`: ${hovers[index]}( |$)`)
+      );
+    }
+  }
+);
+
+it('prints log screening effects as their logs decided against both margins', async () => {
+  // Stored ratios: engines disagree on the last digit of `Math.exp`.
+  const [me, sme] = [1.2214027581601699, 1.6487212707001282];
+  const terms = [
+    { term: 'Feed', effect: 0.8187307530779818, abs_effect: me, beyond_me: false },
+    { term: 'pH', effect: me, abs_effect: me, beyond_me: false },
+    { term: 'Temperature', effect: me, abs_effect: me, beyond_me: true },
+    { term: 'IPTG', effect: 0.7408182206817179, abs_effect: 1.3498588075760032, beyond_me: true },
+    { term: 'Inducer', effect: sme, abs_effect: sme, beyond_me: true, beyond_sme: true },
+    {
+      term: 'Aeration',
+      effect: 0.5488116360940264,
+      abs_effect: 1.8221188003905089,
+      beyond_me: true,
+      beyond_sme: true,
+    },
+  ];
+  const fit: EffectsScreeningFit = {
+    kind: 'exploratory',
+    model_version: 15,
+    model: 'main_effects',
+    scale: 'log',
+    test_level: 0.05,
+    residual_df: 0,
+    effect_count: terms.length,
+    pseudo_df: terms.length / 3,
+    pse: 1.0512710963760241,
+    me,
+    sme,
+    omitted_interactions: [],
+    effects: terms.map((term, index) => ({
+      beyond_sme: false,
+      ...term,
+      plotting_position: index + 0.5,
+    })),
+  };
+  render(<ScreeningResults fit={fit} />);
+  expect(await screen.findByRole('img')).toBeVisible();
+  expect(screen.getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
+    'Margin of error ×1.221403Simultaneous margin of error ×1.649'
+  );
+  const rows = within(screen.getByRole('table', { name: 'Screening effects' })).getAllByRole('row');
+  expect(rows.slice(1).map((row) => row.textContent)).toEqual([
+    'Feed×0.8187308No',
+    'pH×1.221403No',
+    'Temperature×1.221403Yes · Decided before rounding',
+    'IPTG×0.7408Yes',
+    'Inducer×1.649YesBeyond simultaneous margin of error: Yes · Decided before rounding',
+    'Aeration×0.5488Yes',
+  ]);
+  const plot = halfNormalPlot(fit, undefined, theme);
+  expect(hover(plot, 0)).toBe('Feed<br/>Effect magnitude (ratio): 1.221403');
+  expect(hover(plot, 2)).toBe(
+    'Temperature<br/>Effect magnitude (ratio): 1.221403<br/>Beyond margin of error: Yes · Decided before rounding'
+  );
+  expect(hover(plot, 4)).toBe(
+    'Inducer<br/>Effect magnitude (ratio): 1.649<br/>Beyond simultaneous margin of error: Yes · Decided before rounding'
+  );
 });
 
 it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {

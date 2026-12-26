@@ -4,8 +4,8 @@ import type {
   ResponseEffects,
   WithheldReason,
 } from '@/lib/api/endpoints/study-results';
+import { compareDecimal, levelDecimal } from '@/lib/compare-decimal';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { compareLevelOrder } from '@/lib/level-order';
 import { humanizeCode } from '@/lib/status';
 
 export const WITHHELD_TEXT: Record<WithheldReason, string> = {
@@ -28,8 +28,14 @@ export function responseStatus({ outcome, fit, refusal, withheld }: ResponseEffe
   return 'Unavailable';
 }
 
-export function formatPValue(value: number): string {
-  return value < 0.0001 ? '< 0.0001' : value.toFixed(4);
+/** Four decimals, or as many as keep `value` on its own side of the test level. */
+export function formatPValue(value: number, level: number): string {
+  if (value < 0.0001) return '< 0.0001';
+  let decimals = 4;
+  while (Math.sign(Number(value.toFixed(decimals)) - level) !== Math.sign(value - level)) {
+    decimals += 1;
+  }
+  return value.toFixed(decimals);
 }
 
 export const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;
@@ -90,6 +96,19 @@ export function settingFactors(fit: EffectsFit) {
   return fit.setting_factors ?? fit.factors;
 }
 
+// The fitted model breaks ties by Unicode code point, independently of the browser locale.
+function compareLabel(a: string, b: string): number {
+  let offset = 0;
+  for (const character of a) {
+    const other = b.codePointAt(offset);
+    if (other === undefined) return 1;
+    const difference = character.codePointAt(0)! - other;
+    if (difference) return difference;
+    offset += character.length;
+  }
+  return a.length - b.length;
+}
+
 export function factorLevels(fit: EffectsFit, factor: string) {
   const levels = fit.margins.flatMap((margin) =>
     margin.factor === factor && margin.level !== null ? [margin.level] : []
@@ -98,5 +117,13 @@ export function factorLevels(fit: EffectsFit, factor: string) {
   // Excluded factors still define the observed settings for plots and prediction.
   const index = settingFactors(fit).indexOf(factor);
   const planned = new Set(fit.design_points.map((point) => point.levels[index]));
-  return [...planned].sort(compareLevelOrder);
+  const numbers: { label: string; value: string }[] = [];
+  for (const label of planned) {
+    const value = levelDecimal(label);
+    if (value === null) return [...planned].sort(compareLabel);
+    numbers.push({ label, value });
+  }
+  return numbers
+    .sort((a, b) => compareDecimal(a.value, b.value) || compareLabel(a.label, b.label))
+    .map(({ label }) => label);
 }

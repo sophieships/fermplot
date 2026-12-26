@@ -48,7 +48,7 @@ export function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
               <td className={FIGURE}>
                 {term.numerator_df}, {term.denominator_df}
               </td>
-              <td className={FIGURE}>{formatPValue(term.p_value)}</td>
+              <td className={FIGURE}>{formatPValue(term.p_value, fit.test_level)}</td>
               <td className="px-3 py-2">{term.resolved ? 'Detected' : 'Not detected'}</td>
             </tr>
           ))}

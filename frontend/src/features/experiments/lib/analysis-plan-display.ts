@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
 import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
-import { formatMeasurement } from '@/lib/format-measurement';
 
 type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
 type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
@@ -47,10 +46,6 @@ export function equivalenceTargetKey(target: EquivalenceTarget) {
 export function equivalenceMargin(target: EquivalenceTarget, unit?: string) {
   if (target.ratio_low != null) return `${target.ratio_low} to ${target.ratio_high}×`;
   return `${target.low} to ${target.high}${unit ? ` ${unit}` : ''}`;
-}
-
-export function equivalenceInterval(low: number, high: number, unit?: string) {
-  return `${formatMeasurement(low)} to ${formatMeasurement(high, unit)}`;
 }
 
 export const primaryQuestionLabels = {

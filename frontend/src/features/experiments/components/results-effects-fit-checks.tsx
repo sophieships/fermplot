@@ -1,6 +1,7 @@
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { formatMeasurementValue } from '@/lib/format-measurement';
 import { formatPValue } from '../lib/effects-display';
+import { blockSpreadFormatter, blockSpreadText } from '../lib/printed-comparisons';
 
 type FitChecks = EffectsFit['fit_checks'];
 
@@ -27,6 +28,7 @@ const FIT_WARNINGS: Record<Exclude<EffectsFit['warnings'][number], 'blocks_diffe
 
 export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string }) {
   const spread = fit.blocks_differ;
+  const format = blockSpreadFormatter(fit);
   return (
     <div className="space-y-2 text-sm">
       <h4 className="font-medium">Fit checks{fit.scale === 'log' ? ' (log scale)' : ''}</h4>
@@ -44,7 +46,8 @@ export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string 
               {check.f_statistic !== null && check.p_value !== null && (
                 <dd className="font-mono tabular-nums">
                   F({check.df}, {fit.fit_checks.pure_error.df}){' '}
-                  {formatMeasurementValue(check.f_statistic)} · p {formatPValue(check.p_value)}
+                  {formatMeasurementValue(check.f_statistic)} · p{' '}
+                  {formatPValue(check.p_value, fit.test_level)}
                 </dd>
               )}
               {check.reason && (
@@ -63,14 +66,10 @@ export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string 
             ))}
           {spread && (
             <li>
-              Blocks differ by{' '}
-              {spread.ratio === null
-                ? formatMeasurement(spread.difference, unit)
-                : `a factor of ${formatMeasurementValue(spread.ratio)}`}{' '}
-              (
+              Blocks differ by {blockSpreadText(spread, format, unit)} (
               {spread.residual_sd_multiple === null
                 ? 'residual SD is zero'
-                : `${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD`}
+                : `${format(spread.residual_sd_multiple)} times the residual SD`}
               )
             </li>
           )}

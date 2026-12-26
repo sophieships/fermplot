@@ -1,12 +1,20 @@
 import type { components } from '@/lib/api/generated/openapi';
 import { balanceRoleLabel } from '@/lib/balance-role-labels';
-import { formatMeasurement, formatMeasurementBounds, NO_VALUE } from '@/lib/format-measurement';
+import { limitComparisons } from '@/lib/compare-decimal';
+import {
+  comparisonFormatter,
+  formatMeasurement,
+  formatMeasurementBounds,
+  type MeasurementFormatter,
+  NO_VALUE,
+} from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type {
   Freshness,
   FreshnessReason,
+  MatrixValueFilter,
   Outcome,
   PreparedCell,
   PreparedSampleRole,
@@ -221,7 +229,8 @@ export type CellDisplay = {
 
 export function balanceDisplay(
   result: Omit<DisplayedBalance, 'unit'> & { unit: string },
-  roleLabel: (role: string) => string = balanceRoleLabel
+  roleLabel: (role: string) => string = balanceRoleLabel,
+  format: MeasurementFormatter = formatMeasurement
 ): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
@@ -240,7 +249,7 @@ export function balanceDisplay(
           .filter(Boolean)
           .join(' · ')
       : null;
-    return { outcome, text: formatMeasurement(value, symbol), detail };
+    return { outcome, text: format(value, symbol), detail };
   }
   const channel =
     role && reason !== 'analytical_withdrawal_missing' ? ` for ${roleLabel(role)}` : '';
@@ -284,7 +293,8 @@ export function scalarDisplay(
     components['schemas']['RetainedScalarResult'],
     'reason' | 'outcome' | 'value' | 'titer_basis' | 'titer_partners'
   >,
-  output: { symbol: string | null; dimensionless: boolean; unknownReason?: string }
+  output: { symbol: string | null; dimensionless: boolean; unknownReason?: string },
+  format: MeasurementFormatter = formatMeasurement
 ): CellDisplay {
   let detail = scalar.reason === null ? null : reasonPhrase(scalar.reason, output.unknownReason);
   if (scalar.reason === 'titer_partner_missing' || scalar.reason === 'titer_partner_ambiguous') {
@@ -301,23 +311,28 @@ export function scalarDisplay(
     return { outcome: scalar.outcome, text: OUTCOME_LABELS[scalar.outcome], detail };
   return {
     outcome: 'value',
-    text: formatMeasurement(scalar.value, output.symbol),
+    text: format(scalar.value, output.symbol),
     detail: output.dimensionless ? 'dimensionless' : null,
   };
 }
 
-export function cellDisplay(cell: {
-  freshness: PreparedCell['freshness'];
-  unavailable_reason?: PreparedCell['unavailable_reason'];
-  scalar:
-    | Pick<components['schemas']['RetainedScalarResult'], 'outcome' | 'reason' | 'value'>
-    | (DisplayedBalance & Pick<BalanceResult, 'schema_version'>)
-    | null;
-  evidence: {
-    output_unit: { symbol: string } | null;
-    output: { dimensionless: boolean };
-  } | null;
-}): CellDisplay {
+/** A value in the column that `filter` tests prints on its side of the threshold. */
+export function cellDisplay(
+  cell: {
+    response_id: string;
+    freshness: PreparedCell['freshness'];
+    unavailable_reason?: PreparedCell['unavailable_reason'];
+    scalar:
+      | Pick<components['schemas']['RetainedScalarResult'], 'outcome' | 'reason' | 'value'>
+      | (DisplayedBalance & Pick<BalanceResult, 'schema_version'>)
+      | null;
+    evidence: {
+      output_unit: { symbol: string } | null;
+      output: { dimensionless: boolean };
+    } | null;
+  },
+  filter: MatrixValueFilter | null | undefined
+): CellDisplay {
   if (cell.freshness === 'unavailable')
     return {
       outcome: null,
@@ -329,12 +344,19 @@ export function cellDisplay(cell: {
     };
   if (cell.scalar === null)
     return { outcome: null, text: NO_VALUE, detail: 'no computation has been published' };
-  if ('schema_version' in cell.scalar) return balanceDisplay(cell.scalar);
-  return scalarDisplay(cell.scalar, {
-    symbol: cell.evidence?.output_unit?.symbol ?? null,
-    dimensionless: Boolean(cell.evidence?.output.dimensionless),
-    unknownReason: 'Reason unknown',
-  });
+  const threshold =
+    filter?.kind === 'response' && filter.response_id === cell.response_id ? filter.value : null;
+  const format = comparisonFormatter(limitComparisons([cell.scalar.value], { lower: threshold }));
+  if ('schema_version' in cell.scalar) return balanceDisplay(cell.scalar, undefined, format);
+  return scalarDisplay(
+    cell.scalar,
+    {
+      symbol: cell.evidence?.output_unit?.symbol ?? null,
+      dimensionless: Boolean(cell.evidence?.output.dimensionless),
+      unknownReason: 'Reason unknown',
+    },
+    format
+  );
 }
 
 export function freshnessDetail(

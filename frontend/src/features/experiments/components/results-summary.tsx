@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Label } from '@/components/ui/label';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import type {
@@ -10,7 +11,7 @@ import type {
   SummaryRunContext,
 } from '@/lib/api/endpoints/study-results';
 import { dynamic } from '@/lib/dynamic';
-import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import { comparisonFormatter, NO_VALUE } from '@/lib/format-measurement';
 import {
   blockLabel,
   EXCLUSION_LABELS,
@@ -20,6 +21,7 @@ import {
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
+import { summaryComparisons } from '../lib/printed-comparisons';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
 
 const ResultsSummaryPlot = dynamic(
@@ -33,9 +35,9 @@ const ResultsSummaryPlot = dynamic(
   }
 );
 
-function Statistics({ statistics, unit }: { statistics: RunStatistics; unit: string | null }) {
-  const value = (input: number | null) =>
-    input === null ? NO_VALUE : formatMeasurement(input, unit);
+type PrintValue = (value: number | null) => string;
+
+function Statistics({ statistics, value }: { statistics: RunStatistics; value: PrintValue }) {
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-5">
       <div>
@@ -91,19 +93,19 @@ function CohortPanel({
   cohort,
   label,
   regionLabel = label,
-  unit,
+  value,
 }: {
   cohort: CohortSummary;
   label: string;
   regionLabel?: string;
-  unit: string | null;
+  value: PrintValue;
 }) {
   return (
     <section aria-label={regionLabel} className="space-y-2 rounded-md border p-3">
       <h4 className="max-w-full truncate text-sm font-medium" title={label}>
         {label}
       </h4>
-      <Statistics statistics={cohort.statistics} unit={unit} />
+      <Statistics statistics={cohort.statistics} value={value} />
       {cohort.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
           <p className="text-xs font-medium">
@@ -111,7 +113,7 @@ function CohortPanel({
               ? SAMPLE_ROLE_LABELS[role.sample_role]
               : 'Unknown role'}
           </p>
-          <Statistics statistics={role.statistics} unit={unit} />
+          <Statistics statistics={role.statistics} value={value} />
         </div>
       ))}
       {cohort.range_counts && (
@@ -125,19 +127,19 @@ function CohortPanel({
   );
 }
 
-function FactorGroup({ group, unit }: { group: FactorValueSummary; unit: string | null }) {
-  const value = group.value_categorical ?? group.value_numeric ?? 'No authored value';
+function FactorGroup({ group, value }: { group: FactorValueSummary; value: PrintValue }) {
+  const level = group.value_categorical ?? group.value_numeric ?? 'No authored value';
   return (
-    <section aria-label={`Factor value ${value}`} className="space-y-2 rounded-md border p-3">
+    <section aria-label={`Factor value ${level}`} className="space-y-2 rounded-md border p-3">
       <h5 className="text-sm font-medium">
-        <span className="block max-w-full truncate" title={`${group.factor_name} ${value}`}>
-          {group.factor_name}: {value}
+        <span className="block max-w-full truncate" title={`${group.factor_name} ${level}`}>
+          {group.factor_name}: {level}
         </span>
         <span className="text-muted-foreground text-xs font-normal">
           {blockLabel(group.block_label)}
         </span>
       </h5>
-      <Statistics statistics={group.statistics} unit={unit} />
+      <Statistics statistics={group.statistics} value={value} />
       {group.roles.map((role) => (
         <div key={role.sample_role} className="border-t pt-2">
           <p className="text-xs font-medium">
@@ -145,7 +147,7 @@ function FactorGroup({ group, unit }: { group: FactorValueSummary; unit: string 
               ? SAMPLE_ROLE_LABELS[role.sample_role]
               : 'Unknown role'}
           </p>
-          <Statistics statistics={role.statistics} unit={unit} />
+          <Statistics statistics={role.statistics} value={value} />
         </div>
       ))}
     </section>
@@ -155,11 +157,11 @@ function FactorGroup({ group, unit }: { group: FactorValueSummary; unit: string 
 function MemberTable({
   response,
   runs,
-  unit,
+  value,
 }: {
   response: ResponseSummary;
   runs: readonly SummaryRunContext[];
-  unit: string | null;
+  value: PrintValue;
 }) {
   const ranked = response.members.some((member) => member.rank !== null);
   const context = (runId: string) => runs.find((run) => run.id === runId);
@@ -221,9 +223,7 @@ function MemberTable({
                     </span>
                   )}
                 </th>
-                <td className="px-3 py-2 font-mono tabular-nums">
-                  {formatMeasurement(member.value, unit)}
-                </td>
+                <td className="px-3 py-2 font-mono tabular-nums">{value(member.value)}</td>
                 {ranked && (
                   <>
                     <td className="px-3 py-2 font-mono tabular-nums">
@@ -257,6 +257,8 @@ function ResponsePanel({
 }) {
   const unit = response.output_unit?.symbol ?? response.balance_unit ?? null;
   const objective = response.response;
+  const format = useMemo(() => comparisonFormatter(summaryComparisons(response)), [response]);
+  const value: PrintValue = (input) => format(input, unit);
   return (
     <section
       aria-label={`Summary of ${objective.label}`}
@@ -283,7 +285,7 @@ function ResponsePanel({
           {response.candidate_count} candidates
         </p>
       </header>
-      <CohortPanel cohort={response.overall} label="All blocks" unit={unit} />
+      <CohortPanel cohort={response.overall} label="All blocks" value={value} />
       {response.plot ? (
         <ResultsSummaryPlot
           response={response}
@@ -307,7 +309,7 @@ function ResponsePanel({
               label={label}
               regionLabel={`Block ${label}`}
               cohort={block}
-              unit={unit}
+              value={value}
             />
           );
         })}
@@ -324,13 +326,13 @@ function ResponsePanel({
               <FactorGroup
                 key={`${group.block_label ?? ''}:${group.factor_version_id}:${group.value_categorical ?? group.value_numeric ?? ''}`}
                 group={group}
-                unit={unit}
+                value={value}
               />
             ))}
           </div>
         </section>
       )}
-      <MemberTable response={response} runs={runs} unit={unit} />
+      <MemberTable response={response} runs={runs} value={value} />
     </section>
   );
 }

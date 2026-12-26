@@ -309,6 +309,58 @@ variation. This is an upper bound when maximizing and a lower bound when
 minimizing. An unresolved or unchecked box ranked ahead of the choice,
 including an earlier tie, prevents declaring the choice optimal. Only a complete exclusion supports infeasibility.
 
+## Printed numbers
+
+Print declared limits and margins in full. Start with four
+significant figures for measurements and four decimal places for probabilities. Increase precision
+when rounding would put a value on the wrong side of a limit, margin, interval, detection threshold
+or test level. Keep equality and strict order distinct. When needed, use the shortest decimal that
+reads back as the stored value.
+
+Keep an estimate, its nested intervals and one-sided bounds in order. Apply the same rule to a
+saved observation, a group mean and its runs, and the detection threshold and detectable effect
+beside a contrast. On the log scale preserve each ratio's position relative to 1.
+
+A test on the analysis scale can disagree with a comparison of separately rounded ratios.
+When no available precision resolves the discrepancy, mark the decision as made before
+rounding. If a p-value and the equivalence verdict disagree, explain
+which interval condition determined the verdict.
+
+Display a supported point on the fitted curve even if neither neighbor is supported. Leave
+a gap wherever the fit withholds an estimate.
+
+Compare summary statistics and plotted points with the declared range as decimals. When a
+threshold filters the results matrix, each visible value must remain on its side of that threshold.
+A group can contain nearby settings. If any member exceeds the fitted range, identify the displayed
+setting as representative and the warning as applying to the group. Saved response tables follow
+the same filter rule as the live matrix.
+
+Place horizontal guides at the original numeric coordinates of the limits and screening margins.
+Print both screening margins beside the effects they judge. A reported block difference prints
+above the residual SD, and above 1 as a ratio and as a multiple of that SD. If the stored ratio is
+exactly 1, state that it rounds to 1.
+
+A factor outside the fitted model still follows the model's level order. Sort finite decimal labels
+by value, breaking ties by label. Interpret Unicode decimal digits, underscores and exponent
+bounds as the model does. Use Unicode code point order for every label if any label is nonnumeric.
+
+Print a stationary coordinate in coded and in natural units on the same side of the range as its
+stored values. Print the stored decimal when converting it to binary64 would change that side.
+If the fit accepts a coordinate beyond a planned endpoint, print both stored values in full and label the point **Within tolerance**.
+
+Print summary statistics, runs and plotted points on their side of a declared target. Print ranked
+runs so that their values, or their distances from the target, keep the order and ties of the ranks.
+
+When residual error is zero, an estimate can count as on a TOST margin although its stored value is
+just inside or outside. Print that stored value in full and state that it is on the margin at recorded
+precision. An interval of no width with p = 0.5 identifies this contact.
+
+Print both ends of a TOST interval on their stored side of the margin. A ratio verdict also requires
+the logarithms to be inside, and the result does not record which end failed. When both printed ends
+are inside but the verdict is negative, state that the TOST interval is not strictly inside before
+rounding. Do not name an end. Keep the notes on the margin of error and the simultaneous margin of
+error separate, in the table and on the plot.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `model_factor_unavailable`, `split_plot_requires_all_factors`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `omitted_factor_confounded`, `comparison_family_too_large`.

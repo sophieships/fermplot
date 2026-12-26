@@ -390,15 +390,19 @@ describe('publication dialog', () => {
     expect(publishButton()).toBeDisabled();
   });
 
-  it('blocks a board that holds more data than a report can hold', async () => {
+  it.each([
+    [17 * 1024 * 1024, '17 MiB of data; a published report holds 16 MiB'],
+    [16 * 1024 * 1024 + 1, '16,777,217 bytes of data; a published report holds 16,777,216 bytes'],
+  ])('blocks a board whose %i bytes exceed what a report can hold', async (bytes, sizes) => {
+    const narrative = narrativeMaterialization();
     vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
       id === boardIds.chart
-        ? chartMaterialization({ payload_bytes: 17 * 1024 * 1024 })
-        : narrativeMaterialization()
+        ? chartMaterialization({ payload_bytes: bytes - narrative.payload_bytes })
+        : narrative
     );
     await openReview();
     for (const said of screen.getAllByText(
-      'These items hold 17 MiB of data; a published report holds 16 MiB. Remove an item before publishing.'
+      `These items hold ${sizes}. Remove an item before publishing.`
     ))
       expect(said).toBeVisible();
     expect(publishButton()).toBeDisabled();

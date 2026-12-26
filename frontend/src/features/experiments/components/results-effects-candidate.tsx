@@ -1,7 +1,13 @@
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
-import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import {
+  comparisonFormatter,
+  formatMeasurement,
+  formatMeasurementValue,
+  type MeasurementFormatter,
+  NO_VALUE,
+} from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import {
   comparisonWarning,
@@ -11,6 +17,7 @@ import {
   type RunsPerUnit,
   settingFactors,
 } from '../lib/effects-display';
+import { confirmationComparisons, predictionComparisons } from '../lib/printed-comparisons';
 
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Prediction = Candidate['prediction'];
@@ -35,7 +42,7 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
 export function boundsText(
   bounds: [number, number],
   unit?: string | null,
-  format = formatMeasurement
+  format: MeasurementFormatter = formatMeasurement
 ) {
   return `${format(bounds[0])} to ${format(bounds[1], unit)}`;
 }
@@ -44,14 +51,14 @@ export function outsideSupport(support: Prediction['support']) {
   return support.status === 'hidden_extrapolation' || support.status === 'outside_range';
 }
 
-function supportText(support: Prediction['support']) {
+function supportText(support: Prediction['support'], groupedRuns = 1) {
   switch (support.status) {
     case 'tested':
       return 'Run design point';
     case 'untested':
       return support.message;
     case 'outside_range':
-      return `Outside tested ranges or combinations: ${support.factors?.join(', ')}`;
+      return `${groupedRuns > 1 ? 'Representative setting shown · At least one grouped setting is outside' : 'Outside'} tested ranges or combinations: ${support.factors?.join(', ')}`;
     case 'hidden_extrapolation':
       return 'Hidden extrapolation';
   }
@@ -60,12 +67,12 @@ function supportText(support: Prediction['support']) {
 export function limitText(
   { lower, upper }: Pick<Limit, 'lower' | 'upper'>,
   unit?: string | null,
-  inclusive = false,
-  format = formatMeasurement
+  inclusive = false
 ) {
-  if (lower === null) return `${inclusive ? '≤' : '<'} ${format(upper, unit)}`;
-  if (upper === null) return `${inclusive ? '≥' : '>'} ${format(lower, unit)}`;
-  return boundsText([lower, upper], unit, format);
+  const suffix = unit ? ` ${unit}` : '';
+  if (lower === null) return `${inclusive ? '≤' : '<'} ${upper}${suffix}`;
+  if (upper === null) return `${inclusive ? '≥' : '>'} ${lower}${suffix}`;
+  return `${lower} to ${upper}${suffix}`;
 }
 
 function PredictionCell({
@@ -83,10 +90,11 @@ function PredictionCell({
 }) {
   const singleBound = limit && (limit.lower === null || limit.upper === null);
   const bounds = singleBound ? prediction.one_sided : prediction.prediction;
+  const format = comparisonFormatter(predictionComparisons({ prediction, limit }));
   return (
     <>
-      <div className="font-mono tabular-nums">{formatMeasurement(prediction.estimate, unit)}</div>
-      <div className="font-mono tabular-nums">{boundsText(bounds, unit)}</div>
+      <div className="font-mono tabular-nums">{format(prediction.estimate, unit)}</div>
+      <div className="font-mono tabular-nums">{boundsText(bounds, unit, format)}</div>
       <div className="text-muted-foreground text-xs">
         {confidence} {singleBound && 'one-sided '}bounds for {predictionTarget(sizes)}
       </div>
@@ -288,7 +296,13 @@ function Candidates({ fit, response, onCheck, sizes }: CandidateProps & { sizes:
                       </div>
                       {limit.bounds && (
                         <div className="font-mono tabular-nums">
-                          {boundsText(limit.bounds, limit.unit)}
+                          {boundsText(
+                            limit.bounds,
+                            limit.unit,
+                            comparisonFormatter(
+                              predictionComparisons({ prediction: limit.prediction, limit })
+                            )
+                          )}
                         </div>
                       )}
                     </td>
@@ -319,6 +333,7 @@ function ConfirmationGroup({
   const count = group.units;
   const warning = comparisonWarning(group, sizes);
   const limit = group.runs[0]?.limits[0];
+  const format = comparisonFormatter(confirmationComparisons(group));
   return (
     <div className="rounded-md border bg-card">
       <Setting fit={fit} setting={group} block={group.block} />
@@ -332,15 +347,13 @@ function ConfirmationGroup({
             {fit.scale === 'log' ? 'Geometric mean' : 'Mean'}
           </dt>
           <dd className="font-mono tabular-nums">
-            {group.mean === null ? 'Unknown' : formatMeasurement(group.mean, unit)}
+            {group.mean === null ? 'Unknown' : format(group.mean, unit)}
           </dd>
         </div>
         {prediction && (
           <div>
             <dt className="text-muted-foreground text-xs">Predicted</dt>
-            <dd className="font-mono tabular-nums">
-              {formatMeasurement(prediction.estimate, unit)}
-            </dd>
+            <dd className="font-mono tabular-nums">{format(prediction.estimate, unit)}</dd>
           </div>
         )}
         <div>
@@ -350,7 +363,7 @@ function ConfirmationGroup({
               : 'Prediction interval'}
           </dt>
           <dd className="font-mono tabular-nums">
-            {interval ? boundsText(interval, unit) : 'Unavailable'}
+            {interval ? boundsText(interval, unit, format) : 'Unavailable'}
           </dd>
           {group.reason && (
             <dd className="text-muted-foreground text-xs">
@@ -368,7 +381,7 @@ function ConfirmationGroup({
       {warning && <p className="px-3 pb-2 font-medium">{warning}</p>}
       {prediction && prediction.support.status !== 'tested' && (
         <p className="text-muted-foreground wrap-anywhere px-3 pb-2 text-xs">
-          {supportText(prediction.support)}
+          {supportText(prediction.support, group.runs.length)}
         </p>
       )}
       <div className="overflow-x-auto">
@@ -395,7 +408,7 @@ function ConfirmationGroup({
                   {run.run_name}
                 </th>
                 <td className="px-3 py-2 font-mono tabular-nums">
-                  {run.value === null ? 'Unknown' : formatMeasurement(run.value, unit)}
+                  {run.value === null ? 'Unknown' : format(run.value, unit)}
                 </td>
                 {run.limits.map((result) => (
                   <td key={limitText(result)} className="px-3 py-2 capitalize">

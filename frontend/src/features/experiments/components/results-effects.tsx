@@ -14,7 +14,7 @@ import type {
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
-import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import {
@@ -24,6 +24,7 @@ import {
   termLabel,
   WITHHELD_TEXT,
 } from '../lib/effects-display';
+import { blockSpreadFormatter, intervalFormatter } from '../lib/printed-comparisons';
 import { OmittedTerms } from './results-effects-aliases';
 import { EffectsCandidates } from './results-effects-candidate';
 import { CanonicalAnalysis } from './results-effects-canonical';
@@ -129,7 +130,7 @@ function outlierText(test: OutlierTest): string {
     return `Outlier test unavailable: ${OUTLIER_UNAVAILABLE_TEXT[test.reason]}`;
   }
   const level = formatMeasurementValue(100 * test.significance_level);
-  const p = formatPValue(test.adjusted_p_value);
+  const p = formatPValue(test.adjusted_p_value, test.significance_level);
   if (test.flagged) {
     const residual = formatMeasurementValue(test.studentized_residual);
     return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;
@@ -138,7 +139,6 @@ function outlierText(test: OutlierTest): string {
 }
 
 function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
-  const value = (input: number) => formatMeasurement(input, unit);
   const categorical = fit.factors.filter(
     (factor) => fit.factor_coding[factor].kind === 'categorical'
   );
@@ -170,23 +170,26 @@ function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; 
           </tr>
         </thead>
         <tbody className="divide-y">
-          {fit.cells.map((cell) => (
-            <tr key={JSON.stringify(cell.levels)}>
-              {cell.levels.map((level, index) => (
-                <td key={categorical[index]} className="px-3 py-2">
-                  {level}
+          {fit.cells.map((cell) => {
+            const format = intervalFormatter(cell);
+            return (
+              <tr key={JSON.stringify(cell.levels)}>
+                {cell.levels.map((level, index) => (
+                  <td key={categorical[index]} className="px-3 py-2">
+                    {level}
+                  </td>
+                ))}
+                <td className="px-3 py-2 font-mono tabular-nums">{format(cell.estimate, unit)}</td>
+                <td className="px-3 py-2 font-mono tabular-nums">
+                  {format(cell.low, unit)} to {format(cell.high, unit)}
                 </td>
-              ))}
-              <td className="px-3 py-2 font-mono tabular-nums">{value(cell.estimate)}</td>
-              <td className="px-3 py-2 font-mono tabular-nums">
-                {value(cell.low)} to {value(cell.high)}
-              </td>
-              <td className="px-3 py-2">
-                {cell.units}
-                {!cell.run && ' · Predicted, not run'}
-              </td>
-            </tr>
-          ))}
+                <td className="px-3 py-2">
+                  {cell.units}
+                  {!cell.run && ' · Predicted, not run'}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -198,7 +201,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   return (
     <ul className="space-y-1 text-sm">
       <li>
-        Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
+        Residual standard deviation {blockSpreadFormatter(fit)(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
         {countLabel(fit.units.length, fit.whole_plot_error ? 'unit' : 'independent value')} from{' '}
         {countLabel(runCount, 'run')} used
@@ -291,7 +294,7 @@ function ResponseOutcome({
             <FitChecksDetail fit={fit} unit={unit} />
             {settings ?? <EffectsCandidates fit={fit} response={response} />}
             {fit.canonical_analysis && (
-              <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
+              <CanonicalAnalysis analysis={fit.canonical_analysis} fit={fit} />
             )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             <EquivalenceResults fit={fit} unit={unit} />

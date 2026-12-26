@@ -15,6 +15,31 @@ describe('response table rendering', () => {
     expect(table.rows[0].cells[0].detail).toContain('Control');
   });
 
+  it('prints a saved value on its side of the filter that admitted it', () => {
+    const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
+    const { matrix } = payload;
+    matrix.rows[0].cells[0].scalar!.value = 39.9996;
+    const saved = () => renderArtifact(payload, 'Matrix', options).tables[0].rows[0].cells[1].text;
+    expect(saved()).toBe('40 g/L-artifact');
+    matrix.selection.value_filter = {
+      kind: 'response',
+      response_id: matrix.responses[0].id,
+      operator: 'lt',
+      value: '40',
+    };
+    expect(saved()).toBe('39.9996 g/L-artifact');
+
+    matrix.rows[0].cells[0].scalar!.value = 9.94e-7;
+    matrix.selection.value_filter = {
+      ...matrix.selection.value_filter,
+      operator: 'lte',
+      value: '9.94e-7',
+    };
+    expect(saved()).toBe('9.94e-7 g/L-artifact');
+    matrix.rows[0].cells[0].scalar!.value = 9.939999999999997e-7;
+    expect(saved()).toBe('9.939999999999997e-7 g/L-artifact');
+  });
+
   it('shows a factor value without its version and marks recorded conditions in the header', () => {
     const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
     const { matrix } = payload;

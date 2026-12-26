@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { limitComparisons } from '../compare-decimal';
 import {
   comparisonFormatter,
   formatColumnValue,
@@ -7,6 +8,7 @@ import {
   formatMeasurementBounds,
   formatMeasurementValue,
   NO_VALUE,
+  printsComparison,
 } from '../format-measurement';
 
 describe('formatMeasurementValue', () => {
@@ -72,7 +74,9 @@ describe('formatMeasurementBounds', () => {
     [1.00001, 1.00002, ['1.00001', '1.00002']],
     [0.001, 0.002, ['0.001000', '0.002000']],
     [5, 5, ['5.000', '5.000']],
-    [Number.MIN_VALUE, 2 * Number.MIN_VALUE, ['4.941e-324', '9.881e-324']],
+    [Number.MIN_VALUE, 2 * Number.MIN_VALUE, ['5.0e-324', '1.0e-323']],
+    [0.3, 0.30000000000000004, ['0.3', '0.30000000000000004']],
+    [9.94e-7, 9.940000000000001e-7, ['9.94e-7', '9.940000000000001e-7']],
     [null, 0, [null, '0']],
     [0.5, null, ['0.5000', null]],
   ])('prints %p and %p as different numbers unless they are one', (lower, upper, printed) => {
@@ -132,9 +136,62 @@ describe('comparisonFormatter', () => {
     expect(printed(left, right)).toEqual([leftText, rightText]);
   });
 
+  it.each([
+    [
+      [9.939999999999997e-7, 9.94e-7, 9.940000000000001e-7],
+      ['9.939999999999997e-7', '9.94e-7', '9.940000000000001e-7'],
+    ],
+    [
+      [-9.940000000000001e-7, -9.94e-7, -9.939999999999997e-7],
+      ['-9.940000000000001e-7', '-9.94e-7', '-9.939999999999997e-7'],
+    ],
+    [
+      [2.2999999999999998e22, 2.3e22, 2.3000000000000006e22],
+      ['2.2999999999999998e22', '2.3e22', '2.3000000000000006e22'],
+    ],
+    [
+      [0.0009999999999999998, 0.001, 0.0010000000000000002],
+      ['9.999999999999998e-4', '0.001', '0.0010000000000000002'],
+    ],
+    [
+      [999999.9999999999, 1000000, 1000000.0000000001],
+      ['999999.9999999999', '1.0e6', '1.0000000000000001e6'],
+    ],
+    [
+      [0.29999999999999993, 0.3, 0.30000000000000004],
+      ['0.2999999999999999', '0.3', '0.30000000000000004'],
+    ],
+  ])('prints the nearest numbers %p on their sides of the middle one', (values, texts) => {
+    const [below, middle, above] = values;
+    const format = comparisonFormatter([
+      order(below, middle),
+      order(middle, above),
+      ...limitComparisons(values, { upper: middle }),
+    ]);
+    expect(values.map((value) => format(value))).toEqual(texts);
+  });
+
   it('leaves values outside the comparisons at four figures', () => {
     const format = comparisonFormatter([order(1234.51, 1234.52)]);
     expect(format(1234.53, 'g/L')).toBe('1235 g/L');
     expect(format(null, 'g/L')).toBe(NO_VALUE);
   });
+
+  it.each([
+    [12.344, 12.341, 0, '12.34', '12.34', true],
+    [12.344, 12.341, 1, '12.344', '12.341', true],
+    [12.341, 12.344, 1, '12.34', '12.34', false],
+  ])(
+    'prints %p and %p for a decision of %p',
+    (left, right, decided, leftText, rightText, shown) => {
+      const decision = {
+        values: [left, right],
+        compare: (a: number, b: number) => Number(a > b),
+        decided,
+      };
+      const format = comparisonFormatter([decision]);
+      expect([format(left), format(right)]).toEqual([leftText, rightText]);
+      expect(printsComparison(format, decision)).toBe(shown);
+    }
+  );
 });

@@ -91,13 +91,34 @@ function fixture() {
   return { base, response, runs };
 }
 
+echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
+
+function render(
+  response: Parameters<typeof summaryPlotModel>[0],
+  runs: Parameters<typeof summaryPlotModel>[1]
+) {
+  const model = summaryPlotModel(response, runs, options, theme);
+  const chart = echarts.init(null, undefined, {
+    renderer: 'svg',
+    ssr: true,
+    width: 640,
+    height: 260,
+  });
+  try {
+    chart.setOption(summaryPlotOption(model.panels[0], model, response, options, theme));
+    return chart.renderToSVGString();
+  } finally {
+    chart.dispose();
+  }
+}
+
 describe('Summary plot projection', () => {
   it('renders round numeric ticks on both axes around the data and objective limits', () => {
     const { response, runs } = fixture();
     const [first, second] = response.plot.points;
     const plotted = {
       ...response,
-      response: { ...response.response, range_low: '0.5', range_high: '4' },
+      response: { ...response.response, range_low: '0.5', range_high: '4.0625' },
       blocks: response.blocks.slice(0, 1),
       factor: null,
       plot: {
@@ -107,24 +128,133 @@ describe('Summary plot projection', () => {
         ],
       },
     };
+    const svg = render(plotted, runs);
+    expect(svg).toContain('>0.01</text>');
+    expect(svg).toContain('>0.05</text>');
+    expect(svg).toContain('>2</text>');
+    expect(svg).toContain('>6</text>');
+    expect(svg.match(/stroke-dasharray=/g)).toHaveLength(2);
+  });
+
+  it('places both limits between readings just outside the range', () => {
+    const { response, runs } = fixture();
+    const svg = render(
+      {
+        ...response,
+        response: { ...response.response, range_low: '0.012', range_high: '0.018' },
+        blocks: response.blocks.slice(0, 1),
+        factor: null,
+        plot: {
+          points: response.plot.points.slice(0, 2).map((point, i) => ({
+            ...point,
+            primary: primary(String(i + 1)),
+            value: [0.011, 0.019][i],
+          })),
+        },
+      },
+      runs
+    );
+    const readings = Array.from(
+      svg.matchAll(/<path [^>]*transform="matrix\([^)]*,([\d.]+)\)"[^>]*ecmeta_data_index=/g),
+      (match) => Number(match[1])
+    );
+    const limits = Array.from(
+      svg.matchAll(/<path d="M[\d.]+ ([\d.]+)L[^>]*stroke-dasharray=/g),
+      (match) => Number(match[1])
+    );
+    expect(readings).toHaveLength(2);
+    expect(limits).toHaveLength(2);
+    expect(readings[0]).toBeGreaterThan(limits[0]);
+    expect(limits[0]).toBeGreaterThan(limits[1]);
+    expect(limits[1]).toBeGreaterThan(readings[1]);
+  });
+
+  it('gives every tick its own label when runs differ by less than four figures show', () => {
+    const { response, runs } = fixture();
+    const plotted = {
+      ...response,
+      response: { ...response.response, objective: 'maximize' as const },
+      blocks: response.blocks.slice(0, 1),
+      factor: null,
+      plot: {
+        points: response.plot.points.slice(0, 2).map((point, index) => ({
+          ...point,
+          primary: primary(['1500.1', '1500.4'][index]),
+          value: [1013.1, 1013.45][index],
+        })),
+      },
+    };
+    const labels = Array.from(
+      render(plotted, runs).matchAll(/<text[^>]*>(1[05][\d.]+)<\/text>/g),
+      ([, label]) => label
+    );
+    expect(labels).toEqual(expect.arrayContaining(['1013', '1013.2', '1013.4', '1013.6']));
+    expect(labels).toEqual(expect.arrayContaining(['1500.1', '1500.2', '1500.3', '1500.4']));
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('prints hover values on the side of a decimal range that the counts put them', () => {
+    const { response, runs } = fixture();
+    const values = [9.9996, 10, 12.3456];
+    const plotted = {
+      ...response,
+      response: {
+        ...response.response,
+        range_low: '10',
+        range_high: '12.3456',
+      },
+      blocks: response.blocks.slice(0, 1),
+      members: [],
+      plot: {
+        points: values.map((value, index) => ({ ...response.plot.points[index], value })),
+      },
+      factor: {
+        ...response.factor,
+        groups: [
+          {
+            ...response.factor.groups[0],
+            statistics: { ...response.factor.groups[0].statistics, mean: 9.99979 },
+          },
+        ],
+      },
+    };
     const model = summaryPlotModel(plotted, runs, options, theme);
-    echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
-    const chart = echarts.init(null, undefined, {
-      renderer: 'svg',
-      ssr: true,
-      width: 640,
-      height: 260,
-    });
-    try {
-      chart.setOption(summaryPlotOption(model.panels[0], model, plotted, options, theme));
-      const svg = chart.renderToSVGString();
-      expect(svg).toContain('>0.01</text>');
-      expect(svg).toContain('>0.05</text>');
-      expect(svg).toContain('>2</text>');
-      expect(svg).toContain('>6</text>');
-    } finally {
-      chart.dispose();
-    }
+    const hover = (name: string, dataIndex: number) => {
+      const { series } = summaryPlotOption(model.panels[0], model, plotted, options, theme);
+      const found = [series].flat().find((entry) => entry?.name === name);
+      const formatter = found?.tooltip?.formatter;
+      if (typeof formatter !== 'function') throw new Error(`No hover text for ${name}`);
+      return formatter({ dataIndex } as never, '');
+    };
+    expect(values.map((_, index) => hover('Eligible runs', index))).toEqual([
+      expect.stringContaining('9.9996 frozen g/L (exact 9.9996)'),
+      expect.stringContaining('10 frozen g/L (exact 10)'),
+      expect.stringContaining('12.3456 frozen g/L (exact 12.3456)'),
+    ]);
+    expect(hover('Level mean (all second-factor levels)', 0)).toContain('9.9998 frozen g/L');
+  });
+
+  it('prints hover values on the side of the target that their ranks put them', () => {
+    const { response, runs } = fixture();
+    const values = [5, 4.99998, 5.00003];
+    const plotted = {
+      ...response,
+      response: { ...response.response, objective: 'target' as const, target_value: '5' },
+      blocks: response.blocks.slice(0, 1),
+      members: [],
+      plot: {
+        points: values.map((value, index) => ({ ...response.plot.points[index], value })),
+      },
+    };
+    const model = summaryPlotModel(plotted, runs, options, theme);
+    const printed = model.panels[0].points.map(
+      (datum) => pointDescription(datum, plotted, options, model)[1]
+    );
+    expect(printed).toEqual([
+      expect.stringContaining(': 5 frozen g/L (exact 5)'),
+      expect.stringContaining(': 4.99998 frozen g/L (exact 4.99998)'),
+      expect.stringContaining(': 5.00003 frozen g/L (exact 5.00003)'),
+    ]);
   });
 
   it('labels a point with an unfamiliar sample role', () => {
@@ -135,7 +265,7 @@ describe('Summary plot projection', () => {
       .flatMap((panel) => panel.points)
       .find((point) => point.run.name === 'Run 0')!;
 
-    expect(pointDescription(datum, response, options)).toContain('Unknown role · A');
+    expect(pointDescription(datum, response, options, model)).toContain('Unknown role · A');
   });
 
   it('plots the complete payload beyond the member page and preserves exact values and pins', () => {
@@ -280,7 +410,7 @@ describe('Summary plot projection', () => {
     expect(model.panels[0].unitLabel).toBe('°C');
     expect(model.levels.some((level) => level.label === 'IPTG: 0.25 mM')).toBe(true);
     expect(conditionText(response.plot.points[0].primary, 'planned', units)).toBe('Feed: 2 °C');
-    const description = pointDescription(model.panels[0].points[0], response, options, units).join(
+    const description = pointDescription(model.panels[0].points[0], response, options, model).join(
       ' · '
     );
     expect(description).toContain('Feed: 2 °C');
