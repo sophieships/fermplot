@@ -28,6 +28,16 @@ describe('response table rendering', () => {
       value: '40',
     };
     expect(saved()).toBe('39.9996 g/L-artifact');
+
+    matrix.rows[0].cells[0].scalar!.value = 9.94e-7;
+    matrix.selection.value_filter = {
+      ...matrix.selection.value_filter,
+      operator: 'lte',
+      value: '9.94e-7',
+    };
+    expect(saved()).toBe('9.94e-7 g/L-artifact');
+    matrix.rows[0].cells[0].scalar!.value = 9.939999999999997e-7;
+    expect(saved()).toBe('9.939999999999997e-7 g/L-artifact');
   });
 
   it('shows a factor value without its version and marks recorded conditions in the header', () => {

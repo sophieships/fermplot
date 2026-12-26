@@ -33,20 +33,18 @@ function formatNumber(
   if (value == null || !Number.isFinite(value)) return NO_VALUE;
   if (value === 0) return '0';
 
+  const digits = value.toPrecision(precision);
+  // Rounding the largest finite values up to four figures can produce infinity.
+  const rounded = Number.isFinite(Number(digits)) ? Number(digits) : value;
   const magnitude = Math.abs(value);
+  // The sixteen figures of 9.94e-7 are 9.939999999999999e-7, which reads as less than it. Only the
+  // shortest text of the rounded number has the order that comparing numbers finds.
   if (magnitude < DECIMAL_MIN || magnitude >= DECIMAL_MAX) {
-    // Without an argument the digits are the fewest that read back as `value`.
-    const digits = precision < ROUND_TRIP_FIGURES ? precision - 1 : undefined;
-    const rounded = value.toExponential(digits);
-    // Rounding the largest finite values up to four figures can produce infinity.
-    const [mantissa, exponent] = (
-      Number.isFinite(Number(rounded)) ? rounded : value.toExponential()
-    ).split('e');
+    const [mantissa, exponent] = rounded.toExponential().split('e');
     return `${trimMantissa(mantissa)}${trimExponent(exponent)}`;
   }
-
-  const rounded = value.toPrecision(precision);
-  return padDecimal && !rounded.includes('e') ? rounded : String(Number(rounded));
+  const padded = padDecimal && precision <= NOISE_FREE_FIGURES && !digits.includes('e');
+  return padded ? digits : String(rounded);
 }
 
 export function formatMeasurementValue(value: number | null | undefined): string {

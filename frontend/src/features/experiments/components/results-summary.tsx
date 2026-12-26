@@ -21,7 +21,7 @@ import {
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
-import { rangeComparisons } from '../lib/printed-comparisons';
+import { summaryComparisons } from '../lib/printed-comparisons';
 import { OBJECTIVE_LABELS } from '../lib/response-drafts';
 
 const ResultsSummaryPlot = dynamic(
@@ -257,7 +257,7 @@ function ResponsePanel({
 }) {
   const unit = response.output_unit?.symbol ?? response.balance_unit ?? null;
   const objective = response.response;
-  const format = useMemo(() => comparisonFormatter(rangeComparisons(response)), [response]);
+  const format = useMemo(() => comparisonFormatter(summaryComparisons(response)), [response]);
   const value: PrintValue = (input) => format(input, unit);
   return (
     <section

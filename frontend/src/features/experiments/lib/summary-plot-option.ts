@@ -25,7 +25,7 @@ import {
   MISSING,
   versionKey,
 } from './factor-unit-label';
-import { rangeComparisons } from './printed-comparisons';
+import { summaryComparisons } from './printed-comparisons';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
 
@@ -187,7 +187,7 @@ export function summaryPlotModel(
     bounds,
     source,
     units,
-    format: comparisonFormatter(rangeComparisons(response)),
+    format: comparisonFormatter(summaryComparisons(response)),
     missingSecondary: options.second_factor_id
       ? points.filter((point) => !point.secondary).length
       : 0,

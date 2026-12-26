@@ -412,14 +412,21 @@ it.each([
 );
 
 it('prints log screening effects as their logs decided against both margins', async () => {
-  const [me, sme] = [0.2, 0.5];
+  // Stored ratios: engines disagree on the last digit of `Math.exp`.
+  const [me, sme] = [1.2214027581601699, 1.6487212707001282];
   const terms = [
-    { term: 'Feed', log: -me },
-    { term: 'pH', log: me },
-    { term: 'Temperature', log: me + 2 ** -55 },
-    { term: 'IPTG', log: -0.3 },
-    { term: 'Inducer', log: sme + 2 ** -53 },
-    { term: 'Aeration', log: -0.6 },
+    { term: 'Feed', effect: 0.8187307530779818, abs_effect: me, beyond_me: false },
+    { term: 'pH', effect: me, abs_effect: me, beyond_me: false },
+    { term: 'Temperature', effect: me, abs_effect: me, beyond_me: true },
+    { term: 'IPTG', effect: 0.7408182206817179, abs_effect: 1.3498588075760032, beyond_me: true },
+    { term: 'Inducer', effect: sme, abs_effect: sme, beyond_me: true, beyond_sme: true },
+    {
+      term: 'Aeration',
+      effect: 0.5488116360940264,
+      abs_effect: 1.8221188003905089,
+      beyond_me: true,
+      beyond_sme: true,
+    },
   ];
   const fit: EffectsScreeningFit = {
     kind: 'exploratory',
@@ -430,17 +437,14 @@ it('prints log screening effects as their logs decided against both margins', as
     residual_df: 0,
     effect_count: terms.length,
     pseudo_df: terms.length / 3,
-    pse: Math.exp(0.05),
-    me: Math.exp(me),
-    sme: Math.exp(sme),
+    pse: 1.0512710963760241,
+    me,
+    sme,
     omitted_interactions: [],
-    effects: terms.map(({ term, log }, index) => ({
-      term,
-      effect: Math.exp(log),
-      abs_effect: Math.exp(Math.abs(log)),
+    effects: terms.map((term, index) => ({
+      beyond_sme: false,
+      ...term,
       plotting_position: index + 0.5,
-      beyond_me: Math.abs(log) > me,
-      beyond_sme: Math.abs(log) > sme,
     })),
   };
   render(<ScreeningResults fit={fit} />);

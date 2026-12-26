@@ -234,6 +234,29 @@ describe('Summary plot projection', () => {
     expect(hover('Level mean (all second-factor levels)', 0)).toContain('9.9998 frozen g/L');
   });
 
+  it('prints hover values on the side of the target that their ranks put them', () => {
+    const { response, runs } = fixture();
+    const values = [5, 4.99998, 5.00003];
+    const plotted = {
+      ...response,
+      response: { ...response.response, objective: 'target' as const, target_value: '5' },
+      blocks: response.blocks.slice(0, 1),
+      members: [],
+      plot: {
+        points: values.map((value, index) => ({ ...response.plot.points[index], value })),
+      },
+    };
+    const model = summaryPlotModel(plotted, runs, options, theme);
+    const printed = model.panels[0].points.map(
+      (datum) => pointDescription(datum, plotted, options, model)[1]
+    );
+    expect(printed).toEqual([
+      expect.stringContaining(': 5 frozen g/L (exact 5)'),
+      expect.stringContaining(': 4.99998 frozen g/L (exact 4.99998)'),
+      expect.stringContaining(': 5.00003 frozen g/L (exact 5.00003)'),
+    ]);
+  });
+
   it('labels a point with an unfamiliar sample role', () => {
     const { response, runs } = fixture();
     Reflect.set(runs[0], 'sample_role', '__proto__');

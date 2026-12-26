@@ -1,12 +1,17 @@
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import {
+  comparisonFormatter,
+  formatMeasurementValue,
+  printsComparison,
+} from '@/lib/format-measurement';
+import { coordinateComparisons } from '../lib/printed-comparisons';
 
 export function CanonicalAnalysis({
   analysis,
-  coding,
+  fit,
 }: {
   analysis: NonNullable<EffectsFit['canonical_analysis']>;
-  coding: EffectsFit['factor_coding'];
+  fit: EffectsFit;
 }) {
   return (
     <div className="space-y-2 text-sm">
@@ -45,23 +50,28 @@ export function CanonicalAnalysis({
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {stationary_point?.map(({ factor, coded, natural, in_range }) => {
-                  const factorCoding = coding[factor];
+                {stationary_point?.map((coordinate) => {
+                  const { factor, coded, natural, in_range } = coordinate;
+                  const coding = fit.factor_coding[factor];
+                  const unit = coding.kind === 'numeric' ? coding.unit : null;
+                  const comparisons = coordinateComparisons(coordinate, fit);
+                  const format = comparisonFormatter(comparisons);
+                  const tolerance = in_range && comparisons.some(({ decided }) => decided === 0);
+                  const range = tolerance ? 'Within tolerance' : 'Within';
                   return (
                     <tr key={factor}>
                       <th scope="row" className="px-3 py-2 font-medium">
                         {factor}
                       </th>
                       <td className="px-3 py-2 font-mono tabular-nums">
-                        {formatMeasurementValue(coded)}
+                        {tolerance ? String(coded) : format(coded)}
                       </td>
                       <td className="px-3 py-2 font-mono tabular-nums">
-                        {formatMeasurement(
-                          Number(natural),
-                          factorCoding.kind === 'numeric' ? factorCoding.unit : null
-                        )}
+                        {!tolerance && printsComparison(format, comparisons[1])
+                          ? format(Number(natural), unit)
+                          : `${natural} ${unit ?? ''}`}
                       </td>
-                      <td className="px-3 py-2">{in_range ? 'Within' : 'Outside'}</td>
+                      <td className="px-3 py-2">{in_range ? range : 'Outside'}</td>
                     </tr>
                   );
                 })}

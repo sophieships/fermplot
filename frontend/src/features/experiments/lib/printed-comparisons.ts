@@ -4,7 +4,7 @@ import type {
   EffectsScreeningFit,
   ResponseSummary,
 } from '@/lib/api/endpoints/study-results';
-import { compareDecimal, limitComparisons } from '@/lib/compare-decimal';
+import { compareDecimal, compareDistance, limitComparisons } from '@/lib/compare-decimal';
 import {
   comparisonFormatter,
   type MeasurementFormatter,
@@ -12,6 +12,7 @@ import {
   type PrintedComparison,
   printsComparison,
 } from '@/lib/format-measurement';
+import { settingFactors } from './effects-display';
 
 type Value = number | null | undefined;
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
@@ -25,6 +26,9 @@ type Confirmation = NonNullable<EffectsFit['confirmations']>[number];
 type Scale = EffectsFit['scale'];
 type Effect = EffectsFit['effects'][number];
 type ScreeningEffect = EffectsScreeningFit['effects'][number];
+type BlockSpread = NonNullable<EffectsFit['blocks_differ']>;
+type Surface = NonNullable<EffectsFit['canonical_analysis']>['surfaces'][number];
+type StationaryCoordinate = NonNullable<Surface['stationary_point']>[number];
 type Equivalence = Pick<EffectsFit['equivalence'][number], 'target' | 'result'>;
 
 const NO_CHANGE = { lower: 1 };
@@ -224,20 +228,70 @@ export function screeningNotes(
 }
 
 /** Blocks are reported as different only when they differ by more than the residual SD. */
-export function blockSpreadComparisons(spread: EffectsFit['blocks_differ']): PrintedComparison[] {
-  return limitComparisons([spread?.ratio, spread?.residual_sd_multiple], NO_CHANGE);
+export function blockSpreadComparisons(
+  spread: BlockSpread | null | undefined,
+  residualSd: Value
+): PrintedComparison[] {
+  return [
+    ...orderComparisons([spread?.difference, residualSd]),
+    ...limitComparisons([spread?.ratio, spread?.residual_sd_multiple], NO_CHANGE),
+  ];
 }
 
-/** Every run value and statistic of a response declared within a range, against that range. */
-export function rangeComparisons({
-  response: { objective, range_low, range_high },
+/** The block difference, its multiple and the residual SD of a fit, which print apart. */
+export function blockSpreadFormatter({ blocks_differ, residual_sd }: EffectsFit) {
+  return comparisonFormatter(blockSpreadComparisons(blocks_differ, residual_sd));
+}
+
+/** Blocks that differ on the log scale can have a ratio that is stored as 1. */
+export function blockSpreadText(
+  { difference, ratio }: BlockSpread,
+  format: MeasurementFormatter,
+  unit?: string
+): string {
+  if (ratio === null) return format(difference, unit);
+  return ratio === 1 ? 'a factor that rounds to 1' : `a factor of ${format(ratio)}`;
+}
+
+/** Test the side of each range before converting the planned decimal to a number. */
+export function coordinateComparisons(
+  { factor, coded, natural }: StationaryCoordinate,
+  fit: EffectsFit
+): PrintedComparison[] {
+  const index = settingFactors(fit).indexOf(factor);
+  const withinLevels = (value: number | string, levels: readonly (number | string)[]) => {
+    const compare = (printed: number | string) => {
+      const sides = levels.map((level) => compareDecimal(String(printed), String(level)));
+      return Number(Math.min(...sides) <= 0 && Math.max(...sides) >= 0);
+    };
+    return { values: [Number(value)], compare, decided: compare(value) };
+  };
+  return [
+    withinLevels(
+      coded,
+      fit.design_points.map((point) => point.coded[index])
+    ),
+    withinLevels(
+      natural,
+      fit.design_points.map((point) => point.levels[index])
+    ),
+  ];
+}
+
+/**
+ * Every run value and statistic of a response against its declared range or target, and ranked runs
+ * in their order.
+ */
+export function summaryComparisons({
+  response: { objective, target_value, range_low, range_high },
   overall,
   blocks,
   factor,
   members,
   plot,
 }: ResponseSummary): PrintedComparison[] {
-  if (objective !== 'within_range') return [];
+  const target = objective === 'target' ? target_value : null;
+  const range = objective === 'within_range' ? { lower: range_low, upper: range_high } : null;
   const statistics = [overall, ...blocks, ...(factor?.groups ?? [])].flatMap((cohort) => [
     cohort.statistics,
     ...cohort.roles.map((role) => role.statistics),
@@ -247,5 +301,14 @@ export function rangeComparisons({
     ...(plot?.points ?? []).map((point) => point.value),
     ...statistics.flatMap(({ minimum, median, maximum, mean }) => [minimum, median, maximum, mean]),
   ];
-  return limitComparisons(values, { lower: range_low, upper: range_high });
+  const ranked = members
+    .flatMap(({ rank, value }) => (rank === null ? [] : [{ rank, value }]))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ value }) => value);
+  const order =
+    target === null ? undefined : (a: number, b: number) => compareDistance(a, b, target);
+  return [
+    ...limitComparisons(values, range ?? { lower: target }),
+    ...ranked.slice(1).flatMap((value, i) => orderComparisons([ranked[i], value], { order })),
+  ];
 }

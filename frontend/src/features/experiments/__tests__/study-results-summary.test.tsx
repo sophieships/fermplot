@@ -6,7 +6,7 @@ import { renderWithProviders } from '@/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI, type Factor } from '@/lib/api/endpoints/experiment-design';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
+import { type ResponseSummary, studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { StudyResults } from '../components/study-results';
 import { experiment, ids, preparedResponse, study, summary } from './study-results-fixtures';
 
@@ -487,5 +487,99 @@ describe('Descriptive study summary', () => {
     ]);
     const members = within(screen.getByRole('region', { name: /Eligible runs for Peak titer/ }));
     expect(members.getByRole('cell', { name: '9.9996 frozen g/L' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'target',
+      '5',
+      [
+        [5, 1, '0'],
+        [4.99998, 2, '0.00002'],
+        [5.00003, 3, '0.00003'],
+      ],
+      ['5', '4.99998', '5.00003'],
+    ],
+    [
+      'target',
+      '5',
+      [
+        [4.999999999999999, 1, '0.000000000000001'],
+        [5.000000000000001, 1, '0.000000000000001'],
+      ],
+      ['4.999999999999999', '5.000000000000001'],
+    ],
+    [
+      'target',
+      '5',
+      [
+        [12.341, 1, '7.341'],
+        [12.344, 2, '7.344'],
+      ],
+      ['12.341', '12.344'],
+    ],
+    [
+      'target',
+      '12.35',
+      [
+        [12.355, 1, '0.005'],
+        [12.345, 1, '0.005'],
+        [12.341, 2, '0.009'],
+        [13.4567, 3, '1.1067'],
+      ],
+      ['12.355', '12.345', '12.34', '13.46'],
+    ],
+    [
+      'target',
+      '0.000000994',
+      [
+        [9.94e-7, 1, '0.000000000000000000000'],
+        [9.939999999999997e-7, 2, '0.0000000000000000000003'],
+      ],
+      ['9.94e-7', '9.939999999999997e-7'],
+    ],
+    [
+      'maximize',
+      null,
+      [
+        [12.344, 1, '12.344'],
+        [9.87654, 3, '9.87654'],
+        [12.341, 2, '12.341'],
+        [12.341, 2, '12.341'],
+      ],
+      ['12.344', '9.877', '12.341', '12.341'],
+    ],
+  ] satisfies [
+    ResponseSummary['response']['objective'],
+    string | null,
+    [number, number, string][],
+    string[],
+  ][])('prints the values ranked to %s %s apart: %j', async (objective, target, ranked, texts) => {
+    const base = summary();
+    const [first] = base.responses;
+    const run = (index: number) => `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+    summaryRead.mockResolvedValue({
+      ...base,
+      responses: [
+        {
+          ...first,
+          response: { ...preparedResponse, objective, target_value: target },
+          members: ranked.map(([value, rank, score], index) => ({
+            ...first.members[0],
+            run_id: run(index),
+            value,
+            rank,
+            score,
+            tied: ranked.filter((other) => other[1] === rank).length > 1,
+          })),
+        },
+      ],
+    });
+    await openSummary();
+    const members = within(screen.getByRole('region', { name: /Eligible runs for Peak titer/ }));
+    const rows = members.getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(
+      texts.map((text) => `${text} frozen g/L`)
+    );
   });
 });

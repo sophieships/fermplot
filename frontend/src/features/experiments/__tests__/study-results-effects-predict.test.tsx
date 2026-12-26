@@ -453,9 +453,13 @@ type PredictionChange = Partial<Pick<EffectsPrediction, 'limit' | 'blocks_differ
   prediction?: Partial<NonNullable<EffectsPrediction['prediction']>>;
 };
 
-async function predicted({ prediction: forecast, ...result }: PredictionChange) {
+async function predicted(
+  { prediction: forecast, ...result }: PredictionChange,
+  residualSd = 0.2345208
+) {
   const { effects, response, fit, prediction } = candidateEffects();
   fit.candidates = [];
+  fit.residual_sd = residualSd;
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async () =>
@@ -506,11 +510,23 @@ it.each([
   }
 );
 
-it('prints a block difference above the residual SD it exceeds', async () => {
-  const results = await predicted({
-    blocks_differ: { difference: null, ratio: 1.00003, residual_sd_multiple: 1.00004 },
-  });
-  expect(
-    results.getByText('Blocks differ by a factor of 1.00003 (1.00004 times the residual SD)')
-  ).toBeVisible();
+it.each([
+  [
+    { difference: null, ratio: 1.00003, residual_sd_multiple: 1.00004 },
+    0.00002999955,
+    'a factor of 1.00003 (1.00004 times the residual SD)',
+  ],
+  [
+    { difference: null, ratio: 1, residual_sd_multiple: null },
+    0,
+    'a factor that rounds to 1 with zero residual variation',
+  ],
+  [
+    { difference: 2.00006, ratio: null, residual_sd_multiple: 1.00003 },
+    2,
+    '2.0001 g/L (1.00003 times the residual SD)',
+  ],
+])('prints the block difference %j above a residual SD of %s', async (spread, sd, text) => {
+  const results = await predicted({ blocks_differ: spread }, sd);
+  expect(results.getByText(/^Blocks differ/)).toHaveTextContent(`Blocks differ by ${text}`);
 });

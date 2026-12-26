@@ -24,7 +24,7 @@ import {
   termLabel,
   WITHHELD_TEXT,
 } from '../lib/effects-display';
-import { intervalFormatter } from '../lib/printed-comparisons';
+import { blockSpreadFormatter, intervalFormatter } from '../lib/printed-comparisons';
 import { OmittedTerms } from './results-effects-aliases';
 import { EffectsCandidates } from './results-effects-candidate';
 import { CanonicalAnalysis } from './results-effects-canonical';
@@ -201,7 +201,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   return (
     <ul className="space-y-1 text-sm">
       <li>
-        Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
+        Residual standard deviation {blockSpreadFormatter(fit)(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
         {countLabel(fit.units.length, fit.whole_plot_error ? 'unit' : 'independent value')} from{' '}
         {countLabel(runCount, 'run')} used
@@ -294,7 +294,7 @@ function ResponseOutcome({
             <FitChecksDetail fit={fit} unit={unit} />
             {settings ?? <EffectsCandidates fit={fit} response={response} />}
             {fit.canonical_analysis && (
-              <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
+              <CanonicalAnalysis analysis={fit.canonical_analysis} fit={fit} />
             )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             <EquivalenceResults fit={fit} unit={unit} />

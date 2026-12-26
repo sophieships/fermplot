@@ -18,7 +18,11 @@ import { comparisonFormatter } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
 import { factorLevels, percent, predictionTarget, settingFactors } from '../lib/effects-display';
-import { blockSpreadComparisons, predictionComparisons } from '../lib/printed-comparisons';
+import {
+  blockSpreadComparisons,
+  blockSpreadText,
+  predictionComparisons,
+} from '../lib/printed-comparisons';
 import {
   boundsText,
   EffectsCandidates,
@@ -70,7 +74,10 @@ function PredictionResult({
   const unsupported = prediction && outsideSupport(prediction.support);
   const format = comparisonFormatter([
     ...predictionComparisons(result),
-    ...blockSpreadComparisons(spread),
+    ...blockSpreadComparisons(
+      spread,
+      response.fit && 'residual_sd' in response.fit ? response.fit.residual_sd : null
+    ),
   ]);
   const target = predictionTarget(prediction?.runs_per_unit);
   return (
@@ -110,10 +117,7 @@ function PredictionResult({
       )}
       {spread && (
         <p>
-          Blocks differ by{' '}
-          {spread.ratio === null
-            ? format(spread.difference, unit)
-            : `a factor of ${format(spread.ratio)}`}
+          Blocks differ by {blockSpreadText(spread, format, unit)}
           {spread.residual_sd_multiple === null
             ? ' with zero residual variation'
             : ` (${format(spread.residual_sd_multiple)} times the residual SD)`}

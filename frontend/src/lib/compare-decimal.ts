@@ -35,6 +35,21 @@ export function compareDecimal(a: string, b: string): number {
   return first < second ? -left.sign : left.sign;
 }
 
+/** Order two stored values by their distance from a declared decimal, as rankings do. */
+export function compareDistance(a: number, b: number, target: string): number {
+  const decimals = [String(a), String(b), target].map(parseDecimal);
+  const places = decimals.map(({ digits, power }) => power - BigInt(digits.length));
+  const least = places.reduce((left, right) => (left < right ? left : right));
+  const [left, right, center] = decimals.map(
+    ({ sign, digits }, i) => BigInt(sign) * BigInt(digits || 0) * BigInt(10) ** (places[i] - least)
+  );
+  const [near, far] = [left, right].map((value) =>
+    value < center ? center - value : value - center
+  );
+  if (near === far) return 0;
+  return near < far ? -1 : 1;
+}
+
 /**
  * Declared limits print in full, so only `values` can gain figures. A limit can be decimal text
  * with more figures than a number holds.

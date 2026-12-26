@@ -337,9 +337,19 @@ the same filter rule as the live matrix.
 
 Place horizontal guides at the original numeric coordinates of the limits and screening margins.
 Print both screening margins beside the effects they judge. A reported block difference prints
-above 1 as a ratio and as a multiple of residual SD. A factor outside the fitted model still follows
-the model's level order. Sort decimal labels by value, breaking ties by label. Use text order for
-all labels if any label is nonnumeric.
+above the residual SD, and above 1 as a ratio and as a multiple of that SD. If the stored ratio is
+exactly 1, state that it rounds to 1.
+
+A factor outside the fitted model still follows the model's
+level order. Sort decimal labels by value, breaking ties by label. Use text order for all labels if
+any label is nonnumeric.
+
+Print a stationary coordinate in coded and in natural units on the same side of the range as its
+stored values. Print the stored decimal when converting it to binary64 would change that side.
+If the fit accepts a coordinate beyond a planned endpoint, print both stored values in full and label the point **Within tolerance**.
+
+Print summary statistics, runs and plotted points on their side of a declared target. Print ranked
+runs so that their values, or their distances from the target, keep the order and ties of the ranks.
 
 When residual error is zero, an estimate can count as on a TOST margin although its stored value is
 just inside or outside. Print that stored value in full and state that it is on the margin at recorded
