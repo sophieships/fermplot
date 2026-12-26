@@ -424,7 +424,20 @@ it('prints a predicted setting on the side of the declared limit that its verdic
   ).toBeVisible();
 });
 
-it('prints an estimate inside its one-sided bounds as well as its intervals', async () => {
+it.each([
+  {
+    estimate: 10.0004,
+    confidence: [10.0002, 10.0006],
+    prediction: [10.0001, 10.0007],
+    one_sided: [10.00016, 10.00064],
+  },
+  {
+    estimate: 10.007,
+    confidence: [10.003, 10.011],
+    prediction: [10.001, 10.013],
+    one_sided: [10.002, 10.012],
+  },
+])('nests the bounds printed around $estimate', async (forecast) => {
   const { effects, response, fit, prediction } = candidateEffects();
   fit.candidates = [];
   vi.stubGlobal(
@@ -436,12 +449,9 @@ it('prints an estimate inside its one-sided bounds as well as its intervals', as
         prediction: {
           ...prediction,
           runs_per_unit: [1, 1],
-          estimate: 10.0004,
-          confidence: [10.0002, 10.0006],
-          prediction: [10.0001, 10.0007],
-          one_sided: [10.00016, 10.00064],
+          ...forecast,
         },
-        limit: { lower: null, upper: 11, verdict: 'pass', bounds: [10.00016, 10.00064] },
+        limit: { lower: null, upper: 11, verdict: 'pass', bounds: forecast.one_sided },
       })
     )
   );
@@ -450,10 +460,9 @@ it('prints an estimate inside its one-sided bounds as well as its intervals', as
   });
   await userEvent.click(screen.getByRole('button', { name: 'Predict' }));
   const results = within(await screen.findByRole('status'));
-  expect(results.getByText('Estimate 10.0004 g/L')).toBeVisible();
-  expect(
-    results.getByText(/confidence interval for the mean · 10.0002 to 10.0006 g/)
-  ).toBeVisible();
-  expect(results.getByText(/one new run · 10.0001 to 10.0007 g\/L$/)).toBeVisible();
-  expect(results.getByText(/^Pass · < 11 g\/L.* · 10.0002 to 10.0006 g\/L$/)).toBeVisible();
+  const { estimate, confidence, prediction: interval, one_sided } = forecast;
+  expect(results.getByText(`Estimate ${estimate} g/L`)).toBeVisible();
+  expect(results.getByText(/^95% confidence/)).toHaveTextContent(`${confidence.join(' to ')} g/L`);
+  expect(results.getByText(/^95% prediction/)).toHaveTextContent(`${interval.join(' to ')} g/L`);
+  expect(results.getByText(/^Pass · < 11 g\/L/)).toHaveTextContent(`${one_sided.join(' to ')} g/L`);
 });

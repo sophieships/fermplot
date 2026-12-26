@@ -205,6 +205,31 @@ function savedEffects(effects: ReturnType<typeof comparison>['effects']) {
   });
 }
 
+it('prints saved and current cell means inside their intervals and marks a printed change', async () => {
+  const fitted = (estimate: number) => {
+    const review = comparison(false, 10);
+    const [cell] = review.effects.fit.cells;
+    review.effects.fit.cells = [{ ...cell, estimate, low: 10.0001, high: 10.0003 }];
+    return review;
+  };
+  const show = (estimate: number) => (
+    <ResultComparison
+      saved={savedEffects(fitted(10.0002).effects)}
+      review={fitted(estimate)}
+      switchScope={vi.fn()}
+    />
+  );
+  const { rerender } = await renderWithProviders(show(10.00028));
+  const [saved, current] = screen.getAllByRole('table');
+  expect(within(saved).getByText('10.0002 g/L')).toBeVisible();
+  expect(within(saved).getAllByText('95% · 10.0001 to 10.0003')).toHaveLength(2);
+  expect(within(current).getByText('10.00028 g/L')).toBeVisible();
+  expect(screen.getByText(/· Estimate · 10\.00028 g\/L$/)).toBeVisible();
+  expect(screen.getByText('Result value changed')).toBeVisible();
+  rerender(show(10.0002));
+  expect(screen.queryByText('Result value changed')).toBeNull();
+});
+
 it('identifies changed fitted units only when both fits show their membership', async () => {
   const review = comparison(false, 10);
   const { effects } = review;

@@ -83,21 +83,21 @@ function PlotPanel({ plot }: { plot: EffectsPlot }) {
               <caption className="sr-only">{plot.description}</caption>
               <thead className="border-b">
                 <tr>
-                  {plot.table.headings.map((heading) => (
-                    <th key={heading} scope="col" className="p-2">
+                  {plot.table.headings.map((heading, index) => (
+                    <th key={index} scope="col" className="p-2">
                       {heading}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {plot.table.rows.map(([setting, ...values]) => (
-                  <tr key={setting}>
+                {plot.table.rows.map(([setting, ...values], index) => (
+                  <tr key={index}>
                     <th scope="row" className="p-2 font-normal">
                       {setting}
                     </th>
-                    {values.map((value, index) => (
-                      <td key={plot.table?.headings[index + 1]} className="p-2">
+                    {values.map((value, column) => (
+                      <td key={column} className="p-2">
                         {value}
                       </td>
                     ))}

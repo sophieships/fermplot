@@ -20,9 +20,12 @@ function comparisonLabel({ factor, target }: Equivalence) {
   return `${factor ?? 'Unavailable factor'} ${targetDirection(target)}`;
 }
 
-function verdict({ result }: Equivalence) {
+function verdict({ result }: Equivalence, testLevel: number) {
   if (!result) return 'Contrast unavailable in this fit';
   if (result.verdict === 'equivalent') return 'Equivalent';
+  if (result.p_value < testLevel) {
+    return 'Not shown equivalent · The interval must be strictly inside the margin.';
+  }
   return `Not shown equivalent${onMargin(result) ? ' · On the margin at recorded precision' : ''}`;
 }
 
@@ -55,7 +58,7 @@ export function ComparisonEquivalence({
     <div key={equivalenceTargetKey(entry.target)}>
       {(entries.length > 1 || entry.target.level !== effect.level) &&
         `${targetDirection(entry.target)} · `}
-      {verdict(entry)} {entry.after_results && <Declaration afterResults />}
+      {verdict(entry, fit.test_level)} {entry.after_results && <Declaration afterResults />}
     </div>
   ));
 }
@@ -66,7 +69,11 @@ function comparisonKey({ target }: Equivalence) {
 
 export function EquivalenceScorecard({ responses }: { responses: ResponseEffects[] }) {
   const [selected, setSelected] = useState('');
-  const entries = responses.flatMap(({ fit }) => (fit && !('kind' in fit) ? fit.equivalence : []));
+  const entries = responses.flatMap(({ fit }) =>
+    fit && !('kind' in fit)
+      ? fit.equivalence.map((entry) => ({ ...entry, testLevel: fit.test_level }))
+      : []
+  );
   if (!entries.length) return null;
   const comparisons = new Map(entries.map((item) => [comparisonKey(item), comparisonLabel(item)]));
   const key = comparisons.has(selected) ? selected : comparisonKey(entries[0]);
@@ -145,7 +152,7 @@ export function EquivalenceScorecard({ responses }: { responses: ResponseEffects
                   <td className="px-3 py-2">
                     {entry ? (
                       <>
-                        <div>{verdict(entry)}</div>
+                        <div>{verdict(entry, entry.testLevel)}</div>
                         <Declaration afterResults={entry.after_results} />
                       </>
                     ) : response.fit && !('kind' in response.fit) ? (
@@ -208,7 +215,7 @@ export function EquivalenceResults({ fit, unit }: { fit: EffectsFit; unit?: stri
                 )}
                 <div>
                   <dt className="text-muted-foreground text-xs">Verdict</dt>
-                  <dd>{verdict(entry)}</dd>
+                  <dd>{verdict(entry, fit.test_level)}</dd>
                 </div>
               </dl>
             </li>

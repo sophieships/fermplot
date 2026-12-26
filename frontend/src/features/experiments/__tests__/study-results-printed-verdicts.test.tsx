@@ -179,8 +179,8 @@ it('prints an estimate inside every bound the candidate table shows for it', asy
     'cell'
   );
   expect(within(forecast).getByText('10.0004 g/L')).toBeVisible();
-  expect(within(forecast).getByText('10.0002 to 10.0006 g/L')).toBeVisible();
-  expect(judged).toHaveTextContent('pass10.0002 to 10.0006 g/L');
+  expect(within(forecast).getByText('10.00016 to 10.00064 g/L')).toBeVisible();
+  expect(judged).toHaveTextContent('pass10.00016 to 10.00064 g/L');
 });
 
 function confirmation(
@@ -243,6 +243,94 @@ it('prints a mean outside its prediction interval outside it', async () => {
   expect(section.getByText('6.407 to 12.257 g/L')).toBeVisible();
 });
 
+it('prints a grouped mean between the runs it averages', async () => {
+  const limit = { lower: 5, upper: null, verdict: 'pass' as const };
+  const group = confirmation(10.002, [10.0019, 11.0021], true, limit);
+  const [first] = group.runs;
+  const panel = await renderFit((fit) => {
+    fit.confirmations = [
+      {
+        ...group,
+        m: 2,
+        runs: [
+          { ...first, run_name: 'Low run', value: 10.001 },
+          {
+            ...first,
+            run_id: '00000000-0000-4000-8000-000000000012',
+            run_name: 'High run',
+            value: 10.003,
+          },
+        ],
+      },
+    ];
+  });
+  const section = within(panel.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('Mean').nextSibling).toHaveTextContent(/^10\.002 g\/L$/);
+  expect(section.getByText('10.0019 to 11.0021 g/L')).toBeVisible();
+  expect(section.getByRole('row', { name: 'Low run 10.001 g/L pass' })).toBeVisible();
+  expect(section.getByRole('row', { name: 'High run 10.003 g/L pass' })).toBeVisible();
+});
+
+it('prints a forecast on its side of the limit when censoring leaves no interval', async () => {
+  const limit = { lower: null, upper: 40, verdict: 'pass' as const };
+  const group = confirmation(38, [1, 2], true, limit);
+  const panel = await renderFit((fit) => {
+    fit.confirmations = [
+      {
+        ...group,
+        prediction: { ...group.prediction!, estimate: 39.9996, interval: null },
+        mean: null,
+        inside: null,
+      },
+    ];
+  });
+  expect(panel.getByRole('columnheader', { name: 'Limit ≤ 40 g/L' })).toBeVisible();
+  expect(panel.getByText('Predicted').nextSibling).toHaveTextContent(/^39\.9996 g\/L$/);
+});
+
+it.each([
+  [1, 'Outside tested ranges or combinations: Temperature'],
+  [
+    2,
+    'Representative setting shown · At least one grouped setting is outside tested ranges or combinations: Temperature',
+  ],
+])('says which setting of %i held-out runs is outside the tested range', async (count, text) => {
+  const limit = { lower: 5, upper: null, verdict: 'pass' as const };
+  const group = confirmation(8, [7, 9], true, limit);
+  const panel = await renderFit((fit) => {
+    fit.confirmations = [
+      {
+        ...group,
+        prediction: {
+          ...group.prediction!,
+          support: {
+            status: 'outside_range',
+            leverage: 0.4,
+            max_leverage: 0.6,
+            factors: ['Temperature'],
+          },
+        },
+        m: count,
+        runs: Array.from({ length: count }, (_, index) => ({
+          ...group.runs[0],
+          run_id: `00000000-0000-4000-8000-00000000001${index}`,
+        })),
+      },
+    ];
+  });
+  expect(panel.getByText(text)).toBeVisible();
+});
+
+it('prints a cell mean inside its interval', async () => {
+  const panel = await renderFit((fit) => {
+    fit.cells[0] = { ...fit.cells[0], estimate: 10.0002, low: 10.0001, high: 10.0003 };
+  });
+  const table = within(panel.getByRole('region', { name: 'Cell means for Titer' }));
+  expect(
+    table.getByRole('row', { name: '30 0.1 10.0002 g/L 10.0001 g/L to 10.0003 g/L 4' })
+  ).toBeVisible();
+});
+
 type Equivalence = EffectsFit['equivalence'][number];
 
 it.each<
@@ -280,6 +368,26 @@ it.each<
     [0.8, 1.25],
     { estimate: 1.02, low: 0.80003, high: 1.24998, p_value: 0.0441, verdict: 'equivalent' },
     ['1.02 ×', '0.80003 to 1.24998 ×', '0.0441', 'Equivalent'],
+  ],
+  [
+    'around an estimate just inside its margin',
+    'raw',
+    [-0.49998, 0.49998],
+    {
+      estimate: 0.49996,
+      low: 0.31996,
+      high: 0.67996,
+      p_value: 0.4999,
+      verdict: 'not_shown_equivalent',
+    },
+    ['0.49996 g/L', '0.32 to 0.68 g/L', '0.4999', 'Not shown equivalent'],
+  ],
+  [
+    'around an estimate just clear of no change',
+    'log',
+    [0.8, 1.25],
+    { estimate: 1.00003, low: 0.97, high: 1.031, p_value: 0.0021, verdict: 'equivalent' },
+    ['1.00003 ×', '0.97 to 1.031 ×', '0.0021', 'Equivalent'],
   ],
   [
     'just clear of no change within a ratio margin',
@@ -325,7 +433,25 @@ it.each<
     ],
   ],
   [
-    'centred on a margin with residual error',
+    'touching the reported margin despite a p-value below the test level',
+    'raw',
+    [-0.5, 0.5],
+    {
+      estimate: 0.4,
+      low: 0.3,
+      high: 0.5,
+      p_value: 0.04999999999999999,
+      verdict: 'not_shown_equivalent',
+    },
+    [
+      '0.4 g/L',
+      '0.3 to 0.5 g/L',
+      '0.04999999999999999',
+      'Not shown equivalent · The interval must be strictly inside the margin.',
+    ],
+  ],
+  [
+    'centered on a margin with residual error',
     'raw',
     [-0.5, 0.5],
     { estimate: 0.5, low: 0.31, high: 0.69, p_value: 0.5, verdict: 'not_shown_equivalent' },
@@ -457,6 +583,33 @@ it.each([
   const row = within(table.getByRole('row', { name: /^Temperature/ }));
   const cells = row.getAllByRole('cell').map((cell) => cell.textContent);
   expect(cells.slice(1, 5)).toEqual(texts);
+});
+
+it('prints a detectable effect above the detection threshold and both above no change', async () => {
+  const panel = await renderFit((fit) => {
+    const effect = fit.effects.find((item) => item.factor === 'Temperature')!;
+    fit.effects = [
+      {
+        ...effect,
+        estimate: 1.00003,
+        low: 0.99999,
+        high: 1.00007,
+        resolution_threshold: 1.00004,
+        detectable_effect: 1.0000572,
+        resolved: false,
+      },
+    ];
+  }, 'log');
+  const table = within(panel.getByRole('region', { name: /^Effects for/ }));
+  const row = within(table.getByRole('row', { name: /^Temperature/ }));
+  const cells = row.getAllByRole('cell').map((cell) => cell.textContent);
+  expect(cells.slice(1, 6)).toEqual([
+    '×1.00003',
+    '×0.99999 to ×1.0001',
+    'Not detected',
+    '×1.00004',
+    '×1.00006',
+  ]);
 });
 
 it.each([

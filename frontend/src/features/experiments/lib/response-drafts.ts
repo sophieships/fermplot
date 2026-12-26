@@ -18,6 +18,7 @@ import {
   sameBalanceSpec,
 } from './balance-drafts';
 import type { ClosureCatalog } from './closure-drafts';
+import { compareDecimal } from './compare-decimal';
 import type { PreparedBatch } from './design-drafts';
 import {
   buildSpec,
@@ -102,26 +103,6 @@ export function namedResponseDraft(
       toleranceRule: template.tolerance_rule,
     },
   };
-}
-
-// Exact decimal order without float rounding: both sides are scaled to one integer width.
-export function compareDecimal(a: string, b: string): number {
-  const parse = (text: string) => {
-    const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(text.trim());
-    if (!match) throw new Error(`Not a decimal: ${text}`);
-    const fraction = match[3] ?? match[4] ?? '';
-    const digits = `${match[2] ?? ''}${fraction}`;
-    return { negative: match[1] === '-', digits, scale: fraction.length - Number(match[5] ?? 0) };
-  };
-  const left = parse(a);
-  const right = parse(b);
-  const scale = Math.max(left.scale, right.scale, 0);
-  const widen = (value: { negative: boolean; digits: string; scale: number }) =>
-    BigInt(value.digits || '0') *
-    BigInt(10) ** BigInt(scale - value.scale) *
-    BigInt(value.negative ? -1 : 1);
-  const difference = widen(left) - widen(right);
-  return difference === BigInt(0) ? 0 : difference < BigInt(0) ? -1 : 1;
 }
 
 function decimalField(value: string, label: string, errors: string[]): string | null {

@@ -443,14 +443,14 @@ it('keeps original predictions separate for the same setting when the current mo
 });
 
 it.each([
-  [26.468657, 27, '26.47', '27', '26.28', '33.29', '27.41'],
-  [26.999, 27, '26.999', '27', '26.28', '33.29', '27.41'],
-  [27, 27.001, '27', '27.001', '26.28', '33.29', '27.41'],
-  [26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.41'],
-  [26.9, 27.40551, '26.9', '27.40551', '26.28', '33.29', '27.41'],
+  [26.468657, 27, '26.47', '27', '26.28', '33.29', '27.41', '32.16'],
+  [26.999, 27, '26.999', '27', '26.28', '33.29', '27.41', '32.16'],
+  [27, 27.001, '27', '27.001', '26.28', '33.29', '27.41', '32.16'],
+  [26.28, 27, '26.28', '27', '26.2799', '33.2854', '27.4055', '32.1597'],
+  [26.9, 27.40551, '26.9', '27.40551', '26.28', '33.29', '27.41', '32.16'],
 ] as const)(
   'shows observation %s inside the original interval but below %s',
-  async (value, lower, observedText, minimumText, intervalStart, intervalEnd, forecastBound) => {
+  async (value, lower, observedText, minimumText, intervalStart, intervalEnd, forecastLower, forecastUpper) => {
     const original: EffectsPrediction = {
       ...result,
       prediction: {
@@ -491,7 +491,7 @@ it.each([
     );
     expect(
       dialog.getByText(
-        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound ${forecastBound} g/L · 95% upper bound 32.16 g/L`
+        `Original forecast · Pass · > ${minimumText} g/L · 95% lower bound ${forecastLower} g/L · 95% upper bound ${forecastUpper} g/L`
       )
     ).toBeVisible();
     expect(
@@ -530,7 +530,7 @@ it('prints a saved estimate and observation in order with every bound beside the
         status: 'compared',
         run_id: ids.run,
         analysis_result_id: ids.analysisResult,
-        observed: 10.00012,
+        observed: 10.00018,
         inside: true,
         meets_original_limit: true,
       }),
@@ -539,12 +539,12 @@ it('prints a saved estimate and observation in order with every bound beside the
   await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
   await userEvent.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await userEvent.click(
-    await screen.findByText('Current observation 10.00012 g/L · Inside original interval')
+    await screen.findByText('Current observation 10.00018 g/L · Inside original interval')
   );
   const dialog = screen.getByRole('dialog');
   expect(dialog).toHaveTextContent('Original prediction 10.0004 g/L');
   expect(dialog).toHaveTextContent('10.0001 to 10.0007 g/L');
-  expect(dialog).toHaveTextContent('lower bound 10.0002 g/L · 95% upper bound 10.0006 g/L');
+  expect(dialog).toHaveTextContent('lower bound 10.00016 g/L · 95% upper bound 10.00064 g/L');
 });
 
 it('refreshes the current result and verdict while keeping the original prediction', async () => {

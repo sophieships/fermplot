@@ -5,7 +5,6 @@ import {
   comparisonFormatter,
   formatMeasurement,
   formatMeasurementValue,
-  intervalComparisons,
   type MeasurementFormatter,
   NO_VALUE,
 } from '@/lib/format-measurement';
@@ -18,7 +17,7 @@ import {
   type RunsPerUnit,
   settingFactors,
 } from '../lib/effects-display';
-import { limitComparisons, predictionComparisons } from '../lib/printed-comparisons';
+import { confirmationComparisons, predictionComparisons } from '../lib/printed-comparisons';
 
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Prediction = Candidate['prediction'];
@@ -52,14 +51,14 @@ export function outsideSupport(support: Prediction['support']) {
   return support.status === 'hidden_extrapolation' || support.status === 'outside_range';
 }
 
-function supportText(support: Prediction['support']) {
+function supportText(support: Prediction['support'], groupedRuns = 1) {
   switch (support.status) {
     case 'tested':
       return 'Run design point';
     case 'untested':
       return support.message;
     case 'outside_range':
-      return `Outside tested ranges or combinations: ${support.factors?.join(', ')}`;
+      return `${groupedRuns > 1 ? 'Representative setting shown · At least one grouped setting is outside' : 'Outside'} tested ranges or combinations: ${support.factors?.join(', ')}`;
     case 'hidden_extrapolation':
       return 'Hidden extrapolation';
   }
@@ -334,14 +333,7 @@ function ConfirmationGroup({
   const count = group.units;
   const warning = comparisonWarning(group, sizes);
   const limit = group.runs[0]?.limits[0];
-  const observed = [group.mean, ...group.runs.map((run) => run.value)].filter(
-    (value) => value !== null
-  );
-  const format = comparisonFormatter([
-    ...intervalComparisons(group.mean, interval),
-    ...intervalComparisons(prediction?.estimate, interval),
-    ...limitComparisons(observed, limit),
-  ]);
+  const format = comparisonFormatter(confirmationComparisons(group));
   return (
     <div className="rounded-md border bg-card">
       <Setting fit={fit} setting={group} block={group.block} />
@@ -389,7 +381,7 @@ function ConfirmationGroup({
       {warning && <p className="px-3 pb-2 font-medium">{warning}</p>}
       {prediction && prediction.support.status !== 'tested' && (
         <p className="text-muted-foreground wrap-anywhere px-3 pb-2 text-xs">
-          {supportText(prediction.support)}
+          {supportText(prediction.support, group.runs.length)}
         </p>
       )}
       <div className="overflow-x-auto">

@@ -9,13 +9,13 @@ import type {
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement } from '@/lib/format-measurement';
+import { compareDecimal } from '../lib/compare-decimal';
 import {
   fittedRunsPerUnit,
   predictionTarget,
   settingFactors,
   unitSizeText,
 } from '../lib/effects-display';
-import { compareDecimal } from '../lib/response-drafts';
 
 export function equipmentRequest(
   data: FormData,

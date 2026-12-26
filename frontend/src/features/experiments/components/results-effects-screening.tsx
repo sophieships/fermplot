@@ -1,7 +1,8 @@
 import { Skeleton } from '@/components/ui/skeleton';
 import type { EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { dynamic } from '@/lib/dynamic';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { comparisonFormatter } from '@/lib/format-measurement';
+import { screeningComparisons } from '../lib/printed-comparisons';
 
 const ScreeningPlot = dynamic(
   () => import('./results-effects-plot-panels').then((module) => module.ScreeningPlot),
@@ -9,6 +10,7 @@ const ScreeningPlot = dynamic(
 );
 
 export function ScreeningResults({ fit, unit }: { fit: EffectsScreeningFit; unit?: string }) {
+  const format = comparisonFormatter(screeningComparisons(fit));
   return (
     <>
       <h4 className="text-sm font-medium">Exploratory: noise estimated from the effects</h4>
@@ -34,9 +36,7 @@ export function ScreeningResults({ fit, unit }: { fit: EffectsScreeningFit; unit
                   {effect.term}
                 </th>
                 <td className="px-3 py-2 font-mono whitespace-nowrap tabular-nums">
-                  {fit.scale === 'log'
-                    ? `×${formatMeasurementValue(effect.effect)}`
-                    : formatMeasurement(effect.effect, unit)}
+                  {fit.scale === 'log' ? `×${format(effect.effect)}` : format(effect.effect, unit)}
                 </td>
                 <td className="px-3 py-2">{effect.beyond_me ? 'Yes' : 'No'}</td>
               </tr>

@@ -1,13 +1,16 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
-import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
+import type { EffectsScreeningFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
+import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
+import { ScreeningResults } from '../components/results-effects-screening';
+import { type EffectsPlot, halfNormalPlot, interactionPlots } from '../lib/effects-plot-option';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
@@ -301,6 +304,88 @@ it('tells 25 settings within two parts in 10¹¹ apart and lists the plotted num
   expect(first).toHaveTextContent(/^10\.0001$/);
   expect(others.at(-1)).not.toHaveTextContent(/^10\.0001$/);
 });
+
+it('lists every setting of a grid that repeats coordinates', async () => {
+  const error = vi.spyOn(console, 'error');
+  const effects = plottedResponses();
+  const settings = Array.from({ length: 25 }, (_, index) => 1 + (2e-15 * index) / 24);
+  effects.responses[0].fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [settings, settings.slice(0, 2)],
+    estimates: Array.from({ length: 50 }, (_, index) => index),
+  };
+  await renderAt('/', <EffectsView effects={effects} />);
+  await chart('Fitted response surface');
+  await userEvent.click(panel('Titer').getByText(/^Plot data/));
+  const table = within(panel('Titer').getByRole('table', { name: /^Heatmap of fitted Titer/ }));
+  const [, ...headings] = table.getAllByRole('columnheader').map((cell) => cell.textContent);
+  expect(headings).toEqual(settings.map(String));
+  expect(new Set(headings).size).toBe(10);
+  expect(table.getAllByRole('row')).toHaveLength(3);
+  expect(error.mock.calls.flat().join()).not.toContain('same key');
+});
+
+function hover({ option }: EffectsPlot, index = 0) {
+  const formatter = [option.series].flat()[0]?.tooltip?.formatter;
+  if (typeof formatter !== 'function') throw new Error('Expected hover text');
+  return formatter({ dataIndex: index } as never, '');
+}
+
+it('prints an interaction mean inside its interval on hover', () => {
+  const fit = structuredClone(effectsPayload.responses[0].fit!);
+  fit.cells[0] = { ...fit.cells[0], estimate: 10.0002, low: 10.0001, high: 10.0003 };
+  const [plot] = interactionPlots(fit, 'g/L', theme);
+  expect(hover(plot)).toContain(
+    'Mean: 10.0002 g/L<br/>95% interval: 10.0001 g/L to 10.0003 g/L<br/>'
+  );
+});
+
+it.each([
+  ['raw', 10.0005, [-10.0006, 10.0004], [10.0006, 10.0004], ['-10.001', '10'], ['10.001', '10']],
+  [
+    'log',
+    1.00005,
+    [0.99994, 1.00004],
+    [1.00006, 1.00004],
+    ['×0.9999', '×1.00004'],
+    ['1.0001', '1.00004'],
+  ],
+] as const)(
+  'prints %s screening effects on their side of the margin of error',
+  async (scale, me, effects, magnitudes, texts, hovers) => {
+    const fit: EffectsScreeningFit = {
+      kind: 'exploratory',
+      model_version: 15,
+      model: 'main_effects',
+      scale,
+      test_level: 0.05,
+      residual_df: 0,
+      effect_count: 2,
+      pseudo_df: 2 / 3,
+      pse: me,
+      me,
+      sme: 20,
+      omitted_interactions: [],
+      effects: effects.map((effect, index) => ({
+        term: index ? 'Feed' : 'Temperature',
+        effect,
+        abs_effect: magnitudes[index],
+        plotting_position: 1.8 - index,
+        beyond_me: !index,
+        beyond_sme: false,
+      })),
+    };
+    render(<ScreeningResults fit={fit} />);
+    expect(await screen.findByRole('img')).toBeVisible();
+    for (const [index, verdict] of ['Temperature Yes', 'Feed No'].entries()) {
+      const [term, beyond] = verdict.split(' ');
+      expect(screen.getByRole('row', { name: `${term} ${texts[index]} ${beyond}` })).toBeVisible();
+      expect(hover(halfNormalPlot(fit, undefined, theme), index)).toMatch(
+        new RegExp(`: ${hovers[index]}( |$)`)
+      );
+    }
+  }
+);
 
 it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {
   await renderAt('/', <EffectsView effects={effectsPayload} />);

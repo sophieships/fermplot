@@ -6,7 +6,15 @@ import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { RetainedBalanceResultSchema } from '@/lib/validation/retained-response-result.schema';
 import { MatrixTable } from '../components/results-matrix';
 import { emptyMatrixSelection } from '../hooks/use-study-results';
-import { balanceResult, cell, ids, run, study, withBalance } from './study-results-fixtures';
+import {
+  balanceResult,
+  cell,
+  ids,
+  run,
+  scalarResult,
+  study,
+  withBalance,
+} from './study-results-fixtures';
 
 it.each([
   [null, 'Sample share unavailable'],
@@ -38,6 +46,40 @@ it.each([
     })
   );
   expect(display.text).toBe(text);
+});
+
+it.each([
+  [0, ['39.9996', '40']],
+  [1, ['40', '39.9996']],
+])('prints values below the filter on column %i below it', (filtered, texts) => {
+  const snapshot = withBalance(study());
+  const value = 39.9996;
+  const cells = [
+    cell({ scalar: { ...scalarResult(), value } }),
+    cell({
+      response_id: snapshot.responses[1].id,
+      method: 'yield:v1',
+      evidence: null,
+      scalar: balanceResult({ value }),
+    }),
+  ];
+  render(
+    <MatrixTable
+      study={{ ...snapshot, rows: [run({ cells })] }}
+      selection={{
+        ...emptyMatrixSelection(50),
+        valueFilter: {
+          kind: 'response',
+          response_id: snapshot.responses[filtered].id,
+          operator: 'lt',
+          value: '40.0',
+        },
+      }}
+    />
+  );
+  const row = within(screen.getByRole('row', { name: /Run A/ }));
+  const shown = row.getAllByText(/^(39\.9996|40) /).map((item) => item.textContent?.split(' ')[0]);
+  expect(shown).toEqual(texts);
 });
 
 it('reads point values, ranges and partial coverage alongside a frozen scalar result', () => {

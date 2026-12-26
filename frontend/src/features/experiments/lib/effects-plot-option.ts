@@ -15,6 +15,7 @@ import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
 import { factorLevels, settingFactors } from './effects-display';
 import { coincidentPointOffset, plotExtent } from './factor-plot';
+import { intervalFormatter, orderComparisons, screeningComparisons } from './printed-comparisons';
 
 const PREDICTED = 'Predicted, not run';
 const CENTER = 'Center point';
@@ -128,15 +129,9 @@ function tooltip(lines: string[]) {
   return lines.map(escapeHtml).join('<br/>');
 }
 
-/** One precision for a grid axis, enough to tell each setting from the next. */
+/** One precision for a grid axis, enough to tell every different setting apart. */
 function gridFormatter(values: readonly number[]) {
-  return comparisonFormatter([
-    {
-      values,
-      compare: (...settings) =>
-        Math.min(...settings.slice(1).map((value, index) => Math.sign(value - settings[index]))),
-    },
-  ]);
+  return comparisonFormatter(orderComparisons(values));
 }
 
 /** One precision for a whole surface, enough to tell its lowest value from its highest. */
@@ -277,6 +272,7 @@ export function halfNormalPlot(
     { label: 'Margin of error', value: fit.me, color: theme.series[1] },
     { label: 'Simultaneous margin of error', value: fit.sme, color: theme.series[2] },
   ];
+  const format = comparisonFormatter(screeningComparisons(fit));
   const series: ScatterSeriesOption = {
     type: 'scatter',
     symbolSize: 9,
@@ -297,7 +293,7 @@ export function halfNormalPlot(
     tooltip: {
       formatter: (params) => {
         const effect = fit.effects[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
-        return tooltip([effect.term, `${vertical}: ${formatMeasurementValue(effect.abs_effect)}`]);
+        return tooltip([effect.term, `${vertical}: ${format(effect.abs_effect)}`]);
       },
     },
   };
@@ -430,15 +426,14 @@ function meanSeries(
     tooltip: {
       formatter: (params) => {
         const point = group.points[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
+        const format = intervalFormatter(point);
         return tooltip([
           group.name,
           `${axis.label}: ${point.x}`,
-          `Mean: ${formatMeasurement(point.estimate, unit)}`,
+          `Mean: ${format(point.estimate, unit)}`,
           ...(point.low == null || point.high == null
             ? []
-            : [
-                `${intervalLabel}: ${formatMeasurement(point.low, unit)} to ${formatMeasurement(point.high, unit)}`,
-              ]),
+            : [`${intervalLabel}: ${format(point.low, unit)} to ${format(point.high, unit)}`]),
           ...('run' in point
             ? [predicted(point) ? PREDICTED : countLabel(point.units, 'fitted unit')]
             : []),
