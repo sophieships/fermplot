@@ -97,6 +97,9 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
         ("backend/app/services/balance/kernel/rate_weights.py", True),
         ("backend/app/services/balance/kernel/reading.py", True),
         ("backend/app/services/balance/kernel/vessel.py", True),
+        ("backend/app/services/balance/kernel/__init__.py", True),
+        ("backend/app/services/balance/kernel/specific_rates.py", True),
+        ("backend/app/services/balance/kernel/balance_results.py", True),
         ("backend/.python-version", True),
         ("backend/uv.lock", True),
         (".github/actions/toolchain/action.yml", True),
@@ -118,11 +121,13 @@ def test_only_changes_that_can_affect_the_support_proof_select_it(path, proof):
 
 @pytest.fixture
 def replay_tree(tmp_path, monkeypatch):
-    """Lay out a proof whose second driver reaches a schema through one application module."""
+    """Reach a third import, a relative import and a cycle through a package initializer."""
     sources = {
         "verification/support/replay.py": "from app.services import engine\n",
         "verification/support/replay_other.py": "from app.services.planner import Plan\n",
         "backend/app/services/engine.py": "",
+        "backend/app/services/__init__.py": "from . import constants\n",
+        "backend/app/services/constants.py": "import app.services\n",
         "backend/app/services/planner.py": "from app.schemas.plans import Plan\n",
         "backend/app/schemas/plans.py": "from app.schemas.boards import Board\n",
         "backend/app/schemas/boards.py": "",
@@ -130,6 +135,7 @@ def replay_tree(tmp_path, monkeypatch):
     for path, source in sources.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(source)
+    monkeypatch.setattr(sys.modules["backend_import_graph"], "BACKEND", tmp_path / "backend")
     monkeypatch.setattr(ci_changed, "REPO_ROOT", tmp_path)
     return tmp_path
 
@@ -140,11 +146,14 @@ def replay_tree(tmp_path, monkeypatch):
         ("backend/app/services/engine.py", True),
         ("backend/app/services/planner.py", True),
         ("backend/app/schemas/plans.py", True),
-        ("backend/app/schemas/boards.py", False),
+        ("backend/app/schemas/boards.py", True),
+        ("backend/app/services/__init__.py", True),
+        ("backend/app/services/constants.py", True),
+        ("backend/app/services/unrelated.py", False),
     ],
 )
 @pytest.mark.usefixtures("replay_tree")
-def test_every_replay_driver_selects_the_proof_through_two_imports(path, proof):
+def test_replays_follow_imports_through_packages_and_cycles(path, proof):
     lanes, _ = ci_changed.classify_paths([path])
 
     assert lanes.support_proof == proof

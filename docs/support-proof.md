@@ -20,9 +20,9 @@ reminder when the diff selects the proof.
 
 The `Support proof (Lean)` job runs on pull requests and merge trains that change one of
 its inputs. `SUPPORT_PROOF_INPUTS` in `scripts/ci_changed.py` lists the proof, the
-toolchain and the backend dependencies. The other inputs are the application files that
-a replay driver imports and the files that those import, so a new driver needs no change
-to the list. Add an input to the list if a replay runs code that is further away. The
+toolchain and the backend dependencies. The selector follows static Python imports from every
+replay driver through backend modules and package initializers. List data files and
+dynamic imports explicitly. If it cannot read a dependency, it selects the proof. The
 job also runs when CI selects every lane, for example on main or for a change to the gate.
 
 `CI success` fails if a selected proof does not pass or the selection is missing.

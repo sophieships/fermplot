@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import os
 import re
@@ -14,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from backend_import_graph import imported_modules
+from backend_import_graph import module_name, source_closure
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth", "support_proof")
@@ -137,32 +136,19 @@ SUPPORT_PROOF_INPUTS = (
 
 
 def selects_support_proof(paths: list[str]) -> bool:
-    """Return whether a diff can change the support proof, failing open on unreadable imports.
-
-    Its replay drivers run code in the files that they import and that those files import.
-    Following every import instead reaches many schemas that no replay uses.
-    """
+    """Select the proof on transitive replay inputs or when imports cannot be resolved."""
     if any(path.startswith(SUPPORT_PROOF_INPUTS) for path in paths):
         return True
-    changed = {REPO_ROOT / path for path in paths if path.startswith("backend/app/")}
-    sources = set((REPO_ROOT / SUPPORT_PROOF).glob("*.py")) if changed else set()
-    for _ in range(2):
-        try:
-            names = {
-                name
-                for source in sources
-                for name in imported_modules(source, ast.parse(source.read_text(), str(source)))
-            }
-        except (SyntaxError, ValueError) as error:
-            print(
-                f"Cannot read the support proof's imports; selecting it: {error}", file=sys.stderr
-            )
-            return True
-        files = {REPO_ROOT / "backend" / f"{name.replace('.', '/')}.py" for name in names}
-        if files & changed:
-            return True
-        sources = {file for file in files if file.is_file()}
-    return False
+    changed = {
+        name
+        for path in paths
+        if path.startswith("backend/") and (name := module_name(REPO_ROOT / path))
+    }
+    try:
+        return bool(changed and changed.intersection(source_closure(REPO_ROOT / SUPPORT_PROOF)))
+    except (ImportError, OSError, SyntaxError, ValueError) as error:
+        print(f"Cannot read the support proof's imports; selecting it: {error}", file=sys.stderr)
+        return True
 
 
 # What a scientific-regression case reads besides application code; the code that can
