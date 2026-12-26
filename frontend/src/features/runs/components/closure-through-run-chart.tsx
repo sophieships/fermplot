@@ -5,9 +5,9 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { EChart } from '@/components/charts/echart';
 import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import { formatMeasurement, formatTickValue } from '@/lib/format-measurement';
 import { reasonLabel } from '@/lib/results-display';
-import type { ClosureEndpoint } from '../lib/closure-result';
+import { type ClosureEndpoint, formatClosureRatio } from '../lib/closure-result';
 
 echarts.use([LineChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 
@@ -32,7 +32,7 @@ export function ClosureThroughRunChart({
       const input = refusalInputLabel(totals);
       return `${reasonLabel(totals.reason)}${input ? ` for ${input}` : ''}`;
     }
-    return totals.closure_withheld ? 'Ratio withheld' : formatMeasurement(totals.closure, unit);
+    return totals.closure_withheld ? 'Ratio withheld' : formatClosureRatio(totals.closure, unit);
   });
   return (
     <figure>
@@ -51,7 +51,7 @@ export function ClosureThroughRunChart({
               ...baseValueAxis(),
               axisLabel: {
                 color: theme.foreground,
-                formatter: (value: number) => formatMeasurement(value, 'h'),
+                formatter: (value: number) => `${formatTickValue(value)} h`,
               },
             },
             yAxis: {
@@ -61,7 +61,10 @@ export function ClosureThroughRunChart({
               nameTextStyle: { color: theme.foreground },
               min: ({ min }: { min: number }) => (min >= 1 ? 0.95 : null),
               max: ({ max }: { max: number }) => (max <= 1 ? 1.05 : null),
-              axisLabel: { color: theme.foreground, formatter: formatMeasurementValue },
+              axisLabel: {
+                color: theme.foreground,
+                formatter: (value: number) => formatTickValue(value),
+              },
               splitLine: { lineStyle: { color: theme.grid } },
             },
             tooltip: {
