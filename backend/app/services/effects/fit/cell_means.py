@@ -36,7 +36,7 @@ def _fitted_grid(
         CellMean(
             levels,
             counts[levels],
-            *fit.interval(design.row(dict(zip(variables, levels, strict=True)))),
+            *fit.marginal_interval(design, dict(zip(variables, levels, strict=True))),
         )
         for levels in product(*(design.levels[i - design.offset] for i in variables))
     )

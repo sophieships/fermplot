@@ -28,6 +28,7 @@ from app.services.effects.fit.predictions import (
     fitted_grid,
     unit_size_range,
 )
+from app.services.effects.fit.recorded import reported_mean
 from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 
@@ -59,6 +60,7 @@ __all__ = [
     "named_prediction",
     "refusal_payload",
     "report_candidates",
+    "reported_mean",
     "search_equipment_grid",
     "searched_limit_ids",
     "setting_values",

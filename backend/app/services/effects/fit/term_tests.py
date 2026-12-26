@@ -1,11 +1,14 @@
 """Type II tests of the terms in an Effects model."""
 
 import math
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 
 from app.core.study_levels import FactorStratum
 from app.services.effects.fit.design import EffectsDesign
+from app.services.effects.fit.margins import exact_level_sum
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.refinement import UnrepresentableSum
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,3 +72,37 @@ def term_tests(
             )
         )
     return tuple(tests)
+
+
+def align_with_contrasts(
+    design: EffectsDesign,
+    fit: EffectsOLS,
+    tests: Sequence[TermTest],
+    contrast_fit: Callable[[str | None], EffectsOLS] | None = None,
+) -> tuple[TermTest, ...]:
+    """Make a balanced term without error zero exactly when all its levels tie.
+
+    Any change is detected there, but the numerical zero of a projection grows with the
+    replicate count and with other readings. The marginal means decide instead.
+
+    Raises:
+        UnrepresentableSum: a change is too small for its mean square.
+    """
+    aligned = []
+    for term, test in zip(design.terms, tests, strict=True):
+        if test.exact and len(term) == 1:
+            error = contrast_fit(design.factor(term[0])) if contrast_fit is not None else fit
+            between = exact_level_sum(design, fit, error, term[0])
+            if between is not None and bool(between) != bool(test.sum_of_squares):
+                total = float(between)
+                if between and total / test.numerator_df == 0:
+                    raise UnrepresentableSum
+                test = replace(
+                    test,
+                    sum_of_squares=total,
+                    f_statistic=math.inf if between else 0.0,
+                    p_value=0.0 if between else 1.0,
+                    resolved=bool(between),
+                )
+        aligned.append(test)
+    return tuple(aligned)

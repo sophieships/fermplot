@@ -1,4 +1,4 @@
-"""Analysis-scale unit means before rounding at the reporting origin."""
+"""Unit means and conversions between the analysis and reporting scales."""
 
 import math
 from collections.abc import Sequence
@@ -97,6 +97,22 @@ class ReadingMeans:
             for group in self.groups
         ]
 
+    @cached_property
+    def resolved(self) -> list[Fraction]:
+        """Preserve the binary reading when its last decimal digit is unresolved."""
+        return [
+            _decimal_mean(
+                [
+                    Decimal(str(float(v)))
+                    if Decimal(math.ulp(v)) <= _last_place(v)
+                    else Decimal.from_float(float(v))
+                    for v in group
+                ],
+                log_scale=self.log_scale,
+            )
+            for group in self.groups
+        ]
+
 
 class UnitMeans(ReadingMeans):
     """Keep the low part of each centered observation for residual refinement."""
@@ -180,21 +196,17 @@ def _project(values: list[Fraction], rows: np.ndarray, whole: bool) -> list[Frac
     return out
 
 
-class StratumMeans:
+class StratumMeans(ReadingMeans):
     """Plot means or within-plot deviations computed before the two scales mix."""
 
     def __init__(
         self, means: UnitMeans | None, y: np.ndarray, rows: np.ndarray, *, whole: bool
     ) -> None:
-        if means is not None and means.log_scale:
-            self.represented = [round(v, 40) for v in _project(means.log_means, rows, whole)]
-        else:
-            source = means.represented if means is not None else [Fraction(v) for v in y.tolist()]
-            self.represented = _project(source, rows, whole)
-        self.recorded = self.represented
+        units = means or ReadingMeans([[v] for v in y.tolist()], log_scale=False)
+        super().__init__(units.groups, log_scale=units.log_scale)
+        self._units, self._rows, self._whole = units, rows, whole
         self.conversion = None
         if means is not None and means.conversion is not None:
-            self.recorded = _project(means.recorded, rows, whole)
             self.conversion = np.array(
                 [float(d - b) for d, b in zip(self.recorded, self.represented, strict=True)]
             )
@@ -203,3 +215,17 @@ class StratumMeans:
         self.centered, self.low = centered_parts(self.represented, reference)
         ordered = sorted(set(self.represented))
         self.spacing = min((float(b - a) for a, b in pairwise(ordered)), default=math.inf)
+
+    @cached_property
+    def represented(self) -> list[Fraction]:
+        if self.log_scale:
+            return [round(v, 40) for v in _project(self._units.log_means, self._rows, self._whole)]
+        return _project(self._units.represented, self._rows, self._whole)
+
+    @cached_property
+    def recorded(self) -> list[Fraction]:
+        return _project(self._units.recorded, self._rows, self._whole)
+
+    @cached_property
+    def resolved(self) -> list[Fraction]:
+        return _project(self._units.resolved, self._rows, self._whole)

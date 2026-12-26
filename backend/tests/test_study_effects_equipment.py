@@ -12,6 +12,7 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects_equipment import EquipmentInputError, EquipmentValue
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.equipment import check_equipment_setting
+from app.services.effects.fit.equipment_bounds import PredictionSurface
 from app.services.effects.fit.model import fit_study_effects
 from app.services.effects.fit.optimum import ResponseConstraint, search_optima
 from app.services.effects.fit.predictions import EffectsPredictor, limit_verdict
@@ -201,6 +202,15 @@ def test_box_within_the_row_zero_threshold_keeps_the_prediction_width():
     witness = outside["tolerance"]["counterexample"]
     assert witness is not None and witness["natural"] == {"A": "0.000000000002"}
     assert witness["estimate"] > 1.9e-12
+
+
+def test_a_box_cannot_pass_contact_near_the_numerical_zero_threshold():
+    """At √3 × 10⁻¹², one correction can move the fitted line across the zero threshold."""
+    response = _noisy_curve(lambda x: x)
+    x = 1.73196e-12
+    lower = response.predict({"A": x})["one_sided"][0]
+    surface = PredictionSurface(response, _limit(response, lower=lower))
+    assert not surface.passes(None, ((x - 1e-18, x + 1e-18),))
 
 
 def test_sub_ulp_range_violation_has_a_physical_witness_even_at_the_same_code():

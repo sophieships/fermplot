@@ -94,7 +94,7 @@ def vector_norm(values: np.ndarray) -> float:
     return norm
 
 
-class UnrepresentableSum(ArithmeticError):
+class UnrepresentableSum(OverflowError):
     """A projection, coefficient, sum of squares or mean square is outside binary64 range."""
 
 

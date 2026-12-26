@@ -5,7 +5,6 @@ from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from statistics import mean
 from typing import Literal
 from uuid import UUID
 
@@ -22,7 +21,13 @@ from app.schemas.study_effects_confirmations import (
     EffectsConfirmationPrediction,
     EffectsConfirmationRun,
 )
-from app.services.effects.fit import TOLERANCE, EffectsPredictor, coded_value, unit_size_range
+from app.services.effects.fit import (
+    TOLERANCE,
+    EffectsPredictor,
+    coded_value,
+    reported_mean,
+    unit_size_range,
+)
 from app.services.effects.retained.prepared_design import (
     EffectsRunSetting,
     PreparedEffectsDesign,
@@ -176,7 +181,7 @@ def _prediction(
     try:
         with np.errstate(over="raise", invalid="raise"):
             evaluated = predictor.evaluate(coded, block=block)
-            estimate = predictor.fit.back(evaluated.estimate)
+            estimate = evaluated.reported
     except (FloatingPointError, OverflowError):
         return None, reason or "prediction_out_of_bounds"
     if not math.isfinite(estimate):
@@ -248,15 +253,9 @@ def _comparison(
         reason = "no_current_values"
     observed = None
     if reason is None:
-        if not predictor.fit.log_scale:
-            observed = mean(map(mean, units))
-        elif all(value > 0 for row in units for value in row):
-            # A log round trip can move a repeated observation across an inclusive endpoint.
-            observed = (
-                units[0][0]
-                if all(value == units[0][0] for row in units for value in row)
-                else math.exp(mean(mean(map(math.log, row)) for row in units))
-            )
+        log_scale = predictor.fit.log_scale
+        if not log_scale or all(value > 0 for row in units for value in row):
+            observed = reported_mean(units, log_scale=log_scale)
     prediction = None
     if not predictor.has_execution_block(block):
         reason = reason or "execution_block_not_fitted"

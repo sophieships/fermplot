@@ -4,6 +4,7 @@ import math
 from collections import deque
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation, localcontext
+from fractions import Fraction
 from itertools import islice, product
 from operator import itemgetter
 
@@ -28,6 +29,7 @@ from app.schemas.study_effects_equipment import (
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
 from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
+from app.services.effects.fit.ols_prediction import rounded_prediction
 from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.predictions import EffectsPredictor, SettingPrediction, limit_verdict
 
@@ -70,15 +72,28 @@ def _replay(
     if not all(map(math.isfinite, values)):
         return False
 
-    mean, low, high = fit.report_interval(row, fit.critical * error)
+    widths = (fit.critical * error, fit.critical * radius, predictor.one_sided_critical * radius)
+    weights, exact = row.tolist(), fit.errorless
+    mean = exact.reported(weights) if exact is not None and exact.covers(weights) else None
+    if mean is not None:
+        confidence = paired = single = [mean, mean]
+    elif (center := predictor.precision.center(fixed, row)[1]) is not None:
+        mean = rounded_prediction(fit, center)
+        confidence, paired, single = (
+            [rounded_prediction(fit, center - width), rounded_prediction(fit, center + width)]
+            for width in map(Fraction, widths)
+        )
+    else:
+        (mean, *confidence), (_, *paired), (_, *single) = (
+            fit.report_interval(row, width) for width in widths
+        )
     return (
         prediction["runs"] == 1
         and prediction["block"] == block
         and prediction["estimate"] == mean
-        and prediction["confidence"] == (low, high)
-        and prediction["prediction"] == fit.report_interval(row, fit.critical * radius)[1:]
-        and prediction["one_sided"]
-        == fit.report_interval(row, predictor.one_sided_critical * radius)[1:]
+        and prediction["confidence"] == tuple(confidence)
+        and prediction["prediction"] == tuple(paired)
+        and prediction["one_sided"] == tuple(single)
         and support == predictor.region.support(tuple(coded.values()), leverage, block=block)
     )
 

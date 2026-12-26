@@ -54,10 +54,10 @@ def test_robust_search_recovers_a_different_setting_when_the_best_center_fails()
 
 def test_better_unresolved_box_keeps_a_bound_on_the_best_robust_setting():
     primary = _curve(lambda x: 5 + x - x * x)
-    limited = _curve(lambda x: math.exp(3 + x), scale="log")
+    limited = _curve(lambda x: 5 - (x - 0.3) ** 2)
     endpoint = limited.predict({"A": 0.2})["one_sided"][1]
     limit = _limit(limited, upper=math.nextafter(endpoint, math.inf))
-    axes = {"A": EquipmentAxis(low="30.1", high="33.7", step="0.3", half_width="0.5")}
+    axes = {"A": EquipmentAxis(low="30.1", high="32.2", step="0.3", half_width="0.5")}
     result = search_equipment_grid(primary, [limit], axes, objective=MAX)
     assert result["pointwise_status"] == "optimal"
     assert result["robust_status"] == "budget_exhausted"

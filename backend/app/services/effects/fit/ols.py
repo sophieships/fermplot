@@ -1,20 +1,21 @@
 """Least-squares inference for Effects on the selected model's columns."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from functools import cached_property
 
 import numpy as np
-from scipy import optimize, stats
+from scipy import stats
 
-from app.services.effects.fit.design import binary_weights
+from app.services.effects.fit.design import EffectsDesign, Level, binary_weights
 from app.services.effects.fit.measurements import (
     StratumMeans,
     UnitMeans,
     reported_exp,
     response_origin,
 )
+from app.services.effects.fit.recorded import LOG_ROUNDING, RepresentedFit
 from app.services.effects.fit.refined_tests import RefinedTest
 from app.services.effects.fit.refinement import (
     ROUNDING,
@@ -27,7 +28,7 @@ from app.services.effects.fit.refinement import (
 )
 from app.services.effects.fit.replicate_cycles import Replicates
 from app.services.effects.fit.sum_squares import projection_squares, residual_squares
-from app.services.effects.fit.term_precision import RECHECK
+from app.services.effects.fit.term_precision import RECHECK, BoundaryTest
 
 LEVERAGE_ONE = 1e-9
 RANK_RELATIVE_TOLERANCE = 1e-12
@@ -151,10 +152,15 @@ class EffectsOLS:
         """Whether conditioning or a subnormal variance can overwhelm the decision window."""
         return self._rounding > RECHECK / 64 or 0 < self.sd < 2.0**-511
 
+    @property
+    def mean_zero_limit(self) -> float:
+        """A poorly determined coefficient can give a well-determined prediction."""
+        return ROUNDING * math.sqrt(self.df) * self.sd if self.sd else math.inf
+
     def rounds_to_zero(self, row: np.ndarray, estimate: float) -> bool:
         """Whether only rounding separates a centered estimate from zero."""
         if row[0] != 0:
-            return bool(abs(estimate) <= abs(row) @ self._precision)
+            return abs(estimate) <= min(self.mean_zero_limit, float(abs(row) @ self._precision))
         if self.sd:
             # Errors in two coefficients can cancel in their difference. Adding up a tolerance
             # for each can exceed the standard error, and depends on the reference level.
@@ -166,20 +172,25 @@ class EffectsOLS:
         return change is not None and bool(abs(estimate + row @ change) <= threshold)
 
     @cached_property
-    def refined_coefficients(self) -> list[Fraction]:
-        """Keep every digit of the coefficients. Two binary64 parts lose a mean of 1 beside 2¹¹⁰."""
+    def _refined(self) -> tuple[list[Fraction], float]:
         parts = self._base, self._correction
-        return refine_defect(self.boundary, PrefixQR(self.x), parts, self._response_rounding)[0]
+        beta, error = refine_defect(self.boundary, PrefixQR(self.x), parts, self._response_rounding)
+        return beta, vector_norm(error)
 
-    def refined_estimate(self, row: Sequence[Fraction]) -> Fraction:
-        """Evaluate an exact row without an elimination, for systems too large to solve.
+    @property
+    def refined_coefficients(self) -> list[Fraction]:
+        return self._refined[0]
 
-        Back substitution can round away the change in each separate coefficient.
-        """
+    @property
+    def refined_residual_norm(self) -> float:
+        return self._refined[1]
+
+    def refined_estimate(self, row: Sequence[Fraction], *, check_zero: bool = True) -> Fraction:
+        """Sum the refined coefficients exactly. Test contrasts for zero after subtraction."""
         value = sum(
             (a * b for a, b in zip(row, self.refined_coefficients, strict=True) if a), Fraction()
         )
-        if self.rounds_to_zero(binary_weights(row)[0], float(value)):
+        if check_zero and self.rounds_to_zero(binary_weights(row)[0], float(value)):
             value = Fraction()
         return value + row[0] * Fraction(self.origin)
 
@@ -198,25 +209,93 @@ class EffectsOLS:
         value = self.centered_estimate(row) + float(row[0]) * self.origin
         return value, self.standard_error(row)
 
+    def recording_error(self, row: np.ndarray) -> float:
+        """Bound the error in a contrast from storing recorded decimals in binary64."""
+        weights = np.abs(self.x @ (self.r_inv @ (self.r_inv.T @ row)))
+        spacing = np.spacing(1.0 if self.log_scale else np.abs(self.y + self.origin))
+        return float(np.sum(weights * spacing))
+
+    def comparison_guard(self, row: np.ndarray) -> float:
+        """Select contrasts that need exact evaluation before a comparison."""
+        size = float(np.abs(self.y).max()) * float(
+            np.abs(row) @ np.hypot.reduce(self.r_inv, axis=1)
+        )
+        return 2.0**-20 * size + 4 * self.recording_error(row)
+
     def prediction_leverage(self, row: np.ndarray) -> float:
         """Return the leverage of a prediction row."""
         weights = row @ self.r_inv
         # BLAS dot products can overflow without triggering NumPy's error handling.
         return float(np.sum(np.square(weights)))
 
-    def interval(self, row: np.ndarray) -> tuple[float, float, float]:
-        """Return the point estimate and pointwise interval on the reported scale."""
-        return self.report_interval(row, self.critical * self.standard_error(row))
-
     def report_interval(self, row: np.ndarray, width: float) -> tuple[float, float, float]:
+        """Return a point estimate and its interval on the reported scale."""
+        return self._report(float(row[0]) * self.origin, self.centered_estimate(row), width)
+
+    def _report(self, origin: float, value: float, width: float) -> tuple[float, float, float]:
         """Add the response origin only after computing both endpoints."""
-        value = self.centered_estimate(row)
-        origin = float(row[0]) * self.origin
         return (
             self.back(origin + value),
             self.back(origin + (value - width)),
             self.back(origin + (value + width)),
         )
+
+    @property
+    def zero_variance(self) -> bool:
+        """Whether every error stratum has zero residual variance."""
+        return self.sd == 0
+
+    @cached_property
+    def represented(self) -> RepresentedFit | None:
+        """Share one exact solution of the fitted rows. It solves them only on first use."""
+        if (observations := self._response_rounding.means) is None:
+            return None
+        return RepresentedFit(self.x, observations, zero_residuals=self.zero_variance)
+
+    @property
+    def errorless(self) -> RepresentedFit | None:
+        """Return the exact means of a fit without residual variance.
+
+        If the system is too large to solve, only tested settings and their averages have one.
+        """
+        exact = self.represented
+        return exact if exact is not None and exact.zero_residuals else None
+
+    @property
+    def exact(self) -> RepresentedFit | None:
+        """Return the solution that supplies every mean of a fit without residual variance."""
+        exact = self.errorless
+        return exact if exact is not None and exact.solved else None
+
+    def _marginal_parts(
+        self, design: EffectsDesign, fixed: Mapping[int, Level]
+    ) -> tuple["EffectsOLS", list[Fraction], float]:
+        """Return the fit and the row that give a marginal mean, and its half-width."""
+        row = design.exact_row(fixed)
+        return self, row, self.critical * self.standard_error(binary_weights(row)[0])
+
+    def marginal_interval(
+        self, design: EffectsDesign, fixed: Mapping[int, Level]
+    ) -> tuple[float, float, float]:
+        """Return a reported mean and its interval, averaging the unfixed variables."""
+        fit, row, width = self._marginal_parts(design, fixed)
+        value = fit.centered_estimate(*binary_weights(row))
+        exact = self.represented
+
+        def near() -> bool:
+            return not abs(fit.origin + value) > self.comparison_guard(design.row(fixed))
+
+        if exact is not None and (not width or near()):
+            pair = exact.marginal(design, fixed)
+            if pair is not None or near():
+                center = (
+                    exact.interval_center(design, fixed, pair, width)
+                    if pair is not None
+                    else fit.refined_estimate(row)
+                )
+                low, high = center - Fraction(width), center + Fraction(width)
+                return exact.rounded(center), exact.rounded(low), exact.rounded(high)
+        return self._report(fit.origin, value, width)
 
     def standardized(self, index: int) -> float | None:
         """Return the internally standardized residual when it is defined."""
@@ -252,26 +331,8 @@ class EffectsOLS:
         """Return the residual sum of squares after deleting one observation."""
         return self.deleted_error(index)[0]
 
-    def detectable_multiplier(self, power: float, critical: float) -> float:
-        """Return the effect per standard error detected at the requested power."""
-        if critical == self.critical and power == self.test_level:
-            return 0.0
-
-        def shortfall(delta: float) -> float:
-            return (
-                float(
-                    stats.nct.sf(critical, self.df, delta) + stats.nct.sf(critical, self.df, -delta)
-                )
-                - power
-            )
-
-        upper = 1.0
-        while shortfall(upper) < 0:
-            upper *= 2
-        return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
-
     @cached_property
-    def boundary(self) -> RefinedTest:
+    def boundary(self) -> BoundaryTest:
         """Share exact normal equations across the decisions that need them."""
         return RefinedTest(self.x, self.y, self._response_rounding.means, self.df, self.rss)
 
@@ -316,6 +377,18 @@ class EffectsOLS:
             if floor_sum is not None:
                 sum_of_squares = float(floor_sum)
                 if floor_sum and sum_of_squares / len(added) == 0:
+                    raise UnrepresentableSum
+        elif error.rss == 0 and not sum_of_squares and radius > floor:
+            # The cutoff relative to a large omitted interaction can hide an exact effect.
+            hidden = self.boundary.exact_sum(reduced, added)
+            smallest = (
+                max(floor, float(LOG_ROUNDING) * math.sqrt(len(self.y)))
+                if self.log_scale
+                else floor
+            )
+            if hidden > Fraction(smallest) ** 2:
+                sum_of_squares = float(hidden)
+                if sum_of_squares / len(added) == 0:
                     raise UnrepresentableSum
         mean_error = error.rss / error.df
 

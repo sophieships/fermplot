@@ -56,8 +56,9 @@ def _projections(row: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.n
     )
 
 
-def _mean_bounds(row: np.ndarray, fit: EffectsOLS) -> Bounds:
+def _mean_bounds(row: np.ndarray, predictor: EffectsPredictor) -> Bounds:
     """Enclose the centered mean, including both outcomes of an uncertain zero test."""
+    fit = predictor.fit
     weights = fit.centered_weights
     lower, upper = _projections(row, weights[:2])
     lo = _down(float(lower[0]) + float(lower[1]))
@@ -66,9 +67,15 @@ def _mean_bounds(row: np.ndarray, fit: EffectsOLS) -> Bounds:
     absolute = np.sort(abs(row), axis=1)
     absolute[(row[:, 0] <= 0) & (row[:, 1] >= 0), 0] = 0
     smallest, largest = _projections(absolute, weights[2:])
+    if lo <= largest[0] and hi >= -largest[0]:
+        lo, hi = min(lo, 0.0), max(hi, 0.0)
+    # Refinement can move a small coefficient beyond the rounding of its two stored parts.
+    if predictor.precision.needs_refinement(absolute[:, 1], lo, hi):
+        refined_low, refined_high = _projections(row, predictor.precision.refined_weights[None, :])
+        lo, hi = min(lo, float(refined_low[0])), max(hi, float(refined_high[0]))
     if lo > largest[0] or hi < -largest[0]:
         return lo, hi
-    threshold = max(0.0, float(smallest[0]))
+    threshold = min(fit.mean_zero_limit, max(0.0, float(smallest[0])))
     return (lo if lo < -threshold else 0.0, hi if hi > threshold else 0.0)
 
 
@@ -103,15 +110,21 @@ class PredictionSurface:
         leverage = _up(norm2 + rounding * (norm2 + sys.float_info.min))
         if not leverage <= region.leverage_limit:
             return False
-        centered = _mean_bounds(row, fit)
+        centered = _mean_bounds(row, predictor)
         error = _up(_up(math.sqrt(leverage)) * fit.sd)
         radius = _up(_up(math.hypot(error, fit.sd)))
         # Even with just one active endpoint, predict() must return both intervals.
-        left, right = _endpoints(fit, centered, _up(fit.critical * radius))
+        left, right = (
+            _endpoints(fit, centered, _up(fit.critical * radius))
+            if predictor.exact is None
+            else predictor.exact.enclosure(row)
+        )
         if self.constraint is None:
             return True
         limit = self.constraint.limit
         a, b = limit.lower, limit.upper
-        if self.constraint.critical != fit.critical:
+        if predictor.exact is None and self.constraint.critical != fit.critical:
             left, right = _endpoints(fit, centered, _up(self.constraint.critical * radius))
+        if predictor.exact is None and fit.errorless is not None:
+            left, right = fit.errorless.enclose_tested(row, (left, right))
         return (a is None or left > a) and (b is None or right < b)

@@ -1,11 +1,13 @@
 """Code planned Effects levels and build model rows."""
 
+import copy
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from functools import cached_property
 from itertools import combinations, product
 
 import numpy as np
@@ -348,6 +350,78 @@ class EffectsDesign:
         a = self.exact_row({variable: level})
         b = self.exact_row({variable: reference})
         return [x - y for x, y in zip(a, b, strict=True)]
+
+    @cached_property
+    def entered_codes(self) -> dict[int, dict[str, Fraction]]:
+        """Keep the exact planned codes for checking the effect of level rounding."""
+        codes = {}
+        for variable, levels in self.codes.items():
+            coding = self.coding[self.factors[variable - self.offset]]
+            assert isinstance(coding, EffectsNumericCoding)
+            center, half_range = Fraction(coding.center), Fraction(coding.half_range)
+            codes[variable] = {
+                level: (Fraction(Decimal(level)) - center) / half_range for level in levels
+            }
+        return codes
+
+    @cached_property
+    def integer_coding(self) -> tuple[dict[int, int], dict[int, dict[str, float]]]:
+        """Scale each entered axis to integers with a common denominator."""
+        scales = {}
+        codes: dict[int, dict[str, float]] = {}
+        for variable, levels in self.entered_codes.items():
+            scale = math.lcm(*(value.denominator for value in levels.values()))
+            scales[variable] = scale
+            codes[variable] = {level: int(value * scale) for level, value in levels.items()}
+        return scales, codes
+
+    @cached_property
+    def has_rounded_terms(self) -> bool:
+        """Whether a code, square or interaction changes on the way to the fitted rows."""
+        codes = self.entered_codes
+        if codes != self.codes:
+            return True
+        for term in self.terms:
+            if len(term) != 2 or any(v not in codes for v in term):
+                continue
+            a, b = term
+            if a == b:
+                if any(x**2 != float(x) ** 2 for x in codes[a].values()):
+                    return True
+            elif any(
+                x * y != float(x) * float(y)
+                for x, y in product(codes[a].values(), codes[b].values())
+            ):
+                return True
+        return False
+
+    @cached_property
+    def unrounded(self) -> "EffectsDesign | None":
+        """Return the model on integer codes when a code or product was rounded.
+
+        A factor's integer codes are its unrounded codes times one constant. The scaled
+        columns span the same model, so they have the same fitted means.
+        """
+        if not self.has_rounded_terms:
+            return None
+        design = copy.copy(self)
+        design.codes, design._averages = self.integer_coding[1], {}
+        return design
+
+    def fitted_levels(self, row: Sequence[float]) -> dict[int, Level]:
+        """Read the modeled levels of a planned setting back from its model row."""
+        fixed: dict[int, Level] = {}
+        for index, term in enumerate(self.terms):
+            if len(term) == 1:
+                (variable,) = term
+                columns = [row[i] for i in self.columns(index)]
+                candidates = self.codes.get(variable, self.variables[variable])
+                fixed[variable] = next(
+                    level
+                    for level in candidates
+                    if list(self.basis(variable, {variable: level})) == columns
+                )
+        return fixed
 
     def _term_average(
         self, term: tuple[int, ...], fixed: Mapping[int, Level | float]

@@ -222,6 +222,14 @@ class BoundaryTest:
         squares = (self.values * self.values).sum(axis=0).tolist()
         return [Span(t - e.high, t - e.low) for t, e in zip(squares, explained, strict=True)]
 
+    @property
+    def rounded(self) -> bool:
+        """Whether the readings certainly do not fit exactly, as represented or as recorded.
+
+        A fit reported without error can then owe a small difference to the same rounding.
+        """
+        return self.residual is not None and all(self.residual)
+
     @cached_property
     def residual(self) -> list[Fraction] | None:
         """Return exact sums only when the two limits coincide on every response."""
@@ -286,6 +294,17 @@ class BoundaryTest:
             return Fraction()
         return sums[0].low / self.scale**2
 
+    def exact_sum(self, reduced: list[int], added: list[int]) -> Fraction:
+        """Return a term's sum of squares in a fit without error.
+
+        It is zero if the represented or the recorded readings give zero, if rounding can
+        explain it, or if it needs a system that is too large.
+        """
+        sums = self._added(reduced, added)
+        if sums is None or any(total.low <= 0 for total in sums) or self.rounded:
+            return Fraction()
+        return sums[0].low / self.scale**2
+
     def _contrast(self, c: np.ndarray, unit: Fraction) -> tuple[list[Span], Span]:
         """Return cᵀb for each response and its variance factor, in integer units."""
         adj, determinant = self.inverse
@@ -299,14 +318,6 @@ class BoundaryTest:
         scale = math.lcm(*(v.denominator for v in row))
         c = np.array([int(v * scale) for v in row], dtype=object) * self.widths
         return c, Fraction(1, scale * self.scale)
-
-    def fitted_change(self, row: Sequence[Fraction], *, log_scale: bool) -> float | None:
-        """Report a zero-width contrast when the entire solution interval rounds alike."""
-        c, scale = self._weights(row)
-        estimates, _ = self._contrast(c, scale)
-        with localcontext(prec=60):
-            changes = {_ratio(b * scale) if log_scale else float(b * scale) for b in estimates[0]}
-        return changes.pop() if len(changes) == 1 else None
 
     def equivalence(
         self,

@@ -43,16 +43,15 @@ from app.services.effects.fit.outliers import (
     study_outlier_test,
 )
 from app.services.effects.fit.predictions import EffectsPredictor, block_spread, unit_size_range
-from app.services.effects.fit.refinement import UnrepresentableSum
 from app.services.effects.fit.replicate_cycles import Replicates
 from app.services.effects.fit.result import Scale, StudyEffects, UnitFit, response_units
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 from app.services.effects.fit.split_plot import SplitPlotOLS
-from app.services.effects.fit.term_tests import term_tests
+from app.services.effects.fit.term_tests import align_with_contrasts, term_tests
 
-INDEPENDENT_MODEL_VERSION = 43
-STUDY_MODEL_VERSION = 41
+INDEPENDENT_MODEL_VERSION = 44
+STUDY_MODEL_VERSION = 42
 
 
 def fit_study_effects(
@@ -237,10 +236,12 @@ def fit_effects_design(
             if split_fit
             else term_tests(design, fit)
         )
-    except (UnrepresentableSum, OverflowError):
+    except OverflowError:
         return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     contrast_fit = split_fit.contrast_fit if split_fit is not None else None
 
+    exact = fit.represented
+    assert exact is not None
     try:
         comparisons_result = fitted_margins(
             design,
@@ -275,11 +276,13 @@ def fit_effects_design(
                 fit,
                 equivalence,
                 [unit.levels for unit in selection.units if not unit.center],
+                exact,
                 contrast_fit,
             )
             if equivalence
             else []
         )
+        tests = align_with_contrasts(design, fit, tests, contrast_fit)
         fit_checks, warnings = (
             _split_plot_checks()
             if split_fit
@@ -306,7 +309,7 @@ def fit_effects_design(
                 fit=fit,
             )
         )
-    except (UnrepresentableSum, OverflowError):
+    except OverflowError:
         return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     return StudyEffects(
         model_version=STUDY_MODEL_VERSION if split_fit else INDEPENDENT_MODEL_VERSION,

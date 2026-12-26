@@ -28,7 +28,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 43 and split-plot version 41 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 44 and split-plot version 42 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 If the represented unit means are all equal, an intercept fits their common difference from the origin exactly. Use that solution with zero slopes and residuals in every model containing the intercept. Compare the unit means before rounding them for reporting.
 
@@ -66,9 +66,11 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. With positive variance use the exact contrast row and refined coefficients if εκ exceeds 10⁻¹² or the sum of the absolute products in cᵀb exceeds 2⁶⁴ standard errors.
+See [Contact and ties](#contact-and-ties) for how to report exact fits.
 
-Rank each level by the exact sum of the products of its unrounded row and the coefficients. If any level needs the refined coefficients, use them for all levels. A common reference can erase a difference, and numerical ties between pairs need not be transitive.
+Evaluate each contrast as `cᵀb + cᵀδ` before rounding. For marginal means and their contrasts, split each exact weight in c into its binary64 value and the remainder, and include both. Without the remainder, a weight of one third turns canceling coefficients of 2⁵⁴ into an error of about one unit.
+
+Evaluate a marginal mean or contrast [exactly](#contact-and-ties) before any check for zero if its size is within the precision guard defined there. The size of the interval does not matter, because cancellation can also move an estimate far from its decision boundary. An exact value has no tolerance for zero. The following check applies to predictions and to systems too large to solve.
 
 With zero residual variance count a difference within `τ Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Otherwise any nonzero difference would trigger detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
 
@@ -76,17 +78,25 @@ For a balanced split plot, first project the unrounded unit means onto plot mean
 
 The balanced model space splits into these same orthogonal subspaces. Fit the projected responses separately for stratum error, term tests and marginal contrasts. Each stratum uses its own τ and the corresponding projection of e. This keeps error in one stratum from setting the precision of the other.
 
-With positive residual variance count a contrast within 10⁻¹² √ν times its own standard error of zero as numerical zero, where ν is the residual degrees of freedom. Computing the tolerance on each coefficient separately can hide a real difference when the coefficients are poorly determined. For predictions and other noncontrast rows use `10⁻¹² ‖d‖ Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` as the centered zero threshold.
+A marginal mean can depend on both strata. Average its row c over every subplot factor to get c̄. The part c̄ varies only between whole plots and c − c̄ varies only within them, so each part takes its variance from its own stratum. If c = c̄ on the unrounded codes, the mean has no within-plot error, and its estimate and degrees of freedom also come from the whole-plot stratum alone. Evaluate such a mean on c̄, because the rounded codes in c would add a small part of a large within-plot slope.
+
+Solve each stratum on its projected unit means. Use the whole-plot solution for the part between plots and the subplot solution for the part within plots. Rounding interaction products can otherwise carry a large within-plot slope into a whole-plot contrast.
+
+If one stratum has no error, take its part of a mean from the [tested settings](#contact-and-ties). The part between plots is the average of the plot means at the fixed whole-plot levels. The part within plots is the average reading at the fixed levels minus that average of plot means. If neither stratum has error, the two parts add up to the average reading at the fixed levels.
+
+With positive residual variance count a contrast within 10⁻¹² √ν times its own standard error of zero as numerical zero, where ν is the residual degrees of freedom. Computing the tolerance on each coefficient separately can hide a real difference when the coefficients are poorly determined. For predictions and other noncontrast rows use `10⁻¹² ‖d‖ Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` as the centered zero threshold. With positive variance cap this threshold at 10⁻¹² √ν times the residual standard deviation. Near a ridge the rounding bound of the coefficients alone can exceed the whole fitted slope.
 
 For each Type II test, factor the augmented model with the reduced columns first. Refine the reduced residual using that prefix and project it onto the remaining orthonormal columns. Initially set the term sum of squares to zero if the projection norm is at most 10⁻¹² times the reduced residual norm. With a zero error denominator, also apply the response floor m to the projection itself and repeat the check after adding the reduced residual of the decimal corrections. This prevents an infinite F statistic from a term below the response floor.
 
 If the response floor determines the threshold and the projection length lies within 2⁻²⁰ of it in relative terms, compare the squared lengths before rounding. On the stored rows with the represented readings, and again with the recorded readings when applicable, use the difference between the two exact explained sums of squares. Require both to exceed the squared floor. This keeps a last-bit change in the factorization from reversing the test.
 
+The limit of 10⁻¹² times the reduced residual norm can also hide a real effect beside a large omitted interaction. With a zero error denominator, compute a term that only this limit removes by the exact method below. Restore it if its represented and recorded sums of squares are both positive and its norm exceeds m. Keep zero if neither kind of reading fits the full model exactly, because the same rounding can explain the term. On the log scale also require a norm above 10⁻³⁸ times the square root of the unit count.
+
 For independent fits and split-plot strata, recheck term p-values and pointwise widths within 2⁻²⁰ relative to the decision boundary. Repeat the full term and pointwise calculations when εκ exceeds 2⁻²⁶ or the residual mean square is subnormal. With positive variance, let the radius be 10⁻¹² times the reduced residual norm. If it exceeds 2⁻²⁰ times the residual SD, recheck terms whose original projection lengths are within this radius of zero or the critical length. This covers cancellation beside a large omitted interaction. The windows select extra computation only.
 
 **Exact sums of squares.** Combine the units at each distinct model row. With nᵢ units and total Tᵢ at row xᵢ, the normal equations need only `Σ nᵢ xᵢxᵢᵀ` and `Σ Tᵢ xᵢ`, so replication adds no work. If a set of independent columns has as many distinct rows as columns, it fits the mean of each row exactly. Its explained sum of squares is then `Σ Tᵢ² / nᵢ`, without elimination and at any size. This covers the residual of every complete two-factor crossing with its interaction.
 
-Solve any other column set by fraction-free elimination. Clear the design denominators and limit distinct rows times columns to 32,768. Within that, admit up to 32 columns if their count times the longest integer in bits is at most 4,096. Admit more columns if their Gram matrix is within a budget of 150,000 bits. A term needs only its own reduced and augmented columns, not the full model. Above this limit use the following checks.
+Solve any other column set by fraction-free elimination. Clear the design denominators and limit distinct rows times columns to 32,768. Within that, admit up to 32 columns if their count times the longest integer in bits is at most 4,096. Admit more columns if their Gram matrix is within the 150,000 bits allowed for [exact means](#contact-and-ties). A term needs only its own reduced and augmented columns, not the full model. Above this limit use the following checks.
 
 **Larger systems.** Solve the integer normal equations by p-adic lifting ([Dixon 1982](https://doi.org/10.1007/BF01459082)), with at most 4,096 digits in a base near 2²⁰. Check each reconstructed fraction vector ([Monagan 2004](https://doi.org/10.1145/1005285.1005321)) against the original equations before using it.
 
@@ -109,6 +119,63 @@ Report zero pure error if every cycle sum is zero. If the decimal zero check app
 Otherwise subtract the setting means from the cycle sums and project them off the blocks. The block and setting layout alone determines the accuracy of this projection. Report RSS as the pure error when the two agree within a factor of `1 ± 10⁻¹²`. The fitted model is part of the pure-error model, so a larger pure error shows that RSS is too small. Report that pure error unchanged and withhold the lack-of-fit and curvature tests.
 
 *Reference cases.* With observations (0, 2) and (2, 4), RSS is 4, residual SD is √2, and the 95% interval for the difference is [−4.08487, 8.08487]. With observations `5 − x² ± 1` at each of −1, 0 and 1, the full quadratic has RSS 6 and residual SD √2. No one-sided upper prediction bound on the nine quarter-step settings passes an upper limit of 6. These results hold after adding 2⁴⁰ to every observation and the limit.
+
+### Contact and ties
+
+A zero-width interval can touch a limit, and two levels can have equal means. Rounding inside a binary64 solution can create or remove either equality, so a change from g/L to mg/L can reverse the answer. Round the fit once instead.
+
+Keep the fit defined above, with its binary64 model rows and represented unit means. Solve its normal equations exactly, using fraction-free elimination ([Bareiss 1968](https://doi.org/10.1090/S0025-5718-1968-0226829-0)). Average unfixed variables with exact equal weights. Round each log estimate to 40 decimal places, so that log means closer than about 10⁻⁴⁰ count as equal.
+
+**Reported value.** Use the represented mean for predictions, rankings and calibration.
+For tie and equivalence checks also solve the same rows with a second response column.
+Use the shortest round-trip decimal of a reading only when the last nonzero digit
+represents at least one binary64 step. Keep other readings at their represented values.
+
+- **Zero residual variance.** Report the represented mean in margins, cell means, the fitted grid and predictions, and as both ends of their intervals. In a split plot this applies to every mean without error in the strata that it depends on. The usual strict and inclusive comparisons then need no tolerance. A limit equal to the mean fails from either side, and a new run equal to it lies inside. A limit or reading one step away counts as different.
+- **Tested settings.** The same fit reports every residual as zero, so its mean at a tested setting is the mean of the units there. Count only the variables in the model when checking a crossing. Average fully crossed levels with equal weight, regardless of the count of units at each setting. In an incomplete crossing, project both factor margins onto their fitted rows, even if a row coincides with a tested midpoint. A fully specified tested setting keeps its observed mean.
+- **Planned values.** A planned value stands for its binary64 code in every prediction. When a candidate or stationary coordinate has the code of a fitted level, report that level's planned value. Otherwise report the nearest value at the coarsest decimal place that reproduces the code exactly. This keeps the candidate and its natural setting on the same side of a strict limit.
+- **Confirmation means.** Average new runs within units and then across units on the analysis scale. Round the represented mean once, independently of the fitted readings. A new mean is inside when the reported prediction interval contains it, including either endpoint.
+- **Best level.** Rank levels by the represented marginal means, before rounding them to binary64. On the log scale, exponentiate the unrounded change and round the ratio once. Tied levels keep design order, so the first is best and the next is the runner-up. Hsu's comparisons take each level's reference from the same ranking.
+- **Precision guard.** With positive error variance, evaluate a variable's means exactly if any level can lose digits in a two-part product or if two neighboring estimates lie within the precision guard. The guard obeys the triangle inequality, so it then separates all other pairs too. The guard for a contrast c is 2⁻²⁰ times the largest centered response magnitude times Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖, plus four times the sum of input spacings weighted by absolute contrast weights.
+- **Contrasts from exact means.** When a contrast's error stratum has zero variance, or the ranking needed exact means, take every contrast of that variable from the same exact means. A tie gives a zero change. The standard error stays that of the contrast's stratum.
+- **Ties.** Two levels tie when their represented means are equal. Levels within the precision guard also tie when their represented means, or their recorded means, are equal on the unrounded numeric codes `(x − center) / half_range`. A represented mean of one level never ties with a recorded mean of another. Keep the differences if ties of different kinds link levels that do not all tie with each other, or if a level that ties with neither lies between the two. On the log scale treat means within 10⁻³⁸ as equal here, because unit means are rounded to 40 places.
+- **Recorded ties.** A recorded mean can prove a tie only if it rounds within one binary64 step of the represented value, or if it differs from the represented mean by at most `2⁻²⁰ g / s`. Here g is the smallest gap between distinct recorded unit means and s is the number of fitted settings. A change of g in one setting moves the average of all settings by g/s, so this limit is far below any recorded change. It keeps 0.1 + 0.2 − 0.3 equal to 0. Replication changes neither g nor s, so it cannot create or remove a tie.
+- **Displayed ties.** A tie sets the contrast and the ranking. It does not change the displayed means, which can then differ by the rounding that the tie ignores.
+- **Terms without error.** With a zero error denominator any change is detected, so a term must be zero exactly when its contrasts are. In a complete crossing with equal replication, the Type II sum of squares of a block, categorical factor or two-level factor is `(N / L) Σᵢ (mᵢ − m̄)²`, where mᵢ are its L exact represented means over N units. Report zero if all L levels tie, even if the projection is positive. If they do not all tie and the projection is a numerical zero, report this sum. Other terms keep the [projection checks](#response-origin-and-numerical-precision), because their contrasts do not determine them.
+- **Ties beside error.** With positive error variance, do not let a tie or a recorded decimal change a contrast by more than 2⁻²⁰ of its standard error. Term tests, contrasts and equivalence tests then describe the same represented change. A mean is reported as zero under the same limit, relative to its half-width.
+- **Effect of a tie.** A tie has a change of zero and is not detected. Without residual variance, tied levels have the same Hsu call. With positive variance, their comparisons against a third level can have different standard errors and different calls. Levels one reading step apart do not tie, even if their averages round to the same number.
+- **Ties by rounding.** A fit reported without error can still have an exact residual that is not zero, for example when a reading of one third is rounded. If exact sums of squares prove that neither the represented nor the recorded readings fit exactly, levels also tie when the [numerical zero check](#response-origin-and-numerical-precision) applies to their fitted contrast. Without that proof keep the difference, subject to the large-model limit below. All levels joined by ties share one mean, so the order of any three levels is consistent.
+- **Fitted grid.** Space 25 settings evenly over each fitted range in planned units and round each one to binary64 for display. If exactly one planned level rounds to a displayed setting, keep that level's code. Otherwise code the shortest round-trip decimal of the displayed setting as in a named prediction. When several levels share the display value, this selects the exact decimal match if there is one. Leave the estimate blank if that decimal falls outside the fitted range, even when its code rounds to a fitted endpoint.
+- **Block spread.** Take the range of the direct contrasts against the first block, including zero for that block. Compare this range to the residual SD on the analysis scale. Report the difference on the raw scale and exponentiate the range to report a ratio on the log scale.
+- **Large models.** Without residual variation, use the observed unit means for a tested setting and for an average over a complete crossing of tested settings. The solve limit admits about 35 continuous columns or 110 indicator columns. Above that limit keep both parts of each weight and coefficient. When a contrast has no error or a mean or contrast is within the precision guard, refine against the exact defect of the stored rows and keep every correction through the final dot product. This includes a setting whose code is one step from a tested code, and a block average if any block omits the setting.
+- **Ties above the solve limit.** For a refined contrast without residual variance and without proof of a rounding tie, limit the zero threshold to twice the norm of the refined residual times `Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖`. The scale of the raw observations can otherwise erase the entire difference.
+- **Projection of a complete crossing.** Above that limit, two kinds of complete crossing still give exact means. A model with one column per setting fits the mean of each setting, so average those means equally. With equal replication the residuals add up to zero over any rows that an indicator in the model selects. The equal average over a level is then the fitted mean of a modeled categorical or two-level factor, or of a modeled pair of them. Check the number of contrasts against the output limit before solving.
+
+Between tested settings, and in averages over another factor, a rounded code can put the reported mean one step from the value on the planned decimals. Where effects cancel, the difference can be several steps. With positive residual variance, endpoints keep their binary64 rounding unless the mean was evaluated exactly. Saved confirmations keep the interval reported when they were committed.
+
+*Reference cases.* Cross 19 categories with numeric levels 0, 1 and 5 in a model with their interaction. At each numeric level let the first category have readings ±⅛, the second two readings of ¼ and every other category two readings of 2¹⁶⁰. The residual sum of squares is 6/64 in either row order. If category is a whole-plot factor with two plots per category and each plot holds one replicate across the three numeric levels, this is the whole-plot sum of squares.
+
+Cross categories 0 to 18 with numeric levels -1, 0.2 and 1 in a model with their interaction, but omit category 18 at 0.2. Take one reading at each setting: 1 in category 1, 0 in category 2 and 2 in every other category. The system is above the limit for large models. Category 2 predicts exactly 0 at every tested level and fails a lower limit of 0. The omitted setting keeps its binary64 prediction near 2.
+
+On the log scale, readings 5, 5 and 10, 10 give the second level a mean of 10. Limits of 10 fail from either side and a new run of 10 is inside, in every unit from 10⁻⁶ to 10⁶. An upper limit one step above 10 passes. Raw means 4.1, 3.4 and 2 at settings 1, 2 and 4 predict 2.6999999999999997 at setting 3. A new reading of 2.7 lies one step above that interval.
+
+Raw readings (1.2, 1.4), (1.3, 1.3) and (1, 1.1) tie the first two levels, and the first is best in every unit. Stored readings 10¹⁷ + 16 and −10¹⁷ average 8, which ranks below 9, although the first prints as 1.0000000000000002 × 10¹⁷. Readings −1, 0 and −4 at settings 0, 1 and 3 give a quadratic peak of 0 at setting 1, which passes a lower limit of −10⁻³⁴. Readings 8, 4, 0 and −2 at settings 2, 4, 6 and 7 give a mean of 0 at setting 6, which fails a limit of 0 from either side.
+
+Level `lo` has readings −10¹⁶ and 1 at settings −1 and 0. Level `hi` has readings −10¹⁶ + 100, 100 and 10¹⁶ + 100 at −1, 0 and 1. The additive fit gives marginal means of 0.6 and 100. The reading of 1 is not the margin of `lo`, because setting 1 was not tested there. Readings −10¹⁶, 0 and 2 × 10¹⁶ at settings 1, 2 and 4 give a quadratic grid value of 0 at the displayed setting 2. Readings 1, 2 and 2 at settings 0, 0.9999999999999999 and 1 tie the last two levels, and Hsu's call for each is `could_be_best`.
+
+With duplicate readings of 10, 20 and 30 at 1, 1.0000000000000001 and 1.00000000000001, the quadratic grid and named prediction both give 10 at 1.0. With duplicate readings of 0 and 2⁵⁴ at two levels in the first block and 1 at the first level in the second block, both block margins round to 2⁵³. The additive block spread is 1.
+
+Take a 3 × 2 interaction with readings ±1/64 at the first level of B. Its second level has pairs of 2⁵⁴, −2⁵⁴ and −3. The equally weighted effect of B is −1 with a standard error of 0.00902 in any level order. It is detected and is not equivalent within ±0.5, for independent units and for a split plot with A between whole plots. With 0 in place of −3 the effect is 0 and is not detected.
+
+In a 3 × 3 interaction with duplicate readings 1, 2 and 3, raise the 3 by one binary64 step in the second level of A and by two steps in the third. All three means of A print as 2 or 2.0000000000000004. The third is `best` and the other two are `not_best`.
+
+The same steps in the last level of an 11-level B keep that ranking, although the model has 33 columns.
+
+Readings of 10¹⁷ + 100 are stored as 10¹⁷ + 96. Take two replicates of a 2 × 2 interaction with ±0.125 and 100 at level 0 of A, and 10¹⁷ + 100 and −10¹⁷ at level 1. The stored means are 50 and 48, but the recorded decimals average 50 at both levels. Level 1 has the lower mean, the change of −2 is detected with F = 1024, and it is not equivalent within ±1. The same holds with 66 replicates and in a split plot with A between plots.
+
+Without the ±0.125, the change is also −2 at every number of replicates. With n replicates the term for A is 4n. The recorded change is 0, so equivalence within ±1 has contact with p = 0.5. Replace the readings of A by (10¹⁷ + 100, 0) and (10¹⁷, 100). The decimals then move each mean by at most one step, so the two levels tie and the term is 0 at any n. The stored change of 2 still has contact.
+
+Take a 2 × 3 interaction with duplicate readings (10¹⁷ + 100, −8 × 10¹⁶, 1) and (10¹⁷ + 100, −8 × 10¹⁶, 2). The decimals move the first mean by one step and the second by two steps. The change from the first level to the second is +1/3 on both kinds of reading. The second level is best, and the change is equivalent within ±0.5.
 
 ### Selected model terms
 
@@ -163,6 +230,10 @@ When active factors declare `whole_plot` and `sub_plot` strata in the analysis p
 
 *Reference case.* Two whole plots per `A` level and one unit at each `B` level per plot give `SS_A = 18`, `SS_B = 8`, `SS_AB = 0.5`, `SS_WP = 4.5` (`df = 2`), and `SS_SP = 0.5` (`df = 2`). Split-plot `F` statistics are `F_A = 8`, `F_B = 32`, `F_AB = 2` (`SE_A = 1.0607`, `SE_B = 0.3536`), whereas an independent-unit fit gives `F_A = 14.4` and `F_B = 6.4`, reversing both detection calls at 5%.
 
+With two whole plots at each of two `A` levels, readings `1 + A ± 2⁴⁴` that alternate in sign across plots and `B` give plot means of exactly 1 or 2. The means of `A` are 1 and 2 with intervals of zero width. Each mean of `B` is 1.5 with a half-width of 5.35 × 10¹³.
+
+With `B` at 0, 1, 2 and 5 as a number and readings `1 + A + (B − 2)(2⁴⁵ ± 1)`, setting 2 is the average of `B`. Its mean is 1.5 with an interval of zero width, although its code of −0.2 is rounded. With `A` at 0, 1, 2 and 5 as a number and readings `1 + (A − 2) 2⁴⁵ ± 1` whose signs cancel within plots, the mean at `A` = 2 is 1.
+
 ## Inference, diagnostics, and multiple comparisons
 
 - **Type II ANOVA:** each term's sum of squares is the reduction in residual sum of squares when the term is added to a model that excludes that term and its higher-order multiples, following [Langsrud (2003)](https://doi.org/10.1023/A:1023260610025). For groups (−2⁻⁵¹⁵, 2⁻⁵¹⁵) and (1, 1), the error mean square is 2⁻¹⁰³⁰. The term has F = 2¹⁰³⁰, which exceeds binary64 and gives `non_finite_response`.
@@ -195,6 +266,11 @@ Two-level factors and block contrasts use pointwise Student's `t` intervals. For
 - **All other cases → Tukey–Kramer comparisons for all pairs** ([Kramer 1956](https://doi.org/10.2307/3001469)): studentized range quantile divided by `√2`. For maximizing or minimizing with response limits and no control, Effects computes the intervals for all pairs over every level before limits apply.
 
 When the residual standard deviation is zero, pointwise intervals replace Dunnett and Tukey–Kramer intervals. Hsu's MCB uses zero critical values in that case.
+
+Two levels can have identical fitted rows and zero contrast variance even with residual
+noise. A pair tied in this way stays in contention unless some other level rules it out.
+Each can tie for best and neither can win alone. A zero endpoint caused only by this
+tie gives `could_be_best`.
 
 Detection threshold is `c · SE`; an effect is **Detected** when `|estimate| > c · SE`. Detectable effect is `δ · SE` solving for the pinned power under the noncentral `t` distribution at the observed residual noise `s` (labeled as retrospective, not a planning power guarantee). Per-response comparison compute is bounded to `3,600` work units (`comparison_family_too_large` if exceeded).
 
@@ -280,11 +356,9 @@ The tests allow absolute quantile error 0.002 for these cases. Fixed quadrature 
 
 ### Equivalence within a declared margin (TOST)
 
-For each declared [equivalence target](analysis-plan.md), `tost_interval:v2` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+For each declared [equivalence target](analysis-plan.md), `tost_interval:v3` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
 
 The estimate, standard error and endpoints come from the fit to the represented readings. The verdict must agree with the numbers shown, so require strict inclusion of the endpoints as reported in binary64. An endpoint that rounds onto its bound is not inside, even when the unrounded value would be.
-
-**Zero standard error.** Evaluate the exact marginal row on the solved coefficients. When only bounds on the solution are available, require the entire range of the contrast to round to a single value or withhold the result. Exponentiate the change before rounding a ratio. Test the reported point against the reported bounds. Two adjacent ratios can have the same binary64 logarithm.
 
 **Positive standard error.** The two one-sided tests ([Schuirmann 1987](https://doi.org/10.1007/BF01068419)) use the represented fit alone. Within rounding of a bound, the `p`-value can fall just below α while the verdict is `not_shown_equivalent`. The verdict follows the endpoints. Testing the reciprocal ratio against reciprocal bounds can differ within the same rounding.
 
@@ -292,11 +366,30 @@ For independent fits and split-plot strata within the rational calculation budge
 
 Invert the central Student probability by Newton iteration starting from the binary64 quantile. Begin with 50 decimal digits and double the precision up to 1,600 digits when cancellation leaves fewer than 25 digits in an endpoint or the working precision cannot separate it from a binary64 midpoint. With two error degrees of freedom and central probability q, the squared quantile is 2q²/(1 − q²). Use exact rational endpoints whenever this gives a rational half-width. Round the endpoint once on the reported scale, taking the even neighbor at an exact midpoint.
 
+If Effects reports a change of zero inside the interval, show it as the estimate (ratio 1 on the log scale). The endpoints and tests retain the unrounded contrast.
+
 For odd error degrees of freedom evaluate `I_z(1/2,1/2) = 2 asin(√z)/π` by half angles and the [arctangent series](https://dlmf.nist.gov/4.24.E3). Raise the second parameter using [NIST DLMF 8.17.21](https://dlmf.nist.gov/8.17.E21). Recheck the larger one-sided tail with this central probability calculation when it is within 2⁻²⁰ relative to α.
 
 Above the elimination limit use the same strict comparisons at both ends of each numerical bound. Withhold the test if positive residual variance, an endpoint or the verdict remains undecided at the work limit.
 
+**Zero standard error.** The interval is a single point, so rounding alone can decide the verdict. Binary64 stores 7.1 − 7.0 just below 0.1 and 3.1 − 3.0 just above it. Calculate the same contrast a second time from the [recorded decimals](#contact-and-ties), and round it to binary64 once. The recorded change is not reported, and it can only withhold equivalence.
+
+- **Contact.** The change touches a bound when the bound equals the represented change, equals the recorded change or lies between them. For ratios, exponentiate before rounding. Two adjacent ratios can have the same binary64 logarithm. The verdict is `not_shown_equivalent` with `p = 0.5`, the value of the one-sided test at its bound.
+- **No contact.** A change strictly inside both bounds is `equivalent` with `p = 0`. A change outside gives `p = 1`.
+- **Unresolved digits.** Apply the [recording rule](#contact-and-ties) to each reading. When neighboring decimals share the same stored number ([Goldberg 1991](https://doi.org/10.1145/103162.103163)), retain that reading in binary64. A reading with zero contrast weight has no effect on contact.
+- **Large systems.** If the exact solve exceeds the reporting budget, use the tested means for a complete crossing with no residual variation. For other over-budget fits, keep the binary64 verdict only when both scales agree and the contrast is clearly separated from both bounds. Use the same precision guard as ranking, plus the norm of the reading corrections times the sensitivity of the contrast. Withhold this target on contact or within that guard.
+
+These `p`-values are numerical reporting conventions. In a split plot, use the standard error of the factor's own stratum. The rule adds no tolerance and does not decide whether the standard error is zero.
+
+*Reference cases.* With a margin of ±0.1 and identical replicates, 7.0 to 7.1, 0 to 0.1 and 3.0 to 3.1 all give `p = 0.5`. So do blocks (1.1, 1.2) and (1.2, 1.3), grouped readings (7.1, −6.9) against zeros, and a ratio of 11 to 10 against bounds of 1/1.1 and 1.1. A change from 7.0 to 7.099999999999999 is `equivalent` and one to 7.100000000000001 is not. With a margin of ±2.5, 0 to 1 and 2⁵² to 2⁵² + 1 are both `equivalent`. Readings 1.0000000000000002 × 10¹⁷ and 1.0000000000000003 × 10¹⁷ are stored 16 apart, so a margin of 16 gives contact and a margin of 10 gives `p = 1`.
+
+For a noisy interaction, take observations (100, 101) in each of three reference cells. The other level has pairs (91, 92), (111, 112) and (101, 102). The equally weighted change is 1, with a 90% upper endpoint of 1.7933000275834623.
+
+With log readings (1, 1) and (1, 1.1), the upper endpoint is reported as 1.205394941163945. An upper bound of that value gives `not_shown_equivalent`.
+
 ## Response surfaces, predictions, and confirmation runs
+
+A prediction requires finite binary64 estimates, interval endpoints and leverages. For both exact and floating-point fits on the log scale, each estimate and endpoint must be positive after exponentiation and rounding to binary64. Treat underflow to zero like overflow. Keep positive subnormals and raw-scale zeros. The fitted grid needs only the estimate and leaves it blank when unrepresentable.
 
 - **Canonical analysis:** for fitted full quadratics with `≥ 2` numeric factors, eigenvalues of the symmetric second-order matrix `B` classify the stationary point solving `2 B x = −b` as `maximum`, `minimum`, `saddle`, or `ridge`. Rank deficiency uses relative tolerance `10⁻⁹` or the centered response tolerance, following [NIST/SEMATECH Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm) and Golub & Van Loan, 4th ed., section 5.4.1.
 - **Supported region and prediction intervals:** for setting row `x` with leverage `h = x (XᵀX)⁻¹ xᵀ`, confidence intervals use `s √h`, two-sided prediction intervals for `m` new units use `s √(h + 1/m)`, and one-sided bounds use `s √(h + 1)`. Intervals follow Montgomery, Peck, and Vining, chapter 3. A setting is **supported** when inside fitted numeric ranges, present in fitted categorical combinations, and satisfying `h ≤ h_max (1 + 10⁻⁹)` (hidden extrapolation otherwise).
@@ -304,12 +397,10 @@ Above the elimination limit use the same strict comparisons at both ends of each
   - Named and candidate predictions report `runs_per_unit` as the minimum and maximum `value_count` across fitted units. Count only present values. The range `[1, 1]` means individual runs, `[2, 2]` means averages of two runs and `[1, 3]` means the fit mixes individual runs and averages. A group average is geometric on the log scale.
   - Each candidate limit uses its own response's prediction unit. When the search checks fitted limits and refuses a candidate, `response_runs_per_unit` follows the order of `response_labels`. For `prediction_interval_too_wide`, both lists include only the intervals that exceed their ranges. Equipment checks return `limit_runs_per_unit` keyed by limited response ID, including responses omitted from a filtered read.
   - Older captures retain the objective's fitted counts. If a limited response's counts and unit are absent, describe its interval in units without assuming how many runs contributed.
-- **Planned values.** A planned value stands for its binary64 code in every prediction. When a candidate or stationary coordinate has the code of a fitted level, report that level's planned value. Otherwise report the nearest value at the coarsest decimal place that reproduces the code exactly. This keeps the candidate and its natural setting on the same side of a strict limit.
-- **Fitted grid.** Space 25 settings evenly over each fitted range in planned units and round each one to binary64 for display. If exactly one planned level rounds to a displayed setting, keep that level's code. Otherwise code the shortest round-trip decimal of the displayed setting as in a named prediction. When several levels share the display value, this selects the exact decimal match if there is one. Leave the estimate blank if that decimal falls outside the fitted range, even when its code rounds to a fitted endpoint.
 - **Optimum search:** for maximizing or minimizing full quadratics, SciPy SLSQP searches each fitted categorical combination within its numeric ranges and leverage bound. The method follows Kraft (1988), *A Software Package for Sequential Quadratic Programming*, DFVLR-FB 88-28. Starts include fitted design points, the box center and any supported stationary point off a ridge. Divide the linear and quadratic coefficients by the largest absolute coefficient, or one if all vanish. Among normalized objective values within `10⁻⁹ × max(1, |best|)` of the best, prefer smaller coded coordinates in factor order with tolerance `10⁻⁶`. Among points still tied on every coordinate, prefer the best objective, then the smallest coordinates in factor order.
 - **Limit verdicts:** a single limit uses one-sided bounds for one new unit at the pinned confidence level. Ranges use the two-sided prediction interval. Strict containment passes. Bounds wholly outside the limits, including contact from outside, fail. Other cases are `unknown`. Block spread exceeding `s` emits `blocks_differ`.
 - **Execution blocks.** Search each named fitted block separately, fixing its indicator row for the objective, leverage, prediction interval and every limited response. The single unblocked search and an unblocked prediction with no block selected return `block = null`. The unblocked prediction includes the interval for one new unit.
-  - The fitted grid and the prediction form can show an equally weighted mean across blocks. For this average the form reports the estimate and mean confidence interval. The prediction interval, one-sided bounds and `runs` are null, even without a response limit. Any limit verdict is `unknown` with no bounds.
+  - The fitted grid and the prediction form can show an equally weighted mean across blocks. Preserve the low part of each block weight. When the result is within the precision guard of zero, use the represented projection at the supplied setting within the exact arithmetic budget. For this average the form reports the estimate and mean confidence interval. The prediction interval, one-sided bounds and `runs` are null, even without a response limit. Any limit verdict is `unknown` with no bounds.
 - **Block support.** Each response supplies its fitted ranges, categorical combinations and maximum leverage. Check the reported decimal setting against each range, even if distinct endpoints have the same numeric code. Only a setting observed in that block counts as tested there. An unsupported prediction gives an `unknown` candidate verdict even in an unblocked search. If the limited response lacks that block, the verdict is `unknown` and the prediction is absent.
 - **Block verdicts.** Recheck support and the strict limit verdict in reporting units at every retained candidate. Constrained candidates must pass every limit in their block. The verdict applies only to that block. When named and unlabeled blocks coexist, the search skips the unlabeled block and reports `execution_block_required`. The read lists unsuccessful named searches in `candidate_refusal.blocks`, including when a label is also required or the search succeeded elsewhere.
 - **Constrained search:** with `constrain_candidates`, intersect numeric ranges and categorical combinations across the objective and all limited responses. Apply separate smooth inequalities for each response's leverage and each finite endpoint on the analysis scale. Subtract the response origin from each limit before comparing it with the centered prediction. Scale each endpoint distance by the larger of the largest absolute numeric-term coefficient and residual SD, or one if both vanish. Reserve the larger of `10⁻⁹` in normalized units and two floating-point steps at the bound. Recheck support and strict verdicts in reporting units, including at feasible starts and solver exits.
@@ -318,10 +409,11 @@ Above the elimination limit use the same strict comparisons at both ends of each
   - For `5 − x² ± 1` at each of −1, 0 and 1, R's `predict.lm(interval = "prediction", level = 0.9)` gives a one-sided 95% upper bound of 8.076145 at both ends and 9.076145 at the center. With an upper limit of 8.5, maximizing the mean gives two tied settings near ±0.58352317. The tie rule selects the negative setting. Adding 2⁴⁰ to the observations and limit moves it to −0.58383424 after reserving two floating-point steps. With an unshifted limit of 8.0761, both ends have verdict `unknown` but a setting near −0.99068709 passes.
   - Boundary flags include every constrained response. Return the original decimal at a fitted range endpoint.
 - **Search outcomes:** an unsuccessful local search returns `no_feasible_setting` without proving infeasibility. With an intercept, prediction weights sum to one. Cauchy–Schwarz gives `h ≥ 1/n` for `n` independent units. A range narrower than `2 t s √(1 + 1/n)` on the analysis scale cannot contain a one-unit interval (`prediction_interval_too_wide`). The independent model uses the smaller of `1/√n` and the magnitude of the first inverse QR diagonal, rounds the width down and widens log bounds before comparison. Near equality the strict verdict governs.
-- **Unrepresentable optimum.** A supported optimum can have an estimate, interval endpoint or leverage that is not a finite binary64 number. Omit that candidate and report `candidate_refusal` with `prediction_out_of_bounds`. Keep the rest of the objective's fit and every other response. This reason means that the search found a setting, unlike `no_feasible_setting`.
-  - Keep the candidates of other blocks and categorical combinations if their numbers are finite. `out_of_bounds_blocks` lists the named blocks with an unrepresentable optimum, and `blocks` lists only the searches without a feasible setting. If both occur, the reason is `prediction_out_of_bounds`. An unlabeled block still takes precedence with `execution_block_required`, and both lists remain.
+- **Unrepresentable optimum.** If a supported optimum has an unrepresentable prediction, omit that candidate and report `candidate_refusal` with `prediction_out_of_bounds`. Keep the rest of the objective's fit and every other response. This reason means that the search found a setting, unlike `no_feasible_setting`.
+  - Keep the candidates of other blocks and categorical combinations if their predictions are representable. `out_of_bounds_blocks` lists the named blocks with an unrepresentable optimum, and `blocks` lists only the searches without a feasible setting. If both occur, the reason is `prediction_out_of_bounds`. An unlabeled block still takes precedence with `execution_block_required`, and both lists remain.
   - `response_labels` lists the limited responses only if the search enforced their limits. A constrained setting cannot pass a limit if that response's prediction is unrepresentable there.
   - *Reference case.* Maximize a full quadratic in `x` on the log scale with two observations of 1, 10²⁸⁰ and 10²⁸⁰ at −1, 0 and 1. The optimum is `x = 0.5`, with leverage 0.359375 below the maximum of 0.5. Its log mean is `1.125 · 280 · ln(10)`, or 725.314, above the binary64 limit of 709.783. With 10²⁷⁴ instead, the mean is finite and the search reports the candidate. With 1.01 × 10²⁷⁴ it does not.
+  - *Underflow case.* Minimize a full quadratic on the log scale with two readings each of 10⁻³⁰⁰, 10⁻³⁰⁰ and 10⁻¹⁰⁰ at −1, 0 and 1. At `x = −0.5` the fitted log mean is approximately `−325 ln(10)`. The estimate rounds to zero, so the minimum is unavailable. If another objective selects this setting, a lower limit of zero on the log response gives `unknown`.
 - **Rounded settings:** **Check settings** copies the candidate's execution block and exact natural values into the prediction form. Editing clears results. Predict again to check the objective and every limited response at the entered equipment values and block.
   - A search refusal identifies all limited responses for manual checks, including those that did not cause the refusal. Each input digest must match the displayed fit. Decimal values outside a fitted range remain unsupported even when their codes round to an endpoint. The form distinguishes unsupported predictions from passing limits, as in the [R reference](../../backend/scripts/effects_reference/README.md#constrained-boxbehnken-reference).
 - **Confirmation runs.** Effects excludes `validation` runs from the fit and groups them by declared block and planned factor values (within `10⁻⁹` coded units). Runs at the same setting in different blocks have separate comparisons. Members of a replicate group must share a block, whole-plot label and exact planned levels, and the group cannot reuse the name of a fitted group. Otherwise Effects withholds every affected comparison (`replicate_group_inconsistent`).
@@ -331,6 +423,7 @@ Above the elimination limit use the same strict comparisons at both ends of each
   - Only current numeric results, including zero, count toward the observed mean. The API reports the contributing run count in `m` and the independent unit count in `units`. Effects compares the observed mean with the prediction interval for that many independent units.
   - On the log scale, a single positive observation or identical positive readings keep their recorded value. A zero or negative reading leaves the mean and comparison unavailable. When a forecast is available, the group keeps its interval and reports `non_positive_response`. Per-run limit checks still use the observed values.
   - The [censoring gate](#experimental-units-and-inputs) applies to each current result. A result that censoring can change is unresolved, even without any numeric reading. Its run stays in the evidence with no value and an `unknown` limit verdict. Its group keeps the point prediction and the other runs' inclusive limit verdicts, but has no mean, interval or comparison (`censored_result`). `m` leaves out the unresolved run and `units` leaves out its whole unit. For example, a peak known only as above 12 beside an independent peak of 4 gives `m = 1`, `units = 1` and no mean.
+  - An unrepresentable forecast gives `prediction_out_of_bounds`. Keep any available observed mean and per-run limit checks. If only an interval endpoint is unrepresentable, keep the point prediction and omit the interval and comparison.
   - If no run contributes in an otherwise valid group, Effects reports the block's point prediction and `no_current_values` without an interval or verdict.
   - When both the interval and the mean are available, `observed_runs_per_unit` reports the minimum and maximum number of contributing runs among nonempty confirmation units. A pair and a single run give `[1, 2]`. Show a warning beside the verdict when the fitted and observed unit sizes differ or either varies, even if the two ranges match. These counts leave the interval and verdict unchanged.
   - In captures without the observed range, a single unit contains all `m` contributors. When `m` equals `units`, each unit has one value. Otherwise leave the range unknown. The `grouped_units` flag alone cannot distinguish fitted groups from observed groups.
@@ -403,8 +496,9 @@ limit, including any on the objective. A range uses both two-sided endpoints.
 A single limit uses the corresponding one-sided endpoint. An unknown limit verdict
 fails this requirement.
 
-A violation identifies a physical point, its code and the failed check. A
-nonfinite prediction or disagreement on replay is unresolved.
+A violation identifies a physical point, its code and the failed check. An
+unrepresentable prediction or disagreement on replay leaves the point unresolved.
+An unrepresentable bound on the box leaves the tolerance check unresolved.
 
 Enclose the model row over each box using monotone coding, endpoint products and
 the interior minimum of a square. Bound the centered base and QR correction
@@ -423,6 +517,11 @@ chapters 2 and 5, and Higham,
 chapter 3. Allow 4(p + 4) times binary64 epsilon times the absolute product sum
 plus an underflow allowance for p columns, covering both reductions. Assume
 gradual underflow and platform math functions accurate to one unit in the last place.
+
+With zero residual variance, use rational interval arithmetic on the exact represented
+coefficients. Round each end once. Keep the binary64 enclosure if the system is too
+large to solve. In both cases extend the bounds to the reported mean of every tested
+setting inside the row bounds, because it can differ from the fitted mean.
 
 A box passes only when the bounds cover every point or a passing probe represents
 the single coded setting of an in-range box. Bisect in physical units along the axis retaining the
@@ -517,10 +616,10 @@ When residual error is zero, an estimate can count as on a TOST margin although 
 just inside or outside. Print that stored value in full and state that it is on the margin at recorded
 precision. An interval of no width with p = 0.5 identifies this contact.
 
-Print both ends of a TOST interval on their stored side of the margin. A ratio verdict also requires
-the logarithms to be inside, and the result does not record which end failed. When both printed ends
-are inside but the verdict is negative, state that the TOST interval is not strictly inside before
-rounding. Do not name an end. Keep the notes on the margin of error and the simultaneous margin of
+Print both ends of a TOST interval on their stored side of the margin. For a point interval with
+p = 0.5, report contact at recorded precision. For a wider interval, a ratio verdict also requires
+the logarithms to be inside. When both printed ends are inside but that verdict is negative,
+state that the TOST interval is not strictly inside before rounding. Do not name an end. Keep the notes on the margin of error and the simultaneous margin of
 error separate, in the table and on the plot.
 
 ## Refusals and scope exclusions
@@ -529,7 +628,7 @@ Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent
 
 Named predictions use the same fitted inputs and input digest as the corresponding Effects response. The prepared byte limit applies to the data prepared for that request. The prediction omits the display grid and skips the candidate search when its result cannot affect the input digest.
 
-A named prediction with a nonfinite estimate, interval endpoint, or leverage returns `prediction_out_of_bounds`. If a limited response has such a prediction at a candidate, keep the candidate. Report the limit as `unknown` with this reason and without a prediction or bounds. An unsupported prediction with only finite values stays in the read.
+An unrepresentable named prediction returns `prediction_out_of_bounds`. If a limited response has such a prediction at a candidate, keep the candidate. Report the limit as `unknown` with this reason and without a prediction or bounds. An unsupported prediction stays in the read if it is representable.
 
 *Reference case.* Minimize `(x − 500)²` with observations at 0, 0, 1, 400, 400 and 1000. A limited log response has the values 1, 1, 18 and 1 at 0, 0, 1 and 1000. Its fitted log mean is `x (1000 − x) ln(18) / 999`, or 723.316 at the candidate `x = 500`. This exceeds the largest finite binary64 logarithm, 709.783.
 

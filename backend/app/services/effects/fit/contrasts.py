@@ -3,10 +3,12 @@
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import combinations
 from typing import NamedTuple
 
 import numpy as np
+from scipy import optimize, stats
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, PrimaryQuestion
@@ -136,7 +138,6 @@ def _compare_with_best(
     *,
     minimize: bool,
 ) -> list[Effect]:
-    fit = margin.fit
     direction = -1 if minimize else 1
     indices = range(len(levels))
 
@@ -148,7 +149,12 @@ def _compare_with_best(
         min(estimate + critical * se for estimate, se in pairs.values())
         for critical, pairs in zip(criticals, contrasts, strict=True)
     ]
-    candidates = [i for i, bound in enumerate(upper) if bound > 0 or (bound == 0 and not fit.sd)]
+    # Equal model rows can give a zero-width contrast even when other pairs have error.
+    candidates = [
+        i
+        for i, pairs in enumerate(contrasts)
+        if all(d + criticals[i] * se > 0 or d == se == 0 for d, se in pairs.values())
+    ]
     effects = []
     for i, pairs in enumerate(contrasts):
         reference = next(j for j in order if j != i)
@@ -160,18 +166,19 @@ def _compare_with_best(
         call: EffectBestCall = "could_be_best"
         if low == 0 < high:
             call = "best"
-        elif low < 0 == high:
+        elif low < 0 == high and i not in candidates:
             call = "not_best"
         if minimize:
             low, high = -high, -low
+        report = partial(margin.reported, level=i, reference=reference)
         effects.append(
             Effect(
                 factor,
                 levels[i],
                 levels[reference],
-                fit.back(direction * estimate),
-                fit.back(low),
-                fit.back(high),
+                report(direction * estimate),
+                report(low),
+                report(high),
                 None,
                 None,
                 call != "could_be_best",
@@ -193,6 +200,23 @@ class _MarginComparisons:
     control: int | None
     use_mcb: bool
     family: CriticalFamily | HsuFamilies | None
+
+
+def _detectable_multiplier(fit: EffectsOLS, power: float, critical: float) -> float:
+    """Return the effect per standard error detected at the requested power."""
+    if critical == fit.critical and power == fit.test_level:
+        return 0.0
+
+    def shortfall(delta: float) -> float:
+        return (
+            float(stats.nct.sf(critical, fit.df, delta) + stats.nct.sf(critical, fit.df, -delta))
+            - power
+        )
+
+    upper = 1.0
+    while shortfall(upper) < 0:
+        upper *= 2
+    return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
 
 
 def fitted_margins(
@@ -227,7 +251,7 @@ def fitted_margins(
         key = (error_fit.df, critical)
         # Two strata can share degrees of freedom while only one has zero error.
         if error_fit.sd and key not in multipliers:
-            multipliers[key] = error_fit.detectable_multiplier(power, critical)
+            multipliers[key] = _detectable_multiplier(error_fit, power, critical)
         multiplier = multipliers[key] if error_fit.sd else 0.0
         estimate, error = margin.contrast(level, reference)
         width = critical * error
@@ -242,13 +266,14 @@ def fitted_margins(
             checked = error_fit.boundary.pointwise(row, fit.test_level)
             if checked is not None:
                 estimate, error, width, low, high, resolved = checked
+        report = partial(margin.reported, level=level, reference=reference)
         return Effect(
             factor,
             levels[level],
             levels[reference],
-            fit.back(estimate),
-            fit.back(low),
-            fit.back(high),
+            report(estimate),
+            report(low),
+            report(high),
             fit.back(width),
             fit.back(multiplier * error),
             resolved,
@@ -260,7 +285,7 @@ def fitted_margins(
         error_fit = contrast_fit(factor) if contrast_fit is not None else fit
         criticals = criticals_by_df.setdefault(error_fit.df, critical_values(error_fit))
         indices = range(len(levels))
-        margin = variable_margin(design, error_fit, variable)
+        margin = variable_margin(design, fit, error_fit, variable)
         rows = margin.rows
         order: tuple[int, ...] = ()
         best = None
@@ -314,8 +339,8 @@ def fitted_margins(
         best, best_pair, control = comparison.best, comparison.best_pair, comparison.control
         separate_lead = best_pair is not None and control not in best_pair
         margins.extend(
-            LevelMean(factor, level, *fit.interval(row))
-            for level, row in zip(levels, margin.rows, strict=True)
+            LevelMean(factor, level, *fit.marginal_interval(design, {variable: level}))
+            for level in levels
         )
         if factor is None:
             effects.extend(

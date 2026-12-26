@@ -93,6 +93,13 @@ def test_unrepresentable_residual_statistics_withhold_the_fit(groups):
     assert result.reason == "non_finite_response"
 
 
+def test_log_underflow_in_a_required_ratio_withholds_the_fit():
+    rows = [("a", [1e200]), ("b", [1e-200])] * 2
+    result = _one_factor(rows, Scale.LOG, model="main_effects")
+    assert isinstance(result, Refusal)
+    assert result.reason == "non_finite_response"
+
+
 @pytest.mark.parametrize(
     "scale, first, pair, second",
     [(Scale.RAW, 0.2, [0.1, 0.3], [1.3]), (Scale.LOG, 1, [50, 0.02], [1, 1.21])],
