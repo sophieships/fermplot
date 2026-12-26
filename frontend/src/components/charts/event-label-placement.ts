@@ -1,14 +1,23 @@
 import { format } from 'echarts/core';
 import { subPixelOptimize } from 'zrender/lib/graphic/helper/subPixelOptimize.js';
+import { formatTickValue } from '@/lib/format-measurement';
+import { axisTicks, type NiceAxisExtent } from '@/lib/numeric-extent';
 import { EVENT_LABEL_LIFT_PX, EVENT_LABEL_SIZE_PX } from './panel-style';
 
-// 54, not the design's 34: a narrow range nices to six-glyph ticks (`0.0125`, `36.985`), and
-// with `outerBoundsMode: 'none'` a narrower gutter cuts them to `0…` or clips them into a
-// different number (`6.98`). Six 12px mono glyphs are 43.2px; zrender truncates at the
-// allowance (gutter minus the 8px margin) minus 1px.
+// Allow six ordinary monospaced digits, a label margin and the pixel zrender reserves.
 export const PANEL_Y_GUTTER_PX = 54;
 export const PANEL_RIGHT_PX = 8;
 export const PANEL_LABEL_SIZE_PX = 12;
+export const AXIS_LABEL_MARGIN_PX = 8;
+/** Linked panels share the space required by the widest complete tick label. */
+export function tickGutterPx(extent: NiceAxisExtent | null, minimum: number, mono: string): number {
+  if (!extent) return minimum;
+  const font = `${PANEL_LABEL_SIZE_PX}px ${mono}`;
+  const widths = axisTicks(extent).map(
+    (tick) => format.getTextRect(formatTickValue(tick, extent.interval), font).width
+  );
+  return Math.max(minimum, Math.ceil(Math.max(...widths)) + AXIS_LABEL_MARGIN_PX + 2);
+}
 
 const EVENT_LEADER_CLEARANCE_PX = 1;
 const EVENT_LABEL_PAD_PX = 3;
