@@ -12182,6 +12182,30 @@
             "title": "Runs",
             "type": "integer"
           },
+          "runs_per_unit": {
+            "anyOf": [
+              {
+                "description": "Minimum and maximum numbers of runs contributing a value to one unit.",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "integer"
+                  },
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs Per Unit"
+          },
           "support": {
             "$ref": "#/components/schemas/EffectsPredictionSupport"
           }
@@ -12234,6 +12258,33 @@
               "type": "string"
             },
             "title": "Response Labels",
+            "type": "array"
+          },
+          "response_runs_per_unit": {
+            "items": {
+              "anyOf": [
+                {
+                  "description": "Minimum and maximum numbers of runs contributing a value to one unit.",
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Response Runs Per Unit",
             "type": "array"
           }
         },
@@ -12508,6 +12559,30 @@
             "title": "Natural",
             "type": "object"
           },
+          "observed_runs_per_unit": {
+            "anyOf": [
+              {
+                "description": "Minimum and maximum numbers of runs contributing a value to one unit.",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "integer"
+                  },
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Runs Per Unit"
+          },
           "prediction": {
             "anyOf": [
               {
@@ -12527,6 +12602,8 @@
                   "undeclared_replicates",
                   "replicate_group_inconsistent",
                   "prediction_out_of_bounds",
+                  "censored_result",
+                  "non_positive_response",
                   "no_current_values",
                   "execution_block_not_fitted"
                 ],
@@ -12968,6 +13045,36 @@
             "title": "Inputs Digest",
             "type": "string"
           },
+          "limit_runs_per_unit": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "description": "Minimum and maximum numbers of runs contributing a value to one unit.",
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "integer"
+                    },
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Limit Runs Per Unit",
+            "type": "object"
+          },
           "limited_responses": {
             "additionalProperties": {
               "type": "string"
@@ -13000,6 +13107,7 @@
           "inputs_digest",
           "execution_block",
           "limited_responses",
+          "limit_runs_per_unit",
           "result"
         ],
         "title": "EffectsEquipmentRead",
@@ -13862,6 +13970,30 @@
               }
             ],
             "title": "Runs"
+          },
+          "runs_per_unit": {
+            "anyOf": [
+              {
+                "description": "Minimum and maximum numbers of runs contributing a value to one unit.",
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "integer"
+                  },
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs Per Unit"
           },
           "support": {
             "$ref": "#/components/schemas/EffectsPredictionSupport"

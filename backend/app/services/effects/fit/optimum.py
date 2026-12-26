@@ -39,7 +39,7 @@ type Setting = Mapping[str, str | float]
 
 @dataclass(frozen=True)
 class ResponseConstraint:
-    """A one-run limit and the model whose predictions must satisfy it."""
+    """A one-unit limit and the model whose predictions must satisfy it."""
 
     predictor: EffectsPredictor
     limit: AnalysisPlanResponseLimit
@@ -56,7 +56,7 @@ class ResponseConstraint:
         return low, high
 
     def interval_too_wide(self) -> bool:
-        """Refuse only ranges narrower than a conservative one-run width."""
+        """Refuse only ranges narrower than a conservative one-unit width."""
         low, high = self.bounds
         if not math.isfinite(low) or not math.isfinite(high):
             return False

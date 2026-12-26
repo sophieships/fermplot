@@ -3,7 +3,14 @@ import { Button } from '@/components/ui/button';
 import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
-import { percent, settingFactors } from '../lib/effects-display';
+import {
+  comparisonWarning,
+  fittedRunsPerUnit,
+  percent,
+  predictionTarget,
+  type RunsPerUnit,
+  settingFactors,
+} from '../lib/effects-display';
 
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Prediction = Candidate['prediction'];
@@ -17,9 +24,11 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
   undeclared_replicates:
     'A run has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit.',
   replicate_group_inconsistent:
-    'A replicate group of these runs spans settings or blocks, or has the name of a fitted group. Give each group one setting and block, and its own name.',
+    'A replicate group spans settings, blocks or whole plots, or shares a name with a fitted group. Give each group a unique name and one setting, block and whole plot.',
   prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
   no_current_values: 'No run has a current value.',
+  non_positive_response: 'A zero or negative value prevents a log-scale comparison.',
+  censored_result: 'A reading above or below a reporting limit could change the result.',
   execution_block_not_fitted: 'These runs do not identify a block used in the fit.',
 };
 
@@ -61,10 +70,14 @@ export function limitText(
 
 function PredictionCell({
   prediction,
+  sizes,
+  confidence,
   unit,
   limit,
 }: {
   prediction: Prediction;
+  sizes: RunsPerUnit;
+  confidence: string;
   unit?: string | null;
   limit?: Limit;
 }) {
@@ -74,6 +87,9 @@ function PredictionCell({
     <>
       <div className="font-mono tabular-nums">{formatMeasurement(prediction.estimate, unit)}</div>
       <div className="font-mono tabular-nums">{boundsText(bounds, unit)}</div>
+      <div className="text-muted-foreground text-xs">
+        {confidence} {singleBound && 'one-sided '}bounds for {predictionTarget(sizes)}
+      </div>
       <div className="text-muted-foreground text-xs">{supportText(prediction.support)}</div>
     </>
   );
@@ -116,12 +132,15 @@ function Setting({
   );
 }
 
-function searchMessage({
-  reason,
-  response_labels,
-  blocks,
-}: NonNullable<EffectsFit['candidate_refusal']>) {
-  const labels = response_labels.join(', ') || 'the limited response';
+function searchMessage(refusal: NonNullable<EffectsFit['candidate_refusal']>, target: string) {
+  const { reason, response_labels, response_runs_per_unit, blocks } = refusal;
+  const labels =
+    response_labels
+      .map((label, i) => {
+        const sizes = response_runs_per_unit?.[i];
+        return sizes ? `${label} using ${predictionTarget(sizes)}` : label;
+      })
+      .join(', ') || 'the limited response';
   const limits = `the ${response_labels.length > 1 ? 'limits' : 'limit'} for ${labels}`;
   const condition = response_labels.length ? ` that meets ${limits}` : '';
   const failedSearch = blocks?.length
@@ -129,7 +148,7 @@ function searchMessage({
     : null;
   switch (reason) {
     case 'execution_block_required':
-      return ['Give unlabeled runs a block label to predict one new run.', failedSearch]
+      return [`Give unlabeled runs a block label to predict ${target}.`, failedSearch]
         .filter(Boolean)
         .join(' ');
     case 'exploratory_model':
@@ -139,7 +158,12 @@ function searchMessage({
     case 'limited_response_not_fitted':
       return `Could not fit ${labels} for the candidate search.`;
     case 'prediction_interval_too_wide':
-      return `The prediction interval for one new run cannot fit inside the required range for ${labels}.`;
+      return response_labels
+        .map(
+          (label, i) =>
+            `The prediction interval for ${predictionTarget(response_runs_per_unit?.[i])} cannot fit inside the required range for ${label}.`
+        )
+        .join(' ');
     case 'no_feasible_setting':
       return failedSearch ?? `The search found no supported setting that meets ${limits}.`;
   }
@@ -151,25 +175,23 @@ type CandidateProps = {
   onCheck?: (natural: Candidate['natural'], block: string | null) => void;
 };
 
-function Candidates({ fit, response, onCheck }: CandidateProps) {
+function Candidates({ fit, response, onCheck, sizes }: CandidateProps & { sizes: RunsPerUnit }) {
   const heading = useId();
   const { candidates = [], candidate_refusal: refusal } = fit;
   if (!candidates.length && !refusal) return null;
+  const confidence = percent(1 - fit.test_level);
   const continuous = fit.factors.some((factor) => fit.factor_coding[factor].kind === 'numeric');
   return (
     <section aria-labelledby={heading} className="space-y-2 text-sm">
       <h4 id={heading} className="font-medium">
         Candidate for confirmation
       </h4>
-      {refusal && <p className="text-muted-foreground">{searchMessage(refusal)}</p>}
+      {refusal && (
+        <p className="text-muted-foreground">{searchMessage(refusal, predictionTarget(sizes))}</p>
+      )}
       {!!candidates.length && continuous && (
         <p>
           Recheck rounded settings before running. Rounding can change support or limit verdicts.
-        </p>
-      )}
-      {candidates.some((candidate) => candidate.limits.length > 0) && (
-        <p className="text-muted-foreground">
-          each limit at {percent(1 - fit.test_level)} for one new run
         </p>
       )}
       {candidates.map((candidate) => (
@@ -219,6 +241,8 @@ function Candidates({ fit, response, onCheck }: CandidateProps) {
                     <td className="px-3 py-2">
                       <PredictionCell
                         prediction={candidate.prediction}
+                        sizes={sizes}
+                        confidence={confidence}
                         unit={response.output_unit?.symbol}
                       />
                     </td>
@@ -238,6 +262,12 @@ function Candidates({ fit, response, onCheck }: CandidateProps) {
                       {limit.prediction ? (
                         <PredictionCell
                           prediction={limit.prediction}
+                          sizes={
+                            limit.response_id === response.response_id
+                              ? sizes
+                              : limit.prediction.runs_per_unit
+                          }
+                          confidence={confidence}
                           unit={limit.unit}
                           limit={limit}
                         />
@@ -276,16 +306,18 @@ function Candidates({ fit, response, onCheck }: CandidateProps) {
 function ConfirmationGroup({
   fit,
   group,
+  sizes,
   unit,
 }: {
   fit: EffectsFit;
   group: Confirmation;
+  sizes: RunsPerUnit;
   unit?: string | null;
 }) {
   const prediction = group.prediction;
   const interval = prediction?.interval;
   const count = group.units;
-  const kind = group.grouped_units ? 'unit' : 'run';
+  const warning = comparisonWarning(group, sizes);
   const limit = group.runs[0]?.limits[0];
   return (
     <div className="rounded-md border bg-card">
@@ -313,8 +345,8 @@ function ConfirmationGroup({
         )}
         <div>
           <dt className="text-muted-foreground text-xs">
-            {interval
-              ? `${percent(1 - fit.test_level)} for ${count === 1 ? `one ${kind}` : `the mean of ${count} ${kind}s`}`
+            {interval && count
+              ? `${percent(1 - fit.test_level)} for ${predictionTarget(sizes, count)}`
               : 'Prediction interval'}
           </dt>
           <dd className="font-mono tabular-nums">
@@ -333,6 +365,7 @@ function ConfirmationGroup({
           </div>
         )}
       </dl>
+      {warning && <p className="px-3 pb-2 font-medium">{warning}</p>}
       {prediction && prediction.support.status !== 'tested' && (
         <p className="text-muted-foreground wrap-anywhere px-3 pb-2 text-xs">
           {supportText(prediction.support)}
@@ -380,9 +413,10 @@ function ConfirmationGroup({
 
 export function EffectsCandidates({ fit, response, onCheck }: CandidateProps) {
   const heading = useId();
+  const sizes = fittedRunsPerUnit(fit);
   return (
     <>
-      <Candidates fit={fit} response={response} onCheck={onCheck} />
+      <Candidates fit={fit} response={response} onCheck={onCheck} sizes={sizes} />
       {!!fit.confirmations?.length && (
         <section aria-labelledby={heading} className="space-y-2 text-sm">
           <h4 id={heading} className="font-medium">
@@ -393,6 +427,7 @@ export function EffectsCandidates({ fit, response, onCheck }: CandidateProps) {
               key={group.runs[0]?.run_id}
               fit={fit}
               group={group}
+              sizes={sizes}
               unit={response.output_unit?.symbol}
             />
           ))}

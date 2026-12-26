@@ -12,7 +12,7 @@ import numpy as np
 from scipy.stats import t
 
 from app.schemas.study_effects import EffectsNumericCoding
-from app.schemas.study_effects_candidates import EffectsFittedGrid
+from app.schemas.study_effects_candidates import EffectsFittedGrid, RunsPerUnit
 from app.services.effects.fit.design import EffectsDesign, Level, natural_value
 from app.services.effects.fit.ols import EffectsOLS
 
@@ -28,10 +28,16 @@ __all__ = [
     "fitted_grid",
     "limit_verdict",
     "predict_setting",
+    "unit_size_range",
 ]
 
 TOLERANCE = 1e-9
 Bounds = tuple[float, float]
+
+
+def unit_size_range(counts: Sequence[int]) -> RunsPerUnit:
+    """Return the range of contributing run counts among nonempty units."""
+    return min(counts), max(counts)
 
 
 class SettingSupport(TypedDict):
@@ -118,6 +124,7 @@ class EffectsPredictor:
     design: EffectsDesign
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
+    runs_per_unit: RunsPerUnit | None = None
 
     def physical_bounds(self, axis: int) -> tuple[Decimal, Decimal]:
         """Range of contributed decimal levels before rounding to coded binary64."""
@@ -125,14 +132,14 @@ class EffectsPredictor:
         return min(levels), max(levels)
 
     def check_physical_range(
-        self, support: SettingSupport, natural: Mapping[str, str | Decimal]
+        self, support: SettingSupport, settings: Sequence[Mapping[str, str | Decimal]]
     ) -> None:
-        """Reject out-of-range decimals even if their coded values round onto an endpoint."""
+        """Check all planned decimals even if their coded values round onto an endpoint."""
         outside = []
         for axis in self.region.numeric:
             name = self.design.factors[axis]
             low, high = self.physical_bounds(axis)
-            if not low <= Decimal(natural[name]) <= high:
+            if any(not low <= Decimal(setting[name]) <= high for setting in settings):
                 outside.append(name)
         if outside:
             support["status"] = "outside_range"
@@ -198,7 +205,7 @@ class EffectsPredictor:
     ) -> SettingPrediction:
         """Predict at a setting on this response's fitted region."""
         if type(runs) is not int or runs < 1:
-            raise ValueError("A prediction requires a positive integer run count")
+            raise ValueError("A prediction requires a positive integer unit count")
         evaluated = self.evaluate(setting, block=block)
         return SettingPrediction(
             **evaluated.mean(),
@@ -353,7 +360,7 @@ def limit_verdict(
         if lower >= upper:
             raise ValueError("The lower response limit must be below the upper limit")
         if prediction["runs"] != 1:
-            raise ValueError("A range verdict requires a prediction interval for one new run")
+            raise ValueError("A range verdict requires a prediction interval for one new unit")
         bounds = prediction["prediction"]
     else:
         bounds = prediction["one_sided"]

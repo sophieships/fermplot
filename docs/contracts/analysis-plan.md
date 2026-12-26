@@ -12,7 +12,7 @@ Invariants for experiment design planning, immutable analysis plan revisions, or
 
 ### Committing a confirmation run
 
-A scientist can save a prediction for one future observation before assigning
+A scientist can save a prediction for one future unit before assigning
 a run. This follows the [NIST guidance on confirmation runs](https://www.itl.nist.gov/div898/handbook/pri/section4/pri46.htm).
 Reserving an empty validation unit creates no prediction.
 
@@ -25,7 +25,12 @@ The read returns the experiment ETag and a `confirmation` object with the
 exact planned values, model, units and `review_digest`.
 
 A null object means the prediction cannot be committed. The fit must supply a
-one-run interval in that exact block, even for a single named block.
+one-unit interval in that exact block, even for a single named block.
+
+The review digest covers the prediction's `runs_per_unit` range. When the model
+uses group averages, show the fitted run counts alongside the warning that
+the check binds one run. The scientist can still commit the prediction.
+
 If a successful prediction cannot be committed, `confirmation_reason` identifies
 a missing execution block, a factor unit change, unsupported decimal precision
 or a level outside the current declaration. An unavailable prediction keeps
@@ -79,11 +84,17 @@ specification version and digest, Effects input digest, analysis scale,
 convention, confidence level, support and interval endpoints in reporting units.
 Support warnings still apply. Committing a setting does not certify any limits.
 
+Use the original `prediction.runs_per_unit` range to describe the interval.
+For pending and completed comparisons, flag a single run checked against a
+fit that includes group averages. Earlier predictions omit the range.
+Show one unit and mark its composition as unknown. Never infer the original
+unit from the current model.
+
 Show **Awaiting result** for `awaiting_result` while the unit has no run or the
 bound run has no published response. For `compared`, the current numeric result
 from that run and specification is `observed`. The `inside` flag includes both
 endpoints of the original two-sided
-[one-observation prediction interval](study-effects.md#response-surfaces-predictions-and-confirmation-runs)
+[one-unit prediction interval](study-effects.md#response-surfaces-predictions-and-confirmation-runs)
 (`m = 1`). The mean confidence interval and one-sided limit bounds answer
 different questions.
 
@@ -109,7 +120,9 @@ recorded values remain missing.
 The comparison uses the latest published result and returns its
 `analysis_result_id`. A corrected result can change either verdict. The original
 prediction and limits stay fixed when the model or plan changes.
-Live Effects confirmation groups use the current model and group sizes.
+Live Effects confirmation groups use the current model and group sizes. They
+apply the same [censoring rule](study-effects.md#experimental-units-and-inputs)
+and withhold a group that contains an unresolved result (`censored_result`).
 
 ## Organization analysis conventions
 

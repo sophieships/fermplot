@@ -39,7 +39,12 @@ const point = {
 } as const;
 
 function answer(result: EffectsEquipmentRead['result']) {
-  return Response.json({ ...identity, limited_responses: { [limited]: 'Acetate' }, result });
+  return Response.json({
+    ...identity,
+    limited_responses: { [limited]: 'Acetate' },
+    limit_runs_per_unit: { [limited]: [6, 6] },
+    result,
+  });
 }
 
 function setup(candidates: EffectsFit['candidates'] = [], blocked = true) {
@@ -112,9 +117,10 @@ it('submits one block and exact physical decimals, identifies the limiting witne
   await choose('Check tolerance');
   const result = await form.findByRole('status');
   expect(result).toHaveTextContent('Titer · Block B2');
+  expect(result).toHaveTextContent('Acetate · Limits for one new group average (6 runs)');
   expect(result).toHaveTextContent('Setting passed · Temperature 36.5 °C · IPTG 0.4 mM');
   expect(result).toHaveTextContent(
-    'Full tolerance did not pass · Acetate · One-run prediction did not pass the limit at Temperature 36.75 °C'
+    'Full tolerance did not pass · Acetate · Prediction for one new group average (6 runs) did not pass the limit at Temperature 36.75 °C'
   );
   const [url, init] = fetchMock.mock.calls[0];
   expect(String(url)).toContain('/effects/equipment');

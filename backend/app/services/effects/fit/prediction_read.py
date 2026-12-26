@@ -135,7 +135,7 @@ def named_prediction(
         interval = execution["prediction"] if execution else None
         one_sided = execution["one_sided"] if execution else None
         support = result["support"]
-        predictor.check_physical_range(support, natural)
+        predictor.check_physical_range(support, [natural])
         numbers = (
             result["estimate"],
             *result["confidence"],
@@ -163,6 +163,7 @@ def named_prediction(
                 "prediction": interval,
                 "one_sided": one_sided,
                 "runs": 1 if execution else None,
+                "runs_per_unit": predictor.runs_per_unit,
                 "block": block if execution is not None else "Average of blocks",
                 "natural": natural,
                 "coded": coded,

@@ -10,7 +10,10 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 
-function choiceValue(value: ChoiceRecord['value']): string {
+function choiceValue(key: ChoiceRecord['key'], value: ChoiceRecord['value']): string {
+  if (key === 'effects_limit_verdict' && value === 'One new run') {
+    return 'One new unit per response';
+  }
   if (isEffectsModel(value)) return effectsModelLabels[value];
   if (
     typeof value === 'object' &&
@@ -77,7 +80,11 @@ export function ChoiceDetails({
             >
               <dt className="font-medium">{choiceLabel(key, register)}</dt>
               <dd className="min-w-0 wrap-anywhere">
-                {key === 'effects_factor_coding' ? <FieldList value={value} /> : choiceValue(value)}
+                {key === 'effects_factor_coding' ? (
+                  <FieldList value={value} />
+                ) : (
+                  choiceValue(key, value)
+                )}
                 {value_count !== undefined && (
                   <span className="text-muted-foreground text-xs">
                     {' '}

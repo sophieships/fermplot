@@ -33,6 +33,7 @@ const result = {
   response_id: response.response_id,
   inputs_digest: response.inputs_digest,
   prediction: {
+    runs_per_unit: [1, 1],
     runs: 1,
     block: 'B1',
     natural: { Temperature: setting, IPTG: '0.1' },
@@ -204,6 +205,43 @@ async function review() {
   await user.type(screen.getByLabelText('Unit label (optional)'), 'Trial A');
   return { user, rerender };
 }
+
+const averaged: EffectsPrediction = {
+  ...result,
+  prediction: { ...result.prediction, runs_per_unit: [2, 2] },
+};
+
+it('warns before committing one run against a group average', async () => {
+  serve({ prediction: averaged });
+  await review();
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent('95% prediction interval for one group average (2 runs)');
+  expect(dialog).toHaveTextContent('This check uses one run. The fit used 2 runs per unit.');
+  expect(within(dialog).getByRole('button', { name: 'Create validation unit' })).toBeEnabled();
+});
+
+it('keeps the saved unit beside the verdict and leaves older units unknown', async () => {
+  const legacy = { ...result, prediction: { ...result.prediction, runs_per_unit: undefined } };
+  serve({
+    saved: [
+      entry('9', { original: averaged, status: 'compared', observed: 9, inside: false }),
+      entry('8', { original: legacy, status: 'compared', observed: 6, inside: true }),
+      entry('7', { original: averaged, status: 'unavailable', reason: 'no_numeric_result' }),
+    ],
+  });
+  const user = userEvent.setup();
+  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />);
+  await user.click(await screen.findByRole('button', { name: 'Saved predictions' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  expect(
+    await dialog.findByText('This check uses one run. The fit used 2 runs per unit.')
+  ).toBeVisible();
+  expect(
+    dialog.getByText(/original prediction did not record the number of runs per unit/)
+  ).toBeVisible();
+  await user.click(dialog.getByText(/Experiment revision 8/));
+  expect(dialog.getByText('95% prediction interval for one unit · 5.1 to 8.6 g/L')).toBeVisible();
+});
 
 it('reviews a single named block and retries the exact locked setting after a lost reply', async () => {
   const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);

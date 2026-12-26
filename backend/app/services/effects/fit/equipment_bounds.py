@@ -1,4 +1,4 @@
-"""Outward bounds for one-run Effects predictions over a coded equipment box."""
+"""Outward bounds for one-unit Effects predictions over a coded equipment box."""
 
 import math
 import sys
@@ -85,7 +85,7 @@ def _endpoints(fit: EffectsOLS, centered: Bounds, width: float) -> Bounds:
 
 @dataclass(frozen=True, slots=True)
 class PredictionSurface:
-    """One fitted response, optionally subject to strict one-run limits."""
+    """One fitted response, optionally subject to strict one-unit limits."""
 
     predictor: EffectsPredictor
     constraint: ResponseConstraint | None

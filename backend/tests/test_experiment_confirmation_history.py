@@ -104,16 +104,23 @@ def test_retired_response_closes_the_check_and_preserves_the_prediction(
 
 
 @pytest.mark.parametrize(
-    ("assays", "reason"),
+    ("method", "assays", "reason", "live_reason"),
     [
-        ([], "no_numeric_result"),
-        ([(3, "left")], "censored_result"),
-        ([(3, "left"), (2, None)], "censored_result"),
-        ([(3, "left"), (3, None)], None),
+        ("max:v1", [], "no_numeric_result", "no_current_values"),
+        ("max:v1", [(3, "left")], "censored_result", "censored_result"),
+        ("max:v1", [(3, "left"), (2, None)], "censored_result", "censored_result"),
+        ("max:v1", [(12, "right"), (3, None)], "censored_result", "censored_result"),
+        ("max:v1", [(3, "left"), (3, None)], None, None),
+        ("last:v1", [(3, None), (0.5, "left")], "censored_result", "censored_result"),
+        ("last:v1", [(3, None)], None, None),
     ],
 )
-def test_comparison_requires_an_exact_assay_peak(study, scalar_fixture, assays, reason):
-    _prepare_response(study, scalar_fixture, "max:v1", ((1.0, "left"),), 3.0)
+def test_saved_and_live_comparisons_require_a_resolved_assay_result(
+    study, scalar_fixture, method, assays, reason, live_reason
+):
+    _prepare_response(
+        study, scalar_fixture, method, ((1.0, "left"),), 3.0, censored_quality="suspect"
+    )
     _declare_limit(study, lower=3)
     _, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
@@ -130,14 +137,21 @@ def test_comparison_requires_an_exact_assay_peak(study, scalar_fixture, assays, 
         run.data_revision += 1
     study.refresh([run_id])
     [check] = _history(study)
-    assert check["reason"] == reason
+    [group] = study.effects()["fit"]["confirmations"]
+    [observed] = group["runs"]
+    assert (check["reason"], group["reason"]) == (reason, live_reason)
+    assert check["observed"] == group["mean"] == observed["value"]
+    assert check["inside"] is group["inside"]
     if reason is None:
         assert check["status"] == "compared"
         assert check["observed"] == 3
+        assert check["inside"] is not None
         assert check["meets_original_limit"] is True
+        assert observed["limits"][0]["verdict"] == "pass"
     else:
         assert check["status"] == "unavailable"
         assert check["inside"] is check["observed"] is check["meets_original_limit"] is None
+        assert observed["limits"][0]["verdict"] == "unknown"
 
 
 def test_a_closed_confirmation_refuses_a_destination_upload_before_queuing(

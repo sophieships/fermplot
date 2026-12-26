@@ -9,7 +9,12 @@ import type {
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
 import { formatMeasurement } from '@/lib/format-measurement';
-import { settingFactors } from '../lib/effects-display';
+import {
+  fittedRunsPerUnit,
+  predictionTarget,
+  settingFactors,
+  unitSizeText,
+} from '../lib/effects-display';
 import { compareDecimal } from '../lib/response-drafts';
 
 export function equipmentRequest(
@@ -136,10 +141,9 @@ const toleranceLabel = {
   budget_exhausted: 'Full tolerance unresolved',
 };
 
-const reason: Record<NonNullable<EquipmentPoint['reason']>, string> = {
+const reason: Record<Exclude<NonNullable<EquipmentPoint['reason']>, 'limit_not_passed'>, string> = {
   outside_range: 'Outside the tested range',
   hidden_extrapolation: 'Outside model support',
-  limit_not_passed: 'One-run prediction did not pass the limit',
   execution_block_not_fitted: 'No fit for this block',
   covariance_unresolved: 'Prediction uncertainty could not be verified',
 };
@@ -153,13 +157,14 @@ export function EquipmentResults({
   fit: EffectsFit;
   response: ResponseEffects;
 }) {
-  const { result, limited_responses: limits, execution_block: block } = read;
+  const { result, limited_responses: limits, limit_runs_per_unit, execution_block: block } = read;
   const grid = 'total_points' in result ? result : null;
   const check = 'center' in result ? result : result.pointwise;
   const complete = grid?.pointwise_status === 'optimal' || grid?.pointwise_status === 'infeasible';
   const passed = check?.tolerance.status === 'pass';
   const witness = check?.tolerance.counterexample ?? grid?.rejected_example;
-  const labels = Object.values(limits);
+  const labels = Object.entries(limits);
+  const sizes = fittedRunsPerUnit(fit);
   function setting(point: EquipmentPoint) {
     return settingFactors(fit)
       .map((name) => {
@@ -173,6 +178,12 @@ export function EquipmentResults({
     if (!point.reason) return 'Prediction unresolved';
     if (point.reason === 'covariance_unresolved') return reason[point.reason];
     const label = point.response_id ? limits[point.response_id] : response.label;
+    if (point.reason === 'limit_not_passed') {
+      const target = predictionTarget(
+        point.response_id ? limit_runs_per_unit[point.response_id] : sizes
+      );
+      return `${label} · Prediction for ${target} did not pass the limit`;
+    }
     return `${label} · ${reason[point.reason]}`;
   }
   function estimate(point: EquipmentPoint) {
@@ -187,13 +198,18 @@ export function EquipmentResults({
       <h5 className="font-medium">
         {response.label}
         {block && ` · Block ${block}`}
+        {sizes && sizes[1] > 1 && ` · Fit uses ${unitSizeText(sizes)}`}
         {grid && ` · ${grid.evaluated_points} of ${grid.total_points} settings checked`}
       </h5>
-      <p>
-        {labels.length
-          ? `One-run limits · ${labels.join(', ')}`
-          : 'Model support only · No response limits'}
-      </p>
+      {labels.length ? (
+        labels.map(([id, label]) => (
+          <p key={id}>
+            {label} · Limits for {predictionTarget(limit_runs_per_unit[id])}
+          </p>
+        ))
+      ) : (
+        <p>Model support only · No response limits</p>
+      )}
       {grid && !complete && (
         <p className="font-medium">
           {grid.pointwise_status === 'unresolved'

@@ -345,7 +345,7 @@ def test_unspecified_confirmation_runs_have_no_independent_unit_count(study, sca
     assert group["reason"] == "undeclared_replicates"
 
 
-@pytest.mark.parametrize("conflict", ["settings", "blocks", "fit"])
+@pytest.mark.parametrize("conflict", ["settings", "blocks", "whole plots", "fit"])
 def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, conflict):
     study.refresh(study.run_ids)
     preparation = "Same preparation"
@@ -366,14 +366,16 @@ def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, con
         [(("2",), 4), (("10" if conflict == "settings" else "2",), 3)],
         replicate_group=preparation,
     )
-    if conflict == "blocks":
+    if conflict in ("blocks", "whole plots"):
+        field = "block_label" if conflict == "blocks" else "whole_plot_label"
+        shared = study.effects()
+        assert [group["reason"] for group in shared["fit"]["confirmations"]] == [None]
         units = study.client.get(study.root + "/design-units").json()["units"]
-        study.write(
-            "PUT", "/design-units", {"units": [{"id": units[-1]["id"], "block_label": "late"}]}
-        )
+        study.write("PUT", "/design-units", {"units": [{"id": units[-1]["id"], field: "late"}]})
+        assert study.effects()["inputs_digest"] != shared["inputs_digest"]
 
     groups = study.effects()["fit"]["confirmations"]
-    assert len(groups) == (1 if conflict == "fit" else 2)
+    assert len(groups) == (1 if conflict in ("whole plots", "fit") else 2)
     for group in groups:
         if group["block"] == "late":
             assert group["prediction"] is None

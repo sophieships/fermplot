@@ -1,4 +1,4 @@
-"""Commit the reviewed one-run prediction and its planned values in one design edit."""
+"""Commit the reviewed one-unit prediction and its planned values in one design edit."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass

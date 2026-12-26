@@ -42,13 +42,13 @@ from app.services.effects.fit.outliers import (
     OutlierUnavailableReason,
     study_outlier_test,
 )
-from app.services.effects.fit.predictions import EffectsPredictor
+from app.services.effects.fit.predictions import EffectsPredictor, unit_size_range
 from app.services.effects.fit.result import Scale, StudyEffects, UnitFit, response_units
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.selection import StudyEffectsDesign, effects_coding_defaults
 from app.services.effects.fit.split_plot import SplitPlotOLS
 
-INDEPENDENT_MODEL_VERSION = 38
+INDEPENDENT_MODEL_VERSION = 39
 STUDY_MODEL_VERSION = 37
 
 
@@ -311,7 +311,11 @@ def fit_effects_design(
             else None
         ),
         warnings=warnings,
-        predictor=None if split_fit else EffectsPredictor(settings, fit, contributing),
+        predictor=None
+        if split_fit
+        else EffectsPredictor(
+            settings, fit, contributing, unit_size_range([unit.value_count for unit in fits])
+        ),
         whole_plot_error=EffectsWholePlotError(
             sum_of_squares=split_fit.whole.rss, df=split_fit.whole.df
         )

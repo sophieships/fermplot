@@ -169,7 +169,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "effects_one_new_run_limit",
         2,
         "Judge each limit with the one-sided bound or a range with the two-sided interval"
-        " for one new run in the candidate's block (Montgomery, Peck, and Vining, chapter 3).",
+        " for one new unit like those fitted for that response in the candidate's block"
+        " (Montgomery, Peck, and Vining, chapter 3).",
         "tests/test_study_effects_candidates_api.py::test_candidate_limit_uses_the_prediction_bounds",
         schema_paths=("EffectsCandidateLimit.verdict", "EffectsCandidateLimit.bounds"),
     ),

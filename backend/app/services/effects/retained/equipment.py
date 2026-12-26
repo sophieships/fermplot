@@ -108,5 +108,8 @@ def check_effects_equipment(
             for item in inputs.study.responses
             if item.id in plan.response_limits
         },
+        limit_runs_per_unit={
+            key: fitted.predictors[key].runs_per_unit for key in plan.response_limits
+        },
         result=result,
     )
