@@ -3,6 +3,7 @@
 import math
 from collections import defaultdict
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from statistics import mean
 from typing import Literal
@@ -37,6 +38,15 @@ from app.services.prepared_matrix_values import (
 type Point = tuple[str | float, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _ValidationPoint:
+    member: EffectsRunSetting
+    natural: dict[str, str | Decimal]
+    coded: dict[str, str | float]
+    coordinates: Point
+    unit_ids: tuple[UUID | None, ...]
+
+
 def confirmation_inputs(
     validation: Sequence[EffectsRunSetting], response_id: UUID
 ) -> list[dict[str, object]]:
@@ -67,6 +77,46 @@ def _same_setting(left: Point, right: Point) -> bool:
     )
 
 
+def _groups(
+    prepared: PreparedEffectsDesign, predictor: EffectsPredictor
+) -> list[list[_ValidationPoint]]:
+    design = predictor.design
+    points = []
+    for member in prepared.validation:
+        if member.conditions is None:
+            continue
+        natural: dict[str, str | Decimal] = {}
+        coded: dict[str, str | float] = {}
+        coordinates = []
+        for factor, (level, identity) in zip(design.factors, member.conditions, strict=True):
+            coding = design.coding[factor]
+            numeric = isinstance(coding, EffectsNumericCoding)
+            natural[factor] = Decimal(level) if numeric else level
+            coordinate: str | float = level
+            if identity.unit_id == prepared.factor_unit_ids[factor]:
+                coordinate = coded_value(coding, Decimal(level)) if numeric else level
+                coded[factor] = coordinate
+            coordinates.append(coordinate)
+        units = tuple(identity.unit_id for _, identity in member.conditions)
+        points.append(_ValidationPoint(member, natural, coded, tuple(coordinates), units))
+
+    # Tolerance is not transitive. Use the lowest planned point as the representative
+    # and keep every pair within tolerance, even on a chain of nearby settings.
+    points.sort(key=lambda p: (tuple(p.natural.values()), p.member.run.id))
+    buckets: dict[tuple[str | None, tuple[UUID | None, ...]], list[list[_ValidationPoint]]] = (
+        defaultdict(list)
+    )
+    for point in points:
+        groups = buckets[point.member.unit.block_label, point.unit_ids]
+        for group in groups:
+            if all(_same_setting(point.coordinates, other.coordinates) for other in group):
+                group.append(point)
+                break
+        else:
+            groups.append([point])
+    return [group for groups in buckets.values() for group in groups]
+
+
 def _observed_limit(
     limit: AnalysisPlanResponseLimit, value: float | None
 ) -> EffectsConfirmationLimit:
@@ -94,12 +144,12 @@ def _replicate_reason(
 
 def _prediction(
     predictor: EffectsPredictor,
-    natural: dict[str, str | Decimal],
-    coded: dict[str, str | float],
+    points: Sequence[_ValidationPoint],
     block: str | None,
     count: int | None,
     reason: ConfirmationReason | None,
 ) -> tuple[EffectsConfirmationPrediction | None, ConfirmationReason | None]:
+    coded = points[0].coded
     if coded.keys() != set(predictor.design.factors):
         return None, reason or "factor_units_differ"
     if any(
@@ -115,7 +165,7 @@ def _prediction(
         return None, reason or "prediction_out_of_bounds"
     if not math.isfinite(estimate):
         return None, reason or "prediction_out_of_bounds"
-    predictor.check_physical_range(evaluated.support, natural)
+    predictor.check_physical_range(evaluated.support, [point.natural for point in points])
     interval = None
     if count is not None and count > 0 and reason is None:
         try:
@@ -141,12 +191,11 @@ def _comparison(
     predictor: EffectsPredictor,
     response_id: UUID,
     limit: AnalysisPlanResponseLimit | None,
-    natural: dict[str, str | Decimal],
-    coded: dict[str, str | float],
-    members: Sequence[EffectsRunSetting],
+    points: Sequence[_ValidationPoint],
     fitted_groups: bool,
     conflicts: Collection[str],
 ) -> EffectsConfirmation:
+    members = [point.member for point in points]
     reason = _replicate_reason(members, conflicts)
     values: dict[str | UUID, list[float | None]] = defaultdict(list)
     censored: set[str | UUID] = set()
@@ -186,24 +235,24 @@ def _comparison(
         if not predictor.fit.log_scale:
             observed = mean(map(mean, units))
         elif all(value > 0 for row in units for value in row):
-            # An exp/log round trip can move a single reading across an inclusive endpoint.
+            # A log round trip can move a repeated observation across an inclusive endpoint.
             observed = (
                 units[0][0]
-                if len(units) == len(units[0]) == 1
+                if all(value == units[0][0] for row in units for value in row)
                 else math.exp(mean(mean(map(math.log, row)) for row in units))
             )
     prediction = None
     if not predictor.has_execution_block(block):
         reason = reason or "execution_block_not_fitted"
     else:
-        prediction, reason = _prediction(predictor, natural, coded, block, count, reason)
+        prediction, reason = _prediction(predictor, points, block, count, reason)
     # A nonpositive log observation prevents a comparison but leaves the forecast intact.
     if reason is None and observed is None:
         reason = "non_positive_response"
     interval = prediction.interval if prediction is not None else None
     return EffectsConfirmation(
-        natural=natural,
-        coded=coded,
+        natural=points[0].natural,
+        coded=points[0].coded,
         block=block,
         prediction=prediction,
         m=sum(run.value is not None for run in runs),
@@ -230,41 +279,10 @@ def report_confirmations(
     """Compare held-out runs at each setting within their declared block."""
     fit = response.fit
     assert isinstance(fit, EffectsFit)
-    design = predictor.design
     shapes: dict[str, set[UnitShape]] = defaultdict(set)
-    groups: dict[
-        tuple[str | None, tuple[UUID | None, ...], Point],
-        tuple[dict[str, str | Decimal], dict[str, str | float], list[EffectsRunSetting]],
-    ] = {}
-    for member in sorted(prepared.validation, key=lambda item: item.run.id):
+    for member in prepared.validation:
         if member.replicate_group is not None:
             shapes[member.replicate_group].add(member.shape)
-        if member.conditions is None:
-            continue
-        unit_ids = tuple(identity.unit_id for _, identity in member.conditions)
-        natural: dict[str, str | Decimal] = {}
-        coded: dict[str, str | float] = {}
-        point = []
-        for factor, (level, identity) in zip(design.factors, member.conditions, strict=True):
-            coding = design.coding[factor]
-            numeric = isinstance(coding, EffectsNumericCoding)
-            natural[factor] = Decimal(level) if numeric else level
-            coordinate: str | float = level
-            if identity.unit_id == prepared.factor_unit_ids[factor]:
-                coordinate = coded_value(coding, Decimal(level)) if numeric else level
-                coded[factor] = coordinate
-            point.append(coordinate)
-        coordinates = tuple(point)
-        block = member.unit.block_label
-        key = next(
-            (
-                key
-                for key in groups
-                if key[0] == block and key[1] == unit_ids and _same_setting(key[2], coordinates)
-            ),
-            (block, unit_ids, coordinates),
-        )
-        groups.setdefault(key, (natural, coded, []))[2].append(member)
     conflicts = {group for group, points in shapes.items() if len(points) > 1}
     fitted_ids = {unit.unit_id for unit in fit.units}
     conflicts.update(
@@ -278,13 +296,11 @@ def report_confirmations(
             predictor,
             response.response_id,
             limit,
-            natural,
-            coded,
-            members,
+            points,
             fitted_groups,
             conflicts,
         )
-        for natural, coded, members in groups.values()
+        for points in _groups(prepared, predictor)
     )
     if not fit.candidates and any(
         group.prediction is not None and group.prediction.interval is not None

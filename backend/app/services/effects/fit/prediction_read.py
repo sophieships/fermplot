@@ -135,7 +135,7 @@ def named_prediction(
         interval = execution["prediction"] if execution else None
         one_sided = execution["one_sided"] if execution else None
         support = result["support"]
-        predictor.check_physical_range(support, natural)
+        predictor.check_physical_range(support, [natural])
         numbers = (
             result["estimate"],
             *result["confidence"],

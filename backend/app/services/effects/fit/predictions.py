@@ -132,14 +132,14 @@ class EffectsPredictor:
         return min(levels), max(levels)
 
     def check_physical_range(
-        self, support: SettingSupport, natural: Mapping[str, str | Decimal]
+        self, support: SettingSupport, settings: Sequence[Mapping[str, str | Decimal]]
     ) -> None:
-        """Reject out-of-range decimals even if their coded values round onto an endpoint."""
+        """Check all planned decimals even if their coded values round onto an endpoint."""
         outside = []
         for axis in self.region.numeric:
             name = self.design.factors[axis]
             low, high = self.physical_bounds(axis)
-            if not low <= Decimal(natural[name]) <= high:
+            if any(not low <= Decimal(setting[name]) <= high for setting in settings):
                 outside.append(name)
         if outside:
             support["status"] = "outside_range"

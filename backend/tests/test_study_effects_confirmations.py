@@ -1,8 +1,10 @@
 """Live confirmation groups judge resolved results from consistently declared preparations."""
 
 from dataclasses import replace
+from decimal import Decimal
+from itertools import permutations
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -146,6 +148,44 @@ def test_one_log_observation_retains_the_recorded_value(live):
     (group,) = live.read(live.run(3.0), scale=Scale.LOG).fit.confirmations
     assert group.mean == 3.0
     assert group.observed_runs_per_unit == (1, 1)
+
+
+def test_identical_log_observations_stay_outside_the_inclusive_interval(live):
+    def repeated():
+        return live.run(17.21751145381745, replicate_kind="grouped", replicate_group="P")
+
+    (group,) = live.read(repeated(), repeated(), scale=Scale.LOG).fit.confirmations
+
+    assert group.mean == 17.21751145381745
+    assert group.mean > group.prediction.interval[1]
+    assert group.inside is False
+
+
+@pytest.mark.parametrize("high", ["2.0000000001", "2.000000000000000001"])
+def test_every_planned_level_in_a_close_group_must_be_in_range(live, high):
+    for levels in permutations(("2", high)):
+        runs = [
+            live.run(14.0848698449, dose=dose).model_copy(update={"id": UUID(int=i)})
+            for i, dose in enumerate(levels, 1)
+        ]
+        (group,) = live.read(*runs).fit.confirmations
+        assert group.natural == {"Dose": Decimal("2")}
+        assert group.prediction.support.status == "outside_range"
+        assert group.prediction.support.factors == ("Dose",)
+        assert group.inside is False
+
+
+def test_a_chain_of_close_settings_has_the_same_groups_for_every_run_order(live):
+    for levels in permutations(("1", "1.00000000045", "1.0000000009")):
+        runs = [
+            live.run(4.0, dose=dose).model_copy(update={"id": UUID(int=i)})
+            for i, dose in enumerate(levels, 1)
+        ]
+        groups = live.read(*runs).fit.confirmations
+        assert [(group.natural["Dose"], group.units) for group in groups] == [
+            (Decimal("1"), 2),
+            (Decimal("1.0000000009"), 1),
+        ]
 
 
 @pytest.mark.parametrize(("value", "verdict"), [(0.0, "pass"), (-1.0, "fail")])
