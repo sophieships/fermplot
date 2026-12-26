@@ -15654,7 +15654,7 @@
             "type": "string"
           },
           "value": {
-            "maxLength": 80,
+            "maxLength": 383,
             "title": "Value",
             "type": "string"
           }

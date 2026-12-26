@@ -46,13 +46,14 @@ class EffectsCohort:
     """The runs of a captured study and which of them were archived."""
 
     runs: frozenset[UUID]
-    archived: frozenset[UUID]
+    archived: frozenset[UUID] | None
 
     @classmethod
     def captured(cls, runs: Collection[str], archived: Collection[str] | None) -> Self:
-        # A manifest without the archive pin counts as having had no archived run. If it had
-        # one, it reads as stale until refreshed instead of hiding a later change.
-        return cls(frozenset(map(UUID, runs)), frozenset(map(UUID, archived or ())))
+        return cls(
+            frozenset(map(UUID, runs)),
+            None if archived is None else frozenset(map(UUID, archived)),
+        )
 
 
 @dataclass(frozen=True)

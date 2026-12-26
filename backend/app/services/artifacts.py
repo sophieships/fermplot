@@ -396,9 +396,10 @@ def compare_input_vector(
                 reasons.add("method_changed")
             cohort = effects_cohort(edge, current.effects_cohorts)
             archived = cohort.runs & current.archived_runs
-            if archived - cohort.archived:
+            # Without the original pin a restore is indistinguishable from no change.
+            if cohort.archived is not None and archived - cohort.archived:
                 reasons.add("run_archived")
-            if cohort.archived - archived:
+            if cohort.archived is None or cohort.archived - archived:
                 reasons.add("context_changed")
             if edge.response_id in current.retired_responses:
                 reasons.add("source_removed")

@@ -17,6 +17,7 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.effects_artifacts import EffectsSpec
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import EffectsFit
+from app.schemas.study_effects_equipment import EquipmentSettingRequest
 from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.artifact_effects import LoadedEffectsArtifact, render_effects_artifact
@@ -410,7 +411,22 @@ def _coding_author():
 
 
 @pytest.mark.reference
-def test_a_sent_candidate_still_passes_at_its_natural_setting(prepared_studies):
+@pytest.mark.parametrize(
+    "levels, values, lower",
+    [
+        (("0", "1", "2"), (-1.0000000000000284, 0.0, -0.9999999999999716), 1.4210854715202e-14),
+        (
+            (
+                "10000000000000000000.000000000000000001",
+                "10000000000000000000.000000000000000002",
+                "10000000000000000000.000000000000000003",
+            ),
+            (-1.0, 0.0, -1.0),
+            -2.0,
+        ),
+    ],
+)
+def test_a_serialized_setting_passes_its_limit_on_replay(prepared_studies, levels, values, lower):
     factor = ActiveFactor(uuid4(), "X", 1, "numeric")
     primary = prepared_studies.response("A").model_copy(
         update={"objective": ResponseObjective.MAXIMIZE}
@@ -421,15 +437,15 @@ def test_a_sent_candidate_still_passes_at_its_natural_setting(prepared_studies):
     runs = [
         prepared_studies.run(
             {primary.id: value, other.id: x - 1},
-            {factor.id: str(x)},
+            {factor.id: levels[x]},
             design_role="factorial",
             id=UUID(int=2 * x + copy),
         )
-        for x, value in enumerate((-1.0000000000000284, 0.0, -0.9999999999999716))
+        for x, value in enumerate(values)
         for copy in (1, 2)
     ]
     study = prepared_studies.study([primary, other], runs)
-    limit = AnalysisPlanResponseLimit(response_id=other.id, lower=1.4210854715202e-14)
+    limit = AnalysisPlanResponseLimit(response_id=other.id, lower=lower)
     read, predictors, _ = study_effects(
         study,
         [factor],
@@ -457,11 +473,21 @@ def test_a_sent_candidate_still_passes_at_its_natural_setting(prepared_studies):
         None,
     )
     assert named.limit is not None and named.limit.verdict == "pass"
+    request = EquipmentSettingRequest.model_validate_json(
+        json.dumps(
+            {
+                "response_id": str(primary.id),
+                "inputs_digest": read.equipment[primary.id].inputs_digest,
+                "setting": {str(factor.id): {"value": setting["X"], "half_width": "0"}},
+            }
+        )
+    )
+    point = request.setting[factor.id]
     check = check_equipment_setting(
         predictors[primary.id],
         [ResponseConstraint(predictors[other.id], limit)],
-        setting,
-        half_widths={"X": "0"},
+        {"X": point.value},
+        half_widths={"X": point.half_width},
     )
     assert check["center"]["status"] == check["tolerance"]["status"] == "pass"
 

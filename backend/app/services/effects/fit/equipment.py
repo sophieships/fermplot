@@ -16,6 +16,7 @@ from app.schemas.experiment_design import stored_decimal
 from app.schemas.study_effects import EffectsNumericCoding
 from app.schemas.study_effects_equipment import (
     EQUIPMENT_VALUE_LENGTH,
+    SETTING_PLACES,
     EquipmentAxis,
     EquipmentCheck,
     EquipmentGrid,
@@ -35,10 +36,7 @@ __all__ = ["EquipmentAxis", "check_equipment_setting", "search_equipment_grid"]
 _MAX_SPLITS = 128
 _MAX_POINTS = 4096
 _MAX_BOXES = 32
-# A fitted half-range can have 19 fractional places. A binary64 code in
-# decimal can add 324 more, and adding a width can carry one digit.
-_SETTING_PLACES = 19 + 324
-_BOX_PRECISION = 38 + _SETTING_PLACES + 1
+_BOX_PRECISION = 38 + SETTING_PLACES + 1
 type Coordinates = tuple[Decimal, ...]
 type Box = tuple[tuple[Decimal, Decimal], ...]
 
@@ -276,8 +274,8 @@ def _setting_decimal(value: str, factor: str) -> Decimal:
     except InvalidOperation as exc:
         raise ValueError(f"{label} must be finite decimals") from exc
     exponent = number.as_tuple().exponent
-    if not isinstance(exponent, int) or exponent < -_SETTING_PLACES or number.adjusted() >= 38:
-        raise ValueError(f"{label} allow 38 integer digits and {_SETTING_PLACES} fractional places")
+    if not isinstance(exponent, int) or exponent < -SETTING_PLACES or number.adjusted() >= 38:
+        raise ValueError(f"{label} allow 38 integer digits and {SETTING_PLACES} fractional places")
     return number
 
 

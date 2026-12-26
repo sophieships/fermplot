@@ -175,3 +175,16 @@ def test_ambiguous_grid_endpoint_does_not_extend_the_fitted_range():
     assert grid.axes[0][0] == 1.0
     assert grid.estimates[0] is None
     assert grid.estimates[12] == 20
+
+
+def test_a_stationary_point_at_the_high_level_keeps_the_planned_endpoint():
+    levels = ("-0.999999999999999999", "0", "0.999999999999999999")
+    rows = [
+        ((levels[x + 1], str(y)), [-((x - 1) ** 2) - y**2]) for x in (-1, 0, 1) for y in (-1, 0, 1)
+    ]
+    fit = _fit(rows, numeric=("A", "B"), model="full_quadratic")
+    assert fit.canonical_analysis is not None
+    [surface] = fit.canonical_analysis.surfaces
+    assert surface.stationary_point is not None
+    x, _ = surface.stationary_point
+    assert x.in_range and x.natural == Decimal("0.999999999999999999")

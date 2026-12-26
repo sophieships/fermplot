@@ -111,8 +111,9 @@ reference run is outside the study, so archiving it changes nothing.
 
 Reads, board and report status and the publication fence all apply this comparison. The fence
 locks the study's runs, so a run archived or restored after preparation refuses the save. A
-manifest without the pin counts as having had no archived run. If it had one, the evidence is
-stale until refreshed.
+manifest without an archive pin cannot rule out a restoration. It stays stale with
+`context_changed` until refresh, even for a refusal without a model digest. A saved empty
+archive list distinguishes a verified active cohort from that missing pin.
 
 The digest and result pins above start with independent model version 40 and split-plot
 version 38. Refusals saved under earlier independent versions lack the limited response

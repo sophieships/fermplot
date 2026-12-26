@@ -189,6 +189,12 @@ def coded_value(coding: EffectsNumericCoding, natural: Decimal) -> float:
     return coded_coordinate(natural, coding.center, coding.half_range)
 
 
+def planned_value(codes: Mapping[str, float], coded: float, natural: Decimal) -> Decimal:
+    """Keep the entered decimal when it shares the fitted coordinate of an inverse value."""
+    levels = [Decimal(level) for level, code in codes.items() if code == coded]
+    return levels[0] if levels and natural not in levels else natural
+
+
 def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
     """Return the shortest decimal in planned units that has exactly this fitted coordinate.
 

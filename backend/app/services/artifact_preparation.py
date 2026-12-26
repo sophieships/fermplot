@@ -72,7 +72,7 @@ def input_vector_hash(edges: tuple[dict[str, object], ...], selection: dict[str,
     return input_vector_digest(
         identities
         + selection.get("uncomputed_cells", [])
-        + ([{"archived_run_ids": archived}] if archived else [])
+        + ([{"archived_run_ids": archived}] if archived is not None else [])
     )
 
 

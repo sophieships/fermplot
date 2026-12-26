@@ -1,12 +1,15 @@
 """Archiving or restoring a study run changes the evidence behind saved Effects."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Run
 from app.services import artifacts
+from app.services.artifact_input_pins import frozen_edge
+from app.services.artifact_preparation import input_vector_hash
 from tests.analysis_plan_fixtures import (
     add_other_response,
     effects_artifact_spec,
@@ -126,6 +129,29 @@ def test_archiving_and_restoring_a_run_stale_the_effects_saved_without_it(study,
     refreshed = _command(study, artifact_id, "refresh", {})
     assert refreshed.status_code == 200, refreshed.text
     assert _head(study, artifact_id)["id"] == saved["id"]
+
+
+def test_a_legacy_refusal_cannot_establish_membership_after_restoration(study, move):
+    study.refresh(study.run_ids)
+    move("archive", study.run_ids[0])
+    spec = effects_artifact_spec(study)
+    captured = _head(study, _created_artifact(study, spec))["payload"]
+    refusal = {**captured, "model_version": 39, "inputs_digest": None}
+    edge = {
+        "edge_kind": "effects_capture",
+        "experiment_id": study.experiment_id,
+        "response_id": UUID(spec["response_id"]),
+    }
+    old = {"resolved_run_ids": [str(key) for key in study.run_ids]}
+    move("restore", study.run_ids[0])
+    legacy = frozen_edge(edge, old, refusal)
+    refreshed = {**old, "archived_run_ids": []}
+    active = frozen_edge(edge, refreshed, refusal)
+    with Session(study.engine) as db:
+        current = artifacts.read_input_vector(db, DEVELOPMENT_SANDBOX_ID, [legacy])
+    assert artifacts.compare_input_vector([legacy], current) == ("stale", ["context_changed"])
+    assert artifacts.compare_input_vector([active], current) == ("fresh", [])
+    assert input_vector_hash((edge,), old) != input_vector_hash((edge,), refreshed)
 
 
 def test_only_a_study_run_archived_after_the_save_stales_effects(study, move):

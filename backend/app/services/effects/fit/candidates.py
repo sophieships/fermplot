@@ -18,7 +18,7 @@ from app.schemas.study_effects_candidates import (
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
-from app.services.effects.fit.design import EffectsDesign
+from app.services.effects.fit.design import EffectsDesign, planned_value
 from app.services.effects.fit.optimum import (
     ResponseConstraint,
     SettingOptimum,
@@ -142,9 +142,9 @@ def _planned_setting(design: EffectsDesign, optimum: SettingOptimum) -> dict[str
     natural = dict(optimum["natural"])
     for i, codes in design.codes.items():
         name = design.factors[i - design.offset]
-        levels = [Decimal(level) for level, code in codes.items() if code == optimum["coded"][name]]
-        if levels and natural[name] not in levels:
-            natural[name] = levels[0]
+        value, coded = natural[name], optimum["coded"][name]
+        assert isinstance(value, Decimal) and not isinstance(coded, str)
+        natural[name] = planned_value(codes, coded, value)
     return natural
 
 
