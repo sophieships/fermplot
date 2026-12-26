@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from decimal import Context, Decimal, localcontext
+from decimal import Context, Decimal, Overflow, localcontext
 from fractions import Fraction
 from functools import cached_property
 from itertools import pairwise
@@ -10,6 +10,21 @@ from itertools import pairwise
 import numpy as np
 
 _LOGARITHM = Context(prec=60)
+
+
+def reported_exp(value: float | Decimal, context: Context | None = None) -> float:
+    """Back-transform a log estimate or bound to a positive, finite binary64 value.
+
+    Raises:
+        OverflowError: The result overflows or rounds to zero.
+    """
+    try:
+        result = float(value.exp(context)) if isinstance(value, Decimal) else math.exp(value)
+    except Overflow as exc:
+        raise OverflowError("math range error") from exc
+    if not 0 < result < math.inf:
+        raise OverflowError("math range error")
+    return result
 
 
 def response_origin(values: np.ndarray) -> float:

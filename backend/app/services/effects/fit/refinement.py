@@ -1,6 +1,7 @@
 """Factor a design and refine its least-squares residual beyond binary64."""
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
@@ -54,6 +55,21 @@ class PrefixQR:
         if not np.isfinite(solution).all():
             raise UnrepresentableSum
         return solution
+
+    def correct(self, gradient: Sequence[Fraction]) -> tuple[Fraction, list[Fraction]]:
+        """Propose the solution of XᵀXb = gradient, and give the length of Xb.
+
+        Both are in binary64 precision relative to the largest product, at any magnitude.
+        """
+        largest = max(map(abs, gradient))
+        bits = largest.numerator.bit_length() - largest.denominator.bit_length()
+        unit = Fraction(2) ** bits
+        products = np.array([float(g / unit) for g in gradient])
+        if self.transform is not None:
+            products = self.transform.T @ products
+        projection = solve_triangular(self.r, products, trans="T")
+        step = self.solve(projection).tolist()
+        return Fraction(vector_norm(projection)) * unit, [Fraction(v) * unit for v in step]
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,14 +128,22 @@ def response_rounding(
     return ResponseRounding(floor, change)
 
 
-def _refine_defect(
+def refine_defect(
     engine: BoundaryTest,
     qr: PrefixQR,
-    parts: list[np.ndarray],
-    origin: float,
-    floor: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Recover a small residual when the normal equations exceed the solve budget."""
+    parts: Sequence[np.ndarray],
+    response: ResponseRounding,
+) -> tuple[list[Fraction], np.ndarray]:
+    """Recover a small residual when the normal equations exceed the solve budget.
+
+    The coefficients keep every digit, relative to the response origin. Two binary64 parts
+    can be too short for coefficients that cancel far above the residual.
+
+    Raises:
+        UnrepresentableSum: The defect does not fall to the size of the residual.
+    """
+    origin = 0.0 if response.means is None else response.means.origin
+    floor = 0.0 if response.variation else response.floor
     q = qr.q[:, : len(parts[0])]
     coefficients = [sum(map(Fraction, column), Fraction()) for column in zip(*parts, strict=True)]
     coefficients[0] += Fraction(origin)
@@ -132,7 +156,7 @@ def _refine_defect(
             coefficients[j] += Fraction(value)
         if vector_norm(projected) <= max(floor, vector_norm(residuals)):
             coefficients[0] -= Fraction(origin)
-            return *centered_parts(coefficients, Fraction()), residuals
+            return coefficients, residuals
     raise UnrepresentableSum
 
 
@@ -193,13 +217,13 @@ def refine(
     ):
         # Five corrections cannot reach this residual, or its digits are lost in the response.
         engine = BoundaryTest(x, y, response.means, x.shape[0] - x.shape[1])
-        origin = 0.0 if response.means is None else response.means.origin
         try:
             if engine.solvable:
+                origin = 0.0 if response.means is None else response.means.origin
                 beta, remainder, residuals = engine.solution(origin)
             else:
-                floor = 0.0 if response.variation else response.floor
-                beta, remainder, residuals = _refine_defect(engine, qr, parts, origin, floor)
+                coefficients, residuals = refine_defect(engine, qr, parts, response)
+                beta, remainder = centered_parts(coefficients, Fraction())
         except OverflowError as exc:
             raise UnrepresentableSum from exc
         exact = beta, remainder
@@ -218,9 +242,9 @@ def refine(
         return *exact, residuals, defect_norm
     if len(parts) == 1:
         return parts[0], correction, residuals, defect_norm
-    coefficients = np.column_stack([*parts, correction]).tolist()
-    beta = np.array([math.fsum(terms) for terms in coefficients])
+    columns = np.column_stack([*parts, correction]).tolist()
+    beta = np.array([math.fsum(terms) for terms in columns])
     remainder = np.array(
-        [math.fsum([*terms, -b]) for terms, b in zip(coefficients, beta.tolist(), strict=True)]
+        [math.fsum([*terms, -b]) for terms, b in zip(columns, beta.tolist(), strict=True)]
     )
     return beta, remainder, residuals, defect_norm

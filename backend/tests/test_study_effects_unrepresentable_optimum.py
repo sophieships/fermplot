@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.effects_artifacts import EffectsSpec
 from app.schemas.prepared_study import PreparedSelection
@@ -113,6 +114,25 @@ def test_an_unrepresentable_optimum_keeps_the_rest_of_the_read(steep_study):
     unsearched = fit_effects(inputs, purpose="prediction").effects.responses[1].fit
     assert unsearched is not None
     assert b.model_dump(exclude={"candidate_refusal", "fitted_grid"}) == unsearched.model_dump()
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("high", "estimate"), [((1e-289, 1e-289), None), ((2.3e-288, 2.53e-288), 5e-324)]
+)
+def test_log_underflow_withholds_only_the_minimum(steep_study, high, estimate):
+    inputs = steep_study(high=high, limits={"B": 2})
+    responses = inputs.study.responses
+    responses[1] = responses[1].model_copy(update={"objective": ResponseObjective.MINIMIZE})
+    a, b = _fits(inputs)
+    [candidate] = a.candidates
+    assert candidate.natural == {"X": Decimal("0.5")}
+    [limit] = candidate.limits
+    assert (limit.verdict, limit.reason) == ("unknown", "prediction_out_of_bounds")
+    assert limit.prediction is limit.bounds is None
+    assert not b.candidates
+    assert b.candidate_refusal.reason == "prediction_out_of_bounds"
+    assert b.fitted_grid.estimates[18] == estimate
 
 
 @pytest.mark.reference

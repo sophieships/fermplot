@@ -1,4 +1,4 @@
-"""Marginal contrasts and equivalence tests from the Effects fit."""
+"""Marginal contrasts from the Effects fit."""
 
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -7,7 +7,6 @@ from itertools import combinations
 from typing import NamedTuple
 
 import numpy as np
-from scipy.stats import t
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, PrimaryQuestion
@@ -15,8 +14,6 @@ from app.schemas.study_effects import (
     EffectAdjustment,
     EffectBestCall,
     EffectPriority,
-    EffectsEquivalence,
-    EffectsEquivalenceResult,
 )
 from app.services.effects.fit.critical_values import (
     ComparisonCriticals,
@@ -28,6 +25,7 @@ from app.services.effects.fit.design import CellBudgetExceeded, EffectsDesign, L
 from app.services.effects.fit.margins import Margin, ranked_levels, variable_margin
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.term_precision import RECHECK
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,8 +186,6 @@ def _compare_with_best(
 
 @dataclass(frozen=True, slots=True)
 class _MarginComparisons:
-    factor: str | None
-    levels: tuple[Level, ...]
     margin: Margin
     order: tuple[int, ...]
     best: int | None
@@ -237,6 +233,15 @@ def fitted_margins(
         width = critical * error
         low, high = estimate - width, estimate + width
         resolved = abs(estimate) > width
+        if (
+            adjustment == "pointwise"
+            and error
+            and (error_fit.recheck_inference or math.isclose(abs(estimate), width, rel_tol=RECHECK))
+        ):
+            row = design.exact_contrast(variable, levels[level], levels[reference])
+            checked = error_fit.boundary.pointwise(row, fit.test_level)
+            if checked is not None:
+                estimate, error, width, low, high, resolved = checked
         return Effect(
             factor,
             levels[level],
@@ -295,13 +300,15 @@ def fitted_margins(
                 if not criticals.admit_tukey(len(levels)):
                     return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
         comparisons.append(
-            _MarginComparisons(
-                factor, tuple(levels), margin, order, best, best_pair, control, use_mcb, family
-            )
+            _MarginComparisons(margin, order, best, best_pair, control, use_mcb, family)
         )
 
-    for comparison in comparisons:
-        factor, levels, margin = comparison.factor, comparison.levels, comparison.margin
+    for variable, comparison in enumerate(comparisons):
+        factor, levels, margin = (
+            design.factor(variable),
+            design.variables[variable],
+            comparison.margin,
+        )
         error_fit = margin.fit
         criticals = criticals_by_df[error_fit.df]
         best, best_pair, control = comparison.best, comparison.best_pair, comparison.control
@@ -389,72 +396,3 @@ class EquivalenceContrast:
     target: AnalysisPlanEquivalenceTarget
     factor: str | None
     after_results: bool
-
-
-def _tost(
-    fit: EffectsOLS, estimate: float, se: float, target: AnalysisPlanEquivalenceTarget
-) -> EffectsEquivalenceResult:
-    if target.ratio_low is not None:
-        assert target.ratio_high is not None
-        lower, upper = math.log(target.ratio_low), math.log(target.ratio_high)
-    else:
-        assert target.low is not None and target.high is not None
-        lower, upper = target.low, target.high
-    width = float(t.isf(fit.test_level, fit.df)) * se
-    low, high = estimate - width, estimate + width
-    equivalent = lower < low and high < upper
-    if se:
-        p = float(t.cdf(max(lower - estimate, estimate - upper) / se, fit.df))
-    else:
-        p = 0.0 if equivalent else 0.5 if estimate in (lower, upper) else 1.0
-    return EffectsEquivalenceResult(
-        interval_level=1 - 2 * fit.test_level,
-        estimate=fit.back(estimate),
-        low=fit.back(low),
-        high=fit.back(high),
-        p_value=p,
-        verdict="equivalent" if equivalent else "not_shown_equivalent",
-    )
-
-
-def judge_equivalence(
-    design: EffectsDesign,
-    fit: EffectsOLS,
-    targets: Sequence[EquivalenceContrast],
-    non_center_points: Sequence[Mapping[str, str]],
-    contrast_fit: Callable[[str | None], EffectsOLS] | None = None,
-) -> list[EffectsEquivalence]:
-    """Use the same marginal model rows as Effects, with each target's reference."""
-    variables = {factor: i for i, factor in enumerate(design.factors, start=design.offset)}
-    results = []
-    for item in targets:
-        result = None
-        target = item.target
-        if item.factor is not None and item.factor in variables:
-            variable = variables[item.factor]
-            endpoints = {target.level, target.reference_level}
-            supported = endpoints.issubset(design.variables[variable])
-            if variable in design.codes:
-                supported = supported and endpoints == {
-                    point[item.factor] for point in non_center_points
-                }
-            if supported:
-                error_fit = contrast_fit(item.factor) if contrast_fit is not None else fit
-                levels = design.variables[variable]
-                margin = variable_margin(design, error_fit, variable)
-                result = _tost(
-                    error_fit,
-                    *margin.contrast(
-                        levels.index(target.level), levels.index(target.reference_level)
-                    ),
-                    target,
-                )
-        results.append(
-            EffectsEquivalence(
-                target=target,
-                factor=item.factor,
-                after_results=item.after_results,
-                result=result,
-            )
-        )
-    return results

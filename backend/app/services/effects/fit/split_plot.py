@@ -107,7 +107,7 @@ class SplitPlotOLS(EffectsOLS):
         )
         sub_weights = (weights[:, rows] - whole_weights[:, :, None]).reshape(x.shape[1], -1)
         self.sub = self._stratum(sub_weights, layout.sub_df, whole=False)
-        self.rss, self.df, self.sd = self.sub.rss, self.sub.df, self.sub.sd
+        self.residual_total, self.df, self.sd = self.sub.residual_total, self.sub.df, self.sub.sd
 
     def _stratum(self, weights: np.ndarray, df: int, *, whole: bool) -> EffectsOLS:
         # In a balanced crossing both projections preserve the model space. Project

@@ -23,13 +23,13 @@ from app.services.effects.fit.contrasts import (
     ComparisonPlan,
     EquivalenceContrast,
     fitted_margins,
-    judge_equivalence,
 )
 from app.services.effects.fit.design import (
     CellBudgetExceeded,
     StudyUnit,
     check_study_units,
 )
+from app.services.effects.fit.equivalence import judge_equivalence
 from app.services.effects.fit.fit_checks import study_fit_checks
 from app.services.effects.fit.matrix import (
     Refusal,
@@ -51,8 +51,8 @@ from app.services.effects.fit.selection import StudyEffectsDesign, effects_codin
 from app.services.effects.fit.split_plot import SplitPlotOLS
 from app.services.effects.fit.term_tests import term_tests
 
-INDEPENDENT_MODEL_VERSION = 42
-STUDY_MODEL_VERSION = 40
+INDEPENDENT_MODEL_VERSION = 43
+STUDY_MODEL_VERSION = 41
 
 
 def fit_study_effects(

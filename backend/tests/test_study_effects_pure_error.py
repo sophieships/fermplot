@@ -269,7 +269,7 @@ def test_a_residual_below_pure_error_is_not_tested(monkeypatch, rss):
     check = model.study_fit_checks
 
     def understated(fit, *args, **kwargs):
-        monkeypatch.setattr(fit, "rss", rss)
+        monkeypatch.setattr(fit, "residual_total", rss)
         return check(fit, *args, **kwargs)
 
     monkeypatch.setattr(model, "study_fit_checks", understated)

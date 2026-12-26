@@ -28,7 +28,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 42 and split-plot version 40 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 43 and split-plot version 41 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 If the represented unit means are all equal, an intercept fits their common difference from the origin exactly. Use that solution with zero slopes and residuals in every model containing the intercept. Compare the unit means before rounding them for reporting.
 
@@ -46,7 +46,9 @@ Five corrections can fall short when readings differ by many orders of magnitude
 
 For larger systems outside that budget, keep the QR factors. Form each defect exactly from the stored rows, represented response and accumulated corrections, rounding once per element. Continue for at most 16 more corrections. Withhold the fit if the projected defect still exceeds both the residual norm and the applicable response floor. This keeps the solve linear in the number of settings for a fixed number of columns.
 
-Compare norms before squaring. If a reported mean square is subnormal, compute its root from the unsquared norm. For a Type II ratio with either mean square subnormal, square the ratio of these roots. Withhold the fit with `non_finite_response` if a required sum of squares or mean square overflows binary64 or underflows to zero, or if a fitted comparison, studentized residual, block ratio or interval overflows its reporting scale. The same refusal applies when a Type II term has positive error variance and its F statistic overflows. These fit-level refusals name no unit.
+Compare norms before squaring. If a residual mean square can be subnormal, compute the residual sum from the original observations using the [term calculation](#response-origin-and-numerical-precision) below. Keep it unrounded for comparison with pure error. Scale by a power of two before taking the root and restore the scale afterward. Repeat this check for a deleted fit. For projected lengths use the unsquared norm.
+
+Withhold the fit with `non_finite_response` if a required sum of squares or mean square overflows binary64 or underflows to zero, or if a fitted comparison, studentized residual, block ratio or interval overflows its reporting scale. Also withhold the fit when a log estimate or bound exponentiates to zero, or when a term with positive error variance has an overflowing F statistic. These fit-level refusals name no unit.
 
 For an outlier whose removal accounts for at least half the fitted residual SS, compute its studentized residual as `r s / s_deleted` from the two unsquared scales. For the other units use `r √((ν − 1) / (ν − r²))` directly.
 
@@ -64,17 +66,39 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Rank by a single exact sum of the two-part row times the two-part coefficients at each level. A common reference can erase a difference, and numerical ties between pairs need not be transitive.
+For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. With positive variance use the exact contrast row and refined coefficients if εκ exceeds 10⁻¹² or the sum of the absolute products in cᵀb exceeds 2⁶⁴ standard errors.
 
-Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
+Rank each level by the exact sum of the products of its unrounded row and the coefficients. If any level needs the refined coefficients, use them for all levels. A common reference can erase a difference, and numerical ties between pairs need not be transitive.
+
+With zero residual variance count a difference within `τ Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Otherwise any nonzero difference would trigger detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
 
 For a balanced split plot, first project the unrounded unit means onto plot means and deviations from those means. For log fits retain the guard digits through this projection and round its results to 40 fractional places. Rounding each logarithm first can produce spurious variation between identical ratios.
 
 The balanced model space splits into these same orthogonal subspaces. Fit the projected responses separately for stratum error, term tests and marginal contrasts. Each stratum uses its own τ and the corresponding projection of e. This keeps error in one stratum from setting the precision of the other.
 
-For predictions and other rows use `t = 10⁻¹² ‖d‖` to retain small predictions at settings near a zero crossing.
+With positive residual variance count a contrast within 10⁻¹² √ν times its own standard error of zero as numerical zero, where ν is the residual degrees of freedom. Computing the tolerance on each coefficient separately can hide a real difference when the coefficients are poorly determined. For predictions and other noncontrast rows use `10⁻¹² ‖d‖ Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` as the centered zero threshold.
 
-For each Type II test, factor the augmented model with the reduced columns first. Refine the reduced residual using that prefix and project it onto the remaining orthonormal columns. Report zero term sum of squares if the projection norm is at most 10⁻¹² times the reduced residual norm. With a zero error denominator, also apply the response floor m to the projection itself and repeat the check after adding the reduced residual of the decimal corrections. This prevents an infinite F statistic from a term below the response floor.
+For each Type II test, factor the augmented model with the reduced columns first. Refine the reduced residual using that prefix and project it onto the remaining orthonormal columns. Initially set the term sum of squares to zero if the projection norm is at most 10⁻¹² times the reduced residual norm. With a zero error denominator, also apply the response floor m to the projection itself and repeat the check after adding the reduced residual of the decimal corrections. This prevents an infinite F statistic from a term below the response floor.
+
+If the response floor determines the threshold and the projection length lies within 2⁻²⁰ of it in relative terms, compare the squared lengths before rounding. On the stored rows with the represented readings, and again with the recorded readings when applicable, use the difference between the two exact explained sums of squares. Require both to exceed the squared floor. This keeps a last-bit change in the factorization from reversing the test.
+
+For independent fits and split-plot strata, recheck term p-values and pointwise widths within 2⁻²⁰ relative to the decision boundary. Repeat the full term and pointwise calculations when εκ exceeds 2⁻²⁶ or the residual mean square is subnormal. With positive variance, let the radius be 10⁻¹² times the reduced residual norm. If it exceeds 2⁻²⁰ times the residual SD, recheck terms whose original projection lengths are within this radius of zero or the critical length. This covers cancellation beside a large omitted interaction. The windows select extra computation only.
+
+**Exact sums of squares.** Combine the units at each distinct model row. With nᵢ units and total Tᵢ at row xᵢ, the normal equations need only `Σ nᵢ xᵢxᵢᵀ` and `Σ Tᵢ xᵢ`, so replication adds no work. If a set of independent columns has as many distinct rows as columns, it fits the mean of each row exactly. Its explained sum of squares is then `Σ Tᵢ² / nᵢ`, without elimination and at any size. This covers the residual of every complete two-factor crossing with its interaction.
+
+Solve any other column set by fraction-free elimination. Clear the design denominators and limit distinct rows times columns to 32,768. Within that, admit up to 32 columns if their count times the longest integer in bits is at most 4,096. Admit more columns if their Gram matrix is within a budget of 150,000 bits. A term needs only its own reduced and augmented columns, not the full model. Above this limit use the following checks.
+
+**Larger systems.** Solve the integer normal equations by p-adic lifting ([Dixon 1982](https://doi.org/10.1007/BF01459082)), with at most 4,096 digits in a base near 2²⁰. Check each reconstructed fraction vector ([Monagan 2004](https://doi.org/10.1145/1005285.1005321)) against the original equations before using it.
+
+If that solve exceeds the work limit, use the [QR factors](#response-origin-and-numerical-precision) to propose corrections to b. Form Xᵀ(y − Xb) exactly after each correction. Require the squared norm of the proposed fitted correction to be at most 2⁻¹¹⁰⁴ on the response scale. In integer units, also limit it to 2⁻²⁵⁶ times the smaller of the squared residual norm and one. Withhold the fit if the correction stops shrinking by half before this.
+
+Use twice the norm of the proposed correction as a numerical bound on the remaining fitted error for a design that passed the rank check. The explained variation exceeds bᵀXᵀy + bᵀXᵀ(y − Xb) by the square of the remaining fitted error. Carry both limits through subtraction and through the calculation of contrast weights. Use the smaller supported statistic for detection. If the limits leave open whether a term has zero or positive mean square, or a positive mean square rounds to zero, refuse the fit with `non_finite_response`.
+
+**Decisions.** Recompute sums of squares on the stored columns and unrounded represented unit means. For a stratum use its projected unit means and its degrees of freedom. For pointwise contrasts use the same F test with one numerator degree of freedom.
+
+Evaluate the F tail by a finite incomplete beta series at 50 digits when either degree of freedom is even. Use symmetry to put the integer shape second (Abramowitz and Stegun, *Handbook of Mathematical Functions*, sections 6.6 and 26.6). For two odd degrees of freedom start both parameters at 1/2, raise the [second](https://dlmf.nist.gov/8.17.E21) and then the [first](https://dlmf.nist.gov/8.17.E20).
+
+An eligible recorded-decimal check establishes contact only when its p-value rounds to the test level and the represented p-value is within the recheck window. Contact is unresolved. Set the corresponding pointwise endpoint to the null. For neighboring pointwise intervals [invert the central Student probability](#equivalence-within-a-declared-margin-tost) and subtract before rounding. For example, the groups (0.4, 0.5, 0.6), (1.2) and (0.8) give F = 19 on 2 and 2 degrees of freedom on the recorded decimals, exactly p = 0.05.
 
 Curvature projections treat a norm at most 10⁻¹² times the norm of the vector being projected as numerical zero. Saturated screening and the absolute tolerance for canonical curvature use 10⁻¹² times the response RMS about the mean.
 
@@ -256,7 +280,21 @@ The tests allow absolute quantile error 0.002 for these cases. Fixed quadrature 
 
 ### Equivalence within a declared margin (TOST)
 
-For each declared [equivalence target](analysis-plan.md), `tost_interval:v1` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+For each declared [equivalence target](analysis-plan.md), `tost_interval:v2` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
+
+The estimate, standard error and endpoints come from the fit to the represented readings. The verdict must agree with the numbers shown, so require strict inclusion of the endpoints as reported in binary64. An endpoint that rounds onto its bound is not inside, even when the unrounded value would be.
+
+**Zero standard error.** Evaluate the exact marginal row on the solved coefficients. When only bounds on the solution are available, require the entire range of the contrast to round to a single value or withhold the result. Exponentiate the change before rounding a ratio. Test the reported point against the reported bounds. Two adjacent ratios can have the same binary64 logarithm.
+
+**Positive standard error.** The two one-sided tests ([Schuirmann 1987](https://doi.org/10.1007/BF01068419)) use the represented fit alone. Within rounding of a bound, the `p`-value can fall just below α while the verdict is `not_shown_equivalent`. The verdict follows the endpoints. Testing the reciprocal ratio against reciprocal bounds can differ within the same rounding.
+
+For independent fits and split-plot strata within the rational calculation budget above, compute the contrast and squared standard error from the same exact normal equations as the pointwise check. Subtract the marginal rows with exact equal weights. Subtract raw bounds from the contrast as fractions before dividing by the standard error.
+
+Invert the central Student probability by Newton iteration starting from the binary64 quantile. Begin with 50 decimal digits and double the precision up to 1,600 digits when cancellation leaves fewer than 25 digits in an endpoint or the working precision cannot separate it from a binary64 midpoint. With two error degrees of freedom and central probability q, the squared quantile is 2q²/(1 − q²). Use exact rational endpoints whenever this gives a rational half-width. Round the endpoint once on the reported scale, taking the even neighbor at an exact midpoint.
+
+For odd error degrees of freedom evaluate `I_z(1/2,1/2) = 2 asin(√z)/π` by half angles and the [arctangent series](https://dlmf.nist.gov/4.24.E3). Raise the second parameter using [NIST DLMF 8.17.21](https://dlmf.nist.gov/8.17.E21). Recheck the larger one-sided tail with this central probability calculation when it is within 2⁻²⁰ relative to α.
+
+Above the elimination limit use the same strict comparisons at both ends of each numerical bound. Withhold the test if positive residual variance, an endpoint or the verdict remains undecided at the work limit.
 
 ## Response surfaces, predictions, and confirmation runs
 
