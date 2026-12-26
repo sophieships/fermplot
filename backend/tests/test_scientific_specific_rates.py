@@ -521,3 +521,21 @@ def test_consumption_bounds_that_overflow_before_conversion_are_not_finite():
     )
     assert (result.outcome, result.reason) == ("incompatible", "non_finite_value")
     assert (result.value, result.bounds) == (None, None)
+
+
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_sampled_amounts_outside_the_number_range_are_refused(method):
+    # Each hour withdraws 1e308 g, so only their sum is outside the number range.
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "biomass": [(0, 1), (2, 1)],
+            "species": [(0, 2), (1, 2), (2, 2)],
+            "sampled_volume": [(0, 0), (1, 5e307), (2, 1e308)],
+        },
+        gap=2,
+        direction="formation",
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds) == (None, None)

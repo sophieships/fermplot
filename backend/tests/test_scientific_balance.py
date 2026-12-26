@@ -407,6 +407,20 @@ def test_net_formation_bounds_substrate_consumption_with_a_censored_residual():
     assert (result.bounds.lower, result.bounds.upper) == (-10, -8)
 
 
+def test_net_formation_refuses_samples_whose_total_is_outside_the_number_range():
+    result = _evaluate(
+        NET,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "concentration": [(0, 2), (1, 2), (2, 2)],
+            "sampled_volume": [(0, 0), (1, 5e307), (2, 1e308)],
+        },
+        gap=2,
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds) == (None, None)
+
+
 def test_a_phase_window_reads_the_resolved_phase_like_an_interval():
     def inputs(instance=None):
         return {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import replace
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
@@ -14,7 +15,7 @@ from app.services.balance.kernel.reading import (
     event_pairs,
     knots,
     linear,
-    simpson,
+    simpson_steps,
 )
 from app.services.balance.kernel.record import (
     Pairs,
@@ -97,7 +98,13 @@ class _Species:
         if not signed:
             check_steps(opening, Channel.DELIVERED, species)
             check_steps(taken, Channel.DELIVERED, species)
-        return math.fsum(grams for _, grams in opening), math.fsum(grams for _, grams in taken)
+        return self._total(grams for _, grams in opening), self._total(grams for _, grams in taken)
+
+    def _total(self, grams: Iterable[float]) -> float:
+        try:
+            return math.fsum(grams)
+        except OverflowError as error:
+            raise refuse(RefusalReason.OUT_OF_RANGE, species=self.species) from error
 
     def withdrawn(
         self, start: float, end: float, *, include_samples: bool = True, pre_harvest: bool = False
@@ -111,7 +118,7 @@ class _Species:
             raise refuse(
                 RefusalReason.NO_OFFLINE_BRACKET, Channel.CONCENTRATION, self.species, first
             )
-        listed = math.fsum(self.in_broth(time) * litres for time, litres in taken)
+        listed = self._total(self.in_broth(time) * litres for time, litres in taken)
         if not include_samples or sampled is None:
             return listed
         if start < self.concentration.times_hours[0]:
@@ -122,7 +129,7 @@ class _Species:
         check_counter(sampled, Channel.SAMPLED_VOLUME, None, start, end)
         fraction = () if self.fraction is None else self.fraction.times_hours
         points = knots(start, end, sampled.times_hours, self.concentration.times_hours, fraction)
-        return listed + simpson(points, sampled, self.in_broth)
+        return listed + self._total(simpson_steps(points, sampled, self.in_broth))
 
     def removed_between(self, start: float, end: float) -> float:
         if self.removed is None:

@@ -152,7 +152,7 @@ The evaluator computes exact interval endpoints across the extreme assignments (
 
 For both specific rate methods, compute net formation from one opening amount, one closing amount and the material transferred between them. A sum of net changes between observations would read each interior amount twice and leave a rounding residue. For the fitted slope, count exposure and formation from the first fitted observation. A window can open between two assays, and its opening amount does not change the slope. A scalar consumption rate also requires positive consumption over the full window.
 
-Add the contributions of the censored readings before unit conversion, then convert both endpoints to the same reporting unit as a scalar result. An endpoint outside the number range returns `non_finite_value` before conversion and `out_of_range` after it, as for a scalar. Include only readings that change the rate in the range evidence. If all uncertain contributions cancel, return a scalar.
+Add the contributions of the censored readings before unit conversion, then convert both endpoints to the same reporting unit as a scalar result. An endpoint outside the number range returns `non_finite_value` before conversion and `out_of_range` after it, as for a scalar. A sampled or delivered total outside the number range returns `out_of_range`. Include only readings that change the rate in the range evidence. If all uncertain contributions cancel, return a scalar.
 
 ## Scope exclusions
 

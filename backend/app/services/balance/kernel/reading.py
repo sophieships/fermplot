@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from itertools import accumulate, pairwise
 
 from app.services.balance.kernel.record import (
@@ -113,16 +113,21 @@ def shared_times(clocks: Iterable[Sequence[float]]) -> list[float]:
     return sorted(set.intersection(*observed)) if observed else []
 
 
-def simpson(times: Sequence[float], counter: Series, rate: Callable[[float], float]) -> float:
-    """Return the integral of ``rate`` over a counter linear between consecutive times.
+def simpson_steps(
+    times: Sequence[float], counter: Series, rate: Callable[[float], float]
+) -> Iterator[float]:
+    """Yield the integral of ``rate`` over a counter linear between each two consecutive times.
 
     It is exact where the rate is a quadratic between consecutive times.
     """
     counted = [linear(counter, time) for time in times]
-    return math.fsum(
-        (c_b - c_a) / 6 * (rate(t_a) + 4 * rate((t_a + t_b) / 2) + rate(t_b))
-        for (t_a, c_a), (t_b, c_b) in pairwise(zip(times, counted, strict=True))
-    )
+    for (t_a, c_a), (t_b, c_b) in pairwise(zip(times, counted, strict=True)):
+        yield (c_b - c_a) / 6 * (rate(t_a) + 4 * rate((t_a + t_b) / 2) + rate(t_b))
+
+
+def simpson(times: Sequence[float], counter: Series, rate: Callable[[float], float]) -> float:
+    """Return the integral of ``rate`` over a counter linear between consecutive times."""
+    return math.fsum(simpson_steps(times, counter, rate))
 
 
 def _mean_linear_ratio(start: tuple[float, float], end: tuple[float, float]) -> float:
