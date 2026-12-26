@@ -78,6 +78,7 @@ FRONTEND_GLOBAL_INPUTS = (
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
     """Return (test files, fail_open) for a list of changed backend paths."""
     selected: set[str] = set()
+    fail_open = False
     include_synth = any(raw.startswith(SYNTH_INPUTS) for raw in paths)
     tests = {
         name for name in graph
@@ -87,27 +88,31 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
         path = REPO_ROOT / raw
         name = module_name(path)
         if name is None:
-            return [], True
+            fail_open = True
+            continue
         is_test = name.startswith("tests.") and Path(raw).name.startswith("test_")
         if is_test:
             if name not in graph:
-                return [], True
+                fail_open = True
+                continue
             selected.add(raw)
         importers = dependents(graph, name)
         # pytest hands a conftest's fixtures to tests that never import it.
         if name.startswith("tests.") and any(
             importer.split(".")[-1] == "conftest" and importer in graph for importer in importers
         ):
-            return [], True
+            fail_open = True
+            continue
         affected = {
             f"backend/{test_name.replace('.', '/')}.py" for test_name in tests & (importers - {name})
         }
         if not affected and not is_test:
-            return [], True
+            fail_open = True
+            continue
         if not include_synth and raw not in PROPOSER_INPUTS:
             affected = {test for test in affected if not test.startswith(SYNTH_TESTS)}
         selected.update(affected)
-    return sorted(selected), False
+    return sorted(selected), fail_open
 
 
 _IMPORT_RE = re.compile(
@@ -268,8 +273,7 @@ def gate_plan(
         notes.append(
             f"{reason}: running the whole backend unit suite; integration stays bounded"
         )
-        # A contract can require the full unit suite while the known integration
-        # selection still fits. Only the cap discards that selection.
+        # An unclassified change can still accompany a bounded integration selection.
         if over_cap:
             selected.clear()
         # The unit fallback skips synth, and the separate synth job skips integration.

@@ -4,6 +4,7 @@ The bounded plan runs static checks, the backend core set and tests it selects b
 up to 30 backend and 25 frontend test files. If either import graph exceeds its cap or
 cannot map a changed input, that side runs its full unit suite. The backend uses
 `test-unit` with `CI_UNIT_FALLBACK_WORKERS` (default 3). The frontend uses `ci-frontend-test`.
+An unmapped input preserves the integration tests selected by other changes within the cap.
 Over the backend cap, integration keeps core, changed test files, direct fixture readers,
 and relevant contract pins, reference suites and analysis scoring tests.
 
@@ -15,8 +16,7 @@ strict-xfail pin fail before merge if the change fixes it. When more than 6 modu
 the changed routes, the gate runs every module in `backend/tests/contract_conformance/`.
 
 A change to a tested contract with no reader rule runs the full backend unit suite.
-It keeps the integration tests selected by other changes within the cap. The gate also
-selects backend tests that name the changed fixture. Shared fixture data outside
+The gate also selects backend tests that name the changed fixture. Shared fixture data outside
 `docs/contracts/fixtures/golden/` runs the full frontend unit suite. Fixture documentation
 alone triggers neither fallback.
 

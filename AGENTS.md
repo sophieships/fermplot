@@ -22,7 +22,7 @@ with the source code, follow the source code and fix this file.
   30 backend and 25 frontend files). Added or modified test files always run outside the
   caps.
 - If either import graph exceeds its cap or cannot map an input, that side runs its
-  full unit suite. A contract fallback keeps backend selections within the cap.
+  full unit suite. Unmapped inputs keep other backend selections within the cap.
   Over the cap, integration keeps `core`, contract pins, direct fixture readers,
   scientific reference suites, analysis scoring and edited test files.
   Gate tests also run outside the cap.

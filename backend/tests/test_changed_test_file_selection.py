@@ -36,6 +36,8 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
         (".github/actions/toolchain/action.yaml", "backend/tests/test_github_action_pins.py"),
         (".gitignore", "backend/tests/test_operator_database.py"),
         (".repo-gates.toml", "backend/tests/test_review_rules_check.py"),
+        ("docs/run-bundle-pandas.md", "backend/tests/test_run_bundle_pandas.py"),
+        ("infra/alpha/bootstrap-host.sh", "backend/tests/test_alpha_bootstrap_host.py"),
     ],
 )
 def test_repository_inputs_run_their_readers_without_a_full_suite(path, reader):

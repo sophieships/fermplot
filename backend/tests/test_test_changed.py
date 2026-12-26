@@ -45,6 +45,19 @@ def test_local_fixture_names_do_not_connect_unrelated_test_files(cached_backend_
     assert not fallback
 
 
+def test_pytest_plugin_fixtures_reach_tests_without_imports(cached_backend_graph):
+    selected, fallback = test_changed.select_backend_tests(
+        ["backend/tests/local_io_fixtures.py"], cached_backend_graph()
+    )
+
+    assert not fallback
+    assert {
+        "backend/tests/test_golden_exports.py",
+        "backend/tests/test_csv_processor.py",
+        "backend/tests/test_ambr_station_upload.py",
+    } <= set(selected)
+
+
 def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_graph):
     selected, fallback = test_changed.select_backend_tests(
         ["backend/tests/test_study_effects_units.py"], cached_backend_graph()
@@ -60,6 +73,10 @@ def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_gra
     [
         ("backend/tests/test_delegated_credentials.py", False),
         ("docs/contracts/delegated-credentials.md", True),
+        ("backend/pyproject.toml", True),
+        ("backend/tests/test_removed.py", True),
+        ("backend/tests/conftest.py", True),
+        ("backend/app/removed.py", True),
     ],
 )
 def test_a_second_change_keeps_the_selected_integration_test(cached_backend_graph, extra, fallback):
@@ -224,7 +241,12 @@ def test_an_unmapped_application_change_runs_the_owning_lane():
         ["backend/app/services/unmapped.py", "backend/app/core/units.py"], GRAPH
     )
 
-    assert (tests, fail_open) == ([], True)
+    assert fail_open
+    assert tests == [
+        "backend/tests/test_api.py",
+        "backend/tests/test_bulk.py",
+        "backend/tests/test_units.py",
+    ]
 
 
 def test_each_lane_mints_its_own_scientific_regression_invocation(monkeypatch, tmp_path):

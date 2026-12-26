@@ -162,10 +162,19 @@ def add_fixture_dependencies(
             }
 
     conftests = [name for name in consumers if name.split(".")[-1] == "conftest"]
-    overrides: dict[str, set[str]] = {}
-    # Only conftest fixtures cross module boundaries without an import. A local
-    # fixture with the same name in another test is invisible to this consumer.
+    plugins: set[str] = set()
     for owner in conftests:
+        for node in test_trees[owner][1].body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "pytest_plugins" for target in node.targets
+            ):
+                plugins.update(
+                    item.value for item in ast.walk(node.value)
+                    if isinstance(item, ast.Constant) and isinstance(item.value, str) and item.value in fixtures
+                )
+    overrides: dict[str, set[str]] = {}
+    # A fixture of the same name in an unrelated test module is invisible.
+    for owner in [*conftests, *plugins]:
         for name, symbol in fixtures[owner].items():
             overrides.setdefault(name, set()).add(symbol)
     for module, definitions in consumers.items():
@@ -173,14 +182,14 @@ def add_fixture_dependencies(
             name for name in conftests if module.startswith(name.rsplit(".", 1)[0] + ".")
         ]
         visible: dict[str, set[str]] = {}
-        for owner in [*parents, module]:
+        for owner in [*parents, *plugins, module]:
             for name, symbol in fixtures[owner].items():
                 visible.setdefault(name, set()).add(symbol)
         if module not in conftests:
             for owner in parents:
                 graph[module].add(f"{owner}:<module>")
+            for owner in [*parents, *plugins, module]:
                 graph[module].update(autouse[owner])
-            graph[module].update(autouse[module])
         for symbol, consumer in definitions.items():
             arguments = ast.walk(
                 consumer.args if isinstance(consumer, (ast.FunctionDef, ast.AsyncFunctionDef)) else consumer

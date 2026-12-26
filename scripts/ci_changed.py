@@ -53,13 +53,14 @@ BACKEND_SCRIPTS = (
     "scripts/ops/alpha-slot.sh",
     "scripts/ops/pg-backup-to-s3.sh",
     *RELEASE_SCRIPTS,
-    "infra/alpha/bootstrap-host.sh",
 )
 
 # Files outside backend/ that backend tests read; a change to one runs Backend.
 CONFIG_TESTS = {
     ".gitignore": "backend/tests/test_operator_database.py",
     ".repo-gates.toml": "backend/tests/test_review_rules_check.py",
+    "docs/run-bundle-pandas.md": "backend/tests/test_run_bundle_pandas.py",
+    "infra/alpha/bootstrap-host.sh": "backend/tests/test_alpha_bootstrap_host.py",
 }
 BACKEND_TEST_INPUTS = {
     *CONFIG_TESTS,
@@ -67,6 +68,11 @@ BACKEND_TEST_INPUTS = {
     "docs/ops/canonical-unit-plan-20261027.json",
     "scripts/check-conflict-markers.sh",
     "scripts/check_doc_style.py",
+    "scripts/ops/delete-personal-data.sql",
+    "scripts/ops/export-personal-data.sql",
+    "scripts/ops/invariant-probes.sql",
+    "scripts/ops/personal-data-subject.sql",
+    "scripts/ops/pg-restore-rehearsal.sh",
     "scripts/ops/stuck-states-to-cloudwatch.sh",
     "scripts/ops/stuck_states_metrics.py",
     "scripts/reformat-branch",
