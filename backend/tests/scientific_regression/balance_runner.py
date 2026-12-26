@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from functools import partial
 from time import monotonic
 from types import SimpleNamespace
 from uuid import UUID
@@ -25,6 +26,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.balance_response_fixtures import (
     _amount_growth,
     _bounded_yield,
+    _cell_consumption,
     _cells,
     _compute,
     _define,
@@ -111,6 +113,20 @@ CASES = {
     "balance-mass-harvest": _mass_harvest,
     "balance-growth": _amount_growth,
     "balance-bounded-yield": _bounded_yield,
+    "balance-bounded-specific-rate": partial(
+        _cell_consumption, method="specific_rate:v1", substrate="amino_acids"
+    ),
+    "balance-bounded-mean-specific-rate": partial(
+        _cell_consumption, method="mean_specific_rate:v1", substrate="glucose"
+    ),
+    "balance-interior-mean-specific-rate": partial(
+        _cell_consumption,
+        method="mean_specific_rate:v1",
+        substrate="glucose",
+        middle="<0.1",
+        final=1,
+        end_volume=1.2,
+    ),
 }
 
 

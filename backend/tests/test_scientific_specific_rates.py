@@ -74,6 +74,7 @@ def test_mean_specific_consumption_carries_bounds_and_a_common_display_value():
     assert (result.bounds.lower, result.bounds.upper) == pytest.approx((1.9999, 2.0))
 
 
+@pytest.mark.reference
 def test_mean_specific_rate_keeps_its_scalar_when_a_censored_interior_assay_has_no_effect():
     inputs = {
         "volume": [(0, 1), (1, 1), (2, 1.2)],
@@ -354,7 +355,7 @@ def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
 
 @pytest.mark.reference
 @pytest.mark.parametrize(
-    ("method", "per_gram_hour"),
+    ("method", "grams_per_billion_cell_hours"),
     [
         # Exposure is 0, 36 and 108 (10^9 cells·h). Consumption is 0, 2 and 4.9 to 5 g.
         ("mean_specific_rate:v1", (4.9 / 108, 5 / 108)),
@@ -363,7 +364,7 @@ def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
 )
 @pytest.mark.parametrize(("formula", "grams_per_mole"), [(None, 1), ("C6H12O6", 180.156)])
 def test_viable_cell_consumption_bounds_use_the_reporting_unit(
-    method, per_gram_hour, formula, grams_per_mole
+    method, grams_per_billion_cell_hours, formula, grams_per_mole
 ):
     inputs = {
         "biomass": run_input([(0, 1), (24, 2), (48, 4)]),
@@ -383,14 +384,23 @@ def test_viable_cell_consumption_bounds_use_the_reporting_unit(
         OTHER_RUN: MetricIdentity("concentration", "glucose"),
     }
     glucose = SpeciesIdentity(Formula({"C": 6, "H": 12, "O": 6}) if formula else None, "yes")
-    result = evaluate_balance_spec(
-        spec, inputs, identities, {"glucose": glucose}, facts=facts, channels=channels
+    result = retain_balance_result(
+        evaluate_balance_spec(
+            spec, inputs, identities, {"glucose": glucose}, facts=facts, channels=channels
+        )
     )
     assert (result.outcome, result.unit) == (
         "bounded",
         "pmol/cell/day" if formula else "pg/cell/day",
     )
+    assert result.value is None and result.display_value is None
     assert result.bounds is not None
+    (assay,) = result.bounds.assays
+    assert (assay.assay_origin, assay.time_hours, assay.reporting_limit_g_per_l) == (
+        "residual",
+        48,
+        0.1,
+    )
     assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
-        tuple(rate / 1e9 * 24e12 / grams_per_mole for rate in per_gram_hour)
+        tuple(rate / 1e9 * 24e12 / grams_per_mole for rate in grams_per_billion_cell_hours)
     )

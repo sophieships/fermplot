@@ -21,6 +21,7 @@ from tests.balance_response_fixtures import (
     _addition,
     _amount_growth,
     _assays,
+    _cell_consumption,
     _cells,
     _compute,
     _define,
@@ -32,6 +33,7 @@ from tests.balance_response_fixtures import (
     _measured_formation,
     _publish,
     _refresh,
+    _review_metrics,
     _scale,
     _scale_formation,
     _titer,
@@ -245,6 +247,43 @@ def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_l
         )
 
 
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("method", "substrate", "unit", "bounds", "display"),
+    [
+        ("specific_rate:v1", "glucose", "pmol/cell/day", (6.079255122, 6.079387282), 6.079),
+        ("mean_specific_rate:v1", "amino_acids", "pg/cell/day", (1111.088889, 1111.111111), 1111),
+    ],
+)
+def test_version_four_cell_rates_refresh_in_the_declared_unit(
+    jobs_lab, monkeypatch, method, substrate, unit, bounds, display
+):
+    lab = jobs_lab
+    spec = _cell_consumption(lab, method, substrate, middle=3, final="<0.0001")
+    definitions = _define(lab, Rate=spec)
+    assert definitions["Rate"]["active_spec"]["output_unit_symbol"] == unit
+    _activate(lab)
+    with monkeypatch.context() as prior:
+        prior.setitem(BALANCE_METHODS, method, replace(BALANCE_METHODS[method], version=4))
+        _compute(lab, definitions)
+        previous = _cells(lab, definitions)["Rate"]
+        assert previous["freshness"] == "current"
+
+    stale = _cells(lab, definitions)["Rate"]
+    assert stale["freshness_reasons"] == ["method_changed"]
+    assert stale["analysis_result_id"] == previous["analysis_result_id"]
+    _compute(lab, definitions)
+    current = _cells(lab, definitions)["Rate"]
+    assert current["freshness"] == "current"
+    assert current["analysis_result_id"] != previous["analysis_result_id"]
+    result = current["scalar"]
+    assert (result["outcome"], result["unit"], result["value"]) == ("bounded", unit, None)
+    assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(
+        bounds, abs=5e-7
+    )
+    assert result["display_value"] == display
+
+
 @pytest.mark.parametrize(
     ("window", "reported_points", "ivcc", "ivcd", "reported_ivcd", "reading_times"),
     [
@@ -266,16 +305,9 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(
     jobs_lab, window, reported_points, ivcc, ivcd, reported_ivcd, reading_times
 ):
     lab = jobs_lab
-    with Session(lab.fixture.engine) as db, db.begin():
-        for code, unit in (
-            ("viable_cell_density", "cells/mL"),
-            ("ivcd", "10^6 cell day/mL"),
-            ("product_concentration", "g/L"),
-        ):
-            metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
-            metric.default_unit_id = lab.units[unit]
-            metric.is_reviewed = True
-            lab.metrics[code] = (metric.id, lab.units[unit])
+    _review_metrics(
+        lab, viable_cell_density="cells/mL", ivcd="10^6 cell day/mL", product_concentration="g/L"
+    )
     process = {
         0: "1,500000,0",
         24: "1,1000000,0.05",

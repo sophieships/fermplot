@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "case": "balance-bounded-specific-rate",
+  "sources": [
+    {
+      "filename": "assays.csv",
+      "sha256": "faa97a45adeeff89c755593147a0cea1ec5917ebcdc646bf9778fa43a966d437"
+    },
+    {
+      "filename": "viable-cells.csv",
+      "sha256": "f4716141801af88b7306d74df7c46d65bf8976b140bbab75ccce3b43ec71e118"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "fitted": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "biomass": {
+            "metric_id": "metric:viable_cell_density",
+            "source_kind": "measurements",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          },
+          "species": {
+            "metric_id": "metric:amino_acids",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "specific_rate:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.8000000000000p+4"
+            },
+            "direction": "consumption"
+          }
+        }
+      },
+      "prepared_input_count": 9,
+      "prepared_input_digest": "a672029258101c829d03f8d613afbdab943bce12edcabf877433410fd8b43faa",
+      "retained_sources": [
+        "f4716141801af88b7306d74df7c46d65bf8976b140bbab75ccce3b43ec71e118",
+        "faa97a45adeeff89c755593147a0cea1ec5917ebcdc646bf9778fa43a966d437"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "specific_rate:v1",
+        "outcome": "bounded",
+        "reason": "residual_below_quantification_limit",
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+5"
+        },
+        "unit": "pg/cell/day",
+        "basis": null,
+        "bounds": {
+          "lower": {
+            "kind": "finite",
+            "hexadecimal": "0x1.d04924924924ap+9"
+          },
+          "upper": {
+            "kind": "finite",
+            "hexadecimal": "0x1.e0f3cf3cf3cf4p+9"
+          },
+          "assays": [
+            {
+              "assay_origin": "assay:sample:balance-bounded-specific-rate:S24:metric:amino_acids:None",
+              "time_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.8000000000000p+4"
+              },
+              "reporting_limit_g_per_l": {
+                "kind": "finite",
+                "hexadecimal": "0x1.999999999999ap-3"
+              }
+            },
+            {
+              "assay_origin": "assay:sample:balance-bounded-specific-rate:S48:metric:amino_acids:None",
+              "time_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.8000000000000p+5"
+              },
+              "reporting_limit_g_per_l": {
+                "kind": "finite",
+                "hexadecimal": "0x1.999999999999ap-4"
+              }
+            }
+          ]
+        },
+        "volume_source": "measured",
+        "withdrawal_source": "not_supplied",
+        "accounting": {
+          "biomass": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 3,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "species": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 3,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 3,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "sample_order_assumption": {
+          "coincident_sample_times": 3,
+          "rule_id": "sample_order_default",
+          "rule_version": 1
+        },
+        "interval_withheld": "not_propagated_through_balance"
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}
