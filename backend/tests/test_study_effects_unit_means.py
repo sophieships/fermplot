@@ -32,6 +32,30 @@ def _two_levels(rows, scale):
     return result
 
 
+def test_integer_readings_use_the_same_precision_in_the_fit_and_pure_error():
+    k = 2**53
+    result = _two_levels([("a", [k]), ("a", [k + 1]), ("b", [k]), ("b", [k])], Scale.RAW)
+    assert result.residual_sum_of_squares == 0
+    assert result.fit_checks.pure_error.sum_of_squares == 0
+
+
+@pytest.mark.parametrize("scale", [1.0, 2.0**-537])
+def test_subnormal_residual_squares_preserve_the_outlier_decision(scale):
+    rows = [
+        ("a", [-1.3125 * scale]),
+        ("a", [1.3125 * scale]),
+        ("b", [0]),
+        ("b", [0]),
+        ("b", [15.5 * scale]),
+    ]
+    test = _two_levels(rows, Scale.RAW).outlier_test
+    assert isinstance(test, OutlierTest)
+    assert test.unit_id == "4"
+    assert test.studentized_residual == pytest.approx(9.642435812860764, rel=1e-13)
+    assert test.adjusted_p_value == pytest.approx(0.05292466566661158, rel=1e-12)
+    assert not test.flagged
+
+
 def test_the_response_origin_does_not_merge_adjacent_replicates():
     result = _two_levels([("a", [0.2]), ("b", [0.8]), ("b", [0.8000000000000002])], Scale.RAW)
     assert result.residual_sum_of_squares == pytest.approx(6.162975822039155e-33, rel=1e-12, abs=0)

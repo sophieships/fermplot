@@ -71,7 +71,7 @@ def response_units(
             return Refusal(RefusalReason.UNDECLARED_REPLICATES, unit_id=unit.unit_id)
     kept, left_out, groups = [], [], []
     for unit, row in zip(units, responses, strict=True):
-        values = [value for value in row if value is not None]
+        values = [float(value) for value in row if value is not None]
         if not all(map(math.isfinite, values)):
             return Refusal(RefusalReason.NON_FINITE_RESPONSE, unit_id=unit.unit_id)
         if scale is Scale.LOG and any(value <= 0 for value in values):

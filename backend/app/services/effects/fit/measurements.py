@@ -82,22 +82,6 @@ class ReadingMeans:
             for group in self.groups
         ]
 
-    @cached_property
-    def resolved(self) -> list[Fraction]:
-        """Preserve the binary reading when its last decimal digit is unresolved."""
-        return [
-            _decimal_mean(
-                [
-                    Decimal(str(float(v)))
-                    if Decimal(math.ulp(v)) <= _last_place(v)
-                    else Decimal.from_float(float(v))
-                    for v in group
-                ],
-                log_scale=self.log_scale,
-            )
-            for group in self.groups
-        ]
-
 
 class UnitMeans(ReadingMeans):
     """Keep the low part of each centered observation for residual refinement."""

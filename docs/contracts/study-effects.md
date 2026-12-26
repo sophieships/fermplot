@@ -48,6 +48,8 @@ For larger systems outside that budget, keep the QR factors. Form each defect ex
 
 Compare norms before squaring. If a reported mean square is subnormal, compute its root from the unsquared norm. For a Type II ratio with either mean square subnormal, square the ratio of these roots. Withhold the fit with `non_finite_response` if a required sum of squares or mean square overflows binary64 or underflows to zero, or if a fitted comparison, studentized residual, block ratio or interval overflows its reporting scale. The same refusal applies when a Type II term has positive error variance and its F statistic overflows. These fit-level refusals name no unit.
 
+For an outlier whose removal accounts for at least half the fitted residual SS, compute its studentized residual as `r s / s_deleted` from the two unsquared scales. For the other units use `r √((ν − 1) / (ν − r²))` directly.
+
 A deleted refit keeps the planned factor coding and recomputes the response origin and unit differences from the remaining readings. The same raw or log scale and numerical zero rules apply.
 
 For independent units, the model with a mean per setting and an offset per block contains every fitted column. If its exact replicate differences establish positive pure error, the fitted model must also have positive residual variance. In this case ignore the response floor when stopping refinement and retain the computed residual, including in reduced and deleted fits. Recompute the replicate differences on retained units for each deletion. Use the same decimal and logarithm checks as for pure error.
@@ -62,7 +64,9 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
+For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Compare levels directly when ranking, since differences from one distant reference can round to the same number.
+
+Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
 
 For a balanced split plot, first project the unrounded unit means onto plot means and deviations from those means. For log fits retain the guard digits through this projection and round its results to 40 fractional places. Rounding each logarithm first can produce spurious variation between identical ratios.
 

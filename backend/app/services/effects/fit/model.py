@@ -241,26 +241,6 @@ def fit_effects_design(
         return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     contrast_fit = split_fit.contrast_fit if split_fit is not None else None
 
-    def refit_rss_without(index: int) -> float:
-        # The omitted reading can set the origin. Recreate the differences from the
-        # supplied readings, since stored unit means may have lost a fractional step.
-        removed = used[index][0].unit_id
-        remaining = response_units(
-            selection.units,
-            [
-                () if unit.unit_id == removed else row
-                for unit, row in zip(selection.units, values, strict=True)
-            ],
-            scale,
-        )
-        assert not isinstance(remaining, Refusal)
-        _, _, retained = remaining
-        assert retained is not None
-        points = setting_cells[:index] + setting_cells[index + 1 :]
-        return fit.deleted_residual_sum_of_squares(
-            index, Replicates(retained, points, settings.offset)
-        )
-
     try:
         comparisons_result = fitted_margins(
             design,
@@ -323,10 +303,7 @@ def fit_effects_design(
             if split_fit
             else study_outlier_test(
                 ((unit.unit_id, unit.standardised_residual) for unit in fits),
-                residual_df=fit.df,
-                residual_sum_of_squares=fit.rss,
-                significance_level=test_level,
-                refit_rss_without=refit_rss_without,
+                fit=fit,
             )
         )
     except (UnrepresentableSum, OverflowError):

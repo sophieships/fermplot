@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from functools import cmp_to_key
 
 import numpy as np
 
@@ -37,7 +38,11 @@ def variable_margin(design: EffectsDesign, error_fit: EffectsOLS, variable: int)
 
 
 def ranked_levels(margin: Margin, *, maximize: bool) -> tuple[int, ...]:
-    """Order level differences from one reference, breaking ties in design order."""
-    levels = range(len(margin.rows))
-    means = [margin.contrast(level, 0)[0] for level in levels]
-    return tuple(sorted(levels, key=means.__getitem__, reverse=maximize))
+    """Compare levels directly, keeping ties in design order."""
+
+    def compare(a: int, b: int) -> int:
+        # Two distinct levels can both round to the same difference from a distant reference.
+        change = margin.contrast(a, b)[0]
+        return (change > 0) - (change < 0)
+
+    return tuple(sorted(range(len(margin.rows)), key=cmp_to_key(compare), reverse=maximize))

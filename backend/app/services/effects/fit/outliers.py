@@ -1,11 +1,13 @@
 """Test for an outlying unit in a fitted study response."""
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
 from scipy import stats
+
+from app.services.effects.fit.ols import EffectsOLS
 
 
 class OutlierUnavailableReason(StrEnum):
@@ -34,31 +36,28 @@ class OutlierTest:
 def study_outlier_test(
     residuals: Iterable[tuple[str, float | None]],
     *,
-    residual_df: int,
-    residual_sum_of_squares: float,
-    significance_level: float,
-    refit_rss_without: Callable[[int], float],
+    fit: EffectsOLS,
 ) -> OutlierTest | OutlierUnavailableReason:
     """Return the outlier test or the reason it is unavailable."""
-    if residual_df < 2:
+    if fit.df < 2:
         return OutlierUnavailableReason.INSUFFICIENT_RESIDUAL_DF
-    if residual_sum_of_squares == 0:
+    if fit.sd == 0:
         return OutlierUnavailableReason.ZERO_RESIDUAL_SUM_OF_SQUARES
-    df = residual_df - 1
-    mean_square = residual_sum_of_squares / residual_df
-    scale = math.sqrt(df * mean_square)
-    refit_threshold = residual_sum_of_squares / 2
+    df = fit.df - 1
     candidates = []
     for index, (unit_id, residual) in enumerate(residuals):
         if residual is None:
             continue
-        deleted_rss = mean_square * (residual_df - residual**2)
-        # Subtracting similar sums of squares can erase the noise in the refitted model.
-        if deleted_rss <= refit_threshold:
-            deleted_rss = refit_rss_without(index)
-        if deleted_rss == 0:
-            return OutlierUnavailableReason.EXACT_FIT_WITHOUT_ONE_UNIT
-        studentized = residual * (scale / math.sqrt(deleted_rss))
+        remaining = fit.df - residual**2
+        if remaining <= fit.df / 2:
+            # Subtraction can erase the retained noise. A subnormal sum of squares
+            # can also lose enough digits to change the decision.
+            _, deleted_sd = fit.deleted_error(index)
+            if deleted_sd == 0:
+                return OutlierUnavailableReason.EXACT_FIT_WITHOUT_ONE_UNIT
+            studentized = residual * (fit.sd / deleted_sd)
+        else:
+            studentized = residual * math.sqrt(df / remaining)
         if not math.isfinite(studentized):
             raise OverflowError("studentized residual exceeds the reported scale")
         candidates.append((unit_id, studentized))
@@ -83,6 +82,6 @@ def study_outlier_test(
         df=df,
         p_value=p_value,
         adjusted_p_value=adjusted_p,
-        significance_level=significance_level,
-        flagged=adjusted_p < significance_level,
+        significance_level=fit.test_level,
+        flagged=adjusted_p < fit.test_level,
     )

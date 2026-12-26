@@ -217,6 +217,12 @@ def test_weighted_rows_do_not_imply_a_unit_intercept():
     assert fit.rss == pytest.approx(6.4)
 
 
+def test_deleting_a_row_from_a_direct_fit_uses_the_retained_rows():
+    x = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 1.0], [1.0, 1.0], [1.0, 1.0]])
+    fit = EffectsOLS(x, np.array([1.0, 3.0, 9.0, 9.0, 100.0]), log_scale=False, test_level=0.05)
+    assert fit.deleted_residual_sum_of_squares(4) == pytest.approx(2)
+
+
 def _split_plot(readings, factors=("A", "B"), *, subplots=2, scale=Scale.RAW) -> StudyEffects:
     """Fit two whole plots per `A` level, each holding all `B` levels in turn."""
     units = [

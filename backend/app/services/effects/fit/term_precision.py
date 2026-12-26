@@ -51,14 +51,6 @@ class BoundaryTest:
         np.add.at(self.totals, self.setting, self.values)
         self._every = list(range(x.shape[1]))
 
-    @classmethod
-    def for_fit(
-        cls, x: np.ndarray, y: np.ndarray, means: UnitMeans | StratumMeans | None, df: int
-    ) -> "BoundaryTest | None":
-        """Return a check that can solve the whole model, or nothing if that is too much work."""
-        test = cls(x, y, means, df)
-        return test if test.solvable else None
-
     def _affordable(self, columns: list[int]) -> bool:
         """Limit one elimination. Indicators admit more columns than long numeric codes."""
         rows, count = self.rows[:, columns], len(columns)

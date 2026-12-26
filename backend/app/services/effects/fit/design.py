@@ -343,12 +343,6 @@ class EffectsDesign:
                 values.extend(self._term_average(term, {v: fixed[v] for v in term if v in fixed}))
         return values
 
-    def exact_contrast(self, variable: int, level: Level, reference: Level) -> list[Fraction]:
-        """Keep equal weights such as one third exact through subtraction."""
-        a = self.exact_row({variable: level})
-        b = self.exact_row({variable: reference})
-        return [x - y for x, y in zip(a, b, strict=True)]
-
     def _term_average(
         self, term: tuple[int, ...], fixed: Mapping[int, Level | float]
     ) -> list[Fraction]:
