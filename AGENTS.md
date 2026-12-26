@@ -20,11 +20,15 @@ with the source code, follow the source code and fix this file.
 - `CI success` splits the bounded `make ci-pr` gate across two integration jobs and one
   static/unit/frontend job. It runs static checks, `core` and diff-selected tests (up to
   30 backend and 25 frontend files). Added or modified test files always run outside the
-  caps. If either import graph exceeds its cap or cannot map an input, that side runs its
-  full unit suite. Backend fallback keeps integration bounded to `core`, relevant contract
-  pins, scientific reference suites, analysis scoring and edited test files.
+  caps.
+- If either import graph exceeds its cap or cannot map an input, that side runs its
+  full unit suite. A contract fallback keeps backend selections within the cap.
+  Over the cap, integration keeps `core`, contract pins, direct fixture readers,
+  scientific reference suites, analysis scoring and edited test files.
+  Gate tests also run outside the cap.
   Run targeted integration tests with `make test-integration TEST_PATHS=...` when a cap triggers.
 - The bounded gate reports unknown repository paths and keeps the other selections.
+  Hosted CI also runs the synthetic data tests for unknown paths.
   Unknown paths select all lanes on the merge train and in `make ci-changed`.
 - Migration diffs (`SENSITIVE` in `scripts/ci_changed.py`) run full lanes on the PR.
   Gate-definition diffs (`GATE_DEFINITION`) run the bounded gate plus gate tests on the PR

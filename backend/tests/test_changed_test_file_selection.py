@@ -30,6 +30,22 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
 
 
 @pytest.mark.parametrize(
+    ("path", "reader"),
+    [
+        (".github/actions/pr-gate/action.yml", "backend/tests/test_github_action_pins.py"),
+        (".github/actions/toolchain/action.yaml", "backend/tests/test_github_action_pins.py"),
+        (".gitignore", "backend/tests/test_operator_database.py"),
+        (".repo-gates.toml", "backend/tests/test_review_rules_check.py"),
+    ],
+)
+def test_repository_inputs_run_their_readers_without_a_full_suite(path, reader):
+    _, selected, _, _, fallback = test_changed.gate_plan([path], {}, {})
+
+    assert reader in selected
+    assert not fallback
+
+
+@pytest.mark.parametrize(
     ("paths", "backend_graph", "has_frontend", "fallback"),
     [
         pytest.param(["frontend/src/lib/units.ts"], {}, True, "0", id="frontend-only"),

@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from backend_import_graph import backend_graph, closure, dependents, module_name  # noqa: E402
 from ci_changed import (  # noqa: E402
+    CONFIG_TESTS,
     DEPENDENCY_FILES,
     FRONTEND_SOURCE_SUFFIXES,
     GATE_DEFINITION,
@@ -29,6 +30,7 @@ from ci_changed import (  # noqa: E402
     SCIENTIFIC_SPECIFICATIONS,
     classify_paths,
     github_paths,
+    is_action_manifest,
     sensitive_reasons,
     worktree_changed_files,
 )
@@ -36,6 +38,7 @@ from test_sets import (  # noqa: E402
     analysis_scoring_tests,
     conformance_tests,
     core_backend_tests,
+    fixture_reader_tests,
     reference_backend_tests,
     script_tests,
 )
@@ -46,18 +49,21 @@ SYNTH_TESTS = "backend/tests/test_synth_"
 SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
 BACKEND_SELECTION_CAP = 30
 FRONTEND_SELECTION_CAP = 25
-GATE_TEST_FILES = (
+OPENAPI_GATE_TESTS = (
     "backend/tests/test_changed_test_file_selection.py",
     "backend/tests/test_check_changed_api.py",
+    "backend/tests/test_conformance_selection.py",
+    "backend/tests/test_scientific_selection.py",
+    "backend/tests/test_test_changed.py",
+)
+GATE_TEST_FILES = (
+    *OPENAPI_GATE_TESTS,
     "backend/tests/test_ci_changed.py",
     "backend/tests/test_ci_gate.py",
-    "backend/tests/test_conformance_selection.py",
     "backend/tests/test_core_selection.py",
     "backend/tests/test_github_action_pins.py",
     "backend/tests/test_golden_fixture_selection.py",
-    "backend/tests/test_scientific_selection.py",
     "backend/tests/test_script_test_selection.py",
-    "backend/tests/test_test_changed.py",
 )
 GOLDEN = "docs/contracts/fixtures/golden/"
 FRONTEND_GLOBAL_INPUTS = (
@@ -262,21 +268,33 @@ def gate_plan(
         notes.append(
             f"{reason}: running the whole backend unit suite; integration stays bounded"
         )
+        # A contract can require the full unit suite while the known integration
+        # selection still fits. Only the cap discards that selection.
+        if over_cap:
+            selected.clear()
         # The unit fallback skips synth, and the separate synth job skips integration.
         inputs = {module_name(REPO_ROOT / path) for path in PROPOSER_INPUTS.intersection(paths)}
-        selected = [
+        selected.extend(
             f"backend/{name.replace('.', '/')}.py"
             for name, imports in backend.items()
             if name.startswith("tests.test_synth_") and ":" not in name and inputs & imports
-        ]
+        )
     # Over the cap or not, a scientific input change runs the reference suites and analysis
     # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)
     if note:
         notes.append(note)
-    gate_tests = GATE_TEST_FILES if any(path.startswith(GATE_DEFINITION) for path in paths) else ()
+    gate_tests = {CONFIG_TESTS[path] for path in paths if path in CONFIG_TESTS}
+    if any(path.startswith(GATE_DEFINITION) for path in paths):
+        gate_tests.update(GATE_TEST_FILES)
+    if any(is_action_manifest(path) for path in paths):
+        gate_tests.add("backend/tests/test_github_action_pins.py")
+    if GOLDEN_OPENAPI in paths:
+        gate_tests.update(OPENAPI_GATE_TESTS)
+        gate_tests.add("backend/tests/contract_conformance/test_registry.py")
     selected = sorted({
         *selected,
+        *fixture_reader_tests(contracts),
         *reference_backend_tests(paths, backend),
         *analysis_scoring_tests(paths, backend),
         *conformance,

@@ -22,6 +22,17 @@ def test_a_root_script_still_selects_the_tests_that_name_its_file():
     )
 
 
+@pytest.mark.parametrize(
+    "script",
+    ["alpha-deploy", "deploy-lock", "deploy", "detached", "stale-images", "undo-migration"],
+)
+def test_a_script_copied_into_the_release_fixture_selects_its_consumers(script):
+    selected = test_sets.script_tests([f"scripts/ops/{script}.sh"])
+
+    assert "backend/tests/test_ops_alpha_deploy.py" in selected
+    assert "backend/tests/test_ops_alpha_registry_transition.py" in selected
+
+
 @pytest.mark.parametrize("helper", ["check_session_commits", "backend_import_graph"])
 def test_a_shared_checker_selects_the_tests_of_both_importers(helper):
     selected = test_sets.script_tests([f"scripts/{helper}.py"])

@@ -99,6 +99,7 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
     [
         "docs/adr/0042-one-vessel.md",
         "docs/contracts/run-data.md",
+        "docs/contracts/fixtures/value-fidelity/README.md",
         "docs/verification-commands.md",
         "frontend/README.md",
         "scripts/doc-style-exempt.txt",
@@ -167,6 +168,7 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
         "scripts/layout_skeleton/skeleton_times.py",
         "scripts/ops/pg-backup-to-s3.sh",
         "scripts/ops/deploy.sh",
+        "scripts/ops/stale-images.sh",
         "infra/alpha/bootstrap-host.sh",
     ],
 )
@@ -214,6 +216,7 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
         ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
         (".gitignore", False),
+        (".repo-gates.toml", False),
         (".github/actions/toolchain/action.yml", False),
         ("frontend/src/router.tsx", True),
         ("frontend/src/globals.css", True),

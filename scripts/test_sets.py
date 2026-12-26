@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from backend_import_graph import closure, import_names, module_name
-from ci_changed import SCIENTIFIC_CASE_INPUTS, SCIENTIFIC_SPECIFICATIONS
+from ci_changed import RELEASE_SCRIPTS, SCIENTIFIC_CASE_INPUTS, SCIENTIFIC_SPECIFICATIONS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
@@ -52,12 +52,15 @@ def script_tests(paths: list[str]) -> list[str]:
     names = [path.name for path in scripts]
     names += ["/".join(path.parts[:2]) for path in scripts if len(path.parts) > 2]
     names += [f"{module}.py" for module in modules]
+    if RELEASE_SCRIPTS.intersection(paths):
+        modules.add("tests.ops_host_fixtures.releases")
+    symbols = {module.rsplit(".", 1)[-1] for module in modules}
 
     def loads_script(test: Path) -> bool:
         source = test.read_text()
         if any(name in source for name in names):
             return True
-        return any(module in source for module in modules) and not modules.isdisjoint(
+        return any(symbol in source for symbol in symbols) and not modules.isdisjoint(
             import_names(test, ast.parse(source, filename=str(test)))
         )
 
@@ -66,6 +69,18 @@ def script_tests(paths: list[str]) -> list[str]:
         for test in (BACKEND / "tests").glob("test_*.py")
         if loads_script(test)
     )
+
+
+def fixture_reader_tests(contracts: list[str]) -> list[str]:
+    """Keep direct readers of contract fixtures when the unit suite runs in full."""
+    names = {Path(path).name for path in contracts if path.startswith("docs/contracts/fixtures/")}
+    if not names:
+        return []
+    return [
+        str(test.relative_to(REPO_ROOT))
+        for test in (BACKEND / "tests").rglob("test_*.py")
+        if "fixtures" in (source := test.read_text()) and any(name in source for name in names)
+    ]
 
 
 def _marked_backend_tests(marker: str) -> list[str]:
@@ -175,6 +190,10 @@ def _conformance_tags() -> dict[str, set[str]]:
             for key in (path, f"{method.upper()} {path}"):
                 operation_tags.setdefault(key, set()).update(operation.get("tags", ()))
     known = set().union(*operation_tags.values())
+    shared = {
+        f"tests.contract_conformance.{path.stem}": ast.parse(path.read_text(), filename=str(path))
+        for path in CONFORMANCE.glob("_*.py")
+    }
     tags: dict[str, set[str]] = {}
     for test in sorted(CONFORMANCE.glob("test_*.py")):
         tree = ast.parse(test.read_text())
@@ -188,15 +207,10 @@ def _conformance_tags() -> dict[str, set[str]]:
             for node in ast.walk(statement)
             if isinstance(node, ast.Constant) and isinstance(value := node.value, str) and value in known
         }
-        # A module can keep its paths in a `_<name>_cases.py` file beside it.
-        shared = [
-            ast.parse((CONFORMANCE / f"{node.module.rsplit('.', 1)[1]}.py").read_text())
-            for node in tree.body if isinstance(node, ast.ImportFrom)
-            if node.module and node.module.startswith("tests.contract_conformance._")
-        ]
+        imports = import_names(test, tree)
         pinned = {
             tag
-            for source in (tree, *shared)
+            for source in (tree, *(shared[name] for name in imports & shared.keys()))
             for node in ast.walk(source)
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
             for tag in operation_tags.get(node.value, ())

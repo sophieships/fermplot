@@ -163,8 +163,10 @@ def add_fixture_dependencies(
 
     conftests = [name for name in consumers if name.split(".")[-1] == "conftest"]
     overrides: dict[str, set[str]] = {}
-    for definitions in fixtures.values():
-        for name, symbol in definitions.items():
+    # Only conftest fixtures cross module boundaries without an import. A local
+    # fixture with the same name in another test is invisible to this consumer.
+    for owner in conftests:
+        for name, symbol in fixtures[owner].items():
             overrides.setdefault(name, set()).add(symbol)
     for module, definitions in consumers.items():
         parents = [

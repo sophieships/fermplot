@@ -37,17 +37,38 @@ def test_a_changed_module_selects_every_test_whose_closure_reaches_it():
     ]
 
 
-def test_a_changed_test_file_selects_itself_and_the_tests_that_import_it():
-    graph = {**GRAPH, "tests.test_bulk_values": {"tests.test_bulk"}}
+def test_local_fixture_names_do_not_connect_unrelated_test_files(cached_backend_graph):
+    path = "backend/tests/test_delegated_credentials.py"
+    selected, fallback = test_changed.select_backend_tests([path], cached_backend_graph())
 
-    tests, fail_open = test_changed.select_backend_tests(["backend/tests/test_unrelated.py"], graph)
-    assert (tests, fail_open) == (["backend/tests/test_unrelated.py"], False)
+    assert selected == [path]
+    assert not fallback
 
-    tests, fail_open = test_changed.select_backend_tests(["backend/tests/test_bulk.py"], graph)
-    assert (tests, fail_open) == (
-        ["backend/tests/test_bulk.py", "backend/tests/test_bulk_values.py"],
-        False,
+
+def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_graph):
+    selected, fallback = test_changed.select_backend_tests(
+        ["backend/tests/test_study_effects_units.py"], cached_backend_graph()
     )
+
+    assert "backend/tests/test_study_effects_units.py" in selected
+    assert "backend/tests/test_study_effects_independent_read.py" in selected
+    assert not fallback
+
+
+@pytest.mark.parametrize(
+    ("extra", "fallback"),
+    [
+        ("backend/tests/test_delegated_credentials.py", False),
+        ("docs/contracts/delegated-credentials.md", True),
+    ],
+)
+def test_a_second_change_keeps_the_selected_integration_test(cached_backend_graph, extra, fallback):
+    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+        ["backend/app/db/alpha_smoke.py", extra], cached_backend_graph(), {}
+    )
+
+    assert unit_fallback is fallback
+    assert "backend/tests/test_alpha_smoke.py" in selected
 
 
 @pytest.mark.parametrize(
