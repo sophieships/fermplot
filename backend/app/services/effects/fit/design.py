@@ -220,6 +220,14 @@ def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
     raise ArithmeticError("No decimal setting reproduces this coordinate")
 
 
+def binary_weights(row: Sequence[Fraction]) -> tuple[np.ndarray, np.ndarray]:
+    """Round exact weights such as one third to binary64 and keep what rounding removed."""
+    high = [float(value) for value in row]
+    return np.array(high), np.array(
+        [float(v - Fraction(h)) for v, h in zip(row, high, strict=True)]
+    )
+
+
 class EffectsDesign:
     """The block and factor bases and the monomials in an Effects model."""
 
@@ -277,6 +285,7 @@ class EffectsDesign:
         if quadratic:
             self.terms += [(index, index) for index in modeled if index in self.codes]
         self.powers = [Counter(term) for term in self.terms]
+        self._averages: dict[tuple[object, ...], list[Fraction]] = {}
         self.ends, end = [], 1
         for term in self.terms:
             end += math.prod(1 if v in self.codes else len(self.variables[v]) - 1 for v in term)
@@ -308,18 +317,49 @@ class EffectsDesign:
             return (code**power,)
         if variable not in fixed:
             return (1 / len(levels),) * (len(levels) - 1)
-        return tuple(float(fixed[variable] == level) for level in levels[1:])
+        return tuple(int(fixed[variable] == level) for level in levels[1:])
 
     def row(self, fixed: Mapping[int, Level | float], *, through: int | None = None) -> np.ndarray:
         """Build a row from levels or numeric codes, averaging unfixed variables equally."""
-        bases = [self.basis(i, fixed) for i in range(len(self.variables))]
         values = [1.0]
         for term in self.terms[:through]:
-            if len(term) == 2 and term[0] == term[1]:
-                values.extend(self.basis(term[0], fixed, 2))
-            else:
-                values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
+            values.extend(self._term_values(term, fixed))
         return np.array(values)
+
+    def _term_values(
+        self, term: tuple[int, ...], fixed: Mapping[int, Level | float]
+    ) -> Sequence[float]:
+        if len(term) == 2 and term[0] == term[1]:
+            return self.basis(term[0], fixed, 2)
+        return [math.prod(combo) for combo in product(*(self.basis(v, fixed) for v in term))]
+
+    def exact_row(self, fixed: Mapping[int, Level | float]) -> list[Fraction]:
+        """Average the binary64 rows over the unfixed variables' levels without rounding."""
+        values = [Fraction(1)]
+        for term in self.terms:
+            if all(v in fixed for v in term):
+                values.extend(map(Fraction, self._term_values(term, fixed)))
+            else:
+                values.extend(self._term_average(term, {v: fixed[v] for v in term if v in fixed}))
+        return values
+
+    def _term_average(
+        self, term: tuple[int, ...], fixed: Mapping[int, Level | float]
+    ) -> list[Fraction]:
+        # Cells that share this term's fixed levels share its average over the others.
+        key = (term, *fixed.items())
+        if (average := self._averages.get(key)) is None:
+            free = sorted({v for v in term if v not in fixed})
+            rows = [
+                self._term_values(term, {**fixed, **dict(zip(free, levels, strict=True))})
+                for levels in product(*(self.variables[v] for v in free))
+            ]
+            average = [
+                sum(map(Fraction, column), Fraction()) / len(rows)
+                for column in zip(*rows, strict=True)
+            ]
+            self._averages[key] = average
+        return average
 
     def columns(self, index: int) -> list[int]:
         """Return a term's column indices."""

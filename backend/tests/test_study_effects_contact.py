@@ -6,10 +6,13 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorStratum
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.services.effects.fit import term_precision
 from app.services.effects.fit.contrasts import ComparisonPlan
 from app.services.effects.fit.design import (
+    CellBudgetExceeded,
     StudyUnit,
     coded_value,
 )
@@ -67,6 +70,37 @@ def _fit(
     )
     assert isinstance(result, StudyEffects), result
     return result
+
+
+def test_the_best_two_levels_remain_distinct_far_from_the_first_level():
+    rows = [
+        ((name,), [mean])
+        for name, mean in (("a", 10), ("b", 1.0000000000000002), ("c", 1))
+        for _ in range(2)
+    ]
+    result = _fit(rows, objective=ResponseObjective.MINIMIZE)
+    assert result.best_levels == {"A": "c"}
+    assert [(e.level, e.best_call) for e in result.effects if e.priority == "primary"] == [
+        ("c", "best")
+    ]
+
+
+def test_overlapping_numerical_ties_cannot_promote_a_rejected_level():
+    step = 2.0**-52
+    pairs = ((9, 9), (1 + 2 * step, 1 + step), (1, 1 + 2 * step), (1, 1 + step))
+    rows = [
+        ((a, b), [value])
+        for a, pair in zip("abcd", pairs, strict=True)
+        for b, value in zip("xy", pair, strict=True)
+        for _ in range(2)
+    ]
+    result = _fit(rows, model="two_factor_interactions", objective=ResponseObjective.MINIMIZE)
+    assert result.best_levels["A"] == "d"
+    assert [
+        (e.level, e.best_call)
+        for e in result.effects
+        if e.factor == "A" and e.priority == "primary"
+    ] == [("d", "could_be_best")]
 
 
 def _read(
@@ -188,3 +222,16 @@ def test_a_stationary_point_at_the_high_level_keeps_the_planned_endpoint():
     assert surface.stationary_point is not None
     x, _ = surface.stationary_point
     assert x.in_range and x.natural == Decimal("0.999999999999999999")
+
+
+def test_an_over_budget_fit_stops_before_recovering_a_small_residual(monkeypatch):
+    def unexpected(*_):
+        raise AssertionError("solved before the budget refusal")
+
+    delta = 2.0**-480
+    rows = [(("a",), [delta]), (("a",), [-delta]), (("b",), [1]), (("b",), [1])]
+    monkeypatch.setattr(term_precision, "adjugate", unexpected)
+    with pytest.raises(CellBudgetExceeded):
+        _fit(rows, max_cells=2)
+    with pytest.raises(AssertionError, match="budget refusal"):
+        _fit(rows, max_cells=3)

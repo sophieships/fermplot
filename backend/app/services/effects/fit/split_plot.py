@@ -3,7 +3,6 @@
 import math
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from copy import copy
 from dataclasses import dataclass
 
 import numpy as np
@@ -12,6 +11,7 @@ from scipy import stats
 from app.core.study_levels import FactorStratum
 from app.services.effects.fit.design import EffectsDesign
 from app.services.effects.fit.matrix import Refusal, RefusalReason
+from app.services.effects.fit.measurements import StratumMeans, UnitMeans
 from app.services.effects.fit.ols import EffectsOLS
 
 
@@ -93,29 +93,36 @@ class SplitPlotOLS(EffectsOLS):
         log_scale: bool,
         test_level: float,
         origin: float | None = None,
+        means: UnitMeans | None = None,
     ) -> None:
-        super().__init__(x, y, origin=origin, log_scale=log_scale, test_level=test_level)
+        super().__init__(
+            x, y, origin=origin, log_scale=log_scale, test_level=test_level, means=means
+        )
         self.layout = layout
         rows = layout.rows
         weights = self.r_inv @ (x @ self.r_inv).T
         whole_weights = weights[:, rows].mean(axis=2)
-        whole_residuals = self.residuals[rows].mean(axis=1)
-        root_size = math.sqrt(rows.shape[1])
         self.whole = self._stratum(
-            whole_weights * root_size, whole_residuals * root_size, layout.whole_df
+            whole_weights * math.sqrt(rows.shape[1]), layout.whole_df, whole=True
         )
         sub_weights = (weights[:, rows] - whole_weights[:, :, None]).reshape(x.shape[1], -1)
-        sub_residuals = (self.residuals[rows] - whole_residuals[:, None]).ravel()
-        self.sub = self._stratum(sub_weights, sub_residuals, layout.sub_df)
+        self.sub = self._stratum(sub_weights, layout.sub_df, whole=False)
         self.rss, self.df, self.sd = self.sub.rss, self.sub.df, self.sub.sd
 
-    def _stratum(self, weights: np.ndarray, residuals: np.ndarray, df: int) -> EffectsOLS:
-        fit = copy(self)
+    def _stratum(self, weights: np.ndarray, df: int, *, whole: bool) -> EffectsOLS:
+        # In a balanced crossing both projections preserve the model space. Project
+        # the observations first so a noisy stratum cannot erase the other's error.
+        means = StratumMeans(self.means, self.y, self.layout.rows, whole=whole)
+        fit = EffectsOLS(
+            self.x,
+            means.centered,
+            origin=means.origin,
+            log_scale=self.log_scale,
+            test_level=self.test_level,
+            means=means,
+            residual_df=df,
+        )
         fit.r_inv = weights
-        fit.rss = self.sum_of_squares(residuals, self.residuals)
-        fit.df = df
-        fit.sd = math.sqrt(fit.rss / df)
-        fit.critical = float(stats.t.isf(self.test_level / 2, df))
         return fit
 
     def contrast_fit(self, factor: str | None) -> EffectsOLS:

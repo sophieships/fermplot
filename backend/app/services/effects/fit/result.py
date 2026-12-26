@@ -3,10 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal, localcontext
 from enum import StrEnum
-
-import numpy as np
 
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import (
@@ -24,9 +21,10 @@ from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.contrasts import Effect, LevelMean
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.matrix import Refusal, RefusalReason
-from app.services.effects.fit.ols import TermTest, response_origin
+from app.services.effects.fit.measurements import UnitMeans
 from app.services.effects.fit.outliers import OutlierTest, OutlierUnavailableReason
 from app.services.effects.fit.predictions import EffectsPredictor
+from app.services.effects.fit.term_tests import TermTest
 
 
 class Scale(StrEnum):
@@ -66,14 +64,14 @@ class LeftOutUnit:
 
 def response_units(
     units: Sequence[StudyUnit], responses: Sequence[Sequence[float | None]], scale: Scale
-) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit], np.ndarray, float] | Refusal:
+) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit], UnitMeans | None] | Refusal:
     """Keep reported unit means and center the fit inputs before rounding them."""
     for unit in units:
         if not unit.replicates_declared:
             return Refusal(RefusalReason.UNDECLARED_REPLICATES, unit_id=unit.unit_id)
     kept, left_out, groups = [], [], []
     for unit, row in zip(units, responses, strict=True):
-        values = [value for value in row if value is not None]
+        values = [float(value) for value in row if value is not None]
         if not all(map(math.isfinite, values)):
             return Refusal(RefusalReason.NON_FINITE_RESPONSE, unit_id=unit.unit_id)
         if scale is Scale.LOG and any(value <= 0 for value in values):
@@ -84,31 +82,13 @@ def response_units(
         groups.append(values)
         kept.append(unit)
     if not groups:
-        return [], left_out, np.empty(0), 0.0
-    if scale is Scale.LOG:
-        # Group first: an extreme replicate must not move the origin when the
-        # unit mean is unchanged. Keep the low bits of differences of large logs.
-        with localcontext(prec=50):
-            means = [
-                sum((Decimal.from_float(v).ln() for v in group), Decimal(0)) / len(group)
-                for group in groups
-            ]
-            # Drop guard digits so equivalent geometric means do not acquire
-            # variance from the final rounding of the individual logarithms.
-            means = [value.quantize(Decimal("1e-40")) for value in means]
-            reference = max(min(means), min(Decimal(0), max(means)))
-            centered = [float(value - reference) for value in means]
-            origin = float(reference)
-            reported = list(map(float, means))
-    else:
-        origin = response_origin(np.concatenate(groups))
-        # A group mean can lose a fractional step if rounded at the original level.
-        centered = [math.fsum(v - origin for v in group) / len(group) for group in groups]
-        reported = [math.fsum(group) / len(group) for group in groups]
+        return [], left_out, None
+    means = UnitMeans(groups, log_scale=scale is Scale.LOG)
     used = [
-        (unit, value, len(group)) for unit, value, group in zip(kept, reported, groups, strict=True)
+        (unit, value, len(group))
+        for unit, value, group in zip(kept, means.reported, groups, strict=True)
     ]
-    return used, left_out, np.array(centered), origin
+    return used, left_out, means
 
 
 @dataclass(frozen=True, slots=True)
