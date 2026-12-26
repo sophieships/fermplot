@@ -138,7 +138,7 @@ def effects_inputs_digest(
                 for unit in units
             ],
             "validation": {
-                "runs": confirmation_inputs(design.validation, response.id),
+                "runs": confirmation_inputs(design.validation),
                 "fitted_preparations": sorted(
                     {unit.replicate_group for unit in units if unit.replicate_group is not None}
                 ),

@@ -1,0 +1,177 @@
+"""Fitted grids and named predictions at planned decimal settings."""
+
+from dataclasses import replace
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+
+from app.core.study_levels import FactorStratum
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.services.effects.fit.contrasts import ComparisonPlan
+from app.services.effects.fit.design import (
+    StudyUnit,
+    coded_value,
+)
+from app.services.effects.fit.model import fit_effects_design
+from app.services.effects.fit.prediction_read import named_prediction
+from app.services.effects.fit.predictions import (
+    fitted_grid,
+)
+from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.fit.selection import StudyEffectsDesign
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
+from tests.prepared_study_fixtures import EFFECTS_PLAN, _response, _run, _scale, _study
+
+pytestmark = pytest.mark.reference
+
+
+def _fit(
+    readings,
+    *,
+    scale=Scale.RAW,
+    numeric=(),
+    model="main_effects",
+    blocks=None,
+    plots=None,
+    max_cells=None,
+    **plan,
+):
+    """Fit ``(levels, values)`` rows. One row is one unit. Whole plots hold factor A."""
+    names = tuple("ABCD"[: len(readings[0][0])])
+    units = [
+        StudyUnit(
+            f"{i:03}",
+            blocks[i] if blocks else None,
+            dict(zip(names, levels, strict=True)),
+            [float(value) for value in values],
+            True,
+            whole_plot_label=plots[i] if plots else None,
+        )
+        for i, (levels, values) in enumerate(readings)
+    ]
+    strata: dict[str, FactorStratum] | None = (
+        {"A": "whole_plot", "B": "sub_plot"} if plots else None
+    )
+    design = StudyEffectsDesign(units, names, model, numeric_factors=numeric, factor_strata=strata)
+    result = fit_effects_design(
+        design,
+        [unit.responses for unit in design.units],
+        scale,
+        test_level=0.05,
+        power=0.8,
+        max_cells=max_cells,
+        declared_numeric=numeric,
+        comparisons=ComparisonPlan(**plan),
+    )
+    assert isinstance(result, StudyEffects), result
+    return result
+
+
+def _read(
+    readings,
+    confirmations=(),
+    scale=Scale.RAW,
+    *,
+    setting="b",
+    limit=None,
+    lower=None,
+    confirm=None,
+    **plan,
+):
+    """Read in-memory fitted and validation runs as the experiment page does."""
+    response = _response()
+    factor = ActiveFactor(uuid4(), "A", 1, "numeric" if setting != "b" else "categorical")
+    codings = {factor.id: ("number", _scale(Scale.LOG).origin)} if setting != "b" else {}
+    limits = {}
+    if limit is not None or lower is not None:
+        limits[response.id] = AnalysisPlanResponseLimit(
+            response_id=response.id, lower=lower, upper=limit
+        )
+    runs = [
+        _run(
+            {response.id: float(value)},
+            {factor.id: level},
+            id=UUID(int=i + 1),
+            block_label="1",
+            replicate_kind="independent",
+            design_role=role,
+        )
+        for i, (level, value, role) in enumerate(
+            [(*item, "factorial") for item in readings]
+            + [(confirm or setting, value, "validation") for value in confirmations]
+        )
+    ]
+    result, predictors, _ = study_effects(
+        _study([response], runs),
+        [factor],
+        {response.id: _scale(scale)},
+        replace(
+            EFFECTS_PLAN,
+            response_limits=limits,
+            factor_codings=codings,
+            **{"model": "main_effects"} | plan,
+        ),
+    )
+    (entry,) = result.responses
+    read = named_prediction(
+        entry,
+        predictors[response.id],
+        limits.get(response.id),
+        {"A": factor.id},
+        [f"{factor.id}:{setting}"],
+        None,
+    )
+    return entry.fit, read
+
+
+@pytest.mark.parametrize(
+    "levels",
+    [
+        ("1", "2", "4"),
+        ("0.1", "0.2", "0.4"),
+        ("0.3333333333333333333", "0.6666666666666666667", "1.3333333333333333333"),
+    ],
+)
+def test_the_grid_evaluates_the_settings_it_displays(levels):
+    readings = (-1e16, 0, 2e16)
+    rows = [((x,), [y]) for x, y in zip(levels, readings, strict=True) for _ in range(2)]
+    fit = _fit(rows, numeric=("A",), model="full_quadratic")
+    grid = fitted_grid(fit.predictor)
+    assert grid is not None
+    (axis,) = grid.axes
+    shown = dict(zip(axis, grid.estimates, strict=True))
+    assert [shown[float(level)] for level in levels] == list(readings)
+    coding = fit.factor_coding["A"]
+    for x, estimate in shown.items():
+        if estimate is not None and x not in map(float, levels):
+            code = coded_value(coding, Decimal(str(x)))
+            assert estimate == fit.predictor.predict({"A": code})["estimate"]
+
+
+@pytest.mark.parametrize(
+    "levels, readings, expected",
+    [
+        (("1", "1.0000000000000001", "1.00000000000001"), (10, 20, 30), 10),
+        (("0.99999999999999995", "1.00000000000000005", "1.00000000000000155"), (10, 20, 170), 15),
+    ],
+)
+def test_grid_and_named_prediction_agree_when_two_levels_display_as_one(levels, readings, expected):
+    rows = [(x, y) for x, y in zip(levels, readings, strict=True) for _ in range(2)]
+    fit, read = _read(rows, setting="1.0", model="full_quadratic")
+    grid = fit.fitted_grid
+    assert read.prediction.estimate == expected
+    assert grid.axes[0][0] == 1.0
+    assert grid.estimates[0] == expected
+
+
+def test_ambiguous_grid_endpoint_does_not_extend_the_fitted_range():
+    levels = ("1.000000000000000001", "1.000000000000000002", "2", "3")
+    rows = [(x, y) for x, y in zip(levels, (10, 10, 20, 30), strict=True) for _ in range(2)]
+    fit, read = _read(rows, setting="1.0", model="full_quadratic")
+    grid = fit.fitted_grid
+    assert read.prediction.support.status == "outside_range"
+    assert grid.axes[0][0] == 1.0
+    assert grid.estimates[0] is None
+    assert grid.estimates[12] == 20

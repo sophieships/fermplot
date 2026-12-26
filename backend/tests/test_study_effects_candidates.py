@@ -4,22 +4,30 @@ import json
 import math
 from dataclasses import replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from itertools import product
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.core.response_objective import ResponseObjective
+from app.kernel.refusals import Refusal
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.schemas.effects_artifacts import EffectsSpec
+from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import EffectsFit
 from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.schemas.study_effects_screening import EffectsScreeningFit
+from app.services.artifact_effects import LoadedEffectsArtifact, render_effects_artifact
+from app.services.effects.fit.equipment import check_equipment_setting
 from app.services.effects.fit.model import fit_study_effects
+from app.services.effects.fit.optimum import ResponseConstraint
 from app.services.effects.fit.prediction_read import named_prediction
 from app.services.effects.fit.predictions import limit_verdict
 from app.services.effects.fit.result import Scale
 from app.services.effects.retained import read as study_effects_read
+from app.services.effects.retained.inputs import EffectsInputs, fit_effects
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import box_behnken
@@ -390,6 +398,121 @@ def test_empty_block_refuses_the_entire_limited_fit(blocked_fit):
     assert constrained.candidate_refusal.reason == "limited_response_not_fitted"
 
 
+def _coding_author():
+    return PersonOrigin(
+        kind="person",
+        actor="Scientist",
+        principal_id=uuid4(),
+        time=datetime(2026, 1, 1, tzinfo=UTC),
+        level="experiment",
+        analysis_plan_revision=2,
+    )
+
+
+@pytest.mark.reference
+def test_a_sent_candidate_still_passes_at_its_natural_setting(prepared_studies):
+    factor = ActiveFactor(uuid4(), "X", 1, "numeric")
+    primary = prepared_studies.response("A").model_copy(
+        update={"objective": ResponseObjective.MAXIMIZE}
+    )
+    other = prepared_studies.response("B").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE}
+    )
+    runs = [
+        prepared_studies.run(
+            {primary.id: value, other.id: x - 1},
+            {factor.id: str(x)},
+            design_role="factorial",
+            id=UUID(int=2 * x + copy),
+        )
+        for x, value in enumerate((-1.0000000000000284, 0.0, -0.9999999999999716))
+        for copy in (1, 2)
+    ]
+    study = prepared_studies.study([primary, other], runs)
+    limit = AnalysisPlanResponseLimit(response_id=other.id, lower=1.4210854715202e-14)
+    read, predictors, _ = study_effects(
+        study,
+        [factor],
+        prepared_studies.raw(study),
+        replace(
+            EFFECTS_PLAN,
+            revision=2,
+            factor_codings={factor.id: ("number", _coding_author())},
+            model="full_quadratic",
+            constrain_candidates=True,
+            response_limits={other.id: limit},
+        ),
+    )
+    fit = read.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    [candidate] = json.loads(fit.model_dump_json())["candidates"]
+    assert candidate["limits"][0]["verdict"] == "pass"
+    setting = candidate["natural"]
+    named = named_prediction(
+        read.responses[1],
+        predictors[other.id],
+        limit,
+        read.factor_ids,
+        [f"{factor.id}:{setting['X']}"],
+        None,
+    )
+    assert named.limit is not None and named.limit.verdict == "pass"
+    check = check_equipment_setting(
+        predictors[primary.id],
+        [ResponseConstraint(predictors[other.id], limit)],
+        setting,
+        half_widths={"X": "0"},
+    )
+    assert check["center"]["status"] == check["tolerance"]["status"] == "pass"
+
+
+@pytest.mark.reference
+def test_a_shared_rounded_code_does_not_extend_the_limit_fit(prepared_studies):
+    factor = ActiveFactor(uuid4(), "X", 1, "numeric")
+    primary = prepared_studies.response("A").model_copy(
+        update={"objective": ResponseObjective.MAXIMIZE}
+    )
+    other = prepared_studies.response("B").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE}
+    )
+    rows = [
+        ("-1", -1.0, 1.0),
+        ("0", 0.0, 1.0),
+        ("0.999999999999999999", None, 1.0),
+        ("1", 1.0, None),
+    ]
+    study = prepared_studies.study(
+        [primary, other],
+        [
+            prepared_studies.run(
+                {primary.id: x, other.id: y}, {factor.id: level}, design_role="factorial"
+            )
+            for level, x, y in rows * 2
+        ],
+    )
+    limits = {other.id: AnalysisPlanResponseLimit(response_id=other.id, upper=2)}
+    read, _, _ = study_effects(
+        study,
+        [factor],
+        prepared_studies.raw(study),
+        replace(
+            EFFECTS_PLAN,
+            revision=2,
+            factor_codings={factor.id: ("number", _coding_author())},
+            model="full_quadratic",
+            response_limits=limits,
+        ),
+    )
+    fit = read.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    [candidate] = fit.candidates
+    assert candidate.natural == {"X": Decimal("1")}
+    [limit] = candidate.limits
+    assert limit.prediction is not None
+    assert limit.prediction.support.status == "outside_range"
+    assert limit.verdict == "unknown"
+
+
 def test_block_limit_without_support_is_unknown_even_inside_the_limit(blocked_fit):
     fit, _ = blocked_fit(missing="high", upper=4, constrain=False)
     early, late = fit.candidates
@@ -497,19 +620,11 @@ def test_exploratory_response_limit_has_an_unknown_verdict(read_box, lenth_examp
 def _quadratic_limit(prepared_studies, offset, upper):
     factor = ActiveFactor(uuid4(), "Dose", 1, "numeric")
     response = prepared_studies.response()
-    author = PersonOrigin(
-        kind="person",
-        actor="Scientist",
-        principal_id=uuid4(),
-        time=datetime(2026, 1, 1, tzinfo=UTC),
-        level="experiment",
-        analysis_plan_revision=2,
-    )
     limit = AnalysisPlanResponseLimit(response_id=response.id, upper=float(offset + upper))
     plan = replace(
         EFFECTS_PLAN,
         revision=2,
-        factor_codings={factor.id: ("number", author)},
+        factor_codings={factor.id: ("number", _coding_author())},
         model="full_quadratic",
         response_limits={response.id: limit},
         constrain_candidates=True,
@@ -570,3 +685,136 @@ def test_constrained_search_finds_the_negative_optimum_on_an_interior_tie(
     assert candidate.prediction.support.status == "untested"
     assert limit.verdict == "pass"
     assert limit.bounds[1] < offset + upper
+
+
+@pytest.fixture
+def distant_optimum(prepared_studies):
+    """Minimize (X − 500)² with a log limit fitted only at X = 0, 1 and 1000."""
+    factor = ActiveFactor(uuid4(), "X", 1, "numeric")
+    primary = prepared_studies.response("Primary").model_copy(
+        update={"objective": ResponseObjective.MINIMIZE}
+    )
+    other = prepared_studies.response("Limited").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE}
+    )
+
+    def load(second_zero, one):
+        limited = [1.0, second_zero, one, None, None, 1.0]
+        study = prepared_studies.study(
+            [primary, other],
+            [
+                prepared_studies.run(
+                    {primary.id: float((x - 500) ** 2), other.id: value},
+                    {factor.id: str(x)},
+                    block_label=None,
+                )
+                for x, value in zip((0, 0, 1, 400, 400, 1000), limited, strict=True)
+            ],
+        )
+        limit = AnalysisPlanResponseLimit(response_id=other.id, upper=2)
+        return EffectsInputs(
+            study=study,
+            factors=(factor,),
+            scales=prepared_studies.raw(study) | {other.id: prepared_studies.scale(Scale.LOG)},
+            plan=replace(
+                EFFECTS_PLAN,
+                revision=2,
+                factor_codings={factor.id: ("number", _coding_author())},
+                model="full_quadratic",
+                response_limits={other.id: limit},
+            ),
+            planned_units=(),
+            unexecuted_units=(),
+            unit_symbols={},
+            control_levels={},
+            response_ids=(primary.id,),
+        )
+
+    return load
+
+
+# Without residual variance the mean overflows in decimal arithmetic. With it, either the mean
+# or only the upper prediction bound overflows in binary64.
+OVERFLOWING = pytest.mark.parametrize(
+    ("second_zero", "one"), [(1.0, 18.0), (1.0001, 18.0), (1.001, 17.0)]
+)
+
+
+@pytest.mark.reference
+@OVERFLOWING
+@pytest.mark.parametrize("purpose", ["display", "prediction"])
+def test_an_overflowing_limit_keeps_the_candidate_and_safe_settings(
+    distant_optimum, purpose, second_zero, one
+):
+    inputs = distant_optimum(second_zero, one)
+    fitted = fit_effects(inputs, purpose=purpose)
+    [response] = fitted.effects.responses
+    assert isinstance(response.fit, EffectsFit)
+    [candidate] = response.fit.candidates
+    assert float(candidate.natural["X"]) == pytest.approx(500)
+    assert candidate.prediction.estimate == pytest.approx(0, abs=1e-6)
+    assert candidate.prediction.support.status == "untested"
+
+    [limit] = candidate.limits
+    assert (limit.verdict, limit.reason) == ("unknown", "prediction_out_of_bounds")
+    assert limit.prediction is limit.bounds is None
+    predictor = fitted.predictors[limit.response_id]
+    evaluated = predictor.evaluate(candidate.coded)
+    assert evaluated.support["status"] == "hidden_extrapolation"
+    # Lagrange weights at 500 for X = 1 and for the mean of the two logs at X = 0.
+    assert evaluated.estimate == pytest.approx(
+        250_000 / 999 * math.log(one) - 249.5 * math.log(second_zero) / 2
+    )
+
+    [factor] = inputs.factors
+
+    def predict(identity, x):
+        return named_prediction(
+            response.model_copy(update={"response_id": identity}),
+            fitted.predictors[identity],
+            inputs.plan.response_limits.get(identity),
+            fitted.effects.factor_ids,
+            [f"{factor.id}:{x}"],
+            None,
+        )
+
+    assert predict(response.response_id, 0).prediction.estimate == pytest.approx(250_000)
+    safe = predict(limit.response_id, 0)
+    assert safe.prediction.estimate == pytest.approx(math.sqrt(second_zero))
+    assert safe.limit.verdict == "pass"
+    with pytest.raises(Refusal) as refused:
+        predict(limit.response_id, 500)
+    assert isinstance(refused.value.detail, dict)
+    assert refused.value.detail["code"] == limit.reason
+
+
+@OVERFLOWING
+def test_an_effects_artifact_renders_with_an_overflowing_limit(distant_optimum, second_zero, one):
+    inputs = distant_optimum(second_zero, one)
+    [identity] = inputs.response_ids
+    spec = EffectsSpec(
+        kind="effects:v1",
+        title="Effects",
+        experiment_id=inputs.study.experiment_id,
+        response_id=identity,
+    )
+    selection = PreparedSelection(response_ids=[identity])
+    payload, _, _, _ = render_effects_artifact(LoadedEffectsArtifact(spec, selection, inputs))
+    [candidate] = json.loads(json.dumps(payload, allow_nan=False))["response"]["fit"]["candidates"]
+    [limit] = candidate["limits"]
+    assert limit["verdict"] == "unknown"
+    assert limit["reason"] == "prediction_out_of_bounds"
+    assert limit["prediction"] is limit["bounds"] is None
+
+
+@pytest.mark.reference
+def test_a_finite_hidden_extrapolation_keeps_its_prediction(distant_optimum):
+    [response] = fit_effects(distant_optimum(1.0, 2.0)).effects.responses
+    assert isinstance(response.fit, EffectsFit)
+    [candidate] = response.fit.candidates
+    [limit] = candidate.limits
+    assert (limit.verdict, limit.reason) == ("unknown", None)
+    assert limit.prediction is not None
+    assert limit.prediction.support.status == "hidden_extrapolation"
+    assert limit.prediction.estimate == pytest.approx(2 ** (250_000 / 999))
+    assert limit.bounds == limit.prediction.one_sided

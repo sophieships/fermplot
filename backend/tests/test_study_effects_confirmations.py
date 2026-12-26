@@ -11,6 +11,7 @@ import pytest
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.prepared_study import PreparedEvidence
 from app.schemas.retained_inputs import ScalarCensoringBounds
+from app.schemas.study_effects import EffectsFit
 from app.services.effects.fit.result import Scale
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
@@ -203,6 +204,34 @@ def test_rounding_onto_the_largest_fitted_level_does_not_extend_the_range(live):
     (group,) = live.read(live.run(8.0, dose="2.000000000000000001")).fit.confirmations
     assert group.prediction.support.status == "outside_range"
     assert group.prediction.support.factors == ("Dose",)
+
+
+def test_outside_confirmation_does_not_describe_a_point_inside_the_range(prepared_studies):
+    response = prepared_studies.response("Y")
+    other = ActiveFactor(uuid4(), "B", 2, kind="numeric")
+    rows = [
+        prepared_studies.run({response.id: y}, {DOSE.id: a, other.id: b})
+        for a, b, y in [("-1", "-1", 1.0), ("-1", "1", 2.0), ("1", "-1", 4.0), ("1", "1", 6.0)]
+    ]
+    validation = prepared_studies.run(
+        {response.id: 5.0},
+        {DOSE.id: "1.000000000000000001", other.id: "0"},
+        design_role="validation",
+    )
+    result, _, _ = study_effects(
+        prepared_studies.study([response], [*rows, validation]),
+        (DOSE, other),
+        {response.id: prepared_studies.scale(Scale.RAW)},
+        EFFECTS_PLAN,
+    )
+    fit = result.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    (group,) = fit.confirmations
+    assert group.prediction is not None
+    support = group.prediction.support
+    assert support.status == "outside_range"
+    assert support.factors == ("Dose",)
+    assert support.message is None
 
 
 def test_prediction_failure_keeps_the_censoring_reason(live):

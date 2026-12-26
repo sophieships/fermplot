@@ -5,11 +5,13 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from itertools import combinations, product
 
 import numpy as np
 
-from app.core.study_levels import ordered_study_levels
+from app.core.numeric_coding import coded_coordinate
+from app.core.study_levels import ordered_study_levels, study_level_label
 from app.schemas.study_effects import EffectsCategoricalCoding, EffectsNumericCoding
 
 Level = str | None
@@ -172,26 +174,44 @@ def _numeric_codes(
         )
         half_range = (high - low) / 2
         center = low + half_range
-        return (
-            center,
-            half_range,
-            {
-                level: float((number - center) / half_range)
-                for level, number in zip(levels, numbers, strict=True)
-            },
-        )
+    return (
+        center,
+        half_range,
+        {
+            level: coded_coordinate(number, center, half_range)
+            for level, number in zip(levels, numbers, strict=True)
+        },
+    )
 
 
 def coded_value(coding: EffectsNumericCoding, natural: Decimal) -> float:
     """Convert a planned numeric value to its fitted coordinate."""
-    return float((natural - coding.center) / coding.half_range)
+    return coded_coordinate(natural, coding.center, coding.half_range)
 
 
 def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
-    """Convert a numeric coordinate to its planned units."""
-    with localcontext() as context:
-        context.prec += len(coding.center.as_tuple().digits)
-        return coding.half_range.fma(Decimal(str(coded)), coding.center)
+    """Return the shortest decimal in planned units that has exactly this fitted coordinate.
+
+    Rounding a setting can move it across a strict limit, so the decimal must code back unchanged.
+
+    Raises:
+        ArithmeticError: The planned setting cannot reproduce a finite coordinate.
+    """
+    if coded == 0:
+        return coding.center
+    half_range = Fraction(coding.half_range)
+    exact = Fraction(coding.center) + half_range * Fraction(coded)
+    # Start coarser than the rounding interval and refine until a decimal lies inside it.
+    # A power of two can have different spacings on its two sides.
+    spacing = half_range * Fraction(math.ulp(coded))
+    order = Decimal(spacing.denominator).adjusted() - Decimal(spacing.numerator).adjusted()
+    for places in range(order - 2, order + 3):
+        units = exact * Fraction(10) ** places
+        for whole in (round(units), math.floor(units), math.ceil(units)):
+            natural = Decimal(study_level_label(f"{whole}E{-places}"))
+            if coded_value(coding, natural) == coded:
+                return natural
+    raise ArithmeticError("No decimal setting reproduces this coordinate")
 
 
 class EffectsDesign:
