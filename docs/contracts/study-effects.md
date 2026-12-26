@@ -28,7 +28,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 40 and split-plot version 38 fit differences from a common reference. On the raw scale use the point in the range of contributing readings closest to zero, so subtracting a large reading cannot erase variation among small ones. Take differences before averaging grouped runs. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 41 and split-plot version 39 fit differences from a common reference. On the raw scale use the point in the range of contributing readings closest to zero, so subtracting a large reading cannot erase variation among small ones. Take differences before averaging grouped runs. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 On the log scale take natural logarithms of the represented readings and average within each unit at 50 decimal digits of precision. Round unit means to 40 fractional places to discard guard digits. Subtract the point in the range of these means closest to zero before converting differences to binary64. For example, readings 2 and 8 in one unit give the same fitted input as a single 4, even when both appear together in an otherwise constant fit.
 
@@ -130,13 +130,93 @@ the new analysis plan revision links to the prior Effects outcomes.
 
 Two-level factors and block contrasts use pointwise Student's `t` intervals. For factors with more than two levels, the comparison family follows the experimental question:
 
-- **Declared control → Dunnett comparisons with the control** ([Dunnett 1955](https://doi.org/10.1080/01621459.1955.10501294)): two-sided maximum `|t|` quantile via fixed quadrature (product-form correlations), seeded multivariate `t` integration (`≤ 7` contrasts), or `2¹⁸` scrambled Sobol draws (`seed = 0`) on eigen-directions above `10⁻¹² λ_max` ([Edwards and Berry 1987](https://doi.org/10.2307/2531545)). For a maximizing or minimizing objective, Effects adds a Tukey–Kramer best-against-runner-up comparison if neither the best nor the runner-up is the control. When both comparisons are present, the control comparison leads if the primary question is `difference_from_control`. Otherwise (`best_condition` or unset), the best-against-runner-up comparison leads.
+- **Declared control → Dunnett comparisons with the control** ([Dunnett 1955](https://doi.org/10.1080/01621459.1955.10501294)): use the two-sided maximum `|t|` quantile. For a maximizing or minimizing objective, Effects adds a Tukey–Kramer best-against-runner-up comparison if neither the best nor the runner-up is the control. When both comparisons are present, the control comparison leads if the primary question is `difference_from_control`. Otherwise (`best_condition` or unset), the best-against-runner-up comparison leads.
 - **Optimizing without control or response limits → Hsu's comparisons with the best (MCB)** ([Hsu 1984](https://doi.org/10.1214/aos/1176346732), [Edwards and Hsu 1983](https://doi.org/10.1080/01621459.1983.10477047)): constrained simultaneous intervals using candidate-specific one-sided Dunnett critical values. Each level `μ_i` compares against `max_{j≠i} μ_j` when maximizing and against `min_{j≠i} μ_j` when minimizing. Every interval is clipped to include zero. When maximizing, a level is `best` if only its lower endpoint is zero, `not_best` if only its upper endpoint is zero, and `could_be_best` otherwise; minimizing swaps the endpoints. Detection threshold and detectable effect remain `null`.
 - **All other cases → Tukey–Kramer comparisons for all pairs** ([Kramer 1956](https://doi.org/10.2307/3001469)): studentized range quantile divided by `√2`. For maximizing or minimizing with response limits and no control, Effects computes the intervals for all pairs over every level before limits apply.
 
 When the residual standard deviation is zero, pointwise intervals replace Dunnett and Tukey–Kramer intervals. Hsu's MCB uses zero critical values in that case.
 
 Detection threshold is `c · SE`; an effect is **Detected** when `|estimate| > c · SE`. Detectable effect is `δ · SE` solving for the pinned power under the noncentral `t` distribution at the observed residual noise `s` (labeled as retrospective, not a planning power guarantee). Per-response comparison compute is bounded to `3,600` work units (`comparison_family_too_large` if exceeded).
+
+### Dunnett critical values
+
+Use the same family quantile for all its endpoints and decisions. Perfectly correlated contrasts reduce to a single one- or two-sided `t` quantile according to their signs. Two contrasts use angular integration to resolve small overlaps between nearly opposite directions. Larger product-form families use fixed quadrature over the common normal and chi variates.
+
+For the remaining calculations, round the correlation matrix to 14 decimal places and retain eigenvalues above `10⁻¹² λ_max` to determine numerical rank. For numerical rank one, use the signs of the retained loadings to apply the same single-statistic rule.
+
+- **Rank two.** Use the projected contrast directions on the unit circle, including their opposites for two-sided comparisons. Split each circular gap at its midpoint so the closest direction gives the maximum. At angular distance `θ` from that direction, the statistic is `R cos θ` with `R² / 2 ∼ F(2, ν)` for residual degrees of freedom `ν`. Integrate its tail over the uniform angle, splitting at `π/2` where the sign changes ([Liu et al. 2013](https://doi.org/10.1016/j.csda.2012.06.007)).
+- **Three full-rank contrasts.** Vary the pair correlation `r` with largest magnitude while holding the other two, `x` and `y`, fixed. Write `r = xy + √((1 − x²)(1 − y²)) cos θ`. Start with the planar probability at the nearer endpoint (`θ = 0` or `π`). Integrate the trivariate `t` correlation derivative ([Genz 2004](https://doi.org/10.1023/B:STCO.0000035304.20635.31)) from there to the fitted correlation. For two-sided intervals subtract the opposite-sign boundary contributions from the equal-sign contributions.
+- **Four or five full-rank contrasts.** Use the correlation path below to reduce the dimension by two at each step.
+- **Six or seven full-rank contrasts.** Use quadrature for independent groups of product-form normal numerators or for two common normals under the conditions below. If neither applies, use the scrambled Sobol rule below when `λ_min / λ_max ≤ 10⁻¹⁰`. Otherwise use seeded multivariate `t` integration with 50,000 points.
+- **Other families.** Use `2¹⁸` scrambled Sobol draws (`seed = 0`) on the retained directions ([Edwards and Berry 1987](https://doi.org/10.2307/2531545)).
+
+The planar and trivariate calculations use 128-point Gauss–Legendre quadrature. For numerical inversion, extend the Bonferroni upper bracket by `10⁻⁸` because nearly opposite one-sided contrasts can attain the bound to rounding precision. This margin applies only to the root search.
+
+Hsu uses separate critical values for rank-one and rank-two controls at any level count within budget. It also evaluates other controls separately through eight levels when affordable. Otherwise the remaining controls share a simulation of the level means. Collinear and product-form families always use their individual calculations.
+
+Each distinct family counts once per response, including cache hits. With `d` nonzero contrasts, the charge for integration over projected directions is `2 + ⌈m/16⌉ + ⌊d³/10⁶⌋` units, where `m = d` for one-sided and `2d` for two-sided comparisons. The linear term accounts for the angular intervals and the cubic term for the eigendecomposition. A shared simulation costs `256 + k²` for `k` levels.
+
+Full-rank integration costs depend on the number of signed boundary terms. Splitting independent groups or using Sobol draws near rank loss retains the charge for the whole family.
+
+| Contrasts | One-sided units | Two-sided units |
+| --- | ---: | ---: |
+| 3 | 3 | 4 |
+| 4 | 100 | 180 |
+| 5 | 180 | 390 |
+| 6 or 7 | `250 + 28d` | `250 + 28d` |
+
+*Reference case.* For levels A, B, C and D with counts (1, 1), (1, 0), (0, 1) and (2, 2) across two additive blocks, compare B, C and D with A. The standardized normal numerators have the representation `((Z + 2U)/√5, (Z + 2V)/√5, Z)` with independent standard normals. Conditioning on `Z` and the independent denominator `χ₃/√3` gives 95% critical values 4.32846584657 (two-sided) and 3.36274184136 (one-sided). With residual sum of squares 4, multiplying by the B versus A standard error `√(20/9)` gives a Dunnett half-width of 6.45249591414 and a Hsu adjustment of 5.01287956538 for candidate A.
+
+#### Correlation path
+
+Use Plackett (1954), *A Reduction Formula for Normal Multivariate Integrals*, Biometrika 41, 351–360, conditional on the residual scale `χ_ν / √ν`. For correlation matrix `R`, integrate the derivative of the box probability along `(1 − s)I + sR` from `s = 0` to `s = 1`. Independent normal numerators at the start still share the same denominator.
+
+For each pair `i,j`, multiply the bivariate density at the boundary by `Rᵢⱼ` and the conditional probability of the remaining box. Subtract opposite-sign corners and add equal-sign corners. Standardize the conditional bounds using the Schur complement. Repeat this reduction once more.
+
+For a pair of boundary coefficients `a,b` multiplying the critical value `c`, add `(a + b)² / (2 + 2sRᵢⱼ) + (a − b)² / (2 − 2sRᵢⱼ)` to the accumulated quadratic form `Q`. Integrating the density factors over the chi scale multiplies the remaining probability by `D^(−ν/2)` and replaces `c` by `c/√D`, where `D = 1 + c²Q/ν`. The conditional normal calculation adds no powers of the chi variate, so the degrees of freedom stay fixed.
+
+Use `s = 1 − u⁶` on the first path and `s = 1 − u⁴` on the second to concentrate nodes near small eigenvalues. Four contrasts use Gauss–Legendre orders 72 and 48. Five use 48 and 24 for a one-sided family or 40 and 20 for a two-sided family. The independent terms use 96 chi nodes at the root and 80 after the first reduction. For the final univariate terms interpolate the Student CDF at `tan θ` with a cubic spline on 4,096 equal intervals over `[−π/2, π/2]`.
+
+*Reference case.* Consider five groups with a common fitted slope and covariate centers 0, −90, −30, 30 and 90. Each group has observations at offsets −1, 0 and 1. For comparisons against the first group with nine residual degrees of freedom, conditioning on the control mean, slope error and residual scale gives 95% critical values 2.30006876 (one-sided) and 2.34708578 (two-sided).
+
+#### Independent groups of normal numerators
+
+For six or seven full-rank contrasts, link each pair with a nonzero correlation after rounding. If the graph is disconnected and every component has product form, each component has a separate common normal. At each chi quadrature node, integrate each component's box probability over its own common normal with the product rule. Multiply these probabilities **before** integrating over the chi variate. The common residual scale makes the resulting `t` statistics dependent even across groups.
+
+*Reference case.* A control appears once in each of two blocks. Each of seven other levels has `r` replicates in a single block, with three levels in one block and four in the other. Against the control the correlations are `r/(r+1)` within a block and zero across blocks. Conditioning on the two independent control errors and the common residual scale with `7(r−1)` degrees of freedom gives the following 95% critical values.
+
+| Replicates | One-sided | Two-sided |
+| --- | ---: | ---: |
+| 2 | 2.92337914094 | 3.40991785720 |
+| 3 | 2.56444171549 | 2.92911609288 |
+
+#### Two common normals
+
+For six or seven contrasts, seek `R = BBᵀ + diag(1 − ‖Bᵢ‖²)` with two columns in `B`. For each row `i`, choose disjoint row pairs `J,K` excluding `i` that maximize `|det R[J,K]|`. When the two pairs span the plane, `R[i,K] R[J,K]⁻¹ R[J,i]` gives `‖Bᵢ‖²`. Require each determinant magnitude above `10⁻¹²`, reconstruction within `10⁻¹²` per entry and positive residual standard deviations `σᵢ = √(1 − ‖Bᵢ‖²)`.
+
+Condition on both common normals and the chi denominator. For row norms at most 0.85, integrate the product of the remaining univariate normal probabilities with 64 Gauss–Hermite nodes on each normal axis and 48 Gauss–Legendre nodes on the chi axis.
+
+For larger row norms, first try rotating the common normals to the principal axes of `BᵀB`. Require eigenvalues separated by more than `10⁻¹²`. For each row, require the absolute loadings on the major and minor axes to be at most `128σᵢ` and `1.1σᵢ`, respectively. If these conditions fail and the largest row norm is at most 0.95, use the original axes with 96 Gauss–Hermite nodes each and 48 chi nodes. For larger norms that fail these conditions use the eigenvalue ratio rule above.
+
+When the rotation qualifies, use 32 Gauss–Hermite nodes on the minor axis and 40 Gauss–Legendre nodes on the chi axis. The major axis uses nine Gauss–Legendre nodes per panel. Split ten equal panels at the signed normal cutoffs for loadings of magnitude above 0.85. From each such cutoff add offsets in both directions starting at the smallest `σᵢ / |loadingᵢ|` among these rows and multiplying by four until the offset reaches or exceeds two. The major-axis loading bound limits the calculation to 32 panels.
+
+*Reference case.* Fit a common slope with one control observation at zero and three observations per other level at offsets −1, 0 and 1 from centers `x = (−3, −3, −3, 3, 3, 3, 0)`. The covariance of the comparisons in residual variance units is `I/3 + 11ᵀ + xxᵀ/14`, with `1` the vector of ones. Conditioning directly on the control error, slope error and residual scale with 13 degrees of freedom gives 95% critical values 2.51733700797 (one-sided) and 2.90474760077 (two-sided).
+
+#### Near rank loss with six or seven contrasts
+
+SciPy's multivariate `t` integration can discard a conditional variance at its Cholesky tolerance of `10⁻¹⁰`. The resulting probability can miss the target even at the Bonferroni upper bound. The Sobol rule keeps all directions above the separate numerical rank cutoff of `10⁻¹² λ_max`.
+
+*Reference cases.* Fit categorical groups and a common numeric slope without interaction. Group `i` has `nᵢ` observations at `xᵢ + j` for `j = 0, …, nᵢ − 1`. The table gives 95% critical values for Hsu with the first group (`a`) as candidate and Dunnett with `a` as control.
+
+| Counts | Starting values | Residual df | Hsu (one-sided) | Dunnett (two-sided) |
+| --- | --- | ---: | ---: | ---: |
+| 3, 3, 2, 1, 3, 3, 3, 3 | 268154, 313648, 279763, −159284, 23521, −49734, 536572, 53909 | 12 | 2.1788888 | 2.1789630 |
+| 2, 2, 2, 1, 1, 4, 1, 1 | 215998, −52483, −92624, 269255, −97974, −57340, 3658, 48325 | 5 | 2.5705917 | 2.5706333 |
+| 2, 2, 2, 1, 1, 4, 1 | 215998, −52483, −92624, 269255, −97974, −57340, 3658 | 5 | 2.5705892 | 2.5706300 |
+
+To reproduce the reference, set `mᵢ = xᵢ + (nᵢ − 1)/2`, `S = Σᵢ nᵢ(nᵢ² − 1)/12` and `bᵢ = (mᵢ − mₐ)/√S`. With independent standard normals, the numerator for group `i` is `Zᵢ/√nᵢ − Zₐ/√nₐ + bᵢW`. Divide by `√(1/nᵢ + 1/nₐ + bᵢ²)` and the shared independent scale `χ_ν/√ν`. Condition on `Zₐ`, `W` and the scale, multiply the remaining univariate normal probabilities, then integrate and solve for coverage 0.95.
+
+The tests allow absolute quantile error 0.002 for these cases. Fixed quadrature orders and simulation sizes give no uniform error guarantee. Numerical error can change a decision near its threshold, particularly with small eigenvalues or when a family requires simulation.
 
 ### Equivalence within a declared margin (TOST)
 
