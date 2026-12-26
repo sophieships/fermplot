@@ -12,12 +12,14 @@ Set `BACKEND` and `PYTHON` separately to check another backend tree.
 - `make replay` calls production code and checks its decisions against exact records.
   The [joint sign check](JOINT.md) compares the balance evaluator's search for two
   positive quantities with certificates constructed from the corners of the same box.
+  The [single-run deletion check](DELETION.md) compares the planner's worst loss with
+  exact rational deletions and direct numerical refits.
 
 [Check.lean](Check.lean) selects one checker and reads one data record per line.
-The Python driver checks the verdict on every line, including damaged records.
+Each Python driver checks the verdict on every line, including damaged records.
 A missing or extra verdict fails the replay.
 
 The kernel checks the general proofs, including each `accept_sound`, and evaluates
 small examples with `decide +kernel`. Lean's interpreter evaluates the replay records.
-The replay therefore trusts the interpreter, the driver and Python's conversion of
+The replay therefore trusts the interpreter, the drivers and Python's conversion of
 numbers to integer ratios. It samples the Python implementation on chosen inputs.
