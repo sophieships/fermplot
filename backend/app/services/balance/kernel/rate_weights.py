@@ -153,9 +153,8 @@ def _transfers(
 
 @dataclass(frozen=True, slots=True)
 class RateRange:
-    """Full-window and slope extrema in the formation direction."""
+    """Full-window maximum and slope extrema in the formation direction."""
 
-    minimum_net_formation_g: Fraction
     maximum_net_formation_g: Fraction
     lower: Fraction
     upper: Fraction
@@ -305,4 +304,4 @@ def rate_range(
                 if i in coefficients
             )
             possible = _jointly_positive(-lower, -minimum_net, shared)
-    return RateRange(minimum_net, maximum_net, lower * scale, upper * scale, contributing, possible)
+    return RateRange(maximum_net, lower * scale, upper * scale, contributing, possible)
