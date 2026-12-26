@@ -508,11 +508,11 @@ def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
     assert result.value == pytest.approx(0.366348, abs=0.00001)
 
 
-def _evaluate_cell_consumption(method, biomass, species, formula=None):
+def _evaluate_cell_consumption(method, biomass, species, formula=None, *, volume=None):
     inputs = {"biomass": run_input(biomass), "species": run_input(species)}
     spec = balance_spec(method, inputs, gap=24, direction="consumption")
     spec.inputs["species"] = spec.inputs["species"].model_copy(update={"metric_id": OTHER_RUN})
-    facts, channels = vessel_facts(RUN, UNIT, [(time, 1) for time, _ in biomass])
+    facts, channels = vessel_facts(RUN, UNIT, volume or [(time, 1) for time, _ in biomass])
     identities = {
         UNIT: MetricIdentity("concentration", "viable_cells", canonical_symbol="10^6 cells/mL"),
         OTHER_RUN: MetricIdentity("concentration", "glucose"),
@@ -527,6 +527,18 @@ def _evaluate_cell_consumption(method, biomass, species, formula=None):
             channels=channels,
         )
     )
+
+
+@pytest.mark.reference
+def test_decimal_cell_density_and_volume_give_the_same_endpoint_amount():
+    result = _evaluate_cell_consumption(
+        "specific_rate:v1",
+        [(0, 1), (1, 1), (2, 1.001)],
+        [(0, 5), _censored(1, 1e17), (2, 1)],
+        volume=[(0, 1.001), (1, 1), (2, 1)],
+    )
+    assert result.bounds is None
+    assert result.value == 96120000 / 2001
 
 
 @pytest.mark.reference

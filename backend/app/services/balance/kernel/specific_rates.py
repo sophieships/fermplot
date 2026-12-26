@@ -87,12 +87,13 @@ def _rate_weights(
     """Compute observation weights on the same clock for scalar and censored rates."""
     vessel = cells.vessel
     check_span(vessel.series, Channel.VOLUME, None, start, end, vessel.gap)
-    knots_x = knots(start, end, vessel.clock, cells.concentration.times_hours)
+    biomass_times = knots(start, end, vessel.clock, cells.concentration.times_hours)
     density = cells.concentration
     biomass = []
-    for t in knots_x:
+    for t in biomass_times:
         amount = (
             exact_linear(density.times_hours, density.values, t)
+            * vessel.record.cells_per_count
             * volume_at(vessel, t)
             * liquid_fraction(cells, t)
         )
@@ -103,9 +104,9 @@ def _rate_weights(
         biomass.append(amount)
     if not any(biomass):
         raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species)
-    clock = knots(times[0], times[-1], knots_x, times)
+    clock = knots(times[0], times[-1], biomass_times, times)
     hours, per_hour = _integers([exact(time) for time in clock])
-    amounts, per_amount = _integers([exact_linear(knots_x, biomass, time) for time in clock])
+    amounts, per_amount = _integers([exact_linear(biomass_times, biomass, time) for time in clock])
     doubled_areas = (
         (a_a + a_b) * (t_b - t_a)
         for (t_a, a_a), (t_b, a_b) in pairwise(zip(hours, amounts, strict=True))

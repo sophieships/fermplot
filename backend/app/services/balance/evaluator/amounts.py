@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from fractions import Fraction
 from typing import cast
 
 from app.db.seeds.cell_units import CELLS_PER_LITER, MILLION_CELLS_PER_MILLILITER
-from app.schemas.balance_roles import cell_biomass_role, cell_rate_unit
+from app.schemas.balance_roles import CellSpecificUnit, cell_biomass_role, cell_rate_unit
 from app.schemas.balance_specs import (
     CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
@@ -45,7 +46,13 @@ from app.services.balance.kernel import (
 )
 from app.services.balance.run_facts import apply_run_facts
 from app.services.scientific_methods import Outcome, RateFit, ResolvedEventInstant
-from app.services.unit_conversion import ConversionOverflowError, normalize_value
+from app.services.unit_conversion import (
+    ConversionOverflowError,
+    conversion_coefficients,
+    normalize_value,
+)
+
+_CELLS_PER_COUNT, _ = conversion_coefficients(MILLION_CELLS_PER_MILLILITER, CELLS_PER_LITER)
 
 
 def _net_formation(
@@ -115,9 +122,13 @@ def _record(
     series: Mapping[str, Series],
     names: Mapping[str, str],
     count_role: str | None,
+    unit: CellSpecificUnit | None,
 ) -> ReactorRecord:
     densities: dict[str, Series] = {}
-    if count_role is not None:
+    if unit is not None:
+        assert count_role is not None
+        densities[count_role] = series[count_role]
+    elif count_role is not None:
         density = series[count_role]
         densities[count_role] = Series(
             density.times_hours,
@@ -140,6 +151,7 @@ def _record(
             if role in series and delivered in series
         },
         cell_densities_per_l=densities,
+        cells_per_count=_CELLS_PER_COUNT if unit is not None else Fraction(1),
     )
 
 
@@ -239,7 +251,7 @@ def evaluate_amount(
         }
     parameters = calculation.parameters
     try:
-        base_record = _record(admitted.series, names, count_role)
+        base_record = _record(admitted.series, names, count_role, unit)
     except ConversionOverflowError:
         return refused(admitted.result, Refusal(RefusalReason.OUT_OF_RANGE), count_role)
     record = apply_run_facts(

@@ -11,6 +11,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from fractions import Fraction
 from functools import cached_property
 from itertools import pairwise
 from typing import Annotated, ClassVar, NotRequired, TypedDict
@@ -270,6 +271,7 @@ class ReactorRecord:
     concentration per litre of liquid, and ``sorts`` declares a species with no
     concentration flow-only or unassayed.
     ``cell_densities_per_l`` holds count concentrations for viable-cell biomass.
+    ``cells_per_count`` keeps the count unit exact until a specific rate uses the density.
     """
 
     volume: WorkingVolume | None
@@ -293,6 +295,7 @@ class ReactorRecord:
     ignored_delivered_species: tuple[str, ...] = ()
     operation_mode: str | None = None
     cell_densities_per_l: Mapping[str, Series] = field(default_factory=dict)
+    cells_per_count: Fraction = Fraction(1)
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.
