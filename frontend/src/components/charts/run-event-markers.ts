@@ -14,7 +14,6 @@ import { humanizeCode } from '@/lib/status';
 import {
   byLabelPriority,
   drawsRule,
-  EVENT_LABEL_SIZE_PX,
   eventLabelDrawing,
   eventLabelWeight,
   isFault,
@@ -26,6 +25,7 @@ import {
   type PlacedEventLabel,
   type RunEventMarker,
 } from './event-label-placement';
+import { EVENT_LABEL_SIZE_PX } from './panel-style';
 
 // Run events as chart annotations: markers on the elapsed-hours axis and the series they ride.
 

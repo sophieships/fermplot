@@ -1,6 +1,6 @@
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
-import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/panel-style';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Button } from '@/components/ui/button';
