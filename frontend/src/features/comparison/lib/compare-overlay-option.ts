@@ -10,7 +10,6 @@ import type { ComposeOption } from 'echarts/core';
 import {
   AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
-  EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
   type RunEventMarker,
   tickGutterPx,
@@ -31,6 +30,7 @@ import {
   panelXAxisName,
   panelXAxisTickFormatter,
 } from '@/components/charts/metric-panel-option';
+import { EVENT_LABEL_STRIP_PX } from '@/components/charts/panel-style';
 import {
   type EventAnnotationSeries,
   eventAnnotationSeries,

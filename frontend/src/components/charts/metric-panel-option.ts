@@ -33,7 +33,6 @@ import type { Quality } from '@/lib/validation/common.schema';
 import {
   AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
-  EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
   PANEL_LABEL_SIZE_PX,
   PANEL_RIGHT_PX,
@@ -49,6 +48,12 @@ import {
   flaggedPointSeries,
 } from './flagged-markers';
 import { isolatedPointSeries, LINE_SYMBOL_SIZE_PX } from './isolated-point-markers';
+import {
+  PANEL_TOP_PX,
+  PANEL_X_AXIS_BAND_PX,
+  SERIES_LINE_WIDTH_PX,
+  seriesLineDash,
+} from './panel-style';
 import {
   type EventAnnotationSeries,
   eventAnnotationSeries,
@@ -67,19 +72,11 @@ export type MetricPanelOption = ComposeOption<
   | TooltipComponentOption
 >;
 
-export const PANEL_PLOT_HEIGHT_PX = 150;
 /** The design's desktop panel width. */
 export const PANEL_WIDTH = 313;
-// Tick labels, then the axis title under them.
-export const PANEL_X_AXIS_BAND_PX = 36;
-// The event labels and the y-axis unit sit above the plot, clear of the curves.
-const PANEL_TOP_PX = EVENT_LABEL_STRIP_PX + 2;
 export const AXIS_NAME_SIZE_PX = 11;
 const X_AXIS_NAME_GAP_PX = 22;
 const Y_AXIS_NAME_GAP_PX = 8;
-
-/** Canvas height; skeleton and failed panels reserve the same box. */
-export const PANEL_CHART_HEIGHT_PX = PANEL_TOP_PX + PANEL_PLOT_HEIGHT_PX + PANEL_X_AXIS_BAND_PX;
 
 const PHASE_BAND_ALPHA = 0.04;
 
@@ -418,23 +415,7 @@ export function assaySeries(
   return series;
 }
 
-export const SERIES_LINE_WIDTH_PX = 1.5;
 const DIMMED_SERIES_OPACITY = 0.15;
-
-/** Solid, dashed, dotted and dash-dot, in pixels at `SERIES_LINE_WIDTH_PX`. */
-export const SERIES_LINE_DASHES: readonly (readonly number[] | null)[] = [
-  null,
-  [6, 3],
-  [1.5, 2.5],
-  [8, 3, 1.5, 3],
-];
-
-export function seriesLineDash(dash: number | undefined): number[] | null {
-  const index = dash ?? 0;
-  const pattern = SERIES_LINE_DASHES[index];
-  if (pattern === undefined) return [2 + (index % 6) * 1.5, 3, 2 + Math.floor(index / 6) * 1.5, 3];
-  return pattern ? [...pattern] : null;
-}
 
 /**
  * `false` sets full opacity explicitly: Compare merges the result into a live chart, so a run

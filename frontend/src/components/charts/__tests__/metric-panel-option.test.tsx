@@ -10,9 +10,9 @@ import {
   type MetricPanelInput,
   metricPanelLogOmissions,
   PANEL_WIDTH,
-  PANEL_X_AXIS_BAND_PX,
   panelSlotColor,
 } from '../metric-panel-option';
+import { PANEL_X_AXIS_BAND_PX } from '../panel-style';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {

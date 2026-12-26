@@ -1,4 +1,4 @@
-import { SERIES_LINE_DASHES, SERIES_LINE_WIDTH_PX } from '@/components/charts/metric-panel-option';
+import { SERIES_LINE_DASHES, SERIES_LINE_WIDTH_PX } from '@/components/charts/panel-style';
 import { CHART_SLOT_COUNT } from './chart-theme';
 import { compareLevelOrder, type LevelOrder } from './level-order';
 

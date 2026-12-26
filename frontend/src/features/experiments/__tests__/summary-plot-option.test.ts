@@ -6,12 +6,8 @@ import { describe, expect, it } from 'vitest';
 import type { SummaryPlotCondition, SummaryPlotPoint } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
 import { emptyMatrixSelection, summaryParams } from '../hooks/use-study-results';
-import {
-  conditionText,
-  pointDescription,
-  summaryPlotModel,
-  summaryPlotOption,
-} from '../lib/summary-plot-option';
+import { conditionText } from '../lib/factor-unit-label';
+import { pointDescription, summaryPlotModel, summaryPlotOption } from '../lib/summary-plot-option';
 import { ids, summary } from './study-results-fixtures';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

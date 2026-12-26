@@ -12,9 +12,9 @@ import { eventLabelWidthPx } from '../../event-label-placement';
 import {
   type MetricPanelInput,
   type MetricPanelOption,
-  PANEL_CHART_HEIGHT_PX,
   PANEL_WIDTH,
 } from '../../metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from '../../panel-style';
 import { TEST_CHART_THEME } from './chart-theme';
 
 // SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
