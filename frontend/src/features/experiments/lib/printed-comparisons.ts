@@ -259,19 +259,20 @@ export function coordinateComparisons(
   fit: EffectsFit
 ): PrintedComparison[] {
   const index = settingFactors(fit).indexOf(factor);
-  const withinLevels = (value: number | string, levels: readonly (number | string)[]) => {
+  // The two signs distinguish below, on the low end, interior, on the high end and above.
+  const side = (value: number | string, levels: readonly (number | string)[]) => {
     const compare = (printed: number | string) => {
       const sides = levels.map((level) => compareDecimal(String(printed), String(level)));
-      return Number(Math.min(...sides) <= 0 && Math.max(...sides) >= 0);
+      return Math.min(...sides) + Math.max(...sides);
     };
     return { values: [Number(value)], compare, decided: compare(value) };
   };
   return [
-    withinLevels(
+    side(
       coded,
       fit.design_points.map((point) => point.coded[index])
     ),
-    withinLevels(
+    side(
       natural,
       fit.design_points.map((point) => point.levels[index])
     ),

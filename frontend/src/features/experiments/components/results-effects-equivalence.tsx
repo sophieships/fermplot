@@ -209,7 +209,9 @@ export function EquivalenceResults({ fit, unit }: { fit: EffectsFit; unit?: stri
                       <dt className="text-muted-foreground text-xs">
                         {percent(result.interval_level)} TOST interval
                       </dt>
-                      <dd>{boundsText([result.low, result.high], scaleUnit, format)}</dd>
+                      <dd className="text-balance">
+                        {boundsText([result.low, result.high], scaleUnit, format)}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground text-xs">TOST p</dt>

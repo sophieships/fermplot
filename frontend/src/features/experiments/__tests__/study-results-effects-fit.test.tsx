@@ -216,6 +216,23 @@ it.each([
     '1 0.999999999999999999 mM Within',
   ],
   [
+    'above a narrow range that four figures cross completely',
+    { coded: 2, natural: '1.00011', in_range: false },
+    { center: '1.00009', half_range: '0.00001', levels: ['1.00008', '1.00010'], codes: [-1, 1] },
+    '2 1.00011 mM Outside',
+  ],
+  [
+    'above a high level with the same binary64 representation',
+    { coded: 2, natural: '1.000000000000000004', in_range: false },
+    {
+      center: '1.000000000000000002',
+      half_range: '0.000000000000000001',
+      levels: ['1.000000000000000001', '1.000000000000000003'],
+      codes: [-1, 1],
+    },
+    '2 1.000000000000000004 mM Outside',
+  ],
+  [
     'inside an axial level that rounds up',
     { coded: 1.68179, natural: '1.68179', in_range: true },
     {

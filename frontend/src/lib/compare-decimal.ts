@@ -5,21 +5,48 @@ type Limit = { lower?: Bound; upper?: Bound };
 
 const DECIMAL = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/;
 
-export function isDecimalText(text: string): boolean {
-  return DECIMAL.test(text.trim());
+function decimalParts(match: RegExpExecArray) {
+  const fraction = match[3] ?? match[4] ?? '';
+  return {
+    digits: ((match[2] ?? '') + fraction).replace(/^0+/, ''),
+    exponent: BigInt(match[5] ?? 0) - BigInt(fraction.length),
+  };
+}
+
+// Unicode decimal digits occupy blocks of ten, sometimes with consecutive blocks.
+function asciiDigit(character: string): string {
+  const code = character.codePointAt(0)!;
+  if (code < 128) return character;
+  let first = code;
+  while (/\p{Nd}/u.test(String.fromCodePoint(first - 1))) first -= 1;
+  return String((code - first) % 10);
+}
+
+/** Normalize a level as Python's Decimal constructor does before ordering fitted levels. */
+export function levelDecimal(label: string): string | null {
+  const text = label
+    .replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, '')
+    .replaceAll('_', '')
+    .replace(/\p{Nd}/gu, asciiDigit);
+  const match = DECIMAL.exec(text);
+  if (!match) return null;
+  const { digits, exponent } = decimalParts(match);
+  const adjusted = exponent + BigInt(Math.max(0, digits.length - 1));
+  // MIN_ETINY limits the last digit and MAX_EMAX the first significant digit.
+  return exponent < BigInt('-1999999999999999997') || adjusted > BigInt('999999999999999999')
+    ? null
+    : text;
 }
 
 function parseDecimal(text: string) {
   const match = DECIMAL.exec(text.trim());
   if (!match) throw new Error(`Not a decimal: ${text}`);
-  const fraction = match[3] ?? match[4] ?? '';
-  const written = `${match[2] ?? ''}${fraction}`;
-  const digits = written.replace(/^0+/, '');
+  const { digits, exponent } = decimalParts(match);
   if (!digits) return { sign: 0, digits, power: BigInt(0) };
   return {
     sign: match[1] === '-' ? -1 : 1,
     digits,
-    power: BigInt(digits.length - fraction.length) + BigInt(match[5] ?? 0),
+    power: BigInt(digits.length) + exponent,
   };
 }
 

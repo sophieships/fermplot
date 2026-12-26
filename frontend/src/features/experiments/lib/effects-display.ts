@@ -4,7 +4,7 @@ import type {
   ResponseEffects,
   WithheldReason,
 } from '@/lib/api/endpoints/study-results';
-import { compareDecimal, isDecimalText } from '@/lib/compare-decimal';
+import { compareDecimal, levelDecimal } from '@/lib/compare-decimal';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 
@@ -117,8 +117,13 @@ export function factorLevels(fit: EffectsFit, factor: string) {
   // Excluded factors still define the observed settings for plots and prediction.
   const index = settingFactors(fit).indexOf(factor);
   const planned = new Set(fit.design_points.map((point) => point.levels[index]));
-  const labels = [...planned];
-  return labels.every(isDecimalText)
-    ? labels.sort((a, b) => compareDecimal(a, b) || compareLabel(a, b))
-    : labels.sort(compareLabel);
+  const numbers: { label: string; value: string }[] = [];
+  for (const label of planned) {
+    const value = levelDecimal(label);
+    if (value === null) return [...planned].sort(compareLabel);
+    numbers.push({ label, value });
+  }
+  return numbers
+    .sort((a, b) => compareDecimal(a.value, b.value) || compareLabel(a.label, b.label))
+    .map(({ label }) => label);
 }
