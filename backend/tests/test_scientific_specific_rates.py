@@ -421,6 +421,27 @@ def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
     assert result.value == pytest.approx(0.366348, abs=0.00001)
 
 
+def _evaluate_cell_consumption(method, biomass, species, formula=None):
+    inputs = {"biomass": run_input(biomass), "species": run_input(species)}
+    spec = balance_spec(method, inputs, gap=24, direction="consumption")
+    spec.inputs["species"] = spec.inputs["species"].model_copy(update={"metric_id": OTHER_RUN})
+    facts, channels = vessel_facts(RUN, UNIT, [(time, 1) for time, _ in biomass])
+    identities = {
+        UNIT: MetricIdentity("concentration", "viable_cells", canonical_symbol="10^6 cells/mL"),
+        OTHER_RUN: MetricIdentity("concentration", "glucose"),
+    }
+    return retain_balance_result(
+        evaluate_balance_spec(
+            spec,
+            inputs,
+            identities,
+            {"glucose": SpeciesIdentity(formula, "yes")},
+            facts=facts,
+            channels=channels,
+        )
+    )
+
+
 @pytest.mark.reference
 @pytest.mark.parametrize(
     ("method", "grams_per_billion_cell_hours"),
@@ -434,28 +455,15 @@ def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
 def test_viable_cell_consumption_bounds_use_the_reporting_unit(
     method, grams_per_billion_cell_hours, formula, grams_per_mole
 ):
-    inputs = {
-        "biomass": run_input([(0, 1), (24, 2), (48, 4)]),
-        "species": run_input(
-            [
-                (0, 5),
-                (24, 3),
-                Observation("residual", ACQUISITION, "good", 0.1, 48, censoring="left"),
-            ]
-        ),
-    }
-    spec = balance_spec(method, inputs, gap=24, direction="consumption")
-    spec.inputs["species"] = spec.inputs["species"].model_copy(update={"metric_id": OTHER_RUN})
-    facts, channels = vessel_facts(RUN, UNIT, [(0, 1), (24, 1), (48, 1)])
-    identities = {
-        UNIT: MetricIdentity("concentration", "viable_cells", canonical_symbol="10^6 cells/mL"),
-        OTHER_RUN: MetricIdentity("concentration", "glucose"),
-    }
-    glucose = SpeciesIdentity(Formula({"C": 6, "H": 12, "O": 6}) if formula else None, "yes")
-    result = retain_balance_result(
-        evaluate_balance_spec(
-            spec, inputs, identities, {"glucose": glucose}, facts=facts, channels=channels
-        )
+    result = _evaluate_cell_consumption(
+        method,
+        [(0, 1), (24, 2), (48, 4)],
+        [
+            (0, 5),
+            (24, 3),
+            Observation("residual", ACQUISITION, "good", 0.1, 48, censoring="left"),
+        ],
+        Formula({"C": 6, "H": 12, "O": 6}) if formula else None,
     )
     assert (result.outcome, result.unit) == (
         "bounded",
@@ -472,3 +480,44 @@ def test_viable_cell_consumption_bounds_use_the_reporting_unit(
     assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
         tuple(rate / 1e9 * 24e12 / grams_per_mole for rate in grams_per_billion_cell_hours)
     )
+
+
+@pytest.mark.parametrize(
+    ("method", "limits"),
+    [
+        # Each term is 1.03e308 pg/cell/day, so only their sum is outside the number range.
+        ("specific_rate:v1", (6e304, 1.5e304)),
+        ("mean_specific_rate:v1", (6e304, 3e304)),
+    ],
+)
+def test_cell_consumption_bounds_outside_the_number_range_are_refused(method, limits):
+    species = [
+        (0, 1),
+        *(
+            Observation(f"{time} h", ACQUISITION, "good", limit, time, censoring="left")
+            for time, limit in zip((2, 3), limits, strict=True)
+        ),
+    ]
+    result = _evaluate_cell_consumption(method, [(0, 1), (3, 1)], species)
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds, result.display_value) == (None, None, None)
+
+
+def test_consumption_bounds_that_overflow_before_conversion_are_not_finite():
+    # The slope weights are 0.1 and 0.3 per 0.001 g·h, so the terms are 0.5e308 and 1.5e308.
+    species = [
+        (0, 1),
+        (1, 1),
+        *(
+            Observation(f"{time} h", ACQUISITION, "good", 5e305, time, censoring="left")
+            for time in (2, 3)
+        ),
+    ]
+    result = _evaluate(
+        "specific_rate:v1",
+        {"volume": [(0, 1), (3, 1)], "biomass": [(0, 1e-3), (3, 1e-3)], "species": species},
+        gap=3,
+        direction="consumption",
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "non_finite_value")
+    assert (result.value, result.bounds) == (None, None)

@@ -269,8 +269,7 @@ def evaluate_amount(
             return reduce_productivity(evaluation, given, *admitted.bounds, calculation)
         reducer = definition.reduce
         assert reducer is not None
-        reduced = reducer(given, *admitted.bounds, parameters)
-        return reduced if unit is None else convert_rate(reduced, scale)
+        return reducer(given, *admitted.bounds, parameters)
 
     if admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
@@ -281,10 +280,11 @@ def evaluate_amount(
             names.get(censored_role, censored_role),
             admitted.censored_assays,
             reduce,
-            rate_scale=scale,
         )
     else:
         reduced = reduce(record)
+    if unit is not None:
+        reduced = convert_rate(reduced, scale)
     if isinstance(reduced, Refusal):
         return refused(result, reduced, _refusal_role(reduced, result))
     return replace(

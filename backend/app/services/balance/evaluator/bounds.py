@@ -13,7 +13,7 @@ from app.services.balance.evaluator.results import (
     CensoredAssay,
     CensoredBounds,
 )
-from app.services.balance.evaluator.specific_rates import convert_rate, reduce_specific_rate
+from app.services.balance.evaluator.specific_rates import reduce_specific_rate
 from app.services.balance.kernel import (
     ReactorRecord,
     Refusal,
@@ -69,8 +69,11 @@ def _apply_censoring(
             used.append(assay)
     if not used:
         return base
-    lower = fsum([base.value, *(d for d in deltas if d < 0)])
-    upper = fsum([base.value, *(d for d in deltas if d > 0)])
+    try:
+        lower = fsum([base.value, *(d for d in deltas if d < 0)])
+        upper = fsum([base.value, *(d for d in deltas if d > 0)])
+    except OverflowError:
+        return _nonfinite(base)
     return _bounded(base, CensoredBounds(lower, upper, tuple(used)))
 
 
@@ -169,8 +172,6 @@ def reduce_bounded(
     species: str,
     assays: tuple[CensoredAssay, ...],
     reduce: RecordReduction,
-    *,
-    rate_scale: float,
 ) -> BalanceReduction | Refusal:
     """Reduce a balance with censored inputs while keeping ordinary scalar refusals."""
     if method == "yield:v1":
@@ -179,14 +180,13 @@ def reduce_bounded(
         return _apply_censoring(record, species, assays, reduce)
 
     def signed_rate(given: ReactorRecord) -> BalanceReduction | Refusal:
-        rate = reduce_specific_rate(
+        return reduce_specific_rate(
             given,
             *span,
             parameters,
             fitted=method == "specific_rate:v1",
             require_positive_consumption=False,
         )
-        return convert_rate(rate, rate_scale)
 
     result = _apply_censoring(record, species, assays, signed_rate)
     if isinstance(result, Refusal):

@@ -43,13 +43,19 @@ def specific_rate_scale(unit: CellSpecificUnit | None, numerator: SpeciesIdentit
 
 
 def convert_rate(reduced: BalanceReduction | Refusal, scale: float) -> BalanceReduction | Refusal:
-    """Express a rate in its reporting unit, refusing one that leaves the number range."""
-    if isinstance(reduced, Refusal) or reduced.value is None:
+    """Express a rate or its bounds in the reporting unit, refusing any outside the number range."""
+    if isinstance(reduced, Refusal):
         return reduced
-    value = reduced.value * scale
-    if not math.isfinite(value):
+    value, bounds = reduced.value, reduced.bounds
+    if value is not None:
+        value *= scale
+    if bounds is not None:
+        assert bounds.lower is not None and bounds.upper is not None
+        bounds = replace(bounds, lower=bounds.lower * scale, upper=bounds.upper * scale)
+    rates = (value,) if bounds is None else (bounds.lower, bounds.upper)
+    if any(rate is not None and not math.isfinite(rate) for rate in rates):
         return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
-    return replace(reduced, value=value)
+    return replace(reduced, value=value, bounds=bounds)
 
 
 def reduce_viable_cell_integrals(
