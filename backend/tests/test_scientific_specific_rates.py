@@ -628,6 +628,19 @@ def test_sampled_amounts_outside_the_number_range_are_refused(method):
 
 
 @pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_bounds_that_round_outside_the_number_range_have_no_display_value(method):
+    # The largest double is 1.79769e308, and 1.7976e308 rounds to 1.798e308.
+    result = _evaluate_cell_consumption(
+        method, [(0, 1), (1, 1), (2, 1)], [(0, 1.498e304), (1, 1), _censored(2, 1e299)]
+    )
+    assert (result.outcome, result.display_value) == ("bounded", None)
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
+        (1.797588e308, 1.7976e308), rel=1e-12
+    )
+
+
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
 def test_finite_bounds_keep_a_width_outside_the_number_range(method):
     # Exposure is 0, 0.25 and 0.5 g·h. The final amount is 0 or 1e308 g.
     result = _evaluate(
