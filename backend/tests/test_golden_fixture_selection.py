@@ -14,7 +14,10 @@ GOLDEN = "docs/contracts/fixtures/golden/"
 @pytest.mark.parametrize(
     ("fixture", "reader"),
     [
-        ("docs/contracts/fixtures/run-data-bounded-selection.json", "test_retained_measurements.py"),
+        (
+            "docs/contracts/fixtures/run-data-bounded-selection.json",
+            "test_retained_measurements.py",
+        ),
         ("docs/contracts/fixtures/golden/run-data-sources.json", "test_clock_alignment.py"),
         ("backend/tests/fixtures/pilot_fedbatch/expected.toml", "test_pilot_fedbatch.py"),
     ],
