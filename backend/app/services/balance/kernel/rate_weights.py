@@ -2,7 +2,7 @@
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
@@ -160,6 +160,37 @@ class RateRange:
     lower: Fraction
     upper: Fraction
     contributing: frozenset[float]
+    consumption_possible: bool
+
+
+def _jointly_positive(
+    rate: Fraction, total: Fraction, effects: Iterable[tuple[Fraction, Fraction, float]]
+) -> bool:
+    """Test strict joint positivity from the two positive independent maxima.
+
+    Each effect gives a reading's two coefficients and its limit. At maximum rate,
+    only readings with opposing effects can reduce the best attainable total.
+    """
+    moves = []
+    for slope, amount, limit in effects:
+        if not slope or not amount or (slope < 0) == (amount < 0):
+            continue
+        width = exact(limit)
+        gain = abs(amount) * width
+        total = _checked(total - gain)
+        moves.append((abs(slope) * width, gain))
+    if total < 0:
+        # Taking the least rate loss per unit of total first maximizes the rate at zero total.
+        moves.sort(key=lambda move: move[0] / move[1])
+        for loss, gain in moves:
+            if gain >= -total:
+                # A positive rate here permits a further move into positive total by continuity.
+                return rate * gain > -total * loss
+            rate = _checked(rate - loss)
+            if rate <= 0:
+                return False
+            total = _checked(total + gain)
+    return True
 
 
 def _shares(
@@ -260,4 +291,18 @@ def rate_range(
     contributing = frozenset(
         clock[i] for i, weight in coefficients.items() if weight and clock[i] in limits
     )
-    return RateRange(minimum_net, maximum_net, lower * scale, upper * scale, contributing)
+    possible = lower < 0 and minimum_net < 0
+    if possible and maximum_net >= 0:
+        contributing = contributing.union(
+            clock[i] for i, weight in net_coefficients.items() if weight
+        )
+        # If either form is everywhere nonpositive, mixing its minimizer with the
+        # other's minimizer can make both strictly negative.
+        if maximum_net > 0 and upper > 0:
+            shared = (
+                (coefficients[i], weight, limits[clock[i]])
+                for i, weight in net_coefficients.items()
+                if i in coefficients
+            )
+            possible = _jointly_positive(-lower, -minimum_net, shared)
+    return RateRange(minimum_net, maximum_net, lower * scale, upper * scale, contributing, possible)

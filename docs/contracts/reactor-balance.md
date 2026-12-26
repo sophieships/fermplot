@@ -158,9 +158,13 @@ Both methods use the shortest decimal representation of each admitted number. Ap
 
 For a sampled-volume segment of size `ΔVs`, Simpson's rule assigns the two endpoint concentrations weights `ΔVs (2φ₀ + φ₁) / 6` and `ΔVs (φ₀ + 2φ₁) / 6`. Distribute each interpolated concentration's weight between the readings bracketing it.
 
-Combine all uses of each reading before multiplying by its reporting limit. Only readings with nonzero contributions enter the range evidence. Check the sign of consumption over the exact range. Convert each endpoint to the reporting unit before rounding to double precision. Return a scalar when both reported endpoints are equal. A nonzero reported value or endpoint that rounds to zero returns `out_of_range`.
+Combine all uses of each reading before multiplying by its reporting limit. Convert each rate endpoint to the reporting unit before rounding to double precision. A nonzero reported value or endpoint that rounds to zero returns `out_of_range`.
 
-A consumption rate requires a positive upper rate and possible positive consumption over the full window. For a scalar, every allowed assignment must give positive full-window consumption, including assignments to readings used only to interpolate a window boundary. If either sign check fails, return `non_positive_consumption`. A bounded result retains the full slope range.
+One assignment of the censored readings must give both a strictly positive consumption rate and strictly positive full-window consumption. An assignment can lie inside the intervals. Test both signs in exact arithmetic. If no such assignment exists, return `non_positive_consumption`.
+
+If both maxima are positive, start at the maximum rate and maximize the total among assignments with that rate. If the total is negative, vary readings with opposing effects in order of least rate loss per unit of total gained. Use a fraction of the last change to reach zero total. This fractional knapsack rule maximizes the rate at zero total (Cormen et al., *Introduction to Algorithms*, 3rd ed., §16.2). A strictly positive rate there allows a further move to positive total. Simultaneous contact at zero alone fails the test.
+
+Keep the full rate range, including endpoints that fail the sign test. Equal reported endpoints give a scalar unless full-window consumption can be both positive and nonpositive. In that case retain `bounded` even for equal endpoints. Include each censored reading with nonzero rate weight in the evidence. When the full-window sign is uncertain, also include each censored reading with nonzero total weight, including readings used only to interpolate the window boundary.
 
 An endpoint above the finite range in magnitude returns `non_finite_value` before conversion and `out_of_range` after it. Return `out_of_range` if any assignment puts an evaluated inventory, sampled or delivered total, or full-window net amount outside the finite range.
 

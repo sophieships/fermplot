@@ -133,7 +133,7 @@ def _censored(time, limit):
 
 @pytest.mark.reference
 @pytest.mark.parametrize("limit", [4, 5, 10])
-def test_scalar_fit_requires_consumption_at_the_interpolated_window_end(limit):
+def test_a_fixed_fit_keeps_uncertainty_at_the_interpolated_window_end(limit):
     # The slope is fixed at -1. The closing amount is (1 + x) / 2 versus 3 at opening.
     result = retain_balance_result(
         _evaluate(
@@ -148,10 +148,102 @@ def test_scalar_fit_requires_consumption_at_the_interpolated_window_end(limit):
         )
     )
     if limit == 4:
-        assert (result.outcome, result.value) == ("value", 1)
+        assert (result.outcome, result.value, result.bounds) == ("value", 1, None)
     else:
+        assert (result.outcome, result.value) == ("bounded", None)
+        assert result.bounds is not None
+        assert (result.bounds.lower, result.bounds.upper) == (1, 1)
+        assert [a.assay_origin for a in result.bounds.assays] == ["3 h"]
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("reading", "closing", "lower", "origins"),
+    [
+        ((2, 0), 20, 1.5, ["3 h"]),
+        (_censored(2, 1e-16), 20, 1.5, ["2 h", "3 h"]),
+        (_censored(2, 1e-15), 20, 1.4999999999999996, ["2 h", "3 h"]),
+        (_censored(2, 1e-15), 5, 1.4999999999999996, ["2 h"]),
+    ],
+)
+def test_rate_rounding_preserves_evidence_of_an_uncertain_window_sign(
+    reading, closing, lower, origins
+):
+    # Only the first three readings enter the fit. The last two set the closing amount.
+    result = retain_balance_result(
+        _evaluate(
+            "specific_rate:v1",
+            {
+                "volume": [(0, 1), (3, 1)],
+                "biomass": [(0, 1), (2.5, 1)],
+                "species": [(0, 3), (1, 2), reading, _censored(3, closing)],
+            },
+            gap=3,
+            direction="consumption",
+        )
+    )
+    assert (result.outcome, result.value, result.display_value) == ("bounded", None, 1.5)
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (lower, 1.5)
+    assert [a.assay_origin for a in result.bounds.assays] == origins
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("at_two", "bounds"),
+    [
+        pytest.param(1, None, id="disjoint"),
+        pytest.param(0.9, None, id="strict-contact"),
+        pytest.param(0.8, (-0.052, 0.068), id="interior-only"),
+    ],
+)
+def test_one_assignment_must_give_both_positive_rate_and_positive_total(at_two, bounds):
+    # Rate = (0.6 + 0.6x - 1.4b) / 10 and total = 0.2 - (x + b) / 10.
+    # For b = 0.9 both vanish at x = 1.1. For b = 0.8 only 13/15 < x < 1.2 works.
+    result = retain_balance_result(
+        _evaluate(
+            "specific_rate:v1",
+            {
+                "volume": [(0, 1), (3, 1)],
+                "biomass": [(0, 1), (3, 1)],
+                "species": [(0, 1.2), _censored(1, 2), (2, at_two), (3, 1)],
+                "sampled_volume": [(0, 0), (1, 0), (2, 0.2), (3, 0.2)],
+            },
+            inoculation=None,
+            gap=4,
+            direction="consumption",
+        )
+    )
+    if bounds is None:
         assert (result.outcome, result.reason) == ("incompatible", "non_positive_consumption")
-    assert result.bounds is None
+        assert (result.value, result.bounds) == (None, None)
+    else:
+        assert result.bounds is not None
+        assert (result.bounds.lower, result.bounds.upper) == bounds
+        assert [a.assay_origin for a in result.bounds.assays] == ["1 h"]
+
+
+@pytest.mark.reference
+def test_an_interior_assignment_can_require_varying_two_opposing_readings():
+    # Rate = (2.2x + 0.2y - 2.5) / 35, total = 0.15 - 0.1(x + y).
+    # No corner works. Lowering y first allows x = 1.25 and y = 0.
+    result = retain_balance_result(
+        _evaluate(
+            "specific_rate:v1",
+            {
+                "volume": [(0, 1), (5, 1)],
+                "biomass": [(0, 1), (5, 1)],
+                "species": [(0, 1.15), _censored(1, 2), _censored(2, 2), (3, 0.25), (4, 1), (5, 1)],
+                "sampled_volume": [(0, 0), (1, 0), (2, 0.2), (5, 0.2)],
+            },
+            inoculation=None,
+            gap=5,
+            direction="consumption",
+        )
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (-1 / 14, 23 / 350)
+    assert [a.assay_origin for a in result.bounds.assays] == ["1 h", "2 h"]
 
 
 @pytest.mark.reference
