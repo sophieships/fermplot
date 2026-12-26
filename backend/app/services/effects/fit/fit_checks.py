@@ -49,7 +49,7 @@ def _pure_error(
 
     # The fitted model is part of this one. A pure error clearly above the residual
     # means that the residual is wrong, so keep it visible.
-    rss = Fraction(fit.rss)
+    rss = Fraction(fit.residual_total)
     if abs(pure - rss) <= rss * NESTING_ROUNDING:
         pure = rss
     if pure and not float(pure):
@@ -116,7 +116,7 @@ def _curvature(
     if (np.abs(contrast @ columns) > 1e-9 * norm * np.linalg.norm(columns, axis=0)).any():
         return EffectsFitCheck(reason="curvature_not_estimable")
     check, pure = pure_error
-    if pure > fit.rss:
+    if pure > fit.residual_total:
         return EffectsFitCheck(df=1)
     ss = fit.sum_of_squares(contrast * ((contrast @ fit.residuals) / norm**2), fit.residuals)
     return _test(Fraction(ss), 1, check, pure)
@@ -137,7 +137,9 @@ def study_fit_checks(
     pure_error, pure = _pure_error(fit, points, blocks)
     assert pure_error.df is not None
     df = fit.df - pure_error.df
-    lack_of_fit = _test(Fraction(fit.rss) - pure if df else Fraction(0), df, pure_error, pure)
+    lack_of_fit = _test(
+        Fraction(fit.residual_total) - pure if df else Fraction(0), df, pure_error, pure
+    )
     curvature = (
         _curvature(fit, (pure_error, pure), points, blocks, design, two_factor_matrix)
         if design.codes and all_numeric_coded

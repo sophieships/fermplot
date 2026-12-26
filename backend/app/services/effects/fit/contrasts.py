@@ -236,7 +236,7 @@ def fitted_margins(
         if (
             adjustment == "pointwise"
             and error
-            and math.isclose(abs(estimate), width, rel_tol=RECHECK)
+            and (error_fit.recheck_inference or math.isclose(abs(estimate), width, rel_tol=RECHECK))
         ):
             row = design.exact_contrast(variable, levels[level], levels[reference])
             checked = error_fit.boundary.pointwise(row, fit.test_level)

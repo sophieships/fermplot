@@ -362,3 +362,43 @@ def test_ordinary_exact_trend_needs_no_rational_residual_solve(monkeypatch):
     fit = _fit("ABC", rows, model="full_quadratic")
     assert fit.residual_sum_of_squares == 0
     assert [term.factors for term in fit.terms if term.resolved] == [("A",)]
+
+
+@pytest.mark.parametrize(
+    "reading, accepted", [(1.5717277847026285e-162, False), (1.5717277847026288e-162, True)]
+)
+def test_a_term_near_half_the_smallest_step_has_one_refusal_decision(reading, accepted):
+    # The exact term sum of squares is reading squared.
+    for sign in (-1, 1):
+        units = [
+            StudyUnit(str(i), None, {"A": str(i // 2)}, [value], True)
+            for i, value in enumerate((sign * 1e-161, -sign * 1e-161, reading, reading))
+        ]
+        fit = fit_study_effects(units, ["A"], Scale.RAW, test_level=0.05, power=0.8)
+        if accepted:
+            assert isinstance(fit, StudyEffects)
+            assert fit.terms[0].sum_of_squares == 5e-324
+        else:
+            assert isinstance(fit, Refusal)
+            assert fit.reason == "non_finite_response"
+
+
+@pytest.mark.parametrize(
+    "noise, accepted", [(1.5717277847026285e-162, False), (1.5717277847026288e-162, True)]
+)
+def test_a_residual_mean_square_at_the_smallest_step_uses_the_unit_readings(noise, accepted):
+    # The residual sum rounds to 5e-324 in both cases. Only the larger mean square can be reported.
+    for sign in (-1, 1):
+        units = [
+            StudyUnit(str(i), None, {"A": str(i // 2)}, [value], True)
+            for i, value in enumerate((sign * noise, -sign * noise, 1e-160, 1e-160))
+        ]
+        result = fit_study_effects(units, ["A"], Scale.RAW, test_level=0.05, power=0.8)
+        if accepted:
+            assert isinstance(result, StudyEffects)
+            assert result.residual_sum_of_squares == 5e-324
+            assert result.residual_sd == 1.5717277847026288e-162
+            assert result.fit_checks.pure_error.sum_of_squares == 5e-324
+        else:
+            assert isinstance(result, Refusal)
+            assert result.reason == "non_finite_response"

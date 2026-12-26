@@ -186,3 +186,29 @@ def test_a_third_of_two_huge_cell_means_leaves_no_trace_in_a_contrast(mean, dete
         )
         assert effect.resolved is next(t for t in fit.terms if t.factors == ("A",)).resolved
         assert effect.resolved is detected
+
+
+@pytest.mark.parametrize("scale", list(Scale))
+def test_a_nearly_unidentified_slope_does_not_reverse_a_pointwise_decision(scale):
+    # Separate lines. At the common average of the six levels, the raw difference
+    # has SE 1.0292042145426192 with three residual degrees of freedom.
+    rows = [
+        (("a", "-1"), 0),
+        (("a", "1"), 0),
+        (("a", "0.9"), 0),
+        (("a", "0.3"), -1),
+        (("a", "0.3"), 1),
+        (("b", "0.300000000004"), 3.27538),
+        (("b", "0.300000000012"), 3.27538),
+    ]
+    if scale is Scale.LOG:
+        rows = [(levels, math.exp(y * 2**-32)) for levels, y in rows]
+    for ordered in (rows, rows[::-1]):
+        fit = _fit(ordered, numeric=("B",), scale=scale)
+        effect = next(e for e in fit.effects if e.factor == "A")
+        assert not effect.resolved
+        if scale is Scale.RAW:
+            assert effect.standard_error == pytest.approx(1.0292042145426192, rel=1e-13)
+            assert effect.low == pytest.approx(-7.14995358e-6, abs=1e-13)
+        else:
+            assert effect.low <= 1 < effect.high

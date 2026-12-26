@@ -26,26 +26,11 @@ from app.services.effects.fit.refinement import (
     vector_norm,
 )
 from app.services.effects.fit.replicate_cycles import Replicates
+from app.services.effects.fit.sum_squares import projection_squares, residual_squares
 from app.services.effects.fit.term_precision import RECHECK
 
 LEVERAGE_ONE = 1e-9
 RANK_RELATIVE_TOLERANCE = 1e-12
-
-
-def _squares(values: np.ndarray, df: int = 1) -> tuple[float, float]:
-    """Return the reported sum and the root mean square before subnormal rounding."""
-    terms = values.tolist()
-    total = math.sumprod(terms, terms)
-    if not math.isfinite(total):
-        raise UnrepresentableSum
-    if total < df * 2.0**-1022 and any(terms):
-        # A rounded subnormal can move a term across its cutoff, even if it stays positive.
-        length = math.hypot(*terms)
-        root = length / math.sqrt(df)
-        if root * root == 0:
-            raise UnrepresentableSum
-        return length * length, root
-    return total, math.sqrt(total / df)
 
 
 def unsupported_term(matrix: np.ndarray, ends: list[int]) -> int | None:
@@ -111,15 +96,26 @@ class EffectsOLS:
         self.floor = ROUNDING * vector_norm(y - y.mean()) / math.sqrt(len(y))
         self.leverage = np.sum(qr.q * qr.q, axis=1)
         self.df = x.shape[0] - x.shape[1] if residual_df is None else residual_df
-        self.rss, self.sd = _squares(self.residuals, self.df)
+        self.residual_total, self.sd = residual_squares(
+            x, y, self._response_rounding, self.residuals, self.df
+        )
         self.test_level = test_level
         self.critical = float(stats.t.isf(test_level / 2, self.df))
         self.log_scale = log_scale
         self.back = reported_exp if log_scale else float
 
+    @property
+    def rss(self) -> float:
+        """Return the residual sum on the reporting scale."""
+        return float(self.residual_total)
+
     def sum_of_squares(self, values: np.ndarray, source: np.ndarray) -> float:
         """Suppress projection noise relative to the vector being projected."""
-        return _squares(values)[0] if vector_norm(values) > ROUNDING * vector_norm(source) else 0.0
+        return (
+            projection_squares(values)[0]
+            if vector_norm(values) > ROUNDING * vector_norm(source)
+            else 0.0
+        )
 
     def centered_estimate(self, row: np.ndarray, low: np.ndarray | None = None) -> float:
         """Evaluate a row before restoring the response origin.
@@ -149,6 +145,11 @@ class EffectsOLS:
         """
         size = abs(row) @ abs(self._base)
         return bool(self._rounding > ROUNDING or 2.0**-64 * size > self.standard_error(row))
+
+    @property
+    def recheck_inference(self) -> bool:
+        """Whether conditioning or a subnormal variance can overwhelm the decision window."""
+        return self._rounding > RECHECK / 64 or 0 < self.sd < 2.0**-511
 
     def rounds_to_zero(self, row: np.ndarray, estimate: float) -> bool:
         """Whether only rounding separates a centered estimate from zero."""
@@ -242,7 +243,8 @@ class EffectsOLS:
             y = means.centered
             response = response_rounding(x, y, means.origin, means, retained)
         _, _, residuals, _ = refine(x, y, PrefixQR(x), response)
-        return _squares(residuals, self.df - 1)
+        total, sd = residual_squares(x, y, response, residuals, self.df - 1)
+        return float(total), sd
 
     def deleted_residual_sum_of_squares(self, index: int) -> float:
         """Return the residual sum of squares after deleting one observation."""
@@ -275,11 +277,15 @@ class EffectsOLS:
         self, reduced: list[int], added: list[int], error: "EffectsOLS | None" = None
     ) -> tuple[float, float, float]:
         """Return a term's sum of squares, F statistic, and p-value."""
+        error = self if error is None else error
+        if self.sd and error is self and self.recheck_inference:
+            checked = self.boundary.term(reduced, added, self.test_level)
+            if checked is not None:
+                return checked
         qr = PrefixQR(self.x[:, reduced + added], full_rounding=self._rounding)
         basis = qr.q[:, : len(reduced)]
         added_basis = qr.q[:, len(reduced) :]
         _, _, residuals, _ = refine(self.x[:, reduced], self.y, qr, self._response_rounding)
-        error = self if error is None else error
         floor = self._response_rounding.floor if error.rss == 0 else 0.0
 
         near_floor = False
@@ -292,7 +298,7 @@ class EffectsOLS:
                 near_floor = True
             if length <= max(floor, ROUNDING * vector_norm(values)):
                 return 0.0, 0.0, length
-            return *_squares(projection, len(added)), length
+            return *projection_squares(projection, len(added)), length
 
         sum_of_squares, root_mean, length = projected_ss(residuals)
         # A real interaction can remain in the reduced residual even when the
