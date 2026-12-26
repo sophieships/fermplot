@@ -256,6 +256,24 @@ def test_the_block_is_the_design_units_block_label(prepared_studies, titer, bloc
     assert (block.level, block.reference) == ("2", "1")
 
 
+def test_confirmation_sizes_count_current_values_in_each_nonempty_unit(
+    prepared_studies, titer, blocked
+):
+    confirmations = [
+        prepared_studies.run(
+            {titer.id: value},
+            {DOSE.id: "1"},
+            design_role="validation",
+            replicate_kind="grouped",
+            replicate_group=name,
+        )
+        for name, value in (("A", 9), ("A", 11), ("A", None), ("B", 12), ("B", None), ("C", None))
+    ]
+    [group] = _fitted(prepared_studies, titer, [*blocked, *confirmations]).fit.confirmations
+    assert (group.m, group.units, group.observed_runs_per_unit) == (3, 2, (1, 2))
+    assert group.mean == 11
+
+
 @pytest.mark.parametrize(("freshness", "value"), [("stale", 10.0), ("current", None)])
 def test_current_zero_keeps_its_verdict_when_another_block_has_no_current_value(
     prepared_studies, titer, freshness, value
@@ -282,9 +300,11 @@ def test_current_zero_keeps_its_verdict_when_another_block_has_no_current_value(
     assert group.block == "1"
     assert group.prediction.estimate == pytest.approx(0.0)
     assert (group.m, group.units, group.mean) == (1, 1, 0.0)
+    assert group.observed_runs_per_unit == (1, 1)
     assert [(run.run_id, run.value) for run in group.runs] == [(zero.id, 0.0)]
     assert (pending.block, pending.m, pending.reason) == ("2", 0, "no_current_values")
     assert pending.inside is None
+    assert pending.observed_runs_per_unit is None
     assert [(run.run_id, run.value) for run in pending.runs] == [(other.id, None)]
 
 

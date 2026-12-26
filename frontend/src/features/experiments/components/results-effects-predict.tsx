@@ -17,7 +17,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
-import { factorLevels, percent, settingFactors } from '../lib/effects-display';
+import { factorLevels, percent, predictionTarget, settingFactors } from '../lib/effects-display';
 import {
   boundsText,
   EffectsCandidates,
@@ -67,6 +67,7 @@ function PredictionResult({
   const confirmationReason = primary && result.confirmation_reason;
   const unit = response.output_unit?.symbol;
   const unsupported = prediction && outsideSupport(prediction.support);
+  const target = predictionTarget(prediction?.runs_per_unit);
   return (
     <div className="space-y-1 rounded-md border bg-card p-3">
       <h5 className="font-medium">{response.label}</h5>
@@ -79,7 +80,7 @@ function PredictionResult({
           </p>
           {prediction.prediction && (
             <p>
-              {confidence} prediction interval for one new run ·{' '}
+              {confidence} prediction interval for {target} ·{' '}
               {boundsText(prediction.prediction, unit)}
             </p>
           )}
@@ -89,7 +90,7 @@ function PredictionResult({
           {confirmationReason ? (
             <p>Confirmation unavailable · {confirmationUnavailable[confirmationReason]}</p>
           ) : (
-            prediction.prediction === null && <p>Choose a block to predict one new run.</p>
+            prediction.prediction === null && <p>Choose a block to predict {target}.</p>
           )}
         </>
       )}
@@ -97,7 +98,8 @@ function PredictionResult({
       {limit && (!prediction || limit.bounds) && (
         <p>
           {unsupported ? 'Outside model support' : humanizeCode(limit.verdict)} ·{' '}
-          {limitText(limit, unit)} · each limit at {confidence} for one new run
+          {limitText(limit, unit)}
+          {limit.bounds && ` · each limit at ${confidence} for ${target}`}
           {limit.bounds && ` · ${boundsText(limit.bounds, unit)}`}
         </p>
       )}

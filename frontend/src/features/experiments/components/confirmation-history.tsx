@@ -24,7 +24,7 @@ import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { modelSelectionLabel } from '../lib/analysis-plan-display';
 import { plannedUnitLabel } from '../lib/design-utils';
-import { percent } from '../lib/effects-display';
+import { percent, predictionTarget, singleRunWarning } from '../lib/effects-display';
 import { DesignUnavailable } from './design-controls';
 import { boundsText, limitText, outsideSupport } from './results-effects-candidate';
 
@@ -62,6 +62,7 @@ export function PredictionFacts({
   if (!review || !point?.prediction) return null;
   const names = new Map(review.factor_values.map((item) => [item.factor_id, item.factor_name]));
   const unit = responseUnit(review);
+  const warning = !saved && singleRunWarning(point.runs_per_unit);
   return (
     <div className="space-y-2 text-sm wrap-anywhere">
       <div className="space-y-1">
@@ -70,9 +71,10 @@ export function PredictionFacts({
           {formatMeasurement(point.estimate, unit)}
         </p>
         <p>
-          {percent(review.confidence_level)} prediction interval for one run ·{' '}
-          {boundsText(point.prediction, unit, format)}
+          {percent(review.confidence_level)} prediction interval for{' '}
+          {predictionTarget(point.runs_per_unit, 1)} · {boundsText(point.prediction, unit, format)}
         </p>
+        {warning && <p className="font-medium">{warning}</p>}
         {saved && limit && (
           <p>
             Original forecast ·{' '}
@@ -201,6 +203,8 @@ function SavedCheck({
   const response = live?.responses.find((row) => row.response_id === item.original.response_id);
   const fit = response?.fit;
   const format = comparisonFormatter(item);
+  const warning =
+    item.status !== 'unavailable' && singleRunWarning(item.original.prediction?.runs_per_unit);
   return (
     <details className="py-2 wrap-anywhere" open={justSaved}>
       <summary className="cursor-pointer rounded-sm p-1 focus-visible:outline-2 focus-visible:outline-ring">
@@ -208,6 +212,7 @@ function SavedCheck({
           {plannedUnitLabel(unit)} · {item.original.confirmation?.response_label}
         </span>
         <span className="block pl-4">{outcome(item, format)}</span>
+        {warning && <span className="block pl-4 font-medium">{warning}</span>}
         <span className="block pl-4 text-xs text-muted-foreground">
           Experiment revision {item.record_revision} ·{' '}
           <time className="inline-block" dateTime={item.created_at}>

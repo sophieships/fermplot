@@ -3,11 +3,11 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import FiniteFloat
+from pydantic import Field, FiniteFloat
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, DecimalRead
-from app.schemas.study_effects_candidates import Bounds, EffectsPredictionSupport
+from app.schemas.study_effects_candidates import Bounds, EffectsPredictionSupport, RunsPerUnit
 
 ConfirmationReason = Literal[
     "level_not_designed",
@@ -15,6 +15,7 @@ ConfirmationReason = Literal[
     "undeclared_replicates",
     "replicate_group_inconsistent",
     "prediction_out_of_bounds",
+    "censored_result",
     "no_current_values",
     "execution_block_not_fitted",
 ]
@@ -37,7 +38,7 @@ class EffectsConfirmationRun(ClosedStrict):
 
     run_id: Annotated[UUID, NotAChoice("Identifies a validation run.")]
     run_name: Annotated[str, NotAChoice("Names a validation run.")]
-    value: Annotated[FiniteFloat | None, NotAChoice("Reports the run's current response.")]
+    value: Annotated[FiniteFloat | None, NotAChoice("Reports the resolved current response.")]
     limits: list[EffectsConfirmationLimit]
 
 
@@ -58,8 +59,11 @@ class EffectsConfirmation(ClosedStrict):
     coded: Annotated[dict[str, str | FiniteFloat], NotAChoice("Reports the coded setting.")]
     block: Annotated[str | None, NotAChoice("Names the shared confirmation block, if any.")]
     prediction: EffectsConfirmationPrediction | None
-    m: Annotated[int, NotAChoice("Counts runs with current values.")]
-    units: Annotated[int | None, NotAChoice("Counts independent units with current values.")]
+    m: Annotated[int, NotAChoice("Counts runs with resolved values.")]
+    units: Annotated[int | None, NotAChoice("Counts independent units with resolved values.")]
+    observed_runs_per_unit: Annotated[
+        RunsPerUnit | None, NotAChoice("Minimum and maximum runs contributing to an observed unit.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
     grouped_units: Annotated[bool, NotAChoice("Flags units representing several runs.")]
     mean: Annotated[FiniteFloat | None, NotAChoice("Reports the mean on the response scale.")]
     inside: Annotated[bool | None, NotAChoice("Reports whether the mean lies inside the interval.")]

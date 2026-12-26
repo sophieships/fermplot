@@ -40,6 +40,7 @@ it.each([true, false])('withholds run bounds for block averages (limit %s)', asy
         one_sided: null,
         block: 'Average of blocks',
         runs: null,
+        runs_per_unit: [1, 1],
         support: {
           status: 'untested',
           message: 'Within tested ranges. Combination untested.',
@@ -215,6 +216,7 @@ it('checks the edited settings against the objective and each limited response',
       inputs_digest: target.inputs_digest,
       prediction: {
         ...prediction,
+        runs_per_unit: objective ? [1, 1] : [1, 3],
         support: { ...prediction.support, message: 'Run design point.' },
       },
       limit: objective ? null : { lower: null, upper: 8.3, verdict: 'unknown', bounds: [6, 8.4] },
@@ -245,8 +247,14 @@ it('checks the edited settings against the objective and each limited response',
   expect(results.getByText(/Unknown.*6 to 8.4 g\/L/)).toBeVisible();
   expect(results.getAllByText('Run design point.')).toHaveLength(2);
   expect(
-    results.getAllByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')
-  ).toHaveLength(2);
+    results.getByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')
+  ).toBeVisible();
+  expect(
+    results.getByText(/prediction interval for one new unit \(fit uses 1–3 runs per unit\)/)
+  ).toBeVisible();
+  expect(
+    results.getByText(/each limit at 95% for one new unit \(fit uses 1–3 runs per unit\)/)
+  ).toBeVisible();
   const queries = fetchMock.mock.calls.map(
     ([input]) => new URL(String(input), window.location.origin).searchParams
   );

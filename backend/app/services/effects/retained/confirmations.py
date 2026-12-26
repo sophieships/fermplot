@@ -21,13 +21,18 @@ from app.schemas.study_effects_confirmations import (
     EffectsConfirmationPrediction,
     EffectsConfirmationRun,
 )
-from app.services.effects.fit import TOLERANCE, EffectsPredictor, coded_value
+from app.services.effects.fit import TOLERANCE, EffectsPredictor, coded_value, unit_size_range
 from app.services.effects.retained.prepared_design import (
     EffectsRunSetting,
     PreparedEffectsDesign,
     UnitShape,
 )
-from app.services.prepared_matrix_values import cell_inputs, current_value, response_cell
+from app.services.prepared_matrix_values import (
+    cell_inputs,
+    current_censoring,
+    current_value,
+    response_cell,
+)
 
 type Point = tuple[str | float, ...]
 
@@ -41,6 +46,7 @@ def confirmation_inputs(
             "run": item.run.id,
             "unit": item.unit.id,
             "block": item.unit.block_label,
+            "whole_plot_label": item.unit.whole_plot_label,
             "replicate_kind": item.unit.replicate_kind,
             "replicate_group": item.replicate_group,
             "conditions": (
@@ -88,26 +94,28 @@ def _replicate_reason(
 
 def _prediction(
     predictor: EffectsPredictor,
+    natural: dict[str, str | Decimal],
     coded: dict[str, str | float],
     block: str | None,
     count: int | None,
     reason: ConfirmationReason | None,
 ) -> tuple[EffectsConfirmationPrediction | None, ConfirmationReason | None]:
     if coded.keys() != set(predictor.design.factors):
-        return None, "factor_units_differ"
+        return None, reason or "factor_units_differ"
     if any(
         isinstance(level, str) and level not in levels
         for level, levels in zip(coded.values(), predictor.design.levels, strict=True)
     ):
-        return None, "level_not_designed"
+        return None, reason or "level_not_designed"
     try:
         with np.errstate(over="raise", invalid="raise"):
             evaluated = predictor.evaluate(coded, block=block)
             estimate = predictor.fit.back(evaluated.estimate)
     except (FloatingPointError, OverflowError):
-        return None, "prediction_out_of_bounds"
+        return None, reason or "prediction_out_of_bounds"
     if not math.isfinite(estimate):
-        return None, "prediction_out_of_bounds"
+        return None, reason or "prediction_out_of_bounds"
+    predictor.check_physical_range(evaluated.support, natural)
     interval = None
     if count is not None and count > 0 and reason is None:
         try:
@@ -141,13 +149,20 @@ def _comparison(
 ) -> EffectsConfirmation:
     reason = _replicate_reason(members, conflicts)
     values: dict[str | UUID, list[float | None]] = defaultdict(list)
+    censored: set[str | UUID] = set()
     runs = []
     block = members[0].unit.block_label
     for member in members:
         run = member.run
         group = member.replicate_group
-        value = current_value(response_cell(run, response_id))
-        values[group if group is not None else member.unit.id].append(value)
+        unit = group if group is not None else member.unit.id
+        cell = response_cell(run, response_id)
+        if current_censoring(cell):
+            censored.add(unit)
+            value = None
+        else:
+            value = current_value(cell)
+        values[unit].append(value)
         runs.append(
             EffectsConfirmationRun(
                 run_id=run.id,
@@ -156,31 +171,43 @@ def _comparison(
                 limits=[_observed_limit(limit, value)] if limit is not None else [],
             )
         )
-    current = ([value for value in row if value is not None] for row in values.values())
-    units = [row for row in current if row]
+    units = [
+        present
+        for unit, row in values.items()
+        if unit not in censored and (present := [value for value in row if value is not None])
+    ]
     count = len(units) if reason is None else None
-    m = sum(map(len, units))
+    if reason is None and censored:
+        reason = "censored_result"
+    elif reason is None and count == 0:
+        reason = "no_current_values"
     observed = None
-    if count is not None and count > 0:
+    if reason is None:
         if not predictor.fit.log_scale:
             observed = mean(map(mean, units))
         elif all(value > 0 for row in units for value in row):
-            observed = math.exp(mean(mean(map(math.log, row)) for row in units))
-    if reason is None and count == 0:
-        reason = "no_current_values"
+            # An exp/log round trip can move a single reading across an inclusive endpoint.
+            observed = (
+                units[0][0]
+                if len(units) == len(units[0]) == 1
+                else math.exp(mean(mean(map(math.log, row)) for row in units))
+            )
     prediction = None
     if not predictor.has_execution_block(block):
         reason = reason or "execution_block_not_fitted"
     else:
-        prediction, reason = _prediction(predictor, coded, block, count, reason)
+        prediction, reason = _prediction(predictor, natural, coded, block, count, reason)
     interval = prediction.interval if prediction is not None else None
     return EffectsConfirmation(
         natural=natural,
         coded=coded,
         block=block,
         prediction=prediction,
-        m=m,
+        m=sum(run.value is not None for run in runs),
         units=count,
+        observed_runs_per_unit=unit_size_range([len(row) for row in units])
+        if interval is not None and observed is not None
+        else None,
         grouped_units=fitted_groups or any(len(row) > 1 for row in values.values()),
         mean=observed,
         inside=interval[0] <= observed <= interval[1]

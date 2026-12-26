@@ -1,0 +1,213 @@
+"""Live confirmation groups judge resolved results from consistently declared preparations."""
+
+from dataclasses import replace
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.schemas.prepared_study import PreparedEvidence
+from app.schemas.retained_inputs import ScalarCensoringBounds
+from app.services.effects.fit.result import Scale
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
+from tests.prepared_study_fixtures import EFFECTS_PLAN
+from tests.prepared_study_fixtures import prepared_studies as prepared_studies
+
+pytestmark = pytest.mark.reference
+
+DOSE = ActiveFactor(uuid4(), "Dose", 1, kind="numeric")
+ABOVE_12 = {"method": "max:v1", "right": (12.0,)}
+
+
+@pytest.fixture
+def live(prepared_studies):
+    """Read validation runs beside a fit that predicts 5 at dose 1, with limits of 0 to 5."""
+    titer = prepared_studies.response("Titer")
+    fitted = [
+        prepared_studies.run({titer.id: value}, {DOSE.id: dose})
+        for dose, value in (("1", 4.0), ("1", 6.0), ("2", 7.0), ("2", 9.0))
+    ]
+    limit = AnalysisPlanResponseLimit(response_id=titer.id, lower=0, upper=5)
+    plan = replace(EFFECTS_PLAN, response_limits={titer.id: limit})
+
+    def run(value, *, method="last:v1", left=(), right=(), dose="1", **declarations):
+        made = prepared_studies.run(
+            {titer.id: value}, {DOSE.id: dose}, design_role="validation", **declarations
+        )
+        (cell,) = made.cells
+        evidence = PreparedEvidence.model_construct(
+            output_unit=None,
+            resolver_exclusions={"result_censored": len(left) + len(right)},
+            censoring_bounds=ScalarCensoringBounds(
+                left_count=len(left),
+                largest_left_limit=max(left, default=None),
+                right_count=len(right),
+                smallest_right_limit=min(right, default=None),
+            ),
+        )
+        scalar = cell.scalar.model_copy(update={"method": method})
+        changed = cell.model_copy(update={"scalar": scalar, "evidence": evidence})
+        return made.model_copy(update={"cells": [changed]})
+
+    def read(*runs, scale=Scale.RAW):
+        study = prepared_studies.study([titer], [*fitted, *runs])
+        result, _, _ = study_effects(
+            study, (DOSE,), {titer.id: prepared_studies.scale(scale)}, plan
+        )
+        (response,) = result.responses
+        assert response.outcome == "fitted", response.refusal or response.withheld
+        return response
+
+    return SimpleNamespace(run=run, read=read)
+
+
+def _observed(group):
+    return {run.run_id: (run.value, run.limits[0].verdict) for run in group.runs}
+
+
+@pytest.mark.parametrize(
+    ("method", "value", "left", "right", "verdict"),
+    [
+        pytest.param("max:v1", 5.0, (4.0, 5.0), (), "pass", id="peak at or above every <L"),
+        pytest.param("max:v1", 0.0, (0.0,), (), "pass", id="zero peak at <0"),
+        pytest.param("min:v1", 6.0, (), (6.0, 9.0), "fail", id="minimum at or below every >R"),
+        pytest.param("last:v1", 0.0, (), (), "pass", id="uncensored zero"),
+    ],
+)
+def test_a_result_that_censoring_cannot_change_is_judged(live, method, value, left, right, verdict):
+    run = live.run(value, method=method, left=left, right=right)
+
+    (group,) = live.read(run).fit.confirmations
+
+    assert _observed(group) == {run.id: (value, verdict)}
+    assert (group.m, group.units, group.mean, group.inside) == (1, 1, value, True)
+    assert group.reason is None
+
+
+@pytest.mark.parametrize(
+    ("method", "value", "left", "right"),
+    [
+        pytest.param("max:v1", 5.0, (), (12.0,), id="peak above 12"),
+        pytest.param("max:v1", 5.0, (4.0, 9.0), (), id="peak between 5 and 9"),
+        pytest.param("max:v1", None, (), (12.0,), id="peak with no number"),
+        pytest.param("min:v1", 5.0, (0.5,), (), id="minimum below 0.5"),
+        pytest.param("min:v1", 5.0, (), (4.0, 9.0), id="minimum between 4 and 5"),
+        pytest.param("last:v1", 5.0, (0.5,), (), id="final value beside <0.5"),
+    ],
+)
+def test_a_result_that_censoring_could_change_is_not_judged(live, method, value, left, right):
+    run = live.run(value, method=method, left=left, right=right)
+
+    (group,) = live.read(run).fit.confirmations
+
+    assert _observed(group) == {run.id: (None, "unknown")}
+    assert (group.m, group.units, group.mean, group.inside) == (0, 0, None, None)
+    assert group.prediction.estimate == pytest.approx(5)
+    assert (group.prediction.interval, group.reason) == (None, "censored_result")
+
+
+@pytest.mark.parametrize(
+    ("declarations", "units", "reason"),
+    [
+        pytest.param({}, 1, "censored_result", id="independent"),
+        pytest.param(
+            {"replicate_kind": "grouped", "replicate_group": "P"},
+            0,
+            "censored_result",
+            id="one preparation",
+        ),
+        pytest.param(
+            {"replicate_kind": "unspecified"}, None, "undeclared_replicates", id="undeclared"
+        ),
+        pytest.param({"block_label": "new"}, 1, "censored_result", id="unfitted block"),
+    ],
+)
+def test_one_censored_run_withholds_its_groups_mean_and_keeps_the_other_verdict(
+    live, declarations, units, reason
+):
+    censored = live.run(None, **ABOVE_12, **declarations)
+    exact = live.run(4.0, method="max:v1", **declarations)
+
+    (group,) = live.read(censored, exact).fit.confirmations
+
+    assert _observed(group) == {censored.id: (None, "unknown"), exact.id: (4.0, "pass")}
+    assert (group.m, group.units, group.mean, group.inside) == (1, units, None, None)
+    assert group.observed_runs_per_unit is None
+    assert group.reason == reason
+    if "block_label" in declarations:
+        assert group.prediction is None
+    else:
+        assert group.prediction.interval is None
+
+
+def test_one_log_observation_retains_the_recorded_value(live):
+    (group,) = live.read(live.run(3.0), scale=Scale.LOG).fit.confirmations
+    assert group.mean == 3.0
+    assert group.observed_runs_per_unit == (1, 1)
+
+
+def test_rounding_onto_the_largest_fitted_level_does_not_extend_the_range(live):
+    (group,) = live.read(live.run(8.0, dose="2.000000000000000001")).fit.confirmations
+    assert group.prediction.support.status == "outside_range"
+    assert group.prediction.support.factors == ("Dose",)
+
+
+def test_prediction_failure_keeps_the_censoring_reason(live):
+    run = live.run(None, **ABOVE_12)
+    (condition,) = run.unit.conditions
+    other = condition.model_copy(update={"dimensionless": False, "unit_id": uuid4()})
+    unit = run.unit.model_copy(update={"conditions": [other]})
+    (group,) = live.read(run.model_copy(update={"unit": unit})).fit.confirmations
+    assert group.prediction is None
+    assert group.reason == "censored_result"
+
+
+def test_a_stale_censored_result_is_left_out_like_any_stale_result(live):
+    stale = live.run(5.0, **ABOVE_12, freshness="stale")
+    exact = live.run(4.0, method="max:v1")
+
+    (group,) = live.read(stale, exact).fit.confirmations
+    assert _observed(group) == {stale.id: (None, "unknown"), exact.id: (4.0, "pass")}
+    assert (group.m, group.units, group.mean, group.inside) == (1, 1, 4.0, True)
+    assert group.reason is None
+
+    (group,) = live.read(stale).fit.confirmations
+    assert group.reason == "no_current_values"
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"whole_plot_label": "W2"},
+        {"whole_plot_label": None},
+        {"block_label": "2"},
+        {"dose": "2"},
+    ],
+    ids=["another whole plot", "no whole plot", "block", "level"],
+)
+def test_a_preparation_must_share_its_whole_plot_block_and_levels(live, second):
+    def member(value, **changes):
+        shared = {"replicate_kind": "grouped", "replicate_group": "P", "whole_plot_label": "W1"}
+        return live.run(value, **{**shared, **changes})
+
+    (group,) = live.read(member(4.0), member(6.0)).fit.confirmations
+    assert (group.m, group.units, group.mean, group.inside) == (2, 1, 5.0, True)
+    assert group.reason is None
+
+    runs = [member(4.0), member(6.0, **second)]
+    groups = live.read(*runs).fit.confirmations
+    observed = {key: value for group in groups for key, value in _observed(group).items()}
+    assert observed == {runs[0].id: (4.0, "pass"), runs[1].id: (6.0, "fail")}
+    for group in groups:
+        assert (group.units, group.mean, group.inside) == (None, None, None)
+        assert group.prediction is None or group.prediction.interval is None
+        assert group.reason == "replicate_group_inconsistent"
+
+
+def test_the_digest_names_a_confirmation_runs_whole_plot(live):
+    run = live.run(5.0, whole_plot_label="W1")
+    moved = run.model_copy(update={"unit": run.unit.model_copy(update={"whole_plot_label": "W2"})})
+
+    assert live.read(moved).inputs_digest != live.read(run).inputs_digest

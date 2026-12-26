@@ -1,5 +1,6 @@
 import type {
   EffectsFit,
+  EffectsPrediction,
   ResponseEffects,
   WithheldReason,
 } from '@/lib/api/endpoints/study-results';
@@ -32,6 +33,53 @@ export function formatPValue(value: number): string {
 }
 
 export const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;
+
+export type RunsPerUnit = NonNullable<EffectsPrediction['prediction']>['runs_per_unit'];
+
+export function fittedRunsPerUnit(fit: EffectsFit): RunsPerUnit {
+  const sizes = fit.units.map((unit) => unit.value_count);
+  return sizes.length ? [Math.min(...sizes), Math.max(...sizes)] : undefined;
+}
+
+export function unitSizeText([min, max]: NonNullable<RunsPerUnit>) {
+  if (max === 1) return '1 run per unit';
+  return `${min === max ? min : `${min}–${max}`} runs per unit`;
+}
+
+export function predictionTarget(sizes: RunsPerUnit, observedUnits?: number) {
+  const noun = sizes && sizes[0] > 1 ? 'group average' : sizes?.[1] === 1 ? 'run' : 'unit';
+  const target =
+    observedUnits === undefined
+      ? `one new ${noun}`
+      : observedUnits === 1
+        ? `one ${noun}`
+        : `the mean of ${observedUnits} ${noun}s`;
+  if (!sizes || sizes[1] === 1) return target;
+  if (sizes[0] !== sizes[1]) return `${target} (fit uses ${unitSizeText(sizes)})`;
+  return `${target} (${sizes[0]} runs${observedUnits && observedUnits > 1 ? ' each' : ''})`;
+}
+
+export function singleRunWarning(sizes: RunsPerUnit) {
+  if (!sizes) {
+    return 'This check uses one run. The original prediction did not record the number of runs per unit.';
+  }
+  return sizes[1] === 1 ? null : `This check uses one run. The fit used ${unitSizeText(sizes)}.`;
+}
+
+export function comparisonWarning(
+  group: NonNullable<EffectsFit['confirmations']>[number],
+  sizes: RunsPerUnit
+) {
+  if (group.inside === null || group.units === null) return null;
+  if (group.m === 1) return singleRunWarning(sizes);
+  let observed = group.observed_runs_per_unit;
+  if (!observed && group.units === 1) observed = [group.m, group.m];
+  if (!observed && group.units === group.m) observed = [1, 1];
+  if (!observed || !sizes) return 'Runs per unit were not recorded for this comparison.';
+  const uneven = observed[0] !== observed[1] || sizes[0] !== sizes[1];
+  if (!uneven && observed[0] === sizes[0]) return null;
+  return `Unit sizes ${uneven ? 'vary' : 'differ'} · Observed ${unitSizeText(observed)} · Fitted ${unitSizeText(sizes)}`;
+}
 
 export function termLabel(factors: readonly string[]) {
   if (factors.length === 2 && factors[0] === factors[1]) return `${factors[0]}²`;

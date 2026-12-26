@@ -34,6 +34,9 @@ const coding = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('numeric'), center: text, half_range: text, unit: label }),
 ]);
 const bounds = z.tuple([number, number]);
+const runsPerUnit = z
+  .tuple([integer.positive(), integer.positive()])
+  .refine(([min, max]) => min <= max);
 const support = z.strictObject({
   status: z.enum(['tested', 'untested', 'outside_range', 'hidden_extrapolation']),
   leverage: number,
@@ -48,6 +51,7 @@ const limit = {
   verdict: z.enum(['pass', 'fail', 'unknown']),
 };
 const candidatePrediction = z.strictObject({
+  runs_per_unit: runsPerUnit.optional(),
   estimate: number,
   confidence: bounds,
   prediction: bounds,
@@ -79,6 +83,7 @@ const confirmation = z.strictObject({
   prediction: z.strictObject({ estimate: number, support, interval: bounds.nullable() }).nullable(),
   m: integer.nonnegative(),
   units: integer.nonnegative().nullable(),
+  observed_runs_per_unit: runsPerUnit.optional(),
   grouped_units: z.boolean(),
   mean: number.nullable(),
   inside: z.boolean().nullable(),
@@ -98,6 +103,7 @@ const confirmation = z.strictObject({
       'replicate_group_inconsistent',
       'prediction_out_of_bounds',
       'no_current_values',
+      'censored_result',
       'execution_block_not_fitted',
     ])
     .nullable(),
@@ -302,6 +308,7 @@ const fit = z.strictObject({
         'exploratory_model',
       ]),
       response_labels: labels,
+      response_runs_per_unit: z.array(runsPerUnit.nullable()).optional(),
       limited_response_ids: z.array(UuidSchema).optional(),
       blocks: labels.optional(),
     })

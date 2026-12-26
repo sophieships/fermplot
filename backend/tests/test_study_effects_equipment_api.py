@@ -105,6 +105,7 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     request = _body(effects, setting=setting)
     passing = _post(study, request)
     assert passing["limited_responses"] == {peak: "Peak", other: "Other response"}
+    assert passing["limit_runs_per_unit"] == {peak: [1, 1], other: [1, 1]}
     assert passing["result"]["center"]["estimate"] == pytest.approx(4.75)
     assert passing["result"]["tolerance"]["status"] == "pass"
     for dose, identity in (("2", peak), ("10", other)):
@@ -127,6 +128,36 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     assert _post(study, request, 409)["detail"]["code"] == "effects_equipment_stale"
     current = read()
     assert _post(study, _body(current, setting=setting))["result"]["center"]["response_id"] == other
+
+
+@pytest.mark.parametrize("study", [("replicated-quadratic", "maximize")], indirect=True)
+def test_equipment_identifies_mixed_unit_sizes_for_a_filtered_limit(study):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    other = add_other_response(study, study.experiment_id, primary=False)
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {"id": unit["id"], "replicate_kind": "grouped", "replicate_group": "Center"}
+                for unit in units
+                if unit["position"] in (3, 4)
+            ]
+        },
+    )
+    plan = {
+        "schema_version": 1,
+        "effects_model": "full_quadratic",
+        "response_limits": [{"response_id": other, "upper": 20}],
+    }
+    study.write("PUT", "/analysis-plan", {"document": plan})
+    refresh_effects_values(study, [2, 4, 4, 6, 2, 4])
+    study.refresh(study.run_ids, "Other response")
+    effects = study.client.get(study.root + "/effects", params={"response_ids": peak}).json()
+    assert [row["response_id"] for row in effects["responses"]] == [peak]
+    result = _post(study, _body(effects, setting=_setting(effects, Dose=("0", "0"))))
+    assert result["limit_runs_per_unit"] == {other: [1, 2]}
 
 
 @pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)

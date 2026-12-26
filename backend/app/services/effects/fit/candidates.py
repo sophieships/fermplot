@@ -58,8 +58,12 @@ def block_spread_payload(predictor: EffectsPredictor) -> EffectsBlockSpread | No
     )
 
 
-def _prediction_payload(prediction: SettingPrediction) -> EffectsCandidatePrediction:
-    return EffectsCandidatePrediction.model_validate(prediction)
+def _prediction_payload(
+    prediction: SettingPrediction, predictor: EffectsPredictor
+) -> EffectsCandidatePrediction:
+    return EffectsCandidatePrediction.model_validate(
+        {**prediction, "runs_per_unit": predictor.runs_per_unit}
+    )
 
 
 def unavailable_prediction_reason(response: ResponseEffects) -> PredictionUnavailable:
@@ -117,7 +121,9 @@ def _limit_payload(
         upper=limit.upper,
         verdict="unknown" if unsupported else verdict.verdict,
         bounds=verdict.bounds,
-        prediction=_prediction_payload(prediction) if prediction is not None else None,
+        prediction=_prediction_payload(prediction, limited)
+        if prediction is not None and limited is not None
+        else None,
         reason=reason,
     )
 
@@ -163,9 +169,7 @@ def report_candidates(
         for identity, limit in limits.items()
         if constrain
     ]
-    too_wide = [
-        responses[item.limit.response_id].label for item in constraints if item.interval_too_wide()
-    ]
+    too_wide = [item for item in constraints if item.interval_too_wide()]
     if too_wide:
         return _candidate_refused(
             response,
@@ -173,7 +177,8 @@ def report_candidates(
             EffectsCandidateRefusal(
                 reason="prediction_interval_too_wide",
                 limited_response_ids=list(limits),
-                response_labels=too_wide,
+                response_labels=[responses[item.limit.response_id].label for item in too_wide],
+                response_runs_per_unit=[item.predictor.runs_per_unit for item in too_wide],
             ),
         )
 
@@ -200,7 +205,7 @@ def report_candidates(
                 EffectsCandidate(
                     coded=optimum["coded"],
                     natural=optimum["natural"],
-                    prediction=_prediction_payload(optimum["prediction"]),
+                    prediction=_prediction_payload(optimum["prediction"], predictor),
                     limits=[
                         _limit_payload(
                             limits[item.response_id],
@@ -223,6 +228,7 @@ def report_candidates(
                 reason="execution_block_required" if unlabeled else "no_feasible_setting",
                 limited_response_ids=list(limits),
                 response_labels=[item.label for item in limited] if constraints else [],
+                response_runs_per_unit=[item.predictor.runs_per_unit for item in constraints],
                 blocks=unsuccessful,
             ),
         )
@@ -235,5 +241,7 @@ def report_candidates(
             ]
         )
         if limited:
-            response.choices.append(choice_record("effects_limit_verdict", "One new run"))
+            response.choices.append(
+                choice_record("effects_limit_verdict", "One new unit per response")
+            )
     return response

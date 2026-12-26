@@ -9,7 +9,7 @@ vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
 }));
 
-it('shows the same one-sided bounds for a failed limit and its prediction', async () => {
+it('labels a failed limit and its one-sided bounds with the limited response’s own fitted unit', async () => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];
   const fit = response.fit!;
@@ -36,6 +36,7 @@ it('shows the same one-sided bounds for a failed limit and its prediction', asyn
           verdict: 'fail',
           bounds: [2.05, 2.35],
           prediction: {
+            runs_per_unit: [6, 6],
             estimate: 2.2,
             confidence: [2.15, 2.25],
             prediction: [1.9, 2.5],
@@ -55,10 +56,13 @@ it('shows the same one-sided bounds for a failed limit and its prediction', asyn
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
   await renderAt('/', <EffectsView effects={effects} />);
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
-  expect(section.getByText('each limit at 95% for one new run')).toBeVisible();
+  expect(section.getByRole('row', { name: /Titer/ })).toHaveTextContent(
+    '95% bounds for one new run'
+  );
   const acetate = within(section.getByRole('row', { name: /Acetate/ }));
   const [prediction, , verdict] = acetate.getAllByRole('cell');
   expect(within(prediction).getByText('2.2 g/L')).toBeVisible();
+  expect(prediction).toHaveTextContent('95% one-sided bounds for one new group average (6 runs)');
   expect(within(prediction).getByText('2.05 to 2.35 g/L')).toBeVisible();
   expect(within(verdict).getByText('fail')).toBeVisible();
   expect(within(verdict).getByText('2.05 to 2.35 g/L')).toBeVisible();
@@ -68,6 +72,7 @@ it('identifies each block even when the settings coincide', async () => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];
   const fit = response.fit!;
+  for (const unit of fit.units) unit.value_count = 2;
   fit.candidates = ['early', 'late'].map((block, index) => ({
     coded: { Temperature: '30', IPTG: '0.1' },
     natural: { Temperature: '30', IPTG: '0.1' },
@@ -99,6 +104,7 @@ it('identifies each block even when the settings coincide', async () => {
     expect(section.getByText(block)).toBeVisible();
     const table = section.getByRole('table', { name: `Candidate predictions for block ${block}` });
     expect(within(table).getByText(estimate)).toBeVisible();
+    expect(table).toHaveTextContent('95% bounds for one new group average (2 runs)');
   }
   expect(
     section.getByText(
@@ -134,7 +140,7 @@ it.each([
   ],
   [
     'prediction_interval_too_wide',
-    'The prediction interval for one new run cannot fit inside the required range for Max methanol.',
+    'The prediction interval for one new unit cannot fit inside the required range for Max methanol.',
   ],
 ] as const)('shows the %s search refusal in the candidate section', async (reason, message) => {
   const effects = structuredClone(effectsPayload);
@@ -147,6 +153,142 @@ it.each([
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
   expect(section.getByText(message)).toBeVisible();
 });
+
+it('identifies the fitted units that made each range too narrow', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.candidate_refusal = {
+    reason: 'prediction_interval_too_wide',
+    response_labels: ['Acetate', 'Methanol'],
+    response_runs_per_unit: [
+      [2, 6],
+      [1, 1],
+    ],
+  };
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = screen.getByRole('region', { name: 'Candidate for confirmation' });
+  expect(section).toHaveTextContent(
+    'one new group average (fit uses 2–6 runs per unit) cannot fit inside the required range for Acetate'
+  );
+  expect(section).toHaveTextContent(
+    'one new run cannot fit inside the required range for Methanol'
+  );
+});
+
+it('distinguishes a single held-out run from the fitted group averages and explains censoring', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  const fit = response.fit!;
+  for (const unit of fit.units) unit.value_count = 2;
+  const group = {
+    natural: { Temperature: '30', IPTG: '0.1' },
+    coded: { Temperature: '30', IPTG: '0.1' },
+    block: 'early',
+    prediction: {
+      estimate: 6,
+      support: { status: 'tested', leverage: 0.375, max_leverage: 0.5 },
+      interval: [5, 7],
+    },
+    m: 1,
+    units: 1,
+    observed_runs_per_unit: [1, 1],
+    grouped_units: true,
+    mean: 8,
+    inside: false,
+    runs: [
+      { run_id: '00000000-0000-4000-8000-000000000011', run_name: 'Trial', value: 8, limits: [] },
+    ],
+    reason: null,
+  } satisfies NonNullable<typeof fit.confirmations>[number];
+  fit.confirmations = [
+    group,
+    {
+      ...group,
+      block: 'late',
+      m: 0,
+      units: null,
+      observed_runs_per_unit: undefined,
+      mean: null,
+      prediction: null,
+      inside: null,
+      runs: [
+        {
+          run_id: '00000000-0000-4000-8000-000000000012',
+          run_name: 'Repeat',
+          value: null,
+          limits: [],
+        },
+      ],
+      reason: 'censored_result',
+    },
+  ];
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('95% for one group average (2 runs)')).toBeVisible();
+  expect(section.getByText('Outside')).toBeVisible();
+  expect(section.getByText('This check uses one run. The fit used 2 runs per unit.')).toBeVisible();
+  expect(section.getByText('Unavailable')).toBeVisible();
+  expect(
+    section.getByText('A reading above or below a reporting limit could change the result.')
+  ).toBeVisible();
+});
+
+it.each([
+  [[1, 1], [2], 'Unit sizes differ · Observed 2 runs per unit · Fitted 1 run per unit'],
+  [[2, 2], [1, 1], 'Unit sizes differ · Observed 1 run per unit · Fitted 2 runs per unit'],
+  [[2, 2], [6], 'Unit sizes differ · Observed 6 runs per unit · Fitted 2 runs per unit'],
+  [[2, 2], [2, 1], 'Unit sizes vary · Observed 1–2 runs per unit · Fitted 2 runs per unit'],
+  [[1, 3], [2, 2], 'Unit sizes vary · Observed 2 runs per unit · Fitted 1–3 runs per unit'],
+  [[2, 6], [2, 6], 'Unit sizes vary · Observed 2–6 runs per unit · Fitted 2–6 runs per unit'],
+  [[2, 2], [2, 2], null],
+] as const)(
+  'compares fitted sizes %j with observed sizes %j',
+  async (fitted, observed, warning) => {
+    const effects = structuredClone(effectsPayload);
+    const response = effects.responses[0];
+    const fit = response.fit!;
+    fit.units.forEach((unit, i) => {
+      unit.value_count = fitted[i % 2];
+    });
+    const m = observed.reduce<number>((sum, count) => sum + count, 0);
+    fit.confirmations = [
+      {
+        natural: { Temperature: '30', IPTG: '0.1' },
+        coded: { Temperature: '30', IPTG: '0.1' },
+        block: 'early',
+        prediction: {
+          estimate: 6,
+          support: { status: 'tested', leverage: 0.375, max_leverage: 0.5 },
+          interval: [5, 7],
+        },
+        m,
+        units: observed.length,
+        observed_runs_per_unit: [Math.min(...observed), Math.max(...observed)],
+        grouped_units: true,
+        mean: 6,
+        inside: true,
+        runs: Array.from({ length: m }, (_, i) => ({
+          run_id: `00000000-0000-4000-8000-00000000001${i}`,
+          run_name: `Trial ${i}`,
+          value: 6,
+          limits: [],
+        })),
+        reason: null,
+      },
+    ];
+    expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+    await renderAt('/', <EffectsView effects={effects} />);
+    const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+    expect(section.getByText('Inside')).toBeVisible();
+    if (warning) expect(section.getByText(warning)).toBeVisible();
+    else {
+      expect(section.getByText('95% for the mean of 2 group averages (2 runs each)')).toBeVisible();
+      expect(section.queryByText(/Unit sizes/)).toBeNull();
+    }
+  }
+);
 
 it('shows the confirmation interval for the current runs and the result of each run', async () => {
   const effects = structuredClone(effectsPayload);

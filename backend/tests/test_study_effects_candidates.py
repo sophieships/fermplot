@@ -1,5 +1,6 @@
 """Candidate predictions across fitted responses in the Effects read."""
 
+import json
 import math
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects import EffectsFit
+from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.effects.fit.model import fit_study_effects
 from app.services.effects.fit.prediction_read import named_prediction
@@ -25,6 +27,65 @@ from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
 from tests.test_study_effects_screening import lenth_example_iv as lenth_example_iv
+
+
+def test_each_prediction_describes_the_values_used_by_its_own_fit(prepared_studies):
+    factors = [ActiveFactor(uuid4(), name, i, "numeric") for i, name in enumerate("ABC", 1)]
+    target, limit, partial = [prepared_studies.response(name) for name in ("A1", "A2", "A3")]
+    runs = [
+        prepared_studies.run(
+            {
+                target.id: None if run else 8.0 - a * a - b * b - c * c,
+                limit.id: None if i == 0 and run >= 2 else 2.0 + i / 10 + run,
+                partial.id: None if run and i == 0 else 3.0 + b + run,
+            },
+            {f.id: str(v) for f, v in zip(factors, (a, b, c), strict=True)},
+            block_label=None,
+            design_role="factorial" if i < 12 else "center_point",
+            replicate_kind="grouped",
+            replicate_group=f"Preparation {i}",
+        )
+        for i, (a, b, c) in enumerate(box_behnken())
+        for run in range(6)
+    ]
+    study = prepared_studies.study([target, limit, partial], runs)
+    plan = replace(
+        EFFECTS_PLAN,
+        response_limits={
+            limit.id: AnalysisPlanResponseLimit(response_id=limit.id, lower=2, upper=2.01),
+            partial.id: AnalysisPlanResponseLimit(response_id=partial.id, upper=10),
+        },
+    )
+    read, predictors, _ = study_effects(
+        study, factors, prepared_studies.raw(study), plan, response_ids=[target.id]
+    )
+    [response] = read.responses
+    [candidate] = response.model_dump(mode="json")["fit"]["candidates"]
+    assert candidate["prediction"]["runs_per_unit"] == [1, 1]
+    assert [row["prediction"]["runs_per_unit"] for row in candidate["limits"]] == [[2, 6], [1, 6]]
+    point = named_prediction(
+        response,
+        predictors[target.id],
+        None,
+        read.factor_ids,
+        [f"{factor.id}:0" for factor in factors],
+        None,
+    )
+    assert point.prediction is not None and point.prediction.runs_per_unit == (1, 1)
+    original = point.model_dump_json(exclude={"prediction": {"runs_per_unit"}})
+    restored = EffectsPredictionRead.model_validate_json(original)
+    assert restored.model_dump(mode="json") == json.loads(original)
+
+    constrained, _, _ = study_effects(
+        study,
+        factors,
+        prepared_studies.raw(study),
+        replace(plan, constrain_candidates=True),
+        response_ids=[target.id],
+    )
+    refusal = constrained.responses[0].model_dump(mode="json")["fit"]["candidate_refusal"]
+    assert refusal["response_labels"] == ["A2"]
+    assert refusal["response_runs_per_unit"] == [[2, 6]]
 
 
 @pytest.fixture
