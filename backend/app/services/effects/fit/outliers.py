@@ -1,6 +1,7 @@
 """Test for an outlying unit in a fitted study response."""
 
 import math
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -52,9 +53,14 @@ def study_outlier_test(
         if remaining <= fit.df / 2:
             # Subtraction can erase the retained noise. A subnormal sum of squares
             # can also lose enough digits to change the decision.
-            _, deleted_sd = fit.deleted_error(index)
-            if deleted_sd == 0:
+            deleted_ss = fit.deleted_residual_sum_of_squares(index)
+            if deleted_ss == 0:
                 return OutlierUnavailableReason.EXACT_FIT_WITHOUT_ONE_UNIT
+            variance = deleted_ss / df
+            if variance < sys.float_info.min:
+                _, deleted_sd = fit.deleted_error(index)
+            else:
+                deleted_sd = math.sqrt(variance)
             studentized = residual * (fit.sd / deleted_sd)
         else:
             studentized = residual * math.sqrt(df / remaining)

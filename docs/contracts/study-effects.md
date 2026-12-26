@@ -64,7 +64,7 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Compare levels directly when ranking, since differences from one distant reference can round to the same number.
+For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Rank by a single exact sum of the two-part row times the two-part coefficients at each level. A common reference can erase a difference, and numerical ties between pairs need not be transitive.
 
 Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
 
