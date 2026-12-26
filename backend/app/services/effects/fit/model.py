@@ -31,6 +31,7 @@ from app.services.effects.fit.design import (
 )
 from app.services.effects.fit.equivalence import judge_equivalence
 from app.services.effects.fit.fit_checks import study_fit_checks
+from app.services.effects.fit.level_sensitivity import level_sensitivity
 from app.services.effects.fit.matrix import (
     Refusal,
     RefusalReason,
@@ -50,7 +51,7 @@ from app.services.effects.fit.selection import StudyEffectsDesign, effects_codin
 from app.services.effects.fit.split_plot import SplitPlotOLS
 from app.services.effects.fit.term_tests import align_with_contrasts, term_tests
 
-INDEPENDENT_MODEL_VERSION = 44
+INDEPENDENT_MODEL_VERSION = 45
 STUDY_MODEL_VERSION = 42
 
 
@@ -307,6 +308,8 @@ def fit_effects_design(
             else study_outlier_test(
                 ((unit.unit_id, unit.standardised_residual) for unit in fits),
                 fit=fit,
+                design=design,
+                cells=cells,
             )
         )
     except OverflowError:
@@ -336,6 +339,7 @@ def fit_effects_design(
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
         terms=tests,
+        level_sensitivity=level_sensitivity(design, cells, fit, tests, effects),
         omitted_interactions=aliases.interactions,
         omitted_main_effects=aliases.mains,
         cells=cell_means,

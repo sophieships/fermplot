@@ -306,30 +306,33 @@ class EffectsOLS:
             return None
         return float(self.residuals[index]) / (self.sd * math.sqrt(spare))
 
-    def deleted_error(self, index: int) -> tuple[float, float]:
-        """Refit without one unit and return residual SS and residual standard deviation."""
+    def retained_response(self, index: int) -> tuple[UnitMeans, Replicates | None]:
+        """Recompute the unit means and replicate structure after a deletion."""
+        assert self.means is not None
+        retained = None
+        # The removed reading can set the origin. Start from the retained readings,
+        # because rounding a reported unit mean can erase part of a step.
+        groups = [list(group) for i, group in enumerate(self.means.groups) if i != index]
+        means = UnitMeans(groups, log_scale=self.log_scale)
+        if (reps := self._response_rounding.replicates) is not None:
+            cells = reps.cells[:index] + reps.cells[index + 1 :]
+            retained = Replicates(means, cells, reps.offset)
+        return means, retained
+
+    def deleted_error(self, index: int) -> tuple[float, float, Replicates | None]:
+        """Refit without one unit and return residual SS, SD and any retained groups."""
         x = np.delete(self.x, index, axis=0)
+        retained = None
         if self.means is None:
             y = np.delete(self.y, index)
             response = response_rounding(x, y, None if self.log_scale else self.origin)
         else:
-            # The removed reading can set the origin. Start from the retained readings,
-            # because rounding a reported unit mean can erase part of a step.
-            groups = [list(group) for i, group in enumerate(self.means.groups) if i != index]
-            means = UnitMeans(groups, log_scale=self.log_scale)
-            retained = None
-            if (reps := self._response_rounding.replicates) is not None:
-                cells = reps.cells[:index] + reps.cells[index + 1 :]
-                retained = Replicates(means, cells, reps.offset)
+            means, retained = self.retained_response(index)
             y = means.centered
             response = response_rounding(x, y, means.origin, means, retained)
         _, _, residuals, _ = refine(x, y, PrefixQR(x), response)
         total, sd = residual_squares(x, y, response, residuals, self.df - 1)
-        return float(total), sd
-
-    def deleted_residual_sum_of_squares(self, index: int) -> float:
-        """Return the residual sum of squares after deleting one observation."""
-        return self.deleted_error(index)[0]
+        return float(total), sd, retained
 
     @cached_property
     def boundary(self) -> BoundaryTest:

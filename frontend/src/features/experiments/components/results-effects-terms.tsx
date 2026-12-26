@@ -36,6 +36,11 @@ export function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
             <tr key={JSON.stringify(term.factors)}>
               <th scope="row" className="px-3 py-2 text-left font-medium">
                 {termLabel(term.factors)}
+                {term.level_sensitive && (
+                  <span className="block text-xs text-warning">
+                    Direction or detection depends on rounding the entered levels.
+                  </span>
+                )}
               </th>
               {split && (
                 <td className="px-3 py-2">

@@ -143,6 +143,14 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
         {countLabel(fit.units.length, fit.whole_plot_error ? 'unit' : 'independent value')} from{' '}
         {countLabel(runCount, 'run')} used
       </li>
+      {fit.residual_level_sensitive && (
+        <li className="text-warning">Residual variance falls to zero at the entered levels.</li>
+      )}
+      {fit.level_sensitivity_checked === false && (
+        <li className="text-warning">
+          Some term tests or comparisons could not be checked for level rounding.
+        </li>
+      )}
       {fit.whole_plot_error && (
         <li>
           Whole-plot error sum of squares{' '}
@@ -154,6 +162,20 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
         <li>Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}</li>
       )}
       <li>{outlierText(fit.outlier_test)}</li>
+      {fit.outlier_test.kind === 'tested' &&
+        fit.level_sensitivity_checked != null &&
+        fit.outlier_test.level_sensitive == null && (
+          <li className="text-warning">
+            Could not check whether level rounding affects the outlier test for{' '}
+            {fit.outlier_test.unit_name}.
+          </li>
+        )}
+      {fit.outlier_test.kind === 'tested' && fit.outlier_test.level_sensitive && (
+        <li className="text-warning">
+          Without {fit.outlier_test.unit_name}, residual variance falls to zero at the entered
+          levels.
+        </li>
+      )}
     </ul>
   );
 }

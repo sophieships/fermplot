@@ -13385,6 +13385,17 @@
             "title": "Left Out",
             "type": "array"
           },
+          "level_sensitivity_checked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Sensitivity Checked"
+          },
           "margins": {
             "items": {
               "$ref": "#/components/schemas/EffectsMargin"
@@ -13452,6 +13463,17 @@
           "residual_df": {
             "title": "Residual Df",
             "type": "integer"
+          },
+          "residual_level_sensitive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Level Sensitive"
           },
           "residual_sd": {
             "title": "Residual Sd",
@@ -14257,6 +14279,17 @@
             "const": "tested",
             "title": "Kind",
             "type": "string"
+          },
+          "level_sensitive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level Sensitive"
           },
           "p_value": {
             "title": "P Value",
@@ -15128,6 +15161,11 @@
             },
             "title": "Factors",
             "type": "array"
+          },
+          "level_sensitive": {
+            "default": false,
+            "title": "Level Sensitive",
+            "type": "boolean"
           },
           "numerator_df": {
             "title": "Numerator Df",

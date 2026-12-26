@@ -62,6 +62,9 @@ class Effect:
     resolved: bool
     standard_error: float
     adjustment: EffectAdjustment
+    critical: float
+    analysis_estimate: float
+    minimize: bool = False
     priority: EffectPriority | None = None
     best_vs_runner_up: bool = False
     best_call: EffectBestCall | None = None
@@ -184,6 +187,9 @@ def _compare_with_best(
                 call != "could_be_best",
                 se,
                 "hsu",
+                critical=criticals[i],
+                analysis_estimate=direction * estimate,
+                minimize=minimize,
                 priority="primary" if i == best else None,
                 best_call=call,
             )
@@ -279,6 +285,8 @@ def fitted_margins(
             resolved,
             error,
             adjustment,
+            critical=critical,
+            analysis_estimate=estimate,
         )
 
     for variable, (factor, levels, control, use_mcb) in enumerate(declared):

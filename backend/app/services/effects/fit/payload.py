@@ -11,12 +11,11 @@ from app.schemas.study_effects import (
     EffectsLeftOut,
     EffectsMargin,
     EffectsNumericCoding,
-    EffectsOutlierTest,
-    EffectsOutlierUnavailable,
     EffectsRefusal,
     EffectsUnit,
 )
 from app.schemas.study_effects_anova import EffectsTerm
+from app.schemas.study_effects_outliers import EffectsOutlierTest, EffectsOutlierUnavailable
 from app.services.effects.fit.candidates import block_spread_payload, supported_region
 from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.matrix import Refusal
@@ -50,6 +49,7 @@ def _outlier_payload(
         adjusted_p_value=test.adjusted_p_value,
         significance_level=test.significance_level,
         flagged=test.flagged,
+        level_sensitive=test.level_sensitive,
     )
 
 
@@ -109,6 +109,10 @@ def fit_payload(
         residual_sd=effects.residual_sd,
         residual_df=effects.residual_df,
         residual_sum_of_squares=effects.residual_sum_of_squares,
+        residual_level_sensitive=effects.level_sensitivity.residual,
+        level_sensitivity_checked=(
+            effects.level_sensitivity.checked if effects.whole_plot_error is None else None
+        ),
         whole_plot_error=effects.whole_plot_error,
         terms=[
             EffectsTerm(
@@ -120,6 +124,7 @@ def fit_payload(
                 error_stratum=term.error_stratum,
                 p_value=term.p_value,
                 resolved=term.resolved,
+                level_sensitive=term.factors in effects.level_sensitivity.terms,
             )
             for term in effects.terms
         ],
