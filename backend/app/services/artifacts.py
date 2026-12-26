@@ -65,6 +65,7 @@ from app.services.artifact_input_pins import (
     Cell,
     ConditionKeys,
     Edges,
+    EffectsRevision,
     FrozenEdge,
     catalogue_scope_pins,
     condition_pin,
@@ -140,8 +141,8 @@ class InputVector:
     archived_runs: frozenset[UUID]
     experiment_revisions: dict[UUID, int]
     archived_experiments: frozenset[UUID]
-    analysis_plan_revisions: dict[UUID, int]
-    capture_revisions: dict[UUID, int]
+    active_effects: dict[UUID, EffectsRevision]
+    captured_effects: dict[UUID, EffectsRevision]
     active_specs: dict[UUID, ActiveSpec]
     retired_responses: frozenset[UUID]
     archived_citations: frozenset[UUID]
@@ -264,7 +265,7 @@ def read_input_vector(
                 .order_by(ArtifactMaterialization.id)
             ).all()
         )
-    latest_plans, capture_revisions = effects_revisions(db, workspace_id, edges)
+    active_effects, captured_effects = effects_revisions(db, workspace_id, edges)
     epoch = read_catalog_epoch(db)
     digests = CurrentResponseDigests(
         db, epoch, plan.registration.id if plan else None, plan.registration.plan if plan else None
@@ -282,8 +283,8 @@ def read_input_vector(
         archived_runs=frozenset(row[0] for row in run_rows if row[2] == ARCHIVED_RUN_STATUS),
         experiment_revisions={row[0]: int(row[1]) for row in experiment_rows},
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
-        analysis_plan_revisions=latest_plans,
-        capture_revisions=capture_revisions,
+        active_effects=active_effects,
+        captured_effects=captured_effects,
         active_specs=active,
         retired_responses=frozenset(retired),
         archived_citations=frozenset(archived_citations),
@@ -369,12 +370,20 @@ def compare_input_vector(
             reasons |= cell_reasons(current, edge.response_id, edge.run_id, edge.analysis_result_id)
         elif edge.edge_kind == "effects_capture":
             if isinstance(edge, FrozenEdge):
-                revision = edge.analysis_plan_revision
+                assert edge.effects is not None
+                pinned = edge.effects
             else:
                 assert edge.capture_id is not None
-                revision = current.capture_revisions[edge.capture_id]
-            if current.analysis_plan_revisions.get(edge.experiment_id) != revision:
+                pinned = current.captured_effects[edge.capture_id]
+            live = current.active_effects.get(edge.experiment_id)
+            if live is None or live.plan_revision != pinned.plan_revision:
                 reasons.add("analysis_plan_changed")
+            if (
+                live is not None
+                and pinned.model_version is not None
+                and live.model_version != pinned.model_version
+            ):
+                reasons.add("method_changed")
             if edge.response_id in current.retired_responses:
                 reasons.add("source_removed")
         elif edge.edge_kind == "materialization" and edge.materialization_id in (
@@ -748,9 +757,7 @@ def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedA
     """
     cells = [cell for item in prepared for cell in item.cells]
     frozen = [
-        frozen_edge(
-            edge, item.selection, analysis_plan_revision=item.payload.get("analysis_plan_revision")
-        )
+        frozen_edge(edge, item.selection, item.payload)
         for item in prepared
         for edge in item.edges
         if edge["edge_kind"] != ArtifactEdgeKind.RESPONSE_RESULT

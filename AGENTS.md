@@ -109,7 +109,8 @@ the same PR that changes behavior.
   stored results become stale: `EVALUATOR_VERSION` (`services/scientific_methods.py`),
   `BALANCE_METHODS` versions (`services/balance/evaluator/methods.py`), `RESOLVER_VERSION`
   (`services/retained_execution.py`), or `BALANCE_RESOLVER_VERSION`
-  (`services/balance/retained/resolve.py`).
+  (`services/balance/retained/resolve.py`). For Effects, bump `INDEPENDENT_MODEL_VERSION`
+  or `STUDY_MODEL_VERSION` in `services/effects/fit/model.py` for each affected design family.
 
 ## Code conventions
 

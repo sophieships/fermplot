@@ -17,7 +17,9 @@ from app.db.seeds.workspaces import (
 from app.models.domain import Artifact, ArtifactMaterialization, ArtifactVersion, Board, Run
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.services import artifacts, starter_templates
+from app.services.effects.fit import model as effects_model
 from app.services.effects.retained import inputs as study_effects_inputs
+from app.services.effects.retained import read as effects_read
 from tests.analysis_plan_fixtures import effects_artifact_spec
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
@@ -32,10 +34,11 @@ from tests.artifact_fixtures import (
 )
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _planning_role
-from tests.report_publication_fixtures import BOARD, _pin, _place, _published
+from tests.report_publication_fixtures import BOARD, _pin, _place, _publish, _published
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import _new_experiment
-from tests.test_effects_captures_api import _complete
+from tests.test_effects_captures_api import _capture_path, _complete
+from tests.test_study_effects_split_plot_api import split_plot as split_plot
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_artifacts")]
 
@@ -72,6 +75,12 @@ def _counts(study):
 def _invalidate(study, run_id):
     with Session(study.engine) as db, db.begin():
         db.get_one(Run, run_id).data_revision += 1
+
+
+def _bump_model(monkeypatch, *, split=False):
+    name = "STUDY_MODEL_VERSION" if split else "INDEPENDENT_MODEL_VERSION"
+    for module in (effects_model, effects_read):
+        monkeypatch.setattr(module, name, getattr(module, name) + 1)
 
 
 def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch):
@@ -217,6 +226,102 @@ def test_saving_after_completion_keeps_the_first_capture_provenance(study):
     assert payload["cause"] == "completion"
     assert payload["response"] == capture["response"]
     assert _counts(study) == (1, 1, 1, 1)
+
+
+@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize(
+    ("design", "split"),
+    [
+        ("independent", False),
+        ("split", True),
+        ("strata-only", True),
+        ("labels-only", True),
+        ("unexecuted", True),
+        ("archived", True),
+        ("validation", False),
+        ("blank", False),
+        ("retired", False),
+    ],
+)
+def test_only_the_consumed_model_version_stales_effects(
+    study, scalar_fixture, split_plot, design, split, monkeypatch
+):
+    declare, units, _ = split_plot
+    if design == "split":
+        declare()
+    elif design == "strata-only":
+        declare(labels=None)
+    elif design != "independent":
+        unit = units[-1]
+        edit = {"id": unit["id"], "whole_plot_label": "P1"}
+        if design == "validation":
+            edit["design_role"] = "validation"
+        if design == "blank":
+            edit["sample_role"] = "blank"
+        study.write("PUT", "/design-units", {"units": [edit]})
+        run = unit["current_run_id"]
+        if design in ("unexecuted", "retired"):
+            study.write("POST", f"/runs/{run}/unassign", {"reason": "Lost execution"})
+        if design == "retired":
+            study.write("PUT", "/design-units", {"units": [{"id": unit["id"], "retire": True}]})
+        if design == "archived":
+            _planning_role(study.engine, scalar_fixture.actor, "admin")
+            archived = study.client.delete(f"/api/runs/{run}")
+            assert archived.status_code == 200, archived.text
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    head = _head(study, artifact_id)
+    payload = head["payload"]
+    path = _capture_path(study, payload["capture_id"])
+    capture = study.client.get(path).json()
+    with monkeypatch.context() as other:
+        _bump_model(other, split=not split)
+        assert _head(study, artifact_id)["freshness"]["data_state"] == "fresh"
+
+    _bump_model(monkeypatch, split=split)
+    live = study.effects()
+    assert live["inputs_digest"] != payload["inputs_digest"]
+    stale = _detail(study, artifact_id)
+    assert stale["artifact"]["freshness"]["data_state"] == "stale"
+    assert stale["head_materialization"]["freshness"]["reasons"] == ["method_changed"]
+    reviewed = study.client.post("/api/artifacts/review", json={"materialization_id": head["id"]})
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["changes"] == ["method_changed"]
+    assert reviewed.json()["effects"] == live
+
+    refreshed = _command(study, artifact_id, "refresh", {})
+    assert refreshed.status_code == 200, refreshed.text
+    current = _head(study, artifact_id)
+    assert current["freshness"]["data_state"] == "fresh"
+    assert current["payload"]["response"] == live
+    assert current["payload"]["capture_id"] != payload["capture_id"]
+    assert study.client.get(path).json() == capture
+    original = study.client.get(f"/api/artifact-materializations/{head['id']}").json()
+    assert original["payload"] == payload
+    assert original["payload_hash"] == head["payload_hash"]
+    assert original["freshness"]["reasons"] == ["method_changed"]
+
+
+def test_a_refusal_before_model_inputs_are_formed_still_reuses_its_capture(study, monkeypatch):
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {"id": u["id"], "replicate_kind": "grouped", "replicate_group": "Pair"}
+                for u in units
+                if u["position"] in (1, 3)
+            ]
+        },
+    )
+    artifact_id = _created_artifact(study, effects_artifact_spec(study))
+    before = _head(study, artifact_id)
+    assert before["payload"]["response"]["refusal"]["reason"] == "replicate_group_inconsistent"
+    _bump_model(monkeypatch)
+    assert _head(study, artifact_id)["freshness"]["data_state"] == "fresh"
+    refreshed = _command(study, artifact_id, "refresh", {})
+    assert refreshed.status_code == 200, refreshed.text
+    assert _head(study, artifact_id) == before
 
 
 def test_cell_and_plan_changes_and_archival_leave_the_payload_frozen(study, scalar_fixture):
@@ -373,15 +478,29 @@ def test_a_document_board_publishes_effects_and_its_retained_inputs(
     assert manifest["items"][0]["payload"] == head["payload"]
     assert len(manifest["evidence"]["sources"]) == len(study.run_ids)
 
+    _bump_model(monkeypatch)
+    historical = study.client.get(f"/api/report-publications/{publication_id}").json()
+    assert historical["manifest"] == manifest
+    assert historical["publication"]["source_status"]["source_state"] == "newer"
+    assert historical["publication"]["source_status"]["reasons"] == ["method_changed"]
+    refused = _publish(study, items)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "publication_inputs_changed"
+    assert refused.json()["detail"]["reasons"] == ["method_changed"]
 
-def test_a_result_change_between_preparation_and_the_fence_publishes_nothing(study, monkeypatch):
+
+@pytest.mark.parametrize("change", ["result", "model"])
+def test_a_change_between_preparation_and_the_fence_publishes_nothing(study, monkeypatch, change):
     study.refresh(study.run_ids)
     spec = effects_artifact_spec(study)
     prepare = artifacts.prepare
 
     def prepare_then_change(*args, **kwargs):
         prepared = prepare(*args, **kwargs)
-        _invalidate(study, study.run_ids[0])
+        if change == "result":
+            _invalidate(study, study.run_ids[0])
+        else:
+            _bump_model(monkeypatch)
         return prepared
 
     monkeypatch.setattr(artifacts, "prepare", prepare_then_change)
