@@ -166,7 +166,7 @@ class EffectsOLS:
         return change is not None and bool(abs(estimate + row @ change) <= threshold)
 
     @cached_property
-    def _refined(self) -> list[Fraction]:
+    def refined_coefficients(self) -> list[Fraction]:
         """Keep every digit of the coefficients. Two binary64 parts lose a mean of 1 beside 2¹¹⁰."""
         parts = self._base, self._correction
         return refine_defect(self.boundary, PrefixQR(self.x), parts, self._response_rounding)[0]
@@ -176,7 +176,9 @@ class EffectsOLS:
 
         Back substitution can round away the change in each separate coefficient.
         """
-        value = sum((a * b for a, b in zip(row, self._refined, strict=True) if a), Fraction())
+        value = sum(
+            (a * b for a, b in zip(row, self.refined_coefficients, strict=True) if a), Fraction()
+        )
         if self.rounds_to_zero(binary_weights(row)[0], float(value)):
             value = Fraction()
         return value + row[0] * Fraction(self.origin)

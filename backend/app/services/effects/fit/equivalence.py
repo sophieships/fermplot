@@ -20,26 +20,25 @@ def _tost(
     if target.ratio_low is not None:
         assert target.ratio_high is not None
         margins = target.ratio_low, target.ratio_high
-        lower, upper = map(math.log, margins)
     else:
         assert target.low is not None and target.high is not None
-        lower, upper = margins = target.low, target.high
+        margins = target.low, target.high
     levels = design.variables[variable]
     pair = levels.index(target.level), levels.index(target.reference_level)
     margin = variable_margin(design, fit, variable)
+    row = design.exact_contrast(variable, target.level, target.reference_level)
     estimate, se = margin.contrast(*pair)
     if not se:
-        change = fit.back(estimate)
-        ends = change, change
-        equivalent = lower < estimate < upper and margins[0] < change < margins[1]
-        p = 0.0 if equivalent else 0.5 if estimate in (lower, upper) or change in margins else 1.0
-    else:
-        checked = fit.boundary.equivalence(
-            design.exact_contrast(variable, target.level, target.reference_level),
-            fit.test_level,
-            margins,
-            log_scale=fit.log_scale,
+        change = (
+            fit.boundary.fitted_change(row, log_scale=fit.log_scale)
+            if fit.boundary.solvable
+            else fit.back(estimate)
         )
+        ends = change, change
+        equivalent = margins[0] < change < margins[1]
+        p = 0.0 if equivalent else 0.5 if change in margins else 1.0
+    else:
+        checked = fit.boundary.equivalence(row, fit.test_level, margins, log_scale=fit.log_scale)
         if checked is None:
             return None
         change, *ends, p, inside = checked

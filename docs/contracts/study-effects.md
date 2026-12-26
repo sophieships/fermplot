@@ -66,7 +66,9 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. With positive variance use the exact contrast row and refined coefficients if εκ exceeds 10⁻¹² or the sum of the absolute products in cᵀb exceeds 2⁶⁴ standard errors. Rank by a single exact sum of the two-part row times the two-part coefficients at each level. A common reference can erase a difference, and numerical ties between pairs need not be transitive.
+For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. With positive variance use the exact contrast row and refined coefficients if εκ exceeds 10⁻¹² or the sum of the absolute products in cᵀb exceeds 2⁶⁴ standard errors.
+
+Rank each level by the exact sum of the products of its unrounded row and the coefficients. If any level needs the refined coefficients, use them for all levels. A common reference can erase a difference, and numerical ties between pairs need not be transitive.
 
 With zero residual variance count a difference within `τ Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Otherwise any nonzero difference would trigger detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
 
@@ -281,6 +283,8 @@ The tests allow absolute quantile error 0.002 for these cases. Fixed quadrature 
 For each declared [equivalence target](analysis-plan.md), `tost_interval:v2` computes the marginal contrast and pointwise `1 − 2α` interval (90% at `α = 0.05`) plus the maximum of the two one-sided `p`-values. On `log` responses, bounds and intervals are ratios. The verdict is `equivalent` when both endpoints lie strictly inside the declared bounds and `not_shown_equivalent` otherwise.
 
 The estimate, standard error and endpoints come from the fit to the represented readings. The verdict must agree with the numbers shown, so require strict inclusion of the endpoints as reported in binary64. An endpoint that rounds onto its bound is not inside, even when the unrounded value would be.
+
+**Zero standard error.** Within the elimination budget, evaluate the contrast directly on the exact marginal row and coefficients. Exponentiate the change before rounding a ratio. Test the reported point against the reported bounds. Two adjacent ratios can have the same binary64 logarithm.
 
 **Positive standard error.** The two one-sided tests ([Schuirmann 1987](https://doi.org/10.1007/BF01068419)) use the represented fit alone. Within rounding of a bound, the `p`-value can fall just below α while the verdict is `not_shown_equivalent`. The verdict follows the endpoints. Testing the reciprocal ratio against reciprocal bounds can differ within the same rounding.
 

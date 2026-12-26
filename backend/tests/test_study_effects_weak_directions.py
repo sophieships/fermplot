@@ -5,6 +5,7 @@ from itertools import product
 
 import pytest
 
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
 from app.services.effects.fit import (
     Refusal,
     Scale,
@@ -15,11 +16,12 @@ from app.services.effects.fit import (
     fit_study_effects,
     refinement,
 )
+from app.services.effects.fit.contrasts import EquivalenceContrast
 
 pytestmark = pytest.mark.reference
 
 
-def _fit(names, rows, model="main_effects"):
+def _fit(names, rows, model="main_effects", *, equivalence=()):
     units = [
         StudyUnit(str(i), None, dict(zip(names, map(str, levels), strict=True)), [value], True)
         for i, (levels, value) in enumerate(rows)
@@ -33,6 +35,7 @@ def _fit(names, rows, model="main_effects"):
         power=0.8,
         max_cells=None,
         declared_numeric=tuple(names),
+        equivalence=equivalence,
     )
     assert isinstance(result, StudyEffects)
     return result
@@ -55,7 +58,17 @@ def test_a_term_one_step_above_the_response_floor_survives_reordering(order, fac
         (tuple(row["ABD".index(name)] for name in factors), 2.0 * (row[1] - row[0]))
         for row in levels
     ]
-    fit = _fit(factors, [rows[i] for i in order])
+    target = AnalysisPlanEquivalenceTarget.model_construct(
+        level="1", reference_level="0", low=-5e-16, high=1, ratio_low=None, ratio_high=None
+    )
+    fit = _fit(
+        factors,
+        [rows[i] for i in order],
+        equivalence=[EquivalenceContrast(target, "D", False)],
+    )
+    interval = fit.equivalence[0].result
+    assert interval.low == pytest.approx(-6.344131569286609e-16, rel=1e-14, abs=0)
+    assert interval.verdict == "not_shown_equivalent"
     term = next(t for t in fit.terms if t.factors == ("D",))
     assert term.sum_of_squares == pytest.approx(5.634720751578657e-31, rel=1e-14, abs=0)
     assert term.resolved

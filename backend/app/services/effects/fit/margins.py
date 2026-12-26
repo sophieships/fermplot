@@ -42,14 +42,18 @@ def variable_margin(design: EffectsDesign, error_fit: EffectsOLS, variable: int)
 
 def ranked_levels(margin: Margin, *, maximize: bool) -> tuple[int, ...]:
     """Rank by one unrounded score per level so that the ordering is transitive."""
-    base, correction, _ = margin.fit.centered_weights
-    beta = [
-        Fraction(a) + Fraction(b) for a, b in zip(base.tolist(), correction.tolist(), strict=True)
-    ]
+    if margin.fit.sd and any(margin.fit.loses_digits(row) for row in margin.rows):
+        beta = margin.fit.refined_coefficients
+    else:
+        base, correction, _ = margin.fit.centered_weights
+        beta = [
+            Fraction(a) + Fraction(b)
+            for a, b in zip(base.tolist(), correction.tolist(), strict=True)
+        ]
 
     def score(level: int) -> Fraction:
         # A common reference can hide a small step, and pairwise numerical zeros can form chains.
-        terms = zip(margin.rows[level].tolist(), margin.low[level].tolist(), beta, strict=True)
-        return sum(((Fraction(a) + Fraction(b)) * weight for a, b, weight in terms), Fraction())
+        terms = zip(margin.exact[level], beta, strict=True)
+        return sum((a * weight for a, weight in terms if a), Fraction())
 
     return tuple(sorted(range(len(margin.rows)), key=score, reverse=maximize))

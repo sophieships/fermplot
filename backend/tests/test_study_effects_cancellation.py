@@ -9,6 +9,7 @@ from itertools import permutations, product
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorStratum
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
 from app.services.effects.fit.contrasts import ComparisonPlan, EquivalenceContrast
@@ -52,10 +53,10 @@ def _fit(
             AnalysisPlanEquivalenceTarget.model_construct(
                 level=level,
                 reference_level=reference,
-                low=low,
-                high=high,
-                ratio_low=None,
-                ratio_high=None,
+                low=low if scale == Scale.RAW else None,
+                high=high if scale == Scale.RAW else None,
+                ratio_low=low if scale == Scale.LOG else None,
+                ratio_high=high if scale == Scale.LOG else None,
             ),
             factor,
             False,
@@ -212,3 +213,49 @@ def test_a_nearly_unidentified_slope_does_not_reverse_a_pointwise_decision(scale
             assert effect.low == pytest.approx(-7.14995358e-6, abs=1e-13)
         else:
             assert effect.low <= 1 < effect.high
+
+
+def test_an_exact_third_touches_the_equivalence_bound():
+    rows = [
+        ((str(i), str(j)), value)
+        for i, group in enumerate(((0, 0, 0), (3, 0, 0)))
+        for j, value in enumerate(group)
+        for _ in range(2)
+    ]
+    fit = _fit(rows, bounds={"A": ("1", "0", -2, 1)})
+    result = fit.equivalence[0].result
+    assert (result.estimate, result.high, result.p_value, result.verdict) == (
+        1,
+        1,
+        0.5,
+        "not_shown_equivalent",
+    )
+
+
+def test_two_adjacent_ratios_can_have_the_same_binary64_logarithm():
+    fit = _fit(
+        [(("a",), 1), (("b",), 1_000_000)] * 2,
+        model="main_effects",
+        scale=Scale.LOG,
+        bounds={"A": ("b", "a", 0.5, 1_000_000.0000000001)},
+    )
+    result = fit.equivalence[0].result
+    assert (result.estimate, result.high, result.p_value, result.verdict) == (
+        1_000_000,
+        1_000_000,
+        0,
+        "equivalent",
+    )
+
+
+def test_level_ranking_uses_the_same_weights_as_the_resolved_change():
+    rows = [
+        ((str(i), str(j)), value + (noise if i and j == 0 else 0))
+        for i, group in enumerate(((2.0**150, 0, -(2.0**150)), (0, 0, 6)))
+        for j, value in enumerate(group)
+        for noise in (-1, 1)
+    ]
+    fit = _fit(rows, objective=ResponseObjective.MAXIMIZE)
+    assert fit.best_levels["A"] == "1"
+    effect = next(e for e in fit.effects if e.factor == "A")
+    assert effect.estimate == 2 and effect.resolved
