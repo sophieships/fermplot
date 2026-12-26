@@ -259,13 +259,15 @@ export function balanceDisplay(
   if (outcome === 'bounded' && bounds !== null) {
     const [lower, upper] = formatMeasurementBounds(bounds.lower, bounds.upper);
     const text =
-      lower && upper
-        ? `${lower} to ${upper}`
-        : lower
-          ? `≥ ${lower}`
-          : upper
-            ? `≤ ${upper}`
-            : 'Unbounded';
+      lower && bounds.lower === bounds.upper
+        ? `Bounded at ${lower}`
+        : lower && upper
+          ? `${lower} to ${upper}`
+          : lower
+            ? `≥ ${lower}`
+            : upper
+              ? `≤ ${upper}`
+              : 'Unbounded';
     return { outcome, text, detail: [symbol, explanation].filter(Boolean).join(' · ') };
   }
   return {

@@ -31,11 +31,19 @@ from app.services.balance.kernel import (
     corrected_log_amounts,
 )
 from app.services.balance.run_facts import RunFacts, Withdrawals
+from app.services.response_dependencies import (
+    ConsumedDependencies,
+    CurrentCellInputs,
+    stale_reasons,
+)
+from app.services.response_implementations import response_implementation_digests
+from app.services.response_input_digests import ResponseInputDigests
 from app.services.scientific_methods import (
     Observation,
     ResolvedInterval,
     RunEvaluationInput,
     evaluate,
+    version_digest,
 )
 from tests.scientific_balance_fixtures import (
     ACQUISITION,
@@ -68,6 +76,30 @@ from tests.scientific_balance_fixtures import (
 )
 
 pytestmark = pytest.mark.reference
+
+
+@pytest.mark.parametrize(
+    ("method", "version"),
+    [(NET, 2), (YIELD, 2), ("specific_rate:v1", 5), ("mean_specific_rate:v1", 5)],
+)
+def test_prior_interval_results_need_refresh_with_unchanged_inputs(method, version):
+    inputs = ResponseInputDigests("catalogue", "approval")
+    _, resolver = response_implementation_digests(method)
+    prior = ConsumedDependencies(
+        spec_version_id=UUID(int=11),
+        workspace_id=UUID(int=12),
+        run_id=RUN,
+        spec_version=1,
+        method=method,
+        evaluator_implementation_digest=version_digest(method, version),
+        resolver_implementation_digest=resolver,
+        run_data_revision=1,
+        catalogue_epoch=1,
+        plan_registration_id=UUID(int=13),
+        input_digests=inputs,
+    )
+    current = CurrentCellInputs(prior.spec_version_id, 1, method, 1, inputs)
+    assert stale_reasons(prior, current) == ["method_changed"]
 
 
 def test_exponential_growth_at_constant_volume_is_the_log_slope():
@@ -405,6 +437,101 @@ def test_net_formation_bounds_substrate_consumption_with_a_censored_residual():
     assert result.opening_amount.assay_origin == "0"
     assert result.bounds is not None
     assert (result.bounds.lower, result.bounds.upper) == (-10, -8)
+
+
+def test_net_formation_bounds_keep_a_width_outside_the_number_range():
+    # The closing assay adds up to 1.2e308 g in the vessel and 0.6e308 g in the sample.
+    residual = Observation("residual", ACQUISITION, "good", 0.3e308, 2, censoring="left")
+    inputs: dict[BalanceRole, RunEvaluationInput] = {
+        "volume": _input([(0, 4), (2, 4)]),
+        "concentration": _input([(0, 0.125e308), residual]),
+        "sampled_volume": _input([(0, 0), (2, 4)]),
+    }
+    result = evaluate_fixture(
+        balance_spec(NET, inputs, gap=2),
+        inputs,
+        opening=OpeningContext(RUN, 0, substrates=frozenset({"glucose"})),
+        formation_species="glucose",
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx((-0.25e308, 1.55e308))
+    assert [assay.assay_origin for assay in result.bounds.assays] == ["residual"]
+
+
+def test_yield_keeps_a_finite_endpoint_when_consumption_width_overflows():
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 4), (2, 4)],
+            "formed_concentration": [(0, 0), (2, 1)],
+            "consumed_concentration": [
+                (0, 0.125e308),
+                Observation("residual", ACQUISITION, "good", 0.3e308, 2, censoring="left"),
+            ],
+            "sampled_volume": [(0, 0), (2, 4)],
+        },
+        gap=2,
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (6 / 2.5e307, None)
+
+
+def test_yield_preserves_a_positive_endpoint_after_a_large_change_in_consumption():
+    # Consumption is x - 1e17 + 1. Its maximum is 1 even though 1e17 + 1 rounds to 1e17.
+    result = retain_balance_result(
+        _evaluate(
+            YIELD,
+            {
+                "volume": [(0, 1), (1, 1)],
+                "formed_concentration": [(0, 0), (1, 1)],
+                "consumed_concentration": [
+                    Observation("opening", ACQUISITION, "good", 1e17, 0, censoring="left"),
+                    (1, 1e17),
+                ],
+                "consumed_delivered": [(0, 0), (1, 1)],
+            },
+        )
+    )
+    assert result.outcome == "bounded"
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (1, None)
+
+
+@pytest.mark.parametrize(
+    "interior", [(1, 1), Observation("interior", ACQUISITION, "good", 1, 1, censoring="left")]
+)
+@pytest.mark.parametrize(
+    ("volume", "formed", "consumed"),
+    [pytest.param(1, 1e308, 0.1, id="ratio"), pytest.param(2, 1, 1e308, id="denominator")],
+)
+def test_a_scalar_yield_outside_the_number_range_is_refused(interior, volume, formed, consumed):
+    result = retain_balance_result(
+        _evaluate(
+            YIELD,
+            {
+                "volume": [(0, volume), (2, volume)],
+                "formed_concentration": [(0, 0), (2, formed)],
+                "consumed_concentration": [(0, consumed), interior, (2, 0)],
+            },
+            gap=2,
+        )
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds, result.display_value) == (None, None, None)
+
+
+def test_net_formation_refuses_samples_whose_total_is_outside_the_number_range():
+    result = _evaluate(
+        NET,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "concentration": [(0, 2), (1, 2), (2, 2)],
+            "sampled_volume": [(0, 0), (1, 5e307), (2, 1e308)],
+        },
+        gap=2,
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds) == (None, None)
 
 
 def test_a_phase_window_reads_the_resolved_phase_like_an_interval():
