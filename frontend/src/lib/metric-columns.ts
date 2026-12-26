@@ -72,14 +72,6 @@ const MAX_DECIMALS = 4;
 
 const SIGNIFICANT_FIGURES = 4;
 
-function decimalsIn(value: number): number {
-  const text = String(value);
-  const point = text.indexOf('.');
-  // Exponent notation carries no decimals a column can align on.
-  if (point < 0 || text.includes('e')) return 0;
-  return text.length - point - 1;
-}
-
 /** How a column prints `values`: their shared decimals, and the most any one of them needs. */
 export function columnDecimals(values: readonly number[]) {
   const decimals = decimalsForColumn(values);
@@ -89,7 +81,7 @@ export function columnDecimals(values: readonly number[]) {
 
 export function decimalsForColumn(values: readonly number[]): number {
   const finite = values.filter((value) => Number.isFinite(value));
-  const decimals = numericExtent(finite.map(decimalsIn));
+  const decimals = numericExtent(finite.map((value) => decimalPlaces(String(value))));
   const magnitudes = numericExtent(finite.map((value) => Math.abs(value)));
   if (!decimals || !magnitudes) return 2;
   const carried = decimals[1];

@@ -130,7 +130,7 @@ export function formatMeasurement(
   return withUnit(formatAssayValue(value, censoring), unit);
 }
 
-/** Numbers a reader compares, and their order as a negative, zero or positive result. */
+/** Numbers a reader compares and the result that must survive printing. */
 export interface PrintedComparison {
   values: readonly number[];
   compare: (...values: number[]) => number;
@@ -154,16 +154,23 @@ function isPrintable(comparison: PrintedComparison): boolean {
   return false;
 }
 
-/** `value` against both ends of an interval printed beside it, all three at one precision. */
-export function intervalComparisons(
-  value: number | null | undefined,
-  interval: readonly [number, number] | null | undefined
+type OrderOptions = {
+  order?: (left: number, right: number) => number;
+};
+
+/** Keep values printed together in the order used to compare them. */
+export function orderComparisons(
+  values: readonly (number | null | undefined)[],
+  { order = (left, right) => left - right }: OrderOptions = {}
 ): PrintedComparison[] {
-  if (value == null || !interval) return [];
+  const ordered = values.filter((value) => value != null).sort(order);
+  const steps = (items: readonly number[]) =>
+    ordered.slice(1).map((_, index) => Math.sign(order(items[index + 1], items[index])));
+  const stored = steps(ordered);
   return [
     {
-      values: [value, ...interval],
-      compare: (printed, low, high) => 3 * Math.sign(printed - low) + Math.sign(printed - high),
+      values: ordered,
+      compare: (...printed) => steps(printed).filter((step, i) => step === stored[i]).length,
     },
   ];
 }

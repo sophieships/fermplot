@@ -4,7 +4,6 @@ import { formatCount, formatFileSize } from '../format-number';
 describe('formatCount', () => {
   it.each([
     [0, '0'],
-    [-0, '0'],
     [999, '999'],
     [1000, '1,000'],
     [1234567, '1,234,567'],

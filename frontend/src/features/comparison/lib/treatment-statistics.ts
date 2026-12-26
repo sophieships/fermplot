@@ -3,7 +3,7 @@ import {
   comparisonFormatter,
   formatColumnValue,
   formatMeasurementValue,
-  intervalComparisons,
+  orderComparisons,
 } from '@/lib/format-measurement';
 
 const spreads = { sd: 'SD', ci: '95% CI', range: 'Range' } as const;
@@ -77,7 +77,7 @@ export function treatmentText(
   const { low, high } = interval;
   // Averaging equal readings can land a rounding error outside them.
   const center = Math.min(Math.max(mean, low), high);
-  const format = comparisonFormatter(intervalComparisons(center, [low, high]), (value) =>
+  const format = comparisonFormatter(orderComparisons([center, low, high]), (value) =>
     value === center ? ordinaryMean(value) : formatTreatmentValue(value)
   );
   const label = spread === 'ci' ? '95% CI' : 'range';

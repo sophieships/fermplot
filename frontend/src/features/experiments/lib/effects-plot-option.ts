@@ -11,17 +11,13 @@ import {
   formatMeasurementValue,
   formatTickValue,
   type MeasurementFormatter,
+  orderComparisons,
 } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
 import { factorLevels, settingFactors } from './effects-display';
 import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
-import {
-  intervalFormatter,
-  orderComparisons,
-  screeningComparisons,
-  screeningNotes,
-} from './printed-comparisons';
+import { intervalFormatter, screeningComparisons, screeningNotes } from './printed-comparisons';
 
 const PREDICTED = 'Predicted, not run';
 const CENTER = 'Center point';

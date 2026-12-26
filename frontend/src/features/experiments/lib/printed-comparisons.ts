@@ -8,6 +8,7 @@ import { compareDecimal, limitComparisons } from '@/lib/compare-decimal';
 import {
   comparisonFormatter,
   type MeasurementFormatter,
+  orderComparisons,
   type PrintedComparison,
   printsComparison,
 } from '@/lib/format-measurement';
@@ -19,9 +20,6 @@ type Forecast = {
   limit?: EffectsPrediction['limit'] | Candidate['limits'][number];
 };
 
-type OrderOptions = {
-  order?: (left: number, right: number) => number;
-};
 type Interval = { estimate: number; low: Value; high: Value };
 type Confirmation = NonNullable<EffectsFit['confirmations']>[number];
 type Scale = EffectsFit['scale'];
@@ -31,27 +29,8 @@ type Equivalence = Pick<EffectsFit['equivalence'][number], 'target' | 'result'>;
 
 const NO_CHANGE = { lower: 1 };
 
-const present = (values: readonly Value[]) => values.filter((value) => value != null);
-
 const isStored = ({ values, compare, decided }: PrintedComparison) =>
   compare(...values) === decided;
-
-/** Keep values printed together in the order used to compare them. */
-export function orderComparisons(
-  values: readonly Value[],
-  { order = (left, right) => left - right }: OrderOptions = {}
-): PrintedComparison[] {
-  const ordered = present(values).sort(order);
-  const steps = (items: readonly number[]) =>
-    ordered.slice(1).map((_, index) => Math.sign(order(items[index + 1], items[index])));
-  const stored = steps(ordered);
-  return [
-    {
-      values: ordered,
-      compare: (...printed) => steps(printed).filter((step, i) => step === stored[i]).length,
-    },
-  ];
-}
 
 /** An estimate inside the interval printed for it. */
 export function intervalFormatter({ estimate, low, high }: Interval) {
