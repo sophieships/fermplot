@@ -5,6 +5,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from itertools import product
 from typing import NamedTuple
 
@@ -27,7 +28,7 @@ from app.services.effects.fit.term_precision import RECHECK, BoundaryTest
 from app.services.effects.fit.term_tests import TermTest
 from app.services.exact_design import adjugate, gram_bits
 
-__all__ = ["LevelSensitivity", "entered_boundary", "level_sensitivity"]
+__all__ = ["EnteredFit", "LevelSensitivity", "entered_boundary", "level_sensitivity"]
 
 _GRAM_BITS = 120_000
 _SETTINGS = 256
@@ -96,6 +97,44 @@ def entered_boundary(x: np.ndarray, means: UnitMeans, df: int) -> BoundaryTest |
         return None
     engine.inverse = inverse
     return engine if engine.residual is not None else None
+
+
+class EnteredSolution(NamedTuple):
+    """The exact fit on the entered levels."""
+
+    design: _EnteredDesign
+    rows: np.ndarray
+    boundary: BoundaryTest
+
+
+@dataclass(frozen=True)
+class EnteredFit:
+    """A fit whose entered levels are solved at most once, for every check that needs them.
+
+    Attributes:
+        cells: The cells of the units in the fit.
+    """
+
+    design: EffectsDesign
+    cells: Sequence[tuple[Level, ...]]
+    fit: EffectsOLS
+
+    @cached_property
+    def screen(self) -> LevelScreen:
+        return LevelScreen(self.design, self.fit)
+
+    @cached_property
+    def solution(self) -> EnteredSolution | None:
+        """Solve the entered rows if they and the stored rows are within the work limits."""
+        fit = self.fit
+        if fit.means is None or fit.x.shape[1] > 32 or not _affordable(fit.boundary):
+            return None
+        design = _EnteredDesign(self.design)
+        rows = _entered_rows(design, self.cells)
+        if rows is None or fit.boundary.residual is None:
+            return None
+        boundary = entered_boundary(rows, fit.means, fit.df)
+        return None if boundary is None else EnteredSolution(design, rows, boundary)
 
 
 def _detected(
@@ -239,17 +278,14 @@ class LevelSensitivity(NamedTuple):
 
 
 def level_sensitivity(
-    design: EffectsDesign,
-    cells: Sequence[tuple[Level, ...]],
-    fit: EffectsOLS,
-    terms: Sequence[TermTest],
-    effects: Sequence[Effect],
+    entered: EnteredFit, terms: Sequence[TermTest], effects: Sequence[Effect]
 ) -> LevelSensitivity:
     """Compare the reported decisions with the same decisions on unrounded levels.
 
-    Pass the cells of the units in the fit. Nothing is checked for a split-plot fit, or for a
-    fit whose residual variance is zero as reported but not on the entered levels.
+    Nothing is checked for a split-plot fit, or for a fit whose residual variance is zero as
+    reported but not on the entered levels.
     """
+    design, fit = entered.design, entered.fit
     means = fit.means
     if means is None or any(test.error_stratum is not None for test in terms):
         return LevelSensitivity((), None, False)
@@ -261,7 +297,7 @@ def level_sensitivity(
     comparisons = reported_comparisons(design, effects)
     residual = None
     if noisy:
-        screen = LevelScreen(design, fit)
+        screen = entered.screen
         if screen.keeps_residual(floor, replicated=replicated):
             residual = False
             if screen.keeps_tests(terms) and all(
@@ -269,16 +305,11 @@ def level_sensitivity(
             ):
                 return LevelSensitivity((), False, True)
     unsettled = LevelSensitivity((), residual, False)
-    if fit.x.shape[1] > 32 or not _affordable(fit.boundary):
+    if entered.solution is None:
         return unsettled
-    entered = _EnteredDesign(design)
-    x = _entered_rows(entered, cells)
+    revised, x, engine = entered.solution
     stored = fit.boundary
-    if x is None or stored.residual is None:
-        return unsettled
-    engine = entered_boundary(x, means, fit.df)
-    if engine is None or engine.residual is None:
-        return unsettled
+    assert stored.residual is not None and engine.residual is not None
     least = (Fraction(floor) * stored.scale) ** 2
     exact = not replicated and min(engine.residual) <= least
     before: _Errorless | ExactRows
@@ -292,13 +323,13 @@ def level_sensitivity(
     else:
         return unsettled
     reported = before if isinstance(before, ExactRows) else None
-    after: _Errorless | ExactRows = ExactRows(entered, engine, fit.test_level, reported)
+    after: _Errorless | ExactRows = ExactRows(revised, engine, fit.test_level, reported)
     if exact:
         probe = copy.copy(fit)
         probe.boundary = engine
         probe.represented = RepresentedFit(x, means, zero_residuals=True)
         probe.residual_total = probe.sd = 0.0
-        after = _Errorless(entered, probe, floor)
+        after = _Errorless(revised, probe, floor)
     try:
         found, checked = _changed_terms(design, terms, comparisons, before, after)
     except OverflowError:

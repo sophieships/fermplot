@@ -5,6 +5,7 @@ import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
+import { CanonicalAnalysis } from '../components/results-effects-canonical';
 import { TermsTable } from '../components/results-effects-terms';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
@@ -176,6 +177,23 @@ it('shows the split-plot denominator stratum for each term', async () => {
     )
   ).toBeVisible();
   expect(panel).toHaveTextContent('Whole-plot error sum of squares 4.5 on 2 df');
+});
+
+it('distinguishes the stored surface from its classification on unrounded levels', () => {
+  const { effects, fit } = fittedResponse();
+  fit.model = 'full_quadratic';
+  fit.canonical_analysis = {
+    classification: 'ridge',
+    entered_classification: 'minimum',
+    eigenvalues: [0, 1],
+    surfaces: [{ levels: [], stationary_point: null }],
+  };
+  const saved = EffectsEvidenceSchema.parse(effects.responses[0]).fit;
+  if (!saved || 'kind' in saved || !saved.canonical_analysis) throw new Error('Expected a surface');
+  render(<CanonicalAnalysis fit={saved} analysis={saved.canonical_analysis} />);
+  expect(screen.getByText('Fitted classification').parentElement).toHaveTextContent('ridge');
+  expect(screen.getByText('With unrounded levels').parentElement).toHaveTextContent('minimum');
+  expect(screen.getByText('No unique stationary point')).toBeVisible();
 });
 
 it('shows square terms and the stationary point with its range for each factor', async () => {

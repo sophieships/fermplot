@@ -21,6 +21,7 @@ from app.models.effects_captures import ExperimentEffectsCapture
 from app.services.effects.retained import captures as effects_captures
 from app.services.effects.retained import inputs as study_effects_inputs
 from app.services.scientific_admission import admit_preparation, finish_preparation
+from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.migration_fixtures import _refused
@@ -227,6 +228,29 @@ def test_plan_revision_replays_its_receipt_without_loading_effects(study, monkey
     assert replay.headers["Command-Replayed"] == "true"
     assert replay.json() == first.json()
     assert loads == 2
+
+
+@pytest.mark.parametrize("study", ["rounded-grid"], indirect=True)
+def test_capture_keeps_both_surface_classes_after_a_model_change(study):
+    factors = study.client.get(study.root + "/factors").json()["factors"]
+    plan = {
+        "schema_version": 1,
+        "effects_model": "full_quadratic",
+        "factor_codings": [{"factor_id": f["id"], "coding": "number"} for f in factors],
+    }
+    study.write("PUT", "/analysis-plan", {"document": plan})
+    # 100 + A + B² has no quadratic term in A until its middle code is rounded.
+    refresh_effects_values(study, [101, 100, 101, 102, 101, 102, 200101, 200100, 200101])
+    live = study.effects()
+    analysis = live["fit"]["canonical_analysis"]
+    assert analysis["classification"] == "saddle"
+    assert analysis["entered_classification"] == "ridge"
+
+    plan["effects_model"] = "main_effects"
+    study.write("PUT", "/analysis-plan", {"document": plan})
+    identity = _captures(study)[live["response_id"]]
+    captured = study.client.get(_capture_path(study, identity)).json()["response"]
+    _assert_payload(captured, live)
 
 
 @pytest.mark.parametrize("version", [15, 17])

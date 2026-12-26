@@ -25,7 +25,11 @@ from app.services.effects.fit import level_sensitivity as module
 from app.services.effects.fit.critical_values import ComparisonCriticals
 from app.services.effects.fit.level_replay import ExactRows
 from app.services.effects.fit.level_screen import critical_shift, reported_comparisons
-from app.services.effects.fit.level_sensitivity import LevelSensitivity, level_sensitivity
+from app.services.effects.fit.level_sensitivity import (
+    EnteredFit,
+    LevelSensitivity,
+    level_sensitivity,
+)
 
 pytestmark = pytest.mark.reference
 
@@ -86,9 +90,7 @@ def _check(selection, result, *, terms=None, effects=None):
         if unit.unit_id not in left_out
     ]
     return level_sensitivity(
-        selection.design,
-        cells,
-        result.predictor.fit,
+        EnteredFit(selection.design, cells, result.predictor.fit),
         result.terms if terms is None else terms,
         result.effects if effects is None else effects,
     )

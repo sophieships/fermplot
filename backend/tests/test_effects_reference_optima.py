@@ -5,11 +5,16 @@ import pytest
 
 from scripts.effects_reference import closed_form, least_squares
 from scripts.effects_reference.datasets import datasets
-from scripts.effects_reference.designs import box_behnken
+from scripts.effects_reference.designs import box_behnken, monomial_columns
 
 pytestmark = pytest.mark.reference
 
 DATASETS = {name: (inputs, truth) for name, inputs, truth in datasets()}
+
+
+def test_reference_row_rounds_the_square_once():
+    row = monomial_columns(np.array([[0.7787297210837612, -1]]), [(0, 0), (2, 0), (1, 1)])
+    assert row.tolist() == [[1, 0.6064199784991924, -0.7787297210837612]]
 
 
 def _plant(inputs, surface):
@@ -24,6 +29,15 @@ def _plant(inputs, surface):
         )
         units.append(unit | {"response": surface(codes)})
     return inputs | {"units": units}
+
+
+@pytest.mark.parametrize("slope, best", [(1e-16, 1), (-1e-16, -1)])
+def test_reference_optimum_keeps_a_small_slope(slope, best):
+    inputs, _ = DATASETS["D1"]
+    selected = _plant(inputs, lambda x: slope * x[0])
+    for compute in (closed_form.compute, least_squares.compute):
+        optimum = compute(selected, selected["models"]["quadratic"])["optima"]["cell-1"]
+        assert optimum["coded"][0] == pytest.approx(best)
 
 
 def test_flat_optimum_uses_tolerant_lexicographic_coordinates():
@@ -202,8 +216,8 @@ def test_support_requires_a_fitted_categorical_combination():
     assert support["factors"] == ["A", "B"]
 
 
-def test_tested_status_uses_coded_distance_within_the_category():
+def test_tested_status_requires_the_observed_point_within_the_category():
     inputs, _ = DATASETS["F"]
-    selected = inputs | {"probes": [[1, 1, 0.9e-9], [1, 1, 1.1e-9]]}
+    selected = inputs | {"probes": [[1, 1, 0.0], [1, 1, 0.9e-9]]}
     result = closed_form.compute(selected, inputs["models"]["quadratic"])
     assert [point["support"]["status"] for point in result["probes"]] == ["tested", "untested"]

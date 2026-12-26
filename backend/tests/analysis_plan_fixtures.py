@@ -99,7 +99,7 @@ def study(scalar_fixture, api_client, request):
         if reference_design
         else list("ABCDEFG")
         if saturated
-        else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
+        else (["Dose", "Feed"] if factorial or variant in ("grid", "rounded-grid") else ["Dose"])
     )
     absent = 3 if variant == "unexecuted-cell" else None
     blocks = None
@@ -128,6 +128,9 @@ def study(scalar_fixture, api_client, request):
         names = ["Dose", "Feed"]
         settings = list(product(("A", "B"), repeat=2)) * 2
         categorical = {name: {"A": "A", "B": "B"} for name in names}
+        centers = set()
+    elif variant == "rounded-grid":
+        settings = list(product(("0", "1", "200000"), ("-1", "0", "1")))
         centers = set()
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))

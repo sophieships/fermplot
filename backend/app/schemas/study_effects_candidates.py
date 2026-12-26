@@ -9,6 +9,7 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, DecimalRead
 
 Bounds = tuple[FiniteFloat, FiniteFloat]
+SurfaceClass = Literal["maximum", "minimum", "saddle", "ridge"]
 RunsPerUnit = Annotated[
     tuple[PositiveInt, PositiveInt],
     Field(description="Minimum and maximum numbers of runs contributing a value to one unit."),
@@ -156,7 +157,11 @@ class EffectsStationarySurface(ClosedStrict):
 class EffectsCanonicalAnalysis(ClosedStrict):
     """Shared curvature and stationary points of a fitted quadratic."""
 
-    classification: Annotated[Literal["maximum", "minimum", "saddle", "ridge"], _CANONICAL_OUTPUT]
+    classification: Annotated[SurfaceClass, _CANONICAL_OUTPUT]
+    entered_classification: Annotated[
+        SurfaceClass | None,
+        NotAChoice("Reports the classification on the entered levels if it differs."),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
     eigenvalues: Annotated[list[FiniteFloat], _CANONICAL_OUTPUT]
     surfaces: list[EffectsStationarySurface]
 

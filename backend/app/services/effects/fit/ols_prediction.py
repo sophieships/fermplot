@@ -13,6 +13,15 @@ from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.term_precision import RECHECK
 
 
+def mean_coefficients(fit: EffectsOLS) -> list[Fraction]:
+    """Return the weights that the reported mean puts on a model row, without rounding them."""
+    if fit.exact is not None:
+        return fit.exact.coefficients
+    base, correction = fit.centered_weights[:2].tolist()
+    weights = [Fraction(a) + Fraction(b) for a, b in zip(base, correction, strict=True)]
+    return [weights[0] + Fraction(fit.origin), *weights[1:]]
+
+
 def rounded_prediction(fit: EffectsOLS, value: Fraction) -> float:
     """Round a refined mean or endpoint on the response scale."""
     return fit.represented.rounded(value) if fit.represented is not None else fit.back(float(value))

@@ -39,13 +39,16 @@ treat projection noise up to 1e-12 of the centered response RMS as zero.
 Support uses each response's fitted numeric ranges, including axial points,
 and requires a fitted categorical combination. The setting's `leverage`
 must be at most the `max_leverage` of the fitted runs times `1 + 1e-9`. A setting has the
-status `tested` when a fitted unit in its categorical combination lies
-within 1e-9 in every coded coordinate.
+status `tested` when a fitted unit in its categorical combination has
+the same value in every coded coordinate. For a named block, the run must be in that block.
 
 The optimum search uses the fitted box and the `leverage` constraint for each
 fitted categorical combination. It starts SLSQP from the best grid points,
 each distinct fitted point, the box center, and the stationary point when
-supported. Reported intervals are pointwise at the chosen setting.
+supported. For the search, divide both the linear and quadratic coefficients
+by their largest absolute value when it is positive. The search compares means
+on this common scale, then reports the prediction and pointwise intervals on
+the original response scale.
 
 Predictions average blocks equally by default. Probes can specify a block and
 a run count. The two-sided prediction interval uses `1/m` for the noise

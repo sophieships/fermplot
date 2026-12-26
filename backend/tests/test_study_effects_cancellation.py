@@ -588,6 +588,19 @@ def test_prediction_on_a_narrow_ridge_keeps_a_resolvable_mean(scale, expected):
     assert upper > center
 
 
+@pytest.mark.parametrize(
+    "code, expected",
+    [(0.7787297210837612, 0.6064199784991924), (-0.5362902931285212, 0.2876072785038752)],
+)
+def test_a_fitted_square_rounds_once_at_a_prediction(code, expected):
+    # These inputs distinguish the nearest square from a general power on different platforms.
+    rows = [(("-1",), 1), (("0",), 0), (("1",), 1)] * 2
+    fit = _fit(rows, numeric=("A",), model="full_quadratic")
+    prediction = fit.predictor.predict({"A": code})
+    assert prediction["estimate"] == expected
+    assert prediction["prediction"] == (expected, expected)
+
+
 def test_a_rounded_square_keeps_two_equal_minima_tied():
     # At 1/2 + 2⁻²⁸ the code is exact but the last bit of its square is lost.
     means = [(-268435456, 402653185), (0, 0), (134217729, 0), (268435456, 134217727)]

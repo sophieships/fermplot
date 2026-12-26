@@ -31,7 +31,7 @@ from app.services.effects.fit.design import (
 )
 from app.services.effects.fit.equivalence import judge_equivalence
 from app.services.effects.fit.fit_checks import study_fit_checks
-from app.services.effects.fit.level_sensitivity import level_sensitivity
+from app.services.effects.fit.level_sensitivity import EnteredFit, level_sensitivity
 from app.services.effects.fit.matrix import (
     Refusal,
     RefusalReason,
@@ -39,6 +39,7 @@ from app.services.effects.fit.matrix import (
     model_matrix,
 )
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.ols_prediction import mean_coefficients
 from app.services.effects.fit.outliers import (
     OutlierUnavailableReason,
     study_outlier_test,
@@ -51,8 +52,8 @@ from app.services.effects.fit.selection import StudyEffectsDesign, effects_codin
 from app.services.effects.fit.split_plot import SplitPlotOLS
 from app.services.effects.fit.term_tests import align_with_contrasts, term_tests
 
-INDEPENDENT_MODEL_VERSION = 45
-STUDY_MODEL_VERSION = 42
+INDEPENDENT_MODEL_VERSION = 46
+STUDY_MODEL_VERSION = 43
 
 
 def fit_study_effects(
@@ -240,6 +241,7 @@ def fit_effects_design(
     except OverflowError:
         return Refusal(RefusalReason.NON_FINITE_RESPONSE)
     contrast_fit = split_fit.contrast_fit if split_fit is not None else None
+    entered = EnteredFit(design, cells, fit)
 
     exact = fit.represented
     assert exact is not None
@@ -339,7 +341,7 @@ def fit_effects_design(
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
         terms=tests,
-        level_sensitivity=level_sensitivity(design, cells, fit, tests, effects),
+        level_sensitivity=level_sensitivity(entered, tests, effects),
         omitted_interactions=aliases.interactions,
         omitted_main_effects=aliases.mains,
         cells=cell_means,
@@ -354,7 +356,11 @@ def fit_effects_design(
         fit_checks=fit_checks,
         canonical_analysis=(
             canonical_analysis(
-                design, fit.beta, [cell.levels for cell in cell_means], floor=fit.floor
+                design,
+                mean_coefficients(fit),
+                [cell.levels for cell in cell_means],
+                floor=fit.floor,
+                entered=entered,
             )
             if selection.model == "full_quadratic" and split_fit is None
             else None

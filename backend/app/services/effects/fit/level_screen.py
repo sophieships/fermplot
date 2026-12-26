@@ -143,6 +143,16 @@ class LevelScreen:
         allowance = reach * self.spread + RECHECK * cut + drift * self.fit.sd
         return self.turn <= 0.25 and abs(size - cut) > allowance
 
+    def coefficient_shift(self, columns: list[int]) -> float:
+        """Bound the sum of the changes of some coefficients, with the rounding of the fit.
+
+        The row of a coefficient does not change, so the pseudoinverse bound is 4η.
+        """
+        if self.turn > 0.25:
+            return math.inf
+        lengths = np.hypot.reduce(self.fit.r_inv[columns], axis=1)
+        return (4 * self.turn + ROUNDING) * self.spread * math.fsum(lengths.tolist())
+
     def keeps_residual(self, floor: float, *, replicated: bool) -> bool:
         """Whether the residual stays above the response floor on the entered levels.
 

@@ -18,9 +18,15 @@ export function CanonicalAnalysis({
       <h4 className="font-medium">Canonical analysis</h4>
       <dl className="flex flex-wrap gap-x-4 gap-y-1">
         <div className="flex gap-2">
-          <dt>Classification</dt>
+          <dt>{analysis.entered_classification ? 'Fitted classification' : 'Classification'}</dt>
           <dd className="capitalize">{analysis.classification}</dd>
         </div>
+        {analysis.entered_classification && (
+          <div className="flex gap-2 text-warning">
+            <dt>With unrounded levels</dt>
+            <dd className="capitalize">{analysis.entered_classification}</dd>
+          </div>
+        )}
         <div className="flex gap-2">
           <dt>Eigenvalues</dt>
           <dd className="font-mono tabular-nums">

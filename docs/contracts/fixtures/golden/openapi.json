@@ -12324,6 +12324,23 @@
             "title": "Eigenvalues",
             "type": "array"
           },
+          "entered_classification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "maximum",
+                  "minimum",
+                  "saddle",
+                  "ridge"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entered Classification"
+          },
           "surfaces": {
             "items": {
               "$ref": "#/components/schemas/EffectsStationarySurface"

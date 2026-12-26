@@ -20,6 +20,8 @@ Ordinary least squares (Householder QR in binary64, with units sorted by ID for 
 3. two-factor interactions in factor order;
 4. quadratic squares of numerically coded factors in factor order.
 
+Square a numeric code by multiplying it by itself once. A general power function can round the product to an adjacent number.
+
 For independent and split-plot models, Effects checks the design matrix through each term in order, including the intercept. For the rank check alone, it divides each nonzero column by its Euclidean norm. The first term that introduces a zero column or brings the smallest singular value of the normalized matrix to or below `10⁻¹²` times its largest is rank deficient (`rank_deficient`).
 
 Column scaling follows Belsley, Kuh and Welsch (1980), [as illustrated by Wicklin](https://blogs.sas.com/content/iml/2020/01/29/collinearity-diagnostics-centering.html). The threshold is the Effects numerical policy. Numerical rank follows Golub and Van Loan, [*Matrix Computations*, 4th ed., section 5.4.1](https://www.press.jhu.edu/books/title/10678/matrix-computations).
@@ -28,7 +30,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 45 and split-plot version 42 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 46 and split-plot version 43 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 If the represented unit means are all equal, an intercept fits their common difference from the origin exactly. Use that solution with zero slopes and residuals in every model containing the intercept. Compare the unit means before rounding them for reporting.
 
@@ -180,6 +182,20 @@ p² (2b + bit length of n) ≤ 120,000.
 - **Deletion coverage.** Omit the field when the deletion check cannot decide.
   Show this uncertainty beside the named unit even when every term and comparison
   was checked. Older saved fits omit both checks.
+- **Canonical class.** Set `entered_classification` on the canonical analysis only if
+  exact coefficients on the stored rows give the reported class and those on the entered
+  levels give another. Divide out the integer scale of each column first. Apply the
+  [ridge tolerances](#response-surfaces-predictions-and-confirmation-runs) and the response
+  tolerance of the reported fit to both. The represented and any eligible recorded readings
+  must agree on the entered class. The reported class, eigenvalues and stationary points
+  stay those of the stored rows.
+- **Undecided class.** Omit the field if a change of 2⁻⁴⁴ of the largest absolute
+  eigenvalue is enough to move a class across a tolerance, or if the work limits exclude the solve.
+  `level_sensitivity_checked` does not cover the class, so a missing field does not prove
+  that the classes agree.
+- **Reference class.** Cross A at 0, 1 and 200000 with B at −1, 0 and 1 and use the readings
+  A + B². The stored rows have curvatures of −2.28 × 10⁻⁷ and 1, a saddle beyond the response
+  tolerance of 9.4 × 10⁻⁸. The entered levels have curvatures of 0 and 1, a ridge.
 
 **Screening positive variances.** Let X be the stored rows, X + E the entered rows in
 the same units and X = QR. Estimate an upper bound η on `‖E R⁻¹‖` using 2⁻⁵⁰ times the
@@ -191,6 +207,12 @@ Let S be the norm of the centered responses. Allow ηS for movement of the resid
 length, 2ηS for a Type II projection and (4η + 3γ)S for a standardized contrast.
 Here γ bounds the change of its row relative to its norm after applying the inverse
 factor. A contrast turns by at most π/2 times (4η + 3γ).
+
+The row of a single coefficient j does not change. Allow (4η + 10⁻¹²)S‖rowⱼ(R⁻¹)‖ for its
+movement and the rounding of the fit. Add these allowances over the coefficients of terms with
+a numeric factor. Their sum bounds the change of every eigenvalue (Weyl's inequality, Golub &
+Van Loan, 4th ed., section 8.1) and of the coefficient scale. Skip the exact canonical class
+only if η ≤ 1/4 and no change of that size alters it.
 
 Include the movement of a comparison cutoff in the allowance. Skip the exact
 calculation only where the decisions stay on the same side of their cutoffs and
@@ -479,7 +501,9 @@ With log readings (1, 1) and (1, 1.1), the upper endpoint is reported as 1.20539
 
 A prediction requires finite binary64 estimates, interval endpoints and leverages. For both exact and floating-point fits on the log scale, each estimate and endpoint must be positive after exponentiation and rounding to binary64. Treat underflow to zero like overflow. Keep positive subnormals and raw-scale zeros. The fitted grid needs only the estimate and leaves it blank when unrepresentable.
 
-- **Canonical analysis:** for fitted full quadratics with `≥ 2` numeric factors, eigenvalues of the symmetric second-order matrix `B` classify the stationary point solving `2 B x = −b` as `maximum`, `minimum`, `saddle`, or `ridge`. Rank deficiency uses relative tolerance `10⁻⁹` or the centered response tolerance, following [NIST/SEMATECH Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm) and Golub & Van Loan, 4th ed., section 5.4.1.
+- **Canonical analysis.** For fitted full quadratics with `≥ 2` numeric factors, eigenvalues of the symmetric second-order matrix `B` classify the stationary point solving `2 B x = −b` as `maximum`, `minimum`, `saddle`, or `ridge`.
+  - Add all contributions to each category's slope before rounding, using the mean's exact coefficients when available and the base and correction otherwise.
+  - All combinations share `B`. Let `s` be the smallest over combinations of the largest absolute entry of `b` and `B` together. For an optimum search take only the current combination. For the smallest and largest absolute eigenvalues `m` and `M`, classify a ridge if `M ≤ 10⁻⁹ s` or `m ≤ max(10⁻⁹ M, centered response tolerance)`, following [NIST/SEMATECH Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm) and Golub & Van Loan, 4th ed., section 5.4.1. A class can [depend on rounding the entered levels](#sensitivity-to-entered-levels).
 - **Supported region and prediction intervals:** for setting row `x` with leverage `h = x (XᵀX)⁻¹ xᵀ`, confidence intervals use `s √h`, two-sided prediction intervals for `m` new units use `s √(h + 1/m)`, and one-sided bounds use `s √(h + 1)`. Intervals follow Montgomery, Peck, and Vining, chapter 3. A setting is **supported** when inside fitted numeric ranges, present in fitted categorical combinations, and satisfying `h ≤ h_max (1 + 10⁻⁹)` (hidden extrapolation otherwise).
 - **Prediction unit.** Each future unit must resemble the units that supplied the residual variation across all fitted blocks for that response. The `runs` field counts predicted independent units. A fit that includes averages does not establish the stated coverage for an individual run.
   - Named and candidate predictions report `runs_per_unit` as the minimum and maximum `value_count` across fitted units. Count only present values. The range `[1, 1]` means individual runs, `[2, 2]` means averages of two runs and `[1, 3]` means the fit mixes individual runs and averages. A group average is geometric on the log scale.

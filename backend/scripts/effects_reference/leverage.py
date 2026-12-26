@@ -36,8 +36,8 @@ class Region:
     def boundary(self, numeric, leverage):
         """Report whether the setting is on a numeric limit or the leverage bound."""
         return bool(
-            (abs(numeric - self.lower) <= TOLERANCE).any()
-            or (abs(numeric - self.upper) <= TOLERANCE).any()
+            (numeric == self.lower).any()
+            or (numeric == self.upper).any()
             or abs(leverage - self.max_leverage) <= self.max_leverage * TOLERANCE
         )
 
@@ -57,11 +57,10 @@ class Region:
             return result | {"status": "outside_range", "factors": factors}
         if not self.contains(numeric, h)[0]:
             return result | {"status": "hidden_extrapolation"}
-        if (
-            (abs(self.points[matches][:, self.design.numeric] - numeric) <= TOLERANCE)
-            .all(axis=1)
-            .any()
-        ):
+        observed = (self.design.coded[:, : self.design.factor_width] == point).all(axis=1)
+        if block is not None:
+            observed &= np.asarray(self.design.blocks) == block
+        if observed.any():
             return result | {"status": "tested"}
         return result | {
             "status": "untested",

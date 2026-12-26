@@ -77,6 +77,13 @@ def test_independent_fits_reproduce_the_reference(name):
         _compare(fixture["statsmodels"][key], third, (key, "statsmodels"))
 
 
+def test_a_probe_counts_only_runs_in_the_requested_block():
+    inputs, _ = DATASETS["E2"]
+    requests = [{"coded": [1, 0], "block": "early"}, {"coded": [1, 0], "block": "late"}, [1, 0]]
+    result = least_squares.compute({**inputs, "probes": requests}, inputs["models"]["quadratic"])
+    assert [p["support"]["status"] for p in result["probes"]] == ["untested", "tested", "tested"]
+
+
 def test_factorial_corner_inference_is_invariant_under_category_coding():
     inputs, _ = DATASETS["A-corners"]
     numeric = least_squares.compute(inputs, inputs["models"]["numeric"])

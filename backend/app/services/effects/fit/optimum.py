@@ -14,6 +14,7 @@ from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit, EffectsModel
 from app.schemas.study_effects import EffectsNumericCoding
 from app.services.effects.fit.canonical import (
+    curvature_scale,
     is_ridge,
     quadratic_coefficients,
     stationary_point,
@@ -21,6 +22,7 @@ from app.services.effects.fit.canonical import (
 )
 from app.services.effects.fit.design import EffectsDesign, Level, coded_value, natural_value
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.ols_prediction import mean_coefficients
 from app.services.effects.fit.predictions import (
     TOLERANCE,
     EffectsPredictor,
@@ -301,8 +303,7 @@ def search_optima(
     categories = tuple(
         key for key in region.points if all(key in item.region.points for item in predictors)
     )
-    quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
-    scale = surface_scale(design, fit.beta)
+    quadratic, slopes = quadratic_coefficients(design, mean_coefficients(fit), categories)
     optima: dict[tuple[str, ...], SettingOptimum | None] = {}
     for category, linear in zip(categories, slopes, strict=True):
         fixed = dict(zip(design.categorical, category, strict=True))
@@ -326,7 +327,7 @@ def search_optima(
             linear,
             quadratic,
             sign,
-            scale=scale,
+            scale=float(curvature_scale(quadratic, [linear])),
             floor=fit.floor,
             bounds=bounds,
             coded_setting=coded_setting,

@@ -8,6 +8,7 @@ const text = z.string();
 const label = text.nullable();
 const labels = z.array(text);
 const scale = z.enum(['raw', 'log']);
+const classification = z.enum(['maximum', 'minimum', 'saddle', 'ridge']);
 const interval = { estimate: number, low: number, high: number };
 const unit = { unit_id: text, unit_name: text };
 const member = { ...unit, run_ids: z.array(UuidSchema) };
@@ -267,7 +268,8 @@ const fit = z.strictObject({
   fit_checks: z.strictObject({ pure_error: fitCheck, lack_of_fit: fitCheck, curvature: fitCheck }),
   canonical_analysis: z
     .strictObject({
-      classification: z.enum(['maximum', 'minimum', 'saddle', 'ridge']),
+      classification,
+      entered_classification: classification.nullable().optional(),
       eigenvalues: z.array(number),
       surfaces: z.array(
         z.strictObject({

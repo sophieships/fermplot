@@ -280,6 +280,42 @@ def test_affine_responses_have_no_canonical_stationary_point(response_scale, a_s
     assert surface.stationary_point is None
 
 
+# The clones share their curvature. In L a slope of 2**34 is far larger, which says nothing about R.
+@pytest.mark.reference
+def test_a_steep_category_does_not_make_the_surface_a_ridge():
+    levels = ("-1", "0", "1")
+    settings = [(a, b, clone) for a, b, clone in product(levels, levels, "LR")]
+    inputs = {
+        "factors": [
+            *({"name": name, "kind": "numeric", "levels": list(levels)} for name in "AB"),
+            {"name": "Clone", "kind": "categorical", "levels": ["L", "R"]},
+        ],
+        "units": [
+            {
+                "id": str(i),
+                "block": None,
+                "levels": list(setting),
+                "response": (2.0**34 if setting[2] == "L" else 0.5) * float(setting[0])
+                - float(setting[0]) ** 2
+                - float(setting[1]) ** 2,
+            }
+            for i, setting in enumerate(settings)
+        ],
+        "test_level": 0.05,
+        "power": 0.8,
+    }
+    result = _fit(inputs, model="full_quadratic", numeric=True, authored=True)
+
+    analysis = result.canonical_analysis
+    assert analysis is not None and analysis.classification == "maximum"
+    stationary = {
+        tuple(surface.levels): [coordinate.coded for coordinate in surface.stationary_point]
+        for surface in analysis.surfaces
+    }
+    assert stationary[("R",)] == pytest.approx([0.25, 0], abs=1e-6)
+    assert stationary[("L",)] == pytest.approx([2.0**33, 0], rel=1e-6, abs=1e-6)
+
+
 @pytest.mark.reference
 @pytest.mark.parametrize("intercept", [0, 1e6, 1e8])
 @pytest.mark.parametrize(

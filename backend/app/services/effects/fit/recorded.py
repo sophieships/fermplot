@@ -194,18 +194,30 @@ class RepresentedFit:
 
         Means that are equal here in either part differ in the fit only by rounding.
         """
-        exact, unrounded = self, design.unrounded
-        if unrounded is not None:
-            if self._unrounded is None:
-                rows = [unrounded.exact_row(design.fitted_levels(r)) for r in self.x.tolist()]
-                self._unrounded = RepresentedFit(
-                    np.array(rows, dtype=object), self.means, zero_residuals=self.zero_residuals
-                )
-            if self._unrounded.solved:
-                exact, design = self._unrounded, unrounded
-        pair = exact.marginal(design, fixed, tested=tested)
+        exact, unrounded = self._on_integer_codes(design), design.unrounded
+        if exact is None or unrounded is None:
+            exact, unrounded = self, design
+        pair = exact.marginal(unrounded, fixed, tested=tested)
         assert pair is not None
         return pair
+
+    def _on_integer_codes(self, design: EffectsDesign) -> "RepresentedFit | None":
+        """Return the fit on integer codes when rounding matters and the solve fits the budget."""
+        unrounded = design.unrounded
+        if unrounded is None:
+            return None
+        if self._unrounded is None:
+            rows = [unrounded.exact_row(design.fitted_levels(r)) for r in self.x.tolist()]
+            self._unrounded = RepresentedFit(
+                np.array(rows, dtype=object), self.means, zero_residuals=self.zero_residuals
+            )
+        return self._unrounded if self._unrounded.solved else None
+
+    @cached_property
+    def coefficients(self) -> list[Fraction]:
+        """The represented estimates of the model columns."""
+        columns = np.eye(self.x.shape[1], dtype=int).tolist()
+        return [self._project(list(map(Fraction, column)))[0] for column in columns]
 
     def level_means(
         self, design: EffectsDesign, variable: int, *, tested: bool = False
