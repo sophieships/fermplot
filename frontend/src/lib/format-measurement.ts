@@ -73,8 +73,13 @@ export function formatMeasurementBounds(lower: number | null, upper: number | nu
 }
 
 /** Print enough of each axis tick to distinguish adjacent labels. */
-export function formatTickValue(value: number): string {
-  return formatNumber(value, NOISE_FREE_FIGURES);
+export function formatTickValue(value: number, interval?: number): string {
+  // ECharts adds the interval repeatedly. Drop accumulated noise below a thousandth of a step.
+  const digits =
+    interval && value
+      ? Math.max(SIGNIFICANT_FIGURES, Math.ceil(Math.log10(Math.abs(value) / interval)) + 3)
+      : NOISE_FREE_FIGURES;
+  return formatNumber(value, Math.min(digits, NOISE_FREE_FIGURES));
 }
 
 /** A censored result reads as its bound behind the sign, `< 10.04`. */

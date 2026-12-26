@@ -28,7 +28,7 @@ const NICE_HEADROOM = 0.05;
 
 const NICE_FACTORS = [1, 2, 5, 10];
 
-// Read from decimal text: `10 ** -324` is 0, and a step of 0 never widens an axis.
+// Read from decimal text: `5 * 10 ** -6` is `0.0000049999999999999996`.
 function decadeSteps(value: number): number[] {
   const exponent = value.toExponential().split('e')[1];
   return NICE_FACTORS.map((factor) => Number(`${factor}e${exponent}`));
@@ -55,48 +55,54 @@ function snap(value: number): number {
   return Number.isFinite(short) ? short : value;
 }
 
+// ECharts multiplies by pixels over span, which overflows and draws no line below about 1e-305.
+const LEAST_STEP = 1e-300;
+
 /** The step nearest `(high - low) / ticks`, wide enough that no two ticks share a label. */
 function axisStep(low: number, high: number, ticks: number): number {
   const magnitude = Math.max(Math.abs(low), Math.abs(high));
   // One figure in hand: headroom can carry the last tick past the next power of ten.
   const finest = 10 ** (Math.floor(Math.log10(magnitude)) + 2 - TICK_FIGURES);
-  // Halved first: the difference of two finite ends can pass the largest number.
-  const rough = ((high / 2 - low / 2) / ticks) * 2;
-  return niceStep(Math.max(rough, finest, Number.MIN_VALUE));
+  return niceStep(Math.max((high - low) / ticks, finest, LEAST_STEP));
 }
 
 function paddedExtent([min, max]: readonly [number, number]): [number, number] {
   const finite = (value: number) => Math.min(Number.MAX_VALUE, Math.max(-Number.MAX_VALUE, value));
   if (min === max) {
-    const pad = min === 0 ? 1 : Math.max(Math.abs(min) * 0.1, Number.MIN_VALUE);
+    const pad = min === 0 ? 1 : Math.abs(min) * 0.1;
     return [finite(min - pad), finite(max + pad)];
   }
-  return [min, finite(max + (max / 2 - min / 2) * (2 * NICE_HEADROOM))];
+  const high = finite(max + (max - min) * NICE_HEADROOM);
+  return [min, Number.isFinite(high - min) ? high : max];
 }
 
 // Counted in whole steps from zero: adding steps to `min` leaves 5.6e-17 where zero belongs.
 function roundExtent(first: number, last: number, interval: number): NiceAxisExtent | null {
   const min = snap(first * interval);
   const max = snap(last * interval);
-  // The span too: ECharts divides by it to place every point.
   return Number.isFinite(max - min) ? { min, max, interval } : null;
 }
 
-/** Equal steps over the data itself, for ends that no round step reaches with a finite number. */
-function evenExtent(low: number, high: number, intervals: number): NiceAxisExtent | null {
-  const interval = high / intervals - low / intervals;
-  return Number.isFinite(interval) ? { min: low, max: high, interval } : null;
+/** Equal steps over the data itself, for ends that no round step reaches over a finite span. */
+function evenExtent(low: number, high: number, intervals: number): NiceAxisExtent {
+  return { min: low, max: high, interval: (high - low) / intervals };
+}
+
+/** ECharts divides by an axis's span to place a point: past the largest number, none has a place. */
+function hasFiniteSpan(extent: readonly [number, number] | null): extent is [number, number] {
+  return extent !== null && Number.isFinite(extent[1] - extent[0]);
 }
 
 /**
  * `extent` with headroom, widened to about `ticks` round steps and to at least two: an axis
- * aligned to this one can span zero, and no single round step holds both signs.
+ * aligned to this one can span zero, and no single round step holds both signs. Null when there
+ * is no extent or no finite span holds it.
  */
 export function niceExtent(
   extent: readonly [number, number] | null,
   ticks = 3
 ): NiceAxisExtent | null {
-  if (!extent || !Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
+  if (!hasFiniteSpan(extent)) return null;
   const [low, high] = paddedExtent(extent);
   const interval = axisStep(low, high, ticks);
   const first = Math.floor(low / interval);
@@ -109,7 +115,7 @@ export function alignedNiceExtent(
   extent: readonly [number, number] | null,
   intervals: number
 ): NiceAxisExtent | null {
-  if (!extent || !Number.isFinite(extent[0]) || !Number.isFinite(extent[1])) return null;
+  if (!hasFiniteSpan(extent)) return null;
   const [low, high] = paddedExtent(extent);
   let interval = axisStep(low, high, intervals);
   while (Number.isFinite(intervals * interval)) {

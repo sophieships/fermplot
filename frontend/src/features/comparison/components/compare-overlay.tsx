@@ -36,6 +36,7 @@ import {
   overlayMetricDash,
   overlayPickerNote,
 } from '@/features/comparison/lib/compare-overlay-option';
+import { plotLabelWithRange } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';
@@ -246,7 +247,10 @@ export function CompareOverlay({
         ref={plotRef}
         className="mt-1"
         role="img"
-        aria-label={`${plotted.length} metrics for ${countLabel(runCount, member)} on one axis group`}
+        aria-label={plotLabelWithRange(
+          `${plotted.length} metrics for ${countLabel(runCount, member)} on one axis group`,
+          option.yAxis
+        )}
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <EChart

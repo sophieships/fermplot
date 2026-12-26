@@ -4,6 +4,7 @@ import type {
   ScientificSpecV2Input,
 } from '@/lib/api/endpoints/balance-methods';
 import type { ResponseBatch, ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { compareDecimal } from '@/lib/compare-decimal';
 import {
   type AnalysisScale,
   ResponseDecimalSchema,
@@ -18,7 +19,6 @@ import {
   sameBalanceSpec,
 } from './balance-drafts';
 import type { ClosureCatalog } from './closure-drafts';
-import { compareDecimal } from './compare-decimal';
 import type { PreparedBatch } from './design-drafts';
 import {
   buildSpec,

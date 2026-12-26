@@ -281,13 +281,8 @@ export function summaryPlotOption(
         silent: true,
         symbol: 'none',
         lineStyle: { color: theme.mutedForeground, type: 'dashed' },
-        label: { position: 'insideEndTop', color: theme.mutedForeground, formatter: '{b}' },
-        data: model.bounds.map(({ side, declared }) => ({
-          yAxis: Number(declared),
-          name: [`${side} limit`, declared, response.output_unit?.symbol ?? response.balance_unit]
-            .filter(Boolean)
-            .join(' '),
-        })),
+        label: { show: false },
+        data: model.bounds.map(({ declared }) => ({ yAxis: Number(declared) })),
       },
     },
   ];

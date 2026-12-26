@@ -97,29 +97,35 @@ describe('extents at the ends of the number range', () => {
     [0, MAX_VALUE],
     [MAX_VALUE, MAX_VALUE],
     [-MAX_VALUE, -MAX_VALUE],
-    [-MAX_VALUE, MAX_VALUE],
-    [-1e308, 1.7e308],
+    [-1e308, 5e307],
+    [-1e308, 7.9e307],
+    [-MAX_VALUE / 2, MAX_VALUE / 2],
   ];
 
   function expectReadable(axis: NiceAxisExtent | null, [low, high]: [number, number]) {
     const { min, max, interval } = axis!;
     const ticks = axisTicks(axis!);
-    expect([min, max, interval, ...ticks].every(Number.isFinite)).toBe(true);
+    expect([min, max, max - min, interval, ...ticks].every(Number.isFinite)).toBe(true);
+    // A chart also needs its pixels per unit to be a number.
+    expect(4000 / (max - min)).toBeLessThan(Number.POSITIVE_INFINITY);
     expect(min).toBeLessThanOrEqual(low);
     expect(max).toBeGreaterThanOrEqual(high);
     expect(ticks.length).toBeGreaterThanOrEqual(3);
     expect([ticks[0], ticks.at(-1)]).toEqual([min, max]);
     expect(ticks.every((tick, index) => index === 0 || tick > ticks[index - 1])).toBe(true);
-    expect(new Set(ticks.map(formatTickValue)).size).toBe(ticks.length);
+    expect(new Set(ticks.map((value) => formatTickValue(value, interval))).size).toBe(ticks.length);
     return ticks;
   }
 
-  it('keeps the span a finite number where the data allows it', () => {
-    const { min, max } = niceExtent([-1e308, 5e307], 4)!;
-    expect(max - min).toBeLessThan(Number.POSITIVE_INFINITY);
+  it.each([
+    [-1e308, 1e308],
+    [-MAX_VALUE, MAX_VALUE],
+  ])('has no axis for %s to %s, whose span is past the largest number', (low, high) => {
+    expect(niceExtent([low, high])).toBeNull();
+    expect(alignedNiceExtent([low, high], 4)).toBeNull();
   });
 
-  it.each(extents)('covers %p to %p with finite, distinct ticks', (low, high) => {
+  it.each(extents)('covers %s to %s with finite, distinct ticks', (low, high) => {
     expectReadable(niceExtent([low, high], 4), [low, high]);
     for (const intervals of [2, 3, 4, 5, 6]) {
       const ticks = expectReadable(alignedNiceExtent([low, high], intervals), [low, high]);

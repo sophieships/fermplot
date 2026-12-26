@@ -1,6 +1,11 @@
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import {
+  comparisonFormatter,
+  formatMeasurement,
+  formatMeasurementValue,
+} from '@/lib/format-measurement';
 import { formatPValue } from '../lib/effects-display';
+import { blockSpreadComparisons } from '../lib/printed-comparisons';
 
 type FitChecks = EffectsFit['fit_checks'];
 
@@ -27,6 +32,7 @@ const FIT_WARNINGS: Record<Exclude<EffectsFit['warnings'][number], 'blocks_diffe
 
 export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string }) {
   const spread = fit.blocks_differ;
+  const format = comparisonFormatter(blockSpreadComparisons(spread));
   return (
     <div className="space-y-2 text-sm">
       <h4 className="font-medium">Fit checks{fit.scale === 'log' ? ' (log scale)' : ''}</h4>
@@ -67,11 +73,11 @@ export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string 
               Blocks differ by{' '}
               {spread.ratio === null
                 ? formatMeasurement(spread.difference, unit)
-                : `a factor of ${formatMeasurementValue(spread.ratio)}`}{' '}
+                : `a factor of ${format(spread.ratio)}`}{' '}
               (
               {spread.residual_sd_multiple === null
                 ? 'residual SD is zero'
-                : `${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD`}
+                : `${format(spread.residual_sd_multiple)} times the residual SD`}
               )
             </li>
           )}

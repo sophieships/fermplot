@@ -20,7 +20,6 @@ import type {
   PreparedStudy,
 } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
-import { comparisonFormatter } from '@/lib/format-measurement';
 import {
   blockLabel,
   cellDisplay,
@@ -42,7 +41,6 @@ import {
 import type { MatrixSelection } from '../hooks/use-study-results';
 import { designSelectClass } from '../lib/design-utils';
 import { type FactorUnitLabels, factorUnitLabel } from '../lib/factor-unit-label';
-import { limitComparisons } from '../lib/printed-comparisons';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
@@ -52,15 +50,14 @@ type MatrixRun = Omit<PreparedRun, 'cells'> & { cells: MatrixCellData[] };
 
 function MatrixCell({
   cell,
-  threshold,
+  filter,
   completed,
   updated,
   onHistory,
   historyLabel,
 }: {
   cell: MatrixCellData;
-  /** The value this column is filtered against. */
-  threshold: string | null;
+  filter: MatrixValueFilter | null;
   completed: boolean;
   updated?: boolean;
   onHistory?: () => void;
@@ -68,10 +65,7 @@ function MatrixCell({
 }) {
   const historyTrigger = useRef<HTMLButtonElement>(null);
   const openHistory = useRef(false);
-  const display = cellDisplay(
-    cell,
-    comparisonFormatter(limitComparisons([cell.scalar?.value], { lower: threshold }))
-  );
+  const display = cellDisplay(cell, filter);
   const freshness = freshnessDetail(cell);
   return (
     <td className="group max-w-56 px-3 py-2 align-top">
@@ -621,7 +615,6 @@ export function MatrixTable({
   onHistory?: (row: MatrixRun, response: PreparedResponse) => void;
   updatedCells?: ReadonlySet<string>;
 }) {
-  const filter = selection.valueFilter;
   const sections = study.treatment_groups?.length
     ? study.treatment_groups.map((group) => ({
         id: group.id,
@@ -759,11 +752,7 @@ export function MatrixTable({
                     <MatrixCell
                       key={response.id}
                       cell={cell}
-                      threshold={
-                        filter?.kind === 'response' && filter.response_id === response.id
-                          ? filter.value
-                          : null
-                      }
+                      filter={selection.valueFilter}
                       completed={completed}
                       updated={updatedCells?.has(`${row.id}:${response.id}`)}
                       onHistory={onHistory ? () => onHistory(row, response) : undefined}

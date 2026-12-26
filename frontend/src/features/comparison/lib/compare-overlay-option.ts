@@ -42,6 +42,7 @@ import {
   type ChartGapSpan,
   EVENT_BAND_ALPHA,
   GAP_SPAN_ALPHA,
+  unplottableAxis,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatTickValue } from '@/lib/format-measurement';
@@ -299,10 +300,9 @@ function gapMarkArea(
  * Each axis covers its panels' union with headroom, on round steps; the second axis takes
  * as many steps as the first, so its ticks fall on the first axis's gridlines.
  */
-function alignedAxisExtents(axes: readonly CohortPlot[][]): (NiceAxisExtent | null)[] {
-  const unions = axes.map((group) =>
-    numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
-  );
+function alignedAxisExtents(
+  unions: readonly ([number, number] | null)[]
+): (NiceAxisExtent | null)[] {
   const first = niceExtent(unions[0] ?? null, OVERLAY_Y_TICKS);
   return unions.map((union, index) => {
     if (index === 0) return first;
@@ -317,6 +317,10 @@ export function buildCompareOverlayOption(
 ): CompareOverlayOption & { grid: { left: number; right: number } } {
   const { theme } = input;
   const axes = overlayAxisGroup(input.panels);
+  const unions = axes.map((group) =>
+    numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
+  );
+  const yExtents = alignedAxisExtents(unions);
   const labelStyle = {
     color: theme.axis,
     fontFamily: theme.mono,
@@ -345,7 +349,7 @@ export function buildCompareOverlayOption(
               name: `${entry.seriesName} — ${panel.name}`,
               type: 'line',
               yAxisIndex: axisIndex,
-              data: entry.points.map(([hours, value]) => [hours, value]),
+              data: yExtents[axisIndex] ? entry.points.map(([hours, value]) => [hours, value]) : [],
               showSymbol: false,
               symbol: 'circle',
               symbolSize: LINE_SYMBOL_SIZE_PX,
@@ -366,7 +370,7 @@ export function buildCompareOverlayOption(
   // The overlay cannot mark quality on the curve itself, so without these it draws a
   // default read's `suspect` points as ordinary data (`docs/contracts/run-data.md`).
   const markers: ScatterSeriesOption[] = axes.flatMap((group, axisIndex) =>
-    group.flatMap((panel) =>
+    (yExtents[axisIndex] ? group : []).flatMap((panel) =>
       panel.series.flatMap((entry) => {
         const name = `${entry.seriesName} — ${panel.name}`;
         const color = panelSlotColor(entry.slot, theme);
@@ -392,8 +396,7 @@ export function buildCompareOverlayOption(
       ? null
       : axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)));
   const events = overlayEventSeries(input, xDomain, eventMarkers, axisOrigin);
-  const yExtents = alignedAxisExtents(axes);
-  const gutters = yExtents.map((extent) => tickGutterPx(extent, OVERLAY_GUTTER_PX));
+  const gutters = yExtents.map((extent) => tickGutterPx(extent, OVERLAY_GUTTER_PX, theme.mono));
   const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);
 
   return {
@@ -482,11 +485,12 @@ export function buildCompareOverlayOption(
         axisLabel: {
           ...labelStyle,
           showMinLabel: Boolean(extent),
-          formatter: (value: number) => formatTickValue(value),
+          formatter: (value: number) => formatTickValue(value, extent?.interval),
           width: gutters[index] - AXIS_LABEL_MARGIN_PX,
           overflow: 'truncate' as const,
         },
         axisPointer: { show: false },
+        ...(unions[index] && !extent ? unplottableAxis(theme.axis, right) : {}),
       };
     }),
     series: [...series, ...markers, ...(events ? [events] : [])],

@@ -551,6 +551,30 @@ it.each([
     ['×0.6666666666665', '×0.5 to ×0.9', 'Detected', '×1.5'],
   ],
   [
+    'a detected ratio whose rounded reciprocal equals its threshold',
+    'log',
+    {
+      estimate: 0.7999999999999999,
+      low: 0.65,
+      high: 0.98,
+      resolution_threshold: 1.25,
+      resolved: true,
+    },
+    ['×0.7999999999999999', '×0.65 to ×0.98', 'Detected', '×1.25'],
+  ],
+  [
+    'an undetected ratio whose rounded reciprocal equals its threshold',
+    'log',
+    {
+      estimate: 1.2499999999999998,
+      low: 0.98,
+      high: 1.6,
+      resolution_threshold: 1.25,
+      resolved: false,
+    },
+    ['×1.2499999999999998', '×0.98 to ×1.6', 'Not detected', '×1.25'],
+  ],
+  [
     'an interval that covers no change',
     'log',
     {

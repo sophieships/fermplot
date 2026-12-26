@@ -91,6 +91,27 @@ function fixture() {
   return { base, response, runs };
 }
 
+echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
+
+function render(
+  response: Parameters<typeof summaryPlotModel>[0],
+  runs: Parameters<typeof summaryPlotModel>[1]
+) {
+  const model = summaryPlotModel(response, runs, options, theme);
+  const chart = echarts.init(null, undefined, {
+    renderer: 'svg',
+    ssr: true,
+    width: 640,
+    height: 260,
+  });
+  try {
+    chart.setOption(summaryPlotOption(model.panels[0], model, response, options, theme));
+    return chart.renderToSVGString();
+  } finally {
+    chart.dispose();
+  }
+}
+
 describe('Summary plot projection', () => {
   it('renders round numeric ticks on both axes around the data and objective limits', () => {
     const { response, runs } = fixture();
@@ -107,25 +128,12 @@ describe('Summary plot projection', () => {
         ],
       },
     };
-    const model = summaryPlotModel(plotted, runs, options, theme);
-    echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
-    const chart = echarts.init(null, undefined, {
-      renderer: 'svg',
-      ssr: true,
-      width: 640,
-      height: 260,
-    });
-    try {
-      chart.setOption(summaryPlotOption(model.panels[0], model, plotted, options, theme));
-      const svg = chart.renderToSVGString();
-      expect(svg).toContain('>0.01</text>');
-      expect(svg).toContain('>0.05</text>');
-      expect(svg).toContain('>2</text>');
-      expect(svg).toContain('>6</text>');
-      expect(svg).toContain('>Upper limit 4.0625 frozen g/L</text>');
-    } finally {
-      chart.dispose();
-    }
+    const svg = render(plotted, runs);
+    expect(svg).toContain('>0.01</text>');
+    expect(svg).toContain('>0.05</text>');
+    expect(svg).toContain('>2</text>');
+    expect(svg).toContain('>6</text>');
+    expect(svg.match(/stroke-dasharray=/g)).toHaveLength(2);
   });
 
   it('gives every tick its own label when runs differ by less than four figures show', () => {
@@ -143,26 +151,13 @@ describe('Summary plot projection', () => {
         })),
       },
     };
-    const model = summaryPlotModel(plotted, runs, options, theme);
-    echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, SVGRenderer]);
-    const chart = echarts.init(null, undefined, {
-      renderer: 'svg',
-      ssr: true,
-      width: 640,
-      height: 260,
-    });
-    try {
-      chart.setOption(summaryPlotOption(model.panels[0], model, plotted, options, theme));
-      const labels = Array.from(
-        chart.renderToSVGString().matchAll(/<text[^>]*>(1[05][\d.]+)<\/text>/g),
-        ([, label]) => label
-      );
-      expect(labels).toEqual(expect.arrayContaining(['1013', '1013.2', '1013.4', '1013.6']));
-      expect(labels).toEqual(expect.arrayContaining(['1500.1', '1500.2', '1500.3', '1500.4']));
-      expect(new Set(labels).size).toBe(labels.length);
-    } finally {
-      chart.dispose();
-    }
+    const labels = Array.from(
+      render(plotted, runs).matchAll(/<text[^>]*>(1[05][\d.]+)<\/text>/g),
+      ([, label]) => label
+    );
+    expect(labels).toEqual(expect.arrayContaining(['1013', '1013.2', '1013.4', '1013.6']));
+    expect(labels).toEqual(expect.arrayContaining(['1500.1', '1500.2', '1500.3', '1500.4']));
+    expect(new Set(labels).size).toBe(labels.length);
   });
 
   it('prints hover values on the side of a decimal range that the counts put them', () => {

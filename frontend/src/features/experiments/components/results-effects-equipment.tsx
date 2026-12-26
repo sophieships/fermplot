@@ -8,8 +8,8 @@ import type {
   ResponseEffects,
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
+import { compareDecimal } from '@/lib/compare-decimal';
 import { formatMeasurement } from '@/lib/format-measurement';
-import { compareDecimal } from '../lib/compare-decimal';
 import {
   fittedRunsPerUnit,
   predictionTarget,

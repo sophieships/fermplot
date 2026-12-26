@@ -4,12 +4,10 @@ import type {
   EffectsScreeningFit,
   ResponseSummary,
 } from '@/lib/api/endpoints/study-results';
+import { compareDecimal, limitComparisons } from '@/lib/compare-decimal';
 import { comparisonFormatter, type PrintedComparison } from '@/lib/format-measurement';
-import { compareDecimal } from './compare-decimal';
 
 type Value = number | null | undefined;
-type Bound = number | string | null | undefined;
-type Limit = { lower?: Bound; upper?: Bound };
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Forecast = {
   prediction: EffectsPrediction['prediction'] | Candidate['prediction'];
@@ -17,7 +15,7 @@ type Forecast = {
 };
 
 type OrderOptions = {
-  size?: (value: number) => number;
+  order?: (left: number, right: number) => number;
 };
 type Interval = { estimate: number; low: Value; high: Value };
 type Confirmation = NonNullable<EffectsFit['confirmations']>[number];
@@ -29,11 +27,11 @@ const present = (values: readonly Value[]) => values.filter((value) => value != 
 /** Keep values printed together in the order used to compare them. */
 export function orderComparisons(
   values: readonly Value[],
-  { size = (value) => value }: OrderOptions = {}
+  { order = (left, right) => left - right }: OrderOptions = {}
 ): PrintedComparison[] {
-  const ordered = present(values).sort((left, right) => size(left) - size(right));
+  const ordered = present(values).sort(order);
   const steps = (items: readonly number[]) =>
-    ordered.slice(1).map((_, index) => Math.sign(size(items[index + 1]) - size(items[index])));
+    ordered.slice(1).map((_, index) => Math.sign(order(items[index + 1], items[index])));
   const stored = steps(ordered);
   return [
     {
@@ -41,24 +39,6 @@ export function orderComparisons(
       compare: (...printed) => steps(printed).filter((step, i) => step === stored[i]).length,
     },
   ];
-}
-
-/**
- * Declared limits print in full, so only `values` can gain figures. A limit can be decimal text
- * with more figures than a number holds.
- */
-export function limitComparisons(
-  values: readonly Value[],
-  limit: Limit | null | undefined
-): PrintedComparison[] {
-  return [limit?.lower, limit?.upper].flatMap((bound) =>
-    bound == null
-      ? []
-      : present(values).map((value) => ({
-          values: [value],
-          compare: (printed: number) => compareDecimal(String(printed), String(bound)),
-        }))
-  );
 }
 
 /** An estimate inside the interval printed for it. */
@@ -124,6 +104,21 @@ export function equivalenceComparisons({
   ];
 }
 
+const bySize = (left: number, right: number) => Math.abs(left) - Math.abs(right);
+
+/** How far each ratio is from 1. Their exact product decides across 1, where 1 / ratio can round. */
+function byRatioSize(left: number, right: number) {
+  if (left >= 1 && right >= 1) return left - right;
+  if (left < 1 && right < 1) return right - left;
+  const [a, b] = [left, right].map((value) => {
+    const [mantissa, exponent] = value.toExponential().split('e');
+    const [whole, fraction = ''] = mantissa.split('.');
+    return { digits: BigInt(whole + fraction), power: Number(exponent) - fraction.length };
+  });
+  const product = compareDecimal(`${a.digits * b.digits}e${a.power + b.power}`, '1');
+  return left < 1 ? -product : product;
+}
+
 /** An effect, its interval, and the sizes that count as detected and as detectable. */
 export function effectComparisons(
   { estimate, low, high, resolution_threshold, detectable_effect }: EffectsFit['effects'][number],
@@ -133,14 +128,12 @@ export function effectComparisons(
   const thresholds = [resolution_threshold, detectable_effect];
   return [
     ...orderComparisons([estimate, low, high]),
-    ...orderComparisons([estimate, ...thresholds], {
-      size: (value) => (log ? Math.max(value, 1 / value) : Math.abs(value)),
-    }),
+    ...orderComparisons([estimate, ...thresholds], { order: log ? byRatioSize : bySize }),
     ...(log ? limitComparisons([estimate, low, high, ...thresholds], NO_CHANGE) : []),
   ];
 }
 
-/** Every screened effect and its magnitude, against both margins of error. */
+/** Every screened effect and its magnitude, against both margins of error printed beside them. */
 export function screeningComparisons({
   effects,
   me,
@@ -150,11 +143,18 @@ export function screeningComparisons({
   const values = effects.flatMap(({ effect, abs_effect }) => [effect, abs_effect]);
   const log = scale === 'log';
   return [
-    ...[me, sme].flatMap((margin) =>
-      limitComparisons(values, { lower: log ? 1 / margin : -margin, upper: margin })
+    ...[...values, me].flatMap((value) =>
+      [me, sme].flatMap((margin) =>
+        orderComparisons([value, margin], { order: log ? byRatioSize : bySize })
+      )
     ),
-    ...(log ? limitComparisons(values, NO_CHANGE) : []),
+    ...(log ? limitComparisons([...values, me, sme], NO_CHANGE) : []),
   ];
+}
+
+/** Blocks are reported as different only when they differ by more than the residual SD. */
+export function blockSpreadComparisons(spread: EffectsFit['blocks_differ']): PrintedComparison[] {
+  return limitComparisons([spread?.ratio, spread?.residual_sd_multiple], NO_CHANGE);
 }
 
 /** Every run value and statistic of a response declared within a range, against that range. */

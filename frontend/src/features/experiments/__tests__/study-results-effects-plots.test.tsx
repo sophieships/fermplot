@@ -97,6 +97,8 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
   expect(svg.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
   expect(svg.querySelector('path[stroke="green"]')).toBeInTheDocument();
   expect(svg.querySelector('path[stroke="magenta"]')).toBeInTheDocument();
+  expect(panel('Titer').getByText('Margin of error 0.564 g/L')).toBeVisible();
+  expect(panel('Titer').getByText('Simultaneous margin of error 1.352 g/L')).toBeVisible();
   const table = within(panel('Titer').getByRole('table', { name: 'Screening effects' }));
   expect(table.getAllByRole('columnheader').map((column) => column.textContent)).toEqual([
     'Term',
@@ -341,14 +343,14 @@ it('prints an interaction mean inside its interval on hover', () => {
 });
 
 it.each([
-  ['raw', 10.0005, [-10.0006, 10.0004], [10.0006, 10.0004], ['-10.001', '10'], ['10.001', '10']],
+  ['raw', 10.0005, [-10.0006, 10.0004], [10.0006, 10.0004], ['-10.0006', '10'], ['10.0006', '10']],
   [
     'log',
     1.00005,
     [0.99994, 1.00004],
     [1.00006, 1.00004],
     ['×0.9999', '×1.00004'],
-    ['1.0001', '1.00004'],
+    ['1.00006', '1.00004'],
   ],
 ] as const)(
   'prints %s screening effects on their side of the margin of error',
@@ -377,6 +379,10 @@ it.each([
     };
     render(<ScreeningResults fit={fit} />);
     expect(await screen.findByRole('img')).toBeVisible();
+    const sign = scale === 'log' ? '×' : '';
+    expect(screen.getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
+      `Margin of error ${sign}${me}Simultaneous margin of error ${sign}20`
+    );
     for (const [index, verdict] of ['Temperature Yes', 'Feed No'].entries()) {
       const [term, beyond] = verdict.split(' ');
       expect(screen.getByRole('row', { name: `${term} ${texts[index]} ${beyond}` })).toBeVisible();

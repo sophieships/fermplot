@@ -1,5 +1,16 @@
+import type { PrintedComparison } from '@/lib/format-measurement';
+
+type Bound = number | string | null | undefined;
+type Limit = { lower?: Bound; upper?: Bound };
+
+const DECIMAL = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/;
+
+export function isDecimalText(text: string): boolean {
+  return DECIMAL.test(text.trim());
+}
+
 function parseDecimal(text: string) {
-  const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(text.trim());
+  const match = DECIMAL.exec(text.trim());
   if (!match) throw new Error(`Not a decimal: ${text}`);
   const fraction = match[3] ?? match[4] ?? '';
   const written = `${match[2] ?? ''}${fraction}`;
@@ -22,4 +33,24 @@ export function compareDecimal(a: string, b: string): number {
   const [first, second] = [left, right].map(({ digits }) => digits.padEnd(width, '0'));
   if (first === second) return 0;
   return first < second ? -left.sign : left.sign;
+}
+
+/**
+ * Declared limits print in full, so only `values` can gain figures. A limit can be decimal text
+ * with more figures than a number holds.
+ */
+export function limitComparisons(
+  values: readonly (number | null | undefined)[],
+  limit: Limit | null | undefined
+): PrintedComparison[] {
+  return [limit?.lower, limit?.upper].flatMap((bound) =>
+    bound == null
+      ? []
+      : values
+          .filter((value) => value != null)
+          .map((value) => ({
+            values: [value],
+            compare: (printed: number) => compareDecimal(String(printed), String(bound)),
+          }))
+  );
 }

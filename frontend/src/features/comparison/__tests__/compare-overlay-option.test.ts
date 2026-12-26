@@ -106,6 +106,22 @@ function optionFor(
   });
 }
 
+function renderSvg(option: ReturnType<typeof optionFor>): string {
+  echarts.use([CustomChart, GridComponent, LineChart, ScatterChart, SVGRenderer]);
+  const chart = echarts.init(null, undefined, {
+    renderer: 'svg',
+    ssr: true,
+    width: 640,
+    height: 320,
+  });
+  try {
+    chart.setOption(option);
+    return chart.renderToSVGString();
+  } finally {
+    chart.dispose();
+  }
+}
+
 function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
   const series = Array.isArray(option.series) ? option.series : [];
   const events = series.find((entry) => entry.id === '__fermplot_compare_events__');
@@ -547,15 +563,8 @@ describe('buildCompareOverlayOption', () => {
           ? ({ width: 0.6 * Number(/(\d+)px/.exec(font)?.[1]) * text.length } as TextMetrics)
           : measureText(text, font),
     });
-    echarts.use([CustomChart, GridComponent, LineChart, ScatterChart, SVGRenderer]);
-    const chart = echarts.init(null, undefined, {
-      renderer: 'svg',
-      ssr: true,
-      width: 640,
-      height: 320,
-    });
     try {
-      chart.setOption(
+      const svg = renderSvg(
         optionFor(
           [
             panel({ yDomain: [1013.1, 1013.45] }),
@@ -564,10 +573,7 @@ describe('buildCompareOverlayOption', () => {
           theme
         )
       );
-      const texts = Array.from(
-        chart.renderToSVGString().matchAll(/<text[^>]*>([^<]+)<\/text>/g),
-        ([, text]) => text
-      );
+      const texts = Array.from(svg.matchAll(/<text[^>]*>([^<]+)<\/text>/g), ([, text]) => text);
       const left = texts.filter((text) => text.startsWith('1013'));
       const right = texts.filter((text) => text.startsWith('-123456'));
       expect(left).toEqual(['1013.1', '1013.2', '1013.3', '1013.4', '1013.5']);
@@ -575,10 +581,48 @@ describe('buildCompareOverlayOption', () => {
       expect(new Set(right).size).toBe(right.length);
       expect(right).toContain('-123456.4');
     } finally {
-      chart.dispose();
       echarts.setPlatformAPI({ measureText });
     }
   });
+
+  it.each([
+    { high: 7.9e307, redoxAxis: 'left', drawn: [true, true] },
+    { high: 7.9e307, redoxAxis: 'right', drawn: [true, true] },
+    { high: 1e308, redoxAxis: 'left', drawn: [true, false] },
+    { high: 1e308, redoxAxis: 'right', drawn: [true, false] },
+  ])(
+    'draws what fits an axis and says what does not: -1e308 to $high on the $redoxAxis',
+    ({ high, redoxAxis, drawn }) => {
+      const titer = panel();
+      const redox = panel({
+        code: 'orp',
+        name: 'Redox',
+        unit: 'mV',
+        yDomain: [-1e308, high],
+        series: [
+          runSeries({
+            slot: 1,
+            points: [
+              [0, -1e308],
+              [12, high],
+            ],
+            flaggedPoints: [{ hours: 12, value: high, quality: 'suspect' }],
+          }),
+        ],
+      });
+
+      const svg = renderSvg(optionFor(redoxAxis === 'left' ? [redox, titer] : [titer, redox]));
+
+      const hasCurve = (slot: number) =>
+        new RegExp(
+          `<path d="M[\\d.]+ [\\d.]+L[^"]+"[^>]*stroke="${panelSlotColor(slot, TEST_CHART_THEME)}"`
+        ).test(svg);
+      expect([hasCurve(0), hasCurve(1)]).toEqual(drawn);
+      expect(svg.includes('Range too wide to draw')).toBe(!drawn[1]);
+      if (drawn[1]) expect(svg).not.toMatch(/>[-\d.]+(?:…|\.\.\.)<\/text>/);
+      expect(svg).not.toMatch(/NaN|Infinity/);
+    }
+  );
 
   it('names the x axis after the frame and each y axis after its unit', () => {
     const option = optionFor([

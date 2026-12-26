@@ -5,7 +5,7 @@ export function plotExtent(values: number[]) {
   if (!extent) return null;
   const [low, high] = extent;
   const pad = (high - low || Math.abs(low) || 1) * 0.08;
-  return niceExtent([low - pad, high + pad]);
+  return niceExtent([low - pad, high + pad]) ?? niceExtent(extent);
 }
 
 export function coincidentPointOffset(index: number, count: number) {

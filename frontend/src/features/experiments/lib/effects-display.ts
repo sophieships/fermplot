@@ -4,8 +4,8 @@ import type {
   ResponseEffects,
   WithheldReason,
 } from '@/lib/api/endpoints/study-results';
+import { compareDecimal, isDecimalText } from '@/lib/compare-decimal';
 import { formatMeasurementValue } from '@/lib/format-measurement';
-import { compareLevelOrder } from '@/lib/level-order';
 import { humanizeCode } from '@/lib/status';
 
 export const WITHHELD_TEXT: Record<WithheldReason, string> = {
@@ -96,6 +96,19 @@ export function settingFactors(fit: EffectsFit) {
   return fit.setting_factors ?? fit.factors;
 }
 
+// The fitted model breaks ties by Unicode code point, independently of the browser locale.
+function compareLabel(a: string, b: string): number {
+  let offset = 0;
+  for (const character of a) {
+    const other = b.codePointAt(offset);
+    if (other === undefined) return 1;
+    const difference = character.codePointAt(0)! - other;
+    if (difference) return difference;
+    offset += character.length;
+  }
+  return a.length - b.length;
+}
+
 export function factorLevels(fit: EffectsFit, factor: string) {
   const levels = fit.margins.flatMap((margin) =>
     margin.factor === factor && margin.level !== null ? [margin.level] : []
@@ -104,5 +117,8 @@ export function factorLevels(fit: EffectsFit, factor: string) {
   // Excluded factors still define the observed settings for plots and prediction.
   const index = settingFactors(fit).indexOf(factor);
   const planned = new Set(fit.design_points.map((point) => point.levels[index]));
-  return [...planned].sort(compareLevelOrder);
+  const labels = [...planned];
+  return labels.every(isDecimalText)
+    ? labels.sort((a, b) => compareDecimal(a, b) || compareLabel(a, b))
+    : labels.sort(compareLabel);
 }

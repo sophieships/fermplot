@@ -300,7 +300,11 @@ export function halfNormalPlot(
   return {
     title: 'Half-normal plot',
     description: `${vertical} by half-normal quantile, with margin of error and simultaneous margin of error.`,
-    legend: margins.map(({ label, color }) => ({ label, color, symbol: 'line' })),
+    legend: margins.map(({ label, value, color }) => ({
+      label: `${label} ${fit.scale === 'log' ? `×${format(value)}` : format(value, unit)}`,
+      color,
+      symbol: 'line',
+    })),
     option: plotOption(
       axis,
       vertical,

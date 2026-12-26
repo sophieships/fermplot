@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ScalarResponseDefinition as ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { compareDecimal } from '@/lib/compare-decimal';
 import {
   type ScientificSpecV1,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
-import { compareDecimal } from '../lib/compare-decimal';
 import { moveDraft, prepareResponses, responseDraft } from '../lib/response-drafts';
 import { buildSpec, specDraft } from '../lib/response-spec-drafts';
 

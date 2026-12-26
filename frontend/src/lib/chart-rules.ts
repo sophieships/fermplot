@@ -15,6 +15,7 @@
 export const CHART_ANIMATION = false;
 export const GAP_SPAN_ALPHA = 0.08;
 export const EVENT_BAND_ALPHA = 0.06;
+const UNPLOTTABLE_INSET_PX = 12;
 
 export interface ChartGapSpan {
   from: number;
@@ -62,6 +63,42 @@ export function baseValueAxis(): { type: 'value'; scale: true } {
 
 export function baseLogAxis(): { type: 'log'; logBase: 10 } {
   return { type: 'log', logBase: 10 };
+}
+
+const RANGE_NOTICE = 'Range too wide to draw';
+
+type NamedAxis = { name?: string };
+
+export function plotLabelWithRange(
+  label: string,
+  axis: NamedAxis | NamedAxis[] | undefined
+): string {
+  const axes = Array.isArray(axis) ? axis : [axis];
+  const messages = axes.flatMap((entry, index) => {
+    if (entry?.name !== RANGE_NOTICE) return [];
+    if (axes.length === 1) return [RANGE_NOTICE];
+    return [index === 0 ? 'Left axis range too wide to draw' : 'Right axis range too wide to draw'];
+  });
+  return [label, ...messages].join('. ');
+}
+
+/**
+ * Spread last into the value axis when `niceExtent` has none for the data; its series must be
+ * empty too. Drawn by the chart, not laid over it, so an exported image says why it has no curve.
+ */
+export function unplottableAxis(color: string, right = false) {
+  return {
+    min: 0,
+    max: 1,
+    name: RANGE_NOTICE,
+    nameLocation: 'middle' as const,
+    nameRotate: 0,
+    nameGap: -UNPLOTTABLE_INSET_PX,
+    nameTruncate: {},
+    nameTextStyle: { color, fontSize: 12, align: right ? ('right' as const) : ('left' as const) },
+    splitLine: { show: false },
+    axisLabel: { show: false },
+  };
 }
 
 export interface LogSafeSeries {

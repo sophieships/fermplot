@@ -3,9 +3,8 @@ const DEFAULT_COUNT = new Intl.NumberFormat(DEFAULT_LOCALE);
 const BYTE_UNITS = ['KiB', 'MiB', 'GiB'] as const;
 
 export function formatCount(value: number, locale: string = DEFAULT_LOCALE): string {
-  return locale === DEFAULT_LOCALE
-    ? DEFAULT_COUNT.format(value)
-    : new Intl.NumberFormat(locale).format(value);
+  const formatter = locale === DEFAULT_LOCALE ? DEFAULT_COUNT : new Intl.NumberFormat(locale);
+  return formatter.format(value === 0 ? 0 : value);
 }
 
 export function formatFileSize(bytes: number): string {

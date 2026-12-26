@@ -10,9 +10,10 @@ import {
   type MetricPanelInput,
   metricPanelLogOmissions,
   PANEL_WIDTH,
+  panelGutterPx,
   panelSlotColor,
 } from '../metric-panel-option';
-import { PANEL_X_AXIS_BAND_PX } from '../panel-style';
+import { PANEL_CHART_HEIGHT_PX, PANEL_X_AXIS_BAND_PX } from '../panel-style';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {
@@ -401,8 +402,8 @@ describe('buildMetricPanelOption', () => {
     expect(annotationSeries(dark)?.markLine?.lineStyle?.color).toBe(TEST_DARK_CHART_THEME.event);
   });
 
-  it('reserves the gutter and the x band the tick labels and the axis title need', () => {
-    const option = buildMetricPanelOption(input());
+  it('keeps the minimum gutter and the x band on a plot with short tick labels', () => {
+    const option = buildMetricPanelOption(input({ yDomain: [0, 2] }));
 
     expect(option.grid).toMatchObject({
       left: PANEL_Y_GUTTER_PX,
@@ -683,18 +684,17 @@ describe('buildMetricPanelOption', () => {
 
 describe('event kinds', () => {
   it('marks an incident hanging from the top of the plot, with no rule or label', () => {
-    const svg = renderSvg(
-      buildMetricPanelOption(
-        input({
-          xDomain: [0, 48],
-          productionBand: null,
-          events: [
-            { hours: 12, label: 'Induction', kind: 'induction' },
-            { hours: 20, label: 'Antifoam addition', kind: 'antifoam_addition' },
-          ],
-        })
-      )
+    const option = buildMetricPanelOption(
+      input({
+        xDomain: [0, 48],
+        productionBand: null,
+        events: [
+          { hours: 12, label: 'Induction', kind: 'induction' },
+          { hours: 20, label: 'Antifoam addition', kind: 'antifoam_addition' },
+        ],
+      })
     );
+    const svg = renderSvg(option);
     const geometry = eventGeometry(svg);
     const marks = [
       ...svg.matchAll(
@@ -711,7 +711,7 @@ describe('event kinds', () => {
     const [, baseY, , , tipX, tipY] = marks[0];
     expect(baseY).toBeCloseTo(geometry.rules[0].top, 0);
     expect(tipY).toBeGreaterThan(baseY);
-    const plotWidth = PANEL_WIDTH - PANEL_Y_GUTTER_PX - PANEL_RIGHT_PX;
+    const plotWidth = PANEL_WIDTH - option.grid.left - PANEL_RIGHT_PX;
     expect(Math.abs(tipX - geometry.rules[0].x - ((20 - 12) / 48) * plotWidth)).toBeLessThan(1);
   });
 
@@ -1032,5 +1032,56 @@ describe('buildMetricPanelOption — a logarithmic y axis (#803)', () => {
         })
       )
     ).toEqual({ omitted: 3, drawn: 2 });
+  });
+});
+
+describe('buildMetricPanelOption — values at the ends of the number range', () => {
+  const readings = (values: number[]) =>
+    values.map((value, index): [number, number] => [index * 20, value]);
+
+  /** The height of each vertex the curve is drawn through. */
+  function curveHeights(svg: string): number[] {
+    const curve = new RegExp(
+      `<path d="([^"]*)"[^>]*stroke="${panelSlotColor(0, TEST_CHART_THEME)}"`
+    ).exec(svg);
+    return [...(curve?.[1] ?? '').matchAll(/[ML]\S+ ([^ML]+)/g)].map((match) => Number(match[1]));
+  }
+
+  it.each([
+    ['a span only headroom takes past the largest number', [-1e308, 0, 7.9e307]],
+    ['the widest span there is', [-Number.MAX_VALUE / 2, 0, Number.MAX_VALUE / 2]],
+    ['subnormal readings', [0, 2e-322, 4e-322]],
+    ['the smallest step from zero', [0, Number.MIN_VALUE, 0]],
+  ])('draws each reading at its place on the axis: %s', (_, values) => {
+    const option = buildMetricPanelOption(input({ points: readings(values), events: [] }));
+    const { min, max } = option.yAxis as { min: number; max: number };
+    const { top, bottom } = option.grid as { top: number; bottom: number };
+    const plotHeight = PANEL_CHART_HEIGHT_PX - top - bottom;
+
+    const heights = curveHeights(renderSvg(option));
+
+    expect(heights).toHaveLength(values.length);
+    values.forEach((value, index) => {
+      const expected = top + plotHeight * (1 - (value - min) / (max - min));
+      expect(Math.abs(heights[index] - expected)).toBeLessThanOrEqual(1);
+    });
+  });
+
+  it('says why there is no curve when no axis can span the readings', () => {
+    const chart = input({
+      unit: 'g/L',
+      points: readings([-1e308, 0, 1e308]),
+      assayPoints: [{ hours: 10, value: 1e308, quality: 'good' }],
+      flaggedPoints: [{ hours: 0, value: -1e308, quality: 'suspect' }],
+      events: [],
+    });
+
+    const svg = renderSvg(buildMetricPanelOption(chart));
+
+    expect(renderedTexts(svg)).toContain('Range too wide to draw');
+    expect(yTickLabels(svg)).toEqual([]);
+    expect(svg).not.toMatch(new RegExp(`<path d="M[^>]*"${panelSlotColor(0, TEST_CHART_THEME)}"`));
+    expect(svg).not.toMatch(/NaN|Infinity/);
+    expect(panelGutterPx(chart)).toBe(PANEL_Y_GUTTER_PX);
   });
 });

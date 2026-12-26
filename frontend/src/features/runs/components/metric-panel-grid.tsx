@@ -22,6 +22,7 @@ import {
 } from '@/components/charts/metric-panel-option';
 import { eventLabelsAt } from '@/components/charts/run-event-markers';
 import type { ChartGapSpan } from '@/lib/chart-rules';
+import { useChartTheme } from '@/lib/chart-theme';
 import type { SeriesDescriptor } from '@/lib/series-identity';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import type { Quality } from '@/lib/validation/common.schema';
@@ -128,7 +129,11 @@ export function MetricPanelGrid({
     [panels, events, productionBand, xDomain, xMode, clockOriginMs, logMetrics, slotOf]
   );
 
-  const gutterPx = useMemo(() => Math.max(...charts.map(panelGutterPx)), [charts]);
+  const { mono } = useChartTheme();
+  const gutterPx = useMemo(
+    () => Math.max(...charts.map((chart) => panelGutterPx(chart, mono))),
+    [charts, mono]
+  );
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     setPointer({ x: event.clientX, y: event.clientY });

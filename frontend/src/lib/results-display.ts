@@ -1,6 +1,8 @@
 import type { components } from '@/lib/api/generated/openapi';
 import { balanceRoleLabel } from '@/lib/balance-role-labels';
+import { limitComparisons } from '@/lib/compare-decimal';
 import {
+  comparisonFormatter,
   formatMeasurement,
   formatMeasurementBounds,
   type MeasurementFormatter,
@@ -12,6 +14,7 @@ import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.
 import type {
   Freshness,
   FreshnessReason,
+  MatrixValueFilter,
   Outcome,
   PreparedCell,
   PreparedSampleRole,
@@ -313,8 +316,10 @@ export function scalarDisplay(
   };
 }
 
+/** A value in the column that `filter` tests prints on its side of the threshold. */
 export function cellDisplay(
   cell: {
+    response_id: string;
     freshness: PreparedCell['freshness'];
     unavailable_reason?: PreparedCell['unavailable_reason'];
     scalar:
@@ -326,7 +331,7 @@ export function cellDisplay(
       output: { dimensionless: boolean };
     } | null;
   },
-  format?: MeasurementFormatter
+  filter: MatrixValueFilter | null | undefined
 ): CellDisplay {
   if (cell.freshness === 'unavailable')
     return {
@@ -339,6 +344,9 @@ export function cellDisplay(
     };
   if (cell.scalar === null)
     return { outcome: null, text: NO_VALUE, detail: 'no computation has been published' };
+  const threshold =
+    filter?.kind === 'response' && filter.response_id === cell.response_id ? filter.value : null;
+  const format = comparisonFormatter(limitComparisons([cell.scalar.value], { lower: threshold }));
   if ('schema_version' in cell.scalar) return balanceDisplay(cell.scalar, undefined, format);
   return scalarDisplay(
     cell.scalar,

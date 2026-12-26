@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
+import type { EffectsPrediction } from '@/lib/api/endpoints/study-results';
 import { EffectsPredict } from '../components/results-effects-predict';
 import StudyEffectsPanel from '../components/study-effects-panel';
 import { experiment } from './study-results-fixtures';
@@ -363,6 +364,30 @@ it('marks extrapolation when the prediction bounds alone would pass', async () =
   expect(results.getByText(/Outside model support.*5.5 to 8.2 g\/L/)).toBeVisible();
 });
 
+it.each([
+  {
+    levels: ['0.5', '-2', '-9', '0.25', '0.249999999999999999'],
+    ordered: ['-9', '-2', '0.249999999999999999', '0.25', '0.5'],
+  },
+  {
+    levels: ['sample 9', 'sample 10', 'Sample 2', '1.0'],
+    ordered: ['1.0', 'Sample 2', 'sample 10', 'sample 9'],
+  },
+])('orders excluded levels like the fitted margins for $levels', ({ levels, ordered }) => {
+  const [response] = effectsPayload.responses;
+  const fit = structuredClone(response.fit!);
+  fit.setting_factors = fit.factors;
+  fit.factors = ['Temperature'];
+  fit.margins = fit.margins.filter((item) => item.factor !== 'IPTG');
+  fit.design_points = levels.map((level) => ({ ...fit.design_points[0], levels: ['30', level] }));
+  render(<EffectsPredict effects={effectsPayload} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  const select = screen.getByRole('combobox', { name: 'IPTG' });
+  const options = within(select).getAllByRole('option') as HTMLOptionElement[];
+  expect(options.map((option) => option.value).filter(Boolean)).toEqual(ordered);
+});
+
 it('offers every planned level when a categorical factor has no fitted margin', async () => {
   const [response] = effectsPayload.responses;
   const fit = structuredClone(response.fit!);
@@ -424,6 +449,31 @@ it('prints a predicted setting on the side of the declared limit that its verdic
   ).toBeVisible();
 });
 
+type PredictionChange = Partial<Pick<EffectsPrediction, 'limit' | 'blocks_differ'>> & {
+  prediction?: Partial<NonNullable<EffectsPrediction['prediction']>>;
+};
+
+async function predicted({ prediction: forecast, ...result }: PredictionChange) {
+  const { effects, response, fit, prediction } = candidateEffects();
+  fit.candidates = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async () =>
+      Response.json({
+        response_id: response.response_id,
+        inputs_digest: response.inputs_digest,
+        prediction: { ...prediction, runs_per_unit: [1, 1], ...forecast },
+        ...result,
+      })
+    )
+  );
+  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
+    wrapper: testQueryWrapper(),
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Predict' }));
+  return within(await screen.findByRole('status'));
+}
+
 it.each([
   {
     estimate: 10.0004,
@@ -437,32 +487,30 @@ it.each([
     prediction: [10.001, 10.013],
     one_sided: [10.002, 10.012],
   },
-])('nests the bounds printed around $estimate', async (forecast) => {
-  const { effects, response, fit, prediction } = candidateEffects();
-  fit.candidates = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async () =>
-      Response.json({
-        response_id: response.response_id,
-        inputs_digest: response.inputs_digest,
-        prediction: {
-          ...prediction,
-          runs_per_unit: [1, 1],
-          ...forecast,
-        },
-        limit: { lower: null, upper: 11, verdict: 'pass', bounds: forecast.one_sided },
-      })
-    )
-  );
-  render(<EffectsPredict effects={effects} response={response} fit={fit} />, {
-    wrapper: testQueryWrapper(),
+] satisfies NonNullable<PredictionChange['prediction']>[])(
+  'nests the bounds printed around $estimate',
+  async (forecast) => {
+    const results = await predicted({
+      prediction: forecast,
+      limit: { lower: null, upper: 11, verdict: 'pass', bounds: forecast.one_sided },
+    });
+    const { estimate, confidence, prediction: interval, one_sided } = forecast;
+    expect(results.getByText(`Estimate ${estimate} g/L`)).toBeVisible();
+    expect(results.getByText(/^95% confidence/)).toHaveTextContent(
+      `${confidence.join(' to ')} g/L`
+    );
+    expect(results.getByText(/^95% prediction/)).toHaveTextContent(`${interval.join(' to ')} g/L`);
+    expect(results.getByText(/^Pass · < 11 g\/L/)).toHaveTextContent(
+      `${one_sided.join(' to ')} g/L`
+    );
+  }
+);
+
+it('prints a block difference above the residual SD it exceeds', async () => {
+  const results = await predicted({
+    blocks_differ: { difference: null, ratio: 1.00003, residual_sd_multiple: 1.00004 },
   });
-  await userEvent.click(screen.getByRole('button', { name: 'Predict' }));
-  const results = within(await screen.findByRole('status'));
-  const { estimate, confidence, prediction: interval, one_sided } = forecast;
-  expect(results.getByText(`Estimate ${estimate} g/L`)).toBeVisible();
-  expect(results.getByText(/^95% confidence/)).toHaveTextContent(`${confidence.join(' to ')} g/L`);
-  expect(results.getByText(/^95% prediction/)).toHaveTextContent(`${interval.join(' to ')} g/L`);
-  expect(results.getByText(/^Pass · < 11 g\/L/)).toHaveTextContent(`${one_sided.join(' to ')} g/L`);
+  expect(
+    results.getByText('Blocks differ by a factor of 1.00003 (1.00004 times the residual SD)')
+  ).toBeVisible();
 });

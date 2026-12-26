@@ -34,6 +34,18 @@ describe('Effects fit checks', () => {
     expect(panel.getByText(/Curvature detected/)).toBeVisible();
   });
 
+  it('prints a block difference above the residual SD it exceeds', async () => {
+    const effects = structuredClone(effectsPayload);
+    const fit = effects.responses[1].fit!;
+    fit.warnings = ['blocks_differ'];
+    fit.blocks_differ = { difference: null, ratio: 1.00003, residual_sd_multiple: 1.00004 };
+    await renderAt('/', <EffectsView effects={effects} />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+    expect(
+      screen.getByText('Blocks differ by a factor of 1.00003 (1.00004 times the residual SD)')
+    ).toBeVisible();
+  });
+
   it('shows unavailable fit checks with their reasons on the log scale', async () => {
     await renderAt('/', <EffectsView effects={effectsPayload} />);
     await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));

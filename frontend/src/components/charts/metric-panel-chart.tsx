@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { plotLabelWithRange } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
@@ -326,7 +327,10 @@ export function MetricPanel({
         <div
           className="mt-1"
           role="img"
-          aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
+          aria-label={plotLabelWithRange(
+            plotLabel ?? `${chart.metricName} against elapsed hours`,
+            option.yAxis
+          )}
           style={{ height: PANEL_CHART_HEIGHT_PX }}
           // Capture: ECharts' pan handler stops the move event at the canvas while dragging.
           onPointerMoveCapture={trackCursor}

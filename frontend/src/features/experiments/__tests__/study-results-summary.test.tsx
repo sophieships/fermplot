@@ -302,6 +302,12 @@ describe('Descriptive study summary', () => {
       responses: [
         {
           ...response,
+          response: {
+            ...response.response,
+            objective: 'within_range',
+            range_low: '10.0001',
+            range_high: '10.0002',
+          },
           members: response.members.slice(0, 1),
           plot: {
             points: response.members.map((member) => ({
@@ -324,6 +330,9 @@ describe('Descriptive study summary', () => {
     expect(within(plot).getByRole('list', { name: 'Plot legend' })).toHaveTextContent(
       'No recorded value for second factor'
     );
+    const legend = within(plot).getByRole('list', { name: 'Plot legend' });
+    expect(legend).toHaveTextContent('Lower limit 10.0001 frozen g/L');
+    expect(legend).toHaveTextContent('Upper limit 10.0002 frozen g/L');
     await user.click(within(plot).getByText('Plot data · all 2 eligible runs'));
     const data = within(plot).getByRole('region', { name: 'Complete plot data' });
     expect(within(data).getAllByRole('row')).toHaveLength(3);

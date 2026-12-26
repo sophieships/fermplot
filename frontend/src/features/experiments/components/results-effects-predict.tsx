@@ -14,15 +14,11 @@ import {
 } from '@/lib/api/endpoints/study-results';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import {
-  comparisonFormatter,
-  formatMeasurement,
-  formatMeasurementValue,
-} from '@/lib/format-measurement';
+import { comparisonFormatter } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
 import { factorLevels, percent, predictionTarget, settingFactors } from '../lib/effects-display';
-import { predictionComparisons } from '../lib/printed-comparisons';
+import { blockSpreadComparisons, predictionComparisons } from '../lib/printed-comparisons';
 import {
   boundsText,
   EffectsCandidates,
@@ -72,7 +68,10 @@ function PredictionResult({
   const confirmationReason = primary && result.confirmation_reason;
   const unit = response.output_unit?.symbol;
   const unsupported = prediction && outsideSupport(prediction.support);
-  const format = comparisonFormatter(predictionComparisons(result));
+  const format = comparisonFormatter([
+    ...predictionComparisons(result),
+    ...blockSpreadComparisons(spread),
+  ]);
   const target = predictionTarget(prediction?.runs_per_unit);
   return (
     <div className="space-y-1 rounded-md border bg-card p-3">
@@ -113,11 +112,11 @@ function PredictionResult({
         <p>
           Blocks differ by{' '}
           {spread.ratio === null
-            ? formatMeasurement(spread.difference, unit)
-            : `a factor of ${formatMeasurementValue(spread.ratio)}`}
+            ? format(spread.difference, unit)
+            : `a factor of ${format(spread.ratio)}`}
           {spread.residual_sd_multiple === null
             ? ' with zero residual variation'
-            : ` (${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD)`}
+            : ` (${format(spread.residual_sd_multiple)} times the residual SD)`}
         </p>
       )}
     </div>

@@ -30,6 +30,7 @@ import {
   cohortPanelXAxisName,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
+import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
@@ -151,7 +152,11 @@ export function CohortPanelGrid({
   const charts = scales.map((scale, index) =>
     scale === 'log' ? logCharts[index] : linearCharts[index]
   );
-  const linearGutters = useMemo(() => linearCharts.map(panelGutterPx), [linearCharts]);
+  const { mono } = useChartTheme();
+  const linearGutters = useMemo(
+    () => linearCharts.map((chart) => panelGutterPx(chart, mono)),
+    [linearCharts, mono]
+  );
   const groupGutterPx = (coordinateKey: string) =>
     Math.max(
       ...panels.flatMap((panel, index) =>

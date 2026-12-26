@@ -324,7 +324,13 @@ beside a contrast. On the log scale preserve each ratio's position relative to 1
 Compare summary statistics and plotted points with the declared range as decimals. When a
 threshold filters the results matrix, each visible value must remain on its side of that threshold.
 A group can contain nearby settings. If any member exceeds the fitted range, identify the displayed
-setting as representative and the warning as applying to the group.
+setting as representative and the warning as applying to the group. Saved response tables follow
+the same filter rule as the live matrix.
+
+Print both screening margins beside the effects they judge. A reported block difference prints
+above 1 as a ratio and as a multiple of residual SD. A factor outside the fitted model still follows
+the model's level order. Sort decimal labels by value, breaking ties by label. Use text order for
+all labels if any label is nonnumeric.
 
 When residual error is zero, an estimate can count as on a TOST margin although its stored value is
 just inside or outside. Print that stored value in full and state that it is on the margin at recorded

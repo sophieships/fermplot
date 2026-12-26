@@ -18,6 +18,7 @@ import {
   GAP_SPAN_ALPHA,
   isLogDrawable,
   logSafeSeries,
+  unplottableAxis,
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import {
@@ -527,16 +528,18 @@ function logAxisExtent(
   };
 }
 
-function panelYExtent(
+/** The values a linear axis covers; null on a log axis and where nothing is plotted. */
+function linearValueExtent(
   { yScale, yDomain, xDomain }: Pick<MetricPanelInput, 'yScale' | 'yDomain' | 'xDomain'>,
   plotted: readonly MetricPanelSeriesInput[]
 ) {
-  return yScale === 'log' ? null : niceExtent(yDomain ?? plottedValueExtent(plotted, xDomain));
+  return yScale === 'log' ? null : (yDomain ?? plottedValueExtent(plotted, xDomain));
 }
 
 /** The y gutter one panel's tick labels need. A linked group uses its widest on every panel. */
-export function panelGutterPx(input: Omit<MetricPanelInput, 'theme'>): number {
-  return tickGutterPx(panelYExtent(input, metricPanelSeriesInputs(input)), PANEL_Y_GUTTER_PX);
+export function panelGutterPx(input: Omit<MetricPanelInput, 'theme'>, mono = 'monospace'): number {
+  const values = linearValueExtent(input, metricPanelSeriesInputs(input));
+  return tickGutterPx(niceExtent(values), PANEL_Y_GUTTER_PX, mono);
 }
 
 /** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
@@ -546,15 +549,20 @@ export function buildMetricPanelOption(
   const { theme } = input;
   const log = input.yScale === 'log';
   const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
-  const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
+  const drawable = safe ? safe.series : metricPanelSeriesInputs(input);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin =
     clockAxis || input.alignedToEvent
       ? null
       : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
   const annotation = panelAnnotationSeries(input, panelEventMarkers(input), axisOrigin);
-  const yExtent = panelYExtent(input, plotted);
-  const gutter = input.gutterPx ?? tickGutterPx(yExtent, PANEL_Y_GUTTER_PX);
+  const values = linearValueExtent(input, drawable);
+  const yExtent = niceExtent(values);
+  const unplottable = values !== null && yExtent === null;
+  const plotted = unplottable
+    ? drawable.map((entry) => ({ ...entry, points: [], assayPoints: [], flaggedPoints: [] }))
+    : drawable;
+  const gutter = input.gutterPx ?? tickGutterPx(yExtent, PANEL_Y_GUTTER_PX, theme.mono);
 
   const labelStyle = {
     color: theme.axis,
@@ -660,13 +668,14 @@ export function buildMetricPanelOption(
         // A rounded minimum is a tick like any other; a log minimum is a data bound.
         showMinLabel: yExtent !== null,
         formatter: (value: number) =>
-          log ? formatMeasurementValue(value) : formatTickValue(value),
+          log ? formatMeasurementValue(value) : formatTickValue(value, yExtent?.interval),
         // A label wider than the gutter must truncate visibly; clipping at the canvas
         // edge turns it into a different number.
         width: gutter - AXIS_LABEL_MARGIN_PX,
         overflow: 'truncate',
       },
       axisPointer: { show: false },
+      ...(unplottable ? unplottableAxis(theme.axis) : {}),
     },
     series: [
       ...plotted.map((entry) => dimSeries(lineSeries(entry, theme), entry.dimmed)),
