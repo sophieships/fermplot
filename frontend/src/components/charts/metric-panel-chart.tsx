@@ -21,6 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { plotLabelWithRange } from '@/lib/chart-rules';
 import { useChartTheme } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
@@ -28,7 +29,7 @@ import { formatUnitSymbol } from '@/lib/units';
 import { showChartCursor } from './chart-cursor';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { EChart } from './echart';
-import { PANEL_RIGHT_PX, PANEL_Y_GUTTER_PX } from './event-label-placement';
+import { PANEL_RIGHT_PX } from './event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -56,6 +57,8 @@ echarts.use([
 
 export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme'>;
+  /** Apart from `chart`, so a change in one panel's ticks keeps the other panels' chart objects. */
+  gutterPx?: number;
   groupId: string;
   footnote: React.ReactNode;
   /** The linked group's cursor time, drawn on this panel whichever panel the pointer is over. */
@@ -91,6 +94,7 @@ interface SavedZoom {
 /** One metric on one axis, in one card (#568). */
 export function MetricPanel({
   chart,
+  gutterPx,
   groupId,
   footnote,
   cursorHours,
@@ -115,7 +119,10 @@ export function MetricPanel({
   const unit = formatUnitSymbol(chart.unit);
   // Memoised: `echarts-for-react` deep-compares `option` and a differing one costs the
   // zoom, and a rebuilt option never compares equal because its formatters are functions.
-  const option = useMemo(() => buildMetricPanelOption({ ...chart, theme }), [chart, theme]);
+  const option = useMemo(
+    () => buildMetricPanelOption({ ...chart, gutterPx, theme }),
+    [chart, gutterPx, theme]
+  );
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const fade = useCallback(
@@ -205,12 +212,13 @@ export function MetricPanel({
       const box = event.currentTarget.getBoundingClientRect();
       const point = [event.clientX - box.left, event.clientY - box.top];
       const hoursAt = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
-      const visible = [hoursAt(PANEL_Y_GUTTER_PX), hoursAt(box.width - PANEL_RIGHT_PX)] as const;
+      const { left } = option.grid;
+      const visible = [hoursAt(left), hoursAt(box.width - PANEL_RIGHT_PX)] as const;
       const onEvent = eventHoursNear(
         panelEventMarkers(chart),
         point[0],
         (hours) => Number(instance.convertToPixel({ xAxisIndex: 0 }, hours)),
-        (px) => px >= PANEL_Y_GUTTER_PX && px <= box.width - PANEL_RIGHT_PX
+        (px) => px >= left && px <= box.width - PANEL_RIGHT_PX
       );
       cursorRef.current?.(
         instance.containPixel({ gridIndex: 0 }, point)
@@ -218,7 +226,7 @@ export function MetricPanel({
           : null
       );
     },
-    [chart, instance, cursorStops]
+    [chart, option, instance, cursorStops]
   );
 
   // After the chart component applies a rebuilt option, which drops the pointer, and before
@@ -319,7 +327,10 @@ export function MetricPanel({
         <div
           className="mt-1"
           role="img"
-          aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}
+          aria-label={plotLabelWithRange(
+            plotLabel ?? `${chart.metricName} against elapsed hours`,
+            option.yAxis
+          )}
           style={{ height: PANEL_CHART_HEIGHT_PX }}
           // Capture: ECharts' pan handler stops the move event at the canvas while dragging.
           onPointerMoveCapture={trackCursor}
