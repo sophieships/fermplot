@@ -30,11 +30,37 @@ from app.services.effects.fit.predictions import (
     limit_verdict,
 )
 
-__all__ = ["ResponseConstraint", "SettingOptimum", "search_optima", "supports_optimum_search"]
+__all__ = [
+    "ResponseConstraint",
+    "SettingOptimum",
+    "finite_prediction",
+    "search_optima",
+    "supports_optimum_search",
+]
 
 OBJECTIVE_TIE_TOLERANCE = 1e-9
 SETTING_TOLERANCE = 1e-6
 type Setting = Mapping[str, str | float]
+
+
+def finite_prediction(
+    predictor: EffectsPredictor, setting: Setting, block: Level
+) -> SettingPrediction | None:
+    """Return the prediction, or nothing if any of its numbers exceeds the numeric range."""
+    try:
+        with np.errstate(over="raise", invalid="raise"):
+            prediction = predictor.predict(setting, block=block)
+    except (FloatingPointError, OverflowError):
+        return None
+    numbers = (
+        prediction["estimate"],
+        *prediction["confidence"],
+        *prediction["prediction"],
+        *prediction["one_sided"],
+        prediction["support"]["leverage"],
+        prediction["support"]["max_leverage"],
+    )
+    return prediction if all(map(math.isfinite, numbers)) else None
 
 
 @dataclass(frozen=True)
@@ -109,11 +135,8 @@ class ResponseConstraint:
 
     def passes(self, setting: Setting, block: Level) -> bool:
         """Check final support and the strict verdict on the reported scale."""
-        try:
-            prediction = self.predictor.predict(setting, block=block)
-        except OverflowError:
-            return False
-        if prediction["support"]["status"] not in ("tested", "untested"):
+        prediction = finite_prediction(self.predictor, setting, block)
+        if prediction is None or prediction["support"]["status"] not in ("tested", "untested"):
             return False
         verdict = limit_verdict(prediction, lower=self.limit.lower, upper=self.limit.upper)
         return verdict["verdict"] == "pass"
@@ -135,11 +158,13 @@ def _pick(
 ) -> tuple[float, ...]:
     values = sign * (points * (linear + points @ quadratic)).sum(axis=1)
     best = values.min()
-    tied = points[values - best <= OBJECTIVE_TIE_TOLERANCE * max(1, abs(best))]
+    tied = np.flatnonzero(values - best <= OBJECTIVE_TIE_TOLERANCE * max(1, abs(best)))
     for axis in range(points.shape[1]):
-        smallest = tied[:, axis].min()
-        tied = tied[tied[:, axis] <= smallest + SETTING_TOLERANCE]
-    return min(tuple(map(float, point)) for point in tied)
+        coordinates = points[tied, axis]
+        tied = tied[coordinates <= coordinates.min() + SETTING_TOLERANCE]
+    # A solver iterate just inside a fitted endpoint can change a separate limit verdict.
+    winners = points[tied[values[tied] == values[tied].min()]]
+    return min(tuple(map(float, point)) for point in winners)
 
 
 def _search(
@@ -240,10 +265,12 @@ def search_optima(
     objective: ResponseObjective | None,
     limits: Sequence[ResponseConstraint] = (),
     block: Level = None,
-) -> dict[tuple[str, ...], SettingOptimum]:
+) -> dict[tuple[str, ...], SettingOptimum | None]:
     """Search each fitted categorical combination for a supported response optimum.
 
-    Supply only the (block, levels) pairs that contributed to the response fit.
+    Supply only the (block, levels) pairs that contributed to the response fit. A combination
+    without a feasible setting is absent. One whose optimum has a prediction that exceeds the
+    numeric range maps to ``None``.
     """
     if not supports_optimum_search(design, model, objective):
         return {}
@@ -276,7 +303,7 @@ def search_optima(
     )
     quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
     scale = surface_scale(design, fit.beta)
-    optima = {}
+    optima: dict[tuple[str, ...], SettingOptimum | None] = {}
     for category, linear in zip(categories, slopes, strict=True):
         fixed = dict(zip(design.categorical, category, strict=True))
         if design.blocked and block is not None:
@@ -319,7 +346,10 @@ def search_optima(
             else:
                 assert isinstance(coding, EffectsNumericCoding)
                 natural[name] = natural_value(coding, value)
-        prediction = predictor.predict(coded, block=block)
+        prediction = finite_prediction(predictor, coded, block)
+        if prediction is None:
+            optima[category] = None
+            continue
         support = prediction["support"]
         optima[category] = SettingOptimum(
             coded=coded,

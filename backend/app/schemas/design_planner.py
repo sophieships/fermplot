@@ -297,7 +297,7 @@ class PlannerProposal(ResponseModel):
     shared_settings: int
     alternative_phase: PlannerMetrics | None
     alternative_label: str | None
-    algorithm_version: int = 5
+    algorithm_version: int = 6
     efficiency: PlannerEfficiency | None = None
     mixed: MixedMetrics | None = Field(None, exclude_if=lambda value: value is None)
 

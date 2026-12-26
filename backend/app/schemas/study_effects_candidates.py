@@ -100,6 +100,7 @@ class EffectsCandidateRefusal(ClosedStrict):
             "limited_response_not_fitted",
             "no_feasible_setting",
             "prediction_interval_too_wide",
+            "prediction_out_of_bounds",
             "split_plot_candidate_search",
             "exploratory_model",
         ],
@@ -116,6 +117,10 @@ class EffectsCandidateRefusal(ClosedStrict):
     blocks: Annotated[list[str], NotAChoice("Identifies named blocks where the search failed.")] = (
         Field(default_factory=list, exclude_if=lambda value: not value)
     )
+    out_of_bounds_blocks: Annotated[
+        list[str],
+        NotAChoice("Identifies named blocks with an optimum outside the numeric range."),
+    ] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 @choice_bearing()

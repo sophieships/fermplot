@@ -47,6 +47,8 @@ help:
 	@echo "  make ci-scientific-candidate-verify  Check complete candidates for an explicit invocation"
 	@echo "  make ci-scientific-versions BASE_REF=origin/main  Fail when a regression response changed"
 	@echo "                             and neither EVALUATOR_VERSION nor RESOLVER_VERSION moved"
+	@echo "  make ci-support-proof      Compile the Lean proofs and replay production decisions;"
+	@echo "                             needs Lean, not part of ci, CI runs it for changes to its inputs"
 	@echo "  make ci-performance        Run isolated wall-clock budgets on an idle machine"
 	@echo "  make test-synth            Run the synthetic-data generator tests (marker: synth);"
 	@echo "                             not part of ci, run nightly and by a pull request that changes them"
@@ -113,7 +115,7 @@ ci-serial: ci-doc-style lint-fake-db-doubles ci-backend ci-compose ci-conflict-m
 
 BASE_REF ?= origin/main
 ci-changed:
-	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)"; \
+	@targets="$$(python3 scripts/ci_changed.py --base-ref "$(BASE_REF)" --format targets)" || exit; \
 	if [ -z "$$targets" ]; then echo "ci-changed: no lane reads this diff."; exit 0; fi; \
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) $$targets
 

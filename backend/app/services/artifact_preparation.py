@@ -64,11 +64,16 @@ class PreparedArtifact:
 
 
 def input_vector_hash(edges: tuple[dict[str, object], ...], selection: dict[str, Any]) -> str:
-    """Hash ordered edge identities and cells that had no result."""
+    """Hash ordered edge identities, cells that had no result and archived Effects runs."""
     identities = [
         {key: value for key, value in sorted(edge.items()) if value is not None} for edge in edges
     ]
-    return input_vector_digest(identities + selection.get("uncomputed_cells", []))
+    archived = selection.get("archived_run_ids")
+    return input_vector_digest(
+        identities
+        + selection.get("uncomputed_cells", [])
+        + ([{"archived_run_ids": archived}] if archived is not None else [])
+    )
 
 
 def checked_payload(payload: dict[str, object]) -> tuple[dict[str, Any], int]:

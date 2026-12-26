@@ -13,7 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth")
+from backend_import_graph import module_name, source_closure
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth", "support_proof")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
 OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -61,6 +64,7 @@ CONFIG_TESTS = {
     ".repo-gates.toml": "backend/tests/test_review_rules_check.py",
     "docs/run-bundle-pandas.md": "backend/tests/test_run_bundle_pandas.py",
     "infra/alpha/bootstrap-host.sh": "backend/tests/test_alpha_bootstrap_host.py",
+    "verification/support/replay_joint.py": "backend/tests/test_ci_changed.py",
 }
 BACKEND_TEST_INPUTS = {
     *CONFIG_TESTS,
@@ -85,6 +89,7 @@ TESTED_CONTRACTS = (
     "docs/contracts/delegated-credentials.md",
     SCIENTIFIC_SPECIFICATIONS,
 )
+SUPPORT_PROOF = "verification/support/"
 INERT_PREFIXES = (
     ".claude/",
     ".codex/",
@@ -94,6 +99,7 @@ INERT_PREFIXES = (
     "docker/nginx/",
     "infra/",
     "scripts/ops/",
+    SUPPORT_PROOF,
 )
 INERT_NAMES = {
     ".editorconfig",
@@ -120,6 +126,31 @@ DEPENDENCY_FILES = (
     "backend/pyproject.toml",
     "backend/uv.lock",
 )
+# What can change the support proof's result besides the files `selects_support_proof` derives.
+SUPPORT_PROOF_INPUTS = (
+    SUPPORT_PROOF,
+    ".github/actions/toolchain/",
+    "backend/.python-version",
+    *DEPENDENCY_FILES,
+)
+
+
+def selects_support_proof(paths: list[str]) -> bool:
+    """Select the proof on transitive replay inputs or when imports cannot be resolved."""
+    if any(path.startswith(SUPPORT_PROOF_INPUTS) for path in paths):
+        return True
+    changed = {
+        name
+        for path in paths
+        if path.startswith("backend/") and (name := module_name(REPO_ROOT / path))
+    }
+    try:
+        return bool(changed and changed.intersection(source_closure(REPO_ROOT / SUPPORT_PROOF)))
+    except (ImportError, OSError, SyntaxError, ValueError) as error:
+        print(f"Cannot read the support proof's imports; selecting it: {error}", file=sys.stderr)
+        return True
+
+
 # What a scientific-regression case reads besides application code; the code that can
 # change a result is derived from imports (`scientific_modules` in scripts/test_sets.py).
 SCIENTIFIC_CASE_INPUTS = (
@@ -171,6 +202,7 @@ class LaneSelection:
     docstyle: bool = False
     docs_models: bool = False
     synth: bool = False
+    support_proof: bool = False
     docs_prose: bool = False
 
     @classmethod
@@ -182,6 +214,7 @@ class LaneSelection:
             docstyle=True,
             docs_models=True,
             synth=True,
+            support_proof=True,
             docs_prose=True,
         )
 
@@ -195,7 +228,7 @@ class LaneSelection:
         return "\n".join(f"{name}={str(getattr(self, name)).lower()}" for name in LANE_NAMES)
 
     def make_targets(self) -> str:
-        """Render canonical Make targets in full-gate order."""
+        """Render canonical Make targets in full-gate order, without the Lean support proof."""
         targets: list[str] = []
         if self.docs_prose:
             targets.append("ci-doc-style")
@@ -225,6 +258,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
 
     # Checked docs link outside the checked set, so any rename or delete can break a link.
     lanes = LaneSelection(docs_prose=True)
+    if selects_support_proof([path.strip() for path in paths]):
+        lanes.enable("support_proof")
     unknown: list[str] = []
     for raw_path in paths:
         repo_path = PurePosixPath(raw_path.strip())
@@ -479,6 +514,8 @@ def main() -> int:
         print(f"golden_openapi={str(golden_changed).lower()}")
     else:
         print(lanes.make_targets())
+        if lanes.support_proof:
+            print("CI also runs `make ci-support-proof` for this diff; it needs Lean.", file=sys.stderr)
     return 0
 
 

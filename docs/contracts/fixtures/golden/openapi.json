@@ -12241,12 +12241,20 @@
             "title": "Limited Response Ids",
             "type": "array"
           },
+          "out_of_bounds_blocks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Out Of Bounds Blocks",
+            "type": "array"
+          },
           "reason": {
             "enum": [
               "execution_block_required",
               "limited_response_not_fitted",
               "no_feasible_setting",
               "prediction_interval_too_wide",
+              "prediction_out_of_bounds",
               "split_plot_candidate_search",
               "exploratory_model"
             ],
@@ -15646,7 +15654,7 @@
             "type": "string"
           },
           "value": {
-            "maxLength": 80,
+            "maxLength": 383,
             "title": "Value",
             "type": "string"
           }
@@ -25742,7 +25750,7 @@
         "description": "A complete ordered run sheet and the assumptions for its interpretation.",
         "properties": {
           "algorithm_version": {
-            "default": 5,
+            "default": 6,
             "title": "Algorithm Version",
             "type": "integer"
           },

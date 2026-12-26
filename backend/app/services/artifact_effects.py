@@ -22,9 +22,11 @@ from app.services.artifact_preparation import (
     input_vector_hash,
 )
 from app.services.artifact_response_evidence import frozen_cells, prepared_manifest, response_edges
+from app.services.effects.fit import searched_limit_ids
 from app.services.effects.retained import (
     EffectsInputs,
     capture_effects,
+    confirmed_runs,
     fit_effects,
     load_effects_inputs,
 )
@@ -87,17 +89,16 @@ def render_effects_artifact(loaded: LoadedEffectsArtifact) -> ArtifactEvidence:
         model_version=effects.model_version,
         inputs_digest=response.inputs_digest,
     )
-    response_ids = {response.response_id}
-    if isinstance(response.fit, EffectsFit):
-        response_ids.update(
-            limit.response_id for candidate in response.fit.candidates for limit in candidate.limits
-        )
+    limited = searched_limit_ids(response)
+    runs = {
+        **dict.fromkeys(limited, fitted.fitted_runs),
+        response.response_id: fitted.fitted_runs | confirmed_runs(response),
+    }
     pinned = [
         (row, cell)
         for row in study.rows
-        if row.id in fitted.consumed_runs
         for cell in row.cells
-        if cell.response_id in response_ids
+        if row.id in runs.get(cell.response_id, ())
     ]
     cells = frozen_cells(pinned)
     edges = [
@@ -114,14 +115,15 @@ def render_effects_artifact(loaded: LoadedEffectsArtifact) -> ArtifactEvidence:
         *response_edges(study.experiment_id, pinned),
     ]
     manifest = prepared_manifest(
-        study.model_copy(update={"selection": loaded.selection})
-        if not isinstance(response.fit, EffectsFit) or not response.fit.candidates
-        else study,
+        study if limited else study.model_copy(update={"selection": loaded.selection}),
         cells,
     )
     manifest["selection"]["effects_factor_version_ids"] = {
         name: str(key) for name, key in loaded.factor_version_ids(response).items()
     }
+    manifest["selection"]["archived_run_ids"] = sorted(
+        str(row.id) for row in study.rows if row.archived
+    )
     return (
         payload.model_dump(mode="json"),
         edges,

@@ -27,8 +27,10 @@ def insert_convention_version_three(engine):
         """)
 
 
-def add_other_response(study, experiment, *, primary):
+def add_other_response(study, experiment, *, primary, method=None):
     spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
+    if method is not None:
+        spec["calculation"]["method"] = method
     saved = _put_responses(
         study.client,
         experiment,
@@ -47,9 +49,9 @@ def add_other_response(study, experiment, *, primary):
     return _versions(study.client, experiment)["Other response"]["id"]
 
 
-def set_retained_peak(db, run_id, value):
+def set_retained_peak(db, run_id, value, *, hours=1):
     reading = db.scalars(
-        select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+        select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == hours)
     ).one()
     reading.value_numeric = value
     db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = value

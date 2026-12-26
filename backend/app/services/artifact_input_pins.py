@@ -42,6 +42,21 @@ class EffectsRevision:
 
 
 @dataclass(frozen=True)
+class EffectsCohort:
+    """The runs of a captured study and which of them were archived."""
+
+    runs: frozenset[UUID]
+    archived: frozenset[UUID] | None
+
+    @classmethod
+    def captured(cls, runs: Collection[str], archived: Collection[str] | None) -> Self:
+        return cls(
+            frozenset(map(UUID, runs)),
+            None if archived is None else frozenset(map(UUID, archived)),
+        )
+
+
+@dataclass(frozen=True)
 class FrozenEdge:
     """One prepared edge's comparable identity, before any manifest owns it.
 
@@ -59,6 +74,7 @@ class FrozenEdge:
     materialization_id: UUID | None = None
     capture_id: UUID | None = None
     effects: EffectsRevision | None = None
+    cohort: EffectsCohort | None = None
     data_revision: int | None = None
     context_revision: int | None = None
     catalogue_epoch: int | None = None
@@ -76,6 +92,7 @@ def frozen_edge(
     """Return the comparable identity of one prepared edge."""
     conditions = selection.get("run_condition_keys", {})
     run = str(edge.get("run_id"))
+    capture = edge["edge_kind"] == "effects_capture"
     return FrozenEdge(
         edge_kind=edge["edge_kind"],
         run_id=edge.get("run_id"),
@@ -90,7 +107,12 @@ def frozen_edge(
                 payload["model_version"],
                 payload["inputs_digest"],
             )
-            if edge["edge_kind"] == "effects_capture"
+            if capture
+            else None
+        ),
+        cohort=(
+            EffectsCohort.captured(selection["resolved_run_ids"], selection.get("archived_run_ids"))
+            if capture
             else None
         ),
         data_revision=edge.get("data_revision"),
@@ -113,6 +135,16 @@ def condition_pin(
     return (run, keys[run]) if run in keys else None
 
 
+def effects_cohort(
+    edge: ArtifactDependency | FrozenEdge, pins: dict[UUID, EffectsCohort]
+) -> EffectsCohort:
+    """Return the study runs behind an Effects capture edge."""
+    if isinstance(edge, FrozenEdge):
+        assert edge.cohort is not None
+        return edge.cohort
+    return pins[edge.manifest_id]
+
+
 def catalogue_scope_pins(
     edge: ArtifactDependency | FrozenEdge, units: dict[UUID, CatalogueUnits]
 ) -> Iterator[tuple[CatalogueScope, str]]:
@@ -128,11 +160,18 @@ def catalogue_scope_pins(
 
 
 def read_manifest_pins(
-    db: Session, workspace_id: UUID, ids: Collection[UUID]
-) -> tuple[dict[UUID, tuple[Cell, ...]], dict[UUID, ConditionKeys], dict[UUID, CatalogueUnits]]:
-    """Read empty cells, plotted conditions and consumed unit IDs in one batch."""
+    db: Session, workspace_id: UUID, edges: Edges
+) -> tuple[
+    dict[UUID, tuple[Cell, ...]],
+    dict[UUID, ConditionKeys],
+    dict[UUID, CatalogueUnits],
+    dict[UUID, EffectsCohort],
+]:
+    """Read empty cells, plotted conditions, units and Effects cohorts in one batch."""
+    ids = {edge.manifest_id for edge in edges if edge.manifest_id is not None}
+    captures = {edge.manifest_id for edge in edges if edge.edge_kind == "effects_capture"}
     if not ids:
-        return {}, {}, {}
+        return {}, {}, {}, {}
     manifest = ArtifactInputManifest
     rows = db.execute(
         select(
@@ -141,10 +180,15 @@ def read_manifest_pins(
             manifest.selection["uncomputed_cells"],
             manifest.selection["run_condition_keys"],
             manifest.selection["catalogue_units"],
+            manifest.selection["resolved_run_ids"],
+            manifest.selection["archived_run_ids"],
         ).where(manifest.id.in_(ids), manifest.workspace_id == workspace_id)
     )
     uncomputed, conditions, units = {}, {}, {}
-    for manifest_id, kind, cells, keys, unit_ids in rows:
+    cohorts = {}
+    for manifest_id, kind, cells, keys, unit_ids, runs, archived in rows:
+        if manifest_id in captures:
+            cohorts[manifest_id] = EffectsCohort.captured(runs, archived)
         if cells:
             uncomputed[manifest_id] = tuple(
                 (UUID(group["response_id"]), UUID(run_id))
@@ -155,7 +199,7 @@ def read_manifest_pins(
             conditions[manifest_id] = keys
         if unit_ids:
             units[manifest_id] = unit_ids
-    return uncomputed, conditions, units
+    return uncomputed, conditions, units, cohorts
 
 
 def effects_revisions(

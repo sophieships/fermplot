@@ -24,8 +24,9 @@ alone triggers neither fallback.
 
 A change to the golden OpenAPI document runs the operation registry and the gate tests
 that read the schema. Composite action manifests select the action pin check.
-The gate selects tests of the backup path rules for `.gitignore` and tests of the review
-rules for `.repo-gates.toml`.
+The gate selects tests of the backup path rules for `.gitignore`, tests of the review
+rules for `.repo-gates.toml`, and tests of the lane selection for a
+[proof replay driver](support-proof.md#hosted-ci) that they read.
 
 For changes under `scripts/`, the gate selects backend tests that name the file or its
 script directory. For Python files directly under `scripts/`, it also follows imports

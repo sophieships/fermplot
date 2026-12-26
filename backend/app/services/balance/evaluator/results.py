@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
+from math import isfinite
 from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
@@ -93,11 +94,11 @@ class CensoredBounds:
 
     @property
     def display_value(self) -> float | None:
-        """Return the rounded value when both endpoints display alike."""
+        """Return the rounded value when both endpoints display alike and it is a finite number."""
         if self.lower is None or self.upper is None:
             return None
         lower, upper = (_round_for_display(end) for end in (self.lower, self.upper))
-        return lower if lower == upper else None
+        return lower if lower == upper and isfinite(lower) else None
 
 
 def _round_for_display(value: float) -> float:

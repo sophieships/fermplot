@@ -152,7 +152,14 @@ def test_candidate_limit_uses_the_prediction_bounds(study):
 
 
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
-def test_revising_another_responses_limit_captures_the_old_candidate(study):
+@pytest.mark.parametrize(
+    ("constrain", "upper", "verdicts", "reason"),
+    [(False, 6, ["fail"], None), (True, 2, [], "no_feasible_setting")],
+    ids=["candidate", "refusal"],
+)
+def test_revising_another_responses_limit_captures_the_old_search(
+    study, constrain, upper, verdicts, reason
+):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = add_other_response(study, study.experiment_id, primary=False)
 
@@ -160,7 +167,11 @@ def test_revising_another_responses_limit_captures_the_old_candidate(study):
         return _revise(
             study.client,
             study.experiment_id,
-            {**EMPTY, "response_limits": [{"response_id": other, "upper": upper}]},
+            {
+                **EMPTY,
+                "constrain_candidates": constrain,
+                "response_limits": [{"response_id": other, "upper": upper}],
+            },
         )
 
     def read_peak():
@@ -169,17 +180,21 @@ def test_revising_another_responses_limit_captures_the_old_candidate(study):
         [response] = result.json()["responses"]
         return response
 
-    saved = revise(6)
+    def limit_verdicts(fit):
+        return [candidate["limits"][0]["verdict"] for candidate in fit.get("candidates", [])]
+
+    saved = revise(upper)
     assert saved.status_code == 200, saved.text
     refresh_effects_reference(study, "F")
     study.refresh(study.run_ids, "Other response")
 
     before = read_peak()
-    assert before["fit"]["candidates"][0]["limits"][0]["verdict"] == "fail"
+    assert limit_verdicts(before["fit"]) == verdicts
+    assert before["fit"].get("candidate_refusal", {}).get("reason") == reason
     saved = revise(7)
     assert saved.status_code == 200, saved.text
     after = read_peak()
-    assert after["fit"]["candidates"][0]["limits"][0]["verdict"] == "pass"
+    assert limit_verdicts(after["fit"]) == ["pass"]
     assert after["inputs_digest"] != before["inputs_digest"]
 
     revision = study.client.get(study.root + "/analysis-plan").json()["current"]
@@ -189,10 +204,7 @@ def test_revising_another_responses_limit_captures_the_old_candidate(study):
         study.root + f"/effects/captures/{revision['effects_captures'][peak]}"
     )
     assert capture.status_code == 200, capture.text
-    retained = capture.json()["response"]
-    assert retained["inputs_digest"] == before["inputs_digest"]
-    assert retained["fit"]["candidates"][0]["limits"][0]["verdict"] == "fail"
-    assert retained["fit"]["candidates"][0]["limits"][0]["upper"] == 6
+    assert capture.json()["response"] == before
 
 
 @pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)

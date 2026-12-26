@@ -69,9 +69,8 @@ diff files; an omitted or skipped case cannot pass.
 
 ## Selected profile
 
-The authoritative inventory is
-[`profile.json`](../backend/tests/fixtures/scientific_regression/profile.json):
-24 fixture groups and 99 retained response scenarios. Each CSV group imports its
+The [profile](../backend/tests/fixtures/scientific_regression/profile.json) lists
+33 fixture groups and 108 retained response scenarios. Each CSV group imports its
 source once before evaluating its related responses. The profile checks artifact
 hashes before loading. Generator regeneration tests run separately.
 
@@ -88,6 +87,24 @@ hashes before loading. Generator regeneration tests run separately.
 | `edge-censoring` | 1 | 2 | Manual assay limits and their Effects eligibility in an experiment with replicates |
 | `rate-contracts` | 1 | 2 | Three timestamped CSV observations with independent linear and natural-log rate sentinels, retained relation/basis/fit and public readback |
 | `aligned-declared-origin`, `aligned-derived-origin`, `aligned-none-origin` | 3 | 12 | One elapsed-time CSV declared aligned through the public command, once per run origin: every row of the aligned `source_relative` window table and the phase-equals-interval rate |
+| `balance-formation`, `balance-scale`, `balance-fed` | 3 | 3 | Formation with measured volume, volume from mass and density, and a declared feed |
+| `balance-mass-harvest`, `balance-growth`, `balance-bounded-yield` | 3 | 3 | Mass closure, withdrawal-corrected growth and yield with a censored residual |
+| `balance-bounded-specific-rate`, `balance-bounded-mean-specific-rate`, `balance-interior-mean-specific-rate` | 3 | 3 | Fitted and mean per-cell consumption bounds and cancellation of an interior assay |
+
+The balance cases compare the published matrix cell with the stored result.
+In the two bounded rate cases, exposure at 0, 24 and 48 hours is 0, 1.5 and 4.5
+billion cell-days. Consumption in grams is `0, 5 − m, 5 − f`, where the middle
+and final residuals range over `[0, 0.2]` and `[0, 0.1]` grams. One gram per
+billion cell-days equals 1000 pg/cell/day.
+
+The fitted slope is `1000 × (10 + 0.5m − 2.5f) / 10.5` pg/cell/day. Its minimum uses the lowest
+middle residual and highest final residual. The maximum uses the opposite ends.
+The mean for glucose is `1000 × (5 − f) / (4.5 × 180.156)` pmol/cell/day.
+Only the final assay contributes to its bounds.
+
+In `balance-interior-mean-specific-rate`, the final volume is 1.2 L and the final
+concentration is 1 g/L. The middle assay cancels. The result is a single value
+of `1000 × (5 − 1.2) / (4.9 × 180.156)` pmol/cell/day.
 
 `edge-censoring` retains a left-censored first assay with a limit of 1 °C and an
 exact Peak of 3 °C. The Effects read fits that Peak alongside three uncensored

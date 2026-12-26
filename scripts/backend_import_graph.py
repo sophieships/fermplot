@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+from collections.abc import Callable, Iterable
+from functools import cache
 from itertools import pairwise
 from pathlib import Path
 
@@ -64,8 +66,15 @@ def imported_modules(path: Path, tree: ast.AST) -> set[str]:
 
 def closure(graph: dict[str, set[str]], start: str) -> set[str]:
     """Return every module reachable from ``start`` through the import graph."""
+    return transitive_imports([start], lambda name: graph.get(name, ()))
+
+
+def transitive_imports(
+    roots: Iterable[str], read: Callable[[str], Iterable[str]]
+) -> set[str]:
+    """Follow imports and package initializers, reading each reachable module at most once."""
     seen: set[str] = set()
-    stack = [start]
+    stack = list(roots)
     while stack:
         name = stack.pop()
         # `from app.db import bulk` may resolve to a package attribute rather than a
@@ -78,8 +87,26 @@ def closure(graph: dict[str, set[str]], start: str) -> set[str]:
             if candidate in seen:
                 continue
             seen.add(candidate)
-            stack.extend(graph.get(candidate, ()))
+            stack.extend(read(candidate))
     return seen
+
+
+@cache
+def source_closure(driver_dir: Path) -> set[str]:
+    """Find backend modules reachable from all Python drivers in a directory."""
+
+    def imports(path: Path) -> set[str]:
+        return imported_modules(path, ast.parse(path.read_text(), str(path)))
+
+    def dependencies(name: str) -> set[str]:
+        path = BACKEND / name.replace(".", "/")
+        for source in (path / "__init__.py", path.with_suffix(".py")):
+            if source.is_file():
+                return imports(source)
+        return set()
+
+    drivers = driver_dir.glob("*.py")
+    return transitive_imports((name for path in drivers for name in imports(path)), dependencies)
 
 
 def dependents(graph: dict[str, set[str]], target: str) -> set[str]:

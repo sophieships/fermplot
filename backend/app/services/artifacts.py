@@ -65,11 +65,13 @@ from app.services.artifact_input_pins import (
     Cell,
     ConditionKeys,
     Edges,
+    EffectsCohort,
     EffectsRevision,
     FrozenEdge,
     catalogue_scope_pins,
     condition_pin,
     dependency_read,
+    effects_cohort,
     effects_revisions,
     frozen_edge,
     read_edges,
@@ -143,6 +145,7 @@ class InputVector:
     archived_experiments: frozenset[UUID]
     active_effects: dict[UUID, EffectsRevision]
     captured_effects: dict[UUID, EffectsRevision]
+    effects_cohorts: dict[UUID, EffectsCohort]
     active_specs: dict[UUID, ActiveSpec]
     retired_responses: frozenset[UUID]
     archived_citations: frozenset[UUID]
@@ -174,8 +177,8 @@ def read_input_vector(
     Raises:
         InputsChanged: When ``lock=True`` and the catalog epoch changed during the read.
     """
-    uncomputed, condition_pins, catalogue_units = read_manifest_pins(
-        db, workspace_id, _pinned(edges, "manifest_id")
+    uncomputed, condition_pins, catalogue_units, cohorts = read_manifest_pins(
+        db, workspace_id, edges
     )
     condition_runs = {
         edge.run_id
@@ -186,6 +189,12 @@ def read_input_vector(
     }
     empty = [cell for cells in uncomputed.values() for cell in cells]
     runs = _pinned(edges, "run_id", [run_id for _, run_id in empty])
+    members = {
+        run_id
+        for edge in edges
+        if edge.edge_kind == "effects_capture"
+        for run_id in effects_cohort(edge, cohorts).runs
+    }.union(runs)
     experiments = set(_pinned(edges, "experiment_id"))
     if lock and condition_runs:
         homes = db.scalars(
@@ -198,7 +207,7 @@ def read_input_vector(
     citations = _pinned(edges, "materialization_id")
     run_statement = (
         select(Run.id, Run.data_revision, Run.status, Run.experiment_id)
-        .where(Run.id.in_(runs), Run.workspace_id == workspace_id)
+        .where(Run.id.in_(members), Run.workspace_id == workspace_id)
         .order_by(Run.id)
     )
     experiment_statement = (
@@ -210,7 +219,7 @@ def read_input_vector(
         run_statement = run_statement.with_for_update(read=True)
         experiment_statement = experiment_statement.with_for_update(read=True)
     experiment_rows = db.execute(experiment_statement).all() if experiments else []
-    run_rows = db.execute(run_statement).all() if runs else []
+    run_rows = db.execute(run_statement).all() if members else []
     unlocked = {
         run_id
         for run_id, _, _, home in run_rows
@@ -285,6 +294,7 @@ def read_input_vector(
         archived_experiments=frozenset(row[0] for row in experiment_rows if row[2] == "archived"),
         active_effects=active_effects,
         captured_effects=captured_effects,
+        effects_cohorts=cohorts,
         active_specs=active,
         retired_responses=frozenset(retired),
         archived_citations=frozenset(archived_citations),
@@ -384,6 +394,13 @@ def compare_input_vector(
                 and live.model_version != pinned.model_version
             ):
                 reasons.add("method_changed")
+            cohort = effects_cohort(edge, current.effects_cohorts)
+            archived = cohort.runs & current.archived_runs
+            # Without the original pin a restore is indistinguishable from no change.
+            if cohort.archived is not None and archived - cohort.archived:
+                reasons.add("run_archived")
+            if cohort.archived is None or cohort.archived - archived:
+                reasons.add("context_changed")
             if edge.response_id in current.retired_responses:
                 reasons.add("source_removed")
         elif edge.edge_kind == "materialization" and edge.materialization_id in (

@@ -1,11 +1,12 @@
 """Propagate left-censored substrate readings through reactor balances."""
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
-from math import fsum, isfinite
+from fractions import Fraction
+from math import isfinite
 
-from app.schemas.balance_specs import BalanceMethodName, BalanceParameters, SpecificRateParameters
+from app.schemas.balance_specs import BalanceMethodName, BalanceParameters
 from app.services.balance.evaluator.results import (
     BalanceOutcome,
     BalanceReason,
@@ -13,7 +14,6 @@ from app.services.balance.evaluator.results import (
     CensoredAssay,
     CensoredBounds,
 )
-from app.services.balance.evaluator.specific_rates import reduce_specific_rate
 from app.services.balance.kernel import (
     ReactorRecord,
     Refusal,
@@ -47,8 +47,8 @@ def _apply_censoring(
         return base
     if not isfinite(base.value):
         return _nonfinite(base)
-    deltas = []
-    used = []
+    value = Fraction(base.value)
+    changes = []
     for assay in candidates:
         index = bisect_left(times, assay.time_hours)
         variant = Series(
@@ -61,25 +61,29 @@ def _apply_censoring(
         )
         if isinstance(endpoint, Refusal) or endpoint.value is None:
             return endpoint
-        delta = endpoint.value - base.value
-        if not isfinite(delta):
+        if not isfinite(endpoint.value):
             return _nonfinite(base)
-        if delta != 0:
-            deltas.append(delta)
-            used.append(assay)
-    if not used:
+        # A rounded difference can erase a small endpoint on the other side of zero.
+        changes.append((assay, Fraction(endpoint.value) - value))
+    return _bounded(base, value, changes)
+
+
+def _bounded(
+    base: BalanceReduction, value: Fraction, changes: Sequence[tuple[CensoredAssay, Fraction]]
+) -> BalanceReduction:
+    """Return the range the changes span, or the base where every assignment reports its value."""
+    try:
+        lower = float(value + sum(change for _, change in changes if change < 0))
+        upper = float(value + sum(change for _, change in changes if change > 0))
+    except OverflowError:
+        return _nonfinite(base)
+    if lower == upper:
         return base
-    lower = fsum([base.value, *(d for d in deltas if d < 0)])
-    upper = fsum([base.value, *(d for d in deltas if d > 0)])
-    return _bounded(base, CensoredBounds(lower, upper, tuple(used)))
-
-
-def _bounded(base: BalanceReduction, bounds: CensoredBounds) -> BalanceReduction:
     return replace(
         base,
         outcome=BalanceOutcome.BOUNDED,
         value=None,
-        bounds=bounds,
+        bounds=CensoredBounds(lower, upper, tuple(assay for assay, change in changes if change)),
         reason=BalanceReason.RESIDUAL_BELOW_QUANTIFICATION_LIMIT,
     )
 
@@ -145,7 +149,10 @@ def _bounded_yield(
             return result
         if result.value <= 0:
             return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=consumed)
-        return replace(result, value=product / result.value)
+        ratio = product / result.value
+        if not isfinite(ratio):
+            return Refusal(RefusalReason.OUT_OF_RANGE)
+        return replace(result, value=ratio)
     minimum, maximum = result.bounds.lower, result.bounds.upper
     assert minimum is not None and maximum is not None
     if maximum <= 0:
@@ -173,24 +180,4 @@ def reduce_bounded(
     """Reduce a balance with censored inputs while keeping ordinary scalar refusals."""
     if method == "yield:v1":
         return _bounded_yield(record, *span, parameters, assays)
-    if not isinstance(parameters, SpecificRateParameters):
-        return _apply_censoring(record, species, assays, reduce)
-
-    def signed_rate(given: ReactorRecord) -> BalanceReduction | Refusal:
-        return reduce_specific_rate(
-            given,
-            *span,
-            parameters,
-            fitted=method == "specific_rate:v1",
-            require_positive_consumption=False,
-        )
-
-    result = _apply_censoring(record, species, assays, signed_rate)
-    if isinstance(result, Refusal):
-        return result
-    if result.bounds is None:
-        return reduce(record) if result.value is not None else result
-    assert result.bounds.upper is not None
-    if result.bounds.upper <= 0:
-        return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
-    return result
+    return _apply_censoring(record, species, assays, reduce)

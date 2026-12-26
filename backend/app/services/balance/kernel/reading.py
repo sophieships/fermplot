@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from decimal import Decimal
+from fractions import Fraction
 from itertools import accumulate, pairwise
 
 from app.services.balance.kernel.record import (
@@ -51,6 +53,27 @@ def linear(series: Series, time: float) -> float:
         return values[right]
     t_a, t_b, v_a, v_b = times[right - 1], times[right], values[right - 1], values[right]
     return v_a + (v_b - v_a) * (time - t_a) / (t_b - t_a)
+
+
+def exact(value: float | Fraction) -> Fraction:
+    """Return a number as the shortest decimal that it is stored for.
+
+    The doubles stored for 1.25 and 0.8 do not multiply to 1, but the readings do.
+    """
+    return value if isinstance(value, Fraction) else Fraction(Decimal(repr(float(value))))
+
+
+def exact_linear(
+    times: Sequence[float], values: Sequence[float | Fraction], time: float
+) -> Fraction:
+    """Return the interpolation that ``linear`` rounds, as an exact ratio."""
+    right = bisect_left(times, time)
+    if times[right] == time:
+        return exact(values[right])
+    t_a, t_b, v_a, v_b = map(
+        exact, (times[right - 1], times[right], values[right - 1], values[right])
+    )
+    return v_a + (v_b - v_a) * (exact(time) - t_a) / (t_b - t_a)
 
 
 def used(series: Series, time: float) -> tuple[int, ...]:
@@ -113,16 +136,21 @@ def shared_times(clocks: Iterable[Sequence[float]]) -> list[float]:
     return sorted(set.intersection(*observed)) if observed else []
 
 
-def simpson(times: Sequence[float], counter: Series, rate: Callable[[float], float]) -> float:
-    """Return the integral of ``rate`` over a counter linear between consecutive times.
+def simpson_steps(
+    times: Sequence[float], counter: Series, rate: Callable[[float], float]
+) -> Iterator[float]:
+    """Yield the integral of ``rate`` over a counter linear between each two consecutive times.
 
     It is exact where the rate is a quadratic between consecutive times.
     """
     counted = [linear(counter, time) for time in times]
-    return math.fsum(
-        (c_b - c_a) / 6 * (rate(t_a) + 4 * rate((t_a + t_b) / 2) + rate(t_b))
-        for (t_a, c_a), (t_b, c_b) in pairwise(zip(times, counted, strict=True))
-    )
+    for (t_a, c_a), (t_b, c_b) in pairwise(zip(times, counted, strict=True)):
+        yield (c_b - c_a) / 6 * (rate(t_a) + 4 * rate((t_a + t_b) / 2) + rate(t_b))
+
+
+def simpson(times: Sequence[float], counter: Series, rate: Callable[[float], float]) -> float:
+    """Return the integral of ``rate`` over a counter linear between consecutive times."""
+    return math.fsum(simpson_steps(times, counter, rate))
 
 
 def _mean_linear_ratio(start: tuple[float, float], end: tuple[float, float]) -> float:

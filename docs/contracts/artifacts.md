@@ -76,7 +76,7 @@ All new digests use `ARTIFACT_V1` (`artifact-canonical-json-1` in `backend/app/c
 
 Freshness reports three independent axes computed from dependency edges without scanning observation tables:
 
-- **`data_state`** (`fresh`, `stale`, `unavailable`): compares frozen edges against current `runs.data_revision`, `experiments.context_revision`, response results, cited artifacts, and plotted metric catalog scopes.
+- **`data_state`** (`fresh`, `stale`, `unavailable`): compares frozen edges against current `runs.data_revision`, archived runs, `experiments.context_revision`, response results, cited artifacts, and plotted metric catalog scopes.
 - **`definition_state`** (`current`, `newer`): compares the pinned version against the artifact's head version.
 - **`evidence_state`** (`current`, `newer`): compares the pinned materialization against the artifact's head materialization.
 
@@ -88,6 +88,37 @@ Either a factor stratum or a whole-plot label on an active treatment or control 
 outside validation selects the split-plot version, even if the design is incomplete.
 A design refusal without an input digest precedes model evaluation and can reuse its
 first capture across model versions.
+
+An Effects artifact pins the results that its input digest covers:
+
+- The saved response's cell on every fitted run and every confirmation run it compares.
+- Every limited response's cell on the fitted runs when a [candidate search](study-effects.md#response-surfaces-predictions-and-confirmation-runs)
+  reports limit verdicts or refuses under `constrain_candidates`. The limited response's
+  confirmation results cannot change the search, so they are not pinned.
+
+Each pinned cell records its result or the absence of one, so a first or replacement result
+gives `result_changed`. This includes a limited response whose fit is refused or withheld,
+because a later result can make a setting feasible. If a pinned limited cell is already
+stale, the saved refusal is stale too. A fit that never searches pins only its own response.
+Examples are a full quadratic with only categorical factors and an `exploratory_model`
+refusal, which lists limited responses for manual checks.
+
+The manifest also pins which home runs were archived at capture. The outcome excludes and
+counts those runs, so the pin covers the whole study and not only the fitted runs. Archiving
+another run gives `run_archived`. Restoring a pinned one gives `context_changed`. Either makes
+the evidence stale and not unavailable, because a refresh can fit the runs that remain. A
+reference run is outside the study, so archiving it changes nothing.
+
+Reads, board and report status and the publication fence all apply this comparison. The fence
+locks the study's runs, so a run archived or restored after preparation refuses the save. A
+manifest without an archive pin cannot rule out a restoration. It stays stale with
+`context_changed` until refresh, even for a refusal without a model digest. A saved empty
+archive list distinguishes a verified active cohort from that missing pin.
+
+The digest and result pins above start with independent model version 40 and split-plot
+version 38. Refusals saved under earlier independent versions lack the limited response
+pins. The version difference makes earlier outcomes stale with `method_changed`, and refresh
+saves the complete pins.
 
 Review reports the change alongside the current outcome. Refresh saves the new outcome
 separately. The original capture, saved payload and published editions keep their original
