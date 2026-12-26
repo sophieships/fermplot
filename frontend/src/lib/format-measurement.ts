@@ -33,20 +33,18 @@ function formatNumber(
   if (value == null || !Number.isFinite(value)) return NO_VALUE;
   if (value === 0) return '0';
 
+  const digits = value.toPrecision(precision);
+  // Rounding the largest finite values up to four figures can produce infinity.
+  const rounded = Number.isFinite(Number(digits)) ? Number(digits) : value;
   const magnitude = Math.abs(value);
+  // The sixteen figures of 9.94e-7 are 9.939999999999999e-7, which reads as less than it. Only the
+  // shortest text of the rounded number has the order that comparing numbers finds.
   if (magnitude < DECIMAL_MIN || magnitude >= DECIMAL_MAX) {
-    // Without an argument the digits are the fewest that read back as `value`.
-    const digits = precision < ROUND_TRIP_FIGURES ? precision - 1 : undefined;
-    const rounded = value.toExponential(digits);
-    // Rounding the largest finite values up to four figures can produce infinity.
-    const [mantissa, exponent] = (
-      Number.isFinite(Number(rounded)) ? rounded : value.toExponential()
-    ).split('e');
+    const [mantissa, exponent] = rounded.toExponential().split('e');
     return `${trimMantissa(mantissa)}${trimExponent(exponent)}`;
   }
-
-  const rounded = value.toPrecision(precision);
-  return padDecimal && !rounded.includes('e') ? rounded : String(Number(rounded));
+  const padded = padDecimal && precision <= NOISE_FREE_FIGURES && !digits.includes('e');
+  return padded ? digits : String(rounded);
 }
 
 export function formatMeasurementValue(value: number | null | undefined): string {
@@ -131,16 +129,41 @@ export function formatMeasurement(
 }
 
 /** Numbers a reader compares and the result that must survive printing. */
-interface PrintedComparison {
+export interface PrintedComparison {
   values: readonly number[];
   compare: (...values: number[]) => number;
+  /** The result decided on unrounded values, which `values` can fail to reproduce. */
+  decided?: number;
 }
 
-/** Keep values printed together in the same order as the original measurements. */
-export function orderComparisons(values: readonly number[]): PrintedComparison[] {
-  const ordered = [...values].sort((a, b) => a - b);
+/** Whether the printed numbers compare as the stored ones do, or as already decided. */
+export function printsComparison(
+  print: (value: number) => string,
+  { values, compare, decided = compare(...values) }: PrintedComparison
+): boolean {
+  return compare(...values.map((value) => Number(print(value)))) === decided;
+}
+
+function isPrintable(comparison: PrintedComparison): boolean {
+  if (comparison.decided === undefined) return true;
+  for (let precision = SIGNIFICANT_FIGURES; precision <= ROUND_TRIP_FIGURES; precision += 1) {
+    if (printsComparison((value) => formatNumber(value, precision), comparison)) return true;
+  }
+  return false;
+}
+
+type OrderOptions = {
+  order?: (left: number, right: number) => number;
+};
+
+/** Keep values printed together in the order used to compare them. */
+export function orderComparisons(
+  values: readonly (number | null | undefined)[],
+  { order = (left, right) => left - right }: OrderOptions = {}
+): PrintedComparison[] {
+  const ordered = values.filter((value) => value != null).sort(order);
   const steps = (items: readonly number[]) =>
-    ordered.slice(1).map((_, index) => Math.sign(items[index + 1] - items[index]));
+    ordered.slice(1).map((_, index) => Math.sign(order(items[index + 1], items[index])));
   const stored = steps(ordered);
   return [
     {
@@ -152,7 +175,8 @@ export function orderComparisons(values: readonly number[]): PrintedComparison[]
 
 /**
  * `ordinary` text with figures added only where rounding would change a comparison. The last
- * resort is the shortest text that reads back as the stored value, which always agrees.
+ * resort is the shortest text that reads back as the stored value. A decision that no precision
+ * can show adds no figures; `printsComparison` finds it.
  */
 export function comparisonFormatter(
   comparisons: readonly PrintedComparison[],
@@ -163,14 +187,15 @@ export function comparisonFormatter(
     const precision = value == null ? undefined : figures.get(value);
     return precision === undefined ? ordinary(value) : formatNumber(value, precision);
   };
-  const contradicted = ({ values, compare }: PrintedComparison) =>
-    values.some((value) => (figures.get(value) ?? 0) < ROUND_TRIP_FIGURES) &&
-    compare(...values.map((value) => Number(print(value)))) !== compare(...values);
+  const contradicted = (comparison: PrintedComparison) =>
+    comparison.values.some((value) => (figures.get(value) ?? 0) < ROUND_TRIP_FIGURES) &&
+    !printsComparison(print, comparison);
+  const printable = comparisons.filter(isPrintable);
 
   let settled = false;
   while (!settled) {
     settled = true;
-    for (const comparison of comparisons) {
+    for (const comparison of printable) {
       while (contradicted(comparison)) {
         settled = false;
         const current = comparison.values.map(
@@ -186,6 +211,8 @@ export function comparisonFormatter(
   }
   return (value: number | null | undefined, unit?: string | null) => withUnit(print(value), unit);
 }
+
+export type MeasurementFormatter = ReturnType<typeof comparisonFormatter>;
 
 export function formatElapsedHours(hours: number | null | undefined, decimals = 1): string {
   if (hours == null || !Number.isFinite(hours)) return NO_VALUE;
