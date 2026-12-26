@@ -5,12 +5,7 @@ import { comparisonFormatter } from '@/lib/format-measurement';
 import { equivalenceMargin, equivalenceTargetKey } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 import { formatPValue, percent, responseStatus } from '../lib/effects-display';
-import {
-  decisionNote,
-  equivalenceComparisons,
-  equivalenceDecisions,
-  onMargin,
-} from '../lib/printed-comparisons';
+import { equivalenceComparisons, insideMargin, onMargin } from '../lib/printed-comparisons';
 import { boundsText } from './results-effects-candidate';
 
 type Equivalence = EffectsFit['equivalence'][number];
@@ -31,11 +26,11 @@ function verdict(entry: Equivalence, testLevel: number) {
   const equivalent = result.verdict === 'equivalent';
   const label = equivalent ? 'Equivalent' : 'Not shown equivalent';
   if (onMargin(result)) return `${label} · On the margin at recorded precision`;
-  const format = comparisonFormatter(equivalenceComparisons(entry));
-  const note = decisionNote(format, equivalenceDecisions(entry));
-  const pAgrees = equivalent ? result.p_value < testLevel : result.p_value >= testLevel;
-  if (note || pAgrees) return label + note;
-  return `${label} · The interval ${equivalent ? 'is' : 'must be'} strictly inside the margin.`;
+  const rounded = insideMargin(entry) !== equivalent;
+  const pAgrees = result.p_value < testLevel === equivalent;
+  if (!rounded && pAgrees) return label;
+  const interval = rounded ? 'Before rounding, the TOST interval' : 'The TOST interval';
+  return `${label} · ${interval} is ${equivalent ? '' : 'not '}strictly inside the margin.`;
 }
 
 function Declaration({ afterResults }: { afterResults: boolean }) {
@@ -212,7 +207,7 @@ export function EquivalenceResults({ fit, unit }: { fit: EffectsFit; unit?: stri
                     </div>
                     <div>
                       <dt className="text-muted-foreground text-xs">
-                        {percent(result.interval_level)} interval
+                        {percent(result.interval_level)} TOST interval
                       </dt>
                       <dd>{boundsText([result.low, result.high], scaleUnit, format)}</dd>
                     </div>

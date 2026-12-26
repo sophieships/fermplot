@@ -95,7 +95,7 @@ it('shows the declared margin, TOST interval, and verdict for each target', asyn
     'Not assessed — no equivalence margin declared'
   );
   const equivalent = within(panel.getByText('Temperature 37 vs 30').closest('li')!);
-  expect(equivalent.getByText('90% interval')).toBeVisible();
+  expect(equivalent.getByText('90% TOST interval')).toBeVisible();
   expect(equivalent.getByText('-0.1 to 0.48 g/L')).toBeVisible();
   expect(equivalent.getByText('-0.4 to 0.5 g/L')).toBeVisible();
   expect(equivalent.getByText('Equivalent')).toBeVisible();
@@ -164,6 +164,20 @@ it('shows the declared ratio and timing when the control comparison is reversed'
   const target = within(panel.getByText('Temperature 37 vs 30').closest('li')!);
   expect(target.getByText('0.95 to 1.06×')).toBeVisible();
   expect(target.getByText('0.99 to 1.077 ×')).toBeVisible();
+});
+
+it('names the TOST interval beside the interval of a comparison', async () => {
+  const effects = declaredEffects();
+  const log = effects.responses[1].fit!;
+  log.equivalence[0].target.ratio_high = 2.76;
+  Object.assign(log.equivalence[0].result!, { high: 2.7599999999999993, p_value: 0.049 });
+  await renderAt('/', <EffectsView effects={effects} />);
+  await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
+  const table = within(screen.getByRole('region', { name: 'Effects for Titer (log)' }));
+  expect(table.getByRole('columnheader', { name: '95% interval' })).toBeVisible();
+  expect(table.getByRole('row', { name: /^Temperature/ })).toHaveTextContent(
+    'Not shown equivalent · Before rounding, the TOST interval is not strictly inside the margin.'
+  );
 });
 
 it('compares like directions across responses and separates missing margins from unavailable contrasts', async () => {

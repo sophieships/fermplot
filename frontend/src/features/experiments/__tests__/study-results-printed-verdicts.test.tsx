@@ -447,7 +447,7 @@ it.each<
       '0.4 g/L',
       '0.3 to 0.5 g/L',
       '0.04999999999999999',
-      'Not shown equivalent · The interval must be strictly inside the margin.',
+      'Not shown equivalent · The TOST interval is not strictly inside the margin.',
     ],
   ],
   [
@@ -483,7 +483,7 @@ it.each<
     ],
   ],
   [
-    'whose upper log reaches a ratio margin',
+    'whose log leaves a ratio margin at its upper end',
     'log',
     [0.5, 2.76],
     {
@@ -493,10 +493,15 @@ it.each<
       p_value: 0.05000000000000001,
       verdict: 'not_shown_equivalent',
     },
-    ['2.4 ×', '2.087 to 2.76 ×', '0.05000000000000001', 'Not shown equivalent'],
+    [
+      '2.4 ×',
+      '2.087 to 2.759999999999999 ×',
+      '0.05000000000000001',
+      'Not shown equivalent · Before rounding, the TOST interval is not strictly inside the margin.',
+    ],
   ],
   [
-    'whose lower log reaches a ratio margin at a p-value below the test level',
+    'whose log leaves a ratio margin at a p-value below the test level',
     'log',
     [0.12, 3],
     {
@@ -508,23 +513,28 @@ it.each<
     },
     [
       '0.14 ×',
-      '0.12 to 0.1633 ×',
+      '0.12000000000000001 to 0.1633 ×',
       '0.04999999999999999',
-      'Not shown equivalent · The interval must be strictly inside the margin.',
+      'Not shown equivalent · Before rounding, the TOST interval is not strictly inside the margin.',
     ],
   ],
   [
-    'on one ratio margin and just clear of the other',
+    'whose log leaves a ratio margin at an end its ratios cannot name',
     'log',
-    [0.8, 2.76],
+    [0.12, 1.01],
     {
-      estimate: 1.486,
-      low: 0.80003,
-      high: 2.7599999999999993,
+      estimate: 0.348,
+      low: 0.12000000000000001,
+      high: 1.0099999999999998,
       p_value: 0.05,
       verdict: 'not_shown_equivalent',
     },
-    ['1.486 ×', '0.80003 to 2.76 ×', '0.0500', 'Not shown equivalent'],
+    [
+      '0.348 ×',
+      '0.12000000000000001 to 1.0099999999999998 ×',
+      '0.0500',
+      'Not shown equivalent · Before rounding, the TOST interval is not strictly inside the margin.',
+    ],
   ],
   [
     'one step inside a ratio margin',
@@ -540,24 +550,6 @@ it.each<
     ['2.4 ×', '2.087 to 2.759999999999999 ×', '0.04999999999999999', 'Equivalent'],
   ],
   [
-    'whose ratio cannot show the margin its log reaches',
-    'log',
-    [0.6666666666666666, 1.5],
-    {
-      estimate: 0.8,
-      low: 0.6666666666666667,
-      high: 0.96,
-      p_value: 0.04999999999999999,
-      verdict: 'not_shown_equivalent',
-    },
-    [
-      '0.8 ×',
-      '0.6667 to 0.96 ×',
-      '0.04999999999999999',
-      'Not shown equivalent · Decided before rounding',
-    ],
-  ],
-  [
     'one step inside a raw margin at the test level',
     'raw',
     [-0.5, 0.5],
@@ -566,7 +558,7 @@ it.each<
       '0.4 g/L',
       '0.3 to 0.4999999999999999 g/L',
       '0.0500',
-      'Equivalent · The interval is strictly inside the margin.',
+      'Equivalent · The TOST interval is strictly inside the margin.',
     ],
   ],
   [

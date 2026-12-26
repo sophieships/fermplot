@@ -345,6 +345,12 @@ When residual error is zero, an estimate can count as on a TOST margin although 
 just inside or outside. Print that stored value in full and state that it is on the margin at recorded
 precision. An interval of no width with p = 0.5 identifies this contact.
 
+Print both ends of a TOST interval on their stored side of the margin. A ratio verdict also requires
+the logarithms to be inside, and the result does not record which end failed. When both printed ends
+are inside but the verdict is negative, state that the TOST interval is not strictly inside before
+rounding. Do not name an end. Keep the notes on the margin of error and the simultaneous margin of
+error separate, in the table and on the plot.
+
 ## Refusals and scope exclusions
 
 Model refusal precedence: `analysis_plan_missing`, `replicate_group_inconsistent`, `factor_units_differ`, `no_factors`, `undeclared_replicates`, `model_factor_unavailable`, `split_plot_requires_all_factors`, `interaction_not_estimable`, `non_finite_response`, `non_positive_response`, `single_level_factor`, `empty_cell`, `no_residual_degrees_of_freedom`, `rank_deficient`, `omitted_factor_confounded`, `comparison_family_too_large`.

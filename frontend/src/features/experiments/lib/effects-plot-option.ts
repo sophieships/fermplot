@@ -17,11 +17,10 @@ import { formatUnitSymbol } from '@/lib/units';
 import { factorLevels, settingFactors } from './effects-display';
 import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
 import {
-  decisionNote,
   intervalFormatter,
   orderComparisons,
   screeningComparisons,
-  screeningDecisions,
+  screeningNotes,
 } from './printed-comparisons';
 
 const PREDICTED = 'Predicted, not run';
@@ -304,11 +303,12 @@ export function halfNormalPlot(
     tooltip: {
       formatter: (params) => {
         const effect = fit.effects[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
-        const note = decisionNote(format, screeningDecisions(effect, fit));
+        const notes = screeningNotes(format, effect, fit);
         return tooltip([
           effect.term,
           `${vertical}: ${format(effect.abs_effect)}`,
-          ...(note ? [`Beyond margin of error: ${effect.beyond_me ? 'Yes' : 'No'}${note}`] : []),
+          ...(notes.me ? [`Beyond margin of error: ${notes.me}`] : []),
+          ...(notes.sme ? [`Beyond simultaneous margin of error: ${notes.sme}`] : []),
         ]);
       },
     },

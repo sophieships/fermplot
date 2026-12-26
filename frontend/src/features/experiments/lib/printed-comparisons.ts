@@ -94,40 +94,34 @@ export function onMargin({ low, high, p_value }: NonNullable<Equivalence['result
   return low === high && p_value === 0.5;
 }
 
+const marginBounds = ({ low, high, ratio_low, ratio_high }: Equivalence['target']) => ({
+  lower: ratio_low ?? low,
+  upper: ratio_high ?? high,
+});
+
 /**
- * Whether a ratio interval is inside its margin. Its logs must be inside too, and an end can round
- * across its bound without them. A raw verdict compares the stored ends.
+ * Whether the reported TOST interval is strictly inside its margin. The logs of a ratio must be
+ * inside too, and the result does not say which end failed, so a negative verdict can stand beside
+ * two ends that are inside.
  */
-export function equivalenceDecisions({ target, result }: Equivalence): PrintedComparison[] {
-  const { ratio_low, ratio_high } = target;
-  if (!result || onMargin(result) || ratio_low == null || ratio_high == null) return [];
-  return [
-    {
-      values: [result.low, result.high],
-      compare: (low, high) => Number(ratio_low < low && high < ratio_high),
-      decided: Number(result.verdict === 'equivalent'),
-    },
-  ];
+export function insideMargin({ target, result }: Equivalence): boolean {
+  const { lower, upper } = marginBounds(target);
+  return (
+    result != null && lower != null && upper != null && lower < result.low && result.high < upper
+  );
 }
 
 export function equivalenceComparisons({ target, result }: Equivalence): PrintedComparison[] {
   if (!result) return [];
   const { estimate, low, high } = result;
   const values = [estimate, low, high];
-  const { ratio_low } = target;
-  const bounds = { lower: ratio_low ?? target.low, upper: target.ratio_high ?? target.high };
-  const hidden = equivalenceDecisions({ target, result }).filter((item) => !isStored(item));
-  // The end nearest its bound is the one that rounded across it. The other keeps its side.
-  const nearest = low / bounds.lower! < bounds.upper! / high ? low : high;
-  const sided = hidden.length ? values.filter((value) => value !== nearest) : values;
   return [
     ...(onMargin(result)
       ? [{ values: [estimate], compare: (printed: number) => Number(printed === estimate) }]
       : []),
     ...orderComparisons(values),
-    ...limitComparisons(sided, bounds),
-    ...(ratio_low == null ? [] : limitComparisons(values, NO_CHANGE)),
-    ...hidden,
+    ...limitComparisons(values, marginBounds(target)),
+    ...(target.ratio_low == null ? [] : limitComparisons(values, NO_CHANGE)),
   ];
 }
 
@@ -200,14 +194,6 @@ export function effectComparisons(effect: Effect, scale: Scale): PrintedComparis
   ];
 }
 
-/** Whether a term is beyond the margin of error, as its effect and its magnitude each show it. */
-export function screeningDecisions(
-  { effect, abs_effect, beyond_me }: ScreeningEffect,
-  { me, scale }: EffectsScreeningFit
-): PrintedComparison[] {
-  return [effect, abs_effect].flatMap((value) => marginDecision(value, me, beyond_me, scale));
-}
-
 /** Every screened effect and its magnitude, against both margins of error printed beside them. */
 export function screeningComparisons({
   effects,
@@ -216,13 +202,13 @@ export function screeningComparisons({
   scale,
 }: EffectsScreeningFit): PrintedComparison[] {
   const order = sizeOrder(scale);
+  const values = effects.flatMap(({ effect, abs_effect }) => [effect, abs_effect]);
   const decisions = effects.flatMap(({ effect, abs_effect, beyond_me, beyond_sme }) =>
     [effect, abs_effect].flatMap((value) => [
       ...marginDecision(value, me, beyond_me, scale),
       ...marginDecision(value, sme, beyond_sme, scale),
     ])
   );
-  const values = effects.flatMap(({ effect, abs_effect }) => [effect, abs_effect]);
   return [
     ...decisions.flatMap((decision) =>
       isStored(decision) ? orderComparisons(decision.values, { order }) : [decision]
@@ -240,6 +226,22 @@ export function decisionNote(
   return decisions.every((decision) => printsComparison(format, decision))
     ? ''
     : ' · Decided before rounding';
+}
+
+/** The decisions on a screened effect that its printed numbers contradict, by margin. */
+export function screeningNotes(
+  format: MeasurementFormatter,
+  effect: ScreeningEffect,
+  { me, sme, scale }: EffectsScreeningFit
+) {
+  const note = (margin: number, beyond: boolean) => {
+    const decisions = [effect.effect, effect.abs_effect].flatMap((value) =>
+      marginDecision(value, margin, beyond, scale)
+    );
+    const text = decisionNote(format, decisions);
+    return text && `${beyond ? 'Yes' : 'No'}${text}`;
+  };
+  return { me: note(me, effect.beyond_me), sme: note(sme, effect.beyond_sme) };
 }
 
 /** Blocks are reported as different only when they differ by more than the residual SD. */

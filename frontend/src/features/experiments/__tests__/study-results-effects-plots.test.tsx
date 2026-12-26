@@ -411,13 +411,15 @@ it.each([
   }
 );
 
-it('prints log screening effects as their logs decided against the margin of error', async () => {
-  const margin = 0.2;
+it('prints log screening effects as their logs decided against both margins', async () => {
+  const [me, sme] = [0.2, 0.5];
   const terms = [
-    { term: 'Feed', log: -margin, beyond: false },
-    { term: 'pH', log: margin, beyond: false },
-    { term: 'Temperature', log: margin + 2 ** -55, beyond: true },
-    { term: 'IPTG', log: -0.3, beyond: true },
+    { term: 'Feed', log: -me },
+    { term: 'pH', log: me },
+    { term: 'Temperature', log: me + 2 ** -55 },
+    { term: 'IPTG', log: -0.3 },
+    { term: 'Inducer', log: sme + 2 ** -53 },
+    { term: 'Aeration', log: -0.6 },
   ];
   const fit: EffectsScreeningFit = {
     kind: 'exploratory',
@@ -429,16 +431,16 @@ it('prints log screening effects as their logs decided against the margin of err
     effect_count: terms.length,
     pseudo_df: terms.length / 3,
     pse: Math.exp(0.05),
-    me: Math.exp(margin),
-    sme: Math.exp(0.5),
+    me: Math.exp(me),
+    sme: Math.exp(sme),
     omitted_interactions: [],
-    effects: terms.map(({ term, log, beyond }, index) => ({
+    effects: terms.map(({ term, log }, index) => ({
       term,
       effect: Math.exp(log),
       abs_effect: Math.exp(Math.abs(log)),
       plotting_position: index + 0.5,
-      beyond_me: beyond,
-      beyond_sme: false,
+      beyond_me: Math.abs(log) > me,
+      beyond_sme: Math.abs(log) > sme,
     })),
   };
   render(<ScreeningResults fit={fit} />);
@@ -452,11 +454,16 @@ it('prints log screening effects as their logs decided against the margin of err
     'pH×1.221403No',
     'Temperature×1.221403Yes · Decided before rounding',
     'IPTG×0.7408Yes',
+    'Inducer×1.649YesBeyond simultaneous margin of error: Yes · Decided before rounding',
+    'Aeration×0.5488Yes',
   ]);
   const plot = halfNormalPlot(fit, undefined, theme);
   expect(hover(plot, 0)).toBe('Feed<br/>Effect magnitude (ratio): 1.221403');
   expect(hover(plot, 2)).toBe(
     'Temperature<br/>Effect magnitude (ratio): 1.221403<br/>Beyond margin of error: Yes · Decided before rounding'
+  );
+  expect(hover(plot, 4)).toBe(
+    'Inducer<br/>Effect magnitude (ratio): 1.649<br/>Beyond simultaneous margin of error: Yes · Decided before rounding'
   );
 });
 
