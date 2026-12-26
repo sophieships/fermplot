@@ -21,6 +21,7 @@ from app.services.effects.fit.refinement import (
     UnrepresentableSum,
     refine,
     refine_defect,
+    refine_projection,
     response_rounding,
     vector_norm,
 )
@@ -107,9 +108,6 @@ class EffectsOLS:
             max(self._response_rounding.floor, ROUNDING * defect_norm) * sensitivity,
             None if change is None else qr.solve(qr.q.T @ change),
         )
-        self._contrast_precision, self._contrast_change = (
-            (self._precision, None) if self.residuals.any() else self._exact_contrast_guard
-        )
         self.floor = ROUNDING * vector_norm(y - y.mean()) / math.sqrt(len(y))
         self.leverage = np.sum(qr.q * qr.q, axis=1)
         self.df = x.shape[0] - x.shape[1] if residual_df is None else residual_df
@@ -137,17 +135,26 @@ class EffectsOLS:
         if low is not None:
             parts, coefficients = [*parts, *low.tolist()], [*coefficients, *base]
         estimate = value + math.sumprod(parts, coefficients)
+        near = row[0] == 0 and self.sd and abs(estimate) <= abs(row) @ self._precision
+        if near and self._rounding > ROUNDING:
+            lost = np.zeros_like(row) if low is None else low
+            exact = [Fraction(a) + Fraction(b) for a, b in zip(weights, lost.tolist(), strict=True)]
+            return float(self.refined_estimate(exact))
         return 0.0 if self.rounds_to_zero(row, estimate) else estimate
 
     def rounds_to_zero(self, row: np.ndarray, estimate: float) -> bool:
         """Whether only rounding separates a centered estimate from zero."""
-        precision = self._contrast_precision if row[0] == 0 else self._precision
+        if row[0] != 0:
+            return bool(abs(estimate) <= abs(row) @ self._precision)
+        if self.sd:
+            # Errors in two coefficients can cancel in their difference. Adding up a tolerance
+            # for each can exceed the standard error, and depends on the reference level.
+            return abs(estimate) <= ROUNDING * math.sqrt(self.df) * self.standard_error(row)
+        precision, change = self._exact_contrast_guard
         threshold = abs(row) @ precision
         if abs(estimate) <= threshold:
             return True
-        if row[0] != 0 or self._contrast_change is None:
-            return False
-        return bool(abs(estimate + row @ self._contrast_change) <= threshold)
+        return change is not None and bool(abs(estimate + row @ change) <= threshold)
 
     @cached_property
     def _refined(self) -> list[Fraction]:
@@ -160,7 +167,7 @@ class EffectsOLS:
 
         One exact sum lets large coefficients cancel. `refinement_error` bounds what remains.
         """
-        value = sum((a * b for a, b in zip(row, self._refined, strict=True)), Fraction())
+        value = sum((a * b for a, b in zip(row, self._refined, strict=True) if a), Fraction())
         if self.rounds_to_zero(binary_weights(row)[0], float(value)):
             value = Fraction()
         return value + row[0] * Fraction(self.origin)
@@ -280,23 +287,23 @@ class EffectsOLS:
         qr = PrefixQR(self.x[:, reduced + added], full_rounding=self._rounding)
         basis = qr.q[:, : len(reduced)]
         added_basis = qr.q[:, len(reduced) :]
-        _, _, residuals, _ = refine(self.x[:, reduced], self.y, qr, self._response_rounding)
+        *parts, residuals, _ = refine(self.x[:, reduced], self.y, qr, self._response_rounding)
         error = self if error is None else error
         floor = self._response_rounding.floor if error.rss == 0 else 0.0
 
         near_floor = False
 
-        def projected_ss(values: np.ndarray) -> tuple[float, float]:
+        def projected_ss(values: np.ndarray) -> tuple[float, float, float]:
             nonlocal near_floor
             projection = added_basis.T @ values
             length = vector_norm(projection)
             if floor and math.isclose(length, floor, rel_tol=RECHECK):
                 near_floor = True
             if length <= max(floor, ROUNDING * vector_norm(values)):
-                return 0.0, 0.0
-            return _squares(projection, len(added))
+                return 0.0, 0.0, length
+            return *_squares(projection, len(added)), length
 
-        sum_of_squares, root_mean = projected_ss(residuals)
+        sum_of_squares, root_mean, length = projected_ss(residuals)
         # A real interaction can remain in the reduced residual even when the
         # marginal term being tested is zero on the recorded decimal scale.
         change = self._response_rounding.conversion
@@ -312,27 +319,37 @@ class EffectsOLS:
                 if floor_sum and sum_of_squares / len(added) == 0:
                     raise UnrepresentableSum
         mean_error = error.rss / error.df
-        if error.sd and min(mean_error, sum_of_squares / len(added)) < 2.0**-1022:
-            ratio = root_mean / error.sd
-            statistic = ratio * ratio
-        elif error.sd:
-            statistic = sum_of_squares / len(added) / mean_error
-        else:
-            statistic = math.inf if sum_of_squares > 0 else 0.0
-        probability = float(stats.f.sf(statistic, len(added), error.df))
+
+        def f_test(total: float, root_mean: float) -> tuple[float, float, float]:
+            if error.sd and min(mean_error, total / len(added)) < 2.0**-1022:
+                ratio = root_mean / error.sd
+                statistic = ratio * ratio
+            elif error.sd:
+                statistic = total / len(added) / mean_error
+            else:
+                statistic = math.inf if total > 0 else 0.0
+            return total, statistic, float(stats.f.sf(statistic, len(added), error.df))
+
+        result = f_test(sum_of_squares, root_mean)
         if error.sd and error is self:
             # Beside a large omitted interaction an absolute projection error
             # can cross the cutoff even when the computed tail is far from it.
-            near = math.isclose(probability, self.test_level, rel_tol=RECHECK)
+            near = math.isclose(result[2], self.test_level, rel_tol=RECHECK)
             if not near and radius > RECHECK * error.sd:
                 critical = (
                     error.critical
                     if len(added) == 1
                     else math.sqrt(len(added) * stats.f.isf(self.test_level, len(added), error.df))
                 )
-                near = abs(math.sqrt(sum_of_squares) - critical * error.sd) <= radius
+                near = min(length, abs(length - critical * error.sd)) <= radius
             if near:
                 checked = self.boundary.term(reduced, added, self.test_level, error.rss)
                 if checked is not None:
                     return checked
-        return sum_of_squares, statistic, probability
+                projection = refine_projection(
+                    self.boundary, qr, reduced + added, parts, self._response_rounding
+                )
+                if vector_norm(projection) <= ROUNDING * math.sqrt(error.df) * error.sd:
+                    return f_test(0.0, 0.0)
+                return f_test(*_squares(projection, len(added)))
+        return result
