@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import replace
-from fractions import Fraction
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.balance.kernel.balance_results import (
@@ -14,7 +13,6 @@ from app.services.balance.kernel.balance_results import (
 )
 from app.services.balance.kernel.reading import (
     event_pairs,
-    exact_linear,
     knots,
     linear,
     simpson_steps,
@@ -64,22 +62,19 @@ class _Species:
     def amount(self, time: float) -> float:
         return self.vessel.volume_at(time) * self.in_broth(time)
 
-    def exact_amount(self, time: float) -> Fraction:
-        """Return the amount unrounded at a time that ``amount`` has already accepted."""
-        amount = self.vessel.exact_volume_at(time)
-        for series in filter(None, (self.concentration, self.fraction)):
-            amount *= exact_linear(series.times_hours, series.values, time)
-        return amount
+    def check_solution_channels(self, start: float, end: float) -> None:
+        assert self.solution_delivery is not None
+        for name, channel in self.solution_delivery.channels.items():
+            try:
+                distinct(channel, Channel.DELIVERED, self.species)
+                self._delivered(channel, start, end)
+            except BalanceRefused as error:
+                raise BalanceRefused(replace(error.refusal, solution=name)) from error
 
     def delivered(self, start: float, end: float) -> tuple[float, float]:
         before, during = self._delivered(self.feed, start, end)
         if (solution := self.solution_delivery) is not None:
-            for name, channel in solution.channels.items():
-                try:
-                    distinct(channel, Channel.DELIVERED, self.species)
-                    self._delivered(channel, start, end)
-                except BalanceRefused as error:
-                    raise BalanceRefused(replace(error.refusal, solution=name)) from error
+            self.check_solution_channels(start, end)
             solution_before = linear(solution.grams, start)
             solution_during = linear(solution.grams, end) - solution_before
             before += solution_before
@@ -206,12 +201,7 @@ class _Species:
             sample_share_warnings=warnings,
             opening_amount=opening,
             volume_correction=correction,
-            volume_warning=(
-                "rebuilt volume: gas exchange and evaporation not counted"
-                if self.vessel.uncorrected_volume_read
-                or (self.vessel.rebuilt is not None and correction is None)
-                else None
-            ),
+            volume_warning=self.vessel.volume_warning(correction),
             rate_delivery_evidence=self.solution_delivery.evidence
             if self.solution_delivery
             else (),

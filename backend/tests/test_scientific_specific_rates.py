@@ -10,9 +10,10 @@ from app.core.composition import Formula
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
 from app.schemas.run_solutions import RunSolutionDeclare
+from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.services.balance.evaluator import evaluate_balance_spec, retain_balance_result
-from app.services.balance.kernel import Series, WithdrawalSource
-from app.services.balance.run_facts import SolutionFacts, Withdrawals
+from app.services.balance.kernel import OpeningContext, Series, WithdrawalSource
+from app.services.balance.run_facts import RunFacts, SolutionFacts, Withdrawals
 from app.services.scientific_methods import Observation
 from app.services.solution_strengths import Strengths
 from tests.balance_response_fixtures import balance_spec as api_balance_spec
@@ -677,3 +678,134 @@ def test_a_biomass_reading_near_the_number_range_has_a_finite_rate(method, rate)
         direction="consumption",
     )
     assert _value(result) == pytest.approx(rate, rel=1e-15, abs=0)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_zero_upper_consumption_at_a_decimal_volume_is_refused(method):
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 0.3), (10, 0.3)],
+            "biomass": [(0, 1), (10, 1)],
+            "species": [_censored(0, 1), (5, 1), (10, 1)],
+        },
+        gap=10,
+        direction="consumption",
+    )
+    assert (result.reason, result.bounds) == ("non_positive_consumption", None)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("last", [(1, 0), _censored(1, 1)])
+def test_a_reading_after_the_fit_cannot_change_the_weights(last):
+    result = _evaluate(
+        "specific_rate:v1",
+        {
+            "volume": [(0, 1), (1, 1)],
+            "biomass": [(0, 1), (0.6, 1)],
+            "species": [(0, 5), (0.1, 4), (0.3, 1e17), (0.5, 2), (0.6, 1), last],
+        },
+        direction="consumption",
+    )
+    assert _value(result) == 80 / 13
+    assert result.bounds is None
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_interpolated_sampling_cancels_the_opening_weight_at_a_derived_volume(method):
+    # The opening volume and the integral of the opening reading's share are both 1/3.
+    inputs = {
+        "biomass": run_input([(0, 3), (10, 3)]),
+        "species": run_input([_censored(0, 1), (5, 0), _censored(10, 1)]),
+        "sampled_volume": run_input([(0, 0), (7.5, 1), (10, 1)]),
+        "delivered": run_input([(0, 0), (10, 2)]),
+    }
+    spec = balance_spec(method, inputs, gap=10, direction="consumption")
+    volume = RunVolumeSourceDeclare(
+        source="weight_over_density",
+        metric_id=UNIT,
+        broth_mass_tared=True,
+        density={"form": "constant", "g_per_l": 3, "source": "reference"},
+    )
+    result = evaluate_balance_spec(
+        spec,
+        inputs,
+        {UNIT: MetricIdentity("concentration", "product")},
+        {},
+        facts=RunFacts(OpeningContext(RUN), volume=volume),
+        channels={UNIT: Series((0, 10), (1, 1))},
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (19 / 120, 0.2)
+    assert [a.assay_origin for a in result.bounds.assays] == ["10 h"]
+
+
+@pytest.mark.reference
+def test_only_the_weighted_withdrawal_has_to_fit_the_number_range():
+    inputs = {
+        "biomass": run_input([(0, 1), (2, 1)]),
+        "species": run_input([(0, 1), (1, 0), _censored(2, 0.1)]),
+        "sampled_volume": run_input([(0, 0), (1, 0), (2, 1.6e308)]),
+    }
+    spec = balance_spec("mean_specific_rate:v1", inputs, gap=2, direction="consumption")
+    facts, channels = vessel_facts(
+        RUN,
+        UNIT,
+        [(0, 1), (2, 1)],
+        channel_withdrawals=Withdrawals(
+            WithdrawalSource.CHANNEL, None, harvested=((1.95, 1.4e308),)
+        ),
+    )
+    result = evaluate_balance_spec(
+        spec,
+        inputs,
+        {UNIT: MetricIdentity("concentration", "product")},
+        {},
+        facts=facts,
+        channels=channels,
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (-1.065e307, 0.5)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_equal_reported_endpoints_return_a_scalar(method):
+    result = _evaluate_cell_consumption(
+        method, [(0, 1), (20, 1)], [(0, 1), (10, 1), _censored(20, 9e-17)]
+    )
+    assert (result.outcome, result.value, result.bounds) == ("value", 1200, None)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_conversion_can_recover_a_rate_below_the_hourly_float_range(method):
+    result = _evaluate_cell_consumption(
+        method, [(0, 1), (20, 1)], [(0, 1e-320), (10, 0), _censored(20, 5e-321)]
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (6e-318, 1.2e-317)
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_a_nonzero_endpoint_below_the_reporting_range_is_not_zero(method):
+    def consume(limit):
+        return _evaluate(
+            method,
+            {
+                "volume": [(0, 1), (2, 1)],
+                "biomass": [(0, 10), (2, 10)],
+                "species": [(0, 1e-322), (1, 0), _censored(2, limit)],
+            },
+            gap=2,
+            direction="consumption",
+        )
+
+    result = consume(9.4e-323)
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    zero = consume(1e-322)
+    assert zero.bounds is not None
+    assert (zero.bounds.lower, zero.bounds.upper) == (0.0, 5e-324)

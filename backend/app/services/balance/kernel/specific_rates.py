@@ -1,26 +1,32 @@
 """Build cumulative species formation and biomass exposure from one reactor record."""
 
 import math
-from bisect import bisect_left
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from copy import copy
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import accumulate, chain, pairwise
+from itertools import accumulate, pairwise
 from operator import mul
+from sys import float_info
 
+from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.balance.kernel.balance import (
     MIN_BALANCE_OBSERVATIONS,
     _apply_opening,
     _opening,
 )
-from app.services.balance.kernel.balance_results import SpeciesBalance
+from app.services.balance.kernel.balance_results import RebuiltVolumeCorrection
+from app.services.balance.kernel.rate_weights import (
+    MAX_DENOMINATOR_BITS,
+    RateRange,
+    liquid_fraction,
+    rate_range,
+    volume_at,
+)
 from app.services.balance.kernel.reading import (
     check_call,
     exact,
     exact_linear,
     knots,
-    linear,
     observations,
     trapezoid,
 )
@@ -29,45 +35,17 @@ from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
 from app.services.balance.kernel.species import _Species
 from app.services.balance.kernel.vessel import BalanceRefused, Vessel, check_span, refuse
 
-# Dense volume and biomass on unrelated clocks give every interpolated amount its own denominator.
-_MAX_DENOMINATOR_BITS = 8192
-
 
 @dataclass(frozen=True, slots=True)
 class SpecificRateTerms:
-    """The species balance over a window and its exact rate on biomass exposure.
+    """The full window, its evidence and the rate, absent for a degenerate fit."""
 
-    ``rate`` is None where exposure does not change between the observations. ``responses``
-    holds the change in the rate per g/L of each uncertain reading, by the reading's time.
-    """
-
-    balance: SpeciesBalance
-    rate: Fraction | None
-    responses: Mapping[float, Fraction]
-
-
-@dataclass(frozen=True, slots=True)
-class _RateWeights:
-    """Exact least-squares weights of the observed amounts and of the transfers between them.
-
-    A transfer counts in every later amount, so its weight is the sum of theirs. The weights
-    are integers that share the factor ``scale``.
-    """
-
-    amounts: Sequence[int]
-    transfers: Sequence[int]
-    scale: Fraction
-
-    def rate(
-        self, amounts: Iterable[float | Fraction], transfers: Iterable[float | Fraction]
-    ) -> Fraction:
-        total = Fraction()
-        for weight, value in chain(
-            zip(self.amounts, amounts, strict=True), zip(self.transfers, transfers, strict=True)
-        ):
-            if value:
-                total += weight * Fraction(value)
-        return total * self.scale
+    start_hours: float
+    end_hours: float
+    opening_amount: OpeningAmountEvidence | None
+    volume_correction: RebuiltVolumeCorrection | None
+    volume_warning: str | None
+    rates: RateRange | None
 
 
 def _biomass_exposure(cells: _Species, start: float, end: float) -> tuple[Series, Sequence[float]]:
@@ -95,27 +73,39 @@ def _integers(values: Sequence[float | Fraction]) -> tuple[list[int], int]:
     shared = 1
     for _, denominator in ratios:
         shared = math.lcm(shared, denominator)
-        if shared.bit_length() > _MAX_DENOMINATOR_BITS:
-            return _integers([float(value) for value in values])
+        if shared.bit_length() > MAX_DENOMINATOR_BITS:
+            rounded = [float(value) for value in values]
+            if any(value and not result for value, result in zip(values, rounded, strict=True)):
+                raise refuse(RefusalReason.OUT_OF_RANGE, species="biomass")
+            return _integers(rounded)
     return [numerator * (shared // denominator) for numerator, denominator in ratios], shared
 
 
 def _rate_weights(
-    times: Sequence[float], biomass: Series, unrounded: Sequence[Fraction] | None
-) -> _RateWeights | None:
-    """Weigh the times by biomass exposure, or return None where exposure is constant.
-
-    The weights are exact for the ``unrounded`` biomass amounts where the caller gives them.
-    """
-    clock = knots(times[0], times[-1], biomass.times_hours, times)
-    if unrounded is None:
-        hours, per_hour = _integers(clock)
-        amounts, per_amount = _integers([linear(biomass, time) for time in clock])
-    else:
-        hours, per_hour = _integers([exact(time) for time in clock])
-        amounts, per_amount = _integers(
-            [exact_linear(biomass.times_hours, unrounded, time) for time in clock]
+    times: Sequence[float], cells: _Species, start: float, end: float
+) -> tuple[list[int], Fraction] | None:
+    """Compute observation weights on the same clock for scalar and censored rates."""
+    vessel = cells.vessel
+    check_span(vessel.series, Channel.VOLUME, None, start, end, vessel.gap)
+    knots_x = knots(start, end, vessel.clock, cells.concentration.times_hours)
+    density = cells.concentration
+    biomass = []
+    for t in knots_x:
+        amount = (
+            exact_linear(density.times_hours, density.values, t)
+            * volume_at(vessel, t)
+            * liquid_fraction(cells, t)
         )
+        if amount < 0:
+            raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species, time=t)
+        if amount > float_info.max:
+            raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species, time=t)
+        biomass.append(amount)
+    if not any(biomass):
+        raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species)
+    clock = knots(times[0], times[-1], knots_x, times)
+    hours, per_hour = _integers([exact(time) for time in clock])
+    amounts, per_amount = _integers([exact_linear(knots_x, biomass, time) for time in clock])
     doubled_areas = (
         (a_a + a_b) * (t_b - t_a)
         for (t_a, a_a), (t_b, a_b) in pairwise(zip(hours, amounts, strict=True))
@@ -127,23 +117,7 @@ def _rate_weights(
     spread = sum(map(mul, deviations, exposure))
     if not spread:
         return None
-    later = list(accumulate(reversed(deviations)))[::-1]
-    return _RateWeights(deviations, later[1:], Fraction(2 * per_hour * per_amount, spread))
-
-
-def _response(
-    reader: _Species, reading: float, times: Sequence[float], weights: _RateWeights
-) -> Fraction:
-    """Return the change in the rate per g/L of one reading, through every amount it sets."""
-    clock = reader.concentration.times_hours
-    index = bisect_left(clock, reading)
-    before, after = clock[max(0, index - 1)], clock[min(len(clock) - 1, index + 1)]
-    alone = copy(reader)
-    alone.concentration = Series(clock, [float(time == reading) for time in clock])
-    amounts = [alone.exact_amount(t) if linear(alone.concentration, t) else 0 for t in times]
-    spans = ((max(left, before), min(right, after)) for left, right in pairwise(times))
-    withdrawn = [alone.withdrawn(left, right) if left < right else 0 for left, right in spans]
-    return weights.rate(amounts, withdrawn)
+    return deviations, Fraction(2 * per_hour * per_amount, spread)
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +163,7 @@ def specific_rate_terms(
     *,
     max_bracket_gap_hours: float,
     minimum_fit_observations: int | None,
-    uncertain_times: Collection[float] = (),
+    limits: Mapping[float, float] | None = None,
 ) -> SpecificRateTerms | Refusal:
     """Evaluate the species ledger against in-vessel biomass exposure.
 
@@ -216,7 +190,7 @@ def specific_rate_terms(
                     if opening.source != "measured" and species_times:
                         _apply_opening(numerator, opening, species_times[0])
                         species_times = [start, *(t for t in species_times if t > start)]
-                        uncertain_times = [t for t in uncertain_times if t > start]
+                        limits = {t: limit for t, limit in (limits or {}).items() if t > start}
         biomass_times = observations(cells.concentration.times_hours, start, end)
         for reader, clock in ((numerator, species_times), (cells, biomass_times)):
             if len(clock) < MIN_BALANCE_OBSERVATIONS:
@@ -232,39 +206,16 @@ def specific_rate_terms(
             return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS)
         if opening is not None and opening.time_hours != start:
             opening = None
-        biomass_amounts, cumulative = _biomass_exposure(cells, start, end)
-        if cumulative[-1] <= 0:
-            return Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=biomass)
-        fitted = []
-        if minimum_fit_observations is not None:
-            clock = knots(start, end, fit_times)
-            fitted = [
-                numerator.balance(left, right, (), opening if left == start else None)
-                for left, right in pairwise(clock)
-            ][clock.index(fit_times[0]) : clock.index(fit_times[-1])]
-        balance = numerator.balance(start, end, (), opening)
-        times, steps = (fit_times, fitted) if fitted else ([start, end], [balance])
-        for step in (*steps, balance):
-            assert step.net_formation_g is not None
-            if not math.isfinite(step.net_formation_g):
-                return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
-        # A rounded exposure gives a reading at mean exposure a weight, and a false interval.
-        unrounded = (
-            [cells.exact_amount(time) for time in biomass_amounts.times_hours]
-            if uncertain_times
-            else None
+        times = fit_times if minimum_fit_observations is not None else [start, end]
+        weights = _rate_weights(times, cells, start, end)
+        rates = (
+            None
+            if weights is None
+            else rate_range(numerator, start, end, times, *weights, limits or {})
         )
-        weights = _rate_weights(times, biomass_amounts, unrounded)
-        if weights is None:
-            return SpecificRateTerms(balance, None, {})
-        amounts, transfers = [steps[0].start_amount_g], []
-        for step in steps:
-            assert step.end_amount_g is not None and step.withdrawn_g is not None
-            amounts.append(step.end_amount_g)
-            transfers.append(
-                Fraction(step.withdrawn_g) + Fraction(step.removed_g) - Fraction(step.delivered_g)
-            )
-        responses = {time: _response(numerator, time, times, weights) for time in uncertain_times}
-        return SpecificRateTerms(balance, weights.rate(amounts, transfers), responses)
+        correction = vessel.volume_correction(end)
+        return SpecificRateTerms(
+            start, end, opening, correction, vessel.volume_warning(correction), rates
+        )
     except BalanceRefused as refused:
         return refused.refusal

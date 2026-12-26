@@ -32,7 +32,7 @@ from app.services.balance.evaluator.results import (
     account_for_record,
     refused,
 )
-from app.services.balance.evaluator.specific_rates import convert_rate, specific_rate_scale
+from app.services.balance.evaluator.specific_rates import reduce_specific_rate
 from app.services.balance.kernel import (
     Channel,
     ReactorRecord,
@@ -259,10 +259,6 @@ def evaluate_amount(
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_role(record, admitted.result))
     result = account_for_record(admitted.result, record)
-    species = role_species.get("species")
-    scale = specific_rate_scale(
-        unit, evaluation.species.get(species) if species is not None else None
-    )
 
     def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
         if isinstance(calculation, ProductivityCalculation):
@@ -271,7 +267,17 @@ def evaluate_amount(
         assert reducer is not None
         return reducer(given, *admitted.bounds, parameters)
 
-    if admitted.censored_assays and censored_role is not None:
+    if isinstance(calculation, SpecificRateCalculation):
+        species = role_species.get("species")
+        reduced = reduce_specific_rate(
+            record,
+            *admitted.bounds,
+            calculation,
+            admitted.censored_assays,
+            unit,
+            evaluation.species.get(species) if species is not None else None,
+        )
+    elif admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
             record,
             calculation.method,
@@ -283,8 +289,6 @@ def evaluate_amount(
         )
     else:
         reduced = reduce(record)
-    if unit is not None:
-        reduced = convert_rate(reduced, scale)
     if isinstance(reduced, Refusal):
         return refused(result, reduced, _refusal_role(reduced, result))
     return replace(

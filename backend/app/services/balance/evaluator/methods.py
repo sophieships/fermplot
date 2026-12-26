@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from functools import partial
 
 from app.schemas.balance_specs import BalanceRole, ScientificSpecV2, SpecificRateCalculation
 from app.schemas.scientific_specs import BalanceMethod
@@ -16,10 +15,7 @@ from app.services.balance.evaluator.amounts import (
 from app.services.balance.evaluator.closure import evaluate_element_closure
 from app.services.balance.evaluator.evaluation import BalanceMethodDefinition
 from app.services.balance.evaluator.mass import evaluate_mass
-from app.services.balance.evaluator.specific_rates import (
-    reduce_specific_rate,
-    reduce_viable_cell_integrals,
-)
+from app.services.balance.evaluator.specific_rates import reduce_viable_cell_integrals
 from app.services.balance.kernel import OpeningContext
 from app.services.scientific_methods import version_digest
 
@@ -46,7 +42,7 @@ def _specific_rate_censored_role(
 
 BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
     "net_formation:v1": BalanceMethodDefinition(
-        2,
+        3,
         evaluate_amount,
         _net_formation,
         opening_role="concentration",
@@ -64,7 +60,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "yield:v1": BalanceMethodDefinition(
-        2,
+        3,
         evaluate_amount,
         _yield,
         censored_role=_yield_censored_role,
@@ -78,17 +74,15 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_covers="scatter_about_fit",
     ),
     "specific_rate:v1": BalanceMethodDefinition(
-        5,
+        6,
         evaluate_amount,
-        partial(reduce_specific_rate, fitted=True),
         opening_role="species",
         censored_role=_specific_rate_censored_role,
         interval_withheld="not_propagated_through_balance",
     ),
     "mean_specific_rate:v1": BalanceMethodDefinition(
-        5,
+        6,
         evaluate_amount,
-        partial(reduce_specific_rate, fitted=False),
         opening_role="species",
         censored_role=_specific_rate_censored_role,
         interval_withheld="not_propagated_through_balance",

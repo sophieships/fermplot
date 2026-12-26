@@ -67,7 +67,7 @@
         "outcome": "value",
         "value": {
           "kind": "finite",
-          "hexadecimal": "0x1.137f89cbbc8e1p+2"
+          "hexadecimal": "0x1.137f89cbbc8e0p+2"
         },
         "actual_start_hours": {
           "kind": "finite",

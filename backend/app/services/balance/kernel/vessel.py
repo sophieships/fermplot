@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 from bisect import bisect_left
 from collections.abc import Sequence
-from fractions import Fraction
 from itertools import groupby, pairwise
 from operator import itemgetter
 
@@ -17,8 +16,6 @@ from app.services.balance.kernel.reading import (
     check_number,
     dilution,
     event_pairs,
-    exact,
-    exact_linear,
     knots,
     linear,
     segments,
@@ -224,6 +221,16 @@ class Vessel:
 
     def volume_correction(self, time: float) -> RebuiltVolumeCorrection | None:
         """Read the correction terms at this time when all their inputs are usable."""
+        correction = self.correction_source(time)
+        return correction[0] if correction is not None else None
+
+    def volume_warning(self, correction: RebuiltVolumeCorrection | None) -> str | None:
+        if self.uncorrected_volume_read or (self.rebuilt is not None and correction is None):
+            return "rebuilt volume: gas exchange and evaporation not counted"
+        return None
+
+    def correction_source(self, time: float) -> tuple[RebuiltVolumeCorrection, Density] | None:
+        """Include the selected density series so rate weights can interpolate it exactly."""
         form = self.rebuilt
         evaporation = self.evaporation
         if (
@@ -251,7 +258,7 @@ class Vessel:
             )
         except BalanceRefused:
             return None
-        return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density)
+        return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density), source
 
     def _volume_terms(self, time: float) -> tuple[float, float]:
         volume = online(self.series, Channel.VOLUME, None, time, self.gap)
@@ -286,12 +293,6 @@ class Vessel:
         if volume <= 0:
             raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
         return volume
-
-    def exact_volume_at(self, time: float) -> Fraction:
-        """Return the working volume unrounded, or as read where other channels correct it."""
-        if self.density is None and self.rebuilt is None:
-            return exact_linear(self.series.times_hours, self.series.values, time)
-        return exact(self.volume_at(time))
 
     def _inverse_volume_terms(self, time: float) -> tuple[float, float]:
         numerator, denominator = self._volume_terms(time)

@@ -6,18 +6,13 @@ from dataclasses import replace
 from fractions import Fraction
 from math import isfinite
 
-from app.schemas.balance_specs import BalanceMethodName, BalanceParameters, SpecificRateParameters
+from app.schemas.balance_specs import BalanceMethodName, BalanceParameters
 from app.services.balance.evaluator.results import (
     BalanceOutcome,
     BalanceReason,
     BalanceReduction,
     CensoredAssay,
     CensoredBounds,
-)
-from app.services.balance.evaluator.specific_rates import (
-    rate_terms,
-    report_rate,
-    scalar_rate,
 )
 from app.services.balance.kernel import (
     ReactorRecord,
@@ -174,44 +169,6 @@ def _bounded_yield(
     return replace(result, bounds=CensoredBounds(lower, upper, result.bounds.assays))
 
 
-def _bounded_rate(
-    record: ReactorRecord,
-    start: float,
-    end: float,
-    parameters: SpecificRateParameters,
-    assays: tuple[CensoredAssay, ...],
-    *,
-    fitted: bool,
-) -> BalanceReduction | Refusal:
-    """Weigh each censored assay in the rate, and report a scalar where none changes it."""
-    terms = rate_terms(
-        record,
-        start,
-        end,
-        parameters,
-        fitted=fitted,
-        uncertain_times=[assay.time_hours for assay in assays],
-    )
-    if isinstance(terms, Refusal):
-        return terms
-    base = report_rate(terms)
-    if terms.rate is None:
-        return base
-    changes = [
-        (assay, Fraction(assay.reporting_limit_g_per_l) * terms.responses[assay.time_hours])
-        for assay in sorted(assays, key=lambda assay: assay.time_hours)
-        if assay.time_hours in terms.responses
-    ]
-    result = _bounded(base, terms.rate, changes)
-    if result is base:
-        return scalar_rate(terms, parameters)
-    if result.bounds is not None:
-        assert result.bounds.upper is not None
-        if result.bounds.upper <= 0:
-            return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="species")
-    return result
-
-
 def reduce_bounded(
     record: ReactorRecord,
     method: BalanceMethodName,
@@ -224,6 +181,4 @@ def reduce_bounded(
     """Reduce a balance with censored inputs while keeping ordinary scalar refusals."""
     if method == "yield:v1":
         return _bounded_yield(record, *span, parameters, assays)
-    if isinstance(parameters, SpecificRateParameters):
-        return _bounded_rate(record, *span, parameters, assays, fitted=method == "specific_rate:v1")
     return _apply_censoring(record, species, assays, reduce)

@@ -31,11 +31,19 @@ from app.services.balance.kernel import (
     corrected_log_amounts,
 )
 from app.services.balance.run_facts import RunFacts, Withdrawals
+from app.services.response_dependencies import (
+    ConsumedDependencies,
+    CurrentCellInputs,
+    stale_reasons,
+)
+from app.services.response_implementations import response_implementation_digests
+from app.services.response_input_digests import ResponseInputDigests
 from app.services.scientific_methods import (
     Observation,
     ResolvedInterval,
     RunEvaluationInput,
     evaluate,
+    version_digest,
 )
 from tests.scientific_balance_fixtures import (
     ACQUISITION,
@@ -68,6 +76,30 @@ from tests.scientific_balance_fixtures import (
 )
 
 pytestmark = pytest.mark.reference
+
+
+@pytest.mark.parametrize(
+    ("method", "version"),
+    [(NET, 2), (YIELD, 2), ("specific_rate:v1", 5), ("mean_specific_rate:v1", 5)],
+)
+def test_prior_interval_results_need_refresh_with_unchanged_inputs(method, version):
+    inputs = ResponseInputDigests("catalogue", "approval")
+    _, resolver = response_implementation_digests(method)
+    prior = ConsumedDependencies(
+        spec_version_id=UUID(int=11),
+        workspace_id=UUID(int=12),
+        run_id=RUN,
+        spec_version=1,
+        method=method,
+        evaluator_implementation_digest=version_digest(method, version),
+        resolver_implementation_digest=resolver,
+        run_data_revision=1,
+        catalogue_epoch=1,
+        plan_registration_id=UUID(int=13),
+        input_digests=inputs,
+    )
+    current = CurrentCellInputs(prior.spec_version_id, 1, method, 1, inputs)
+    assert stale_reasons(prior, current) == ["method_changed"]
 
 
 def test_exponential_growth_at_constant_volume_is_the_log_slope():
@@ -424,6 +456,24 @@ def test_net_formation_bounds_keep_a_width_outside_the_number_range():
     assert result.bounds is not None
     assert (result.bounds.lower, result.bounds.upper) == pytest.approx((-0.25e308, 1.55e308))
     assert [assay.assay_origin for assay in result.bounds.assays] == ["residual"]
+
+
+def test_yield_keeps_a_finite_endpoint_when_consumption_width_overflows():
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 4), (2, 4)],
+            "formed_concentration": [(0, 0), (2, 1)],
+            "consumed_concentration": [
+                (0, 0.125e308),
+                Observation("residual", ACQUISITION, "good", 0.3e308, 2, censoring="left"),
+            ],
+            "sampled_volume": [(0, 0), (2, 4)],
+        },
+        gap=2,
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (6 / 2.5e307, None)
 
 
 def test_net_formation_refuses_samples_whose_total_is_outside_the_number_range():

@@ -79,7 +79,7 @@
         "bounds": {
           "lower": {
             "kind": "finite",
-            "hexadecimal": "0x1.d04924924924ap+9"
+            "hexadecimal": "0x1.d049249249249p+9"
           },
           "upper": {
             "kind": "finite",

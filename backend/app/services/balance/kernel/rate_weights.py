@@ -1,0 +1,230 @@
+"""Linear weights for a specific rate and its full-window change."""
+
+from bisect import bisect_left, bisect_right
+from collections import defaultdict
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from itertools import pairwise
+from sys import float_info
+
+from app.services.balance.kernel.reading import (
+    event_pairs,
+    exact,
+    exact_linear,
+    knots,
+)
+from app.services.balance.kernel.record import Density, DensitySeries, SampleOrder, Series
+from app.services.balance.kernel.refusals import Channel, RefusalReason
+from app.services.balance.kernel.species import _Species
+from app.services.balance.kernel.vessel import (
+    Vessel,
+    _density,
+    check_counter,
+    check_span,
+    check_steps,
+    offline,
+    refuse,
+)
+
+# Interpolation across unrelated clocks introduces a new denominator on each segment.
+MAX_DENOMINATOR_BITS = 8192
+
+
+def _checked(value: Fraction) -> Fraction:
+    if value.denominator.bit_length() > MAX_DENOMINATOR_BITS:
+        raise refuse(RefusalReason.OUT_OF_RANGE, species="species")
+    return value
+
+
+def _at(series: Series, time: float) -> Fraction:
+    return exact_linear(series.times_hours, series.values, time)
+
+
+def _density_at(source: Density, time: float) -> Fraction:
+    if isinstance(source, DensitySeries):
+        return _at(source.g_per_l, time)
+    return exact(source.g_per_l)
+
+
+def volume_at(vessel: Vessel, time: float) -> Fraction:
+    """Use the declared volume and its corrections before rounding any quotient."""
+    check_span(vessel.series, Channel.VOLUME, None, time, time, vessel.gap)
+    volume = _at(vessel.series, time)
+    if vessel.density is not None:
+        _density(vessel.density, time)
+        volume /= _density_at(vessel.density, time)
+    elif (form := vessel.rebuilt) is not None:
+        correction = vessel.correction_source(time)
+        if correction is None:
+            vessel.uncorrected_volume_read = True
+        else:
+            assert form.carbon_dioxide_out_g is not None and form.oxygen_in_g is not None
+            evaporation = vessel.evaporation
+            assert evaporation is not None
+            loss = _at(form.carbon_dioxide_out_g, time) - _at(form.oxygen_in_g, time)
+            loss += (
+                _at(evaporation, time)
+                if isinstance(evaporation, Series)
+                else exact(evaporation) * exact(max(0.0, time))
+            )
+            volume -= loss / _density_at(correction[1], time)
+    if volume <= 0:
+        raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, time=time)
+    return volume
+
+
+def liquid_fraction(reader: _Species, time: float) -> Fraction:
+    if reader.fraction is None:
+        return Fraction(1)
+    offline(reader.fraction, Channel.LIQUID_FRACTION, reader.species, time, 1.0)
+    return _at(reader.fraction, time)
+
+
+def _samples(
+    reader: _Species, start: float, end: float, times: Sequence[float]
+) -> Iterator[tuple[float, Fraction, int]]:
+    """Yield each concentration multiplier and the index of the first reading it affects."""
+    vessel = reader.vessel
+    index = bisect_left if vessel.record.sample_order is SampleOrder.AFTER else bisect_right
+    for time, litres in vessel.withdrawn_events(start, end):
+        yield time, liquid_fraction(reader, time) * exact(litres), index(times, time)
+    sampled = vessel.sampled
+    if sampled is None:
+        return
+    check_span(sampled, Channel.SAMPLED_VOLUME, None, start, end, vessel.gap)
+    check_counter(sampled, Channel.SAMPLED_VOLUME, None, start, end)
+    fraction = () if reader.fraction is None else reader.fraction.times_hours
+    points = knots(start, end, sampled.times_hours, reader.concentration.times_hours, fraction)
+    readings = ((t, _at(sampled, t), liquid_fraction(reader, t)) for t in points)
+    for (a, before, fa), (b, after, fb) in pairwise(readings):
+        if before == after:
+            continue
+        # Simpson's integral of two linear factors, collected by concentration endpoint.
+        sixth = (after - before) / 6
+        later = bisect_right(times, a)
+        yield a, sixth * (2 * fa + fb), later
+        yield b, sixth * (fa + 2 * fb), later
+
+
+def _transfers(
+    reader: _Species, start: float, end: float, times: Sequence[float]
+) -> Iterator[tuple[Fraction, int]]:
+    """Yield signed changes independent of concentration, with their first affected reading."""
+    order = reader.vessel.record.sample_order
+    feed, removed = reader.feed, reader.removed
+    check_steps(
+        reader.vessel.record.charges_g.get(reader.species, ()), Channel.DELIVERED, reader.species
+    )
+    delivered = Fraction()
+    if feed is not None and not isinstance(feed, Series):
+        additions = event_pairs(feed, start, end, order)
+        check_steps(additions, Channel.DELIVERED, reader.species)
+        index = bisect_left if order is SampleOrder.AFTER else bisect_right
+        for time, grams in additions:
+            amount = exact(grams)
+            delivered += amount
+            yield -amount, index(times, time)
+        if delivered > float_info.max:
+            raise refuse(RefusalReason.OUT_OF_RANGE, species=reader.species)
+        feed = None
+    solution = reader.solution_delivery
+    if feed is None and solution is None and removed is None:
+        return
+    for a, b in pairwise(knots(start, end, times)):
+        later = bisect_right(times, a)
+        added = Fraction()
+        if isinstance(feed, Series):
+            reader._delivered(feed, a, b)
+            added += _at(feed, b) - _at(feed, a)
+        if solution is not None:
+            reader.check_solution_channels(a, b)
+            added += _at(solution.grams, b) - _at(solution.grams, a)
+        delivered = _checked(delivered + added)
+        if delivered > float_info.max:
+            raise refuse(RefusalReason.OUT_OF_RANGE, species=reader.species)
+        yield -added, later
+        if removed is not None:
+            reader.removed_between(a, b)
+            yield _at(removed, b) - _at(removed, a), later
+
+
+@dataclass(frozen=True, slots=True)
+class RateRange:
+    """The full-window change and extremes of the slope in the formation direction."""
+
+    net_formation_g: Fraction
+    lower: Fraction
+    upper: Fraction
+    contributing: frozenset[float]
+
+
+def rate_range(
+    reader: _Species,
+    start: float,
+    end: float,
+    times: Sequence[float],
+    deviations: Sequence[int],
+    scale: Fraction,
+    limits: Mapping[float, float],
+) -> RateRange:
+    """Accumulate each reading's weight once, including every use in a withdrawal."""
+    concentrations = reader.concentration
+    clock = concentrations.times_hours
+    values = concentrations.values
+    coefficients: dict[int, Fraction] = defaultdict(Fraction)
+
+    def add(time: float, factor: Fraction, weight: int) -> Fraction:
+        right = bisect_left(clock, time)
+        amount = Fraction()
+        if clock[right] != time:
+            a, b = exact(clock[right - 1]), exact(clock[right])
+            left = factor * (b - exact(time)) / (b - a)
+            coefficients[right - 1] = _checked(coefficients[right - 1] + weight * left)
+            amount = left * exact(values[right - 1])
+            factor -= left
+        coefficients[right] = _checked(coefficients[right] + weight * factor)
+        return amount + factor * exact(values[right])
+
+    amounts = dict(zip(times, deviations, strict=True))
+    net = Fraction()
+    for t in knots(start, end, times):
+        amount = add(t, volume_at(reader.vessel, t) * liquid_fraction(reader, t), amounts.get(t, 0))
+        if t == start:
+            net -= amount
+        if t == end:
+            net += amount
+    # A transfer counts in every later amount. Outside the fitted span their weights sum to zero.
+    later = [0] * (len(times) + 1)
+    for i in reversed(range(len(times))):
+        later[i] = later[i + 1] + deviations[i]
+    withdrawn = Fraction()
+    for t, factor, i in _samples(reader, start, end, times):
+        withdrawn = _checked(withdrawn + add(t, factor, later[i]))
+    if abs(withdrawn) > float_info.max:
+        raise refuse(RefusalReason.OUT_OF_RANGE, species=reader.species)
+    net = _checked(net + withdrawn)
+    base = Fraction()
+    for change, i in _transfers(reader, start, end, times):
+        net = _checked(net + change)
+        base = _checked(base + later[i] * change)
+    if abs(net) > float_info.max:
+        raise refuse(RefusalReason.OUT_OF_RANGE, species=reader.species)
+    lower = upper = base
+    contributing = set()
+    for index, coefficient in coefficients.items():
+        if not coefficient:
+            continue
+        time = clock[index]
+        if time in limits:
+            contributing.add(time)
+            delta = coefficient * exact(limits[time])
+            if delta < 0:
+                lower = _checked(lower + delta)
+            else:
+                upper = _checked(upper + delta)
+        else:
+            change = coefficient * exact(values[index])
+            lower = _checked(lower + change)
+            upper = _checked(upper + change)
+    return RateRange(net, lower * scale, upper * scale, frozenset(contributing))
