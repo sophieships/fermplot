@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "ci_gate.py"
@@ -65,6 +66,83 @@ def test_changed_lane_targets_resolve_in_the_gate():
     )
     resolved = ci_gate.resolve(result.stdout.split())
     assert {"ci-integration", "ci-frontend-build", "ci-doc-style"} <= set(resolved)
+
+
+def test_ci_changed_fails_when_the_classifier_fails(tmp_path):
+    # Every python3 call is this stub, so no lane can start.
+    python = tmp_path / "python3"
+    python.write_text("#!/bin/sh\nexit 7\n")
+    python.chmod(0o755)
+
+    result = subprocess.run(
+        ["make", "ci-changed"],
+        cwd=REPO_ROOT,
+        env=dict(os.environ, PATH=f"{tmp_path}:/usr/bin:/bin"),
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "Error 7" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("selection", "outcome", "passes"),
+    [
+        ("true", "success", True),
+        ("false", "skipped", True),
+        ("true", "failure", False),
+        ("true", "cancelled", False),
+        ("true", "skipped", False),
+        ("true", "", False),
+        ("", "skipped", False),
+        ("false", "", False),
+    ],
+)
+def test_ci_success_requires_the_support_proof_that_the_diff_selects(selection, outcome, passes):
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
+    step = next(s for s in workflow["jobs"]["ci-success"]["steps"] if "PROOF" in s.get("env", {}))
+    proof = (
+        step["env"]["PROOF"]
+        .replace("${{ needs.detect-changes.outputs.support_proof }}", selection)
+        .replace("${{ needs.support-proof.result }}", outcome)
+    )
+
+    guard = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env=dict(os.environ, PROOF=proof),
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert (guard.returncode == 0) == passes, guard.stdout
+
+
+@pytest.mark.parametrize(
+    ("installed", "runs"), [("4.37.1", True), ("4.37.10", False), (None, False)]
+)
+def test_the_support_proof_compiles_again_with_the_pinned_lean_only(tmp_path, installed, runs):
+    (tmp_path / "lean-toolchain").write_text("leanprover/lean4:v4.37.1\n")
+    (tmp_path / "Makefile").write_text("check: module\nmodule:\n\t@echo compiled > module\n")
+    (tmp_path / "module").write_text("earlier build\n")
+    if installed:
+        lean = tmp_path / "lean"
+        lean.write_text(f"#!/bin/sh\necho 'Lean (version {installed}, x86_64, Release)'\n")
+        lean.chmod(0o755)
+
+    result = subprocess.run(
+        ["make", "ci-support-proof", "CI_ENV_READY=1", f"SUPPORT_PROOF={tmp_path}"],
+        cwd=REPO_ROOT,
+        env=dict(os.environ, PATH=f"{tmp_path}:/usr/bin:/bin"),
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert (result.returncode == 0) == runs, result.stderr
+    assert (tmp_path / "module").read_text() == ("compiled\n" if runs else "earlier build\n")
 
 
 def test_cancel_can_reenter_the_scheduler_lock_without_deadlocking():

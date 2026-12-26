@@ -58,6 +58,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       synth: ${{ steps.changes.outputs.synth }}
+      support_proof: ${{ steps.probe.outputs.probe != 'true' && steps.changes.outputs.support_proof }}
       golden_openapi: ${{ steps.changes.outputs.golden_openapi }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
       integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
@@ -145,7 +146,8 @@ jobs:
     env:
       CI_VITEST_WORKERS: "2"
     steps:
-      - name: Checkout
+      - &full-checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -195,11 +197,7 @@ jobs:
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-pr-gate-integration
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+      - *full-checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -388,7 +386,8 @@ jobs:
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend-${{ matrix.shard }}
       RATE_LIMIT_UPLOAD: 100/minute
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -522,10 +521,7 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       # Bun installs and runs the JS gates; Node runs the build, matching
       # docker/frontend/Dockerfile. Both versions are pinned to what that image resolves to.
@@ -583,10 +579,7 @@ jobs:
     services:
       postgres: *ci-postgres
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -622,10 +615,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -634,6 +624,23 @@ jobs:
         env:
           CI_SHARD: ${{ matrix.shard }}/3
         run: make test-synth BACKEND_GROUPS="--group test"
+
+  support-proof:
+    name: Support proof (Lean)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.support_proof == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+        with:
+          lean: "true"
+
+      - name: Compile and replay the proof
+        run: make ci-support-proof BACKEND_GROUPS=
 
   backend-scale:
     name: Backend scale tests
@@ -646,10 +653,7 @@ jobs:
     services:
       postgres: *ci-postgres
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -681,10 +685,7 @@ jobs:
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-train-probe
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -717,11 +718,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
+      - *full-checkout
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -781,6 +778,7 @@ jobs:
       - backend-integration
       - frontend
       - synth
+      - support-proof
       - backend-scale
       - browser-journey
       - train-probe
@@ -823,6 +821,16 @@ jobs:
         run: |
           echo "::error::One or more CI jobs failed or were cancelled."
           exit 1
+
+      # A skipped job passes the check above, and so would a lost selection output.
+      - name: Fail unless the support proof passed or the diff did not select it
+        env:
+          PROOF: ${{ needs.detect-changes.outputs.support_proof }}:${{ needs.support-proof.result }}
+        run: |
+          case "$PROOF" in
+            true:success|false:skipped) ;;
+            *) echo "::error::Support proof selected:result is '$PROOF'."; exit 1 ;;
+          esac
 
       # A matrix leg cancelled before runner pickup can leave its needs result at `success`.
       # A leg that started can still read `in_progress` while the jobs API lags.
