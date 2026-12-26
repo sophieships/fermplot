@@ -476,6 +476,50 @@ def test_yield_keeps_a_finite_endpoint_when_consumption_width_overflows():
     assert (result.bounds.lower, result.bounds.upper) == (6 / 2.5e307, None)
 
 
+def test_yield_preserves_a_positive_endpoint_after_a_large_change_in_consumption():
+    # Consumption is x - 1e17 + 1. Its maximum is 1 even though 1e17 + 1 rounds to 1e17.
+    result = retain_balance_result(
+        _evaluate(
+            YIELD,
+            {
+                "volume": [(0, 1), (1, 1)],
+                "formed_concentration": [(0, 0), (1, 1)],
+                "consumed_concentration": [
+                    Observation("opening", ACQUISITION, "good", 1e17, 0, censoring="left"),
+                    (1, 1e17),
+                ],
+                "consumed_delivered": [(0, 0), (1, 1)],
+            },
+        )
+    )
+    assert result.outcome == "bounded"
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (1, None)
+
+
+@pytest.mark.parametrize(
+    "interior", [(1, 1), Observation("interior", ACQUISITION, "good", 1, 1, censoring="left")]
+)
+@pytest.mark.parametrize(
+    ("volume", "formed", "consumed"),
+    [pytest.param(1, 1e308, 0.1, id="ratio"), pytest.param(2, 1, 1e308, id="denominator")],
+)
+def test_a_scalar_yield_outside_the_number_range_is_refused(interior, volume, formed, consumed):
+    result = retain_balance_result(
+        _evaluate(
+            YIELD,
+            {
+                "volume": [(0, volume), (2, volume)],
+                "formed_concentration": [(0, 0), (2, formed)],
+                "consumed_concentration": [(0, consumed), interior, (2, 0)],
+            },
+            gap=2,
+        )
+    )
+    assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
+    assert (result.value, result.bounds, result.display_value) == (None, None, None)
+
+
 def test_net_formation_refuses_samples_whose_total_is_outside_the_number_range():
     result = _evaluate(
         NET,

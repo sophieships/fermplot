@@ -251,10 +251,12 @@ def species_yield_terms(
     )
     if isinstance(balances, Refusal):
         return balances
-    formed_g, consumed_g = balances[formed].net_formation_g, balances[consumed].net_formation_g
-    if formed_g is None or consumed_g is None:
-        unknown = formed if formed_g is None else consumed
-        return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=unknown)
+    for species in (formed, consumed):
+        amount = balances[species].net_formation_g
+        if amount is None:
+            return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=species)
+        if not math.isfinite(amount):
+            return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
     return balances[formed], balances[consumed]
 
 
@@ -283,7 +285,10 @@ def species_yield(
     assert formed_g is not None and consumed_g is not None
     if consumed_g >= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=consumed)
-    return SpeciesYield(formed_g / -consumed_g, made, used)
+    ratio = formed_g / -consumed_g
+    if not math.isfinite(ratio):
+        return Refusal(RefusalReason.OUT_OF_RANGE)
+    return SpeciesYield(ratio, made, used)
 
 
 def corrected_log_amounts(

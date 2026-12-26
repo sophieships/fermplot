@@ -47,6 +47,7 @@ def _apply_censoring(
         return base
     if not isfinite(base.value):
         return _nonfinite(base)
+    value = Fraction(base.value)
     changes = []
     for assay in candidates:
         index = bisect_left(times, assay.time_hours)
@@ -62,14 +63,9 @@ def _apply_censoring(
             return endpoint
         if not isfinite(endpoint.value):
             return _nonfinite(base)
-        delta = endpoint.value - base.value
-        # The rounded difference fixes the endpoints these methods already report. Two finite
-        # endpoints can still differ by more than the number range.
-        change = (
-            Fraction(delta) if isfinite(delta) else Fraction(endpoint.value) - Fraction(base.value)
-        )
-        changes.append((assay, change))
-    return _bounded(base, Fraction(base.value), changes)
+        # A rounded difference can erase a small endpoint on the other side of zero.
+        changes.append((assay, Fraction(endpoint.value) - value))
+    return _bounded(base, value, changes)
 
 
 def _bounded(
@@ -153,7 +149,10 @@ def _bounded_yield(
             return result
         if result.value <= 0:
             return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=consumed)
-        return replace(result, value=product / result.value)
+        ratio = product / result.value
+        if not isfinite(ratio):
+            return Refusal(RefusalReason.OUT_OF_RANGE)
+        return replace(result, value=ratio)
     minimum, maximum = result.bounds.lower, result.bounds.upper
     assert minimum is not None and maximum is not None
     if maximum <= 0:
