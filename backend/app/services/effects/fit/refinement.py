@@ -184,7 +184,12 @@ def refine(
     exact: tuple[np.ndarray, np.ndarray] | None = None
     smallest = RESIDUAL_RESOLUTION * vector_norm(y)
     if size > max(residual_norm, response.floor) or (
-        residual_norm < smallest and (response.floor < smallest or response.variation)
+        residual_norm < smallest
+        and (
+            response.variation
+            or residual_norm > response.floor
+            or response.floor < RESIDUAL_RESOLUTION * vector_norm(y - y.mean())
+        )
     ):
         # Five corrections cannot reach this residual, or its digits are lost in the response.
         engine = BoundaryTest(x, y, response.means, x.shape[0] - x.shape[1])

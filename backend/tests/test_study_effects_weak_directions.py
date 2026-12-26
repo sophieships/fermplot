@@ -12,6 +12,7 @@ from app.services.effects.fit import (
     StudyUnit,
     fit_effects_design,
     fit_study_effects,
+    refinement,
 )
 
 pytestmark = pytest.mark.reference
@@ -157,3 +158,14 @@ def test_an_unrepresentable_sum_of_squares_withholds_the_fit(scale):
     result = fit_study_effects(units, ["A"], Scale.RAW, test_level=0.05, power=0.8)
     assert isinstance(result, Refusal)
     assert result.reason == "non_finite_response"
+
+
+def test_ordinary_exact_trend_needs_no_rational_residual_solve(monkeypatch):
+    def unexpected(*_):
+        raise AssertionError("refit would invert a Gram matrix for every omitted term")
+
+    monkeypatch.setattr(refinement.BoundaryTest, "solution", unexpected)
+    rows = [(point, 3 * point[0] + 10) for point in product((1, 2, 4, 5), repeat=3)]
+    fit = _fit("ABC", rows, model="full_quadratic")
+    assert fit.residual_sum_of_squares == 0
+    assert [term.factors for term in fit.terms if term.resolved] == [("A",)]
