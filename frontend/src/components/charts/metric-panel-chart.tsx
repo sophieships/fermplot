@@ -34,11 +34,11 @@ import {
   type MetricPanelInput,
   metricPanelLogOmissions,
   nearestPlottedHours,
-  PANEL_CHART_HEIGHT_PX,
   panelEventMarkers,
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
+import { PANEL_CHART_HEIGHT_PX } from './panel-style';
 import { eventHoursNear } from './run-event-markers';
 import { SeriesSwatch } from './series-swatch';
 

@@ -22,13 +22,14 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import { axisOriginLabel, EVENT_LABEL_STRIP_PX, hoursFromAxisName } from './event-label-placement';
+import { axisOriginLabel, hoursFromAxisName } from './event-label-placement';
 import {
   CENSORED_MARKER_SYMBOLS,
   FLAGGED_MARKER_SYMBOLS,
   flaggedMarkerSeriesId,
 } from './flagged-markers';
 import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
+import { EVENT_LABEL_STRIP_PX } from './panel-style';
 import { eventAnnotationSeries, RUN_EVENT_SERIES_ID, runEventMarkers } from './run-event-markers';
 import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
 import {

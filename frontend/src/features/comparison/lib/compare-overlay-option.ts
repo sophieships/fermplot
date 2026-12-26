@@ -9,7 +9,6 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import {
   axisOriginLabel,
-  EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
   type RunEventMarker,
 } from '@/components/charts/event-label-placement';
@@ -29,6 +28,7 @@ import {
   panelXAxisName,
   panelXAxisTickFormatter,
 } from '@/components/charts/metric-panel-option';
+import { EVENT_LABEL_STRIP_PX } from '@/components/charts/panel-style';
 import {
   type EventAnnotationSeries,
   eventAnnotationSeries,
