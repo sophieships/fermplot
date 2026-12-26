@@ -301,14 +301,12 @@ class BoundaryTest:
         return [a - b for a, b in zip(after, before, strict=True)]
 
     def term(
-        self, reduced: list[int], added: list[int], level: float, rss: float
+        self, reduced: list[int], added: list[int], level: float
     ) -> tuple[float, float, float] | None:
-        """Test a term, with the fitted residual if the whole model is too large to solve."""
+        """Test a term against the residual from the same calculation."""
         sums = self._added(reduced, added)
         residual = self.residual
-        if residual is None:
-            residual = [Fraction(rss) * self.scale**2]
-        if sums is None or not residual[0]:
+        if sums is None or residual is None or not residual[0]:
             return None
         if sums[0] and not float(sums[0] / (self.scale**2 * len(added))):
             raise OverflowError("term mean square underflows binary64")

@@ -15,18 +15,18 @@ from app.services.effects.fit.measurements import (
     reported_exp,
     response_origin,
 )
+from app.services.effects.fit.refined_tests import RefinedTest
 from app.services.effects.fit.refinement import (
     ROUNDING,
     PrefixQR,
     UnrepresentableSum,
     refine,
     refine_defect,
-    refine_projection,
     response_rounding,
     vector_norm,
 )
 from app.services.effects.fit.replicate_cycles import Replicates
-from app.services.effects.fit.term_precision import RECHECK, BoundaryTest
+from app.services.effects.fit.term_precision import RECHECK
 
 LEVERAGE_ONE = 1e-9
 RANK_RELATIVE_TOLERANCE = 1e-12
@@ -127,6 +127,10 @@ class EffectsOLS:
         ``low`` is what rounding removed from the row. Large coefficients that cancel
         across thirds would otherwise leave their rounding as the estimate.
         """
+        if row[0] == 0 and self.sd and self.loses_digits(row):
+            lost = np.zeros_like(row) if low is None else low
+            parts = zip(row.tolist(), lost.tolist(), strict=True)
+            return float(self.refined_estimate([Fraction(a) + Fraction(b) for a, b in parts]))
         # Apply the correction to this contrast before rounding back to one number.
         # Adding it to each coefficient first can erase a small difference between levels.
         weights, base = row.tolist(), self._base.tolist()
@@ -135,12 +139,16 @@ class EffectsOLS:
         if low is not None:
             parts, coefficients = [*parts, *low.tolist()], [*coefficients, *base]
         estimate = value + math.sumprod(parts, coefficients)
-        near = row[0] == 0 and self.sd and abs(estimate) <= abs(row) @ self._precision
-        if near and self._rounding > ROUNDING:
-            lost = np.zeros_like(row) if low is None else low
-            exact = [Fraction(a) + Fraction(b) for a, b in zip(weights, lost.tolist(), strict=True)]
-            return float(self.refined_estimate(exact))
         return 0.0 if self.rounds_to_zero(row, estimate) else estimate
+
+    def loses_digits(self, row: np.ndarray) -> bool:
+        """Whether two-part weights and coefficients are too short beside a contrast's error.
+
+        They keep about 105 bits of each product. Pass the exact row to `refined_estimate` then,
+        because rounding a third can shift the contrast by more than its standard error.
+        """
+        size = abs(row) @ abs(self._base)
+        return bool(self._rounding > ROUNDING or 2.0**-64 * size > self.standard_error(row))
 
     def rounds_to_zero(self, row: np.ndarray, estimate: float) -> bool:
         """Whether only rounding separates a centered estimate from zero."""
@@ -165,16 +173,12 @@ class EffectsOLS:
     def refined_estimate(self, row: Sequence[Fraction]) -> Fraction:
         """Evaluate an exact row without an elimination, for systems too large to solve.
 
-        One exact sum lets large coefficients cancel. `refinement_error` bounds what remains.
+        Back substitution can round away the change in each separate coefficient.
         """
         value = sum((a * b for a, b in zip(row, self._refined, strict=True) if a), Fraction())
         if self.rounds_to_zero(binary_weights(row)[0], float(value)):
             value = Fraction()
         return value + row[0] * Fraction(self.origin)
-
-    def refinement_error(self, error: float) -> float:
-        """Bound the rounding of a refined estimate and its interval from its standard error."""
-        return self._rounding * (math.sqrt(self.df) + self.critical) * error
 
     @property
     def centered_weights(self) -> np.ndarray:
@@ -190,19 +194,6 @@ class EffectsOLS:
         """Return the estimate and its standard error on the analysis scale."""
         value = self.centered_estimate(row) + float(row[0]) * self.origin
         return value, self.standard_error(row)
-
-    def recording_error(self, row: np.ndarray) -> float:
-        """Bound the error in a contrast from storing recorded decimals in binary64."""
-        weights = np.abs(self.x @ (self.r_inv @ (self.r_inv.T @ row)))
-        spacing = np.spacing(1.0 if self.log_scale else np.abs(self.y + self.origin))
-        return float(np.sum(weights * spacing))
-
-    def comparison_guard(self, row: np.ndarray) -> float:
-        """Select contrasts that need exact evaluation before a comparison."""
-        size = float(np.abs(self.y).max()) * float(
-            np.abs(row) @ np.hypot.reduce(self.r_inv, axis=1)
-        )
-        return 2.0**-20 * size + 4 * self.recording_error(row)
 
     def prediction_leverage(self, row: np.ndarray) -> float:
         """Return the leverage of a prediction row."""
@@ -276,9 +267,9 @@ class EffectsOLS:
         return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
 
     @cached_property
-    def boundary(self) -> BoundaryTest:
+    def boundary(self) -> RefinedTest:
         """Share exact normal equations across the decisions that need them."""
-        return BoundaryTest(self.x, self.y, self._response_rounding.means, self.df)
+        return RefinedTest(self.x, self.y, self._response_rounding.means, self.df, self.rss)
 
     def nested_test(
         self, reduced: list[int], added: list[int], error: "EffectsOLS | None" = None
@@ -287,7 +278,7 @@ class EffectsOLS:
         qr = PrefixQR(self.x[:, reduced + added], full_rounding=self._rounding)
         basis = qr.q[:, : len(reduced)]
         added_basis = qr.q[:, len(reduced) :]
-        *parts, residuals, _ = refine(self.x[:, reduced], self.y, qr, self._response_rounding)
+        _, _, residuals, _ = refine(self.x[:, reduced], self.y, qr, self._response_rounding)
         error = self if error is None else error
         floor = self._response_rounding.floor if error.rss == 0 else 0.0
 
@@ -343,13 +334,7 @@ class EffectsOLS:
                 )
                 near = min(length, abs(length - critical * error.sd)) <= radius
             if near:
-                checked = self.boundary.term(reduced, added, self.test_level, error.rss)
+                checked = self.boundary.term(reduced, added, self.test_level)
                 if checked is not None:
                     return checked
-                projection = refine_projection(
-                    self.boundary, qr, reduced + added, parts, self._response_rounding
-                )
-                if vector_norm(projection) <= ROUNDING * math.sqrt(error.df) * error.sd:
-                    return f_test(0.0, 0.0)
-                return f_test(*_squares(projection, len(added)))
         return result

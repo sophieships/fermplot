@@ -56,14 +56,20 @@ class PrefixQR:
             raise UnrepresentableSum
         return solution
 
-    def project(self, products: Sequence[Fraction]) -> np.ndarray:
-        """Project a vector given its exact products with the original columns."""
+    def correct(self, gradient: Sequence[Fraction]) -> tuple[Fraction, list[Fraction]]:
+        """Propose the solution of XᵀXb = gradient, and give the length of Xb.
+
+        Both are in binary64 precision relative to the largest product, at any magnitude.
+        """
+        largest = max(map(abs, gradient))
+        bits = largest.numerator.bit_length() - largest.denominator.bit_length()
+        unit = Fraction(2) ** bits
+        products = np.array([float(g / unit) for g in gradient])
         if self.transform is not None:
-            products = [
-                sum((Fraction(a) * b for a, b in zip(col, products, strict=True)), Fraction())
-                for col in self.transform.T.tolist()
-            ]
-        return solve_triangular(self.r, np.array([float(v) for v in products]), trans="T")
+            products = self.transform.T @ products
+        projection = solve_triangular(self.r, products, trans="T")
+        step = self.solve(projection).tolist()
+        return Fraction(vector_norm(projection)) * unit, [Fraction(v) * unit for v in step]
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,31 +158,6 @@ def refine_defect(
             coefficients[0] -= Fraction(origin)
             return coefficients, residuals
     raise UnrepresentableSum
-
-
-def refine_projection(
-    engine: BoundaryTest,
-    qr: PrefixQR,
-    columns: list[int],
-    parts: Sequence[np.ndarray],
-    response: ResponseRounding,
-) -> np.ndarray:
-    """Project the residual of a fit on the leading columns onto the rest, at any system size.
-
-    The products of a large omitted interaction with these columns cancel exactly in Xᵀd.
-    In Qᵀd they leave a rounding error in proportion to the interaction.
-    """
-    rows, widths = engine.rows[:, columns], engine.widths[columns].tolist()
-    coefficients = [sum(map(Fraction, column), Fraction()) for column in zip(*parts, strict=True)]
-    if response.means is not None:
-        coefficients[0] += Fraction(response.means.origin)
-    scaled = [b / width for b, width in zip(coefficients, widths, strict=False)]
-    scale = math.lcm(engine.scale, *(b.denominator for b in scaled))
-    fitted = rows[:, : len(scaled)] @ np.array([int(b * scale) for b in scaled], dtype=object)
-    totals = engine.totals[:, 0] * (scale // engine.scale) - engine.counts * fitted
-    products = (rows.T @ totals).tolist()
-    projection = qr.project([Fraction(v, scale * w) for v, w in zip(products, widths, strict=True)])
-    return projection[len(scaled) :]
 
 
 def refine(

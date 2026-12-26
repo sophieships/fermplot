@@ -3,8 +3,6 @@
 import math
 from collections.abc import Callable, Mapping, Sequence
 
-from scipy.stats import t
-
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
 from app.schemas.study_effects import EffectsEquivalence, EffectsEquivalenceResult
 from app.services.effects.fit.contrasts import EquivalenceContrast
@@ -14,7 +12,6 @@ from app.services.effects.fit.ols import EffectsOLS
 
 
 def _tost(
-    full: EffectsOLS,
     fit: EffectsOLS,
     target: AnalysisPlanEquivalenceTarget,
     design: EffectsDesign,
@@ -30,7 +27,6 @@ def _tost(
     levels = design.variables[variable]
     pair = levels.index(target.level), levels.index(target.reference_level)
     margin = variable_margin(design, fit, variable)
-    contrast = margin.rows[pair[0]] - margin.rows[pair[1]]
     estimate, se = margin.contrast(*pair)
     if not se:
         change = fit.back(estimate)
@@ -44,26 +40,9 @@ def _tost(
             margins,
             log_scale=fit.log_scale,
         )
-        if checked is not None:
-            change, *ends, p, inside = checked
-        else:
-            width = float(t.isf(fit.test_level, fit.df)) * se
-            guard = full.comparison_guard(contrast)
-            value = estimate
-            if (
-                min(abs(estimate), abs(estimate - width - lower), abs(estimate + width - upper))
-                <= guard
-            ):
-                exact_row = design.exact_contrast(variable, target.level, target.reference_level)
-                value = float(fit.refined_estimate(exact_row))
-            low, high = value - width, value + width
-            rounding = fit.refinement_error(se) + 2 * math.ulp(abs(value) + width)
-            if min(abs(low - lower), abs(high - upper)) <= rounding:
-                return None
-            change = fit.back(value)
-            ends = fit.back(low), fit.back(high)
-            inside = lower < low and high < upper
-            p = float(t.cdf(max(lower - value, value - upper) / se, fit.df))
+        if checked is None:
+            return None
+        change, *ends, p, inside = checked
         if not all(map(math.isfinite, (change, *ends))):
             raise OverflowError("equivalence interval exceeds the reported scale")
         # Converting a log endpoint back to a ratio can round it onto its bound.
@@ -101,7 +80,7 @@ def judge_equivalence(
                 }
             if supported:
                 error_fit = contrast_fit(item.factor) if contrast_fit is not None else fit
-                result = _tost(fit, error_fit, target, design, variable)
+                result = _tost(error_fit, target, design, variable)
         results.append(
             EffectsEquivalence(
                 target=target,

@@ -12,9 +12,10 @@ from app.services.effects.fit.ols import EffectsOLS
 
 @dataclass(frozen=True, slots=True)
 class Margin:
-    """Rows for all levels of a variable and the parts lost to rounding each row."""
+    """Rows for all levels of a variable, exactly and in two binary64 parts."""
 
     fit: EffectsOLS
+    exact: list[list[Fraction]]
     rows: np.ndarray
     low: np.ndarray
 
@@ -22,6 +23,10 @@ class Margin:
         """Evaluate the difference before rounding the two marginal means."""
         a, b = self.rows[level], self.rows[reference]
         row = a - b
+        if self.fit.sd and self.fit.loses_digits(row):
+            pairs = zip(self.exact[level], self.exact[reference], strict=True)
+            change = self.fit.refined_estimate([x - y for x, y in pairs])
+            return float(change), self.fit.standard_error(row)
         terms = zip(a.tolist(), b.tolist(), row.tolist(), strict=True)
         low = np.array([math.fsum((x, -y, -d)) for x, y, d in terms])
         low += self.low[level] - self.low[reference]
@@ -30,11 +35,9 @@ class Margin:
 
 def variable_margin(design: EffectsDesign, error_fit: EffectsOLS, variable: int) -> Margin:
     """Average model rows over the other variables' declared levels."""
-    weights = [
-        binary_weights(design.exact_row({variable: level})) for level in design.variables[variable]
-    ]
-    rows, low = (np.array(part) for part in zip(*weights, strict=True))
-    return Margin(error_fit, rows, low)
+    exact = [design.exact_row({variable: level}) for level in design.variables[variable]]
+    rows, low = (np.array(part) for part in zip(*map(binary_weights, exact), strict=True))
+    return Margin(error_fit, exact, rows, low)
 
 
 def ranked_levels(margin: Margin, *, maximize: bool) -> tuple[int, ...]:

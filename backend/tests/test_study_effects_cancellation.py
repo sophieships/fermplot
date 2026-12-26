@@ -165,3 +165,24 @@ def test_a_split_plot_endpoint_on_its_bound_is_not_equivalent():
             upper,
             verdict,
         )
+
+
+@pytest.mark.parametrize("mean, detected", [(2.375, False), (2.5, True)])
+def test_a_third_of_two_huge_cell_means_leaves_no_trace_in_a_contrast(mean, detected):
+    """Two parts per weight hold about 107 bits, so K / 3 − K / 3 leaves a rest at K = 2¹⁰⁶."""
+    cells = {("0", "0"): 2.0**106, ("0", "1"): -(2.0**106), ("1", "2"): mean}
+    rows = [
+        ((a, b), cells.get((a, b), 0.0) + (d if (a, b) == ("1", "0") else 0))
+        for a, b, d in product("01", "012", (-1, 1))
+    ]
+    # RSS = 2 on six degrees of freedom, so the squared standard error is 1/9.
+    width = 2.4469118511449692 / 3
+    for ordered in (rows, rows[::-1], rows[1::2] + rows[::2]):
+        fit = _fit(ordered)
+        effect = next(e for e in fit.effects if e.factor == "A")
+        assert effect.estimate == mean / 3
+        assert (effect.low, effect.high) == pytest.approx(
+            (mean / 3 - width, mean / 3 + width), abs=1e-13
+        )
+        assert effect.resolved is next(t for t in fit.terms if t.factors == ("A",)).resolved
+        assert effect.resolved is detected

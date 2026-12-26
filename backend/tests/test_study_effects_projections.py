@@ -63,6 +63,26 @@ def test_a_halfway_endpoint_rounds_to_the_even_neighbor_before_the_verdict(readi
         assert result.verdict == "not_shown_equivalent"
 
 
+@pytest.mark.parametrize("step, size", [(1e-300, 1.0), (math.ulp(0.0), 2.0**110)])
+def test_a_small_endpoint_stays_on_its_bound_above_the_elimination_limit(step, size):
+    # The extra groups fit their own means. The exact half-width stays at 18 times size.
+    rows = [(("a", "0", "00"), step), (("b", "0", "00"), 18 * size)]
+    rows += [(("c", "0", "00"), y * size) for y in (-5, 2, 3)]
+    rows += [(("a", b, "01"), 7 * size) for b in ("-1", "1")]
+    rows += [(("a", "1e-9", f"{i:02}"), (i % 3) * size) for i in range(2, 40)]
+    for ordered in (rows, rows[::-1]):
+        fit = _fit(
+            ordered,
+            numeric=("B",),
+            model="main_effects",
+            bounds={"A": ("b", "a", -step, 40 * size)},
+        )
+        result = fit.equivalence[0].result
+        assert result is not None
+        assert (result.low, result.high) == (-step, 36 * size)
+        assert result.verdict == "not_shown_equivalent"
+
+
 def test_a_raw_change_at_a_bound_has_half_the_probability_at_any_resolution():
     rows = [(("a",), -(2.0**-200)), (("a",), 2.0**-200), (("b",), 0.1)]
     fit = _fit(rows, model="main_effects", bounds={"A": ("b", "a", -1, 0.1)})
@@ -103,24 +123,20 @@ LONG_CODES = ("-1", "0.20000000000000018", "1")
 
 
 @pytest.mark.parametrize("split", [False, True])
-def test_an_equivalence_endpoint_near_its_bound_is_withheld_above_the_solve_limit(split):
-    """Rounding decides which side such an endpoint is on, unless the system can be solved."""
+def test_an_equivalence_endpoint_on_its_bound_is_exact_above_the_elimination_limit(split):
+    """Each category has three plots with deviations 0, 1 and −1 at every numeric code."""
     rows, plots = [], []
-    for a, plot, code in product(range(19), range(3), LONG_CODES):
+    for a, plot, code in product(range(20), range(3), LONG_CODES):
         rows.append(((f"{a:02}", code), a / 4 + (0, 1, -1)[plot] / 8))
         plots.append(f"{a}-{plot}")
-    # Of 171 readings in 57 plots, the plot means spend 19 degrees and the whole model 38.
-    df = 57 - 19 if split else 171 - 38
-    error = math.sqrt(19 * 3 * 2 / 64 / df * 2 / 9)
-    endpoint = 0.25 + stats.t.isf(0.05, df) * error
-    bounds = [
-        (endpoint, None),
-        (math.nextafter(endpoint, 0), None),
-        (math.nextafter(endpoint, 9), None),
-        (endpoint * (1 - 1e-9), "not_shown_equivalent"),
-        (endpoint * (1 + 1e-9), "equivalent"),
-    ]
-    for bound, verdict in bounds:
+    # Of 180 readings in 60 plots, the plot means spend 20 degrees and the whole model 40.
+    df = 60 - 20 if split else 180 - 40
+    variance = Fraction(20 * 3 * 2, 64) / df * Fraction(2, 9)
+    with localcontext(prec=50):
+        error = (Decimal(variance.numerator) / variance.denominator).sqrt()
+        exact = Decimal("0.25") + _even_df_quantile(df) * error
+    endpoint = float(exact)
+    for bound in (math.nextafter(endpoint, 0), endpoint, math.nextafter(endpoint, 9)):
         fit = _fit(
             rows,
             plots if split else None,
@@ -129,7 +145,8 @@ def test_an_equivalence_endpoint_near_its_bound_is_withheld_above_the_solve_limi
             controls={"A": "00"},
         )
         result = fit.equivalence[0].result
-        assert (None if result is None else result.verdict) == verdict
+        assert result.high == endpoint
+        assert (result.verdict == "equivalent") == (exact < Decimal(bound) and endpoint < bound)
 
 
 def _orders(rows, plots):
@@ -202,3 +219,88 @@ def test_a_large_interaction_does_not_hide_a_term_above_the_solve_limit(change, 
             assert term.sum_of_squares == pytest.approx(float(total), rel=1e-12, abs=1e-24)
             assert term.p_value == pytest.approx(probability, rel=1e-9, abs=0)
             assert term.resolved is bool(probability < 0.05)
+
+
+@pytest.mark.parametrize("exponent", [0, 103, 400])
+def test_a_null_term_stays_null_beside_an_interaction_of_any_size(exponent):
+    """The slopes of 32 levels cancel in pairs. Only the first level has any noise."""
+    interaction = 2.0**exponent
+    near = Fraction(1e-9)
+    # B is centered within each level. The first level has it at −1, 1 and twice near zero.
+    spread = 32 * 2 + 2 + 2 * near**2 - near**2
+
+    def fits(change):
+        rows = [
+            ((f"{a:02}", str(b)), (-1) ** a * interaction * b if a else change * b)
+            for a in range(33)
+            for b in (-1, 1)
+        ]
+        rows += [(("00", "1e-9"), y) for y in (-1.0, 1.0)]
+        for ordered, _ in _orders(rows, rows):
+            yield _fit(ordered, numeric=("B",)).terms[:2]
+
+    for terms in fits(0.0):
+        assert [(t.sum_of_squares, t.p_value, t.resolved) for t in terms] == [(0, 1, False)] * 2
+
+    # On two degrees of freedom p = 1 − √(SS / (SS + RSS)), which is 0.05 at SS / RSS = 361 / 39.
+    # RSS is 2 plus a term of order 1e-18, and one step of the change moves p by several steps.
+    boundary = math.sqrt(2 * 361 / 39 * float(spread) / 4)
+    decisions = set()
+    for change in (boundary * (1 - 2**-50), boundary * (1 + 2**-50)):
+        squares = (2 * Fraction(change)) ** 2
+        explained = squares / spread
+        residual = 2 + squares / 2 - squares / (2 + near**2)
+        with localcontext(prec=50):
+            ratio = explained / (explained + residual)
+            probability = float(1 - (Decimal(ratio.numerator) / ratio.denominator).sqrt())
+        for _, term in fits(change):
+            assert term.sum_of_squares == pytest.approx(float(explained), rel=1e-15)
+            assert term.p_value == probability
+            assert term.resolved is (probability < 0.05)
+            decisions.add(term.resolved)
+    assert decisions == {False, True}
+
+
+@pytest.mark.parametrize("last", [-19.000000000000004, -19.0, -18.999999999999996])
+def test_single_runs_in_their_own_blocks_change_no_comparison(last):
+    """Each such block fits its own mean, so tests above the elimination limit must agree."""
+    rows = [(("0", "0", "00"), y) for y in (-1, 1)] + [(("1", "0", "00"), last)]
+    rows += [(("0", b, "01"), y) for b, y in (("-1", 2), ("0", -4), ("1", 2))]
+    results = set()
+    for blocks in (3, 31, 90):
+        single = [(("0", "1e-9", f"{c:02}"), c % 3) for c in range(2, blocks)]
+        for ordered, _ in _orders(rows + single, rows + single):
+            fit = _fit(
+                ordered, model="main_effects", numeric=("B",), bounds={"A": ("1", "0", -40, 40)}
+            )
+            term = next(t for t in fit.terms if t.factors == ("A",))
+            effect = next(e for e in fit.effects if e.factor == "A")
+            equivalence = fit.equivalence[0].result
+            assert term.resolved is effect.resolved is (effect.high < 0) is (last < -19)
+            results.add(
+                (
+                    *(term.sum_of_squares, term.f_statistic, term.p_value),
+                    *(effect.low, effect.high),
+                    *(equivalence.low, equivalence.high, equivalence.p_value),
+                )
+            )
+    (result,) = results
+    if last == -19:
+        # RSS = 26 on two degrees of freedom, and the squared standard error is 19.5.
+        assert result[2:5] == (0.05, -38, 0)
+
+
+@pytest.mark.parametrize(
+    "reading, detected", [(13.999999999999998, False), (14, False), (14.000000000000002, True)]
+)
+def test_a_term_with_two_degrees_at_the_test_level_above_the_elimination_limit(reading, detected):
+    """Two replicates and a curve across B give RSS = 2 + 6 on two degrees of freedom."""
+    rows = [((a, "0", "00"), y) for a, y in zip("aabc", (-1, 1, reading, 10), strict=True)]
+    rows += [(("a", b, "01"), y) for b, y in (("-1", 1), ("0", -2), ("1", 1))]
+    rows += [(("a", "1e-9", f"{c:02}"), c % 3) for c in range(2, 60)]
+    for ordered, _ in _orders(rows, rows):
+        fit = _fit(ordered, model="main_effects", numeric=("B",))
+        term = next(t for t in fit.terms if t.factors == ("A",))
+        assert term.resolved is detected
+        if reading == 14:
+            assert (term.sum_of_squares, term.f_statistic, term.p_value) == (152, 19, 0.05)
