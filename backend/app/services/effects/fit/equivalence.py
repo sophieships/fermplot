@@ -27,13 +27,11 @@ def _tost(
     pair = levels.index(target.level), levels.index(target.reference_level)
     margin = variable_margin(design, fit, variable)
     row = design.exact_contrast(variable, target.level, target.reference_level)
-    estimate, se = margin.contrast(*pair)
+    _, se = margin.contrast(*pair)
     if not se:
-        change = (
-            fit.boundary.fitted_change(row, log_scale=fit.log_scale)
-            if fit.boundary.solvable
-            else fit.back(estimate)
-        )
+        change = fit.boundary.fitted_change(row, log_scale=fit.log_scale)
+        if change is None:
+            return None
         ends = change, change
         equivalent = margins[0] < change < margins[1]
         p = 0.0 if equivalent else 0.5 if change in margins else 1.0

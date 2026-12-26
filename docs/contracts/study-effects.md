@@ -284,7 +284,7 @@ For each declared [equivalence target](analysis-plan.md), `tost_interval:v2` com
 
 The estimate, standard error and endpoints come from the fit to the represented readings. The verdict must agree with the numbers shown, so require strict inclusion of the endpoints as reported in binary64. An endpoint that rounds onto its bound is not inside, even when the unrounded value would be.
 
-**Zero standard error.** Within the elimination budget, evaluate the contrast directly on the exact marginal row and coefficients. Exponentiate the change before rounding a ratio. Test the reported point against the reported bounds. Two adjacent ratios can have the same binary64 logarithm.
+**Zero standard error.** Evaluate the exact marginal row on the solved coefficients. When only bounds on the solution are available, require the entire range of the contrast to round to a single value or withhold the result. Exponentiate the change before rounding a ratio. Test the reported point against the reported bounds. Two adjacent ratios can have the same binary64 logarithm.
 
 **Positive standard error.** The two one-sided tests ([Schuirmann 1987](https://doi.org/10.1007/BF01068419)) use the represented fit alone. Within rounding of a bound, the `p`-value can fall just below α while the verdict is `not_shown_equivalent`. The verdict follows the endpoints. Testing the reciprocal ratio against reciprocal bounds can differ within the same rounding.
 

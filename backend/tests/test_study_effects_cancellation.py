@@ -259,3 +259,23 @@ def test_level_ranking_uses_the_same_weights_as_the_resolved_change():
     assert fit.best_levels["A"] == "1"
     effect = next(e for e in fit.effects if e.factor == "A")
     assert effect.estimate == 2 and effect.resolved
+
+
+def test_a_ratio_exactly_on_its_bound_above_the_elimination_limit():
+    rows = [
+        ((f"{a:02}", b), 5.0 if a == 1 else 1.0) for a, b in product(range(37), ("-1", "0.2", "1"))
+    ]
+    fit = _fit(
+        rows,
+        model="main_effects",
+        numeric=("B",),
+        scale=Scale.LOG,
+        bounds={"A": ("01", "00", 0.2, 5.0)},
+    )
+    result = fit.equivalence[0].result
+    assert (result.estimate, result.high, result.p_value, result.verdict) == (
+        5,
+        5,
+        0.5,
+        "not_shown_equivalent",
+    )

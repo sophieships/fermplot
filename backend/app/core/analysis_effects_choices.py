@@ -86,8 +86,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "tost_interval",
         2,
         "Use a 1 − 2α interval at the pinned test level for two one-sided tests."
-        " Both reported endpoints must lie strictly inside the margins, including before"
-        " converting logarithms to ratios.",
+        " Both reported endpoints must lie strictly inside the margins. Round ratios"
+        " after exponentiation.",
         "tests/test_study_effects_reference.py::test_equivalence_matches_the_reference",
         schema_paths=("EffectsFit.equivalence.result.interval_level",),
     ),

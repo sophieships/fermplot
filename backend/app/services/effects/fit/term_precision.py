@@ -300,12 +300,13 @@ class BoundaryTest:
         c = np.array([int(v * scale) for v in row], dtype=object) * self.widths
         return c, Fraction(1, scale * self.scale)
 
-    def fitted_change(self, row: Sequence[Fraction], *, log_scale: bool) -> float:
-        """Report a zero-width contrast directly from the solved normal equations."""
+    def fitted_change(self, row: Sequence[Fraction], *, log_scale: bool) -> float | None:
+        """Report a zero-width contrast when the entire solution interval rounds alike."""
         c, scale = self._weights(row)
-        beta, determinant = self.full
-        change = int(c @ beta[:, 0]) * scale / determinant
-        return _ratio(change) if log_scale else float(change)
+        estimates, _ = self._contrast(c, scale)
+        with localcontext(prec=60):
+            changes = {_ratio(b * scale) if log_scale else float(b * scale) for b in estimates[0]}
+        return changes.pop() if len(changes) == 1 else None
 
     def equivalence(
         self,
