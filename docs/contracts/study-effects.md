@@ -62,9 +62,11 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
+For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
 
-For a balanced split plot, first project the unrounded unit means onto plot means and deviations from those means. The balanced model space splits into these same orthogonal subspaces. Fit the projected responses separately for stratum error, term tests and marginal contrasts. Each stratum uses its own τ and the corresponding projection of e. This keeps error in one stratum from setting the precision of the other.
+For a balanced split plot, first project the unrounded unit means onto plot means and deviations from those means. For log fits retain the guard digits through this projection and round its results to 40 fractional places. Rounding each logarithm first can produce spurious variation between identical ratios.
+
+The balanced model space splits into these same orthogonal subspaces. Fit the projected responses separately for stratum error, term tests and marginal contrasts. Each stratum uses its own τ and the corresponding projection of e. This keeps error in one stratum from setting the precision of the other.
 
 For predictions and other rows use `t = 10⁻¹² ‖d‖` to retain small predictions at settings near a zero crossing.
 

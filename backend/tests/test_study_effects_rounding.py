@@ -217,29 +217,80 @@ def test_weighted_rows_do_not_imply_a_unit_intercept():
     assert fit.rss == pytest.approx(6.4)
 
 
-def _split_plot(readings, factors=("A", "B")) -> StudyEffects:
-    """Fit two whole plots per `A` level, each holding both `B` levels in turn."""
+def _split_plot(readings, factors=("A", "B"), *, subplots=2, scale=Scale.RAW) -> StudyEffects:
+    """Fit two whole plots per `A` level, each holding all `B` levels in turn."""
     units = [
         StudyUnit(
             str(i),
             None,
-            {"A": str(i // 4), "B": str(i % 2)},
+            {"A": str(i // (2 * subplots)), "B": str(i % subplots)},
             [float(value)],
             True,
-            whole_plot_label=str(i // 2),
+            whole_plot_label=str(i // subplots),
         )
         for i, value in enumerate(readings)
     ]
     result = fit_study_effects(
         units,
         factors,
-        Scale.RAW,
+        scale,
+        model="two_factor_interactions",
         test_level=0.05,
         power=0.8,
         factor_strata={"A": "whole_plot", "B": "sub_plot"},
     )
     assert isinstance(result, StudyEffects)
     return result
+
+
+def test_equal_log_ratios_have_no_subplot_error():
+    result = _split_plot(
+        [
+            0.700000063,
+            2.100000189,
+            0.700000063,
+            2.100000189,
+            0.699999944,
+            2.099999832,
+            0.699999965,
+            2.099999895,
+        ],
+        scale=Scale.LOG,
+    )
+    assert result.residual_sum_of_squares == 0
+    b = next(e for e in result.effects if e.factor == "B")
+    assert b.standard_error == 0
+    assert b.estimate == pytest.approx(3)
+
+
+def test_subplot_contrasts_average_canceling_interactions_in_thirds():
+    result = _split_plot(
+        [
+            5.5,
+            1.1,
+            3.3,
+            6.3,
+            1.9,
+            4.1,
+            1.6,
+            3.8,
+            6.0,
+            1.5,
+            3.7,
+            5.9,
+            3.9,
+            6.1,
+            1.7,
+            4.2,
+            6.4,
+            2.0,
+        ],
+        subplots=3,
+    )
+    effects = [e for e in result.effects if e.factor == "B"]
+    assert len(effects) == 3
+    assert all(e.standard_error == 0 and e.estimate == 0 and not e.resolved for e in effects)
+    assert next(t for t in result.terms if t.factors == ("A", "B")).resolved
 
 
 @pytest.mark.parametrize("offset", [0, 2**40])

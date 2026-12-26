@@ -57,22 +57,22 @@ class ReadingMeans:
     def represented(self) -> list[Fraction]:
         """Return means on the supplied binary64 readings, before restoring any origin."""
         if self.log_scale:
-            with localcontext(prec=50):
-                return [
-                    Fraction(
-                        (
-                            sum((Decimal.from_float(v).ln() for v in group), Decimal(0))
-                            / len(group)
-                        ).quantize(Decimal("1e-40"))
-                    )
-                    for group in self.groups
-                ]
+            return [round(value, 40) for value in self.log_means]
         return [
             Fraction(group[0])
             if len(group) == 1
             else sum(map(Fraction, group), Fraction()) / len(group)
             for group in self.groups
         ]
+
+    @cached_property
+    def log_means(self) -> list[Fraction]:
+        """Preserve the guard digits until any projection onto an error stratum."""
+        with localcontext(prec=50):
+            return [
+                Fraction(sum((Decimal.from_float(v).ln() for v in group), Decimal(0)) / len(group))
+                for group in self.groups
+            ]
 
     @cached_property
     def recorded(self) -> list[Fraction]:
@@ -187,8 +187,11 @@ class StratumMeans:
     def __init__(
         self, means: UnitMeans | None, y: np.ndarray, rows: np.ndarray, *, whole: bool
     ) -> None:
-        source = means.represented if means is not None else [Fraction(v) for v in y.tolist()]
-        self.represented = _project(source, rows, whole)
+        if means is not None and means.log_scale:
+            self.represented = [round(v, 40) for v in _project(means.log_means, rows, whole)]
+        else:
+            source = means.represented if means is not None else [Fraction(v) for v in y.tolist()]
+            self.represented = _project(source, rows, whole)
         self.recorded = self.represented
         self.conversion = None
         if means is not None and means.conversion is not None:

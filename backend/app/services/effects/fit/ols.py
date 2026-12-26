@@ -113,13 +113,20 @@ class EffectsOLS:
         """Suppress projection noise relative to the vector being projected."""
         return _squares(values)[0] if vector_norm(values) > ROUNDING * vector_norm(source) else 0.0
 
-    def centered_estimate(self, row: np.ndarray) -> float:
-        """Evaluate a row before restoring the response origin."""
+    def centered_estimate(self, row: np.ndarray, low: np.ndarray | None = None) -> float:
+        """Evaluate a row before restoring the response origin.
+
+        ``low`` is what rounding removed from the row. Large coefficients that cancel
+        across thirds would otherwise leave their rounding as the estimate.
+        """
         # Apply the correction to this contrast before rounding back to one number.
         # Adding it to each coefficient first can erase a small difference between levels.
-        weights = row.tolist()
-        value = math.sumprod(weights, self._base.tolist())
-        correction = math.sumprod(weights, self._correction.tolist())
+        weights, base = row.tolist(), self._base.tolist()
+        value = math.sumprod(weights, base)
+        parts, coefficients = weights, self._correction.tolist()
+        if low is not None:
+            parts, coefficients = [*parts, *low.tolist()], [*coefficients, *base]
+        correction = math.sumprod(parts, coefficients)
         precision = self._contrast_precision if row[0] == 0 else self._precision
         estimate = value + correction
         threshold = abs(row) @ precision
