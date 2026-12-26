@@ -116,7 +116,7 @@ The balance kernel and run-fact refusal outcomes are defined in `backend/app/ser
 
 ## Versioning and freshness digests
 
-Implementation digests are SHA-256 hashes of explicit hand-bumped version strings (`EVALUATOR_VERSION`, `RESOLVER_VERSION`, per-method `BALANCE_METHODS` versions, and `BALANCE_RESOLVER_VERSION`), never source-file hashes, so comments and dependency updates do not invalidate stored results. Any change to a scientific regression baseline requires bumping the corresponding version constant (`make ci-scientific-versions`), marking prior results stale (`method_changed` or `resolver_changed`).
+Implementation digests are SHA-256 hashes of explicit version strings (`EVALUATOR_VERSION`, `RESOLVER_VERSION`, per-method `BALANCE_METHODS` versions, and `BALANCE_RESOLVER_VERSION`). Effects records the corresponding independent or split-plot version (`INDEPENDENT_MODEL_VERSION` or `STUDY_MODEL_VERSION`) in the inputs digest. Changes to comments and dependencies alone leave stored results current. When a scientific regression baseline changes, increase the corresponding version (`make ci-scientific-versions`). Prior results become stale with `method_changed` or `resolver_changed`.
 
 Each published result also records two canonical SHA-256 input digests:
 

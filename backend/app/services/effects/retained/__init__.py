@@ -24,6 +24,7 @@ from app.services.effects.retained.inputs import (
     load_effects_inputs,
 )
 from app.services.effects.retained.queries import read_effects_suggestions
+from app.services.effects.retained.read import effects_model_version
 
 __all__ = [
     "EffectsInputs",
@@ -35,6 +36,7 @@ __all__ = [
     "check_effects_equipment",
     "commit_confirmation",
     "effects_capture_read",
+    "effects_model_version",
     "fit_effects",
     "load_effects_inputs",
     "load_revision_batches",
