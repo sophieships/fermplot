@@ -268,18 +268,25 @@ def _amount_growth(lab):
 
 
 def _cell_consumption(
-    lab, method, substrate, *, readings=(5, "<0.2", "<0.1"), unit="g/L", end_volume=1
+    lab,
+    method,
+    substrate,
+    *,
+    readings=((0, 5), (24, "<0.2"), (48, "<0.1")),
+    unit="g/L",
+    end_volume=1,
+    end_hours=48,
 ):
     _review_metrics(lab, viable_cell_density="cells/mL", **{substrate: "g/L"})
     _online(
         lab,
         "viable-cells.csv",
-        f"0,1,1000000\n24,1,2000000\n48,{end_volume},4000000\n",
+        f"0,1,1000000\n24,1,2000000\n{end_hours},{end_volume},4000000\n",
         {"Volume": ("vessel_volume", "L"), "Viable cells": ("viable_cell_density", "cells/mL")},
     )
     _declare_probe(lab)
-    first, middle, final = readings
-    _assays(lab, f"S0,0,{first}\nS24,24,{middle}\nS48,48,{final}\n", substrate, unit=unit)
+    rows = "".join(f"S{time},{time},{value}\n" for time, value in readings)
+    _assays(lab, rows, substrate, unit=unit)
     spec = balance_spec(
         method, species=lab.metrics[substrate][0], biomass=lab.metrics["viable_cell_density"][0]
     )

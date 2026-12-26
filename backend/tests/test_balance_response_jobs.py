@@ -41,6 +41,7 @@ from tests.balance_response_fixtures import (
     balance_spec,
 )
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
+from tests.planning_fixtures import _binding_command
 from tests.response_fixtures import claim_response
 from tests.retained_balance_fixtures import _activate, _declare_probe, _online, _probe
 from tests.retained_balance_fixtures import lab as lab
@@ -259,7 +260,9 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(
     jobs_lab, monkeypatch, method, substrate, unit, bounds, display
 ):
     lab = jobs_lab
-    spec = _cell_consumption(lab, method, substrate, readings=(5000, 3000, "<0.1"), unit="mg/L")
+    spec = _cell_consumption(
+        lab, method, substrate, readings=((0, 5000), (24, 3000), (48, "<0.1")), unit="mg/L"
+    )
     definitions = _define(lab, Rate=spec)
     assert definitions["Rate"]["active_spec"]["output_unit_symbol"] == unit
     _activate(lab, extra_source_units={substrate: [lab.units["mg/L"]]})
@@ -282,6 +285,40 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(
     (assay,) = result["bounds"]["assays"]
     assert assay["reporting_limit_g_per_l"] == pytest.approx(0.0001)
     assert result["display_value"] == display
+
+
+@pytest.mark.reference
+def test_equal_reported_rate_bounds_keep_the_uncertain_reading_and_stay_out_of_means(jobs_lab):
+    lab = jobs_lab
+    spec = _cell_consumption(
+        lab,
+        "specific_rate:v1",
+        "amino_acids",
+        readings=((0, 3), (12, 2), (24, 1), (48, "<10")),
+        end_hours=36,
+    )
+    binding = _binding_command(
+        lab.client,
+        lab.experiment,
+        {"bindings": [{"run_id": str(lab.run), "unit": {"sample_role": "treatment"}}]},
+    )
+    assert binding.status_code == 200, binding.text
+    definitions = _define(lab, Rate=spec)
+    _activate(lab)
+    _compute(lab, definitions)
+
+    # The last reading affects the window sign but contributes nothing to the fitted slope.
+    result = _cells(lab, definitions)["Rate"]["scalar"]
+    assert (result["outcome"], result["value"]) == ("bounded", None)
+    bounds = result["bounds"]
+    assert bounds["lower"] == bounds["upper"] == pytest.approx(1321.1009174311926)
+    (assay,) = bounds["assays"]
+    assert (assay["time_hours"], assay["reporting_limit_g_per_l"]) == (48, 10)
+    summary = lab.client.get(lab.root + "/summary")
+    assert summary.status_code == 200, summary.text
+    (response,) = summary.json()["responses"]
+    assert response["exclusions"] == {"bounded": 1}
+    assert response["overall"]["statistics"]["mean"] is None
 
 
 @pytest.mark.parametrize(

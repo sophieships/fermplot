@@ -123,7 +123,7 @@ CASES = {
         _cell_consumption,
         method="mean_specific_rate:v1",
         substrate="glucose",
-        readings=(5, "<0.1", 1),
+        readings=((0, 5), (24, "<0.1"), (48, 1)),
         end_volume=1.2,
     ),
 }
