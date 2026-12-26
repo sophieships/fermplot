@@ -77,7 +77,6 @@ class EffectsOLS:
         self.origin, self.y = origin, y
         qr = PrefixQR(x)
         self._rounding = qr.rounding
-        self._observations = means
         self.means = means if isinstance(means, UnitMeans) else None
         self._response_rounding = response_rounding(
             x, y, origin if has_intercept and not log_scale else None, means, replicates
@@ -115,13 +114,20 @@ class EffectsOLS:
         """Suppress projection noise relative to the vector being projected."""
         return _squares(values)[0] if vector_norm(values) > ROUNDING * vector_norm(source) else 0.0
 
-    def centered_estimate(self, row: np.ndarray) -> float:
-        """Evaluate a row before restoring the response origin."""
+    def centered_estimate(self, row: np.ndarray, low: np.ndarray | None = None) -> float:
+        """Evaluate a row before restoring the response origin.
+
+        ``low`` is what rounding removed from the row. Large coefficients that cancel
+        across thirds would otherwise leave their rounding as the estimate.
+        """
         # Apply the correction to this contrast before rounding back to one number.
         # Adding it to each coefficient first can erase a small difference between levels.
-        weights = row.tolist()
-        value = math.sumprod(weights, self._base.tolist())
-        correction = math.sumprod(weights, self._correction.tolist())
+        weights, base = row.tolist(), self._base.tolist()
+        value = math.sumprod(weights, base)
+        parts, coefficients = weights, self._correction.tolist()
+        if low is not None:
+            parts, coefficients = [*parts, *low.tolist()], [*coefficients, *base]
+        correction = math.sumprod(parts, coefficients)
         precision = self._contrast_precision if row[0] == 0 else self._precision
         estimate = value + correction
         threshold = abs(row) @ precision
@@ -176,17 +182,29 @@ class EffectsOLS:
             return None
         return float(self.residuals[index]) / (self.sd * math.sqrt(spare))
 
-    def deleted_residual_sum_of_squares(self, index: int, replicates: Replicates) -> float:
-        """Fit the retained rows to differences from the retained readings' origin."""
+    def deleted_error(self, index: int) -> tuple[float, float]:
+        """Refit without one unit and return residual SS and residual standard deviation."""
         x = np.delete(self.x, index, axis=0)
-        means = replicates.means
-        _, _, residuals, _ = refine(
-            x,
-            means.centered,
-            PrefixQR(x),
-            response_rounding(x, means.centered, means.origin, means, replicates),
-        )
-        return _squares(residuals, self.df - 1)[0]
+        if self.means is None:
+            y = np.delete(self.y, index)
+            response = response_rounding(x, y, None if self.log_scale else self.origin)
+        else:
+            # The removed reading can set the origin. Start from the retained readings,
+            # because rounding a reported unit mean can erase part of a step.
+            groups = [list(group) for i, group in enumerate(self.means.groups) if i != index]
+            means = UnitMeans(groups, log_scale=self.log_scale)
+            retained = None
+            if (reps := self._response_rounding.replicates) is not None:
+                cells = reps.cells[:index] + reps.cells[index + 1 :]
+                retained = Replicates(means, cells, reps.offset)
+            y = means.centered
+            response = response_rounding(x, y, means.origin, means, retained)
+        _, _, residuals, _ = refine(x, y, PrefixQR(x), response)
+        return _squares(residuals, self.df - 1)
+
+    def deleted_residual_sum_of_squares(self, index: int) -> float:
+        """Return the residual sum of squares after deleting one observation."""
+        return self.deleted_error(index)[0]
 
     def detectable_multiplier(self, power: float, critical: float) -> float:
         """Return the effect per standard error detected at the requested power."""
@@ -209,7 +227,7 @@ class EffectsOLS:
     @cached_property
     def boundary(self) -> BoundaryTest:
         """Share exact normal equations across the decisions that need them."""
-        return BoundaryTest(self.x, self.y, self._observations, self.df)
+        return BoundaryTest(self.x, self.y, self._response_rounding.means, self.df)
 
     def nested_test(
         self, reduced: list[int], added: list[int], error: "EffectsOLS | None" = None

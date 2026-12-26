@@ -1,42 +1,41 @@
 import { IconX } from '@tabler/icons-react';
 import { useMemo } from 'react';
+import { ColumnValue } from '@/components/column-value';
 import { Button } from '@/components/ui/button';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { decimalPlaces, NO_VALUE } from '@/lib/format-measurement';
 import { formatUnitSymbol } from '@/lib/units';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { type CompareColumn, columnKey } from '../lib/compare-summary';
 import {
-  formatTreatmentValue,
-  type TreatmentQuantiles,
   type TreatmentSpread,
   type TreatmentStatistics,
-  treatmentSpreadText,
+  treatmentText,
 } from '../lib/treatment-statistics';
 import { type TreatmentSummaryMetric, treatmentSummaryColumns } from '../lib/treatment-summary';
 import { AddColumnPopover } from './add-column-popover';
 
 function TreatmentStatisticsCell({
   statistics,
-  spread,
-  quantiles,
+  text,
+  places,
   rowCount,
   unit,
 }: {
   statistics?: TreatmentStatistics;
-  spread: TreatmentSpread;
-  quantiles: TreatmentQuantiles;
+  text?: ReturnType<typeof treatmentText>;
+  places: number;
   rowCount: number;
   unit?: string | null;
 }) {
-  const note = statistics && treatmentSpreadText(statistics, spread, quantiles);
   const count = statistics?.n;
-  const details = [note, count !== undefined && count !== rowCount ? `n = ${count}` : null]
+  const details = [text?.note, count !== undefined && count !== rowCount ? `n = ${count}` : null]
     .filter(Boolean)
     .join(' · ');
   const symbol = formatUnitSymbol(unit ?? null);
   return (
     <>
-      {formatTreatmentValue(statistics?.mean)}
+      <ColumnValue text={text?.mean ?? NO_VALUE} places={places} />
       {symbol && statistics?.mean != null && ` ${symbol}`}
       {details && <span className="block text-xs text-muted-foreground">{details}</span>}
     </>
@@ -61,8 +60,18 @@ export function TreatmentSummaryTable({
   spread,
 }: TreatmentSummaryTableProps) {
   const displayed = useMemo(
-    () => treatmentSummaryColumns(comparison, panels, columns, metrics),
-    [comparison, panels, columns, metrics]
+    () =>
+      treatmentSummaryColumns(comparison, panels, columns, metrics).map((entry) => {
+        const texts = new Map(
+          Array.from(entry.cells, ([treatment, { statistics }]) => [
+            treatment,
+            treatmentText(statistics, spread, comparison.t_quantiles),
+          ])
+        );
+        const places = Array.from(texts.values(), ({ mean }) => decimalPlaces(mean));
+        return { ...entry, texts, places: Math.max(0, ...places) };
+      }),
+    [comparison, panels, columns, metrics, spread]
   );
   return (
     <section className="mt-4 rounded-lg border bg-card" aria-label="Treatment summary">
@@ -113,7 +122,7 @@ export function TreatmentSummaryTable({
                   {label}
                 </th>
                 <td className="px-2.5 py-1.5 text-right font-mono">{run_ids.length}</td>
-                {displayed.map(({ id: columnId, column, cells }) => {
+                {displayed.map(({ id: columnId, column, cells, texts, places }) => {
                   const cell = cells.get(id);
                   return (
                     <td
@@ -122,8 +131,8 @@ export function TreatmentSummaryTable({
                     >
                       <TreatmentStatisticsCell
                         statistics={cell?.statistics}
-                        spread={spread}
-                        quantiles={comparison.t_quantiles}
+                        text={texts.get(id)}
+                        places={places}
                         rowCount={run_ids.length}
                         unit={column.aggregation === 'at_t' ? cell?.unit : null}
                       />

@@ -1,17 +1,27 @@
 import type { EChartsOption, LineSeriesOption, ScatterSeriesOption } from 'echarts';
+import { isolatedPointSeries } from '@/components/charts/isolated-point-markers';
 import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
-import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
+import {
+  comparisonFormatter,
+  formatMeasurement,
+  formatMeasurementValue,
+  formatTickValue,
+  type MeasurementFormatter,
+  orderComparisons,
+} from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
 import { factorLevels, settingFactors } from './effects-display';
-import { coincidentPointOffset, plotExtent } from './factor-plot';
+import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
+import { intervalFormatter, screeningComparisons, screeningNotes } from './printed-comparisons';
 
 const PREDICTED = 'Predicted, not run';
 const CENTER = 'Center point';
+const HEATMAP_LABEL_STEP = 6;
 
 interface FactorAxis {
   label: string;
@@ -31,6 +41,8 @@ export interface EffectsPlot {
   description: string;
   option: EChartsOption;
   legend: PlotLegend[];
+  /** The plotted numbers, where no other table prints them. Each row starts with its setting. */
+  table?: { label: string; headings: string[]; rows: string[][] };
 }
 
 type Mean = EffectsFit['cells'][number] | EffectsFit['margins'][number];
@@ -70,7 +82,7 @@ function plotOption(
     nameTextStyle: { color: theme.foreground, fontFamily: theme.sans },
     axisLine: axisStroke,
   };
-  const valueLabel = { color: theme.axis, formatter: formatMeasurementValue };
+  const valueLabel = { color: theme.axis, formatter: (value: number) => formatTickValue(value) };
   return {
     animation: CHART_ANIMATION,
     grid: { left: 80, right: 28, top: 12, bottom: 52 },
@@ -119,6 +131,18 @@ function tooltip(lines: string[]) {
   return lines.map(escapeHtml).join('<br/>');
 }
 
+/** One precision for a grid axis, enough to tell every different setting apart. */
+function gridFormatter(values: readonly number[]) {
+  return comparisonFormatter(orderComparisons(values));
+}
+
+/** One precision for a whole surface, enough to tell its lowest value from its highest. */
+function spreadFormatter(values: readonly number[]) {
+  return comparisonFormatter([
+    { values, compare: (...printed) => Math.sign(Math.max(...printed) - Math.min(...printed)) },
+  ]);
+}
+
 export function fittedResponsePlot(
   fit: EffectsFit,
   label: string,
@@ -133,8 +157,10 @@ export function fittedResponsePlot(
   const vertical = labelWithUnit(label, unit);
   const estimates = grid.estimates.filter((value) => value !== null);
   if (!x?.length || !estimates.length) return [];
+  const estimateText = spreadFormatter(estimates);
   if (!y?.length) {
-    const data = x.map((point, index) => [point, grid.estimates[index]]);
+    const data = x.map<[number, number | null]>((point, index) => [point, grid.estimates[index]]);
+    const format = gridFormatter(x);
     const series: LineSeriesOption = {
       type: 'line',
       data,
@@ -144,8 +170,8 @@ export function fittedResponsePlot(
         formatter: (params) => {
           const { dataIndex } = Array.isArray(params) ? params[0] : params;
           return tooltip([
-            `${axis.label}: ${formatMeasurementValue(x[dataIndex])}`,
-            `${label}: ${formatMeasurement(grid.estimates[dataIndex], unit)}`,
+            `${axis.label}: ${format(x[dataIndex])}`,
+            `${label}: ${estimateText(grid.estimates[dataIndex], unit)}`,
           ]);
         },
       },
@@ -154,25 +180,38 @@ export function fittedResponsePlot(
       {
         title: 'Fitted dose curve',
         description: `Fitted ${label} by ${first}.`,
-        option: plotOption(axis, vertical, estimates, [series], theme),
+        option: plotOption(
+          axis,
+          vertical,
+          estimates,
+          [series, ...isolatedPointSeries(data, { color: theme.series[0] }, [])],
+          theme
+        ),
         legend: [],
+        table: {
+          label: vertical,
+          headings: [axis.label, 'Fitted value'],
+          rows: x.map((point, index) => [format(point), estimateText(grid.estimates[index])]),
+        },
       },
     ];
   }
 
   const secondAxis = factorAxis(fit, second);
+  const columnText = gridFormatter(x);
+  const rowText = gridFormatter(y);
   const data = grid.estimates.flatMap((estimate, index) =>
     estimate === null ? [] : [[index % x.length, Math.floor(index / x.length), estimate]]
   );
-  const heatmapAxis = (name: string, values: number[]) => ({
+  const heatmapAxis = (name: string, values: number[], format: MeasurementFormatter) => ({
     type: 'category' as const,
     name,
     nameLocation: 'middle' as const,
     data: values.map(String),
     axisLabel: {
       color: theme.axis,
-      interval: 5,
-      formatter: (value: string) => formatMeasurementValue(Number(value)),
+      interval: HEATMAP_LABEL_STEP - 1,
+      formatter: (value: string) => format(Number(value)),
     },
     nameTextStyle: { color: theme.foreground },
     axisTick: { show: false },
@@ -186,14 +225,15 @@ export function fittedResponsePlot(
       option: {
         animation: CHART_ANIMATION,
         grid: { left: 80, right: 82, top: 16, bottom: 52 },
-        xAxis: { ...heatmapAxis(axis.label, x), nameGap: 30 },
-        yAxis: { ...heatmapAxis(secondAxis.label, y), nameGap: 58 },
+        xAxis: { ...heatmapAxis(axis.label, x, columnText), nameGap: 30 },
+        yAxis: { ...heatmapAxis(secondAxis.label, y, rowText), nameGap: 58 },
         visualMap: {
           min: minimum,
           max: Math.max(...estimates),
           right: 0,
           top: 'middle',
           textStyle: { color: theme.foreground },
+          formatter: (value) => estimateText(Number(value), unit),
           inRange: { color: ['#253494', '#2c7fb8', '#7fcdbb', '#ffffcc'] },
         },
         tooltip: {
@@ -203,13 +243,21 @@ export function fittedResponsePlot(
             const { dataIndex } = Array.isArray(params) ? params[0] : params;
             const [column, row, estimate] = data[dataIndex];
             return tooltip([
-              `${axis.label}: ${formatMeasurementValue(x[column])}`,
-              `${secondAxis.label}: ${formatMeasurementValue(y[row])}`,
-              `${label}: ${formatMeasurement(estimate, unit)}`,
+              `${axis.label}: ${columnText(x[column])}`,
+              `${secondAxis.label}: ${rowText(y[row])}`,
+              `${label}: ${estimateText(estimate, unit)}`,
             ]);
           },
         },
         series: [{ type: 'heatmap', data }],
+      },
+      table: {
+        label: vertical,
+        headings: [`${secondAxis.label} \\ ${axis.label}`, ...x.map((value) => columnText(value))],
+        rows: y.map((value, row) => [
+          rowText(value),
+          ...x.map((_, column) => estimateText(grid.estimates[row * x.length + column])),
+        ]),
       },
     },
   ];
@@ -232,6 +280,7 @@ export function halfNormalPlot(
     { label: 'Margin of error', value: fit.me, color: theme.series[1] },
     { label: 'Simultaneous margin of error', value: fit.sme, color: theme.series[2] },
   ];
+  const format = comparisonFormatter(screeningComparisons(fit));
   const series: ScatterSeriesOption = {
     type: 'scatter',
     symbolSize: 9,
@@ -241,9 +290,7 @@ export function halfNormalPlot(
       symbol: effect.beyond_me ? 'diamond' : 'circle',
     })),
     markLine: {
-      silent: true,
-      symbol: 'none',
-      label: { show: false },
+      ...REFERENCE_LINE,
       data: margins.map(({ value, color }) => ({
         yAxis: value,
         lineStyle: { color, width: 2 },
@@ -252,14 +299,24 @@ export function halfNormalPlot(
     tooltip: {
       formatter: (params) => {
         const effect = fit.effects[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
-        return tooltip([effect.term, `${vertical}: ${formatMeasurementValue(effect.abs_effect)}`]);
+        const notes = screeningNotes(format, effect, fit);
+        return tooltip([
+          effect.term,
+          `${vertical}: ${format(effect.abs_effect)}`,
+          ...(notes.me ? [`Beyond margin of error: ${notes.me}`] : []),
+          ...(notes.sme ? [`Beyond simultaneous margin of error: ${notes.sme}`] : []),
+        ]);
       },
     },
   };
   return {
     title: 'Half-normal plot',
     description: `${vertical} by half-normal quantile, with margin of error and simultaneous margin of error.`,
-    legend: margins.map(({ label, color }) => ({ label, color, symbol: 'line' })),
+    legend: margins.map(({ label, value, color }) => ({
+      label: `${label} ${fit.scale === 'log' ? `×${format(value)}` : format(value, unit)}`,
+      color,
+      symbol: 'line',
+    })),
     option: plotOption(
       axis,
       vertical,
@@ -385,15 +442,14 @@ function meanSeries(
     tooltip: {
       formatter: (params) => {
         const point = group.points[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
+        const format = intervalFormatter(point);
         return tooltip([
           group.name,
           `${axis.label}: ${point.x}`,
-          `Mean: ${formatMeasurement(point.estimate, unit)}`,
+          `Mean: ${format(point.estimate, unit)}`,
           ...(point.low == null || point.high == null
             ? []
-            : [
-                `${intervalLabel}: ${formatMeasurement(point.low, unit)} to ${formatMeasurement(point.high, unit)}`,
-              ]),
+            : [`${intervalLabel}: ${format(point.low, unit)} to ${format(point.high, unit)}`]),
           ...('run' in point
             ? [predicted(point) ? PREDICTED : countLabel(point.units, 'fitted unit')]
             : []),

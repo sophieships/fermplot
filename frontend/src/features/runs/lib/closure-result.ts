@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { components } from '@/lib/api/generated/openapi';
+import { comparisonFormatter } from '@/lib/format-measurement';
 import { RetainedBalanceResultSchema } from '@/lib/validation/retained-response-result.schema';
 
 type Schemas = components['schemas'];
@@ -98,6 +99,15 @@ const MassLedgerSchema = z.object({
 export type ElementLedger = z.output<typeof ElementLedgerSchema>;
 export type MassLedger = z.output<typeof MassLedgerSchema>;
 export type ClosureEndpoint = z.output<typeof ClosureEndpointSchema>;
+
+/** A ratio with the figures that keep it on its own side of 1, where everything is accounted for. */
+export function formatClosureRatio(ratio: number | null, unit: string): string {
+  const againstOne = {
+    values: ratio === null ? [] : [ratio],
+    compare: (printed: number) => Math.sign(printed - 1),
+  };
+  return comparisonFormatter([againstOne])(ratio, unit);
+}
 
 const StoredClosureResultSchema = z
   .object(RetainedBalanceResultSchema.shape)

@@ -17,6 +17,8 @@ export interface MetricHoverRow {
   name: string;
   unit: string | null;
   value: number | null;
+  /** `value` as the row prints it, when four figures would contradict its `pointNote`. */
+  valueText?: string;
   observationHours: number | null;
   nearby: boolean;
   slot: number;
@@ -256,7 +258,7 @@ export function MetricHoverCard({
                     <span className="sr-only">no nearby observation</span>
                   </span>
                 )}
-                {row.nearby && formatAssayValue(row.value, row.censoring)}
+                {row.nearby && (row.valueText ?? formatAssayValue(row.value, row.censoring))}
                 {row.nearby && row.value !== null && unit && (
                   <span className="text-xs text-muted-foreground"> {unit}</span>
                 )}

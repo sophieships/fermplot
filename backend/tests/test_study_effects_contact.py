@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorStratum
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.services.effects.fit import term_precision
@@ -69,6 +70,19 @@ def _fit(
     )
     assert isinstance(result, StudyEffects), result
     return result
+
+
+def test_the_best_two_levels_remain_distinct_far_from_the_first_level():
+    rows = [
+        ((name,), [mean])
+        for name, mean in (("a", 10), ("b", 1.0000000000000002), ("c", 1))
+        for _ in range(2)
+    ]
+    result = _fit(rows, objective=ResponseObjective.MINIMIZE)
+    assert result.best_levels == {"A": "c"}
+    assert [(e.level, e.best_call) for e in result.effects if e.priority == "primary"] == [
+        ("c", "best")
+    ]
 
 
 def _read(

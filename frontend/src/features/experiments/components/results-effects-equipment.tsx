@@ -8,6 +8,7 @@ import type {
   ResponseEffects,
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
+import { compareDecimal } from '@/lib/compare-decimal';
 import { formatMeasurement } from '@/lib/format-measurement';
 import {
   fittedRunsPerUnit,
@@ -15,7 +16,6 @@ import {
   settingFactors,
   unitSizeText,
 } from '../lib/effects-display';
-import { compareDecimal } from '../lib/response-drafts';
 
 export function equipmentRequest(
   data: FormData,

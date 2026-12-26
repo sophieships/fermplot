@@ -12,6 +12,7 @@ from app.services.effects.fit import (
     StudyUnit,
     fit_effects_design,
     fit_study_effects,
+    refinement,
 )
 
 pytestmark = pytest.mark.reference
@@ -296,3 +297,14 @@ def test_one_step_beside_contact_keeps_the_interval_and_decision_together(revers
     assert term.resolved is effect.resolved is detected
     assert (effect.high < 0) is detected
     assert effect.high != 0
+
+
+def test_ordinary_exact_trend_needs_no_rational_residual_solve(monkeypatch):
+    def unexpected(*_):
+        raise AssertionError("refit would invert a Gram matrix for every omitted term")
+
+    monkeypatch.setattr(refinement.BoundaryTest, "solution", unexpected)
+    rows = [(point, 3 * point[0] + 10) for point in product((1, 2, 4, 5), repeat=3)]
+    fit = _fit("ABC", rows, model="full_quadratic")
+    assert fit.residual_sum_of_squares == 0
+    assert [term.factors for term in fit.terms if term.resolved] == [("A",)]

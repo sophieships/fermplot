@@ -1,6 +1,24 @@
 import Lean
 import Check
 
+#print axioms Support.inverse_correct
+#print axioms Support.coordinate_sound
+#print axioms Support.Deletion.Inverse.loss_iff
+#print axioms Support.Deletion.Inverse.saturated
+#print axioms Support.Deletion.Inverse.duplicate
+#print axioms Support.Deletion.Inverse.others_eq
+#print axioms Support.Deletion.Inverse.off_diagonal
+#print axioms Support.Deletion.Inverse.fast
+#print axioms Support.Deletion.Inverse.update_inverse
+#print axioms Support.Deletion.Inverse.trace_bound
+#print axioms Support.Deletion.Inverse.clear
+#print axioms Support.Deletion.factor_terms
+#print axioms Support.Deletion.cutoff_le
+#print axioms Support.Deletion.planner_clear
+#print axioms Support.Deletion.accept_sound
+#print axioms Support.Deletion.Record.deletion_example
+#print axioms Support.Deletion.Record.wrong_maximum_rejected
+
 #print axioms Support.Joint.sound
 #print axioms Support.Joint.no_complete
 #print axioms Support.Joint.complete

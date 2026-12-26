@@ -220,6 +220,14 @@ def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
     raise ArithmeticError("No decimal setting reproduces this coordinate")
 
 
+def binary_weights(row: Sequence[Fraction]) -> tuple[np.ndarray, np.ndarray]:
+    """Round exact weights such as one third to binary64 and keep what rounding removed."""
+    high = [float(value) for value in row]
+    return np.array(high), np.array(
+        [float(v - Fraction(h)) for v, h in zip(row, high, strict=True)]
+    )
+
+
 class EffectsDesign:
     """The block and factor bases and the monomials in an Effects model."""
 

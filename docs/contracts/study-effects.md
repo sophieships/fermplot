@@ -42,11 +42,13 @@ For centered responses z, use iterative residual refinement following [Björck (
 
 The iteration cap uses the rank cutoff as a scale estimate. At κ = 10¹² the fifth power of εκ is below ε. The response floor is `m = min(ε ‖z − mean(z)‖, g / 4)`, where g is the smallest positive spacing between distinct centered responses (infinity for a constant response). Report zero residual variance when the final residual norm is at most `τ = max(10⁻¹² ‖d‖, m)`. This numerical convention does not establish that future measurements have no noise.
 
-Five corrections can fall short when readings differ by many orders of magnitude, and the result then depends on the order of the rows. A residual below 2⁻⁵² times the response norm also loses digits, because the response keeps about 106 bits. In both cases solve the normal equations by rational arithmetic within the budget below, and round the coefficients and residuals once before applying τ. For the second case require replicate variation or a response floor that is also below 2⁻⁵² times the response norm, so that ordinary fits without error keep the refined solution.
+Five corrections can fall short when readings differ by many orders of magnitude, and the result then depends on the order of the rows. A residual below 2⁻⁵² times the response norm also loses digits, because the response keeps about 106 bits. In both cases solve the normal equations by rational arithmetic within the budget below, and round the coefficients and residuals once before applying τ. For the second case require positive replicate variation, a residual above the response floor, or a floor below ε times the centered norm. Otherwise keep the refined solution. Using the full norm for this last comparison would force an exact solve for nearly every term of an error-free response with nonzero mean.
 
 For larger systems outside that budget, keep the QR factors. Form each defect exactly from the stored rows, represented response and accumulated corrections, rounding once per element. Continue for at most 16 more corrections. Withhold the fit if the projected defect still exceeds both the residual norm and the applicable response floor. This keeps the solve linear in the number of settings for a fixed number of columns.
 
 Compare norms before squaring. If a reported mean square is subnormal, compute its root from the unsquared norm. For a Type II ratio with either mean square subnormal, square the ratio of these roots. Withhold the fit with `non_finite_response` if a required sum of squares or mean square overflows binary64 or underflows to zero, or if a fitted comparison, studentized residual, block ratio or interval overflows its reporting scale. The same refusal applies when a Type II term has positive error variance and its F statistic overflows. These fit-level refusals name no unit.
+
+For an outlier whose removal accounts for at least half the fitted residual SS, compute its studentized residual as `r s / s_deleted` from the two unsquared scales. For the other units use `r √((ν − 1) / (ν − r²))` directly.
 
 A deleted refit keeps the planned factor coding and recomputes the response origin and unit differences from the remaining readings. The same raw or log scale and numerical zero rules apply.
 
@@ -62,9 +64,13 @@ On the raw scale a group's correction can exceed one step at the mean when its r
 
 Term tests and contrasts use the binary64 model rows. In a weak direction, rounding a planned coordinate can change the sign or detection of an effect, even when the residual variance is zero. A small perturbation of a planned level can leave every stored code unchanged.
 
-Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
+For a marginal contrast, average each fitted model row over the other variables with exact equal weights. Retain a high and low part through subtraction so rounding one third cannot create a difference between tied means. Evaluate each contrast as `cᵀb + cᵀδ` before rounding. Compare levels directly when ranking, since differences from one distant reference can round to the same number.
 
-For a balanced split plot, first project the unrounded unit means onto plot means and deviations from those means. The balanced model space splits into these same orthogonal subspaces. Fit the projected responses separately for stratum error, term tests and marginal contrasts. Each stratum uses its own τ and the corresponding projection of e. This keeps error in one stratum from setting the precision of the other.
+Count a value within `t Σⱼ |cⱼ| ‖rowⱼ(R⁻¹)‖` of zero as numerical zero. Use `t = τ` for differences when residual variance is reported as zero, because with zero standard error any nonzero difference triggers detection. For exact-fit differences also check the estimate plus `cᵀR⁻¹Qᵀe` against the same threshold when the decimal check applies.
+
+For a balanced split plot, first project the unrounded unit means onto plot means and deviations from those means. For log fits retain the guard digits through this projection and round its results to 40 fractional places. Rounding each logarithm first can produce spurious variation between identical ratios.
+
+The balanced model space splits into these same orthogonal subspaces. Fit the projected responses separately for stratum error, term tests and marginal contrasts. Each stratum uses its own τ and the corresponding projection of e. This keeps error in one stratum from setting the precision of the other.
 
 For predictions and other rows use `t = 10⁻¹² ‖d‖` to retain small predictions at settings near a zero crossing.
 
@@ -438,6 +444,58 @@ boxes with a violating point bounds the best setting that tolerates the full
 variation. This is an upper bound when maximizing and a lower bound when
 minimizing. An unresolved or unchecked box ranked ahead of the choice,
 including an earlier tie, prevents declaring the choice optimal. Only a complete exclusion supports infeasibility.
+
+## Printed numbers
+
+Print declared limits and margins in full. Start with four
+significant figures for measurements and four decimal places for probabilities. Increase precision
+when rounding would put a value on the wrong side of a limit, margin, interval, detection threshold
+or test level. Keep equality and strict order distinct. When needed, use the shortest decimal that
+reads back as the stored value.
+
+Keep an estimate, its nested intervals and one-sided bounds in order. Apply the same rule to a
+saved observation, a group mean and its runs, and the detection threshold and detectable effect
+beside a contrast. On the log scale preserve each ratio's position relative to 1.
+
+A test on the analysis scale can disagree with a comparison of separately rounded ratios.
+When no available precision resolves the discrepancy, mark the decision as made before
+rounding. If a p-value and the equivalence verdict disagree, explain
+which interval condition determined the verdict.
+
+Display a supported point on the fitted curve even if neither neighbor is supported. Leave
+a gap wherever the fit withholds an estimate.
+
+Compare summary statistics and plotted points with the declared range as decimals. When a
+threshold filters the results matrix, each visible value must remain on its side of that threshold.
+A group can contain nearby settings. If any member exceeds the fitted range, identify the displayed
+setting as representative and the warning as applying to the group. Saved response tables follow
+the same filter rule as the live matrix.
+
+Place horizontal guides at the original numeric coordinates of the limits and screening margins.
+Print both screening margins beside the effects they judge. A reported block difference prints
+above the residual SD, and above 1 as a ratio and as a multiple of that SD. If the stored ratio is
+exactly 1, state that it rounds to 1.
+
+A factor outside the fitted model still follows the model's level order. Sort finite decimal labels
+by value, breaking ties by label. Interpret Unicode decimal digits, underscores and exponent
+bounds as the model does. Use Unicode code point order for every label if any label is nonnumeric.
+
+Print a stationary coordinate in coded and in natural units on the same side of the range as its
+stored values. Print the stored decimal when converting it to binary64 would change that side.
+If the fit accepts a coordinate beyond a planned endpoint, print both stored values in full and label the point **Within tolerance**.
+
+Print summary statistics, runs and plotted points on their side of a declared target. Print ranked
+runs so that their values, or their distances from the target, keep the order and ties of the ranks.
+
+When residual error is zero, an estimate can count as on a TOST margin although its stored value is
+just inside or outside. Print that stored value in full and state that it is on the margin at recorded
+precision. An interval of no width with p = 0.5 identifies this contact.
+
+Print both ends of a TOST interval on their stored side of the margin. A ratio verdict also requires
+the logarithms to be inside, and the result does not record which end failed. When both printed ends
+are inside but the verdict is negative, state that the TOST interval is not strictly inside before
+rounding. Do not name an end. Keep the notes on the margin of error and the simultaneous margin of
+error separate, in the table and on the plot.
 
 ## Refusals and scope exclusions
 

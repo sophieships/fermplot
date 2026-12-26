@@ -8,22 +8,21 @@ import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import type { AnalysisChoicesRead } from '@/lib/api/endpoints/analysis-choices';
 import type {
   EffectsFit,
-  EffectsRefusal,
-  EffectsRefusalReason,
   ResponseEffects,
   StudyEffectsRead,
 } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
-import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
-import { blockLabel, freshnessDetail } from '@/lib/results-display';
+import { formatMeasurementValue } from '@/lib/format-measurement';
+import { freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import {
   formatPValue,
   percent,
+  refusalText,
   responseStatus,
-  termLabel,
   WITHHELD_TEXT,
 } from '../lib/effects-display';
+import { blockSpreadFormatter, intervalFormatter } from '../lib/printed-comparisons';
 import { OmittedTerms } from './results-effects-aliases';
 import { EffectsCandidates } from './results-effects-candidate';
 import { CanonicalAnalysis } from './results-effects-canonical';
@@ -50,70 +49,6 @@ const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
   raw: 'Raw scale',
 };
 
-function cellText(refusal: EffectsRefusal): string {
-  if (!refusal.factors.length) return `block ${blockLabel(refusal.levels[0] ?? null)}`;
-  return refusal.factors
-    .map((factor, index) => `${factor} ${refusal.levels[index] ?? NO_VALUE}`)
-    .join(' and ');
-}
-
-const REFUSAL_TEXT: Record<
-  EffectsRefusalReason,
-  (refusal: EffectsRefusal, unit: string, choices: ResponseEffects['choices']) => string
-> = {
-  model_factor_unavailable: () =>
-    'A selected factor is no longer active. Revise the model to use active factors.',
-  analysis_plan_missing: () => 'This experiment has no analysis plan revision.',
-  undeclared_replicates: (_, unit) =>
-    `Run ${unit} has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit to Independent, or to Grouped with a Replicate group.`,
-  replicate_group_inconsistent: (refusal) =>
-    `The units in replicate group ${refusal.replicate_group ?? NO_VALUE} do not have the same block and the same planned factor values. In Experiment design, give every unit in the group the same block and the same planned values.`,
-  factor_units_differ: (refusal) =>
-    `${termLabel(refusal.factors)} mixes ${refusal.units.map((unit) => unit ?? 'dimensionless values').join(' and ')} in its planned levels. Use one unit for all planned levels.`,
-  no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
-  single_level_factor: (refusal) =>
-    `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
-  empty_cell: (refusal) => `No unit with a value is at ${cellText(refusal)}.`,
-  no_residual_degrees_of_freedom: () =>
-    'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
-  rank_deficient: (refusal) =>
-    `The design cannot estimate ${termLabel(refusal.factors)} separately from earlier terms.`,
-  omitted_factor_confounded: (refusal, _, choices) => {
-    const terms = choices.find((choice) => choice.key === 'effects_model_terms')?.value;
-    const model = terms && typeof terms === 'object' && 'model' in terms ? terms.model : terms;
-    const advice =
-      model === 'two_factor_interactions' || model === 'full_quadratic'
-        ? 'Try fitting main effects only or add runs that vary the factors independently.'
-        : 'Add runs that vary them independently.';
-    return `The runs cannot separate the selected effects from the excluded factors (${refusal.factors.join(', ')}). ${advice}`;
-  },
-  interaction_not_estimable: (refusal) =>
-    `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
-  comparison_family_too_large: () =>
-    'The response has too many correlated level comparisons to compute its adjusted intervals.',
-  split_plot_whole_factor_varies: (refusal) =>
-    `${termLabel(refusal.factors)} varies within a whole plot.`,
-  split_plot_unequal_size: () => 'Whole plots have different numbers of planned units.',
-  split_plot_missing_unit: () =>
-    'Every whole plot needs a label and a unit with a response at each sub-plot setting.',
-  split_plot_factor_strata: () =>
-    'Mark every active factor as whole plot or sub-plot, with at least one of each.',
-  split_plot_requires_all_factors: () =>
-    'Split-plot models require every active factor. Select all factors in the analysis plan.',
-  split_plot_with_blocks: () => 'Split plots cannot also use additive blocks.',
-  split_plot_unbalanced_treatments: () =>
-    'Every treatment combination needs equal replication within its stratum.',
-  split_plot_no_error_df: () => 'Both strata need error degrees of freedom.',
-  split_plot_quadratic_not_estimable: () =>
-    'The split-plot design cannot estimate the requested quadratic.',
-  non_finite_response: (refusal, unit) =>
-    refusal.unit_name
-      ? `${unit} has a value that is not a finite number.`
-      : 'The fitted results exceed the supported numeric range.',
-  non_positive_response: (_, unit) =>
-    `${unit} has a value at or below zero, which the log scale cannot take.`,
-};
-
 type OutlierTest = EffectsFit['outlier_test'];
 
 const OUTLIER_UNAVAILABLE_TEXT: Record<
@@ -132,7 +67,7 @@ function outlierText(test: OutlierTest): string {
     return `Outlier test unavailable: ${OUTLIER_UNAVAILABLE_TEXT[test.reason]}`;
   }
   const level = formatMeasurementValue(100 * test.significance_level);
-  const p = formatPValue(test.adjusted_p_value);
+  const p = formatPValue(test.adjusted_p_value, test.significance_level);
   if (test.flagged) {
     const residual = formatMeasurementValue(test.studentized_residual);
     return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;
@@ -141,7 +76,6 @@ function outlierText(test: OutlierTest): string {
 }
 
 function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
-  const value = (input: number) => formatMeasurement(input, unit);
   const categorical = fit.factors.filter(
     (factor) => fit.factor_coding[factor].kind === 'categorical'
   );
@@ -173,23 +107,26 @@ function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; 
           </tr>
         </thead>
         <tbody className="divide-y">
-          {fit.cells.map((cell) => (
-            <tr key={JSON.stringify(cell.levels)}>
-              {cell.levels.map((level, index) => (
-                <td key={categorical[index]} className="px-3 py-2">
-                  {level}
+          {fit.cells.map((cell) => {
+            const format = intervalFormatter(cell);
+            return (
+              <tr key={JSON.stringify(cell.levels)}>
+                {cell.levels.map((level, index) => (
+                  <td key={categorical[index]} className="px-3 py-2">
+                    {level}
+                  </td>
+                ))}
+                <td className="px-3 py-2 font-mono tabular-nums">{format(cell.estimate, unit)}</td>
+                <td className="px-3 py-2 font-mono tabular-nums">
+                  {format(cell.low, unit)} to {format(cell.high, unit)}
                 </td>
-              ))}
-              <td className="px-3 py-2 font-mono tabular-nums">{value(cell.estimate)}</td>
-              <td className="px-3 py-2 font-mono tabular-nums">
-                {value(cell.low)} to {value(cell.high)}
-              </td>
-              <td className="px-3 py-2">
-                {cell.units}
-                {!cell.run && ' · Predicted, not run'}
-              </td>
-            </tr>
-          ))}
+                <td className="px-3 py-2">
+                  {cell.units}
+                  {!cell.run && ' · Predicted, not run'}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -201,7 +138,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   return (
     <ul className="space-y-1 text-sm">
       <li>
-        Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
+        Residual standard deviation {blockSpreadFormatter(fit)(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
         {countLabel(fit.units.length, fit.whole_plot_error ? 'unit' : 'independent value')} from{' '}
         {countLabel(runCount, 'run')} used
@@ -294,7 +231,7 @@ function ResponseOutcome({
             <FitChecksDetail fit={fit} unit={unit} />
             {settings ?? <EffectsCandidates fit={fit} response={response} />}
             {fit.canonical_analysis && (
-              <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
+              <CanonicalAnalysis analysis={fit.canonical_analysis} fit={fit} />
             )}
             <EffectsTable fit={fit} label={response.label} unit={unit} />
             <EquivalenceResults fit={fit} unit={unit} />
@@ -306,16 +243,8 @@ function ResponseOutcome({
       }
       return <p className="text-sm">Effect estimates unavailable.</p>;
     }
-    case 'refused': {
-      const refusal = response.refusal;
-      return (
-        <p className="text-sm">
-          {refusal && Object.hasOwn(REFUSAL_TEXT, refusal.reason)
-            ? REFUSAL_TEXT[refusal.reason](refusal, refusal.unit_name ?? NO_VALUE, response.choices)
-            : 'The fit was refused.'}
-        </p>
-      );
-    }
+    case 'refused':
+      return <p className="text-sm">{refusalText(response)}</p>;
     case 'withheld':
       return <WithheldFit response={response} />;
     default:
