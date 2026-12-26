@@ -58,23 +58,23 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
       residual_df: 0,
       effect_count: 7,
       pseudo_df: 7 / 3,
-      pse: 0.15,
-      me: 0.564,
-      sme: 1.352,
+      pse: 0.0015,
+      me: 0.00564,
+      sme: 0.01352,
       omitted_interactions: [],
       effects: [
         {
           term: 'Feed',
-          effect: 0.1,
-          abs_effect: 0.1,
+          effect: 0.001,
+          abs_effect: 0.001,
           plotting_position: 0.09,
           beyond_me: false,
           beyond_sme: false,
         },
         {
           term: 'Temperature',
-          effect: -1.6,
-          abs_effect: 1.6,
+          effect: -0.016,
+          abs_effect: 0.016,
           plotting_position: 1.8,
           beyond_me: true,
           beyond_sme: true,
@@ -95,10 +95,13 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
   ).toBeVisible();
   const svg = await chart('Half-normal plot');
   expect(svg.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
-  expect(svg.querySelector('path[stroke="green"]')).toBeInTheDocument();
-  expect(svg.querySelector('path[stroke="magenta"]')).toBeInTheDocument();
-  expect(panel('Titer').getByText('Margin of error 0.564 g/L')).toBeVisible();
-  expect(panel('Titer').getByText('Simultaneous margin of error 1.352 g/L')).toBeVisible();
+  const margin = svg.querySelector('path[stroke="green"]');
+  const simultaneous = svg.querySelector('path[stroke="magenta"]');
+  expect(margin).toBeInTheDocument();
+  expect(simultaneous).toBeInTheDocument();
+  expect(margin?.getAttribute('d')).not.toEqual(simultaneous?.getAttribute('d'));
+  expect(panel('Titer').getByText('Margin of error 0.00564 g/L')).toBeVisible();
+  expect(panel('Titer').getByText('Simultaneous margin of error 0.01352 g/L')).toBeVisible();
   const table = within(panel('Titer').getByRole('table', { name: 'Screening effects' }));
   expect(table.getAllByRole('columnheader').map((column) => column.textContent)).toEqual([
     'Term',

@@ -14,7 +14,7 @@ import {
 import { blockLabel } from '@/lib/results-display';
 import { formatUnitSymbol } from '@/lib/units';
 import { factorLevels, settingFactors } from './effects-display';
-import { coincidentPointOffset, plotExtent } from './factor-plot';
+import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
 import { intervalFormatter, orderComparisons, screeningComparisons } from './printed-comparisons';
 
 const PREDICTED = 'Predicted, not run';
@@ -282,9 +282,7 @@ export function halfNormalPlot(
       symbol: effect.beyond_me ? 'diamond' : 'circle',
     })),
     markLine: {
-      silent: true,
-      symbol: 'none',
-      label: { show: false },
+      ...REFERENCE_LINE,
       data: margins.map(({ value, color }) => ({
         yAxis: value,
         lineStyle: { color, width: 2 },

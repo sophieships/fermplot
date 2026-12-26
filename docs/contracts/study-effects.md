@@ -327,6 +327,7 @@ A group can contain nearby settings. If any member exceeds the fitted range, ide
 setting as representative and the warning as applying to the group. Saved response tables follow
 the same filter rule as the live matrix.
 
+Place horizontal guides at the original numeric coordinates of the limits and screening margins.
 Print both screening margins beside the effects they judge. A reported block difference prints
 above 1 as a ratio and as a multiple of residual SD. A factor outside the fitted model still follows
 the model's level order. Sort decimal labels by value, breaking ties by label. Use text order for

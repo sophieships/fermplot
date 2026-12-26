@@ -1,5 +1,13 @@
 import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 
+// ECharts rounds a single-axis markLine's coordinate to two decimals by default.
+export const REFERENCE_LINE = {
+  silent: true,
+  symbol: 'none',
+  label: { show: false },
+  precision: -1,
+} as const;
+
 export function plotExtent(values: number[]) {
   const extent = numericExtent(values);
   if (!extent) return null;

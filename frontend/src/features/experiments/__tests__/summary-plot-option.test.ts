@@ -136,6 +136,39 @@ describe('Summary plot projection', () => {
     expect(svg.match(/stroke-dasharray=/g)).toHaveLength(2);
   });
 
+  it('places both limits between readings just outside the range', () => {
+    const { response, runs } = fixture();
+    const svg = render(
+      {
+        ...response,
+        response: { ...response.response, range_low: '0.012', range_high: '0.018' },
+        blocks: response.blocks.slice(0, 1),
+        factor: null,
+        plot: {
+          points: response.plot.points.slice(0, 2).map((point, i) => ({
+            ...point,
+            primary: primary(String(i + 1)),
+            value: [0.011, 0.019][i],
+          })),
+        },
+      },
+      runs
+    );
+    const readings = Array.from(
+      svg.matchAll(/<path [^>]*transform="matrix\([^)]*,([\d.]+)\)"[^>]*ecmeta_data_index=/g),
+      (match) => Number(match[1])
+    );
+    const limits = Array.from(
+      svg.matchAll(/<path d="M[\d.]+ ([\d.]+)L[^>]*stroke-dasharray=/g),
+      (match) => Number(match[1])
+    );
+    expect(readings).toHaveLength(2);
+    expect(limits).toHaveLength(2);
+    expect(readings[0]).toBeGreaterThan(limits[0]);
+    expect(limits[0]).toBeGreaterThan(limits[1]);
+    expect(limits[1]).toBeGreaterThan(readings[1]);
+  });
+
   it('gives every tick its own label when runs differ by less than four figures show', () => {
     const { response, runs } = fixture();
     const plotted = {

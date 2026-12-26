@@ -15,7 +15,7 @@ import { comparisonFormatter, formatTickValue } from '@/lib/format-measurement';
 import { compareLevelOrder } from '@/lib/level-order';
 import type { NiceAxisExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
-import { coincidentPointOffset, plotExtent } from './factor-plot';
+import { coincidentPointOffset, plotExtent, REFERENCE_LINE } from './factor-plot';
 import {
   conditionText,
   type FactorUnitLabels,
@@ -278,10 +278,8 @@ export function summaryPlotOption(
         },
       },
       markLine: {
-        silent: true,
-        symbol: 'none',
+        ...REFERENCE_LINE,
         lineStyle: { color: theme.mutedForeground, type: 'dashed' },
-        label: { show: false },
         data: model.bounds.map(({ declared }) => ({ yAxis: Number(declared) })),
       },
     },
