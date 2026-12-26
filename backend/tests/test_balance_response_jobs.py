@@ -259,10 +259,10 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(
     jobs_lab, monkeypatch, method, substrate, unit, bounds, display
 ):
     lab = jobs_lab
-    spec = _cell_consumption(lab, method, substrate, middle=3, final="<0.0001")
+    spec = _cell_consumption(lab, method, substrate, readings=(5000, 3000, "<0.1"), unit="mg/L")
     definitions = _define(lab, Rate=spec)
     assert definitions["Rate"]["active_spec"]["output_unit_symbol"] == unit
-    _activate(lab)
+    _activate(lab, extra_source_units={substrate: [lab.units["mg/L"]]})
     with monkeypatch.context() as prior:
         prior.setitem(BALANCE_METHODS, method, replace(BALANCE_METHODS[method], version=4))
         _compute(lab, definitions)
@@ -279,6 +279,8 @@ def test_version_four_cell_rates_refresh_in_the_declared_unit(
     result = current["scalar"]
     assert (result["outcome"], result["unit"], result["value"]) == ("bounded", unit, None)
     assert (result["bounds"]["lower"], result["bounds"]["upper"]) == pytest.approx(bounds, abs=5e-7)
+    (assay,) = result["bounds"]["assays"]
+    assert assay["reporting_limit_g_per_l"] == pytest.approx(0.0001)
     assert result["display_value"] == display
 
 

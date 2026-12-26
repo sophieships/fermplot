@@ -97,14 +97,14 @@ def _inoculate(lab):
     _write(lab, "POST", "/events", 201, event_type="inoculation", event_ts_utc=ORIGIN)
 
 
-def _assays(lab, rows, *codes, draw=False):
+def _assays(lab, rows, *codes, draw=False, unit="g/L"):
     headers = ["Sample", "Time (h)"]
     roles = [SAMPLE_CODE, HOURS]
     if draw:
         headers.append("Draw")
         roles.append({"role": "sample_volume", "unit": "L"})
     headers.extend(codes)
-    roles.extend(analyte(code, "g/L") for code in codes)
+    roles.extend(analyte(code, unit) for code in codes)
     _upload(
         lab,
         "assays.csv",
@@ -267,7 +267,9 @@ def _amount_growth(lab):
     return growth
 
 
-def _cell_consumption(lab, method, substrate, *, middle="<0.2", final="<0.1", end_volume=1):
+def _cell_consumption(
+    lab, method, substrate, *, readings=(5, "<0.2", "<0.1"), unit="g/L", end_volume=1
+):
     _review_metrics(lab, viable_cell_density="cells/mL", **{substrate: "g/L"})
     _online(
         lab,
@@ -276,7 +278,8 @@ def _cell_consumption(lab, method, substrate, *, middle="<0.2", final="<0.1", en
         {"Volume": ("vessel_volume", "L"), "Viable cells": ("viable_cell_density", "cells/mL")},
     )
     _declare_probe(lab)
-    _assays(lab, f"S0,0,5\nS24,24,{middle}\nS48,48,{final}\n", substrate)
+    first, middle, final = readings
+    _assays(lab, f"S0,0,{first}\nS24,24,{middle}\nS48,48,{final}\n", substrate, unit=unit)
     spec = balance_spec(
         method, species=lab.metrics[substrate][0], biomass=lab.metrics["viable_cell_density"][0]
     )

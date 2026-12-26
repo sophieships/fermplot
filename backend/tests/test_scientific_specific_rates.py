@@ -75,19 +75,27 @@ def test_mean_specific_consumption_carries_bounds_and_a_common_display_value():
 
 
 @pytest.mark.reference
-def test_mean_specific_rate_keeps_its_scalar_when_a_censored_interior_assay_has_no_effect():
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_a_censored_interior_assay_with_zero_weight_keeps_the_rate_scalar(method):
+    # Exposure is 0, 1, 2. The midpoint has zero weight in the fitted slope.
     inputs = {
         "volume": [(0, 1), (1, 1), (2, 1.2)],
-        "biomass": [(0, 1), (1, 2), (2, 4)],
+        "biomass": [(0, 1), (1, 1), (2, 1 / 1.2)],
         "species": [
             (0, 5),
             Observation("interior", ACQUISITION, "good", 0.1, 1, censoring="left"),
             (2, 1),
         ],
     }
-    result = _evaluate("mean_specific_rate:v1", inputs, direction="consumption")
-    assert _value(result) == pytest.approx((5 - 1.2) / 4.9)
+    result = _evaluate(method, inputs, direction="consumption")
+    assert _value(result) == pytest.approx(1.9)
     assert result.bounds is None
+
+    inputs["species"][-1] = Observation("final", ACQUISITION, "good", 1, 2, censoring="left")
+    bounded = _evaluate(method, inputs, direction="consumption")
+    assert bounded.bounds is not None
+    assert (bounded.bounds.lower, bounded.bounds.upper) == pytest.approx((1.9, 2.5))
+    assert [assay.assay_origin for assay in bounded.bounds.assays] == ["final"]
 
 
 def test_fitted_specific_rate_reads_exposure_at_species_observations():

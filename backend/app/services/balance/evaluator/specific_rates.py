@@ -101,7 +101,7 @@ def reduce_specific_rate(
     check_consumption = direction < 0 and require_positive_consumption
     net = terms.formation.values
     times = terms.formation.times_hours
-    if check_consumption and terms.net_formation_g >= 0:
+    if check_consumption and net[-1] >= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     reason = None
     outcome = Outcome.VALUE
@@ -113,7 +113,7 @@ def reduce_specific_rate(
         reduced = fit.finish()
         value, outcome, reason = reduced.value, reduced.outcome, reduced.reason
     else:
-        value = direction * terms.net_formation_g / terms.exposure[-1]
+        value = direction * net[-1] / terms.exposure[-1]
     if check_consumption and value is not None and value <= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     if value is not None and not math.isfinite(value):

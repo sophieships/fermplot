@@ -4,7 +4,6 @@ import math
 from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import accumulate, pairwise
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.balance.kernel.balance import (
@@ -32,7 +31,6 @@ class SpecificRateTerms:
     """Paired cumulative exposure and species formation on their common observation span."""
 
     formation: Series
-    net_formation_g: float
     exposure: tuple[float, ...]
     species_observations: frozenset[float]
     opening: OpeningAmountEvidence | None
@@ -150,27 +148,28 @@ def specific_rate_terms(
         fit_times = frozenset(observations(observed_times, start, end))
         if minimum_fit_observations is not None and len(fit_times) < minimum_fit_observations:
             return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS)
-        times = knots(start, end, species_times, biomass_times)
+        times = (
+            knots(start, end, species_times)
+            if minimum_fit_observations is not None
+            else [start, end]
+        )
         if opening is not None and opening.time_hours != start:
             opening = None
         biomass_amounts, cumulative = _biomass_exposure(cells, start, end)
         if cumulative[-1] <= 0:
             return Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=biomass)
         exposure = _exposure_at(times, biomass_amounts, cumulative)
-        steps = []
+        amounts = [0.0]
         balance = None
-        for left, right in pairwise(times):
-            balance = numerator.balance(left, right, (), opening if left == start else None)
+        # Summing rounded steps makes later values depend on an interior
+        # reading even when its two contributions cancel exactly.
+        for time in times[1:]:
+            balance = numerator.balance(start, time, (), opening)
             assert balance.net_formation_g is not None
-            steps.append(balance.net_formation_g)
-        # The summed steps read every interior assay twice, and rounding keeps the two from
-        # cancelling. The window's own balance reads only the assays its answer depends on.
-        net = numerator.balance(start, end, (), opening).net_formation_g
-        assert net is not None
+            amounts.append(balance.net_formation_g)
     except BalanceRefused as refused:
         return refused.refusal
-    amounts = tuple(accumulate(steps, initial=0.0))
-    if not all(map(math.isfinite, (*amounts, net))):
+    if not all(map(math.isfinite, amounts)):
         return Refusal(RefusalReason.OUT_OF_RANGE, species=species)
     assert balance is not None
-    return SpecificRateTerms(Series(times, amounts), net, exposure, fit_times, opening, balance)
+    return SpecificRateTerms(Series(times, amounts), exposure, fit_times, opening, balance)

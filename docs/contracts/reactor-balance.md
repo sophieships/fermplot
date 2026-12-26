@@ -150,7 +150,7 @@ For substrate net formation, yield consumption, and specific consumption rates, 
 
 The evaluator computes exact interval endpoints across the extreme assignments (`0` vs `LLOQ`) of each censored assay. When censoring changes the result, the outcome is `bounded` (`residual_below_quantification_limit`) with both endpoints (null if unbounded in that direction, such as a yield whose denominator spans zero). A `display_value` is reported only when both endpoints agree to four significant figures. If consumption cannot be positive across the interval, yield returns `non_positive_consumption`.
 
-For both specific rate methods, convert the lower and upper endpoints to the same reporting unit as a scalar result. Count each uncertain reading once across the full calculation. If its contributions cancel and no uncertainty remains, return a scalar.
+For both specific rate methods, compute cumulative formation from the start of the window to each required observation. This avoids a rounding residue from subtracting and adding the same intermediate amount in adjacent steps. Convert both endpoints to the same reporting unit as a scalar result. Include only readings that change the rate in the range evidence. If all uncertain contributions cancel, return a scalar.
 
 ## Scope exclusions
 
