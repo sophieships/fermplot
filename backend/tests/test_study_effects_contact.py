@@ -85,6 +85,24 @@ def test_the_best_two_levels_remain_distinct_far_from_the_first_level():
     ]
 
 
+def test_overlapping_numerical_ties_cannot_promote_a_rejected_level():
+    step = 2.0**-52
+    pairs = ((9, 9), (1 + 2 * step, 1 + step), (1, 1 + 2 * step), (1, 1 + step))
+    rows = [
+        ((a, b), [value])
+        for a, pair in zip("abcd", pairs, strict=True)
+        for b, value in zip("xy", pair, strict=True)
+        for _ in range(2)
+    ]
+    result = _fit(rows, model="two_factor_interactions", objective=ResponseObjective.MINIMIZE)
+    assert result.best_levels["A"] == "d"
+    assert [
+        (e.level, e.best_call)
+        for e in result.effects
+        if e.factor == "A" and e.priority == "primary"
+    ] == [("d", "could_be_best")]
+
+
 def _read(
     readings,
     confirmations=(),

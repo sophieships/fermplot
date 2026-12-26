@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import dataclass
-from functools import cmp_to_key
+from fractions import Fraction
 
 import numpy as np
 
@@ -38,11 +38,15 @@ def variable_margin(design: EffectsDesign, error_fit: EffectsOLS, variable: int)
 
 
 def ranked_levels(margin: Margin, *, maximize: bool) -> tuple[int, ...]:
-    """Compare levels directly, keeping ties in design order."""
+    """Rank by one unrounded score per level so that the ordering is transitive."""
+    base, correction, _ = margin.fit.centered_weights
+    beta = [
+        Fraction(a) + Fraction(b) for a, b in zip(base.tolist(), correction.tolist(), strict=True)
+    ]
 
-    def compare(a: int, b: int) -> int:
-        # Two distinct levels can both round to the same difference from a distant reference.
-        change = margin.contrast(a, b)[0]
-        return (change > 0) - (change < 0)
+    def score(level: int) -> Fraction:
+        # A common reference can hide a small step, and pairwise numerical zeros can form chains.
+        terms = zip(margin.rows[level].tolist(), margin.low[level].tolist(), beta, strict=True)
+        return sum(((Fraction(a) + Fraction(b)) * weight for a, b, weight in terms), Fraction())
 
-    return tuple(sorted(range(len(margin.rows)), key=cmp_to_key(compare), reverse=maximize))
+    return tuple(sorted(range(len(margin.rows)), key=score, reverse=maximize))
