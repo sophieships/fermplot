@@ -30,6 +30,7 @@ from app.schemas.study_effects_candidates import (
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_equipment import EffectsEquipmentInputs
+from app.schemas.study_effects_outliers import EffectsOutlierTest, EffectsOutlierUnavailable
 from app.schemas.study_effects_screening import (
     EffectsOmittedInteraction,
     EffectsOmittedMainEffect,
@@ -175,46 +176,6 @@ class EffectsLeftOut(ClosedStrict):
     ]
 
 
-class EffectsOutlierTest(ClosedStrict):
-    """The test result for the unit with the largest absolute studentized residual."""
-
-    kind: Annotated[
-        Literal["tested"], NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    unit_id: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
-    unit_name: Annotated[str, NotAChoice("Reports a value or identifier from the fitted model.")]
-    studentized_residual: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    df: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
-    p_value: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    adjusted_p_value: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    significance_level: Annotated[FiniteFloat, NotAChoice("Echoes the fit's test level.")]
-    flagged: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
-
-
-class EffectsOutlierUnavailable(ClosedStrict):
-    """The reason a fit has no outlier test result."""
-
-    kind: Annotated[
-        Literal["unavailable"], NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    reason: Annotated[
-        Literal[
-            "insufficient_residual_df",
-            "zero_residual_sum_of_squares",
-            "exact_fit_without_one_unit",
-            "no_defined_residuals",
-            "split_plot",
-        ],
-        NotAChoice("Reports a value or identifier from the fitted model."),
-    ]
-
-
 class EffectsCategoricalCoding(ClosedStrict):
     """Treatment coding against the first planned level."""
 
@@ -332,6 +293,15 @@ class EffectsFit(ClosedStrict):
     residual_sum_of_squares: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
+    residual_level_sensitive: Annotated[
+        bool | None, NotAChoice("Reports whether level rounding explains the residual variance.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+    level_sensitivity_checked: Annotated[
+        bool | None,
+        NotAChoice(
+            "Reports whether all term tests and comparisons were checked for level rounding."
+        ),
+    ] = Field(default=None, exclude_if=lambda value: value is None)
     whole_plot_error: Annotated[
         EffectsWholePlotError | None, NotAChoice("Reports the whole-plot error stratum.")
     ] = Field(default=None, exclude_if=lambda value: value is None)

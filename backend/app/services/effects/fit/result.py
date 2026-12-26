@@ -20,6 +20,7 @@ from app.schemas.study_effects_screening import EffectsOmittedInteraction, Effec
 from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.contrasts import Effect, LevelMean
 from app.services.effects.fit.design import StudyUnit
+from app.services.effects.fit.level_sensitivity import LevelSensitivity
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.measurements import UnitMeans
 from app.services.effects.fit.outliers import OutlierTest, OutlierUnavailableReason
@@ -112,6 +113,7 @@ class StudyEffects:
     residual_df: int
     residual_sum_of_squares: float
     terms: tuple[TermTest, ...]
+    level_sensitivity: LevelSensitivity
     omitted_interactions: tuple[EffectsOmittedInteraction, ...]
     omitted_main_effects: tuple[EffectsOmittedMainEffect, ...]
     cells: tuple[CellMean, ...]

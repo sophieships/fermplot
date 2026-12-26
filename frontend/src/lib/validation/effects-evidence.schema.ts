@@ -167,10 +167,13 @@ const fit = z.strictObject({
   residual_sd: number,
   residual_df: integer,
   residual_sum_of_squares: number,
+  level_sensitivity_checked: z.boolean().nullable().optional(),
+  residual_level_sensitive: z.boolean().nullable().optional(),
   whole_plot_error: z.strictObject({ sum_of_squares: number, df: integer }).optional(),
   terms: z.array(
     z.strictObject({
       factors: labels,
+      level_sensitive: z.boolean().optional(),
       sum_of_squares: number,
       numerator_df: integer,
       denominator_df: integer,
@@ -248,6 +251,7 @@ const fit = z.strictObject({
       adjusted_p_value: number,
       significance_level: number,
       flagged: z.boolean(),
+      level_sensitive: z.boolean().nullable().optional(),
     }),
     z.strictObject({
       kind: z.literal('unavailable'),

@@ -220,7 +220,8 @@ def test_weighted_rows_do_not_imply_a_unit_intercept():
 def test_deleting_a_row_from_a_direct_fit_uses_the_retained_rows():
     x = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 1.0], [1.0, 1.0], [1.0, 1.0]])
     fit = EffectsOLS(x, np.array([1.0, 3.0, 9.0, 9.0, 100.0]), log_scale=False, test_level=0.05)
-    assert fit.deleted_residual_sum_of_squares(4) == pytest.approx(2)
+    rss, sd, _ = fit.deleted_error(4)
+    assert (rss, sd) == pytest.approx((2, 1))
 
 
 def _split_plot(readings, factors=("A", "B"), *, subplots=2, scale=Scale.RAW) -> StudyEffects:

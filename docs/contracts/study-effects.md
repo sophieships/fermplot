@@ -28,7 +28,7 @@ A factor with one planned level retains its own refusal (`single_level_factor`) 
 
 ### Response origin and numerical precision
 
-Independent-unit model version 44 and split-plot version 42 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
+Independent-unit model version 45 and split-plot version 42 fit differences from a common reference. On the raw scale use the point in the range of reported unit means closest to zero. This preserves small means and keeps a common large mean out of the projection even when one unit includes a zero reading. Average each group of represented binary64 readings exactly and retain the high and low binary64 parts of its difference from the origin. This also keeps two adjacent readings distinct when their differences round to the same value. Direct QR fits without a leading column of ones keep the supplied origin, including fits on rows already multiplied by unequal weights.
 
 If the represented unit means are all equal, an intercept fits their common difference from the origin exactly. Use that solution with zero slopes and residuals in every model containing the intercept. Compare the unit means before rounding them for reporting.
 
@@ -119,6 +119,94 @@ Report zero pure error if every cycle sum is zero. If the decimal zero check app
 Otherwise subtract the setting means from the cycle sums and project them off the blocks. The block and setting layout alone determines the accuracy of this projection. Report RSS as the pure error when the two agree within a factor of `1 ± 10⁻¹²`. The fitted model is part of the pure-error model, so a larger pure error shows that RSS is too small. Report that pure error unchanged and withhold the lack-of-fit and curvature tests.
 
 *Reference cases.* With observations (0, 2) and (2, 4), RSS is 4, residual SD is √2, and the 95% interval for the difference is [−4.08487, 8.08487]. With observations `5 − x² ± 1` at each of −1, 0 and 1, the full quadratic has RSS 6 and residual SD √2. No one-sided upper prediction bound on the nine quarter-step settings passes an upper limit of 6. These results hold after adding 2⁴⁰ to every observation and the limit.
+
+### Sensitivity to entered levels
+
+For an independent fit, check whether using the exact planned levels would change a
+term test or a reported comparison. Rebuild the codes for each contributing unit from
+its own levels, including levels with the same stored code. Form squares and products
+before rounding. Keep the fitted response floor m and the same represented
+and eligible recorded readings.
+
+Set a term's `level_sensitive` only if the calculation on the stored rows agrees with the
+reported decision and substituting the entered levels changes it. Show a comparison
+warning on its main term or block. A change in estimate alone does not trigger a warning.
+The diagnostic leaves the original fit, predictions and equivalence verdicts unchanged.
+
+**Exact calculation.** Clear denominators by column and solve the weighted normal
+equations at distinct settings by [fraction-free elimination](https://doi.org/10.1090/S0025-5718-1968-0226829-0).
+Allow up to 256 distinct settings and 32 columns including the intercept. On each
+design let b be the greatest integer bit length after clearing the denominators,
+p the number of columns and n the number of units. Require p b ≤ 4,096 and
+p² (2b + bit length of n) ≤ 120,000.
+
+- **Residual variance.** Set `residual_level_sensitive` when the reported and stored
+  fits have residual variance but the entered residual sum of squares is at most m²
+  on the represented or recorded readings. Confirmed replicate variation remains
+  positive. Return false for a completed negative check. Omit the field without
+  residual variance or when the calculation cannot decide.
+- **Type II tests.** Remove all strict multiples of a term before removing the term
+  itself. With positive variance evaluate the F tail on the unrounded sums of squares.
+  With zero variance apply the [projection thresholds](#response-origin-and-numerical-precision)
+  to the difference in residual sums of squares, including the same treatment of large
+  interactions, balanced terms and log responses.
+- **Comparisons.** Check each reported direction and detection with its original
+  reference and adjustment. With positive variance compare each squared change with
+  the squared critical value times its variance, repeating the one-column F test for
+  pointwise comparisons. Repeat Hsu's comparisons with the original objective.
+  With zero variance apply the [tie rules](#contact-and-ties). Read the direction
+  before exponentiating a log change.
+- **Coincident codes.** Subtract the exact rows of two entered levels
+  before evaluating the precision guard or numerical zero threshold. Compute their
+  sensitivities on the entered design. Levels with an identical coded row tie, so
+  neither rules the other out and neither can be the only best level.
+- **Critical values.** The levels leave pointwise and Tukey–Kramer cutoffs unchanged.
+  For Dunnett and Hsu, form exact contrast covariances on both designs. Bound the
+  change in tail probability by the sum of the absolute angle changes over pairs
+  of contrasts divided by π ([Plackett 1954](https://doi.org/10.1093/biomet/41.3-4.351)).
+  If P(c) is the probability within the cutoff c on ν degrees of freedom, `P(c)^(-1/ν)`
+  is convex in c ([Borell 1975](https://doi.org/10.1007/BF02018814)). Use its chord
+  to the Bonferroni cutoff at α/2 to bound the change of the critical value.
+- **Recalculation.** Also apply the single-contrast and Bonferroni bounds.
+  When these bounds leave a
+  decision open, recalculate the critical value on the entered rows with a relative
+  allowance of 2⁻²⁰. Above 80 Hsu levels, keep only the two outer bounds.
+- **Outliers.** Check residual variance without the reported unit on both designs,
+  even when studentization used subtraction. Apply the work limits to the retained settings
+  and recompute the response floor on their readings. Set the outlier
+  test's `level_sensitive` if the stored residual variance is positive and the entered
+  residual variance falls to zero. Return false for a negative check, including when
+  the coordinates and products are exact.
+- **Deletion coverage.** Omit the field when the deletion check cannot decide.
+  Show this uncertainty beside the named unit even when every term and comparison
+  was checked. Older saved fits omit both checks.
+
+**Screening positive variances.** Let X be the stored rows, X + E the entered rows in
+the same units and X = QR. Estimate an upper bound η on `‖E R⁻¹‖` using 2⁻⁵⁰ times the
+largest absolute entry of each affected column for the rounding in a row. For every
+subset of columns, the difference of projections has norm at most η when η bounds
+this perturbation ([Stewart 1977](https://doi.org/10.1137/1019104)).
+
+Let S be the norm of the centered responses. Allow ηS for movement of the residual
+length, 2ηS for a Type II projection and (4η + 3γ)S for a standardized contrast.
+Here γ bounds the change of its row relative to its norm after applying the inverse
+factor. A contrast turns by at most π/2 times (4η + 3γ).
+
+Include the movement of a comparison cutoff in the allowance. Skip the exact
+calculation only where the decisions stay on the same side of their cutoffs and
+η ≤ 1/4. Repeat the exact tests if a term sum of squares is subnormal.
+
+**Coverage.** `level_sensitivity_checked` is true when the check covers every term test
+and comparison, including when all codes and products are exact. If it is false, an
+unmarked term can still depend on rounding. A required solve can exceed the work limits,
+lose rank or exceed the reporting range. The check also stops if an exact fit gains
+residual variance on the entered levels.
+
+Mark the check incomplete if the replay of
+the stored rows disagrees with a reported decision or any comparison is still within
+its cutoff allowance. Recalculation shares a separate budget of 3,600 work units
+across the variables and excludes methods that need random draws. A confirmed change
+can still be shown when another decision is unchecked. Split plots omit this diagnostic.
 
 ### Contact and ties
 

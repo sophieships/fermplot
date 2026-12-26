@@ -1,9 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
+import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
+import { TermsTable } from '../components/results-effects-terms';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
@@ -21,6 +23,44 @@ async function renderEffects(effects = effectsPayload) {
 }
 
 describe('Effects fit checks', () => {
+  it('marks only terms affected by level rounding in saved results', () => {
+    const { effects, fit } = fittedResponse();
+    fit.terms[1].level_sensitive = true;
+    const response = EffectsEvidenceSchema.parse(effects.responses[0]);
+    if (!response.fit || 'kind' in response.fit) throw new Error('Expected term tests');
+    render(<TermsTable fit={response.fit} label="Titer" />);
+    const table = within(screen.getByRole('region', { name: 'Terms for Titer' }));
+    const warning = table.getByText(/depends on rounding the entered levels/);
+    expect(warning).toBeVisible();
+    expect(warning.closest('th')).toHaveTextContent(/^Temperature/);
+  });
+
+  it('separates sensitivity of the fit and the test without the named unit', async () => {
+    const { effects, fit } = fittedResponse();
+    if (fit.outlier_test.kind !== 'tested') throw new Error('Expected an outlier test');
+    fit.level_sensitivity_checked = false;
+    fit.residual_level_sensitive = true;
+    fit.outlier_test.level_sensitive = true;
+    const response = EffectsEvidenceSchema.parse(effects.responses[0]);
+    if (!response.fit || 'kind' in response.fit) throw new Error('Expected a fitted response');
+    effects.responses[0].fit = response.fit;
+    await renderEffects(effects);
+    const panel = within(screen.getByRole('region', { name: 'Effects of Titer' }));
+    expect(panel.getByText(/^Residual variance falls to zero/)).toBeVisible();
+    expect(panel.getByText(/^Without Flask 15, residual variance falls to zero/)).toBeVisible();
+    expect(panel.getByText(/could not be checked for level rounding/)).toBeVisible();
+  });
+
+  it('shows an incomplete deletion check even when all terms were checked', async () => {
+    const { effects, fit } = fittedResponse();
+    if (fit.outlier_test.kind !== 'tested') throw new Error('Expected an outlier test');
+    fit.level_sensitivity_checked = true;
+    delete fit.outlier_test.level_sensitive;
+    await renderEffects(effects);
+    const warning = screen.getByText(/Could not check whether level rounding affects the outlier/);
+    expect(warning).toHaveTextContent(fit.outlier_test.unit_name);
+  });
+
   it('shows pure error, both F tests, and both fit warnings', async () => {
     const { effects, fit } = fittedResponse();
     fit.fit_checks = {

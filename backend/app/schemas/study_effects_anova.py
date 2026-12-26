@@ -29,6 +29,9 @@ class EffectsTerm(ClosedStrict):
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
     resolved: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
+    level_sensitive: Annotated[
+        bool, NotAChoice("Identifies a result sensitive to rounding the entered levels.")
+    ] = Field(default=False, exclude_if=lambda value: not value)
     error_stratum: Annotated[
         FactorStratum | None, NotAChoice("Names the term's denominator stratum.")
     ] = Field(default=None, exclude_if=lambda value: value is None)
