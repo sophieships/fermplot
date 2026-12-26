@@ -1,6 +1,7 @@
 """Reduce the reactor's specific rate terms to scalar responses."""
 
 import math
+from collections.abc import Collection
 from dataclasses import replace
 
 from app.core.composition import molar_mass
@@ -21,10 +22,11 @@ from app.services.balance.kernel import (
     ReactorRecord,
     Refusal,
     RefusalReason,
+    SpecificRateTerms,
     specific_rate_terms,
     viable_cell_exposure,
 )
-from app.services.scientific_methods import Outcome, RateFit, ReasonCode
+from app.services.scientific_methods import Outcome, ReasonCode
 from app.services.unit_conversion import conversion_coefficients
 
 _CELL_DAYS_PER_HOUR, _ = conversion_coefficients(CELL_HOURS, CELL_DAYS)
@@ -80,56 +82,44 @@ def reduce_viable_cell_integrals(
     )
 
 
-def reduce_specific_rate(
+def rate_terms(
     record: ReactorRecord,
     start: float,
     end: float,
-    parameters: BalanceParameters,
+    parameters: SpecificRateParameters,
     *,
     fitted: bool,
-    require_positive_consumption: bool = True,
-) -> BalanceReduction | Refusal:
-    """Reduce the species ledger on integrated biomass to a mean or a fitted slope."""
-    assert isinstance(parameters, SpecificRateParameters)
-    species = "species"
+    uncertain_times: Collection[float] = (),
+) -> SpecificRateTerms | Refusal:
+    """Evaluate a fitted slope or a mean and its uncertain readings in the requested direction."""
     terms = specific_rate_terms(
         record,
-        species,
+        "species",
         "biomass",
         start,
         end,
         max_bracket_gap_hours=parameters.max_bracket_gap_hours,
         minimum_fit_observations=MIN_GROWTH_OBSERVATIONS if fitted else None,
+        uncertain_times=uncertain_times,
     )
-    if isinstance(terms, Refusal):
+    if isinstance(terms, Refusal) or terms.rate is None or parameters.direction == "formation":
         return terms
-    direction = -1 if parameters.direction == "consumption" else 1
-    check_consumption = direction < 0 and require_positive_consumption
+    return replace(
+        terms,
+        rate=-terms.rate,
+        responses={time: -response for time, response in terms.responses.items()},
+    )
+
+
+def report_rate(terms: SpecificRateTerms) -> BalanceReduction:
+    """Report the rate whatever its sign, or why it has no value."""
+    value, outcome, reason = None, Outcome.INCOMPATIBLE, ReasonCode.DEGENERATE_RATE_TIME
+    if terms.rate is not None:
+        try:
+            value, outcome, reason = float(terms.rate), Outcome.VALUE, None
+        except OverflowError:
+            reason = ReasonCode.NON_FINITE_VALUE
     balance = terms.balance
-    net = balance.net_formation_g
-    assert net is not None
-    if check_consumption and net >= 0:
-        return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
-    reason = None
-    outcome = Outcome.VALUE
-    if fitted:
-        fit = RateFit(logarithmic=False)
-        for exposure, amount in terms.fitted:
-            fit.add(exposure, direction * amount)
-        reduced = fit.finish()
-        value, outcome, reason = reduced.value, reduced.outcome, reduced.reason
-    else:
-        value = direction * net / terms.exposure
-    if check_consumption and value is not None and value <= 0:
-        return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
-    if value is not None and not math.isfinite(value):
-        return BalanceReduction(
-            Outcome.INCOMPATIBLE,
-            None,
-            balance.start_hours,
-            balance.end_hours,
-            ReasonCode.NON_FINITE_VALUE,
-        )
     return BalanceReduction(
         outcome,
         value,
@@ -141,3 +131,25 @@ def reduce_specific_rate(
         volume_warning=balance.volume_warning,
         sample_share_warnings=balance.sample_share_warnings,
     )
+
+
+def scalar_rate(
+    terms: SpecificRateTerms, parameters: SpecificRateParameters
+) -> BalanceReduction | Refusal:
+    """Report the rate, refusing consumption that is not positive over the window or the fit."""
+    result = report_rate(terms)
+    if parameters.direction == "consumption":
+        net = terms.balance.net_formation_g
+        assert net is not None
+        if net >= 0 or (result.value is not None and result.value <= 0):
+            return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="species")
+    return result
+
+
+def reduce_specific_rate(
+    record: ReactorRecord, start: float, end: float, parameters: BalanceParameters, *, fitted: bool
+) -> BalanceReduction | Refusal:
+    """Reduce the species ledger on integrated biomass to a mean or a fitted slope."""
+    assert isinstance(parameters, SpecificRateParameters)
+    terms = rate_terms(record, start, end, parameters, fitted=fitted)
+    return terms if isinstance(terms, Refusal) else scalar_rate(terms, parameters)

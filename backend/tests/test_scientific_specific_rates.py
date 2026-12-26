@@ -79,8 +79,8 @@ def test_mean_specific_consumption_carries_bounds_and_a_common_display_value():
 def test_a_censored_interior_assay_with_zero_weight_keeps_the_rate_scalar(method):
     # Exposure is 0, 1, 2. The midpoint has zero weight in the fitted slope.
     inputs = {
-        "volume": [(0, 1), (1, 1), (2, 1.2)],
-        "biomass": [(0, 1), (1, 1), (2, 1 / 1.2)],
+        "volume": [(0, 1), (1, 1), (2, 1.25)],
+        "biomass": [(0, 1), (1, 1), (2, 0.8)],
         "species": [
             (0, 5),
             Observation("interior", ACQUISITION, "good", 0.1, 1, censoring="left"),
@@ -88,13 +88,13 @@ def test_a_censored_interior_assay_with_zero_weight_keeps_the_rate_scalar(method
         ],
     }
     result = _evaluate(method, inputs, direction="consumption")
-    assert _value(result) == pytest.approx(1.9)
+    assert _value(result) == pytest.approx(1.875)
     assert result.bounds is None
 
     inputs["species"][-1] = Observation("final", ACQUISITION, "good", 1, 2, censoring="left")
     bounded = _evaluate(method, inputs, direction="consumption")
     assert bounded.bounds is not None
-    assert (bounded.bounds.lower, bounded.bounds.upper) == pytest.approx((1.9, 2.5))
+    assert (bounded.bounds.lower, bounded.bounds.upper) == pytest.approx((1.875, 2.5))
     assert [assay.assay_origin for assay in bounded.bounds.assays] == ["final"]
 
 
@@ -124,6 +124,92 @@ def test_a_window_start_between_assays_leaves_the_fitted_slope_scalar(
     assert (result.actual_start_hours, result.actual_end_hours) == (1.5, 4)
     assert _value(result) == pytest.approx(rate, rel=1e-15)
     assert result.bounds is None
+
+
+def _censored(time, limit):
+    return Observation(f"{time} h", ACQUISITION, "good", limit, time, censoring="left")
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("limit", [2, 1e17])
+@pytest.mark.parametrize(
+    ("volume", "biomass", "species", "rate"),
+    [
+        pytest.param(
+            [(0, 1), (5, 1)],
+            [(0.5, 0.1), (5, 0.1)],
+            [(0, 6), (1, 5), (2, 4), (3, None), (4, 2), (5, 1)],
+            10,
+            id="constant-biomass",
+        ),
+        pytest.param(
+            [(0, 1), (2.4, 1)],
+            [(0, 0.7), (2.4, 0.7)],
+            [(0, 6), (0.7, 5), (1.2, None), (1.7, 2), (2.4, 1)],
+            (1.2 * 5 + 0.5 * 3) / (2 * (1.2**2 + 0.5**2)) / 0.7,
+            id="decimal-times",
+        ),
+        # Exposure is 0, 1.5, 4, 6.5 and 8, summed over volume readings on tenths of an hour.
+        pytest.param(
+            [(index / 10, 1) for index in range(41)],
+            [(0, 1), (2, 3), (4, 1)],
+            [(0, 6), (1, 5), (2, None), (3, 2), (4, 1)],
+            (4 * 5 + 2.5 * 3) / (2 * (4**2 + 2.5**2)),
+            id="dense-volume",
+        ),
+    ],
+)
+def test_an_assay_at_mean_exposure_keeps_the_fitted_rate_scalar(
+    volume, biomass, species, rate, limit
+):
+    readings = [
+        _censored(time, limit) if value is None else (time, value) for time, value in species
+    ]
+    inputs = {"volume": volume, "biomass": biomass, "species": readings}
+    result = _evaluate("specific_rate:v1", inputs, gap=6, direction="consumption")
+    assert _value(result) == pytest.approx(rate, rel=1e-15)
+    assert result.bounds is None
+
+
+@pytest.mark.reference
+def test_an_assay_just_off_mean_exposure_bounds_the_fitted_rate():
+    # Exposure is 0, 1 and 2 + d, so the assay's weight in the slope is d / 6.
+    offset = 1e-12
+    end = 2 + offset
+    result = _evaluate(
+        "specific_rate:v1",
+        {
+            "volume": [(0, 1), (end, 1)],
+            "biomass": [(0, 1), (end, 1)],
+            "species": [(0, 5), _censored(1, 3), (end, 1)],
+        },
+        gap=3,
+        direction="consumption",
+    )
+    assert result.bounds is not None
+    assert result.bounds.upper - result.bounds.lower == pytest.approx(3 * offset / 6, rel=0.01)
+    assert [assay.assay_origin for assay in result.bounds.assays] == ["1 h"]
+
+
+@pytest.mark.reference
+def test_volume_and_biomass_on_unrelated_dense_clocks_keep_the_bounds():
+    # Exposure t + t²/2 is 0, 4 and 12, and consumption is 0, 3 and 5 to 6 g.
+    # No two biomass spacings are alike, so the interpolated amounts share no short denominator.
+    hours = [4 * (index / 400) ** 1.5 for index in range(401)]
+    result = _evaluate(
+        "specific_rate:v1",
+        {
+            "volume": [(index / 128, 1) for index in range(4 * 128 + 1)],
+            "biomass": [(time, 1 + time) for time in hours],
+            "species": [(0, 6), (2, 3), _censored(4, 1)],
+        },
+        gap=4,
+        direction="consumption",
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
+        (22 / 56, 27 / 56), rel=1e-12
+    )
 
 
 @pytest.mark.reference
@@ -539,3 +625,42 @@ def test_sampled_amounts_outside_the_number_range_are_refused(method):
     )
     assert (result.outcome, result.reason) == ("incompatible", "out_of_range")
     assert (result.value, result.bounds) == (None, None)
+
+
+@pytest.mark.parametrize("method", ["mean_specific_rate:v1", "specific_rate:v1"])
+def test_finite_bounds_keep_a_width_outside_the_number_range(method):
+    # Exposure is 0, 0.25 and 0.5 g·h. The final amount is 0 or 1e308 g.
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "biomass": [(0, 0.25), (2, 0.25)],
+            "species": [(0, 5e307), (1, 5e307), _censored(2, 1e308)],
+        },
+        gap=2,
+        direction="consumption",
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx((-1e308, 1e308))
+
+
+@pytest.mark.parametrize(
+    ("method", "rate"),
+    [
+        # Exposure is 0, 1 and 5e307 g·h, and consumption is 0, 1 and 2 g.
+        ("mean_specific_rate:v1", 4e-308),
+        ("specific_rate:v1", 3e-308),
+    ],
+)
+def test_a_biomass_reading_near_the_number_range_has_a_finite_rate(method, rate):
+    result = _evaluate(
+        method,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "biomass": [(0, 1), (1, 1), (2, 1e308)],
+            "species": [(0, 3), (1, 2), (2, 1)],
+        },
+        gap=2,
+        direction="consumption",
+    )
+    assert _value(result) == pytest.approx(rate, rel=1e-15, abs=0)

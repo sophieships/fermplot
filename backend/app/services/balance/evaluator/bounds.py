@@ -1,9 +1,10 @@
 """Propagate left-censored substrate readings through reactor balances."""
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
-from math import fsum, isfinite
+from fractions import Fraction
+from math import isfinite
 
 from app.schemas.balance_specs import BalanceMethodName, BalanceParameters, SpecificRateParameters
 from app.services.balance.evaluator.results import (
@@ -13,7 +14,11 @@ from app.services.balance.evaluator.results import (
     CensoredAssay,
     CensoredBounds,
 )
-from app.services.balance.evaluator.specific_rates import reduce_specific_rate
+from app.services.balance.evaluator.specific_rates import (
+    rate_terms,
+    report_rate,
+    scalar_rate,
+)
 from app.services.balance.kernel import (
     ReactorRecord,
     Refusal,
@@ -47,8 +52,7 @@ def _apply_censoring(
         return base
     if not isfinite(base.value):
         return _nonfinite(base)
-    deltas = []
-    used = []
+    changes = []
     for assay in candidates:
         index = bisect_left(times, assay.time_hours)
         variant = Series(
@@ -61,28 +65,34 @@ def _apply_censoring(
         )
         if isinstance(endpoint, Refusal) or endpoint.value is None:
             return endpoint
-        delta = endpoint.value - base.value
-        if not isfinite(delta):
+        if not isfinite(endpoint.value):
             return _nonfinite(base)
-        if delta != 0:
-            deltas.append(delta)
-            used.append(assay)
-    if not used:
-        return base
+        delta = endpoint.value - base.value
+        # The rounded difference fixes the endpoints these methods already report. Two finite
+        # endpoints can still differ by more than the number range.
+        change = (
+            Fraction(delta) if isfinite(delta) else Fraction(endpoint.value) - Fraction(base.value)
+        )
+        changes.append((assay, change))
+    return _bounded(base, Fraction(base.value), changes)
+
+
+def _bounded(
+    base: BalanceReduction, value: Fraction, changes: Sequence[tuple[CensoredAssay, Fraction]]
+) -> BalanceReduction:
+    """Return the range the changes span, or the base where every assignment reports its value."""
     try:
-        lower = fsum([base.value, *(d for d in deltas if d < 0)])
-        upper = fsum([base.value, *(d for d in deltas if d > 0)])
+        lower = float(value + sum(change for _, change in changes if change < 0))
+        upper = float(value + sum(change for _, change in changes if change > 0))
     except OverflowError:
         return _nonfinite(base)
-    return _bounded(base, CensoredBounds(lower, upper, tuple(used)))
-
-
-def _bounded(base: BalanceReduction, bounds: CensoredBounds) -> BalanceReduction:
+    if lower == upper:
+        return base
     return replace(
         base,
         outcome=BalanceOutcome.BOUNDED,
         value=None,
-        bounds=bounds,
+        bounds=CensoredBounds(lower, upper, tuple(assay for assay, change in changes if change)),
         reason=BalanceReason.RESIDUAL_BELOW_QUANTIFICATION_LIMIT,
     )
 
@@ -164,6 +174,44 @@ def _bounded_yield(
     return replace(result, bounds=CensoredBounds(lower, upper, result.bounds.assays))
 
 
+def _bounded_rate(
+    record: ReactorRecord,
+    start: float,
+    end: float,
+    parameters: SpecificRateParameters,
+    assays: tuple[CensoredAssay, ...],
+    *,
+    fitted: bool,
+) -> BalanceReduction | Refusal:
+    """Weigh each censored assay in the rate, and report a scalar where none changes it."""
+    terms = rate_terms(
+        record,
+        start,
+        end,
+        parameters,
+        fitted=fitted,
+        uncertain_times=[assay.time_hours for assay in assays],
+    )
+    if isinstance(terms, Refusal):
+        return terms
+    base = report_rate(terms)
+    if terms.rate is None:
+        return base
+    changes = [
+        (assay, Fraction(assay.reporting_limit_g_per_l) * terms.responses[assay.time_hours])
+        for assay in sorted(assays, key=lambda assay: assay.time_hours)
+        if assay.time_hours in terms.responses
+    ]
+    result = _bounded(base, terms.rate, changes)
+    if result is base:
+        return scalar_rate(terms, parameters)
+    if result.bounds is not None:
+        assert result.bounds.upper is not None
+        if result.bounds.upper <= 0:
+            return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="species")
+    return result
+
+
 def reduce_bounded(
     record: ReactorRecord,
     method: BalanceMethodName,
@@ -176,24 +224,6 @@ def reduce_bounded(
     """Reduce a balance with censored inputs while keeping ordinary scalar refusals."""
     if method == "yield:v1":
         return _bounded_yield(record, *span, parameters, assays)
-    if not isinstance(parameters, SpecificRateParameters):
-        return _apply_censoring(record, species, assays, reduce)
-
-    def signed_rate(given: ReactorRecord) -> BalanceReduction | Refusal:
-        return reduce_specific_rate(
-            given,
-            *span,
-            parameters,
-            fitted=method == "specific_rate:v1",
-            require_positive_consumption=False,
-        )
-
-    result = _apply_censoring(record, species, assays, signed_rate)
-    if isinstance(result, Refusal):
-        return result
-    if result.bounds is None:
-        return reduce(record) if result.value is not None else result
-    assert result.bounds.upper is not None
-    if result.bounds.upper <= 0:
-        return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
-    return result
+    if isinstance(parameters, SpecificRateParameters):
+        return _bounded_rate(record, *span, parameters, assays, fitted=method == "specific_rate:v1")
+    return _apply_censoring(record, species, assays, reduce)

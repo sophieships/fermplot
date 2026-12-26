@@ -407,6 +407,25 @@ def test_net_formation_bounds_substrate_consumption_with_a_censored_residual():
     assert (result.bounds.lower, result.bounds.upper) == (-10, -8)
 
 
+def test_net_formation_bounds_keep_a_width_outside_the_number_range():
+    # The closing assay adds up to 1.2e308 g in the vessel and 0.6e308 g in the sample.
+    residual = Observation("residual", ACQUISITION, "good", 0.3e308, 2, censoring="left")
+    inputs: dict[BalanceRole, RunEvaluationInput] = {
+        "volume": _input([(0, 4), (2, 4)]),
+        "concentration": _input([(0, 0.125e308), residual]),
+        "sampled_volume": _input([(0, 0), (2, 4)]),
+    }
+    result = evaluate_fixture(
+        balance_spec(NET, inputs, gap=2),
+        inputs,
+        opening=OpeningContext(RUN, 0, substrates=frozenset({"glucose"})),
+        formation_species="glucose",
+    )
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx((-0.25e308, 1.55e308))
+    assert [assay.assay_origin for assay in result.bounds.assays] == ["residual"]
+
+
 def test_net_formation_refuses_samples_whose_total_is_outside_the_number_range():
     result = _evaluate(
         NET,

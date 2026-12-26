@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import replace
+from fractions import Fraction
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.services.balance.kernel.balance_results import (
@@ -13,6 +14,7 @@ from app.services.balance.kernel.balance_results import (
 )
 from app.services.balance.kernel.reading import (
     event_pairs,
+    exact_linear,
     knots,
     linear,
     simpson_steps,
@@ -61,6 +63,13 @@ class _Species:
 
     def amount(self, time: float) -> float:
         return self.vessel.volume_at(time) * self.in_broth(time)
+
+    def exact_amount(self, time: float) -> Fraction:
+        """Return the amount unrounded at a time that ``amount`` has already accepted."""
+        amount = self.vessel.exact_volume_at(time)
+        for series in filter(None, (self.concentration, self.fraction)):
+            amount *= exact_linear(series.times_hours, series.values, time)
+        return amount
 
     def delivered(self, start: float, end: float) -> tuple[float, float]:
         before, during = self._delivered(self.feed, start, end)
