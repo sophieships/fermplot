@@ -12,7 +12,7 @@ from scipy.optimize import minimize
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit, EffectsModel
-from app.schemas.study_effects import EffectsNumericCoding
+from app.schemas.study_effects import EffectLimitVerdict, EffectsNumericCoding
 from app.services.effects.fit.canonical import (
     is_ridge,
     quadratic_coefficients,
@@ -136,13 +136,16 @@ class ResponseConstraint:
             slacks.append(slack(high - origin - evaluated.centered, high))
         return slacks
 
-    def passes(self, setting: Setting, block: Level) -> bool:
+    def verdict(self, setting: Setting, block: Level) -> EffectLimitVerdict:
         """Check final support and the strict verdict on the reported scale."""
         prediction = finite_prediction(self.predictor, setting, block)
         if prediction is None or prediction["support"]["status"] not in ("tested", "untested"):
-            return False
+            return "unknown"
         verdict = limit_verdict(prediction, lower=self.limit.lower, upper=self.limit.upper)
-        return verdict["verdict"] == "pass"
+        return verdict["verdict"]
+
+    def passes(self, setting: Setting, block: Level) -> bool:
+        return self.verdict(setting, block) == "pass"
 
 
 class SettingOptimum(TypedDict):

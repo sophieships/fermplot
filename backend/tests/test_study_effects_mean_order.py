@@ -16,6 +16,7 @@ from app.services.effects.fit.equipment import check_equipment_setting
 from app.services.effects.fit.optimum import ResponseConstraint
 from app.services.effects.fit.predictions import fitted_grid, limit_verdict
 from app.services.effects.fit.result import Scale
+from tests.test_study_effects import WIDE_LIMIT
 from tests.test_study_effects_contact import _budget, _fit, _read, _steps
 
 pytestmark = pytest.mark.reference
@@ -226,7 +227,7 @@ def test_the_best_level_has_the_largest_displayed_mean():
         [(levels, y) for levels, y in cells.items() for _ in "12"],
         model="two_factor_interactions",
         objective=ResponseObjective.MAXIMIZE,
-        has_response_limits=True,
+        response_limit=WIDE_LIMIT,
     )
     margins = {margin.level: margin.estimate for margin in fit.margins if margin.factor == "A"}
     assert margins["1"] == math.nextafter(margins["0"], 1)

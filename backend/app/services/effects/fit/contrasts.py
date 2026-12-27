@@ -11,11 +11,17 @@ import numpy as np
 from scipy import optimize, stats
 
 from app.core.response_objective import ResponseObjective
-from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, PrimaryQuestion
+from app.schemas.analysis_plans import (
+    AnalysisPlanEquivalenceTarget,
+    AnalysisPlanResponseLimit,
+    PrimaryQuestion,
+)
 from app.schemas.study_effects import (
     EffectAdjustment,
     EffectBestCall,
+    EffectLimitVerdict,
     EffectPriority,
+    EffectsRankingLimits,
 )
 from app.services.effects.fit.critical_values import (
     ComparisonCriticals,
@@ -27,6 +33,8 @@ from app.services.effects.fit.design import CellBudgetExceeded, EffectsDesign, L
 from app.services.effects.fit.margins import Margin, ranked_levels, variable_margin
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.optimum import ResponseConstraint
+from app.services.effects.fit.predictions import EffectsPredictor
 from app.services.effects.fit.term_precision import RECHECK
 
 
@@ -84,7 +92,7 @@ class ComparisonPlan:
     controls: Mapping[str, str] = field(default_factory=dict)
     objective: ResponseObjective | None = None
     primary_question: PrimaryQuestion | None = None
-    has_response_limits: bool = False
+    response_limit: AnalysisPlanResponseLimit | None = None
     value_cache: ComparisonValueCache | None = None
 
     @property
@@ -105,10 +113,7 @@ class ComparisonPlan:
             control = levels.index(target) if target in levels else None
             unrestricted = factor is not None and control is None
             use_mcb = (
-                unrestricted
-                and self.optimizing
-                and not self.has_response_limits
-                and len(levels) > 2
+                unrestricted and self.optimizing and self.response_limit is None and len(levels) > 2
             )
             if remaining is not None:
                 if use_mcb:
@@ -121,6 +126,42 @@ class ComparisonPlan:
                     raise CellBudgetExceeded
             declared.append(_Family(factor, levels, control, use_mcb))
         return declared, remaining
+
+    def ranking_limits(
+        self,
+        design: EffectsDesign,
+        settings: Sequence[tuple[Level, tuple[str, ...]]],
+        predictor: EffectsPredictor | None,
+    ) -> dict[str, EffectsRankingLimits]:
+        """Judge each observed setting in its block. A marginal mean is not a new run."""
+        if not self.optimizing or self.response_limit is None:
+            return {}
+        constraint = (
+            ResponseConstraint(predictor, self.response_limit) if predictor is not None else None
+        )
+        names = predictor.design.factors if predictor is not None else design.factors
+        levels: dict[str, dict[str, EffectLimitVerdict]] = {name: {} for name in design.factors}
+        for block, point in dict.fromkeys(settings):
+            setting = dict(zip(names, point, strict=True))
+            verdict: EffectLimitVerdict = "unknown"
+            if constraint is not None and constraint.predictor.has_execution_block(block):
+                verdict = constraint.verdict(setting, block)
+            for factor, by_level in levels.items():
+                level = setting[factor]
+                if by_level.setdefault(level, verdict) != verdict:
+                    by_level[level] = "unknown"
+        result = {}
+        for factor, verdicts in levels.items():
+            remaining = sum(value != "fail" for value in verdicts.values())
+            result[factor] = EffectsRankingLimits(
+                verdicts=verdicts,
+                reason="all_levels_failed"
+                if not remaining
+                else "one_eligible_level"
+                if remaining == 1
+                else None,
+            )
+        return result
 
 
 def _control_correlation(fit: EffectsOLS, rows: np.ndarray, control: int) -> np.ndarray:
@@ -233,6 +274,7 @@ def fitted_margins(
     plan: ComparisonPlan,
     *,
     declared: Sequence[_Family],
+    ranking_limits: Mapping[str, EffectsRankingLimits],
     max_contrasts: int | None,
     contrast_fit: Callable[[str | None], EffectsOLS] | None = None,
 ) -> tuple[list[LevelMean], list[Effect], dict[str, str]] | Refusal:
@@ -300,8 +342,12 @@ def fitted_margins(
         best_pair = None
         if factor is not None and plan.optimizing:
             order = ranked_levels(margin, maximize=plan.objective == ResponseObjective.MAXIMIZE)
-            observed = {cell[variable] for cell in cells}
-            ranked = [i for i in order if levels[i] in observed]
+            limits = ranking_limits.get(factor)
+            if limits is None:
+                eligible = {cell[variable] for cell in cells}
+            else:
+                eligible = {k for k, verdict in limits.verdicts.items() if verdict != "fail"}
+            ranked = [i for i in order if levels[i] in eligible]
             if ranked:
                 best = ranked[0]
                 assert (best_level := levels[best]) is not None

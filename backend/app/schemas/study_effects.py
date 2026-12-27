@@ -78,7 +78,18 @@ WithheldReason = Literal[
 EffectAdjustment = Literal["dunnett", "hsu", "tukey_kramer", "pointwise"]
 EffectPriority = Literal["primary", "secondary"]
 EffectBestCall = Literal["best", "not_best", "could_be_best"]
+EffectLimitVerdict = Literal["pass", "fail", "unknown"]
 _COMPARISON_VALUE = NotAChoice("Reports a value or identifier from the fitted comparison.")
+
+
+class EffectsRankingLimits(ClosedStrict):
+    """Limit verdicts for observed levels of one factor and any missing leading pair."""
+
+    verdicts: dict[str, EffectLimitVerdict]
+    reason: Annotated[
+        Literal["all_levels_failed", "one_eligible_level"] | None,
+        NotAChoice("Explains why fewer than two levels remain in the ranking."),
+    ]
 
 
 class EffectsCell(ClosedStrict):
@@ -273,6 +284,9 @@ class EffectsFit(ClosedStrict):
     best_levels: Annotated[
         dict[str, str], NotAChoice("Reports the best fitted level for each optimizing factor.")
     ] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    ranking_limits: dict[str, EffectsRankingLimits] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
     test_level: FiniteFloat
     power: FiniteFloat
     screening: bool

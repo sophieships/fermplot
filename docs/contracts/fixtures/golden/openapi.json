@@ -13467,6 +13467,13 @@
             "title": "Power",
             "type": "number"
           },
+          "ranking_limits": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EffectsRankingLimits"
+            },
+            "title": "Ranking Limits",
+            "type": "object"
+          },
           "residual_df": {
             "title": "Residual Df",
             "type": "integer"
@@ -14657,6 +14664,45 @@
           "max_leverage"
         ],
         "title": "EffectsPredictionSupport",
+        "type": "object"
+      },
+      "EffectsRankingLimits": {
+        "additionalProperties": false,
+        "description": "Limit verdicts for observed levels of one factor and any missing leading pair.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "all_levels_failed",
+                  "one_eligible_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "verdicts": {
+            "additionalProperties": {
+              "enum": [
+                "pass",
+                "fail",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            "title": "Verdicts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "verdicts",
+          "reason"
+        ],
+        "title": "EffectsRankingLimits",
         "type": "object"
       },
       "EffectsRefusal": {

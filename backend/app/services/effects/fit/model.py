@@ -51,8 +51,8 @@ from app.services.effects.fit.selection import StudyEffectsDesign, effects_codin
 from app.services.effects.fit.split_plot import SplitPlotOLS
 from app.services.effects.fit.term_tests import align_with_contrasts, term_tests
 
-INDEPENDENT_MODEL_VERSION = 46
-STUDY_MODEL_VERSION = 43
+INDEPENDENT_MODEL_VERSION = 47
+STUDY_MODEL_VERSION = 44
 
 
 def fit_study_effects(
@@ -250,6 +250,17 @@ def fit_effects_design(
 
     exact = fit.represented
     assert exact is not None
+    predictor = (
+        None
+        if split_fit is not None
+        else EffectsPredictor(
+            settings,
+            fit,
+            contributing,
+            runs_per_unit=unit_size_range([count for _, _, count in used]),
+        )
+    )
+    ranking_limits = comparisons.ranking_limits(design, contributing, predictor)
     try:
         comparisons_result = fitted_margins(
             design,
@@ -258,6 +269,7 @@ def fit_effects_design(
             cells,
             comparisons,
             declared=declared,
+            ranking_limits=ranking_limits,
             max_contrasts=max_contrasts,
             contrast_fit=contrast_fit,
         )
@@ -355,6 +367,7 @@ def fit_effects_design(
         margins=tuple(margins),
         effects=tuple(effects),
         best_levels=best_levels,
+        ranking_limits=ranking_limits,
         equivalence=verdicts,
         units=tuple(fits),
         left_out=tuple(left_out),
@@ -371,14 +384,7 @@ def fit_effects_design(
             else None
         ),
         warnings=warnings,
-        predictor=None
-        if split_fit
-        else EffectsPredictor(
-            settings,
-            fit,
-            contributing,
-            runs_per_unit=unit_size_range([unit.value_count for unit in fits]),
-        ),
+        predictor=predictor,
         whole_plot_error=EffectsWholePlotError(
             sum_of_squares=split_fit.whole.rss, df=split_fit.whole.df
         )

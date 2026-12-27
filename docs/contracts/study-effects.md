@@ -357,6 +357,31 @@ Two-level factors and block contrasts use pointwise Student's `t` intervals. For
 - **Optimizing without control or response limits → Hsu's comparisons with the best (MCB)** ([Hsu 1984](https://doi.org/10.1214/aos/1176346732), [Edwards and Hsu 1983](https://doi.org/10.1080/01621459.1983.10477047)): constrained simultaneous intervals using candidate-specific one-sided Dunnett critical values. Each level `μ_i` compares against `max_{j≠i} μ_j` when maximizing and against `min_{j≠i} μ_j` when minimizing. Every interval is clipped to include zero. When maximizing, a level is `best` if only its lower endpoint is zero, `not_best` if only its upper endpoint is zero, and `could_be_best` otherwise; minimizing swaps the endpoints. Detection threshold and detectable effect remain `null`.
 - **All other cases → Tukey–Kramer comparisons for all pairs** ([Kramer 1956](https://doi.org/10.2307/3001469)): studentized range quantile divided by `√2`. For maximizing or minimizing with response limits and no control, Effects computes the intervals for all pairs over every level before limits apply.
 
+For an optimizing response with a declared limit, keep all levels in the comparison
+family. Apply the limit only to the [ranking of observed levels](#contact-and-ties).
+Use the [one-unit prediction bounds](#prediction-and-confirmation-rules) of that
+response at each distinct fitted setting in its execution block (Montgomery, Peck,
+and Vining, chapter 3). A marginal mean can average several different settings.
+
+For each modeled factor, `ranking_limits` reports a level as `fail` if every
+observed setting at that level fails and `pass` if all pass. Mixed verdicts or
+unavailable predictions, including split plots, give `unknown`. Keep unknown
+levels in the ranking and label them in the table. Remove only failing levels,
+regardless of whether the plan constrains candidate search.
+
+With one eligible level, report it in `best_levels` with reason
+`one_eligible_level` in the ranking.
+With none, omit that factor from `best_levels` and report `all_levels_failed`.
+In both cases the factor has no best-against-runner-up comparison.
+
+For example, cross recipes A, B and C with two feeds. At the first feed, take
+two readings per recipe at 4, 8 and 12 respectively, each ±0.1. Add 0.25 at the
+second feed.
+
+When maximizing with an upper limit of 10, B leads A and C fails.
+All three recipe pairs keep their Tukey–Kramer intervals. At 8.1 the verdict
+for B is unknown and B still leads A. At 1 no recipe remains.
+
 When the residual standard deviation is zero, pointwise intervals replace Dunnett and Tukey–Kramer intervals. Hsu's MCB uses zero critical values in that case.
 
 Two levels can have identical fitted rows and zero contrast variance even with residual
