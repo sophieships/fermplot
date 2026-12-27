@@ -13,6 +13,7 @@ function mount(independentAttempts = false) {
     server.name = name;
     return { id: 'run-1' };
   });
+  const read = vi.fn(async () => server.name);
   const options = {
     invalidate: [queryKey],
     refusal: (failure: unknown) =>
@@ -22,13 +23,14 @@ function mount(independentAttempts = false) {
   const { result } = renderHook(
     () => ({
       command: useReceiptCommand<{ id: string }>(options),
-      name: useQuery({ queryKey, queryFn: async () => server.name }).data,
+      name: useQuery({ queryKey, queryFn: read }).data,
     }),
     { wrapper: testQueryWrapper() }
   );
   return {
     result,
     server,
+    read,
     send,
     keys: () => send.mock.calls.map(([, key]) => key),
     rename: (name: string) =>
@@ -93,4 +95,22 @@ it('keeps the earlier key after a receipt when attempts are independent', async 
   const [first, accepted, retried] = view.keys();
   expect(accepted).not.toBe(first);
   expect(retried).toBe(first);
+});
+
+it.each([
+  ['rate limiting', new APIError(429, 'Too Many Requests'), 1],
+  ['contention', new APIError(409, 'Conflict', { detail: { code: 'command_busy' } }), 2],
+] as const)('retains the key through %s even with a generic refusal', async (_, failure, reads) => {
+  const view = mount();
+  await waitFor(() => expect(view.result.current.name).toBe('Original'));
+  view.loseResponse();
+  await view.rename('X');
+  view.send.mockRejectedValueOnce(failure);
+  await view.rename('X');
+  expect(view.result.current.command.uncertain).toBe(true);
+  expect(view.read).toHaveBeenCalledTimes(reads);
+
+  await view.rename('X');
+  expect(new Set(view.keys()).size).toBe(1);
+  expect(view.result.current.command.uncertain).toBe(false);
 });

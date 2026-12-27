@@ -28,8 +28,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { CommandError, LazyRevisionReview } from '@/features/upload';
+import { useRevisionConfirmation } from '@/hooks/use-revision-confirmation';
 import { useSourceProfileRevision } from '@/hooks/use-source-profile-revision';
-import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
+import { type SourceProfile, sourceProfileEtag } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { profileRepairLink } from '@/lib/profile-repair-link';
@@ -108,9 +109,10 @@ function Moment({ by, at }: { by: string | null; at: string | null }) {
 
 function Retire({ profile }: { profile: SourceProfile }) {
   const command = useRetireProfile(profile.id);
+  const confirmation = useRevisionConfirmation(command.busy ? null : sourceProfileEtag(profile));
   return (
     <div className="flex flex-col items-end gap-2">
-      <AlertDialog>
+      <AlertDialog {...confirmation}>
         <AlertDialogTrigger asChild>
           <Button variant="outline" disabled={command.busy}>
             {command.busy ? 'Retiring…' : 'Retire'}
@@ -125,7 +127,11 @@ function Retire({ profile }: { profile: SourceProfile }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void command.retire()}>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmation.open) void command.retire();
+              }}
+            >
               Retire profile
             </AlertDialogAction>
           </AlertDialogFooter>

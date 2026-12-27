@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/__tests__/test-utils';
@@ -264,6 +265,23 @@ describe('source profile detail', () => {
       );
     }
   );
+
+  it('closes retirement confirmation when the profile gains a revision', async () => {
+    vi.mocked(sourceProfilesAPI.get)
+      .mockResolvedValueOnce(sourceProfile())
+      .mockResolvedValue(withRevisions());
+    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+    const trigger = await screen.findByRole('button', { name: 'Retire' });
+    await userEvent.click(trigger);
+    expect(screen.getByRole('alertdialog')).toBeVisible();
+
+    await act(async () => focusManager.onFocus());
+    await screen.findByText('Approved');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(sourceProfilesAPI.retire).not.toHaveBeenCalled();
+    await userEvent.click(trigger);
+    expect(screen.getByRole('button', { name: 'Retire profile' })).toBeEnabled();
+  });
 
   it('retires the profile after confirmation with an idempotency key', async () => {
     vi.mocked(sourceProfilesAPI.get)

@@ -139,6 +139,7 @@ function firstZodIssueMessage(errors: unknown): string | null {
 
 function statusMessage(status: unknown): string | null {
   if (typeof status !== 'number') return null;
+  if (status === 429) return 'Too many requests. Try again shortly.';
   if (status === 413) return 'This file exceeds the upload size limit.';
   if (status === 502 || status === 503 || status === 504) {
     return 'The server is unavailable. Try again shortly.';

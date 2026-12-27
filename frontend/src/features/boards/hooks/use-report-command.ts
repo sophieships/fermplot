@@ -16,7 +16,6 @@ function refusal(failure: unknown): CommandRefusal | null {
     return null;
   return {
     error: reportRefusal(failure),
-    retain: code === 'command_busy',
     conflict: [
       'publication_definition_not_current',
       'publication_inputs_changed',
