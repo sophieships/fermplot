@@ -1,11 +1,14 @@
 """Sample order and balance evidence from published runs."""
 
+from uuid import UUID
+
 import pytest
 
 from app.services.balance.evaluator import retain_balance_result
 from tests.balance_response_fixtures import (
     _assays,
     _author_version,
+    _define,
     _feed,
     _formation,
     _inoculate,
@@ -14,9 +17,10 @@ from tests.balance_response_fixtures import (
     _write,
     balance_spec,
 )
+from tests.balance_response_fixtures import jobs_lab as jobs_lab
 from tests.channel_rules_fixtures import apply
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document
-from tests.retained_balance_fixtures import _activate, _ingested, _probe
+from tests.retained_balance_fixtures import _activate, _ingested, _online, _probe
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import keyed
@@ -147,6 +151,68 @@ def test_only_boundary_additions_require_an_assumed_order(lab, hour, expected):
             "rule_version": 1,
         }
         assert choices == [BEFORE]
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("middle", "hour", "order", "fitted", "assumed"),
+    [
+        (1, 1, None, 9 / 14, True),
+        (1, 1, AFTER, 5 / 7, False),
+        (1, 2, None, 9 / 14, False),
+        (1.5, 1.5, None, 2 / 3, False),
+    ],
+    ids=["default", "declared-after", "between-readings", "zero-weight"],
+)
+def test_specific_rates_retain_order_only_for_an_influential_addition(
+    jobs_lab, middle, hour, order, fitted, assumed
+):
+    lab = jobs_lab
+    _probe(lab, readings="0,1\n3,1\n", **({"sample_order": order} if order else {}))
+    _online(
+        lab,
+        "concentrations.csv",
+        f"0,1,1\n{middle},2,1\n3,4,1\n",
+        {"Glucose": ("glucose", "g/L"), "Biomass": ("dry_cell_weight", "g/L")},
+    )
+    _write(
+        lab,
+        "POST",
+        f"/solutions/{_feed(lab)}/additions",
+        201,
+        time_hours=hour,
+        amount=0.0025,
+        unit="L",
+    )
+
+    def rate(method):
+        spec = balance_spec(
+            method, species=lab.metrics["glucose"][0], biomass=lab.metrics["dry_cell_weight"][0]
+        )
+        for given in spec["inputs"].values():
+            given["source_kind"] = "measurements"
+        spec["calculation"]["parameters"].update(direction="formation", max_bracket_gap_hours=3)
+        return spec
+
+    definitions = _define(lab, Fitted=rate("specific_rate:v1"), Mean=rate("mean_specific_rate:v1"))
+    plan = _activate(lab)
+    for label, expected in [("Fitted", fitted), ("Mean", 2 / 3)]:
+        version = UUID(definitions[label]["active_spec"]["id"])
+        prepared = _prepare_version(lab, version, plan)
+        result = retain_balance_result(prepared.result)
+        assert result.value == pytest.approx(expected)
+        choices = [c.value for c in prepared.context.choices if c.key == "sample_order"]
+        if assumed and label == "Fitted":
+            assert result.sample_order_assumption == {
+                "coincident_sample_times": 0,
+                "coincident_addition_times": 1,
+                "rule_id": "sample_order_default",
+                "rule_version": 1,
+            }
+            assert choices == [BEFORE]
+        else:
+            assert result.sample_order_assumption is None
+            assert choices == []
 
 
 def test_reprocessing_adopts_the_new_volume_profile_order(lab, publish):

@@ -160,6 +160,7 @@ class RateRange:
     upper: Fraction
     contributing: frozenset[float]
     consumption_possible: bool
+    fitted_addition_times: frozenset[float]
 
 
 def _jointly_positive(
@@ -304,4 +305,14 @@ def rate_range(
                 if i in coefficients
             )
             possible = _jointly_positive(-lower, -minimum_net, shared)
-    return RateRange(maximum_net, lower * scale, upper * scale, contributing, possible)
+    # Moving an addition across its coincident reading changes only that reading's
+    # cumulative amount. A reading at mean exposure has zero slope weight.
+    feed = reader.feed
+    fitted_additions = (
+        frozenset(t for t, grams in feed if start < t < end and grams and amounts.get(t, 0))
+        if feed is not None and not isinstance(feed, Series)
+        else frozenset()
+    )
+    return RateRange(
+        maximum_net, lower * scale, upper * scale, contributing, possible, fitted_additions
+    )

@@ -142,6 +142,10 @@ A zero biomass amount at a knot contributes a finite trapezoid to `E(t)`. Both s
 - **Units:** `g/(g·h)` on a mass basis; `pg/(cell·day)` (mass product) or `pmol/(cell·day)` (molar product) on a count basis.
 - **`viable_cell_integrals:v1`:** reports IVCC (`cells·day`, in-vessel volume-weighted exposure) as scalar and IVCD (`cells·day/L`, concentration integral without volume weighting), alongside imported cumulative IVCD delta where bracketed.
 
+For `specific_rate:v1`, a nonzero stated addition of the fitted species can coincide with an interior species observation. Switching the order changes the cumulative amount at that observation alone. Count each such time once when retaining the default order. Exclude observations at the mean fitted exposure because their slope weight is zero. For `mean_specific_rate:v1`, only additions at the interval boundaries require an order.
+
+*Event order example.* Volume is 1 L at 0 and 3 h and biomass stays at 1 g/L. Species concentrations are 1, 2 and 4 g/L at 0, 1 and 3 h. With a 1 g addition at 1 h, the fitted rate is 9/14 if the reading precedes the addition and 5/7 if it follows. The mean rate is 2/3 in both cases.
+
 If `E(t)` is zero at every species observation used in the fit and total exposure is positive, `specific_rate:v1` returns `incompatible` with `degenerate_rate_time` and `mean_specific_rate:v1` returns a value.
 
 *Discretization reference.* Over one exact exponential doubling (`5 × 10⁸` to `1 × 10⁹` cells over `24 h`), the trapezoid rule gives `1.8000 × 10¹⁰ cells·h` versus the exact exponential integral `(X₂ − X₁)Δt / ln(X₂ / X₁) = 1.7312 × 10¹⁰ cells·h` (+4.0%).

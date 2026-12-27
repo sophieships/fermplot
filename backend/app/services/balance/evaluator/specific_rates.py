@@ -99,6 +99,7 @@ def reduce_specific_rate(
     )
     if isinstance(terms, Refusal):
         return terms
+    rates = terms.rates
     result = BalanceReduction(
         Outcome.INCOMPATIBLE,
         None,
@@ -107,8 +108,8 @@ def reduce_specific_rate(
         opening_amount=terms.opening_amount,
         volume_correction=terms.volume_correction,
         volume_warning=terms.volume_warning,
+        fitted_addition_times=rates.fitted_addition_times if rates is not None else frozenset(),
     )
-    rates = terms.rates
     if rates is None:
         return replace(result, reason=ReasonCode.DEGENERATE_RATE_TIME)
     low, high = rates.lower, rates.upper

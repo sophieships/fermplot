@@ -161,6 +161,7 @@ class BalanceReduction:
     sample_share_warnings: tuple[SampleShareWarning, ...] = ()
     productivity: ProductivityEvidence | None = None
     viable_cell_integrals: ViableCellIntegrals | None = None
+    fitted_addition_times: frozenset[float] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
