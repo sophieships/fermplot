@@ -9,7 +9,9 @@ arithmetic, and the result is rounded to binary64 once at the end
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from typing import Optional
 from uuid import UUID
 
@@ -153,6 +155,41 @@ def conversion_coefficients(from_unit: Unit, to_unit: Unit) -> tuple[Fraction, F
     return _from_root(_to_root(Fraction(1), from_unit), to_unit) - offset, offset
 
 
+@dataclass(frozen=True)
+class ColumnConversion:
+    """Reuse one unit pair within a normalization pass over a fixed catalog."""
+
+    source: Unit
+    target: Unit
+
+    @cached_property
+    def compatible(self) -> bool:
+        return units_share_dimension(self.source, self.target)
+
+    @cached_property
+    def rule(self) -> str:
+        return conversion_rule_identity(self.source, self.target)
+
+    @cached_property
+    def _coefficients(self) -> tuple[Fraction, Fraction]:
+        return conversion_coefficients(self.source, self.target)
+
+    def convert(self, value: float | None) -> float | None:
+        """Round once, checking the ratios only when a finite reading needs them."""
+        numeric = _as_float(value)
+        if numeric is None:
+            return None
+        factor, offset = self._coefficients
+        return _rounded(Fraction(numeric) * factor + offset, numeric, self.source, self.target)
+
+
+def _rounded(converted: Fraction, value: float, from_unit: Unit, to_unit: Unit) -> float:
+    try:
+        return float(converted)
+    except OverflowError as exc:
+        raise ConversionOverflowError(value, from_unit, to_unit) from exc
+
+
 def _convert_value(
     value: float, from_unit: Unit, to_unit: Unit, root_factor: Fraction | None
 ) -> float:
@@ -162,10 +199,7 @@ def _convert_value(
     root_value = _to_root(Fraction(value), from_unit)
     if root_factor is not None:
         root_value *= root_factor
-    try:
-        return float(_from_root(root_value, to_unit))
-    except OverflowError as exc:
-        raise ConversionOverflowError(value, from_unit, to_unit) from exc
+    return _rounded(_from_root(root_value, to_unit), value, from_unit, to_unit)
 
 
 def normalize_value(

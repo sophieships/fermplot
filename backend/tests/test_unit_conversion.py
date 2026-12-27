@@ -1,12 +1,16 @@
 """Tests for unit conversion helpers."""
 
+import math
+import struct
 from fractions import Fraction
+from sys import float_info
 from uuid import uuid4
 
 import pytest
 
 from app.models.domain import Unit
 from app.services.unit_conversion import (
+    ColumnConversion,
     ConversionOverflowError,
     NonFiniteValueError,
     _lineage_to_root,
@@ -217,6 +221,58 @@ def test_conversion_coefficients_preserve_the_exact_scale_and_offset():
 def test_conversion_coefficients_refuse_units_without_a_shared_root():
     with pytest.raises(ValueError, match="'L' is not convertible to 'h'"):
         conversion_coefficients(_make_unit("L"), _make_unit("h"))
+
+
+def test_column_conversion_rounds_once_across_both_branches():
+    root = _make_unit("base")
+    mid = _make_unit("mid", conversion_factor=Fraction(3), base_unit=root)
+    leaf = _make_unit("leaf", conversion_factor=Fraction(3), base_unit=mid)
+    target = _make_unit(
+        "target",
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
+        base_unit=root,
+    )
+    for source, destination in [(leaf, root), (root, leaf), (leaf, target), (target, leaf)]:
+        column = ColumnConversion(source, destination)
+        for value in (
+            -0.0,
+            0.1,
+            -40.0,
+            32.0,
+            math.nextafter(32.0, 0),
+            math.nextafter(32.0, math.inf),
+            math.ulp(0.0),
+            -math.ulp(0.0),
+            float_info.min,
+            float_info.max / 32,
+        ):
+            actual = column.convert(value)
+            expected = normalize_value(value, source, destination)
+            assert actual is not None and expected is not None
+            assert struct.pack(">d", actual) == struct.pack(">d", expected)
+
+
+@pytest.mark.parametrize("value", [float_info.max, -float_info.max])
+def test_column_overflow_names_the_original_value_and_units(value):
+    liters = _make_unit("L")
+    milliliters = _make_unit("mL", conversion_factor=Fraction(1, 1000), base_unit=liters)
+    column = ColumnConversion(liters, milliliters)
+    with pytest.raises(ConversionOverflowError) as error:
+        column.convert(value)
+    assert str(error.value) == f"{value} L is too large to convert to mL"
+    assert column.convert(0.25) == 250.0
+
+
+def test_column_conversion_checks_readings_before_requiring_a_factor():
+    root = _make_unit("root")
+    column = ColumnConversion(_make_unit("broken", base_unit=root), root)
+    assert column.convert(None) is None
+    for value in (math.nan, math.inf, -math.inf):
+        with pytest.raises(NonFiniteValueError):
+            column.convert(value)
+    with pytest.raises(ValueError, match="missing a usable conversion_factor"):
+        column.convert(1.0)
 
 
 def test_conversion_rejects_non_finite_values():
