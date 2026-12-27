@@ -155,7 +155,7 @@ export function getApiErrorMessage(error: unknown): string {
       // A plain-text 5xx body is the framework's or a proxy's status line, not the app's detail.
       const serverText = typeof body === 'string' && typeof status === 'number' && status >= 500;
       const detail = serverText ? null : describeApiBody(body);
-      if (detail) return detail;
+      if (detail && !(status === 429 && detail === 'Rate limit exceeded')) return detail;
       const fallback = statusMessage(status);
       if (fallback) return fallback;
     }
