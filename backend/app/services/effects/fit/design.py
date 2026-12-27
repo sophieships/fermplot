@@ -306,17 +306,18 @@ class EffectsDesign:
         return None if variable < self.offset else self.factors[variable - self.offset]
 
     def basis(
-        self, variable: int, fixed: Mapping[int, Level | float], power: int = 1
+        self, variable: int, fixed: Mapping[int, Level | float], *, square: bool = False
     ) -> tuple[float, ...]:
         """Code one variable, averaging over its planned levels if unfixed."""
         levels = self.variables[variable]
         if (codes := self.codes.get(variable)) is not None:
             if variable not in fixed:
-                return (math.fsum(code**power for code in codes.values()) / len(codes),)
+                terms = (x * x for x in codes.values()) if square else codes.values()
+                return (math.fsum(terms) / len(codes),)
             level = fixed[variable]
             assert level is not None
             code = codes[level] if isinstance(level, str) else level
-            return (code**power,)
+            return (code * code if square else code,)
         if variable not in fixed:
             return (1 / len(levels),) * (len(levels) - 1)
         return tuple(int(fixed[variable] == level) for level in levels[1:])
@@ -332,7 +333,7 @@ class EffectsDesign:
         self, term: tuple[int, ...], fixed: Mapping[int, Level | float]
     ) -> Sequence[float]:
         if len(term) == 2 and term[0] == term[1]:
-            return self.basis(term[0], fixed, 2)
+            return self.basis(term[0], fixed, square=True)
         return [math.prod(combo) for combo in product(*(self.basis(v, fixed) for v in term))]
 
     def exact_row(self, fixed: Mapping[int, Level | float]) -> list[Fraction]:
@@ -386,7 +387,7 @@ class EffectsDesign:
                 continue
             a, b = term
             if a == b:
-                if any(x**2 != float(x) ** 2 for x in codes[a].values()):
+                if any(x * x != float(x) * float(x) for x in codes[a].values()):
                     return True
             elif any(
                 x * y != float(x) * float(y)

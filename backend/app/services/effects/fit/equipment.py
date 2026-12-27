@@ -28,7 +28,7 @@ from app.schemas.study_effects_equipment import (
 )
 from app.services.effects.fit.design import coded_value
 from app.services.effects.fit.equipment_bounds import PredictionSurface
-from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
+from app.services.effects.fit.ols_certify import supports_binary64_search
 from app.services.effects.fit.ols_prediction import rounded_prediction
 from app.services.effects.fit.optimum import ResponseConstraint, supports_optimum_search
 from app.services.effects.fit.predictions import EffectsPredictor, SettingPrediction, limit_verdict
@@ -55,7 +55,7 @@ def _replay(
     if design.blocked:
         fixed[0] = block
     row = design.row(fixed)
-    leverage = fit.prediction_leverage(row)
+    leverage = predictor.region.leverage(row)
     error = fit.standard_error(row)
     radius = math.hypot(error, fit.sd)
     support = prediction["support"]
@@ -138,9 +138,7 @@ class _Equipment:
             self.ranges.append(tuple(response.physical_bounds(i) for i in response.region.numeric))
 
         fits = dict.fromkeys(surface.predictor.fit for surface in self.surfaces)
-        self.covariance_verified = all(
-            prediction_covariance_error_bound(fit) is not None for fit in fits
-        )
+        self.covariance_verified = all(supports_binary64_search(fit) for fit in fits)
 
     def point(self, point: Coordinates) -> EquipmentPoint:
         natural = dict(zip(self.names, map(study_level_label, point), strict=True))

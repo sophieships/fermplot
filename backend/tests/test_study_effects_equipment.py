@@ -5,6 +5,7 @@ from decimal import Decimal
 from itertools import product
 from uuid import uuid4
 
+import numpy as np
 import pytest
 
 from app.core.response_objective import ResponseObjective
@@ -17,8 +18,9 @@ from app.services.effects.fit.model import fit_study_effects
 from app.services.effects.fit.optimum import ResponseConstraint, search_optima
 from app.services.effects.fit.predictions import EffectsPredictor, limit_verdict
 from app.services.effects.fit.result import Scale, StudyEffects
-from scripts.effects_reference.designs import box_behnken
+from scripts.effects_reference.designs import box_behnken, monomial_columns
 from tests.test_effects_reference_optima import _plant
+from tests.test_study_effects_cancellation import _fit as _fit_rows
 from tests.test_study_effects_reference import _fit, _fixture
 
 pytestmark = pytest.mark.reference
@@ -457,3 +459,17 @@ def test_mismatched_coordinates_refuse_before_a_limit_can_pass():
     shifted = _fit(inputs | {"units": rows}, model="full_quadratic", numeric=True).predictor
     with pytest.raises(ValueError, match="incompatible_design"):
         _check(_curve(lambda x: x), [_limit(shifted, upper=100)], "32", "0.2")
+
+
+@pytest.mark.parametrize(
+    "level, square",
+    [("0.7787297210837612", 0.6064199784991924), ("-0.5362902931285212", 0.2876072785038752)],
+)
+def test_training_and_equipment_use_the_same_rounded_square_as_the_reference(level, square):
+    rows = [(("-1",), 1), (("0",), 0), (("1",), 1), ((level,), square)] * 2
+    predictor = _fit_rows(rows, numeric=("A",), model="full_quadratic").predictor
+    assert [row[-1] for row in predictor.fit.x if row[1] == float(level)] == [square, square]
+    assert monomial_columns(np.array([[float(level)]]), [(2,)])[0, 0] == square
+    result = _check(predictor, [], level, "0")
+    assert result["center"]["estimate"] == square
+    assert result["tolerance"]["status"] == "pass"

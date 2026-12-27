@@ -9,6 +9,7 @@ from functools import cached_property, partial
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
 
+import numpy as np
 from scipy.stats import t
 
 from app.schemas.study_effects import EffectsNumericCoding
@@ -16,6 +17,7 @@ from app.schemas.study_effects_candidates import EffectsFittedGrid, RunsPerUnit
 from app.services.effects.fit.design import EffectsDesign, Level, coded_value
 from app.services.effects.fit.margins import variable_margin
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.ols_certify import QuadraticSupport
 from app.services.effects.fit.ols_prediction import PredictionPrecision, reported_prediction
 from app.services.effects.fit.recorded import RepresentedFit
 
@@ -231,7 +233,7 @@ class EffectsPredictor:
         if design.blocked and block is not None:
             fixed[0] = block
         row = design.row(fixed)
-        leverage = fit.prediction_leverage(row)
+        leverage = self.region.leverage(row)
         support = self.region.support(point, leverage, block=block)
         centered, refined = self.precision.center(fixed, row)
         return SettingEvaluation(
@@ -271,8 +273,16 @@ class FittedRegion:
         self.design = design
         self.numeric = tuple(i - design.offset for i in design.codes)
         self.categorical = tuple(i - design.offset for i in design.categorical)
-        self.max_leverage = float(fit.leverage.max())
-        self.leverage_limit = self.max_leverage * (1 + TOLERANCE)
+        self.fit = fit
+        self.quadratic = (
+            QuadraticSupport(fit.boundary)
+            if any(len(t) == 2 and t[0] == t[1] for t in design.terms)
+            else None
+        )
+        self.max_leverage = float(self.quadratic.maximum if self.quadratic else fit.leverage.max())
+        self.leverage_limit = (
+            self.quadratic.limit if self.quadratic else self.max_leverage * (1 + TOLERANCE)
+        )
         self.points: dict[tuple[str, ...], set[tuple[float, ...]]] = {}
         self.block_points: dict[tuple[Level, tuple[str, ...]], set[tuple[float, ...]]] = {}
         for block, levels in fitted_settings:
@@ -284,6 +294,11 @@ class FittedRegion:
         points = (point for group in self.points.values() for point in group)
         self.bounds = tuple((min(axis), max(axis)) for axis in zip(*points, strict=True))
 
+    def leverage(self, row: np.ndarray) -> Fraction | float:
+        if self.quadratic is not None:
+            return self.quadratic.leverage(row)
+        return self.fit.prediction_leverage(row)
+
     def _outside_axes(self, numeric: Sequence[float]) -> list[int]:
         return [
             i
@@ -291,12 +306,12 @@ class FittedRegion:
             if not low <= value <= high
         ]
 
-    def contains(self, numeric: Sequence[float], leverage: float) -> bool:
+    def contains(self, numeric: Sequence[float], leverage: float | Fraction) -> bool:
         """Check the box and leverage constraint within a fitted categorical combination."""
         return leverage <= self.leverage_limit and not self._outside_axes(numeric)
 
     def support(
-        self, point: tuple[str | float, ...], leverage: float, *, block: Level = None
+        self, point: tuple[str | float, ...], leverage: float | Fraction, *, block: Level = None
     ) -> SettingSupport:
         """Classify a coded setting against the fitted response's support."""
         numeric = tuple(float(point[i]) for i in self.numeric)
@@ -309,11 +324,14 @@ class FittedRegion:
         if outside:
             factors = tuple(self.design.factors[i] for i in sorted(outside))
             return SettingSupport(
-                status="outside_range", leverage=leverage, max_leverage=maximum, factors=factors
+                status="outside_range",
+                leverage=float(leverage),
+                max_leverage=maximum,
+                factors=factors,
             )
         if leverage > self.leverage_limit:
             return SettingSupport(
-                status="hidden_extrapolation", leverage=leverage, max_leverage=maximum
+                status="hidden_extrapolation", leverage=float(leverage), max_leverage=maximum
             )
         if self.design.blocked and block is not None:
             matching = self.block_points.get((block, category), ())
@@ -324,10 +342,10 @@ class FittedRegion:
             )
             for tested in matching
         ):
-            return SettingSupport(status="tested", leverage=leverage, max_leverage=maximum)
+            return SettingSupport(status="tested", leverage=float(leverage), max_leverage=maximum)
         return SettingSupport(
             status="untested",
-            leverage=leverage,
+            leverage=float(leverage),
             max_leverage=maximum,
             message="Within tested ranges. Combination untested.",
         )
@@ -407,7 +425,7 @@ def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
         fixed = dict(zip(design.codes, point, strict=True))
         row = design.row(fixed)
         value = None
-        if region.contains(point, fit.prediction_leverage(row)):
+        if region.contains(point, region.leverage(row)):
             try:
                 if exact is not None:
                     value = exact.reported_marginal(design, fixed)

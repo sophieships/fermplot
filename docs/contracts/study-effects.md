@@ -20,6 +20,8 @@ Ordinary least squares (Householder QR in binary64, with units sorted by ID for 
 3. two-factor interactions in factor order;
 4. quadratic squares of numerically coded factors in factor order.
 
+For both design families multiply each stored binary64 coordinate by itself and round once, including before averaging over levels. Training, prediction, equipment enclosures and reference rows use the same operation (IEEE 754-2019, §5.4.1).
+
 For independent and split-plot models, Effects checks the design matrix through each term in order, including the intercept. For the rank check alone, it divides each nonzero column by its Euclidean norm. The first term that introduces a zero column or brings the smallest singular value of the normalized matrix to or below `10⁻¹²` times its largest is rank deficient (`rank_deficient`).
 
 Column scaling follows Belsley, Kuh and Welsch (1980), [as illustrated by Wicklin](https://blogs.sas.com/content/iml/2020/01/29/collinearity-diagnostics-centering.html). The threshold is the Effects numerical policy. Numerical rank follows Golub and Van Loan, [*Matrix Computations*, 4th ed., section 5.4.1](https://www.press.jhu.edu/books/title/10678/matrix-computations).
@@ -501,6 +503,7 @@ does not establish adequacy. See the [paired calibration cases](effects-calibrat
 ### Prediction and confirmation rules
 
 - **Canonical analysis:** for fitted full quadratics with `≥ 2` numeric factors, eigenvalues of the symmetric second-order matrix `B` classify the stationary point solving `2 B x = −b` as `maximum`, `minimum`, `saddle`, or `ridge`. Rank deficiency uses relative tolerance `10⁻⁹` or the centered response tolerance, following [NIST/SEMATECH Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm) and Golub & Van Loan, 4th ed., section 5.4.1.
+  - Form each cell slope by adding its treatment offsets before rounding, using the represented unit means and encoded rows. Let S be the larger of the largest absolute entry of B and the smallest cell maximum absolute slope. Treat the surface as a ridge if the weakest absolute eigenvalue is at most the larger of the response floor and 10⁻⁹ times the strongest, or if the strongest is at most 10⁻⁹ S. A single flatter cell can resolve shared curvature. For a stationary search start use only that cell’s slopes.
 - **Supported region and prediction intervals:** for setting row `x` with leverage `h = x (XᵀX)⁻¹ xᵀ`, confidence intervals use `s √h`, two-sided prediction intervals for `m` new units use `s √(h + 1/m)`, and one-sided bounds use `s √(h + 1)`. Intervals follow Montgomery, Peck, and Vining, chapter 3. A setting is **supported** when inside fitted numeric ranges, present in fitted categorical combinations, and satisfying `h ≤ h_max (1 + 10⁻⁹)` (hidden extrapolation otherwise).
 - **Prediction unit.** Each future unit must resemble the units that supplied the residual variation across all fitted blocks for that response. The `runs` field counts predicted independent units. A fit that includes averages does not establish the stated coverage for an individual run.
   - Named and candidate predictions report `runs_per_unit` as the minimum and maximum `value_count` across fitted units. Count only present values. The range `[1, 1]` means individual runs, `[2, 2]` means averages of two runs and `[1, 3]` means the fit mixes individual runs and averages. A group average is geometric on the log scale.
@@ -512,7 +515,7 @@ does not establish adequacy. See the [paired calibration cases](effects-calibrat
   - The fitted grid and the prediction form can show an equally weighted mean across blocks. Preserve the low part of each block weight. When the result is within the precision guard of zero, use the represented projection at the supplied setting within the exact arithmetic budget. For this average the form reports the estimate and mean confidence interval. The prediction interval, one-sided bounds and `runs` are null, even without a response limit. Any limit verdict is `unknown` with no bounds.
 - **Block support.** Each response supplies its fitted ranges, categorical combinations and maximum leverage. Check the reported decimal setting against each range, even if distinct endpoints have the same numeric code. Only a setting observed in that block counts as tested there. An unsupported prediction gives an `unknown` candidate verdict even in an unblocked search. If the limited response lacks that block, the verdict is `unknown` and the prediction is absent.
 - **Block verdicts.** Recheck support and the strict limit verdict in reporting units at every retained candidate. Constrained candidates must pass every limit in their block. The verdict applies only to that block. When named and unlabeled blocks coexist, the search skips the unlabeled block and reports `execution_block_required`. The read lists unsuccessful named searches in `candidate_refusal.blocks`, including when a label is also required or the search succeeded elsewhere.
-- **Constrained search:** with `constrain_candidates`, intersect numeric ranges and categorical combinations across the objective and all limited responses. Apply separate smooth inequalities for each response's leverage and each finite endpoint on the analysis scale. Subtract the response origin from each limit before comparing it with the centered prediction. Scale each endpoint distance by the larger of the largest absolute numeric-term coefficient and residual SD, or one if both vanish. Reserve the larger of `10⁻⁹` in normalized units and two floating-point steps at the bound. Recheck support and strict verdicts in reporting units, including at feasible starts and solver exits.
+- **Constrained search:** with `constrain_candidates`, intersect numeric ranges and categorical combinations across the objective and all limited responses. Apply separate smooth inequalities for each response's leverage and each finite endpoint on the analysis scale. Subtract the response origin from each limit before comparing it with the centered prediction. Scale each endpoint distance by the larger of the largest absolute numeric-term coefficient (using fitted cell slopes for quadratic models) and residual SD, or one if both vanish. Reserve the larger of `10⁻⁹` in normalized units and two floating-point steps at the bound. Recheck support and strict verdicts in reporting units, including at feasible starts and solver exits.
   - For each categorical combination, return a supported stationary maximum or minimum in the requested direction immediately when it passes every limit. Otherwise, with active limits, also start SLSQP halfway from the common box center to the center of each face. Vary one numeric coordinate at a time, adding at most two starts per axis.
   - With two observations at each of −1, 0 and 1 per group, use `5 − x² ± 2` in M and `1 − x² ± 2` in N. Fit a shared quadratic coefficient and separate intercepts and slopes. For an upper limit of 10.25, the negative root of the one-sided 95% prediction boundary from R's `predict.lm` is −0.62544785 in M. In N the stationary maximum at zero passes.
   - For `5 − x² ± 1` at each of −1, 0 and 1, R's `predict.lm(interval = "prediction", level = 0.9)` gives a one-sided 95% upper bound of 8.076145 at both ends and 9.076145 at the center. With an upper limit of 8.5, maximizing the mean gives two tied settings near ±0.58352317. The tie rule selects the negative setting. Adding 2⁴⁰ to the observations and limit moves it to −0.58383424 after reserving two floating-point steps. With an unshifted limit of 8.0761, both ends have verdict `unknown` but a setting near −0.99068709 passes.
@@ -549,6 +552,22 @@ By Gershgorin’s theorem, the eigenvalues of `UᵀGU` lie in `[1 − ε, 1 + ε
 Return the bound only for finite matrices, positive residual degrees of freedom, full numerical rank and `ε ≤ 10⁻⁸`. Limit `X` to 32 columns and 200,000 entries. Its column count times the largest integer bit length after clearing denominators must be at most 4,096. Zero means exact agreement. An unavailable bound withholds agreement.
 
 The check excludes input identity, factor coding, coefficients, residual variance, stored training leverages, rounding in query evaluation and decisions about support or limits.
+
+### Conditioning of quadratic support and search
+
+The normalized rank test admits designs whose leverage errors can exceed the support tolerance. For independent quadratics use the [term calculation](#response-origin-and-numerical-precision) work limit for the full system. For this single inverse also admit up to 64 columns and 32,768 distinct-row entries when the sum of column bit lengths after clearing denominators separately is at most 4,096. This counts short indicator columns at their own width. Exceeding both budgets gives `prepared_payload_too_large`.
+
+Reuse the integer Gram adjugate and determinant with column scales restored. Compute the largest training leverage M over distinct rows with replication included in the Gram matrix. Compare `10⁹ h ≤ (10⁹ + 1) M` exactly before rounding either number for display. This covers named points, grid points, equipment probes and candidate feasibility on the encoded rows. It does not certify the physical coding, fitted means or interval endpoints.
+
+For continuous search and equipment checks require the covariance check above for the objective and each enforced limit. Write A = ‖|X| |U|‖F, with entrywise absolute values. Require
+
+    ε + 8 (p + 4) 2⁻⁵² max(1, A) ≤ 10⁻¹⁰.
+
+For the minimum-norm weights w with x = wX, ‖w‖₂ = √h. Hence ‖|x| |U|‖₂ ≤ √h A. The dot product bound γₚ = pu/(1 − pu), u = 2⁻⁵³, bounds projection error by γₚ A √h. Squaring and summing adds at most γₚ times the squared computed norm.
+
+The allowance above covers these terms and their products for p ≤ 32 under the arithmetic assumptions below (Higham, [*Accuracy and Stability of Numerical Algorithms*, chapter 3](https://doi.org/10.1137/1.9780898718027)). This reserves a tenth of the tolerance for binary64 evaluation. It cannot decide points arbitrarily close to the cutoff.
+
+Outside this envelope skip continuous search (no candidates, `no_feasible_setting` for an active constrained search) and report `covariance_unresolved` for equipment. Inside it, SLSQP still uses smooth binary64 slacks and makes no global optimality guarantee. Accept an equipment box only if its upper leverage enclosure also fits the support limit reduced by a relative 10⁻¹⁰. This covers the covariance discrepancy because stored-factor leverage is at least (1 − ε) h. Point checks remain available even for nearly linked factors.
 
 ### Physical equipment settings
 
@@ -640,8 +659,8 @@ halves. A failing probe must replay inside the physical box. An inconclusive
 bound after 128 splits returns budget exhaustion.
 
 These checks use the stored coefficients, inverse QR factor, residual SD and
-critical values. The covariance check can withhold a result. It does not widen
-bounds for the difference between the stored factor and exact covariance.
+critical values. The covariance check can withhold a result. The leverage reserve applies to
+support only. Interval widths continue to use the stored factor.
 Intervals are pointwise and provide no simultaneous or post-selection coverage
 guarantee.
 
