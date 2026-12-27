@@ -53,6 +53,7 @@ class PreparationSlot:
                             control,
                             workspace_id=active_workspace(self._actor).id,
                             principal_id=self._actor.id,
+                            demo_session_id=self._actor.session_id if self._actor.demo else None,
                             ttl_seconds=ADMISSION_TTL_SECONDS,
                         ).token
                     ),
@@ -122,9 +123,8 @@ def demo_preparation(
 ) -> Iterator[PreparationSlot | None]:
     """Hold a shared preparation slot for the demo account on a heavy synchronous read.
 
-    Every demo visitor is the same principal, so the slot's per-principal allowance is one
-    ceiling across all of them, on top of each visitor's per-address rate budget. Other
-    callers take no slot here, so their comparisons and exports are unchanged.
+    Each demo session has its own concurrency limit. Visitors share the account's
+    minute limit and the workspace limits. Other callers take no slot here.
 
     Raises:
         HTTPException: 429 when the demo principal or its workspace allowance is exhausted.
