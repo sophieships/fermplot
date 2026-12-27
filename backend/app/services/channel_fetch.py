@@ -127,6 +127,18 @@ def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
         elements = np.ascontiguousarray(cells.reshape(count, width)[:, 4:])
         return elements.view(wire).reshape(count).astype(native)
     decoded = np.full(count, null, dtype=native)
+    if wire.itemsize == 8:
+        words = np.frombuffer(data, dtype=">i4", offset=20)
+        headers = np.flatnonzero(words == 8)
+        # Each cell has one length word and each present value adds two words.
+        # Extra matches are payload bits, so only trust an exact count.
+        if words.size == count + 2 * headers.size:
+            if headers.size:
+                payloads = np.ndarray(
+                    words.size - 2, dtype=wire, buffer=data, offset=24, strides=(4,)
+                )
+                decoded[headers - 2 * np.arange(headers.size)] = payloads[headers]
+            return decoded
     offset = 20
     for position in range(count):
         if struct.unpack_from(">i", data, offset)[0] >= 0:
