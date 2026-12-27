@@ -207,6 +207,14 @@ def test_productivity_reference_values(case, variant, expected, sample_share):
         assert result.productivity.start_event_kind == "induction"
 
 
+@pytest.mark.reference
+def test_final_harvest_between_volume_readings_needs_no_order_assumption():
+    case = ([(0, 2), (3, 2), (5, 0.5)], [(4, 5, 1.5, "final_harvest")])
+    result = _evaluate(case, closing_hours=4, extra_readings=[(1, 1)])
+    assert balance_value(result) == pytest.approx(1)
+    assert retain_balance_result(result).sample_order_assumption is None
+
+
 def test_opening_assay_supplies_amount_without_shortening_elapsed_time():
     result = _evaluate(LATE_OPENING)
     assert balance_value(result) == pytest.approx(0.382500, abs=5e-7)

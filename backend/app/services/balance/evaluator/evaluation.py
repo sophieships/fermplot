@@ -104,8 +104,10 @@ class BalanceEvaluation:
             if isinstance(reduced, BalanceReduction) and reduced.opening_amount is not None:
                 start = reduced.opening_amount.time_hours
             bounds = {start, reduced.end_hours}
-            for events in (record.withdrawals or (), record.harvested):
-                samples.update(time for time, _ in events if time in bounds)
+            samples.update(time for time, _ in record.withdrawals or () if time in bounds)
+            # Productivity always closes before the final harvest, under either order.
+            harvest_bounds = {start} if result.method == "volumetric_productivity:v1" else bounds
+            samples.update(time for time, _ in record.harvested if time in harvest_bounds)
             for role, feed in record.delivered_g.items():
                 if isinstance(feed, Series) or result.method == "growth_rate_on_amounts:v1":
                     continue
