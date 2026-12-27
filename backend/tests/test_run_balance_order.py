@@ -1,11 +1,14 @@
 """Sample order and balance evidence from published runs."""
 
+from uuid import UUID
+
 import pytest
 
 from app.services.balance.evaluator import retain_balance_result
 from tests.balance_response_fixtures import (
     _assays,
     _author_version,
+    _define,
     _feed,
     _formation,
     _inoculate,
@@ -181,19 +184,25 @@ def test_specific_rates_retain_order_only_for_an_influential_addition(
         amount=0.0025,
         unit="L",
     )
-    plan = _activate(lab)
-    for method, expected in [("specific_rate:v1", fitted), ("mean_specific_rate:v1", 2 / 3)]:
+
+    def rate(method):
         spec = balance_spec(
             method, species=lab.metrics["glucose"][0], biomass=lab.metrics["dry_cell_weight"][0]
         )
         for given in spec["inputs"].values():
             given["source_kind"] = "measurements"
         spec["calculation"]["parameters"].update(direction="formation", max_bracket_gap_hours=3)
-        prepared = _prepared(lab, spec, plan)
+        return spec
+
+    definitions = _define(lab, Fitted=rate("specific_rate:v1"), Mean=rate("mean_specific_rate:v1"))
+    plan = _activate(lab)
+    for label, expected in [("Fitted", fitted), ("Mean", 2 / 3)]:
+        version = UUID(definitions[label]["active_spec"]["id"])
+        prepared = _prepare_version(lab, version, plan)
         result = retain_balance_result(prepared.result)
         assert result.value == pytest.approx(expected)
         choices = [c.value for c in prepared.context.choices if c.key == "sample_order"]
-        if assumed and method == "specific_rate:v1":
+        if assumed and label == "Fitted":
             assert result.sample_order_assumption == {
                 "coincident_sample_times": 0,
                 "coincident_addition_times": 1,
