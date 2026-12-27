@@ -8,6 +8,8 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.models.domain import AnalysisResult, MeasurementChannel, MeasurementType, Run
+from app.schemas.retained_balance_results import RetainedBalanceResult
+from app.services.balance.closure_receipt import ClosureLedger, ClosureReceipt
 from app.services.balance.evaluator import retain_balance_result
 from app.services.balance.retained import resolve as balance_resolve
 from tests.balance_response_fixtures import (
@@ -497,6 +499,17 @@ def test_nitrogen_closure_with_explicit_run_gas_ignores_missing_and_invalid_sour
                 baseline.catalogue_digest,
                 baseline.plan_approval_digest,
             )
+
+            ledgers = [
+                ClosureLedger.from_result(
+                    RetainedBalanceResult.model_validate_json(json.dumps(row.scalar_outputs)),
+                    root_sha256=row.analysis_run.input_query["root_sha256"],
+                )
+                for row in (baseline, result)
+            ]
+            receipt = ClosureReceipt.model_validate_json(ledgers[0].receipt().model_dump_json())
+            assert receipt.verify(ledgers[0].digest())
+            assert not receipt.verify(ledgers[1].digest())
 
 
 @pytest.mark.parametrize(

@@ -48,6 +48,21 @@ Elemental and mass closures account for five streams: start, end, delivered, wit
 
 *Literature reference.* In the pH 5 chemostat of [Hakkaart et al. (2020)](https://doi.org/10.1002/bit.27210), the carbon inventory ratio is `96.7%` with effluent and `48.5%` without it.
 
+### Optional arithmetic receipt
+
+The [receipt](../../verification/support/README.md#elemental-closure-receipts) checks
+the primary ratio of a complete retained ledger, including a decision to withhold it.
+It treats each stored binary64 molar term as its exact integer ratio. For electrons,
+the retained `oxygen_mol` already contains four equivalents per mole of uptake.
+The receipt recovers signed uptake by dividing that term by four.
+
+The check uses the exact 5% boundary, including equality. It compares the reported
+ratio and signed deficit with their exact values at nine decimal places, using
+`floor(10⁹ x + 1/2)` on each side. Ties round toward positive infinity.
+The exact witness retains the full deficit. Intermediate binary64 rounding in
+the evaluator can cause a disagreement at a boundary. Verification leaves the
+stored result and its publication decision unchanged.
+
 ## Total broth mass closure
 
 Total mass closure (`mass_closure:v1`) follows the total-mass form of the unsteady-state material balance in [Doran, *Bioprocess Engineering Principles*, 2nd ed., section 6.1](https://www.educate.elsevier.com/book/details/9780122208515), on the **inventory basis** without requiring species assays:
