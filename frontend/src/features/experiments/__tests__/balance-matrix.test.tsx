@@ -16,6 +16,37 @@ import {
   withBalance,
 } from './study-results-fixtures';
 
+it.each(['not_supplied', 'samples', 'channel'] as const)(
+  'marks omitted analytical samples for net formation with withdrawal source %s',
+  (withdrawal_source) => {
+    const snapshot = withBalance(study());
+    const scalar = balanceResult({
+      method: 'net_formation:v1',
+      unit: 'g',
+      basis: null,
+      value: 0,
+      withdrawal_source,
+    });
+    const formation = cell({
+      response_id: snapshot.responses[1].id,
+      method: scalar.method,
+      evidence: null,
+      scalar,
+    });
+    render(
+      <MatrixTable
+        study={{ ...snapshot, rows: [run({ cells: [cell(), formation] })] }}
+        selection={emptyMatrixSelection(50)}
+      />
+    );
+    const row = screen.getByRole('row', { name: /Run A/ });
+    expect(row).toHaveTextContent('0 g');
+    expect(within(row).queryByText(/Analytical samples excluded/) !== null).toBe(
+      withdrawal_source === 'not_supplied'
+    );
+  }
+);
+
 it.each([
   [null, 'Sample share unavailable'],
   [0, 'Sample share 0 %'],

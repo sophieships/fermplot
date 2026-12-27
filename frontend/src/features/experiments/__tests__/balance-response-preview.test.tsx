@@ -116,6 +116,7 @@ it('shows the observation times beside reported IVCD', () => {
 it('posts the balance draft and shows its value, method unit, span and repeat disagreements', async () => {
   const { user, post } = await openEditor(
     valueResult({
+      withdrawal_source: 'not_supplied',
       repeat_disagreements: {
         concentration: [
           {
@@ -133,6 +134,9 @@ it('posts the balance draft and shows its value, method unit, span and repeat di
   await user.click(previewButton());
   const panel = await resultPanel();
   expect(panel).toHaveTextContent('12.5 g');
+  expect(panel).toHaveTextContent(
+    'Analytical samples excluded because draw records are incomplete'
+  );
   expect(panel).toHaveTextContent('1.5 h to 12 h');
   expect(panel).toHaveTextContent('Concentration1 repeat disagreement');
   expect(post).toHaveBeenCalledWith({

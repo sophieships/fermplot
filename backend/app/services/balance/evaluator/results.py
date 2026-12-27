@@ -25,7 +25,6 @@ from app.services.balance.kernel import (
     GasTotals,
     MassClosure,
     RateDeliveryEvidence,
-    ReactorRecord,
     RebuiltVolumeCorrection,
     Refusal,
     RefusalReason,
@@ -230,21 +229,6 @@ class BalanceResult:
     repeat_disagreements: Mapping[str, tuple[RepeatDisagreement, ...]] = MappingProxyType({})
     sample_order_assumption: SampleOrderAssumption | None = None
     unread_inputs: tuple[str, ...] = ()
-
-
-def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceResult:
-    """Attach the admitted sources of volume, withdrawals and deliveries."""
-    return replace(
-        result,
-        volume_source=record.volume.source if record.volume is not None else None,
-        withdrawal_source=record.withdrawal_source,
-        deliveries={
-            **dict.fromkeys(record.delivered_g, ()),
-            **{key: delivery.evidence for key, delivery in record.solution_deliveries.items()},
-        },
-        ignored_delivered_species=record.ignored_delivered_species,
-        sample_order_assumption=record.sample_order_assumption,
-    )
 
 
 def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:

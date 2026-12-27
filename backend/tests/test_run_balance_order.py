@@ -2,7 +2,18 @@
 
 import pytest
 
-from tests.balance_response_fixtures import _author_version, _prepare_version, balance_spec
+from app.services.balance.evaluator import retain_balance_result
+from tests.balance_response_fixtures import (
+    _assays,
+    _author_version,
+    _feed,
+    _formation,
+    _inoculate,
+    _prepare_version,
+    _prepared,
+    _write,
+    balance_spec,
+)
 from tests.channel_rules_fixtures import apply
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document
 from tests.retained_balance_fixtures import _activate, _ingested, _probe
@@ -82,11 +93,60 @@ def test_balance_reads_sample_order_from_the_volume_profile(lab, publish, order,
         assert result.sample_order_assumption is None
 
 
-def test_no_assumption_note_when_no_sample_time_coincides_with_a_volume_reading(lab, publish):
-    version, plan, _ = publish((2, 1.9, 1.8), times=(-1, 9, 21))
-    result = _prepare_version(lab, version, plan).result
-    assert result.outcome == "value"
-    assert result.sample_order_assumption is None
+@pytest.mark.reference
+@pytest.mark.parametrize(("order", "expected"), [(None, 8.1), (BEFORE, 8.1), (AFTER, 8.5)])
+def test_assay_draws_between_volume_readings_retain_default_order(lab, order, expected):
+    _probe(lab, readings="0,2\n3,2\n", **({"sample_order": order} if order else {}))
+    _assays(lab, "A,1,0.1,1\nB,2,0.1,5\n", "glucose", draw=True)
+    _inoculate(lab)
+    spec = _formation(lab, "glucose")
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 3
+    prepared = _prepared(lab, spec, _activate(lab))
+    result = retain_balance_result(prepared.result)
+    assert result.value == pytest.approx(expected)
+    choices = [c.value for c in prepared.context.choices if c.key == "sample_order"]
+    if order is None:
+        assert result.sample_order_assumption == {
+            "coincident_sample_times": 2,
+            "rule_id": "sample_order_default",
+            "rule_version": 1,
+        }
+        assert choices == [BEFORE]
+    else:
+        assert result.sample_order_assumption is None
+        assert choices == []
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize(("hour", "expected"), [(1, 6), (1.5, 6), (2, 8)])
+def test_only_boundary_additions_require_an_assumed_order(lab, hour, expected):
+    _probe(lab, readings="0,2\n3,2\n")
+    _assays(lab, "A,1,1\nB,2,5\n", "glucose")
+    _inoculate(lab)
+    _write(
+        lab,
+        "POST",
+        f"/solutions/{_feed(lab)}/additions",
+        201,
+        time_hours=hour,
+        amount=0.005,
+        unit="L",
+    )
+    prepared = _prepared(lab, _formation(lab, "glucose"), _activate(lab))
+    result = retain_balance_result(prepared.result)
+    assert result.value == pytest.approx(expected)
+    choices = [c.value for c in prepared.context.choices if c.key == "sample_order"]
+    if hour == 1.5:
+        assert result.sample_order_assumption is None
+        assert choices == []
+    else:
+        assert result.sample_order_assumption == {
+            "coincident_sample_times": 0,
+            "coincident_addition_times": 1,
+            "rule_id": "sample_order_default",
+            "rule_version": 1,
+        }
+        assert choices == [BEFORE]
 
 
 def test_reprocessing_adopts_the_new_volume_profile_order(lab, publish):

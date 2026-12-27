@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
-from app.schemas.balance_specs import BalanceParameters, BalanceRole, ScientificSpecV2
+from app.schemas.balance_specs import (
+    BalanceParameters,
+    BalanceRole,
+    ScientificSpecV2,
+    SpecificRateCalculation,
+)
 from app.services.balance.evaluator.admission import one_run
 from app.services.balance.evaluator.results import (
     BalanceReduction,
@@ -15,7 +20,14 @@ from app.services.balance.evaluator.results import (
     IntervalCovers,
     IntervalWithheld,
 )
-from app.services.balance.kernel import GasTotals, OpeningContext, ReactorRecord, Refusal, Series
+from app.services.balance.kernel import (
+    ElementClosure,
+    GasTotals,
+    OpeningContext,
+    ReactorRecord,
+    Refusal,
+    Series,
+)
 from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import (
     Outcome,
@@ -74,4 +86,40 @@ class BalanceEvaluation:
             interval_covers=definition.interval_covers,
             interval_withheld=definition.interval_withheld,
             operation_mode=self.facts.operation_mode,
+        )
+
+    def account_for_record(
+        self,
+        result: BalanceResult,
+        record: ReactorRecord,
+        reduced: BalanceReduction | ElementClosure | Refusal,
+    ) -> BalanceResult:
+        """Count event times once even when both volume and assay clocks hit them."""
+        facts = self.facts
+        volume = self.channels.get(facts.volume.metric_id) if facts.volume else None
+        samples = set(facts.sample_hours.intersection(volume.times_hours)) if volume else set()
+        additions: set[float] = set()
+        if not isinstance(reduced, Refusal) and result.method != "viable_cell_integrals:v1":
+            start = reduced.start_hours
+            if isinstance(reduced, BalanceReduction) and reduced.opening_amount is not None:
+                start = reduced.opening_amount.time_hours
+            bounds = {start, reduced.end_hours}
+            for events in (record.withdrawals or (), record.harvested):
+                samples.update(time for time, _ in events if time in bounds)
+            for role, feed in record.delivered_g.items():
+                if isinstance(feed, Series) or result.method == "growth_rate_on_amounts:v1":
+                    continue
+                if isinstance(self.spec.calculation, SpecificRateCalculation) and role != "species":
+                    continue
+                additions.update(time for time, _ in feed if time in bounds)
+        return replace(
+            result,
+            volume_source=record.volume.source if record.volume is not None else None,
+            withdrawal_source=record.withdrawal_source,
+            deliveries={
+                **dict.fromkeys(record.delivered_g, ()),
+                **{key: delivery.evidence for key, delivery in record.solution_deliveries.items()},
+            },
+            ignored_delivered_species=record.ignored_delivered_species,
+            sample_order_assumption=facts.order_assumption(len(samples), len(additions)),
         )

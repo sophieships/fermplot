@@ -286,10 +286,6 @@ class ReactorRecord:
     charges_g: Mapping[str, Pairs] = field(default_factory=dict)
     harvested: Pairs = ()
     final_harvest_hours: float | None = None
-    sample_order_assumption: Annotated[
-        SampleOrderAssumption | None, NotAChoice("Records why the run used the default order.")
-    ] = None
-
     opening: OpeningContext | None = None
     solution_deliveries: Mapping[str, SolutionDelivery] = field(default_factory=dict)
     ignored_delivered_species: tuple[str, ...] = ()

@@ -17,7 +17,7 @@ A reactor record contains:
 - **Non-sample removals `R(t)`:** optional signed cumulative grams leaving the vessel outside liquid withdrawals (such as net CO₂ in off-gas).
 - **Unmeasured species sort:** `flow_only` (zero vessel inventory, such as O₂ or CO₂) or `unassayed` (added without concentration assay, such as yeast extract). A missing concentration is never treated as zero.
 
-Without a cumulative sampling channel, an analytical draw missing its time or volume sets the analytical withdrawal source to `not_supplied`. Complete harvest records remain available to the balance.
+Without a cumulative sampling channel, an analytical draw missing its time or volume sets the analytical withdrawal source to `not_supplied`. Complete harvest records remain available to the balance. The matrix and preview mark net formation that excludes analytical samples when their records are incomplete. A measured zero or a cumulative sampling channel needs no such warning.
 
 ### Working volume sources
 
@@ -59,6 +59,8 @@ Each input series is read on its own clock. Online series (`V`, `Vs`, `F`, `R`, 
 Because `F(t₁) − F(t₀)` and `R(t₁) − R(t₀)` interpolate only at interval endpoints, interior segments of `F` and `R` are not gap-capped.
 
 **Event ordering at coincident timestamps.** By default (`sample_order_default:v1`), a reading at time `t` represents the vessel state immediately before samples and additions at `t`, so listed events on `[t₀, t₁]` are counted in `[t₀, t₁)`. When the volume source profile declares `reading_after_sample`, listed events are counted in `(t₀, t₁]`.
+
+When an amount balance uses the default, retain distinct sample times coincident with volume readings and listed withdrawals at the actual balance boundaries. Count a time only once even when both clocks coincide. Count stated additions for the participating species at those boundaries separately. An assay between volume readings can set a boundary. An interior addition or an initial charge does not change sides under the default.
 
 *Reference example.* For volumes `2.000`, `1.900`, `1.800 L` and product concentrations `1.0`, `3.0`, `5.0 g/L` at `0`, `10`, `20 h` with three `0.100 L` draws at those times, net formation is `9.0 − 2.0 + 0.4 = 7.400 g` under `reading_before_sample` and `9.0 − 2.0 + 0.8 = 7.800 g` under `reading_after_sample`.
 

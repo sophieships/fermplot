@@ -21,7 +21,6 @@ from app.services.balance.evaluator.gas import fraction_inputs, gas_totals, unus
 from app.services.balance.evaluator.results import (
     BalanceReason,
     BalanceResult,
-    account_for_record,
     refused,
 )
 from app.services.balance.kernel import (
@@ -218,7 +217,6 @@ def evaluate_element_closure(
     )
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_input(record, codes, gas, admitted.result))
-    result = account_for_record(admitted.result, record)
     closure = element_closure(
         record,
         entries,
@@ -227,6 +225,7 @@ def evaluate_element_closure(
         absent=spec.absent_gases,
         max_bracket_gap_hours=gap,
     )
+    result = evaluation.account_for_record(admitted.result, record, closure)
     if isinstance(closure, Refusal):
         return refused(result, closure, _refusal_input(closure, codes, gas, result))
     result = replace(
