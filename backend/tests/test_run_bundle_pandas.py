@@ -15,8 +15,8 @@ from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import _drain
 from tests.source_file_split_fixtures import splitting as splitting
 from tests.test_unavailable_observations import _ingest
+from tests.unit_resolution_support import create_run, ingest, keyed, prepare_catalog
 from tests.unit_resolution_support import ingest_auth as ingest_auth
-from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _approved_revision, _stage
 from tests.workbook_fixtures import Sheet, workbook
 
@@ -136,3 +136,44 @@ def test_guide_names_the_sheet_and_profile_revision_a_workbook_source_was_read_u
         "name": "Reference",
         "revision": {"id": revision_id, "revision_number": 1},
     }
+
+
+@pytest.mark.integration
+def test_guide_keeps_readings_when_two_source_files_are_missing(
+    client, monkeypatch, tmp_path, ingest_auth
+):
+    prepare_catalog()
+    run_id = create_run("Two instruments")
+
+    def upload(name, rows):
+        job = ingest(client, ingest_auth, name, "Time (h),Glucose (g/L)\n" + rows, run_id)
+        assert job["status"] == "completed", job
+        return job["data_source_id"]
+
+    first = upload("first.csv", "0,10\n1,11\n")
+    second = upload("second.csv", "2,12\n3,13\n")
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path / "unavailable"))
+    exported = client.get(f"/api/runs/{run_id}/export", headers={"Authorization": ingest_auth})
+    assert exported.status_code == 200, exported.text
+    monkeypatch.chdir(tmp_path)
+
+    frames = _run_guide(tmp_path, exported.content)["frames"]
+    assert {
+        key: (frame.attrs["data_source_id"], frame.attrs["source_file"], frame["value"].to_dict())
+        for key, frame in frames.items()
+    } == {
+        (f"omitted/{first}", "Glucose (g/L)"): (first, "first.csv", {0: 10, 1: 11}),
+        (f"omitted/{second}", "Glucose (g/L)"): (second, "second.csv", {2: 12, 3: 13}),
+    }
+
+
+@pytest.mark.integration
+def test_guide_returns_no_frames_before_first_upload(client, monkeypatch, tmp_path, ingest_auth):
+    run_id = create_run("No uploads")
+    exported = client.get(f"/api/runs/{run_id}/export", headers={"Authorization": ingest_auth})
+    assert exported.status_code == 200, exported.text
+    monkeypatch.chdir(tmp_path)
+    guide = _run_guide(tmp_path, exported.content)
+    assert guide["points"].empty
+    assert guide["frames"] == {}
+    assert guide["bundle"].fp is None
