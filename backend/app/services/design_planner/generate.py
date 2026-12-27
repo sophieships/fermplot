@@ -301,6 +301,8 @@ def generate(
     blocks: Blocks,
     noncenters: np.ndarray,
     alternatives: dict[str, np.ndarray],
+    *,
+    followup: bool,
 ) -> tuple[dict[str, np.ndarray], np.ndarray, dict[str, np.ndarray]]:
     """Return standard and search points plus exact source indices for historical settings."""
     factors = grid.shape[1]
@@ -308,9 +310,7 @@ def generate(
     if not runs:
         return {"targeted": np.empty((0, factors))}, np.empty((0, factors)), {}
     corners = grid[: 2**factors]
-    options = standard_designs(
-        corners, runs, centers, center_allowed, followup=bool(len(noncenters))
-    )
+    options = standard_designs(corners, runs, centers, center_allowed, followup=followup)
     levels = [(-1.0, *values, 1.0) for values in interior]
     pool = np.asarray([row for row in product(*levels) if any(row)])
     origin = np.zeros((centers, factors))

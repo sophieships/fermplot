@@ -24,6 +24,18 @@ def _main(x, column=1):
     return score(x, terms, column, grid, 1, 1)
 
 
+def test_narrowing_another_factor_cannot_inflate_target_power():
+    x = np.array([(1, 13), (-1, -10), (0, 0), (-1, -7), (1, 13), (-1, -7), (-1, -13), (1, 10)])
+    # Rescaling X2 leaves the X1 variance and noncentral F power unchanged.
+    result = _main(x * [1, 0.0052])
+    assert result is not None
+    assert result.standard_error == pytest.approx(1.900882894873, rel=1e-10)
+    assert result.power == pytest.approx(0.071773297656, abs=1e-10)
+    assert result.max_vif == pytest.approx(24.841820987654, rel=1e-10)
+    assert _main(x * [1, 0.005]) is None
+    assert _main(x * [1, 1e-15]) is None
+
+
 def test_losing_either_repeat_gives_the_variance_of_the_remaining_rows():
     # Both additions are identical. Close to rank loss the intact variance can round higher.
     x = 0.9999999999999813
@@ -89,6 +101,7 @@ def test_quadratic_grid_matches_independent_noncentral_f_and_prediction_referenc
     terms = model_terms(2, "full_quadratic", ())
     grid = design_matrix(prediction_points(2, "full_quadratic"), terms)
     result = score(x, terms, 4, grid, 2, 3)
+    assert result is not None
     assert result.standard_error == pytest.approx(1.309307341416)
     assert result.power == pytest.approx(0.417109734001)
     assert result.worst_loss_power == pytest.approx(0.274659434597)
