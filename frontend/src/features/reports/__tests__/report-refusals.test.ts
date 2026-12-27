@@ -7,6 +7,15 @@ import { APIError } from '@/lib/api/errors';
 // Codes and statuses are the refusals asserted by test_report_publication_api.py,
 // with source-unverified specified by the locked contract.
 describe('report refusals', () => {
+  it('explains the distinct source file budget alongside the other publication limits', () => {
+    const error = new APIError(413, 'Too large', {
+      detail: { code: 'publication_too_large', budget: 'sources' },
+    });
+    expect(reportRefusal(error)).toContain(
+      '24 chart panels, 96,000 retained points, 1,024 distinct source files and 16 MiB'
+    );
+  });
+
   it.each([
     [409, 'publication_inputs_changed', 'Reload the board and review every item again'],
     [409, 'publication_item_empty', 'no retained points, or a KPI has no eligible result'],
@@ -27,7 +36,6 @@ describe('report refusals', () => {
     [409, 'publication_definition_not_current', 'saved from an older definition'],
     [409, 'publication_item_unsupported', 'cannot display an item on this board'],
     [409, 'publication_citation_unresolved', 'Rebind and review the narrative'],
-    [413, 'publication_too_large', '24 chart panels, 96,000 retained points or 16 MiB'],
     [412, 'precondition_failed', 'board changed since it was reviewed'],
     [428, 'precondition_required', 'required revision was not sent'],
     [404, 'not_found', 'unavailable in this workspace'],

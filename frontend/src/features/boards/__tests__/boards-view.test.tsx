@@ -13,7 +13,7 @@ import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
-import { APIError } from '@/lib/api/errors';
+import { APIError, NetworkError } from '@/lib/api/errors';
 import BoardsView from '../boards-view';
 
 vi.mock(
@@ -285,6 +285,41 @@ describe('boards list', () => {
     await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
     expect(router.history.length).toBe(2);
   });
+
+  it.each([
+    ['rate limiting', new APIError(429, 'Too Many Requests'), /Too many requests/],
+    [
+      'contention',
+      new APIError(409, 'Busy', { detail: { code: 'command_busy' } }),
+      /Another command is still running/,
+    ],
+  ] as const)(
+    'recovers a lost board receipt through %s',
+    async (_reason, interruption, message) => {
+      list.mockResolvedValue(boardPage([]));
+      const create = vi.mocked(boardsAPI.create);
+      create
+        .mockRejectedValueOnce(new NetworkError('Lost response'))
+        .mockRejectedValueOnce(interruption)
+        .mockResolvedValueOnce(boardReceipt({ operation: 'boards.create', status_code: 201 }));
+      const { router } = await renderWithProviders(<BoardsView />, { url: '/boards' });
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'New board' }));
+      await user.type(screen.getByRole('textbox'), 'Shared review');
+      const submit = screen.getByRole('button', { name: 'Create board' });
+      await user.click(submit);
+      await screen.findByText(/Retry to recover the same command/);
+      await waitFor(() => expect(submit).toBeEnabled());
+      await user.click(submit);
+      await screen.findByText(message);
+      await waitFor(() => expect(submit).toBeEnabled());
+      await user.click(submit);
+      await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
+      const [first, second, third] = create.mock.calls;
+      expect(second).toEqual(first);
+      expect(third).toEqual(first);
+    }
+  );
 
   it('keeps Create closed when the committed receipt has an unfamiliar result kind', async () => {
     list.mockResolvedValue(boardPage([]));

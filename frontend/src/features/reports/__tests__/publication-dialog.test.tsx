@@ -482,7 +482,10 @@ describe('publication dialog', () => {
   it('retries the original publication after reopening on a newer board', async () => {
     vi.mocked(reportsAPI.publish)
       .mockRejectedValueOnce(new NetworkError('Lost response'))
-      .mockRejectedValueOnce(new APIError(409, 'Busy', { detail: { code: 'command_busy' } }));
+      .mockRejectedValueOnce(new APIError(409, 'Busy', { detail: { code: 'command_busy' } }))
+      .mockRejectedValueOnce(
+        new APIError(429, 'Too Many Requests', { detail: 'Rate limit exceeded', limit: '5/minute' })
+      );
     const user = await openReview();
     await confirm(user);
     await user.click(publishButton());
@@ -499,10 +502,16 @@ describe('publication dialog', () => {
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Another command is still running');
     await user.click(publishButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many requests. Try again shortly.'
+    );
+    expect(screen.getByRole('checkbox')).toHaveAccessibleName(/original submission/);
+    await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
     const calls = vi.mocked(reportsAPI.publish).mock.calls;
     expect(calls[1]).toEqual(calls[0]);
     expect(calls[2]).toEqual(calls[0]);
+    expect(calls[3]).toEqual(calls[0]);
   });
 
   it.each([

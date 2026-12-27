@@ -1,6 +1,8 @@
 import { type QueryKey, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { isUnsentRequest } from '@/lib/api/errors';
+import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { type CommandHold, useCommandReplay } from './use-command-replay';
 
 /** A failure the server (or the client, before sending) is known not to have applied. */
@@ -73,15 +75,21 @@ export function useReceiptCommand<R>({
     } catch (failure) {
       const refused = refusal(failure);
       if (!replay.isMounted()) return null;
-      const uncertain = refused === null || refused.retain === true;
+      const rateLimited = isAPIError(failure) && failure.status === 429;
+      const commandBusy =
+        isAPIError(failure) &&
+        failure.status === 409 &&
+        problemCode(failure.body) === 'command_busy';
+      const uncertain = rateLimited || commandBusy || refused === null || refused.retain === true;
       if (uncertain) keys.retain(attempt);
       else {
         keys.refuse(attempt);
         onSettled?.();
       }
-      const error =
-        refused?.error ??
-        'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.';
+      const error = rateLimited
+        ? getApiErrorMessage(failure)
+        : (refused?.error ??
+          'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.');
       options?.onFailure(error);
       setState({
         ...IDLE,
@@ -90,7 +98,7 @@ export function useReceiptCommand<R>({
         uncertain,
         error,
       });
-      if (refused !== null && !isUnsentRequest(failure)) await refetch();
+      if (!rateLimited && refused !== null && !isUnsentRequest(failure)) await refetch();
       return null;
     } finally {
       keys.finish();

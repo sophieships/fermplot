@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useRevisionConfirmation } from '@/hooks/use-revision-confirmation';
 import { isAPIError } from '@/lib/api/errors';
 import { DOCUMENT_GRID, documentItemClasses } from '@/lib/render/document-layout';
 import { cn } from '@/lib/utils';
@@ -166,10 +167,14 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
     await submit({ draft, document: parsed.data, etag });
   };
 
+  const dirty = saved !== null && draft !== null && draftChanged(saved, draft);
+  const composing = writing && canEdit && boardState !== 'archived';
+  const publishOrArchiveBlocked = saveBlocked || dirty || composing || etag === null;
+  const confirmation = useRevisionConfirmation(publishOrArchiveBlocked ? null : etag);
+
   const archive = async () => {
-    if (canEdit && boardState === 'active' && etag && (await command.archive(boardId, etag))) {
-      toast.success('Board archived');
-    }
+    if (publishOrArchiveBlocked || !confirmation.open) return;
+    if (await command.archive(boardId, etag)) toast.success('Board archived');
   };
 
   if (query.isPending || !draft || !detail) {
@@ -196,9 +201,6 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const board = detail.board;
   const template = board.template ? templateTitle(board.template.key) : null;
   const archived = board.state === 'archived';
-  const dirty = saved !== null && draftChanged(saved, draft);
-  const composing = writing && canEdit && !archived;
-  const publishOrArchiveBlocked = saveBlocked || dirty || composing || etag === null;
   const full = items.length >= BOARD_ITEM_LIMIT;
   const classes = documentItemClasses(items.map((item) => item.layout));
   const notes = [
@@ -256,7 +258,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   >
                     Add text
                   </Button>
-                  <AlertDialog>
+                  <AlertDialog {...confirmation}>
                     <AlertDialogTrigger asChild>
                       <Button
                         variant="outline"

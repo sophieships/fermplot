@@ -139,6 +139,7 @@ function firstZodIssueMessage(errors: unknown): string | null {
 
 function statusMessage(status: unknown): string | null {
   if (typeof status !== 'number') return null;
+  if (status === 429) return 'Too many requests. Try again shortly.';
   if (status === 413) return 'This file exceeds the upload size limit.';
   if (status === 502 || status === 503 || status === 504) {
     return 'The server is unavailable. Try again shortly.';
@@ -154,7 +155,7 @@ export function getApiErrorMessage(error: unknown): string {
       // A plain-text 5xx body is the framework's or a proxy's status line, not the app's detail.
       const serverText = typeof body === 'string' && typeof status === 'number' && status >= 500;
       const detail = serverText ? null : describeApiBody(body);
-      if (detail) return detail;
+      if (detail && !(status === 429 && detail === 'Rate limit exceeded')) return detail;
       const fallback = statusMessage(status);
       if (fallback) return fallback;
     }

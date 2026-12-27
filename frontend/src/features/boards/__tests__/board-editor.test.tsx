@@ -616,6 +616,35 @@ describe('board commands', () => {
     expect(screen.queryByText(/Nothing was saved/)).not.toBeInTheDocument();
   });
 
+  it('requires fresh confirmation when another author edits during an archive dialog', async () => {
+    const user = userEvent.setup();
+    await open();
+    vi.mocked(boardsAPI.archive).mockResolvedValue(boardReceipt({ operation: 'boards.archive' }));
+    const trigger = screen.getByRole('button', { name: 'Archive' });
+    await user.click(trigger);
+    const confirm = screen.getByRole('button', { name: 'Archive board' });
+    get.mockResolvedValue(
+      versionedBoard(boardDetail([], { title: 'Another author’s edit', record_revision: 5 }))
+    );
+    await act(async () => focusManager.onFocus());
+    await screen.findByText('Someone else changed this board. Nothing was saved.');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(trigger).toBeDisabled();
+    await user.click(confirm);
+    expect(boardsAPI.archive).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Review the current board' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(trigger).toBeEnabled();
+    await user.click(trigger);
+    await user.click(screen.getByRole('button', { name: 'Archive board' }));
+    expect(boardsAPI.archive).toHaveBeenCalledWith(
+      boardIds.board,
+      expect.any(String),
+      `"board:${boardIds.board}:5"`
+    );
+  });
+
   it('keeps the board active when the archive is cancelled', async () => {
     await open();
 
