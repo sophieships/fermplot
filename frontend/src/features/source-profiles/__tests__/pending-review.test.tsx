@@ -38,7 +38,10 @@ const profiles = vi.hoisted(() => ({
 }));
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 vi.mock('@/lib/api/endpoints/source-files', () => ({ sourceFilesAPI: api }));
-vi.mock('@/lib/api/endpoints/source-profiles', () => ({ sourceProfilesAPI: profiles }));
+vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
+  sourceProfilesAPI: profiles,
+}));
 vi.mock('@/lib/api/endpoints/units', () => ({ unitsAPI: { list: async () => [] } }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
