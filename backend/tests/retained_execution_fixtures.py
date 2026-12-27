@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -31,10 +32,13 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
+from app.services.jobs import NewJob, enqueue_unreceipted
 from app.services.retained_execution import prepare_retained_scalar
 from app.services.retained_publication import begin_retained_publication, publish_retained_execution
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
+from app.workers.job_queue import claim
+from app.workers.response_control import RESPONSE_KIND
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
 
@@ -343,6 +347,16 @@ def refresh_fixture_plan(db: Session, plan: PilotCataloguePlan) -> PilotCatalogu
     return plan.model_copy(update={"expected_catalogue_digest": snapshot["catalogue_digest"]})
 
 
+def claimed_reservation(engine, actor, limit_bytes=8 * 1024**2):
+    # Isolated preparation tests do not run the job loop that frees workspace slots.
+    kind = replace(RESPONSE_KIND, name="retained_test", slots_per_workspace=None)
+    with Session(engine) as db, db.begin():
+        job_id = enqueue_unreceipted(db, actor, NewJob(kind=kind.name, max_attempts=1))
+        attempt = claim(db, kind, owner="retained-test")
+        assert attempt is not None and attempt.job_id == job_id
+    return ScalarReservation(job_id, attempt.token, limit_bytes)
+
+
 def prepare(fixture, guard=None, limit_bytes=8 * 1024**2):
     guard = guard or SyntheticAttemptGuard()
     prepared = prepare_retained_scalar(
@@ -350,7 +364,7 @@ def prepare(fixture, guard=None, limit_bytes=8 * 1024**2):
         fixture.actor,
         fixture.run_id,
         fixture.spec,
-        ScalarReservation(uuid4(), uuid4(), limit_bytes),
+        claimed_reservation(fixture.engine, fixture.actor, limit_bytes),
         guard,
         catalogue_plan=fixture.plan,
         storage_root=fixture.root,

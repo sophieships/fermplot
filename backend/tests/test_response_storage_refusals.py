@@ -1,7 +1,5 @@
 """A storage refusal names its cause and the byte figures an operator acts on."""
 
-from uuid import uuid4
-
 import pytest
 from sqlalchemy.orm import Session
 
@@ -10,8 +8,8 @@ from app.models.domain import RetainedStorageCapacity, ScientificStorageBudget
 from app.services.retained_input_files import stored_bound
 from app.services.retained_storage import RetainedStorageError, reserve_scientific_storage
 from tests.response_fixtures import (
-    _experiment_with_runs,
     _queued_jobs,
+    claim_response,
     response_job_loop,
 )
 from tests.response_fixtures import (
@@ -63,7 +61,8 @@ def test_a_storage_refusal_names_its_cause_and_figures_on_the_job(responses, tmp
 @pytest.mark.integration
 def test_an_exhausted_scientific_reservation_reports_both_byte_figures(responses, tmp_path):
     client, engine, actor, catalogue = responses
-    _experiment_with_runs(client, engine, runs=1)
+    _queued_jobs(client, engine, catalogue, runs=1)
+    claim = claim_response(engine)
     with Session(engine) as db:
         digest = "0" * 64
         db.add(
@@ -89,8 +88,8 @@ def test_an_exhausted_scientific_reservation_reports_both_byte_figures(responses
         reserve_scientific_storage(
             engine,
             actor,
-            request_id=uuid4(),
-            attempt_id=uuid4(),
+            request_id=claim.job_id,
+            attempt_id=claim.token,
             max_bytes=64 * 1024**2,
             storage_root=tmp_path,
         )

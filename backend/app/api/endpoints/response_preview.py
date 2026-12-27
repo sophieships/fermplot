@@ -202,6 +202,7 @@ def _admit(
 def _release(db: Session, actor: Principal, job_id: UUID, stop: float) -> ResponsePreview:
     remaining_ms = int((stop - monotonic()) * 1000)
     if remaining_ms <= 0:
+        _cancel(db, active_workspace(actor).id, job_id)
         raise preview_refusal("preview_deadline_exceeded")
     with _bounded(db, timeout_ms=min(TRANSACTION_MS, remaining_ms)):
         try:

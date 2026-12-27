@@ -287,6 +287,8 @@ def run_attempt(
     except CatalogueEpochChanged as exc:
         raise _refuse(ResponseFailureCode.CATALOGUE_CHANGED) from exc
     except RetainedStorageError as exc:
+        if exc.code == ResponseFailureCode.LEASE_LOST:
+            raise _refuse(ResponseFailureCode.LEASE_LOST) from exc
         logger.warning("Job %s refused by retained storage: %s", claim.job_id, exc)
         raise _refuse(ResponseFailureCode.STORAGE_REFUSED, refusal=exc.code, **exc.detail) from exc
     except TransactionBudgetExceeded as exc:

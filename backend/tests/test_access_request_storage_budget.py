@@ -17,6 +17,7 @@ from app.services.retained_storage import RetainedStorageError
 from app.services.retained_storage_operations import document_digest, plan_template
 from tests.factories.access_requests import commit_access_request
 from tests.factories.platform_admins import commit_platform_admin
+from tests.retained_execution_fixtures import claimed_reservation
 
 DIGEST = "a" * 64
 FAR = monotonic() + 3600
@@ -90,13 +91,9 @@ def _reserve_scalar(fixture, user_id: UUID, workspace_id: UUID) -> UUID:
         roles=[],
         active_workspace=WorkspaceAccess(id=workspace_id, slug="lab", name="Lab", role="admin"),
     )
-    return storage.reserve_scientific_storage(
-        fixture.engine,
-        member,
-        request_id=uuid4(),
-        attempt_id=uuid4(),
-        max_bytes=storage.MAX_RETAINED_BYTES,
-        storage_root=fixture.root,
+    reservation = claimed_reservation(fixture.engine, member, storage.MAX_RETAINED_BYTES)
+    return reservation.reserve(
+        fixture.engine, member, storage.MAX_RETAINED_BYTES, storage_root=fixture.root
     )
 
 
