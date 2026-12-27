@@ -542,6 +542,17 @@ export function panelGutterPx(input: Omit<MetricPanelInput, 'theme'>, mono = 'mo
   return tickGutterPx(niceExtent(values), PANEL_Y_GUTTER_PX, mono);
 }
 
+export function insideTimeZoom(): DataZoomComponentOption {
+  return {
+    type: 'inside',
+    xAxisIndex: 0,
+    zoomOnMouseWheel: 'shift',
+    moveOnMouseWheel: false,
+    moveOnMouseMove: true,
+    filterMode: 'filter',
+  };
+}
+
 /** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
 export function buildMetricPanelOption(
   input: MetricPanelInput
@@ -588,17 +599,7 @@ export function buildMetricPanelOption(
       showContent: false,
       triggerOn: 'none',
     },
-    // Shift-scroll only: a plain wheel over the grid must scroll the page.
-    dataZoom: [
-      {
-        type: 'inside',
-        xAxisIndex: 0,
-        zoomOnMouseWheel: 'shift',
-        moveOnMouseWheel: false,
-        moveOnMouseMove: true,
-        filterMode: 'filter',
-      },
-    ],
+    dataZoom: [insideTimeZoom()],
     xAxis: {
       type: 'value',
       min: input.xDomain[0],

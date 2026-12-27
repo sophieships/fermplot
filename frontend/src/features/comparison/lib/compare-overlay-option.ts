@@ -24,6 +24,7 @@ import {
   assaySeries,
   axisOriginCandidates,
   dimSeries,
+  insideTimeZoom,
   type MetricPanelEventBand,
   panelCursorLabel,
   panelSlotColor,
@@ -411,16 +412,7 @@ export function buildCompareOverlayOption(
     // No mouse trigger and no snapping: the overlay sets the crosshair's time itself, to an
     // event within reach or the nearest sample, so the crosshair and the hover card agree.
     tooltip: { trigger: 'axis', showContent: false, triggerOn: 'none' },
-    dataZoom: [
-      {
-        type: 'inside',
-        xAxisIndex: 0,
-        zoomOnMouseWheel: 'shift',
-        moveOnMouseWheel: false,
-        moveOnMouseMove: true,
-        filterMode: 'filter',
-      },
-    ],
+    dataZoom: [insideTimeZoom()],
     xAxis: {
       type: 'value',
       min: xDomain[0],

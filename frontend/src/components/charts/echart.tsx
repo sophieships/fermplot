@@ -1,7 +1,13 @@
 import type { EChartsInstance } from 'echarts-for-react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import type { EChartsReactProps } from 'echarts-for-react/lib/types';
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, type WheelEvent } from 'react';
+
+// ECharts' shared RoamController cancels the native wheel before dataZoom checks Shift.
+// Stop it in capture so the browser can scroll the nearest scrollable ancestor.
+function handleWheelCapture(event: WheelEvent<HTMLDivElement>) {
+  if (!event.shiftKey) event.stopPropagation();
+}
 
 /** `echarts-for-react` that leaves props alone until the chart it keeps is ready. */
 export function EChart({ onChartReady, ...props }: EChartsReactProps) {
@@ -17,5 +23,12 @@ export function EChart({ onChartReady, ...props }: EChartsReactProps) {
     onChartReadyRef.current?.(instance);
   }, []);
 
-  return <ReactEChartsCore {...props} shouldSetOption={shouldSetOption} onChartReady={ready} />;
+  return (
+    <ReactEChartsCore
+      {...props}
+      shouldSetOption={shouldSetOption}
+      onChartReady={ready}
+      onWheelCapture={handleWheelCapture}
+    />
+  );
 }

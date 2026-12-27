@@ -1,0 +1,45 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from './workspace-fixtures';
+
+async function scrollThenZoom(page: Page, canvas: Locator) {
+  await canvas.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await canvas.hover();
+  await expect(page.getByRole('tooltip').getByText('1.0 h', { exact: true })).toBeVisible();
+  const top = () => canvas.evaluate((element) => element.getBoundingClientRect().top);
+  const before = await top();
+  await page.mouse.wheel(0, -64);
+  await expect.poll(top).toBeGreaterThan(before);
+  await canvas.hover();
+  await expect(page.getByRole('tooltip').getByText('1.0 h', { exact: true })).toBeVisible();
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Shift');
+}
+
+test('scrolls the page over Run Data and Compare charts and zooms with Shift+wheel', async ({
+  page,
+  runs,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 440 });
+  const [first, second] = runs.comparison;
+  await page.goto(`/runs/${first.id}`);
+  await page.getByRole('tab', { name: 'Data', exact: true }).click();
+  const run = page.getByRole('img', { name: /^Temperature.*against elapsed hours/ });
+  await scrollThenZoom(page, run.locator('canvas'));
+  await expect(page.getByRole('button', { name: 'Reset zoom' })).toBeVisible();
+
+  await page.goto(
+    `/analytics/compare?runs=${first.id},${second.id}&metrics=temperature&align=elapsed`
+  );
+  const compare = page.getByRole('img', { name: /^Temperature: 2 independent series in 2 runs/ });
+  const canvas = compare.locator('canvas');
+  const nearStart = { position: { x: 100, y: 90 } };
+  await canvas.hover(nearStart);
+  const card = page.getByRole('tooltip');
+  await expect(card.getByText('0.0 h', { exact: true })).toBeVisible();
+  await scrollThenZoom(page, canvas);
+  await expect(card).toBeHidden();
+  // Only the middle of the three hourly readings remains inside the zoomed window.
+  await canvas.hover(nearStart);
+  await expect(card.getByText('1.0 h', { exact: true })).toBeVisible();
+});

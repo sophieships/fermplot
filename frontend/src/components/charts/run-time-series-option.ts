@@ -28,7 +28,7 @@ import {
   FLAGGED_MARKER_SYMBOLS,
   flaggedMarkerSeriesId,
 } from './flagged-markers';
-import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
+import { insideTimeZoom, type MetricPanelAssayPoint, type YAxisScale } from './metric-panel-option';
 import { EVENT_LABEL_STRIP_PX } from './panel-style';
 import { eventAnnotationSeries, RUN_EVENT_SERIES_ID, runEventMarkers } from './run-event-markers';
 import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
@@ -410,7 +410,7 @@ export function buildRunTimeSeriesOption(
       outerBoundsContain: 'axisLabel',
     },
     dataZoom: [
-      { type: 'inside', start: 0, end: 100 },
+      insideTimeZoom(),
       ...(drawsZoomSlider
         ? [
             {
