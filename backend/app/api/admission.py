@@ -8,10 +8,11 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace, get_authorization_context
+from app.core.access_log import route_template
 from app.db import database
 from app.db.database import engine, get_db
 from app.kernel.wire import NO_STORE
@@ -25,11 +26,12 @@ from app.services.scientific_admission import (
 )
 
 
-def get_scientific_db(db: Session = Depends(get_db)) -> Iterator[Session]:
+def get_scientific_db(request: Request, db: Session = Depends(get_db)) -> Iterator[Session]:
     """Release the authorization transaction before acquiring the read-only snapshot."""
     bind = db.get_bind()
     db.close()
-    with database.scientific_read_session(bind) as snapshot:
+    operation = route_template(request.scope)
+    with database.scientific_read_session(bind, operation=operation) as snapshot:
         yield snapshot
 
 
