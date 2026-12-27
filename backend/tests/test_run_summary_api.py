@@ -24,13 +24,14 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.run_summaries import SPARKLINE_MAX_POINTS
+from app.services import run_summaries
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from tests.database_synchronization import _count_statements
 from tests.downsample_reference import downsample_series
 from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
-from tests.unit_resolution_support import ingest_session, prepare_catalog
+from tests.unit_resolution_support import adopt_default_units, ingest_session, prepare_catalog
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
@@ -870,3 +871,60 @@ def test_run_summary_reads_points_as_curation_left_them(
     }
     assert [metric["value"] for metric in after["metrics"]] == [14.0, 14.0]
     assert after["sparkline"] == {"times": [0.0], "values": [14.0], "original_point_count": 1}
+
+
+@pytest.mark.integration
+def test_summary_fetches_only_the_winning_trend_and_columns_that_need_points(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    prepare_catalog()
+    adopt_default_units({"temperature": "C"})
+    payload = _upload_and_ingest(
+        client,
+        monkeypatch,
+        tmp_path,
+        content="Time (h),Glucose (g/L),Temperature (C)\n0,13,23\n2,15,25\n",
+    )
+    headers = {"Authorization": ingest_session("viewer")}
+    fetched = []
+    fetch = run_summaries.fetch_stored_channels
+
+    def observe(*args, **kwargs):
+        rows = fetch(*args, **kwargs)
+        fetched.extend(item.metric_code for item in rows)
+        return rows
+
+    monkeypatch.setattr(run_summaries, "fetch_stored_channels", observe)
+    params = [("ids", payload["run_id"])]
+
+    def summary(extra):
+        response = client.get("/api/runs/summary", params=params + extra, headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()["runs"][0]
+
+    trend = summary([("sparkline", "glucose,temperature")])
+    assert trend["sparkline"]["values"] == [13, 15]
+    assert fetched == ["glucose"]
+    fetched.clear()
+    columns = [
+        ("columns", f"metric:glucose:{aggregation}") for aggregation in ["min", "max", "last"]
+    ]
+    values = summary(columns)["metrics"]
+    assert [metric["value"] for metric in values] == [13, 15, 15]
+    assert values[2]["tie_count"] == 1
+    assert not fetched
+    mean = summary([*columns, ("columns", "metric:glucose:mean")])
+    assert mean["metrics"][:3] == values
+    assert mean["metrics"][3]["value"] == 14
+    assert fetched == ["glucose"]
+
+    fetched.clear()
+    source = payload["data_source_id"]
+    Curation(client, monkeypatch).mark(
+        "mark-invalid", _point(source, GLUCOSE, 0), _point(source, GLUCOSE, 1)
+    )
+    replacement = summary([*columns, ("sparkline", "glucose,temperature")])
+    assert replacement["sparkline"]["values"] == [23, 25]
+    assert replacement["metrics"][2]["unavailable_reason"] == "no_numeric_measurements"
+    assert replacement["metrics"][2]["tie_count"] == 0
+    assert fetched == ["glucose", "temperature"]

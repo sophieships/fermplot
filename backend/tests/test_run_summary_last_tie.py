@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.main import app
 from app.models.domain import MeasurementType, Run
+from app.services import measurement_channels
 from tests.retained_execution_fixtures import prepare
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
@@ -41,7 +42,11 @@ def _summary_last(fixture, code):
 
 
 @pytest.mark.integration
-def test_a_final_time_tie_has_no_last_value_in_the_summary_or_last_v1(scalar_fixture):
+@pytest.mark.parametrize("chunk_size", [1, 100])
+def test_a_final_time_tie_has_no_last_value_in_the_summary_or_last_v1(
+    scalar_fixture, monkeypatch, chunk_size
+):
+    monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", chunk_size)
     fixture = scalar_fixture
     # 1.0 takes the lower origin and 2.0 the higher.
     code = _add_readings(fixture, [(10.0, 1.0, "good"), (10.0, 2.0, "good")])

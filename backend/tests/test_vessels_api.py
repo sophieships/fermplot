@@ -8,8 +8,11 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, MeasurementType, Workspace
+from app.models.domain import AuditLog, MeasurementChannel, MeasurementType, Workspace
+from app.services import measurement_channels, run_scale_descriptors
 from tests.factories.users import commit_membership
+from tests.test_curation_reprocess import _point
+from tests.test_point_override_writes import Curation
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     adopt_default_units,
@@ -338,3 +341,92 @@ def test_vessel_list_and_assignment_respect_the_selected_workspace(client, heade
     cause = failure.value.orig
     assert isinstance(cause, ForeignKeyViolation)
     assert cause.diag.constraint_name == "runs_vessel_id_fkey"
+
+
+def test_scale_reads_synchronized_endpoints_then_applies_point_edits(client, headers, monkeypatch):
+    _configure_channels()
+    vessel = _create(client, headers).json()["result"]["id"]
+    run = _declare_run(client, headers, vessel, rpm=800, liters=2)
+    with SessionLocal() as db:
+        source_id = db.scalars(
+            select(MeasurementChannel.data_source_id)
+            .where(MeasurementChannel.run_id == UUID(run))
+            .distinct()
+        ).one()
+    fetched = set()
+    read = run_scale_descriptors.read_channel_series
+
+    def observe(*args, **kwargs):
+        result = read(*args, **kwargs)
+        fetched.update(series.identity.variable_name for series in result.series)
+        return result
+
+    monkeypatch.setattr(run_scale_descriptors, "read_channel_series", observe)
+    before = _read(client, headers, run)
+    assert before["power"]["inputs"]["rpm"]["time_hours"] == 1
+    assert before["vvm"]["value"] == pytest.approx(1)
+    assert not fetched
+    edits = Curation(client, monkeypatch)
+    edits.edit(_point(source_id, "Agitation (RPM)", 0), 600)
+    mark = edits.mark("mark-invalid", _point(source_id, "Agitation (RPM)", 1))
+    after = _read(client, headers, run)
+    assert after["power"]["inputs"]["rpm"]["value"] == 600
+    assert after["power_per_volume"]["inputs"]["volume"]["time_hours"] == 0
+    assert after["superficial_gas_velocity"] == before["superficial_gas_velocity"]
+    assert fetched == {"agitation", "vessel_volume"}
+    edits.reverse(mark)
+    assert _read(client, headers, run) == before
+
+
+def test_scale_withholds_tied_agitation_and_duplicate_temperature(client, headers, monkeypatch):
+    _configure_channels()
+    monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", 1)
+    vessel = _create(client, headers).json()["result"]["id"]
+    run = _declare_run(client, headers, vessel, rpm=800, liters=2)
+    with SessionLocal() as db:
+        chunks = db.scalars(
+            select(MeasurementChannel)
+            .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+            .where(
+                MeasurementChannel.run_id == UUID(run),
+                MeasurementType.code.in_(["agitation", "temperature"]),
+                MeasurementChannel.chunk_no == 0,
+            )
+        ).all()
+        for chunk in chunks:
+            chunk.time_hours = [1.0]
+            chunk.first_time_hours = chunk.last_time_hours = 1.0
+        db.commit()
+    descriptors = _read(client, headers, run)
+    assert descriptors["power"]["reason"] == "no_agitation_channel"
+    assert descriptors["superficial_gas_velocity"]["reason"] == "no_temperature_channel"
+    assert descriptors["vvm"]["value"] == pytest.approx(1)
+    summary = client.get(
+        "/api/runs/summary",
+        params={"ids": run, "columns": "metric:agitation:last"},
+        headers=headers,
+    )
+    assert summary.status_code == 200, summary.text
+    [rpm] = summary.json()["runs"][0]["metrics"]
+    assert rpm["tie_count"] == 2
+    assert rpm["value"] is None
+
+
+def test_scale_rejects_an_earlier_duplicate_on_an_otherwise_exact_trace(client, headers):
+    _configure_channels()
+    vessel = _create(client, headers).json()["result"]["id"]
+    run = _declare_run(client, headers, vessel, rpm=800, liters=2)
+    with SessionLocal() as db:
+        temperature = db.scalars(
+            select(MeasurementChannel)
+            .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+            .where(MeasurementChannel.run_id == UUID(run), MeasurementType.code == "temperature")
+        ).one()
+        temperature.time_hours = [0.0, 0.0, 1.0]
+        temperature.row_index = [0, 1, 2]
+        temperature.value = [20, 20, 0]
+        temperature.point_count = 3
+        db.commit()
+    descriptors = _read(client, headers, run)
+    assert descriptors["superficial_gas_velocity"]["reason"] == "no_temperature_channel"
+    assert descriptors["vvm"]["value"] == pytest.approx(1)
