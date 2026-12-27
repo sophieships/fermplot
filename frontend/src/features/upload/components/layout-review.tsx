@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -22,9 +22,12 @@ import { LayoutReviewMatch } from './layout-review-match';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { LayoutReviewQuestion } from './layout-review-question';
 import { ruleControls } from './layout-review-rules';
-import { LayoutReviewSplit } from './layout-review-split';
 import { LayoutReviewTable } from './layout-review-table';
 import { LazyLayoutReviewExtend } from './lazy-layout-review-extend';
+
+const LayoutReviewSplit = lazy(() =>
+  import('./layout-review-split').then((module) => ({ default: module.LayoutReviewSplit }))
+);
 
 const NAME_ID = 'layout-profile-name';
 const NAME_CHARS = 255;
@@ -83,18 +86,20 @@ export function LayoutReview({
   }
   if (review.splitting !== null) {
     return (
-      <LayoutReviewSplit
-        stagedId={stagedId}
-        stem={stem}
-        profile={review.splitting.profile}
-        timezone={timezone || null}
-        recovery={{
-          recovering: review.splitting.recovering,
-          retainStage: review.retainStage,
-          releaseStage: review.releaseStage,
-        }}
-        onBack={() => review.split(null)}
-      />
+      <Suspense fallback={<Skeleton className="mt-6 h-40 w-full" />}>
+        <LayoutReviewSplit
+          stagedId={stagedId}
+          stem={stem}
+          profile={review.splitting.profile}
+          timezone={timezone || null}
+          recovery={{
+            recovering: review.splitting.recovering,
+            retainStage: review.retainStage,
+            releaseStage: review.releaseStage,
+          }}
+          onBack={() => review.split(null)}
+        />
+      </Suspense>
     );
   }
   if (inspection.isPending) return <Skeleton className="mt-6 h-40 w-full" />;
