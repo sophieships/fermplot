@@ -1,6 +1,7 @@
 """Balance admission of repeat assays on hand-calculated glucose runs."""
 
 from dataclasses import replace
+from fractions import Fraction
 from itertools import permutations
 from uuid import UUID
 
@@ -216,3 +217,31 @@ def test_censored_or_untagged_readings_prevent_pooling_at_their_time(coincident)
     assert (result.role, result.time_hours, result.value) == ("concentration", 10, None)
     assert result.repeat_groups == {}
     assert result.accounting["concentration"].included == 5
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("limit", [None, 0.1])
+def test_unbalanced_repeats_check_exact_spread_between_sample_means(limit):
+    # The first aliquot averages 31/6. Equal aliquot weights give 16/3 for the first
+    # sample, so its spread against the second sample is (6 - 16/3) / (17/3).
+    result = _formation(
+        [
+            _reading(5),
+            _reading(5.2, "2"),
+            _reading(5.3, "3"),
+            _reading(5.5, aliquot="B"),
+            _reading(6, sample=11),
+        ],
+        draws=((10, 0.04), (10, 0.06)),
+        limit=limit,
+    )
+    (group,) = result.repeat_groups["concentration"]
+    assert group.value == float(Fraction(17, 3))
+    (decision,) = result.repeat_disagreements["concentration"]
+    assert (decision.level, decision.relative_spread) == ("samples", Fraction(2, 17))
+    if limit is None:
+        assert not decision.withheld
+        assert result.value == pytest.approx(Fraction(-89, 6))
+    else:
+        assert decision.withheld
+        assert (result.reason, result.value) == ("repeats_disagree", None)

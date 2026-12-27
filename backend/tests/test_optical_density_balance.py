@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from fractions import Fraction
 from uuid import UUID
 
 import pytest
@@ -253,3 +254,14 @@ def test_a_yield_refusal_names_the_optical_density_input_it_read(yield_run):
         RefusalReason.INSUFFICIENT_OBSERVATIONS,
         "formed_optical_density",
     )
+
+
+@pytest.mark.reference
+def test_optical_density_yield_uses_both_endpoint_volumes(yield_run):
+    spec, inputs = yield_run
+    inputs["volume"] = _input([(0, 2), (5, 2.25), (10, 2.5)])
+    result = evaluate_balance_fixture(
+        spec, inputs, identities=OPTICAL_IDENTITIES, calibrations=CALIBRATIONS
+    )
+    # Dry mass increases from 7 to 35 g while substrate falls from 40 to 12.5 g.
+    assert result.value == pytest.approx(Fraction(56, 55), abs=1e-12)
