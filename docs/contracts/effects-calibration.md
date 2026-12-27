@@ -194,3 +194,124 @@ selects (0, −0.5, 0.5), so all three observations equal 30.689987.
 With 22 ABC, one confirmation fails in four starts and three acceptances.
 The lower bound covers once and the two-sided interval twice. Mean regret
 is 1.833333 with standard error 0.666667. The four starts cost 63 slots.
+
+## Operating characteristics under departures from the model
+
+The [simulation](../../backend/scripts/study_calibration/regimes.py) uses the
+in-memory Effects read, equipment search and live confirmation verdict.
+The import requires a database URL. The simulation opens no connection.
+
+```sh
+make test-unit TEST_PATHS=tests/test_effects_calibration_regimes.py
+cd backend
+VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  DATABASE_URL=postgresql+psycopg:///unused \
+  uv run --no-sync python -m scripts.study_calibration.regimes --starts 2048
+```
+
+Use NumPy `default_rng(SeedSequence(20261226, spawn_key=(i, j)))` at start
+i, beginning at zero. Stream j = 0 draws 12 independent standard normals
+for training and j = 1 draws one for confirmation. Each stream then draws
+the same number of independent Student t₆ errors, scaled by √(2/3) for unit
+variance. Reuse the draws across arms. Rates in different arms are paired.
+
+Use numeric A and B, no blocks and one observation per unit. The quadratic
+design has four corners of [−1, 1]² in lexicographic order, the positive
+unit vectors, their negatives and four centers. Fit both main effects,
+their product and both squares. The minimum response is 9 unless stated.
+
+- **Selection.** Add normal errors to 10. Compare (1, 1) with the maximizer
+  of the fitted mean over the nine distinct settings. Apply no limit during
+  search. Freeze the forecast before revealing the independent observation.
+  All settings tie in truth.
+- **Scale.** At A, observe 10 × 2ᴬ × exp(0.3 Z), with standard normal Z.
+  Fit the same data twice and confirm at (1, 1) with minimum 15.
+  The raw target is 20 exp(0.045) and the log target after back-transformation
+  is 20. A quadratic spans both means at the three A levels.
+- **Censoring.** At the fixed setting, use the flat normal experiment.
+  Record values below 8.85 as `<LOD` in one arm and above 11.15 as
+  `>ULOQ` in another, including confirmation. Supply only the limit and
+  direction for each censored final reading.
+- **Model departures.** Use two copies of the four corners followed by
+  four centers. Fit main effects and confirm at the center. Compare
+  10 + A with normal errors against adding 1.25 A² or changing only
+  the noise to standardized t₆. The center mean stays 10.
+- **Conditioning.** In the flat experiment, replace B by A + d B for
+  d = 1, 0.1, 0.01 and 0. This models two setpoints moving together with
+  successively finer independent adjustments. Confirm at the center.
+  Record the 2-norm condition number of the column-normalized fitted
+  matrix and check support separately at (0, 0.1).
+
+Type I error counts the [Type II test](study-effects.md#inference-diagnostics-and-multiple-comparisons)
+resolving the prespecified null B main effect at 5%. Selection changes the
+interval target location and leaves that test fixed. Count the 95% mean
+confidence interval (CI) covering the true mean on the declared scale.
+Both rates use fitted starts. Count the 95% prediction interval (PI)
+covering the new run and the observed value meeting the inclusive minimum
+separately, among judged confirmations. Include endpoints for both intervals.
+
+A censored training row withholds the response. An unresolved confirmation
+leaves the fit intact. For comparison, score the latent value on every fitted
+start, including unknown verdicts. Report each rate with its denominator and
+95% Wilson interval as above. A zero denominator gives no estimate.
+
+Count a fit as flagged for any fit warning, an outlier flag or sensitivity
+of a term or residual variance to entered levels. Report coverage separately
+for fits without these flags.
+
+The [regression cases](../../backend/tests/test_effects_calibration_regimes.py)
+use starts 2, 6, 10, 12 and 108. For an independent check, fit the same
+draws in R 4.4.2 with `lm.fit`. Use the diagonal from `hat(X, intercept=FALSE)`
+and `qt(.975, df)` with six residual degrees of freedom for quadratics
+or nine for main effects. Test B by projecting onto its column after
+removing the intercept and A, with the full fit residual variance.
+At starts 33 and 48 only the confirmation is censored in the left and
+right arms respectively. Both latent values miss their intervals.
+
+### Reference counts for 2,048 starts
+
+The reference uses independent-unit model 45, NumPy 2.5.5 and SciPy 1.18.1.
+These development cases measure behavior at specific settings. Use fits as
+the denominator for B calls, CI hits and flags. Use judged confirmations
+for PI hits and passes. At 95% coverage over 2048 starts, the Monte Carlo
+standard error is about 0.48 percentage points, from √(0.95 × 0.05 / 2048).
+
+| Experiment | Fits | B calls | CI | Flagged | Judged | PI | Pass |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed corner | 2048 | 105 | 1946 | 141 | 2048 | 1931 | 1740 |
+| Selected maximum | 2048 | 105 | 1733 | 141 | 2048 | 1852 | 1740 |
+| Multiplicative, raw | 2048 | 154 | 1647 | 306 | 2048 | 1625 | 1717 |
+| Multiplicative, log | 2048 | 105 | 1946 | 141 | 2048 | 1931 | 1717 |
+| Left censoring | 427 | 22 | 399 | 35 | 373 | 354 | 363 |
+| Right censoring | 410 | 20 | 388 | 24 | 361 | 341 | 297 |
+| Linear, normal | 2048 | 95 | 1933 | 250 | 2048 | 1951 | 1740 |
+| Omitted square | 2048 | 46 | 843 | 987 | 2048 | 1939 | 1740 |
+| Linear, t₆ | 2048 | 115 | 1950 | 326 | 2048 | 1913 | 1795 |
+| Each nonzero d | 2048 | 105 | 1950 | 141 | 2048 | 1941 | 1740 |
+| d = 0 | 0 | — | — | — | 0 | — | — |
+
+Pointwise intervals lose coverage after selection even though the true
+pass probability stays constant. Without flags, selected CIs cover
+1620/1907 and PIs cover 1731/1907. For multiplicative noise on the raw
+scale these counts are 1386/1742 and 1365/1742. Specify the analysis
+scale before fitting and keep independent confirmation after selection.
+
+Censoring affects 2982 and 3117 of 24576 training rows respectively.
+The read withholds 1621 and 1638 fits and leaves 54 and 49 confirmations
+unknown. Latent PI coverage is 392/427 and 378/410. Latent pass counts
+are 363/427 and 346/410.
+
+Every unknown left value falls below the minimum of 9 and every unknown
+right value exceeds it. Omitting unknowns raises the left pass rate and
+lowers the right one. Keep unknown counts beside observed pass rates.
+
+With omitted curvature, 893 fits flag curvature and 630 flag lack of fit.
+The flags overlap. Without any flag, only 398/1061 CIs cover the center
+mean, despite 1000/1061 PIs covering a fresh observation.
+A negative diagnostic cannot establish model adequacy.
+
+As d decreases, the condition number rises from 10 to 698 to 69533.
+The offset is supported but untested, then tested, then hidden extrapolation.
+All three designs span the same quadratic space under an invertible
+linear change of factors. Center coverage alone gives no general cutoff.
+At d = 0 all starts refuse with `rank_deficient`.
