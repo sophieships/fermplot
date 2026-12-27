@@ -17,10 +17,12 @@ from app.services.effects.fit.canonical import (
     is_ridge,
     quadratic_coefficients,
     stationary_point,
+    surface_coefficients,
     surface_scale,
 )
 from app.services.effects.fit.design import EffectsDesign, Level, coded_value, natural_value
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.ols_certify import supports_binary64_search
 from app.services.effects.fit.predictions import (
     TOLERANCE,
     EffectsPredictor,
@@ -106,7 +108,8 @@ class ResponseConstraint:
     def scale(self) -> float:
         """Measure variation in the fitted mean and prediction width in analysis units."""
         fit = self.predictor.fit
-        return max(surface_scale(self.predictor.design, fit.beta), fit.sd) or 1.0
+        scale = surface_scale(self.predictor.design, fit, tuple(self.predictor.region.points))
+        return max(scale, fit.sd) or 1.0
 
     @cached_property
     def critical(self) -> float:
@@ -170,12 +173,11 @@ def _pick(
 def _search(
     region: FittedRegion,
     fitted: set[tuple[float, ...]],
-    leverage: Callable[[Iterable[float]], float],
+    row_at: Callable[[Iterable[float]], np.ndarray],
     linear: np.ndarray,
     quadratic: np.ndarray,
     sign: int,
     *,
-    scale: float,
     floor: float,
     bounds: Sequence[tuple[float, float]],
     coded_setting: Callable[[Iterable[float]], Setting],
@@ -193,7 +195,7 @@ def _search(
         return sign * (scaled_linear + 2 * scaled_quadratic @ point)
 
     def slacks(point: np.ndarray) -> list[float]:
-        values = [region.max_leverage - leverage(point)]
+        values = [region.max_leverage - region.fit.prediction_leverage(row_at(point))]
         if limits:
             setting = coded_setting(point)
             for limit in limits:
@@ -201,7 +203,7 @@ def _search(
         return values
 
     def feasible(point: tuple[float, ...]) -> bool:
-        if not region.contains(point, leverage(point)):
+        if not region.contains(point, region.leverage(row_at(point))):
             return False
         setting = coded_setting(point)
         return all(limit.passes(setting, block) for limit in limits)
@@ -209,11 +211,11 @@ def _search(
     center = tuple((low + high) / 2 for low, high in bounds)
     starts = {*fitted, center}
     curvature = sign * np.linalg.eigvalsh(quadratic)
-    if not is_ridge(curvature, scale=scale, floor=floor):
+    if not is_ridge(curvature, scale=objective_scale, floor=floor):
         point = tuple(map(float, stationary_point(linear, quadratic)))
         if (curvature > 0).all() and feasible(point):
             return point
-        if region.contains(point, leverage(point)):
+        if region.contains(point, region.leverage(row_at(point))):
             starts.add(point)
 
     if limits:
@@ -284,6 +286,8 @@ def search_optima(
         return {}
     region = predictor.region
     predictors = [predictor, *(limit.predictor for limit in limits)]
+    if any(not supports_binary64_search(item.fit) for item in predictors):
+        return {}
     bounds = []
     endpoints = {}
     for axis in region.numeric:
@@ -301,17 +305,17 @@ def search_optima(
     categories = tuple(
         key for key in region.points if all(key in item.region.points for item in predictors)
     )
-    quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
-    scale = surface_scale(design, fit.beta)
+    quadratic, slopes = quadratic_coefficients(
+        design, surface_coefficients(design, fit), categories
+    )
     optima: dict[tuple[str, ...], SettingOptimum | None] = {}
     for category, linear in zip(categories, slopes, strict=True):
         fixed = dict(zip(design.categorical, category, strict=True))
         if design.blocked and block is not None:
             fixed[0] = block
 
-        def leverage(numeric: Iterable[float], fixed: dict[int, str] = fixed) -> float:
-            row = design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
-            return fit.prediction_leverage(row)
+        def row_at(numeric: Iterable[float], fixed: dict[int, str] = fixed) -> np.ndarray:
+            return design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
 
         def coded_setting(
             numeric: Iterable[float], fixed: dict[int, str] = fixed
@@ -322,11 +326,10 @@ def search_optima(
         best = _search(
             region,
             region.points[category],
-            leverage,
+            row_at,
             linear,
             quadratic,
             sign,
-            scale=scale,
             floor=fit.floor,
             bounds=bounds,
             coded_setting=coded_setting,

@@ -5,9 +5,10 @@ from fractions import Fraction
 import numpy as np
 
 from app.services.effects.fit.ols import EffectsOLS, unsupported_term
+from app.services.effects.fit.term_precision import BoundaryTest
 from app.services.exact_design import integer_rows
 
-__all__ = ["prediction_covariance_error_bound"]
+__all__ = ["QuadraticSupport", "prediction_covariance_error_bound", "supports_binary64_search"]
 
 _MAX_RELATIVE_ERROR = Fraction(1, 10**8)
 
@@ -47,3 +48,30 @@ def prediction_covariance_error_bound(fit: EffectsOLS) -> Fraction | None:
     error = factor.T @ (design.T @ design) @ factor - scale * np.eye(p, dtype=object)
     bound = Fraction(max(abs(error).sum(axis=1)), scale)
     return bound if bound <= _MAX_RELATIVE_ERROR else None
+
+
+class QuadraticSupport:
+    """Compare encoded rows with the attained training maximum in integer arithmetic."""
+
+    def __init__(self, system: BoundaryTest) -> None:
+        inverse, self.determinant = system.inverse
+        self.inverse = inverse * system.widths * system.widths[:, None]
+        maximum = max(((system.rows @ inverse) * system.rows).sum(axis=1))
+        self.maximum = Fraction(maximum, self.determinant)
+        self.limit = self.maximum * Fraction(1_000_000_001, 1_000_000_000)
+
+    def leverage(self, row: np.ndarray) -> Fraction:
+        values, scale = integer_rows(row)
+        return Fraction(int(values @ self.inverse @ values), self.determinant * scale**2)
+
+
+def supports_binary64_search(fit: EffectsOLS) -> bool:
+    """Reserve less than a tenth of the support tolerance for QR and query rounding."""
+    error = prediction_covariance_error_bound(fit)
+    if error is None:
+        return False
+    # For the minimum-norm weights w with row = w X, ||w||² = h.
+    # Thus || |row| |U| || <= sqrt(h) || |X| |U| ||_F even for unequal column scales.
+    amplification = np.linalg.norm(abs(fit.x) @ abs(fit.r_inv))
+    rounding = 8 * (fit.x.shape[1] + 4) * np.finfo(float).eps * max(1.0, amplification)
+    return bool(float(error) + rounding <= 1e-10)

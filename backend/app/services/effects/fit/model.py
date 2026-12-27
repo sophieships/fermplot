@@ -17,7 +17,7 @@ from app.schemas.study_effects import (
 )
 from app.schemas.study_effects_anova import EffectsWholePlotError
 from app.schemas.study_effects_screening import EffectsScreeningFit
-from app.services.effects.fit.canonical import canonical_analysis
+from app.services.effects.fit.canonical import canonical_analysis, surface_coefficients
 from app.services.effects.fit.cell_means import fitted_cell_means
 from app.services.effects.fit.contrasts import (
     ComparisonPlan,
@@ -51,8 +51,8 @@ from app.services.effects.fit.selection import StudyEffectsDesign, effects_codin
 from app.services.effects.fit.split_plot import SplitPlotOLS
 from app.services.effects.fit.term_tests import align_with_contrasts, term_tests
 
-INDEPENDENT_MODEL_VERSION = 45
-STUDY_MODEL_VERSION = 42
+INDEPENDENT_MODEL_VERSION = 46
+STUDY_MODEL_VERSION = 43
 
 
 def fit_study_effects(
@@ -227,6 +227,13 @@ def fit_effects_design(
             means=means,
             replicates=Replicates(means, setting_cells, settings.offset),
         )
+        if (
+            split_fit is None
+            and selection.model == "full_quadratic"
+            and design.codes
+            and not fit.boundary.support_solvable
+        ):
+            raise CellBudgetExceeded
         tests = (
             term_tests(
                 design,
@@ -355,7 +362,10 @@ def fit_effects_design(
         fit_checks=fit_checks,
         canonical_analysis=(
             canonical_analysis(
-                design, fit.beta, [cell.levels for cell in cell_means], floor=fit.floor
+                design,
+                surface_coefficients(design, fit),
+                [cell.levels for cell in cell_means],
+                floor=fit.floor,
             )
             if selection.model == "full_quadratic" and split_fit is None
             else None

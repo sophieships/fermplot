@@ -588,6 +588,19 @@ def test_prediction_on_a_narrow_ridge_keeps_a_resolvable_mean(scale, expected):
     assert upper > center
 
 
+@pytest.mark.parametrize(
+    "code, expected",
+    [(0.7787297210837612, 0.6064199784991924), (-0.5362902931285212, 0.2876072785038752)],
+)
+def test_a_fitted_square_rounds_once_at_a_prediction(code, expected):
+    # These inputs distinguish the nearest square from a general power on different platforms.
+    rows = [(("-1",), 1), (("0",), 0), (("1",), 1)] * 2
+    fit = _fit(rows, numeric=("A",), model="full_quadratic")
+    prediction = fit.predictor.predict({"A": code})
+    assert prediction["estimate"] == expected
+    assert prediction["prediction"] == (expected, expected)
+
+
 def test_a_rounded_square_keeps_two_equal_minima_tied():
     # At 1/2 + 2⁻²⁸ the code is exact but the last bit of its square is lost.
     means = [(-268435456, 402653185), (0, 0), (134217729, 0), (268435456, 134217727)]
@@ -661,3 +674,38 @@ def test_a_ratio_exactly_on_its_bound_above_the_elimination_limit():
         0.5,
         "not_shown_equivalent",
     )
+
+
+@pytest.mark.parametrize("steep", ["M", "Z"])
+@pytest.mark.parametrize(
+    "slope, expected, inside",
+    [
+        (2**-5 - 2**-20, 0.999969482421875, True),
+        (2**-5, 1, True),
+        (2**-5 + 2**-20, 1.000030517578125, False),
+    ],
+)
+def test_category_reference_preserves_the_stationary_point(steep, slope, expected, inside):
+    rows = [
+        ((str(a), str(b), label), m * a - a * a / 64 - b * b)
+        for label, m in ((steep, 2**34), ("N", slope))
+        for a, b in product((-1, 0, 1), repeat=2)
+    ]
+    fit = _fit(rows, numeric=("A", "B"), model="full_quadratic")
+    analysis = fit.canonical_analysis
+    assert analysis.classification == "maximum"
+    point = next(s.stationary_point for s in analysis.surfaces if s.levels == ["N"])
+    assert [c.coded for c in point] == [expected, 0]
+    assert point[0].in_range is inside
+
+
+@pytest.mark.parametrize("steep", ["M", "Z"])
+@pytest.mark.parametrize("slope, expected", [(10**9 - 2**-21, "minimum"), (10**9, "ridge")])
+def test_category_offsets_do_not_move_the_ridge_cutoff(steep, slope, expected):
+    rows = [
+        ((str(a), str(b), label), m * a + a * a + b * b)
+        for label, m in ((steep, 2**34), ("N", slope))
+        for a, b in product((-1, 0, 1), repeat=2)
+    ]
+    fit = _fit(rows, numeric=("A", "B"), model="full_quadratic")
+    assert fit.canonical_analysis.classification == expected

@@ -48,7 +48,7 @@ def definitive_screening(factors, extra_centers=0):
 
 def monomial_columns(values, terms):
     """Evaluate monomials with exponent vectors as keys."""
-    return np.column_stack([(values**powers).prod(axis=1) for powers in terms])
+    return np.column_stack([np.repeat(values, powers, axis=1).prod(axis=1) for powers in terms])
 
 
 def divides(divisor, dividend):

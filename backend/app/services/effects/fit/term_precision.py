@@ -140,6 +140,15 @@ class BoundaryTest:
         """Whether the coefficients of the whole model are within the work limit."""
         return self._affordable(self._every)
 
+    @property
+    def support_solvable(self) -> bool:
+        """Budget one inverse, counting short indicator columns at their actual widths."""
+        if self.solvable:
+            return True
+        if self.rows.size > _MAX_ENTRIES or self.rows.shape[1] > 64:
+            return False
+        return sum(v.bit_length() for v in abs(self.rows).max(axis=0)) <= 4096
+
     @cached_property
     def inverse(self) -> tuple[np.ndarray, int]:
         """Share one elimination between the residual and every target contrast."""
@@ -152,6 +161,12 @@ class BoundaryTest:
         adj, determinant = self.inverse
         return adj @ (self.rows.T @ self.totals), determinant
 
+    def coefficients(self) -> list[Fraction]:
+        """Retain category offsets and shared slopes until their sum is formed."""
+        beta, determinant = self.full
+        scale = determinant * self.scale
+        return [Fraction(v, scale) for v in (beta[:, 0] * self.widths).tolist()]
+
     def solution(self, origin: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return the coefficients in two binary64 parts, and the residuals.
 
@@ -161,7 +176,7 @@ class BoundaryTest:
         fitted = (self.rows @ beta[:, 0])[self.setting]
         left = self.values[:, 0] * determinant - fitted
         scale = determinant * self.scale
-        coefficients = [Fraction(v, scale) for v in (beta[:, 0] * self.widths).tolist()]
+        coefficients = self.coefficients()
         coefficients[0] -= Fraction(origin)
         return (
             *centered_parts(coefficients, Fraction()),

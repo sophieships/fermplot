@@ -23,8 +23,7 @@ def _product(x: Bounds, y: Bounds, *, square: bool) -> Bounds:
     if square:
         squares = x[0] * x[0], x[1] * x[1]
         low = 0.0 if x[0] <= 0 <= x[1] else min(squares)
-        # The model row uses pow for squares, which can differ from multiplication.
-        return _down(_down(low)), _up(_up(max(squares)))
+        return _down(low), _up(max(squares))
     products = [a * b for a in x for b in y]
     return _down(min(products)), _up(max(products))
 
@@ -108,7 +107,7 @@ class PredictionSurface:
         norm2 = float(np.square(np.maximum(abs(low), abs(high))).sum())
         rounding = 4 * (len(row) + 2) * sys.float_info.epsilon
         leverage = _up(norm2 + rounding * (norm2 + sys.float_info.min))
-        if not leverage <= region.leverage_limit:
+        if not leverage <= region.leverage_limit * (1 - 1e-10):
             return False
         centered = _mean_bounds(row, predictor)
         error = _up(_up(math.sqrt(leverage)) * fit.sd)

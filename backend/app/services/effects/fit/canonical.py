@@ -12,6 +12,7 @@ from app.schemas.study_effects_candidates import (
     EffectsStationarySurface,
 )
 from app.services.effects.fit.design import EffectsDesign, natural_value, planned_value
+from app.services.effects.fit.ols import EffectsOLS
 
 COORDINATE_TOLERANCE = 1e-9
 RIDGE_RELATIVE_TOLERANCE = 1e-9
@@ -29,6 +30,13 @@ def _coordinate(
             min(levels) - COORDINATE_TOLERANCE <= coded <= max(levels) + COORDINATE_TOLERANCE
         ),
     )
+
+
+def surface_coefficients(design: EffectsDesign, fit: EffectsOLS) -> np.ndarray:
+    """Avoid subtracting rounded category slopes when a flatter cell needs the low bits."""
+    if design.codes and design.categorical:
+        return np.array(fit.boundary.coefficients())
+    return fit.beta
 
 
 def quadratic_coefficients(
@@ -53,12 +61,25 @@ def quadratic_coefficients(
                 slope += [
                     coefficients[min(i, category), max(i, category)][column - 1] for i in numeric
                 ]
-        slopes.append(slope)
-    return quadratic, slopes
+        slopes.append(slope.astype(float))
+    return quadratic.astype(float), slopes
 
 
-def surface_scale(design: EffectsDesign, beta: np.ndarray) -> float:
-    """Return the largest magnitude among coefficients of terms with a numeric factor."""
+def curvature_scale(quadratic: np.ndarray, slopes: Sequence[np.ndarray]) -> float:
+    """Shared curvature is resolvable if even the flattest cell resolves it."""
+    return float(max(abs(quadratic).max(), min(abs(slope).max() for slope in slopes)))
+
+
+def surface_scale(
+    design: EffectsDesign, fit: EffectsOLS, cells: Sequence[tuple[str, ...]]
+) -> float:
+    """Normalize limit slacks by numeric coefficients after applying category offsets."""
+    beta = fit.beta
+    if design.categorical and any((i, i) in design.terms for i in design.codes):
+        beta = surface_coefficients(design, fit)
+        quadratic, slopes = quadratic_coefficients(design, beta, cells)
+        quadratic[np.triu_indices(len(quadratic), 1)] *= 2
+        return float(max(abs(quadratic).max(), np.abs(slopes).max()))
     columns = [
         column
         for index, term in enumerate(design.terms)
@@ -94,7 +115,7 @@ def canonical_analysis(
     quadratic, slopes = quadratic_coefficients(design, beta, cells)
     eigenvalues = np.linalg.eigvalsh(quadratic)
     classification: Literal["maximum", "minimum", "saddle", "ridge"]
-    if is_ridge(eigenvalues, scale=surface_scale(design, beta), floor=floor):
+    if is_ridge(eigenvalues, scale=curvature_scale(quadratic, slopes), floor=floor):
         classification = "ridge"
     elif eigenvalues[-1] < 0:
         classification = "maximum"

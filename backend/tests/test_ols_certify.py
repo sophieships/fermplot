@@ -3,8 +3,11 @@
 import numpy as np
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.services.effects.fit import EffectsOLS, Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit.equipment import check_equipment_setting
 from app.services.effects.fit.ols_certify import prediction_covariance_error_bound
+from app.services.effects.fit.optimum import search_optima
 from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 from tests.test_study_effects_reference import _fit, _fixture
 
@@ -54,7 +57,26 @@ def test_nearly_linked_factors_pass_rank_but_leave_quadratic_covariance_unresolv
         power=0.8,
     )
     assert isinstance(result, StudyEffects) and result.predictor is not None
-    assert prediction_covariance_error_bound(result.predictor.fit) is None
+    predictor = result.predictor
+    assert prediction_covariance_error_bound(predictor.fit) is None
+    box = check_equipment_setting(
+        predictor, [], {"A": "4", "B": "200000"}, half_widths={"A": "0", "B": "0.1"}
+    )
+    assert box["center"]["reason"] == "covariance_unresolved"
+    assert box["tolerance"]["status"] == "unresolved"
+    for unit in units:
+        assert predictor.predict(unit.levels)["support"]["status"] == "tested"
+    assert predictor.predict({"A": 0.0, "B": 0.1})["support"]["status"] == "hidden_extrapolation"
+    assert (
+        search_optima(
+            predictor.design,
+            predictor.fit,
+            predictor.settings,
+            model="full_quadratic",
+            objective=ResponseObjective.MAXIMIZE,
+        )
+        == {}
+    )
 
 
 def test_comparison_includes_diagonal_errors_smaller_than_one_binary64_step():
