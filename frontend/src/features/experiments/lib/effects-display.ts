@@ -11,6 +11,18 @@ import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 
+export const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
+  raw: 'Raw scale · arithmetic mean',
+  log: 'Log scale · geometric mean',
+};
+
+export const POINTWISE_COVERAGE =
+  'Pointwise coverage applies to prespecified settings. Confirm search winners independently.';
+
+export function predictionScale(scale: ResponseEffects['scale']) {
+  return `${SCALE_LABELS[scale]} · Bounds assume equal variance on this scale.`;
+}
+
 export const WITHHELD_TEXT: Record<WithheldReason, string> = {
   responses_not_current: 'Fit withheld',
   no_current_values: 'No values yet',

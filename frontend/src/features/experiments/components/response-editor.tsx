@@ -14,12 +14,12 @@ import type { RoleDiagnostic } from '../hooks/use-study-command';
 import { balanceDraft, changeBalanceMethod } from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
+import { SCALE_LABELS } from '../lib/effects-display';
 import {
   changedSpec,
   moveDraft,
   OBJECTIVE_LABELS,
   type ResponseDraft,
-  SCALE_LABELS,
 } from '../lib/response-drafts';
 import { changeScalarMethod, type MetricChoice } from '../lib/response-spec-drafts';
 import { BalanceSpecFields } from './balance-spec-fields';
@@ -193,6 +193,7 @@ export function ResponseEditor({
                     <Label htmlFor={`${id}-scale`}>Analysis scale</Label>
                     <select
                       id={`${id}-scale`}
+                      aria-describedby={`${id}-variance`}
                       className={designSelectClass}
                       value={draft.analysisScale}
                       disabled={Boolean(draft.original)}
@@ -208,6 +209,10 @@ export function ResponseEditor({
                         </option>
                       ))}
                     </select>
+                    <small id={`${id}-variance`} className="text-muted-foreground">
+                      Effects assumes equal variance on this scale. If spread grows with the mean,
+                      bounds can be too narrow.
+                    </small>
                   </div>
                   <label className="flex items-center gap-2 self-end text-sm">
                     <input

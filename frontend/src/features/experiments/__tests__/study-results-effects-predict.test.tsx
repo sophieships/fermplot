@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
-import type { EffectsPrediction } from '@/lib/api/endpoints/study-results';
+import type { EffectsFit, EffectsPrediction } from '@/lib/api/endpoints/study-results';
 import { EffectsPredict } from '../components/results-effects-predict';
 import StudyEffectsPanel from '../components/study-effects-panel';
 import { experiment } from './study-results-fixtures';
@@ -245,6 +245,13 @@ it('checks the edited settings against the objective and each limited response',
   const results = within(await form.findByRole('status'));
   expect(results.getByRole('heading', { name: 'Titer' })).toBeVisible();
   expect(results.getByRole('heading', { name: 'Acetate' })).toBeVisible();
+  expect(
+    results.getByText(/Raw scale · arithmetic mean .*equal variance on this scale/)
+  ).toBeVisible();
+  expect(
+    results.getByText(/Log scale · geometric mean .*equal variance on this scale/)
+  ).toBeVisible();
+  expect(results.getByText(/Pointwise coverage applies to prespecified settings/)).toBeVisible();
   expect(results.getByText(/Unknown.*6 to 8.4 g\/L/)).toBeVisible();
   expect(results.getAllByText('Run design point.')).toHaveLength(2);
   expect(
@@ -465,13 +472,26 @@ type PredictionChange = Partial<Pick<EffectsPrediction, 'limit' | 'blocks_differ
   prediction?: Partial<NonNullable<EffectsPrediction['prediction']>>;
 };
 
+it('qualifies the main-effects center mean even when fit checks raise no warning', async () => {
+  const results = await predicted(
+    { prediction: { coded: { Temperature: 0, IPTG: '0.5' } } },
+    { model: 'main_effects', warnings: [] }
+  );
+  expect(
+    results.getByText(/curvature can bias the center mean even without a warning/)
+  ).toBeVisible();
+  expect(results.getByText('95% confidence interval for the mean · 6.4 to 7.3 g/L')).toBeVisible();
+  expect(
+    results.getByText('95% prediction interval for one new run · 5.1 to 8.6 g/L')
+  ).toBeVisible();
+});
+
 async function predicted(
   { prediction: forecast, ...result }: PredictionChange,
-  residualSd = 0.2345208
+  changes: Partial<EffectsFit> = {}
 ) {
   const { effects, response, fit, prediction } = candidateEffects();
-  fit.candidates = [];
-  fit.residual_sd = residualSd;
+  Object.assign(fit, { candidates: [] }, changes);
   vi.stubGlobal(
     'fetch',
     vi.fn<typeof fetch>(async () =>
@@ -539,6 +559,6 @@ it.each([
     '2.0001 g/L (1.00003 times the residual SD)',
   ],
 ])('prints the block difference %j above a residual SD of %s', async (spread, sd, text) => {
-  const results = await predicted({ blocks_differ: spread }, sd);
+  const results = await predicted({ blocks_differ: spread }, { residual_sd: sd });
   expect(results.getByText(/^Blocks differ/)).toHaveTextContent(`Blocks differ by ${text}`);
 });

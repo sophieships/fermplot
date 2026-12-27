@@ -57,6 +57,7 @@ it('labels a failed limit and its one-sided bounds with the limited response’s
   expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
   await renderAt('/', <EffectsView effects={effects} />);
   const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
+  expect(section.getByText(/Confirm search winners independently/)).toBeVisible();
   expect(section.getByRole('row', { name: /Titer/ })).toHaveTextContent(
     '95% bounds for one new run'
   );
@@ -287,9 +288,7 @@ it('distinguishes a single held-out run from the fitted group averages and expla
   expect(section.getByText('Outside')).toBeVisible();
   expect(section.getByText('This check uses one run. The fit used 2 runs per unit.')).toBeVisible();
   expect(section.getByText('Unavailable')).toBeVisible();
-  expect(
-    section.getByText('A reading above or below a reporting limit could change the result.')
-  ).toBeVisible();
+  expect(section.getByText(/A censored reading may not be the final response/)).toBeVisible();
   expect(
     section.getByText('A zero or negative value prevents a log-scale comparison.')
   ).toBeVisible();
@@ -403,6 +402,10 @@ it('shows the confirmation interval for the current runs and the result of each 
   expect(section.getByRole('columnheader', { name: 'Limit ≥ 6.5 g/L' })).toBeVisible();
   expect(section.getByRole('row', { name: 'Confirmation A 6.5 g/L pass' })).toBeVisible();
   expect(section.getByRole('row', { name: 'Confirmation C Unknown unknown' })).toBeVisible();
+  expect(screen.getByText('1 fit withheld')).toBeVisible();
+  expect(
+    screen.getByText(/Confirmation limits across responses · 2 pass · 0 fail · 1 unknown/)
+  ).toBeVisible();
 });
 
 it('shows the confirmation estimate and support when the interval is unavailable', async () => {

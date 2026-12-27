@@ -12,7 +12,9 @@ import { humanizeCode } from '@/lib/status';
 import {
   comparisonWarning,
   fittedRunsPerUnit,
+  POINTWISE_COVERAGE,
   percent,
+  predictionScale,
   predictionTarget,
   type RunsPerUnit,
   settingFactors,
@@ -35,7 +37,8 @@ const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, stri
   prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
   no_current_values: 'No run has a current value.',
   non_positive_response: 'A zero or negative value prevents a log-scale comparison.',
-  censored_result: 'A reading above or below a reporting limit could change the result.',
+  censored_result:
+    'A censored reading may not be the final response. Its bound alone cannot settle the comparison.',
   execution_block_not_fitted: 'These runs do not identify a block used in the fit.',
 };
 
@@ -206,9 +209,14 @@ function Candidates({ fit, response, onCheck, sizes }: CandidateProps & { sizes:
       <h4 id={heading} className="font-medium">
         Candidate for confirmation
       </h4>
-      {refusal && (
-        <p className="text-muted-foreground">{searchMessage(refusal, predictionTarget(sizes))}</p>
-      )}
+      {/* eslint-disable-next-line fermplot/no-helper-text -- Prevent a bound error after selecting a candidate. */}
+      <p className="text-muted-foreground">
+        {candidates.length > 0 &&
+          `${response.label} · ${predictionScale(fit.scale)} ${POINTWISE_COVERAGE}`}
+        {refusal && (
+          <span className="block">{searchMessage(refusal, predictionTarget(sizes))}</span>
+        )}
+      </p>
       {!!candidates.length && continuous && (
         <p>
           Recheck rounded settings before running. Rounding can change support or limit verdicts.
@@ -356,7 +364,7 @@ function ConfirmationGroup({
         </div>
         <div>
           <dt className="text-muted-foreground text-xs">
-            {fit.scale === 'log' ? 'Geometric mean' : 'Mean'}
+            {fit.scale === 'log' ? 'Geometric mean' : 'Arithmetic mean'}
           </dt>
           <dd className="font-mono tabular-nums">
             {group.mean === null ? 'Unknown' : format(group.mean, unit)}

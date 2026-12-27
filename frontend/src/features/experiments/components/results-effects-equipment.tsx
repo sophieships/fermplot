@@ -12,6 +12,8 @@ import { compareDecimal } from '@/lib/compare-decimal';
 import { formatMeasurement } from '@/lib/format-measurement';
 import {
   fittedRunsPerUnit,
+  POINTWISE_COVERAGE,
+  predictionScale,
   predictionTarget,
   settingFactors,
   unitSizeText,
@@ -201,6 +203,10 @@ export function EquipmentResults({
         {sizes && sizes[1] > 1 && ` · Fit uses ${unitSizeText(sizes)}`}
         {grid && ` · ${grid.evaluated_points} of ${grid.total_points} settings checked`}
       </h5>
+      {/* eslint-disable-next-line fermplot/no-helper-text -- Prevent a bound error when using a grid winner. */}
+      <p className="text-muted-foreground text-xs">
+        {predictionScale(fit.scale)} {grid && check && POINTWISE_COVERAGE}
+      </p>
       {labels.length ? (
         labels.map(([id, label]) => (
           <p key={id}>

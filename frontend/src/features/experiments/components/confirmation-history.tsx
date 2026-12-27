@@ -20,7 +20,12 @@ import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { modelSelectionLabel } from '../lib/analysis-plan-display';
 import { plannedUnitLabel } from '../lib/design-utils';
-import { percent, predictionTarget, singleRunWarning } from '../lib/effects-display';
+import {
+  percent,
+  predictionScale,
+  predictionTarget,
+  singleRunWarning,
+} from '../lib/effects-display';
 import { predictionComparisons } from '../lib/printed-comparisons';
 import { DesignUnavailable } from './design-controls';
 import { boundsText, limitText, outsideSupport } from './results-effects-candidate';
@@ -122,7 +127,7 @@ export function PredictionFacts({
           {review.model_version} · Plan revision {review.analysis_plan_revision}
         </p>
         <p>
-          {modelSelectionLabel(review, names)} · {review.scale === 'log' ? 'Log' : 'Raw'} scale
+          {modelSelectionLabel(review, names)} · {predictionScale(review.scale)}
         </p>
         <p className="text-muted-foreground">
           Response version {review.spec_version} · Convention {review.convention_version}

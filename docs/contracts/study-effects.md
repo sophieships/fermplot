@@ -481,6 +481,25 @@ With log readings (1, 1) and (1, 1.1), the upper endpoint is reported as 1.20539
 
 A prediction requires finite binary64 estimates, interval endpoints and leverages. For both exact and floating-point fits on the log scale, each estimate and endpoint must be positive after exponentiation and rounding to binary64. Treat underflow to zero like overflow. Keep positive subnormals and raw-scale zeros. The fitted grid needs only the estimate and leaves it blank when unrepresentable.
 
+### Interpreting predictions
+
+Choose the scale before inspecting results. A raw fit estimates an arithmetic mean.
+A log fit estimates a geometric mean after back-transformation. The bounds assume
+equal error variance on the chosen scale. If spread grows with the mean, the
+raw bounds can be too narrow at high responses.
+
+Show the confidence interval for the mean beside the prediction interval for
+one new unit when available. Both are pointwise at a prespecified setting.
+Selecting a winner by searching the fitted response can reduce coverage, even
+at tested settings. Checking a rounded candidate still uses the training data.
+Keep search results separate from observations on independent confirmation runs.
+
+At the center of the fitted numeric factors, a main-effects model can miss
+curvature and bias the mean. An absent warning for curvature or lack of fit
+does not establish adequacy. See the [paired calibration cases](effects-calibration.md#operating-characteristics-under-departures-from-the-model).
+
+### Prediction and confirmation rules
+
 - **Canonical analysis:** for fitted full quadratics with `≥ 2` numeric factors, eigenvalues of the symmetric second-order matrix `B` classify the stationary point solving `2 B x = −b` as `maximum`, `minimum`, `saddle`, or `ridge`. Rank deficiency uses relative tolerance `10⁻⁹` or the centered response tolerance, following [NIST/SEMATECH Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm) and Golub & Van Loan, 4th ed., section 5.4.1.
 - **Supported region and prediction intervals:** for setting row `x` with leverage `h = x (XᵀX)⁻¹ xᵀ`, confidence intervals use `s √h`, two-sided prediction intervals for `m` new units use `s √(h + 1/m)`, and one-sided bounds use `s √(h + 1)`. Intervals follow Montgomery, Peck, and Vining, chapter 3. A setting is **supported** when inside fitted numeric ranges, present in fitted categorical combinations, and satisfying `h ≤ h_max (1 + 10⁻⁹)` (hidden extrapolation otherwise).
 - **Prediction unit.** Each future unit must resemble the units that supplied the residual variation across all fitted blocks for that response. The `runs` field counts predicted independent units. A fit that includes averages does not establish the stated coverage for an individual run.
@@ -513,6 +532,7 @@ A prediction requires finite binary64 estimates, interval endpoints and leverage
   - Only current numeric results, including zero, count toward the observed mean. The API reports the contributing run count in `m` and the independent unit count in `units`. Effects compares the observed mean with the prediction interval for that many independent units.
   - On the log scale, a single positive observation or identical positive readings keep their recorded value. A zero or negative reading leaves the mean and comparison unavailable. When a forecast is available, the group keeps its interval and reports `non_positive_response`. Per-run limit checks still use the observed values.
   - The [censoring gate](#experimental-units-and-inputs) applies to each current result. A result that censoring can change is unresolved, even without any numeric reading. Its run stays in the evidence with no value and an `unknown` limit verdict. Its group keeps the point prediction and the other runs' inclusive limit verdicts, but has no mean, interval or comparison (`censored_result`). `m` leaves out the unresolved run and `units` leaves out its whole unit. For example, a peak known only as above 12 beside an independent peak of 4 gives `m = 1`, `units = 1` and no mean.
+  - Counts and extreme censoring limits describe selected readings. They do not establish the time or identity of the final observation required by `last:v1`. Keep the verdict unknown even for a single such reading. Show withheld fits alongside counts of pass, fail and unknown per-run limit checks across the loaded responses, including responses hidden by the display filter.
   - An unrepresentable forecast gives `prediction_out_of_bounds`. Keep any available observed mean and per-run limit checks. If only an interval endpoint is unrepresentable, keep the point prediction and omit the interval and comparison.
   - If no run contributes in an otherwise valid group, Effects reports the block's point prediction and `no_current_values` without an interval or verdict.
   - When both the interval and the mean are available, `observed_runs_per_unit` reports the minimum and maximum number of contributing runs among nonempty confirmation units. A pair and a single run give `[1, 2]`. Show a warning beside the verdict when the fitted and observed unit sizes differ or either varies, even if the two ranges match. These counts leave the interval and verdict unchanged.
