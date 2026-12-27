@@ -156,8 +156,10 @@ Publication requires `Idempotency-Key`, board `If-Match`, exact match to all cur
 
 - all pinned artifacts are unarchived, at head definition, and non-empty (`timeseries` has points, `kpi` has eligible results);
 - every narrative citation resolves to the exact pinned materialization on the board (`409 publication_citation_unresolved`);
-- aggregate budgets hold (`≤ 24` chart panels, `≤ 96,000` retained points, `≤ 16 MiB` frozen payload; `413 publication_too_large`);
+- aggregate budgets hold (`≤ 24` chart panels, `≤ 96,000` retained points, `≤ 16 MiB` frozen payload, `≤ 1,024` distinct source pins; `413 publication_too_large`);
 - all items agree on consumed revisions and metric catalog scopes (`409 publication_items_incoherent`) and are fresh (`409 publication_inputs_changed`);
 - all source pins carry verified digests (`409 publication_source_unverified` otherwise).
+
+A response table contributes the original uploads from its pinned input manifests to the edition’s source list. A table published alone keeps the same upload IDs and SHA-256 digests as one published alongside a chart or KPI.
 
 Reads (`GET /api/report-publications/{id}`) return the frozen `PublicationManifest` (verified against `manifest_hash`, ETag `"report_publication:<id>:1"`) alongside a separate live `source_status` (`current`, `newer`, `unavailable`) without altering the edition.

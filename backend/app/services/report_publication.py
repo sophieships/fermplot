@@ -57,6 +57,7 @@ from app.schemas.report_publication import (
     PAYLOAD_BYTES_MAX,
     PUBLICATION_RENDERER_PROFILE,
     REQUIRED_ACKNOWLEDGEMENTS,
+    SOURCE_PIN_LIMIT,
     Acknowledgement,
     ConditionPin,
     ContextPin,
@@ -401,7 +402,10 @@ def _evidence(
                 experiments[edge.experiment_id] = edge.context_revision
             if edge.spec_version_id is not None:
                 spec_versions.add(edge.spec_version_id)
-            if isinstance(item.payload, EffectsPayload) and edge.scientific_input_manifest_id:
+            if (
+                isinstance(item.payload, (ResponseTablePayload, EffectsPayload))
+                and edge.scientific_input_manifest_id
+            ):
                 scalar_manifests.add(edge.scientific_input_manifest_id)
             if edge.data_source_id is not None:
                 sources[edge.data_source_id] = edge.source_sha256
@@ -431,6 +435,8 @@ def _evidence(
             )
         ):
             sources[data_source_id] = sha256
+    if len(sources) > SOURCE_PIN_LIMIT:
+        raise PublicationRefused(413, "publication_too_large", budget="sources", used=len(sources))
     source_pins = []
     unverified = []
     for source in sorted(sources, key=str):

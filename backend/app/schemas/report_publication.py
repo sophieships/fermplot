@@ -33,6 +33,7 @@ from app.schemas.publication_layout import PublicationLayout
 from app.schemas.scientific_queries import QueryRevision
 
 PUBLICATION_RENDERER_PROFILE = "publication-v1"
+SOURCE_PIN_LIMIT = 1024
 PAYLOAD_BYTES_MAX = 16 * 1024 * 1024
 CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -143,7 +144,7 @@ class SpecPin(Closed):
 
 
 class SourcePin(Closed):
-    """One retained source a series or KPI was read from, by safe identity and digest."""
+    """One original upload behind published evidence, by safe identity and digest."""
 
     data_source_id: UUID
     source_sha256: Digest
@@ -158,7 +159,7 @@ class PublicationEvidence(Closed):
     experiments: list[ContextPin] = Field(max_length=12)
     conditions: list[ConditionPin] = Field(max_length=512)
     specs: list[SpecPin] = Field(max_length=12)
-    sources: list[SourcePin] = Field(max_length=1024)
+    sources: list[SourcePin] = Field(max_length=SOURCE_PIN_LIMIT)
 
     @model_validator(mode="after")
     def _identities_are_unique(self) -> "PublicationEvidence":
