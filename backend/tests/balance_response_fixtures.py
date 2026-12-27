@@ -1,6 +1,6 @@
 """Author and prepare balance responses in API tests."""
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Species, SpeciesPart
 from app.services.balance.retained import prepare_retained_balance
-from app.services.retained_reservation import ScalarReservation
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.response_fixtures import (
     _etag,
@@ -18,7 +17,7 @@ from tests.response_fixtures import (
     publish_claimed_response,
 )
 from tests.retained_balance_fixtures import _declare_probe, _online, _probe, _upload
-from tests.retained_execution_fixtures import SyntheticAttemptGuard
+from tests.retained_execution_fixtures import SyntheticAttemptGuard, claimed_reservation
 from tests.unit_resolution_support import keyed
 
 ORIGIN = "2026-01-01T00:00:00Z"
@@ -63,7 +62,7 @@ def _prepare_version(lab, version, plan):
         fixture.actor,
         lab.run,
         version,
-        ScalarReservation(uuid4(), uuid4(), 8 * 1024**2),
+        claimed_reservation(fixture.engine, fixture.actor),
         SyntheticAttemptGuard(),
         catalogue_plan=plan,
         storage_root=fixture.root,

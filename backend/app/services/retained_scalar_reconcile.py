@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.clock import transaction_now
@@ -65,7 +66,7 @@ def _row_less_chunks(db: Session, storage_root: Path, workspace_id: UUID) -> Row
 
 
 def _plan_scalar_reconciliation(
-    db: Session,
+    job: Job | None,
     reservation: ScientificStorageReservation,
     row_less: RowLess,
     cutoff: datetime,
@@ -81,17 +82,47 @@ def _plan_scalar_reconciliation(
     row-less file in the workspace's tree is an interrupted install's, and the
     reservation is released only after all of them are removed.
     """
-    job = db.get(Job, reservation.request_id)
     if job is None or job.workspace_id != reservation.workspace_id or job.kind != RESPONSE_JOB_KIND:
         return "needs_operator", "attempt_missing"
     if job.lease_token == reservation.attempt_id:
         return "needs_operator", "attempt_unreleased"
+    if job.backend_pid is not None:
+        return "needs_operator", "backend_unconfirmed"
     released_by = job.finished_at or job.claimed_at or job.run_after
     if released_by >= cutoff:
         return "needs_operator", "attempt_recently_released"
     if row_less is None or len(row_less) > MAX_LEFTOVERS:
         return "needs_operator", "writer_files_present"
     return "abandoned", None
+
+
+def _stale_reservations(
+    bind: Engine, cutoff: datetime
+) -> Iterator[tuple[ScientificStorageReservation, Job | None]]:
+    reservation = ScientificStorageReservation
+    query = (
+        select(reservation, Job)
+        .outerjoin(Job, Job.id == reservation.request_id)
+        .where(
+            reservation.purpose == "scalar",
+            reservation.state == "active",
+            reservation.created_at < cutoff,
+        )
+        .order_by(reservation.created_at, reservation.id)
+        .limit(SCALAR_RECONCILE_BATCH)
+    )
+    page = query
+    while True:
+        with Session(bind) as db:
+            rows = db.execute(page).all()
+        for item, job in rows:
+            yield item, job
+        if len(rows) < SCALAR_RECONCILE_BATCH:
+            return
+        last = rows[-1][0]
+        page = query.where(
+            tuple_(reservation.created_at, reservation.id) > (last.created_at, last.id)
+        )
 
 
 def reconcile_scalar_reservations(
@@ -108,32 +139,16 @@ def reconcile_scalar_reservations(
     """
     with Session(bind) as db:
         cutoff = transaction_now(db) - older_than
-        reservations = db.scalars(
-            select(ScientificStorageReservation)
-            .where(
-                ScientificStorageReservation.purpose == "scalar",
-                ScientificStorageReservation.state == "active",
-                ScientificStorageReservation.created_at < cutoff,
-            )
-            .order_by(ScientificStorageReservation.created_at)
-            .limit(SCALAR_RECONCILE_BATCH)
-        ).all()
-        trees: dict[UUID, RowLess] = {}
-        planned = []
-        for reservation in reservations:
-            if reservation.workspace_id not in trees:
-                trees[reservation.workspace_id] = _row_less_chunks(
-                    db, storage_root, reservation.workspace_id
-                )
-            row_less = trees[reservation.workspace_id]
-            planned.append(
-                (reservation, *_plan_scalar_reconciliation(db, reservation, row_less, cutoff))
-            )
-    unremoved = {workspace_id: tree or () for workspace_id, tree in trees.items()}
+    trees: dict[UUID, RowLess] = {}
     results = []
-    for reservation, outcome, reason in planned:
+    for reservation, job in _stale_reservations(bind, cutoff):
         workspace_id = reservation.workspace_id
-        leftovers = unremoved[workspace_id] if outcome == "abandoned" else ()
+        if workspace_id not in trees:
+            with Session(bind) as db:
+                trees[workspace_id] = _row_less_chunks(db, storage_root, workspace_id)
+        tree = trees[workspace_id]
+        outcome, reason = _plan_scalar_reconciliation(job, reservation, tree, cutoff)
+        leftovers = tree or () if outcome == "abandoned" else ()
         if apply and outcome == "abandoned":
             try:
                 if leftovers:
@@ -145,14 +160,14 @@ def reconcile_scalar_reservations(
                             db, storage_root=storage_root, paths=leftovers
                         ),
                     )
-                unremoved[workspace_id] = ()
+                trees[workspace_id] = ()
                 release_scientific_reserve(
                     bind, workspace_id, reservation.id, storage_root=storage_root
                 )
             except RetainedStorageError as exc:
                 outcome, reason = "needs_operator", exc.code
         elif outcome == "abandoned":
-            unremoved[workspace_id] = ()
+            trees[workspace_id] = ()
         results.append(
             ReservationReconciliation.of(
                 "scalar", reservation, outcome, reason, leftovers, storage_root

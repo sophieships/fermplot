@@ -12,7 +12,9 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.endpoints import response_preview
 from app.core.attempt_policies import FAMILY_POLICIES
+from app.kernel.refusals import Refusal
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
@@ -451,6 +453,18 @@ def test_the_database_stores_a_payload_only_while_the_job_runs(previewable):
         with pytest.raises(IntegrityError, match="while its job runs"):
             db.execute(_STORE_PAYLOAD, {"payload": "{}", "id": job_id})
         db.rollback()
+
+
+@pytest.mark.integration
+def test_late_release_discards_the_prepared_preview(previewable, tmp_path):
+    (job_id,) = _admit(previewable)
+    _consume(previewable, tmp_path)
+    assert _only_preview(previewable.engine).payload is not None
+    with Session(previewable.engine) as db, pytest.raises(Refusal) as refused:
+        response_preview._release(db, previewable.actor, job_id, monotonic() - 1)
+    assert refused.value.detail == {"code": "preview_deadline_exceeded"}
+    preview = _only_preview(previewable.engine)
+    assert preview.payload is None and preview.payload_bytes is None
 
 
 @pytest.mark.integration

@@ -25,6 +25,7 @@ from app.core.digests import sha256_hex
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     DataSource,
+    Job,
     RetainedStorageCapacity,
     ScientificStorageBudget,
     ScientificStorageReservation,
@@ -244,6 +245,18 @@ def reserve_scientific_storage(
         )
         if capacity is None or budget is None:
             raise RetainedStorageError("retained_capacity_unconfigured")
+        # Publication takes the accounting locks before the job lock.
+        leased = db.scalar(
+            select(Job.id)
+            .where(
+                Job.id == request_id,
+                Job.workspace_id == workspace_id,
+                Job.lease_token == attempt_id,
+            )
+            .with_for_update(key_share=True)
+        )
+        if leased is None:
+            raise RetainedStorageError("lease_lost")
         previous = db.scalar(
             select(ScientificStorageReservation.id).where(
                 ScientificStorageReservation.workspace_id == workspace_id,

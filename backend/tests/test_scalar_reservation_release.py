@@ -4,7 +4,7 @@ import json
 import os
 import sys
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db import retained_reconcile as reconcile_cli
 from app.models.domain import (
+    Job,
     RetainedStorageCapacity,
     ScientificBlob,
     ScientificStorageBudget,
@@ -20,7 +21,8 @@ from app.models.domain import (
 from app.services import retained_input_files
 from app.services.retained_scalar_reconcile import reconcile_scalar_reservations
 from app.services.retained_storage import RetainedStorageError, reserve_scientific_storage
-from app.workers import response_control
+from app.workers import job_backends, job_queue, response_control
+from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import claim_response, release_claim, run_claimed
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit, _execute
@@ -187,25 +189,84 @@ def test_the_reconciler_keeps_the_charge_of_a_claim_that_was_never_released(
     assert _ledger(fixture) == leaked
 
 
-@pytest.mark.integration
-def test_the_reconciler_keeps_the_charge_of_a_reservation_that_names_no_job(history_fixture):
-    fixture = history_fixture
-    before = _ledger(fixture)
-    reserve_scientific_storage(
+def _reserve(fixture, claim):
+    return reserve_scientific_storage(
         fixture.engine,
         fixture.actor,
-        request_id=uuid4(),
-        attempt_id=uuid4(),
-        max_bytes=8 * 1024**2,
+        request_id=claim.job_id,
+        attempt_id=claim.token,
+        max_bytes=8192,
         storage_root=fixture.root,
     )
-    leaked = _ledger(fixture)
-    assert leaked != before
 
+
+@pytest.mark.integration
+def test_reaped_claim_cannot_charge_the_successors_allowance(history_fixture, backdate_attempt):
+    fixture = history_fixture
+    _admit(fixture)
+    stale = claim_response(fixture.engine)
+    backdate_attempt(Job, stale.job_id, timedelta(minutes=5))
+    assert job_queue.transact(fixture.engine, job_queue.reap) == 1
+    successor = claim_response(fixture.engine)
+    assert successor.job_id == stale.job_id
+    before = _ledger(fixture)
+    with pytest.raises(RetainedStorageError, match="lease_lost"):
+        _reserve(fixture, stale)
+    assert _ledger(fixture) == before
+    _reserve(fixture, successor)
+    assert _reservation(fixture, successor)[1:] == ("active", 0)
+
+
+@pytest.mark.integration
+def test_terminal_job_with_unconfirmed_backend_keeps_its_charge(history_fixture):
+    fixture = history_fixture
+    _admit(fixture)
+    claim = claim_response(fixture.engine)
+    _reserve(fixture, claim)
+    with fixture.engine.connect() as backend:
+        assert job_queue.transact(
+            fixture.engine,
+            lambda db: job_backends.register_backend(db, claim, backend, "fermplot-response:test"),
+        )
+        assert (
+            release_claim(fixture.engine, claim, "internal_error", backend_confirmed=False)
+            == "failed"
+        )
+        charged = _ledger(fixture)
+        assert _reasons(_reconcile_now(fixture)) == [("needs_operator", "backend_unconfirmed")]
+        assert _ledger(fixture) == charged
+
+
+@pytest.mark.integration
+def test_reconciliation_passes_a_full_page_of_missing_jobs_with_tied_timestamps(history_fixture):
+    fixture = history_fixture
+    _admit(fixture)
+    claim = claim_response(fixture.engine)
+    orphan = _reserve(fixture, claim)
+    assert release_claim(fixture.engine, claim, "internal_error") == "failed"
+    with Session(fixture.engine) as db, db.begin():
+        created = db.get_one(ScientificStorageReservation, orphan).created_at
+        db.add_all(
+            ScientificStorageReservation(
+                id=UUID(int=index),
+                workspace_id=claim.workspace_id,
+                request_id=uuid4(),
+                attempt_id=uuid4(),
+                purpose="scalar",
+                byte_ceiling=1,
+                remaining_bytes=1,
+                created_at=created,
+            )
+            for index in range(1000)
+        )
+        db.get_one(RetainedStorageCapacity, 1).reserved_bytes += 1000
+        db.get_one(ScientificStorageBudget, claim.workspace_id).reserved_bytes += 1000
+
+    charged = _ledger(fixture)
     results = _reconcile_now(fixture)
-
-    assert _reasons(results) == [("needs_operator", "attempt_missing")]
-    assert _ledger(fixture) == leaked
+    assert _reasons(results[:-1]) == [("needs_operator", "attempt_missing")] * 1000
+    assert (results[-1].reservation_id, results[-1].outcome) == (orphan, "abandoned")
+    assert _ledger(fixture) == (charged[0] - 8192, charged[1] - 8192, charged[2])
 
 
 @pytest.mark.integration
