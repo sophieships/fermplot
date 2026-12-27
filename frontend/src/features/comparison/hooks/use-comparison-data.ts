@@ -43,6 +43,7 @@ export interface ComparisonRequestParams {
   atTimes?: RunComparisonRequest['at_times'];
   alignment: CompareAlignment;
   group?: ComparisonGroup;
+  showMembers?: boolean;
   occurrence?: EventOccurrence;
   showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
@@ -88,6 +89,9 @@ export function useComparisonData(
     showInvalidated = false,
   } = params;
   const snapshotKey = snapshot?.fingerprint;
+  const includeMembers =
+    group === 'treatment' &&
+    (params.runIds.length <= MAX_COMPARISON_RUNS || !!params.showMembers || !!snapshot);
 
   useEffect(() => {
     pendingSnapshotRef.current = snapshot;
@@ -153,7 +157,6 @@ export function useComparisonData(
         : await discover();
       if (superseded()) return;
 
-      const includeMembers = group === 'treatment' && runIds.length <= MAX_COMPARISON_RUNS;
       const fetchFor = (mode: CompareAlignment, include_members = includeMembers) =>
         runsAPI.compare(
           {
@@ -246,6 +249,7 @@ export function useComparisonData(
     metricKey,
     alignment,
     group,
+    includeMembers,
     occurrence,
     enabled,
     scopeKey,

@@ -13,6 +13,7 @@ import {
 } from '@/components/charts/metric-panel-boundary';
 import {
   type MetricPanelEventBand,
+  type MetricPanelInput,
   metricPanelLogOmissions,
   panelEventMarkers,
   panelGutterPx,
@@ -35,6 +36,7 @@ import { countLabel, pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
 import type { ComparisonGroup } from '@/lib/validation/runs.schema';
+import { treatmentChartSeries } from '../lib/treatment-chart';
 
 // Container query, not viewport. The stop is under the design's 920px content width
 // because the container is measured before the grid's own gutter comes out of it.
@@ -135,16 +137,29 @@ export function CohortPanelGrid({
     () => linearCharts.map((chart) => ({ ...chart, yScale: 'log' as YAxisScale })),
     [linearCharts]
   );
+  const extraSeries = useMemo(
+    () =>
+      panels.map((panel) =>
+        panel.treatment
+          ? ({ theme, series }: MetricPanelInput) =>
+              treatmentChartSeries(panel, theme, (_, index) => series?.[index].dimmed)
+          : undefined
+      ),
+    [panels]
+  );
   // A log axis cannot draw a value at or below zero, so such a panel stays linear.
   const logUnavailableReasons = useMemo(
     () =>
-      linearCharts.map((chart) => {
+      linearCharts.map((chart, index) => {
+        if (panels[index].treatment && chart.yDomain && chart.yDomain[0] <= 0) {
+          return 'Log needs all means, spread limits and visible run values above 0.';
+        }
         const { omitted } = metricPanelLogOmissions(chart);
         return omitted === 0
           ? null
           : `Log needs values above 0; ${formatCount(omitted)} ${pluralize(omitted, 'point')} ${pluralize(omitted, 'is', 'are')} 0 or below.`;
       }),
-    [linearCharts]
+    [linearCharts, panels]
   );
   const scales: YAxisScale[] = panels.map((panel, index) =>
     logCodes.has(panel.code) && logUnavailableReasons[index] === null ? 'log' : 'linear'
@@ -249,6 +264,7 @@ export function CohortPanelGrid({
                   <MetricPanel
                     groupId={`${groupId}-${panel.coordinateKey}`}
                     chart={charts[index]}
+                    extraSeries={extraSeries[index]}
                     gutterPx={groupGutterPx(panel.coordinateKey)}
                     dimmedSeriesKeys={dimmedSeriesKeys}
                     showSlotSwatch={false}
@@ -261,7 +277,7 @@ export function CohortPanelGrid({
                         </span>
                       )
                     }
-                    plotLabel={`${panel.name}: ${panel.series.length} independent series in ${countLabel(runCount, member)} against ${panel.coordinateLabel}`}
+                    plotLabel={`${panel.name}: ${panel.treatment ? 'Run means for' : `${panel.series.length} independent series in`} ${countLabel(runCount, member)} against ${panel.coordinateLabel}`}
                     footnote={footnote}
                     cursorHours={
                       hovered?.coordinateKey === panel.coordinateKey ? cursorHours : null

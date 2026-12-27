@@ -29,6 +29,7 @@ export function CompareCohortStrip({
     return (
       <TreatmentStrip
         treatments={treatments}
+        spread={params.spread}
         runCount={cohort.length}
         viewMode={params.viewMode}
         slotColor={slotColor}

@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { seriesOf } from '@/__tests__/chart-series';
 import { createReceipt } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { derivedGas, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
@@ -141,32 +141,47 @@ describe('Compare derived gas series', () => {
 });
 
 describe('Compare treatment mean lines', () => {
+  function plotted() {
+    const option = charted.options.at(-1) as {
+      series: (CustomSeriesOption | LineSeriesOption | ScatterSeriesOption)[];
+    };
+    return {
+      means: option.series.filter((entry) => entry.type === 'line' && !entry.silent),
+      bands: option.series.filter((entry) => entry.type === 'custom'),
+      members: option.series.filter(
+        (entry): entry is LineSeriesOption => entry.type === 'line' && !!entry.silent
+      ),
+    };
+  }
+
   afterEach(() => vi.unstubAllGlobals());
 
-  it('draws four mean lines for FP-510, each with three runs', async () => {
+  it('draws four means with SD bands and four summary rows for FP-510', async () => {
     const { search } = mockTreatments([3, 3, 3, 3]);
     await renderView(<CompareView />, search);
     const strip = await screen.findByTestId('treatment-strip');
     expect(within(strip).getAllByText('n = 3')).toHaveLength(4);
-    expect(
-      charted.options
-        .map((option) => option as { series?: unknown })
-        .some(
-          (option) =>
-            seriesOf(option, { internal: false }).filter(
-              ({ type, name }) => type === 'line' && String(name).startsWith('Setpoint ')
-            ).length === 4
-        )
-    ).toBe(true);
+    expect(strip).toHaveTextContent('Run mean ± 1 SD');
+    await screen.findByTestId('echarts');
+    expect(plotted().means).toHaveLength(4);
+    expect(plotted().bands).toHaveLength(4);
+    expect(plotted().bands[0].data).toContainEqual([12, 4.6, 5.4]);
+    const summary = await screen.findByRole('region', { name: 'Treatment summary' });
+    expect(within(summary).getAllByRole('row', { name: /Setpoint \d 3/ })).toHaveLength(4);
     expect(runsAPI.compare).toHaveBeenCalledWith(
       expect.objectContaining({ group_by: 'treatment', max_points_per_series: 300 }),
       expect.anything()
     );
   });
 
-  it('discovers metrics in batches for 28 runs and compares the whole cohort as nine treatments', async () => {
+  it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
     session.role = 'technician';
-    const { search } = mockTreatments([4, 4, 4, 4, 4, 2, 2, 2, 2]);
+    const { grouped, search } = mockTreatments([4, 4, 4, 4, 4, 2, 2, 2, 2]);
+    grouped.series = grouped.runs.map(({ id }) =>
+      series(id, {
+        descriptor: { ...series(id).descriptor, metric_id: RUN_A, unit_id: null },
+      })
+    );
     await renderView(<CompareView />, search);
     expect(
       within(await screen.findByTestId('treatment-strip')).getAllByTestId('cohort-chip')
@@ -179,6 +194,16 @@ describe('Compare treatment mean lines', () => {
     ).toEqual([12, 12, 4]);
     expect(requests.at(-1)).toMatchObject({ group_by: 'treatment' });
     expect(requests.at(-1)?.run_ids).toHaveLength(28);
+    expect(requests.at(-1)?.include_members).toBeFalsy();
+    expect(plotted().means).toHaveLength(9);
+    expect(plotted().bands).toHaveLength(9);
+    expect(plotted().members).toHaveLength(0);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Individual runs' }));
+    await waitFor(() => expect(plotted().members).toHaveLength(28));
+    expect(runsAPI.compare).toHaveBeenLastCalledWith(
+      expect.objectContaining({ group_by: 'treatment', include_members: true }),
+      expect.anything()
+    );
     const perRun = screen.getByRole('radio', { name: 'Per run' });
     expect(perRun).toBeDisabled();
     expect(perRun).toHaveAccessibleDescription('Per run and Clock time accept up to 12 runs.');
@@ -206,6 +231,62 @@ describe('Compare treatment mean lines', () => {
     expect(await screen.findByText(/Treatment grouping is not saved/)).toBeVisible();
   });
 
+  it.each(['grid', 'overlay'])(
+    'switches %s bands and toggles only contributing assay runs',
+    async (view) => {
+      const { grouped, search } = mockTreatments([4], { withAssay: true });
+      const line = grouped.treatment_series!.find(({ panel_id }) => panel_id === 'glucose')!;
+      line.min[0] = 3.64;
+      line.max[0] = 4.36;
+      grouped.assay_series = grouped.runs.map(({ id }) => {
+        const assay = assaySeries(id);
+        return {
+          ...assay,
+          variable_name: 'glucose',
+          descriptor: { ...assay.descriptor, metric_id: RUN_B, unit_id: null },
+        };
+      });
+      const wrongMethod = grouped.assay_series[0];
+      grouped.assay_series.push({
+        ...wrongMethod,
+        descriptor: { ...wrongMethod.descriptor, method: 'other' },
+      });
+      await renderView(
+        <CompareView />,
+        `${search.split('&metrics=')[0]}&metrics=glucose&view=${view}`
+      );
+      await screen.findByTestId('echarts');
+      expect(plotted().bands[0].data).toContainEqual([0, expect.closeTo(3.7), 4.5]);
+      await userEvent.click(screen.getByRole('radio', { name: '95% CI' }));
+      await screen.findByText('Run mean · 95% CI across runs');
+      expect(plotted().bands[0].data).toContainEqual([
+        0,
+        expect.closeTo(3.106, 3),
+        expect.closeTo(5.094, 3),
+      ]);
+      await userEvent.click(screen.getByRole('radio', { name: 'Range' }));
+      await screen.findByText('Run mean · Range of runs');
+      expect(plotted().bands[0].data).toContainEqual([0, 3.64, 4.36]);
+      const toggle = screen.getByRole('checkbox', { name: 'Individual runs' });
+      expect(toggle).not.toBeChecked();
+      expect(plotted().members).toHaveLength(0);
+      await userEvent.click(toggle);
+      expect(plotted().members).toHaveLength(3);
+      expect(plotted().means).toHaveLength(1);
+      expect(plotted().members[0]).toMatchObject({
+        data: [
+          [0, 2],
+          [24, 6],
+        ],
+        lineStyle: { width: 1 },
+      });
+      expect(plotted().members[0].lineStyle?.opacity).toBeLessThan(0.5);
+      await userEvent.click(toggle);
+      expect(plotted().members).toHaveLength(0);
+      expect(plotted().bands).toHaveLength(1);
+    }
+  );
+
   it('labels a one-run treatment and refuses a shortened mean column', async () => {
     const { grouped, search } = mockTreatments([1]);
     const [line] = grouped.treatment_series ?? [];
@@ -214,10 +295,12 @@ describe('Compare treatment mean lines', () => {
     ).toThrow('mean must contain 2 points');
     await renderView(<CompareView />, search);
     expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
+    expect(plotted().means).toHaveLength(1);
+    expect(plotted().bands).toHaveLength(0);
   });
 
   it.each([
-    ['grid', 'Glucose', /independent series in 1 treatment/],
+    ['grid', 'Glucose', /Run means for 1 treatment/],
     ['overlay', 'Overlay — one axis group', /metrics for 1 treatment/],
   ])('names treatments in the %s panel count and plot label', async (view, heading, label) => {
     const { search } = mockTreatments([3, 1], { withAssay: true });
@@ -285,8 +368,10 @@ describe('Compare treatment mean lines', () => {
     );
     fireEvent.mouseMove(overlay, { clientX: 60, clientY: 120 });
     const card = within(await screen.findByTestId('metric-hover-card'));
-    expect(card.getByText('n = 2')).toBeVisible();
-    expect(card.getByText('n = 3')).toBeVisible();
+    expect(card.getByText(/mean ± 1 SD, n = 2 runs/)).toBeVisible();
+    expect(card.getByText(/mean ± 1 SD, n = 3 runs/)).toBeVisible();
+    expect(card.getByText('n = 1 run')).toBeVisible();
+    expect(plotted().bands).toHaveLength(2);
     expect(within(screen.getByTestId('treatment-strip')).getByText('n = 3')).toBeVisible();
   });
 });

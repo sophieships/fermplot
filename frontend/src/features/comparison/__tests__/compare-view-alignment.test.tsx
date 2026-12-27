@@ -271,12 +271,7 @@ describe('CompareView event alignment', () => {
 describe('Compare treatment controls', () => {
   it('offers treatment exports and changes the spread in the panel table', async () => {
     const user = userEvent.setup();
-    const { grouped, search } = mockTreatments([3]);
-    const [line] = grouped.treatment_series ?? [];
-    line.sd[0] = 0.4;
-    line.min[0] = 3.7;
-    line.max[0] = 4.5;
-    grouped.t_quantiles = { 3: 4.30265272975 };
+    const { search } = mockTreatments([3]);
     const view = await renderView(
       <CompareView />,
       `${search}&band=ci&cols=product_concentration:at_t:8`
@@ -304,7 +299,7 @@ describe('Compare treatment controls', () => {
     expect(menu.getByRole('menuitem', { name: 'Export PNG' })).toBeEnabled();
     expect(menu.getByRole('menuitem', { name: 'Export CSV, 1 treatment' })).toBeEnabled();
     await user.click(menu.getByRole('menuitem', { name: 'View as table' }));
-    const table = await screen.findByRole('dialog');
+    const table = await screen.findByRole('dialog', { name: /Bracketed linear interpolation/ });
     expect(
       within(table).getByRole('row', { name: /Setpoint 1.*3.*4.1.*3.70 to 4.50 · range/ })
     ).toBeVisible();

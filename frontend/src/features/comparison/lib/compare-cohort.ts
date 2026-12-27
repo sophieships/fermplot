@@ -56,6 +56,15 @@ export interface CohortRunSeries {
   downsampled: boolean;
   summary: RunComparisonSeries['summary'];
   toleranceHours: number;
+  treatment?: {
+    band: [hours: number, low: number | null, high: number | null][];
+    members: {
+      id: string;
+      name: string;
+      points: [number, number | null][];
+      flaggedPoints: MetricPanelFlaggedPoint[];
+    }[];
+  };
 }
 
 export interface CohortExclusion {
@@ -95,6 +104,7 @@ type CohortPlotSeries = Pick<
   | 'assayPoints'
   | 'flaggedPoints'
   | 'toleranceHours'
+  | 'treatment'
 > & {
   descriptor?: SeriesDescriptor;
   samples: readonly Pick<
@@ -119,12 +129,17 @@ export type CohortPlot = Pick<
 
 export type CohortAxisMode = 'relative' | 'clock';
 
-function flaggedSamples(samples: readonly CohortSample[]): MetricPanelFlaggedPoint[] {
-  return samples.flatMap((sample) =>
+export function cohortLine(samples: readonly CohortSample[]) {
+  const flaggedPoints = samples.flatMap((sample) =>
     sample.value === null || !Number.isFinite(sample.value) || sample.quality === 'good'
       ? []
       : [{ hours: sample.hours, value: sample.value, quality: sample.quality }]
   );
+  const chart = gapAwareSeries(
+    samples.map(({ hours, value }) => [hours, value]),
+    samples.map(({ gapAfter }) => gapAfter)
+  );
+  return { ...chart, flaggedPoints };
 }
 
 /** The unit most of the cohort stores the metric in; ties go to cohort order. */
@@ -233,10 +248,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
       const series: CohortRunSeries[] = members.map((entry, position) => {
         const runName = runNames.get(entry.run_id) ?? entry.run_id;
         const samples = comparisonSeriesSamples(entry, mode);
-        const chart = gapAwareSeries(
-          samples.map((sample) => [sample.hours, sample.value]),
-          samples.map((sample) => sample.gapAfter)
-        );
+        const chart = cohortLine(samples);
         const style = runStyles.get(entry.run_id) ?? { slot: 0, dash: 0, condition: null };
         return {
           seriesId: entry.series_id,
@@ -263,7 +275,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
                     ]
               )
             : [],
-          flaggedPoints: offline ? [] : flaggedSamples(samples),
+          flaggedPoints: offline ? [] : chart.flaggedPoints,
           unit,
           pointCount: samples.length,
           originalPointCount: entry.original_point_count,
@@ -360,7 +372,10 @@ export function cohortCoordinateDomain(
 /** The x span every panel shares: the cohort's longest run. */
 export function cohortXDomain(panels: readonly CohortPlot[]): [number, number] | null {
   const hours = panels.flatMap((panel) => [
-    ...panel.series.flatMap((entry) => entry.samples.map((sample) => sample.hours)),
+    ...panel.series.flatMap((entry) => [
+      ...entry.samples.map((sample) => sample.hours),
+      ...(entry.treatment?.members.flatMap(({ points }) => points.map(([hours]) => hours)) ?? []),
+    ]),
     ...(panel.alignmentOrigin === undefined ? [] : [panel.alignmentOrigin]),
   ]);
   return numericExtent(hours);

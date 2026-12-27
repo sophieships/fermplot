@@ -43,6 +43,7 @@ export interface CohortPanelsInput {
   runIds: readonly string[];
   group?: ComparisonGroup;
   spread?: TreatmentSpread;
+  showMembers?: boolean;
   selectedMetrics: readonly string[] | null;
   preset: MetricPresetId;
   showAll: boolean;
@@ -90,6 +91,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const { runIds, selectedMetrics, preset, showAll, alignment, units, runSlots, runCache, spread } =
     input;
   const group = input.group ?? 'run';
+  const showMembers = group === 'treatment' && input.showMembers;
   const limitError =
     runIds.length > comparisonRunLimit(group)
       ? group === 'treatment'
@@ -131,6 +133,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
       metrics: plottedCodes,
       atTimes,
       group,
+      showMembers,
       alignment,
       occurrence: input.occurrence ?? undefined,
       snapshot: input.snapshot,
@@ -206,7 +209,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     if (!comparison || (comparison.request.group_by ?? 'run') !== group) return [];
     const input = { comparison, metricCodes: plottedCodes, runIds, units };
     return group === 'treatment'
-      ? treatmentPanels(input, treatments, spread)
+      ? treatmentPanels(input, treatments, spread, showMembers)
       : cohortPanels({ ...input, runStyles, runNames, mode: axisMode });
   }, [
     comparison,
@@ -219,6 +222,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     group,
     treatments,
     spread,
+    showMembers,
   ]);
 
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.

@@ -62,10 +62,10 @@ it('plots treatment means and gaps on the assay grid with a count at each point'
   });
   expect(panel.series[8]).toMatchObject({ runId: 'treatment-8', slot: 0, dash: 1 });
   const rowAt = (hours: number) => cohortHoverRows(panel, hours, (entry) => entry.seriesName)[0];
-  expect(rowAt(-0.9)).toMatchObject({ value: 4.1, pointNote: '± 0.40 · mean ± 1 SD, n = 3' });
+  expect(rowAt(-0.9)).toMatchObject({ value: 4.1, pointNote: '± 0.40 · mean ± 1 SD, n = 3 runs' });
   expect(rowAt(-1.1).nearby).toBe(false);
   expect(rowAt(2).value).toBeNull();
-  expect(rowAt(4)).toMatchObject({ value: 5, pointNote: 'n = 1' });
+  expect(rowAt(4)).toMatchObject({ value: 5, pointNote: 'n = 1 run' });
 
   for (const [spread, note] of [
     ['ci', '3.11 to 5.09 · 95% CI'],
@@ -77,7 +77,7 @@ it('plots treatment means and gaps on the assay grid with a count at each point'
       spread
     );
     expect(cohortHoverRows(panel, 0, (entry) => entry.seriesName)[0].pointNote).toBe(
-      `${note}, n = 3`
+      `${note}, n = 3 runs`
     );
   }
 });

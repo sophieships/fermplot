@@ -96,6 +96,7 @@ export default function CompareView() {
 
   const [addRunsOpen, setAddRunsOpen] = useState<boolean | null>(null);
   const [gasMetric, setGasMetric] = useState('none');
+  const [showMembers, setShowMembers] = useState(false);
   const [tableCode, setTableCode] = useState<string | null>();
   const [recent, setRecent] = useState<readonly RecentCohort[]>([]);
 
@@ -108,6 +109,7 @@ export default function CompareView() {
     runIds: selectedRunIds,
     group,
     spread,
+    showMembers,
     selectedMetrics,
     preset,
     showAll,
@@ -393,6 +395,8 @@ export default function CompareView() {
           onGroupChange={params.setGroup}
           spread={spread}
           onSpreadChange={params.setSpread}
+          showMembers={showMembers}
+          onShowMembersChange={setShowMembers}
         />
       </div>
 

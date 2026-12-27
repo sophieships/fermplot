@@ -9,6 +9,11 @@ import {
 const spreads = { sd: 'SD', ci: '95% CI', range: 'Range' } as const;
 export type TreatmentSpread = keyof typeof spreads;
 export const treatmentSpreadOptions = Object.entries(spreads);
+export const treatmentBandLabels = {
+  sd: 'Run mean ± 1 SD',
+  ci: 'Run mean · 95% CI across runs',
+  range: 'Run mean · Range of runs',
+};
 
 export function parseTreatmentSpread(value: string | undefined): TreatmentSpread {
   return value === 'ci' || value === 'range' ? value : 'sd';
@@ -56,32 +61,46 @@ function formatTreatmentValue(value: number | null | undefined) {
     : formatColumnValue(value, 2);
 }
 
-/** A treatment's mean and the spread beside it, printed so the mean reads inside its interval. */
+function treatmentBounds(
+  stats: TreatmentStatistics,
+  spread: TreatmentSpread,
+  quantiles: TreatmentQuantiles
+) {
+  const { n, mean, sd, min, max } = stats;
+  if (mean === null || n < 2) return null;
+  if (spread === 'ci') return treatmentConfidenceInterval(stats, quantiles);
+  if (spread === 'range') return min === null || max === null ? null : { low: min, high: max };
+  if (sd === null) return null;
+  const low = mean - sd;
+  const high = mean + sd;
+  return Number.isFinite(low) && Number.isFinite(high) ? { low, high } : null;
+}
+
+/** Keep the printed mean inside the same interval the chart draws. */
 export function treatmentText(
-  { n, mean, sd, min, max }: TreatmentStatistics,
+  statistics: TreatmentStatistics,
   spread: TreatmentSpread,
   quantiles: TreatmentQuantiles,
   ordinaryMean = formatTreatmentValue
-): { mean: string; note: string | null } {
-  if (mean === null || n < 2) return { mean: ordinaryMean(mean), note: null };
+) {
+  const { mean, sd } = statistics;
+  const bounds = treatmentBounds(statistics, spread, quantiles);
+  if (mean === null || !bounds) return { mean: ordinaryMean(mean), note: null, bounds: null };
   if (spread === 'sd') {
     return {
       mean: ordinaryMean(mean),
-      note: sd === null ? null : `± ${formatTreatmentValue(sd)} · mean ± 1 SD`,
+      note: `± ${formatTreatmentValue(sd)} · mean ± 1 SD`,
+      bounds,
     };
   }
-  const range = min === null || max === null ? null : { low: min, high: max };
-  const interval =
-    spread === 'ci' ? treatmentConfidenceInterval({ n, mean, sd, min, max }, quantiles) : range;
-  if (!interval) return { mean: ordinaryMean(mean), note: null };
-  const { low, high } = interval;
+  const { low, high } = bounds;
   // Averaging equal readings can land a rounding error outside them.
   const center = Math.min(Math.max(mean, low), high);
   const format = comparisonFormatter(orderComparisons([center, low, high]), (value) =>
     value === center ? ordinaryMean(value) : formatTreatmentValue(value)
   );
   const label = spread === 'ci' ? '95% CI' : 'range';
-  return { mean: format(center), note: `${format(low)} to ${format(high)} · ${label}` };
+  return { mean: format(center), note: `${format(low)} to ${format(high)} · ${label}`, bounds };
 }
 
 export function treatmentPointRows({ grid, lines, labels }: TreatmentPanelData) {

@@ -58,6 +58,8 @@ interface CompareControlsProps {
   onGroupChange: (group: ComparisonGroup) => void;
   spread: TreatmentSpread;
   onSpreadChange: (spread: TreatmentSpread) => void;
+  showMembers: boolean;
+  onShowMembersChange: (visible: boolean) => void;
 }
 
 export function CompareControls({
@@ -80,6 +82,8 @@ export function CompareControls({
   onGroupChange,
   spread,
   onSpreadChange,
+  showMembers,
+  onShowMembersChange,
 }: CompareControlsProps) {
   const groupReasonId = useId();
   const limitReasonId = useId();
@@ -197,6 +201,15 @@ export function CompareControls({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          <label className="ml-1 inline-flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={showMembers}
+              onChange={(event) => onShowMembersChange(event.target.checked)}
+              className="accent-primary"
+            />
+            Individual runs
+          </label>
         </span>
       )}
 
