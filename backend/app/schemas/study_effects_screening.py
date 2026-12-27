@@ -72,6 +72,13 @@ class EffectsOmittedMainEffect(EffectsAliasDiagnostics):
     planned: EffectsAliasDiagnostics | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
+class EffectsOmittedSquare(EffectsAliasDiagnostics):
+    """An excluded numeric factor squared, identified by its repeated name."""
+
+    factors: Annotated[list[str], _ALIAS] = Field(min_length=2, max_length=2)
+    planned: EffectsAliasDiagnostics | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
 class EffectsOmittedInteraction(EffectsAliasDiagnostics):
     """A two-factor interaction assumed absent from the fit."""
 

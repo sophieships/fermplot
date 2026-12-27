@@ -4,6 +4,32 @@ import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { OmittedTerms } from '../components/results-effects-aliases';
 
+it('labels retained omitted and fitted squares as curvature coefficients', () => {
+  const response = structuredClone(effectsPayload.responses[0]);
+  const fit = response.fit!;
+  fit.model = 'full_quadratic';
+  fit.omitted_squares = [
+    {
+      factors: ['C', 'C'],
+      aliases: [],
+      projections: [
+        {
+          levels: [null, null],
+          exactly_confounded: true,
+          shifts: [
+            { factor: 'A', second_factor: 'A', level: null, correlation: -0.5, coefficient: -1 },
+          ],
+        },
+      ],
+    },
+  ];
+  render(<OmittedTerms fit={EffectsEvidenceSchema.parse(response).fit!} />);
+  expect(screen.getByText('C² · Exact confounding on fitted rows')).toBeVisible();
+  const fitted = within(screen.getByRole('table', { name: 'Fitted · C²' }));
+  expect(fitted.getByRole('row', { name: 'A² -0.5 -1' })).toBeVisible();
+  expect(screen.queryByText(/Two-level comparison/)).toBeNull();
+});
+
 it('compares retained planned and fitted shifts even where pairwise correlation is zero', () => {
   const response = structuredClone(effectsPayload.responses[0]);
   response.fit!.model = 'main_effects';

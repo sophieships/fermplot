@@ -128,6 +128,10 @@ const mainAliases = z.strictObject({
   aliases: z.tuple([]),
   projections: z.array(projection.extend({ levels: z.array(label).length(1) })).optional(),
 });
+const squareAliases = z.strictObject({
+  aliases: z.tuple([]),
+  projections: z.array(projection.extend({ levels: z.tuple([z.null(), z.null()]) })).optional(),
+});
 const aliases = z.strictObject({
   aliases: z.array(
     z.strictObject({
@@ -185,6 +189,14 @@ const fit = z.strictObject({
   ),
   omitted_main_effects: z
     .array(mainAliases.extend({ factors: labels.length(1), planned: mainAliases.optional() }))
+    .optional(),
+  omitted_squares: z
+    .array(
+      squareAliases.extend({
+        factors: labels.length(2).refine(([a, b]) => a === b),
+        planned: squareAliases.optional(),
+      })
+    )
     .optional(),
   omitted_interactions: z.array(
     aliases.extend({ factors: labels.length(2), planned: aliases.optional() })

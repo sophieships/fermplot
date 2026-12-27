@@ -1,4 +1,4 @@
-"""Check omitted main effects for confounding and report interaction aliases."""
+"""Check omitted main effects for confounding and report omitted term aliases."""
 
 import math
 from collections import defaultdict
@@ -16,6 +16,7 @@ from app.schemas.study_effects_screening import (
     EffectsAliasShift,
     EffectsOmittedInteraction,
     EffectsOmittedMainEffect,
+    EffectsOmittedSquare,
 )
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.matrix import Refusal, RefusalReason, design_matrix
@@ -26,10 +27,11 @@ type _Column = tuple[list[str], list[Level]]
 
 @dataclass(frozen=True)
 class OmittedTerms:
-    """Sensitivity to excluded main effects and interactions on the same rows."""
+    """Sensitivity to omitted terms on the same rows."""
 
     interactions: tuple[EffectsOmittedInteraction, ...] = ()
     mains: tuple[EffectsOmittedMainEffect, ...] = ()
+    squares: tuple[EffectsOmittedSquare, ...] = ()
 
 
 def _normalize(matrix: np.ndarray) -> np.ndarray:
@@ -178,20 +180,27 @@ def _diagnostics(
         list
     )
     results: dict[tuple[str, ...], EffectsAliasDiagnostics] = {}
-    for index in omitted:
-        a = index - design.offset
-        if not labels[a]:
-            continue
-        main = results[(design.factors[a],)] = EffectsAliasDiagnostics(aliases=[])
-        correlations = fitted.T @ _normalize(contrasts[a])
+
+    def excluded(names: tuple[str, ...], values: np.ndarray, levels: list[list[Level]]) -> None:
+        diagnostics = results[names] = EffectsAliasDiagnostics(aliases=[])
+        correlations = fitted.T @ _normalize(values)
         correlations[np.abs(correlations) <= ROUNDING] = 0
-        for i, level in enumerate(labels[a]):
-            column = contrasts[a][:, i]
+        for i, column_levels in enumerate(levels):
+            column = values[:, i]
             result = projection.project(
-                [level], column, correlations[:, i] if np.ptp(column) > 0 else None
+                column_levels, column, correlations[:, i] if np.ptp(column) > 0 else None
             )
             if result is not None:
-                main.projections.append(result)
+                diagnostics.projections.append(result)
+
+    quadratic = any(a == b for a, b in included)
+    for index in omitted:
+        a = index - design.offset
+        name = design.factors[a]
+        if labels[a]:
+            excluded((name,), contrasts[a], [[level] for level in labels[a]])
+        if quadratic and index in design.codes and len(design.variables[index]) >= 3:
+            excluded((name, name), contrasts[a] ** 2, [[None, None]])
     for a, b in combinations(range(len(design.factors)), 2):
         if (a, b) in included or not labels[a] or not labels[b]:
             continue
@@ -274,7 +283,17 @@ def omitted_terms(
                 planned=baseline.get(names),
             )
             for names, diagnostics in observed.items()
-            if len(names) == 2
+            if len(names) == 2 and names[0] != names[1]
+        ),
+        squares=tuple(
+            EffectsOmittedSquare(
+                factors=list(names),
+                aliases=[],
+                projections=diagnostics.projections,
+                planned=baseline.get(names),
+            )
+            for names, diagnostics in observed.items()
+            if len(names) == 2 and names[0] == names[1]
         ),
         mains=tuple(
             EffectsOmittedMainEffect(

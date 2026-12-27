@@ -342,6 +342,7 @@ def fit_effects_design(
         level_sensitivity=level_sensitivity(design, cells, fit, tests, effects),
         omitted_interactions=aliases.interactions,
         omitted_main_effects=aliases.mains,
+        omitted_squares=aliases.squares,
         cells=cell_means,
         interaction_means=interaction_means,
         margins=tuple(margins),
