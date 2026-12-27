@@ -57,6 +57,8 @@ RUN_VALUES = ((1.0, 3.0, 5.0), (2.0, 6.0, 10.0))
 class Study:
     """A bound two-run study and its scientific catalogue."""
 
+    spec_version_id: str
+
     def __init__(self, client, engine, actor, catalogue, experiment_id, run_ids):
         self.client = client
         self.engine = engine

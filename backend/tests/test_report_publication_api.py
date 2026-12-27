@@ -26,6 +26,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.report_publication import PublicationManifest, manifest_digest
+from app.services import report_publication
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.artifact_fixtures import (
     _archive_artifact,
@@ -171,6 +172,23 @@ def test_publication_freezes_the_layout_of_each_board_item(study):
     assert updated.status_code == 200, updated.text
     assert study.client.get(path).json()["items"][0]["layout"] == full
     assert _detail(study, publication_id) == edition
+
+
+def test_a_table_over_the_source_pin_limit_refuses_the_edition(study, monkeypatch):
+    table, head = _artifact(study, _table_spec(study))
+    items = [_pin("table", table, head)]
+    _place(study, items)
+    monkeypatch.setattr(report_publication, "SOURCE_PIN_LIMIT", 1)
+
+    refused = _publish(study, items)
+
+    assert refused.status_code == 413, refused.text
+    assert refused.json()["detail"] == {
+        "code": "publication_too_large",
+        "budget": "sources",
+        "used": 2,
+    }
+    assert _counts(study.engine) == (0, 0, 0)
 
 
 def test_a_kpi_only_edition_pins_its_contributors_conditions_and_uploads(study):
