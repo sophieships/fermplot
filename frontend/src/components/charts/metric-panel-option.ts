@@ -557,7 +557,7 @@ export function insideTimeZoom(): DataZoomComponentOption {
   return {
     type: 'inside',
     xAxisIndex: 0,
-    zoomOnMouseWheel: 'shift',
+    zoomOnMouseWheel: true,
     moveOnMouseWheel: false,
     moveOnMouseMove: true,
     filterMode: 'filter',

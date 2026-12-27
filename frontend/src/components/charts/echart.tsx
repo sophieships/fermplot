@@ -3,10 +3,10 @@ import ReactEChartsCore from 'echarts-for-react/lib/core';
 import type { EChartsReactProps } from 'echarts-for-react/lib/types';
 import { useCallback, useRef, type WheelEvent } from 'react';
 
-// ECharts' shared RoamController cancels the native wheel before dataZoom checks Shift.
-// Stop it in capture so the browser can scroll the nearest scrollable ancestor.
+// ECharts cancels wheel events before dataZoom checks modifiers. Keep plain scrolling
+// out of ECharts, but let it handle Shift+wheel and trackpad pinches (Ctrl+wheel).
 function handleWheelCapture(event: WheelEvent<HTMLDivElement>) {
-  if (!event.shiftKey) event.stopPropagation();
+  if (!event.shiftKey && !event.ctrlKey) event.stopPropagation();
 }
 
 /** `echarts-for-react` that leaves props alone until the chart it keeps is ready. */
