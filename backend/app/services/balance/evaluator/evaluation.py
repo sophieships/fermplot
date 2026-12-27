@@ -101,8 +101,10 @@ class BalanceEvaluation:
         additions: set[float] = set()
         if not isinstance(reduced, Refusal) and result.method != "viable_cell_integrals:v1":
             start = reduced.start_hours
-            if isinstance(reduced, BalanceReduction) and reduced.opening_amount is not None:
-                start = reduced.opening_amount.time_hours
+            if isinstance(reduced, BalanceReduction):
+                additions.update(reduced.fitted_addition_times)
+                if reduced.opening_amount is not None:
+                    start = reduced.opening_amount.time_hours
             bounds = {start, reduced.end_hours}
             samples.update(time for time, _ in record.withdrawals or () if time in bounds)
             # Productivity always closes before the final harvest, under either order.
