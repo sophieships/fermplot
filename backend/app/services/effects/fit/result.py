@@ -16,7 +16,11 @@ from app.schemas.study_effects import (
 )
 from app.schemas.study_effects_anova import EffectsWholePlotError
 from app.schemas.study_effects_candidates import EffectsCanonicalAnalysis
-from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsOmittedMainEffect
+from app.schemas.study_effects_screening import (
+    EffectsOmittedInteraction,
+    EffectsOmittedMainEffect,
+    EffectsOmittedSquare,
+)
 from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.contrasts import Effect, LevelMean
 from app.services.effects.fit.design import StudyUnit
@@ -116,6 +120,7 @@ class StudyEffects:
     level_sensitivity: LevelSensitivity
     omitted_interactions: tuple[EffectsOmittedInteraction, ...]
     omitted_main_effects: tuple[EffectsOmittedMainEffect, ...]
+    omitted_squares: tuple[EffectsOmittedSquare, ...]
     cells: tuple[CellMean, ...]
     interaction_means: dict[tuple[str, str], tuple[CellMean, ...]]
     margins: tuple[LevelMean, ...]

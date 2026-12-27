@@ -34,6 +34,7 @@ from app.schemas.study_effects_outliers import EffectsOutlierTest, EffectsOutlie
 from app.schemas.study_effects_screening import (
     EffectsOmittedInteraction,
     EffectsOmittedMainEffect,
+    EffectsOmittedSquare,
     EffectsScreeningFit,
 )
 
@@ -308,6 +309,9 @@ class EffectsFit(ClosedStrict):
     terms: list[EffectsTerm]
     omitted_interactions: list[EffectsOmittedInteraction]
     omitted_main_effects: list[EffectsOmittedMainEffect] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+    omitted_squares: list[EffectsOmittedSquare] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
     cells: list[EffectsCell]

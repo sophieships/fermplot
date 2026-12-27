@@ -130,6 +130,7 @@ def fit_payload(
         ],
         omitted_interactions=list(effects.omitted_interactions),
         omitted_main_effects=list(effects.omitted_main_effects),
+        omitted_squares=list(effects.omitted_squares),
         cells=[_cell_payload(cell) for cell in effects.cells],
         interaction_means=[
             EffectsInteractionMeans(

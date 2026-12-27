@@ -10,7 +10,7 @@ from app.schemas.study_effects import EffectsFit
 from app.services.effects.fit import Refusal, Scale, StudyEffects, StudyUnit, fit_study_effects
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
-from scripts.effects_reference.designs import plackett_burman
+from scripts.effects_reference.designs import box_behnken, plackett_burman
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
@@ -96,6 +96,47 @@ def test_definitive_screening_subset_recovers_pure_curvature(
     assert square.p_value == pytest.approx(p_value)
     assert fit.candidate_refusal is not None
     assert fit.candidate_refusal.reason == "exploratory_model"
+
+
+@pytest.mark.reference
+@pytest.mark.parametrize("missing_center", [False, True])
+def test_excluded_square_explains_both_fitted_squares_on_box_behnken_edges(
+    prepared_studies, missing_center
+):
+    factors = [ActiveFactor(uuid4(), name, 1, "numeric") for name in ("A", "B", "C")]
+    response = prepared_studies.response()
+    runs = [
+        prepared_studies.run(
+            {response.id: float(row[2] ** 2) if i < 12 else None},
+            {factor.id: str(value) for factor, value in zip(factors, row, strict=True)},
+        )
+        for i, row in enumerate(box_behnken()[: 13 if missing_center else 12])
+    ]
+    study = prepared_studies.study([response], runs)
+    plan = replace(EFFECTS_PLAN, model_factor_ids=(factors[0].id, factors[1].id))
+    read, predictors, _ = study_effects(study, factors, prepared_studies.raw(study), plan)
+    fit = read.responses[0].fit
+    assert isinstance(fit, EffectsFit)
+    assert fit.model == "full_quadratic"
+    assert [term.factors for term in fit.terms if term.resolved] == [["A", "A"], ["B", "B"]]
+    point = predictors[response.id].predict({"A": "0", "B": "0", "C": "0"})
+    assert point["estimate"] == pytest.approx(2)
+    assert point["confidence"] == pytest.approx((2, 2))
+    assert point["prediction"] == pytest.approx((2, 2))
+    [square] = fit.omitted_squares
+    assert square.factors == ["C", "C"]
+    [projection] = square.projections
+    assert projection.exactly_confounded
+    assert [(s.factor, s.second_factor) for s in projection.shifts] == [
+        (None, None),
+        ("A", "A"),
+        ("B", "B"),
+    ]
+    assert [s.coefficient for s in projection.shifts] == pytest.approx([2, -1, -1])
+    assert [s.correlation for s in projection.shifts[1:]] == pytest.approx([-0.5, -0.5])
+    if missing_center:
+        assert square.planned is not None
+        assert not square.planned.projections[0].exactly_confounded
 
 
 def test_an_omitted_factor_still_distinguishes_replicates_and_support(prepared_studies):

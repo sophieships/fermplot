@@ -6,6 +6,7 @@ type Interaction = EffectsFit['omitted_interactions'][number];
 type Diagnostics = NonNullable<Interaction['planned']>;
 
 function columnLabel(factors: string[], levels: (string | null)[]) {
+  if (factors.length === 2 && factors[0] === factors[1]) return termLabel(factors);
   return termLabel(factors.map((factor, i) => `${factor} (${levels[i] ?? 'linear'})`));
 }
 
@@ -88,13 +89,16 @@ function AliasFindings({
 
 export function OmittedTerms({ fit }: { fit: EffectsFit | EffectsScreeningFit }) {
   const mains = 'kind' in fit ? [] : (fit.omitted_main_effects ?? []);
-  const terms = [...mains, ...fit.omitted_interactions];
+  const squares = 'kind' in fit ? [] : (fit.omitted_squares ?? []);
+  const terms = [...mains, ...squares, ...fit.omitted_interactions];
   if (!terms.length) return null;
-  const heading = !mains.length
-    ? 'Interactions'
-    : fit.omitted_interactions.length
-      ? 'Main effects and interactions'
-      : 'Main effects';
+  const heading = squares.length
+    ? 'Main effects, squares and interactions'
+    : !mains.length
+      ? 'Interactions'
+      : fit.omitted_interactions.length
+        ? 'Main effects and interactions'
+        : 'Main effects';
   const fitted = 'kind' in fit ? fit.fitted_units : fit.units.length;
   const planned = 'kind' in fit ? fit.planned_units : fit.design_points.length;
   const missing = 'kind' in fit ? [] : fit.left_out.map((unit) => unit.unit_name);
@@ -117,7 +121,9 @@ export function OmittedTerms({ fit }: { fit: EffectsFit | EffectsScreeningFit })
             Coefficient shifts per +1 omitted {mains.length ? 'term' : 'interaction'} coefficient ·{' '}
             {fit.scale} scale
           </div>
-          <div>Two-level comparison (−1 to +1) · 2 × coefficient shift</div>
+          {fit.model !== 'full_quadratic' && (
+            <div>Two-level comparison (−1 to +1) · 2 × coefficient shift</div>
+          )}
           {terms.some((term) => (term.projections?.length ?? 0) > 1) && (
             <div>
               K categories (K − 1 at the named level, −1 elsewhere) · Shift vs first level = K ×
@@ -131,7 +137,9 @@ export function OmittedTerms({ fit }: { fit: EffectsFit | EffectsScreeningFit })
           <details
             key={JSON.stringify(term.factors)}
             className="wrap-anywhere"
-            open={term.factors.length === 1 || terms.length === 1 || !term.projections}
+            open={
+              term.factors[0] === term.factors.at(-1) || terms.length === 1 || !term.projections
+            }
           >
             <summary className="cursor-pointer rounded py-2 font-medium focus-visible:outline-2 focus-visible:outline-ring">
               {termLabel(term.factors)}
