@@ -1,17 +1,44 @@
-"""Inspect a local matrix or validate a review draft without a connection."""
+"""Check local exports, inspect a study or validate a review draft offline."""
 
 import argparse
 import json
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 from .draft import Draft
 from .study import Study
 
 
+def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if sys.version_info < (3, 12) or find_spec("python_calamine") is None:
+        parser.error("fp check requires Python 3.12 or later and the fermplot[check] extra")
+
+    bundled = Path(__file__).with_name("_readers")
+    if bundled.is_dir():
+        roots = [bundled, bundled / "layout_skeleton"]
+    else:
+        backend = Path(__file__).resolve().parents[3]
+        roots = [backend, backend.parent / "scripts/layout_skeleton"]
+    sys.path[:0] = map(str, roots)
+    try:
+        from .check import run
+
+        if not run(args.path, args.json, args.skeleton):
+            raise SystemExit(1)
+    except Exception as error:  # noqa: BLE001 - reader tracebacks can contain private cell values.
+        parser.exit(2, f"fp check failed ({type(error).__name__})\n")
+    finally:
+        del sys.path[: len(roots)]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="fp", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check", help="Read an instrument export locally")
+    check.add_argument("path", type=Path, help="CSV, TSV, TXT or XLSX export")
+    check.add_argument("--json", action="store_true", help="Print a JSON report")
+    check.add_argument("--skeleton", type=Path, metavar="OUT", help="Write a scrubbed copy")
     commands.add_parser("inspect", help="List responses and run evidence").add_argument(
         "matrix", type=Path
     )
@@ -19,6 +46,9 @@ def main() -> None:
         "draft", type=Path
     )
     args = parser.parse_args()
+    if args.command == "check":
+        _check(parser, args)
+        return
     try:
         if args.command == "validate":
             draft = Draft.read(args.draft)
