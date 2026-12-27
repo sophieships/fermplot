@@ -33,6 +33,8 @@ type DisplayedBalance = Pick<
   | 'role'
   | 'time_hours'
   | 'productivity'
+  | 'method'
+  | 'withdrawal_source'
 > & { bounds: Pick<NonNullable<BalanceResult['bounds']>, 'lower' | 'upper'> | null };
 type ReasonCode =
   | components['schemas']['ReasonCode']
@@ -234,6 +236,10 @@ export function balanceDisplay(
 ): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
+  const sampling =
+    result.method === 'net_formation:v1' && result.withdrawal_source === 'not_supplied'
+      ? 'Analytical samples excluded because draw records are incomplete'
+      : null;
   if (outcome === 'value') {
     const productivity = result.productivity;
     const detail = productivity
@@ -248,7 +254,7 @@ export function balanceDisplay(
         ]
           .filter(Boolean)
           .join(' · ')
-      : null;
+      : sampling;
     return { outcome, text: format(value, symbol), detail };
   }
   const channel =
@@ -277,7 +283,7 @@ export function balanceDisplay(
             : upper
               ? `≤ ${upper}`
               : 'Unbounded';
-    return { outcome, text, detail: [symbol, explanation].filter(Boolean).join(' · ') };
+    return { outcome, text, detail: [symbol, explanation, sampling].filter(Boolean).join(' · ') };
   }
   return {
     outcome,

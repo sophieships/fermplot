@@ -280,12 +280,8 @@ def apply_run_facts(
     opening = facts.opening
     withdrawals = facts.withdrawals_for(record.sampled_volume_l)
     record = apply_vessel_facts(record, facts, channels, withdrawals, gas_totals=gas_totals)
-    volume = channels.get(facts.volume.metric_id) if facts.volume is not None else None
     record = replace(
         record,
-        sample_order_assumption=facts.order_assumption(
-            len(facts.sample_hours.intersection(volume.times_hours)) if volume else 0
-        ),
         opening=replace(
             opening,
             declarations={

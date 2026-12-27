@@ -30,7 +30,6 @@ from app.services.balance.evaluator.productivity import productivity_refusal, re
 from app.services.balance.evaluator.results import (
     BalanceReduction,
     BalanceResult,
-    account_for_record,
     refused,
 )
 from app.services.balance.evaluator.specific_rates import reduce_specific_rate
@@ -270,7 +269,6 @@ def evaluate_amount(
     )
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_role(record, admitted.result))
-    result = account_for_record(admitted.result, record)
 
     def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
         if isinstance(calculation, ProductivityCalculation):
@@ -301,6 +299,7 @@ def evaluate_amount(
         )
     else:
         reduced = reduce(record)
+    result = evaluation.account_for_record(admitted.result, record, reduced)
     if isinstance(reduced, Refusal):
         return refused(result, reduced, _refusal_role(reduced, result))
     return replace(
