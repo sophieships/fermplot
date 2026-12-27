@@ -1,6 +1,11 @@
 import Lean
 import Check
 
+#print axioms Support.Closure.conservation
+#print axioms Support.Closure.accept_sound
+#print axioms Support.Closure.threshold_publishes
+#print axioms Support.Closure.wrong_decision_rejected
+
 #print axioms Support.inverse_correct
 #print axioms Support.coordinate_sound
 #print axioms Support.Deletion.Inverse.loss_iff

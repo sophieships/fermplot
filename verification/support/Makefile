@@ -12,6 +12,7 @@ proof: .build/Check.olean
 	$(LEAN) Audit.lean
 
 replay: .build/Check.olean
+	PYTHONPATH="$(abspath $(BACKEND))" $(PYTHON) -B replay_closure.py
 	PYTHONPATH="$(abspath $(BACKEND))" $(PYTHON) -B replay_joint.py
 	PYTHONPATH="$(abspath $(BACKEND))" $(PYTHON) -B replay_deletion.py
 
@@ -21,7 +22,8 @@ replay: .build/Check.olean
 .build/Reader.olean: .build/Linear.olean
 .build/JointReplay.olean: .build/Joint.olean .build/Reader.olean
 .build/DeletionReplay.olean: .build/Deletion.olean .build/Exact.olean .build/Reader.olean
-.build/Check.olean: .build/JointReplay.olean .build/DeletionReplay.olean
+.build/Closure.olean: .build/Reader.olean
+.build/Check.olean: .build/Closure.olean .build/JointReplay.olean .build/DeletionReplay.olean
 
 .build/%.olean: %.lean lean-toolchain
 	@mkdir -p .build
