@@ -1,8 +1,9 @@
 # From a run bundle to pandas
 
 This guide reads a run bundle in a notebook. It gives one pandas data frame for each
-channel of the run. Each frame keeps its unit and the SHA-256 digest of its source file.
-`docs/contracts/run-data.md`, "Run export bundle", holds the rules of the bundle.
+channel of the run. Each frame keeps its unit and the source digest when available.
+The [run data contract](contracts/run-data.md#growth-window-suggestion-and-run-export)
+describes the export.
 
 ## Get the bundle
 
@@ -76,8 +77,9 @@ file arrived. This step computes the digest of the file in the bundle and compar
 two.
 
 ```python
-source_files = {}
-for source in manifest["components"]["sources"].get("members", []):
+sources = manifest["components"]["sources"]
+source_files = {entry["data_source_id"]: entry for entry in sources.get("omitted", [])}
+for source in sources.get("members", []):
     digest = hashlib.sha256(bundle.read(source["member"])).hexdigest()
     if source["checksum_sha256"] and digest != source["checksum_sha256"]:
         raise ValueError(f"{source['member']} does not match its recorded SHA-256")
@@ -103,9 +105,11 @@ the source and the column.
 ```python
 points = pd.read_csv(bundle.open("timeseries.csv"))
 origin = pd.DataFrame(
-    points["observation_origin"].map(json.loads).tolist(), index=points.index
+    points["observation_origin"].map(json.loads).tolist(),
+    index=points.index,
+    columns=["data_source_id", "row_index", "column_name"],
 )
-points = points.join(origin[["data_source_id", "row_index", "column_name"]])
+points = points.join(origin)
 
 frames = {}
 for (source_id, column), channel in points.groupby(
@@ -114,6 +118,7 @@ for (source_id, column), channel in points.groupby(
     source = source_files.get(source_id, {})
     frame = channel.set_index("time_hours")[["value", "quality", "ineligibility_reason"]]
     frame.attrs = {
+        "data_source_id": source_id,
         "metric": channel["variable_code"].iloc[0],
         "unit": channel["unit"].iloc[0],
         "source_file": source.get("filename"),
@@ -122,13 +127,19 @@ for (source_id, column), channel in points.groupby(
         "source_profile": source.get("source_profile"),
         "data_revision": manifest["data_revision"],
     }
-    frames[(source.get("member"), column)] = frame
+    frames[(source.get("member", f"omitted/{source_id}"), column)] = frame
+
+assert sum(map(len, frames.values())) == len(points)
 ```
 
 The key of `frames` is the source file's member in the bundle and the column header, for
 example `("sources/bioreactor.csv", "Glucose (g/L)")`. Two uploads with the same file name
-get different members (`bioreactor.csv`, `bioreactor-2.csv`). `frame.attrs` keeps the unit,
-the source digest, the sheet and the source profile. Some pandas operations drop `attrs`, so copy them to each frame you derive.
+get different members (`bioreactor.csv`, `bioreactor-2.csv`). When a file is absent, the key
+uses `omitted/<data_source_id>` in place of the member. Two absent files can have the same
+column name. The ID keeps both channels distinct. A header-only table yields no frames.
+
+`frame.attrs` keeps the data source ID, the unit, the source digest, the sheet and the
+source profile. Some pandas operations drop `attrs`, so copy them to each frame you derive.
 
 `data_revision` changes each time the run data changes. Compare it with a later bundle
 to see whether the run changed.
@@ -141,4 +152,5 @@ metric. `reported_value` and `reported_unit` keep what the lab reported. `censor
 
 ```python
 assays = pd.read_csv(bundle.open("assays.csv"))
+bundle.close()
 ```
