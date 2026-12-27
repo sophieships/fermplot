@@ -255,6 +255,9 @@ leaves the fit intact. For comparison, score the latent value on every fitted
 start, including unknown verdicts. Report each rate with its denominator and
 95% Wilson interval as above. A zero denominator gives no estimate.
 
+The `confirmation_pass` rate uses judged runs only. Report failures,
+unknown verdicts, withheld fits and refusals beside its numerator and denominator.
+
 Count a fit as flagged for any fit warning, an outlier flag or sensitivity
 of a term or residual variance to entered levels. Report coverage separately
 for fits without these flags.
@@ -297,13 +300,21 @@ scale these counts are 1386/1742 and 1365/1742. Specify the analysis
 scale before fitting and keep independent confirmation after selection.
 
 Censoring affects 2982 and 3117 of 24576 training rows respectively.
-The read withholds 1621 and 1638 fits and leaves 54 and 49 confirmations
-unknown. Latent PI coverage is 392/427 and 378/410. Latent pass counts
-are 363/427 and 346/410.
+Latent PI coverage is 392/427 and 378/410.
+
+| Censoring | Fits withheld | Unknown | Judged | Pass | Fail | Latent passes among fits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Left | 1621 | 54 | 373 | 363 | 10 | 363/427 |
+| Right | 1638 | 49 | 361 | 297 | 64 | 346/410 |
 
 Every unknown left value falls below the minimum of 9 and every unknown
 right value exceeds it. Omitting unknowns raises the left pass rate and
 lowers the right one. Keep unknown counts beside observed pass rates.
+
+The simulation knows the final reading. A final value below 8.85 fails
+the minimum and one above 11.15 passes. The [live read](study-effects.md#prediction-and-confirmation-rules)
+only knows bounds on selected readings. Even a single censored reading
+can lack a time in an unrestricted window and be ineligible for `last:v1`.
 
 With omitted curvature, 893 fits flag curvature and 630 flag lack of fit.
 The flags overlap. Without any flag, only 398/1061 CIs cover the center

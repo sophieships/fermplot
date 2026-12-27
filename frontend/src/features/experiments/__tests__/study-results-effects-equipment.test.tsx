@@ -224,6 +224,8 @@ it('distinguishes the best supported setting from the best one passing full tole
   await choose('Search settings');
   const result = await form.findByRole('status');
   expect(result).toHaveTextContent('Best supported setting · Temperature 36.5 °C');
+  expect(result).toHaveTextContent('Pointwise coverage applies to prespecified settings.');
+  expect(result).toHaveTextContent('Confirm search winners independently.');
   expect(result).toHaveTextContent('Best setting passing full tolerance · Temperature 36 °C');
   expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
     ...identity,

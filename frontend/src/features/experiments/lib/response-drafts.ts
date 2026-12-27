@@ -42,7 +42,6 @@ export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   target: 'Target value',
   within_range: 'Within range',
 };
-export const SCALE_LABELS: Record<AnalysisScale, string> = { raw: 'Raw', log: 'Log' };
 const ResponseBatchSchema = responseBatchSchema<ScientificSpecV2Input>();
 
 export type ResponseDraft = {

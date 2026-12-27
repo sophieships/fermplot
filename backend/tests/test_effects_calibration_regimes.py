@@ -42,14 +42,16 @@ def test_selected_corner_passes_the_limit_outside_its_prediction_interval():
 
 
 @pytest.mark.parametrize(
-    ("arm", "rows", "judged", "passes"), [("left", 10, 2, 2), ("right", 7, 1, 0)]
+    ("arm", "rows", "judged", "passes", "fails", "unknown"),
+    [("left", 10, 2, 2, 0, 0), ("right", 7, 1, 0, 1, 1)],
 )
-def test_censored_training_removes_whole_fits(arm, rows, judged, passes):
+def test_censored_training_removes_whole_fits(arm, rows, judged, passes, fails, unknown):
     report = _report(arm)
     assert (report["censored_rows"], report["training_rows"]) == (rows, 60)
     rates = report["rates"]
-    assert rates["withheld"]["count"] == 3
-    assert rates["confirmation_pass"]["count"] == passes
+    confirmations = rates["confirmation_pass"]
+    assert (confirmations["withheld"], confirmations["unknown"]) == (3, unknown)
+    assert (confirmations["count"], confirmations["failed"]) == (passes, fails)
     assert rates["type_i"]["tested"] == rates["confidence"]["tested"] == 2
     assert rates["prediction"]["tested"] == rates["confirmation_pass"]["tested"] == judged
 

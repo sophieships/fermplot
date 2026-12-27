@@ -20,6 +20,7 @@ import {
   percent,
   refusalText,
   responseStatus,
+  SCALE_LABELS,
   WITHHELD_TEXT,
 } from '../lib/effects-display';
 import { blockSpreadFormatter, intervalFormatter } from '../lib/printed-comparisons';
@@ -42,11 +43,6 @@ const EXCLUSION_WORDS = {
   validation: 'validation',
   levels_missing: 'missing a planned level',
   centre_point_off_grid: 'center point off the grid',
-};
-
-const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
-  log: 'Log scale',
-  raw: 'Raw scale',
 };
 
 type OutlierTest = EffectsFit['outlier_test'];
@@ -337,6 +333,32 @@ function ResponsePanel({
   );
 }
 
+function ConfirmationCounts({ responses }: { responses: ResponseEffects[] }) {
+  const withheld = responses.filter((item) => item.outcome === 'withheld').length;
+  const counts = { pass: 0, fail: 0, unknown: 0 };
+  for (const { fit } of responses) {
+    if (!fit || 'kind' in fit) continue;
+    for (const group of fit.confirmations ?? []) {
+      for (const run of group.runs) {
+        for (const limit of run.limits) counts[limit.verdict]++;
+      }
+    }
+  }
+  const checks = counts.pass + counts.fail + counts.unknown;
+  if (!withheld && !checks) return null;
+  return (
+    <div className="flex flex-wrap gap-x-4 text-sm tabular-nums">
+      <span>{countLabel(withheld, 'fit')} withheld</span>
+      {checks > 0 && (
+        <span>
+          Confirmation limits across responses · {counts.pass} pass · {counts.fail} fail ·{' '}
+          {counts.unknown} unknown
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function EffectsView({
   effects,
   responseAction,
@@ -430,6 +452,7 @@ export function EffectsView({
           </section>
         </>
       )}
+      <ConfirmationCounts responses={responses} />
       <ResponsePanel
         key={response.response_id}
         response={response}

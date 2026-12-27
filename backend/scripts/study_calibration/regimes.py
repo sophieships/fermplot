@@ -245,12 +245,20 @@ def measure(case: Trial):
 def summarize(rows: list[Record]):
     """Report design properties and conditional rates for one arm."""
     fitted = next((r for r in rows if r["condition"] is not None), None)
+    rates = tally(rows)
+    passes = rates["confirmation_pass"]
+    passes.update(
+        failed=passes["tested"] - passes["count"],
+        unknown=rates["unknown"]["count"],
+        withheld=rates["withheld"]["count"],
+        refused=rates["refused"]["count"],
+    )
     return {
         "condition": fitted["condition"] if fitted is not None else None,
         "offset_support": fitted["offset_support"] if fitted is not None else None,
         "censored_rows": sum(r["censored_rows"] for r in rows),
         "training_rows": sum(r["training_rows"] for r in rows),
-        "rates": tally(rows),
+        "rates": rates,
     }
 
 

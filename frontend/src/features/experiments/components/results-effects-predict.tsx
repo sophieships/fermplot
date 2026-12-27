@@ -17,7 +17,14 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { comparisonFormatter } from '@/lib/format-measurement';
 import { humanizeCode } from '@/lib/status';
 import { designSelectClass } from '../lib/design-utils';
-import { factorLevels, percent, predictionTarget, settingFactors } from '../lib/effects-display';
+import {
+  factorLevels,
+  POINTWISE_COVERAGE,
+  percent,
+  predictionScale,
+  predictionTarget,
+  settingFactors,
+} from '../lib/effects-display';
 import {
   blockSpreadComparisons,
   blockSpreadText,
@@ -80,22 +87,38 @@ function PredictionResult({
     ),
   ]);
   const target = predictionTarget(prediction?.runs_per_unit);
+  const fit = response.fit;
+  const numeric =
+    fit?.model === 'main_effects' && !('kind' in fit)
+      ? fit.factors.filter((name) => fit.factor_coding[name].kind === 'numeric')
+      : [];
+  const center =
+    prediction && numeric.length > 0 && numeric.every((name) => prediction.coded[name] === 0);
   return (
     <div className="space-y-1 rounded-md border bg-card p-3">
       <h5 className="font-medium">{response.label}</h5>
+      {/* eslint-disable-next-line fermplot/no-helper-text -- Prevent a bound error when interpreting the mean or a selected setting. */}
+      <p className="text-muted-foreground text-xs">
+        {prediction && predictionScale(response.scale)}{' '}
+        {prediction && primary && POINTWISE_COVERAGE}
+        {center &&
+          ' With main effects alone, curvature can bias the center mean even without a warning.'}
+      </p>
       {prediction && (
         <>
           <p>Estimate {format(prediction.estimate, unit)}</p>
-          <p>
-            {confidence} confidence interval for the mean ·{' '}
-            {boundsText(prediction.confidence, unit, format)}
-          </p>
-          {prediction.prediction && (
+          <div className="grid gap-x-4 gap-y-1 text-pretty sm:grid-cols-2">
             <p>
-              {confidence} prediction interval for {target} ·{' '}
-              {boundsText(prediction.prediction, unit, format)}
+              {confidence} confidence interval for the mean ·{' '}
+              {boundsText(prediction.confidence, unit, format)}
             </p>
-          )}
+            {prediction.prediction && (
+              <p>
+                {confidence} prediction interval for {target} ·{' '}
+                {boundsText(prediction.prediction, unit, format)}
+              </p>
+            )}
+          </div>
           <p className={unsupported ? 'font-medium text-destructive' : undefined}>
             {prediction.support.message}
           </p>

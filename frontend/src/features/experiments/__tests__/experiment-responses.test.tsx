@@ -474,7 +474,10 @@ describe('Responses section', () => {
     expect(existing).toBeDisabled();
     expect(existing).toHaveValue('raw');
     expect(added).toHaveValue('raw');
+    expect(added).toHaveDisplayValue('Raw scale · arithmetic mean');
+    expect(added).toHaveAccessibleDescription(/equal variance on this scale/);
     await user.selectOptions(added, 'log');
+    expect(added).toHaveDisplayValue('Log scale · geometric mean');
     await user.type(screen.getAllByLabelText('Label')[1], 'Peak acetate');
     await user.click(screen.getAllByLabelText('Metric')[1]);
     await user.click(await screen.findByRole('option', { name: /Titer/ }));
