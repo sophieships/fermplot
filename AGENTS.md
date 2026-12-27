@@ -66,6 +66,27 @@ with the source code, follow the source code and fix this file.
   by the orchestrator after inspecting the diff, with justification in the PR body, followed by
   a push. Lowering budgets via `repo-gates ci-audit --workflow ci.yml --update` needs no label.
 
+## Cross-model reviews
+
+- **Freeze scope before Round 1:** state 3–5 concrete acceptance criteria up front. Reviews
+  check correctness against those criteria and existing contracts; they do not expand PR scope.
+- **Max 2 rounds per PR:** Round 1 reviews the full diff. Round 2 runs only after substantive
+  Round 1 edits and checks those fixes for regressions. No Round 3 without explicit user
+  sign-off.
+- **2-question blocker filter:** a finding blocks merge only if it passes both **Realism**
+  and **Proportionality**. Realism requires a trigger on plausible lab data, user actions, or
+  real system states—not only extreme inputs (`>10^12` dynamic range, subnormals, `<10^-6` SD
+  ties). Proportionality requires a fix smaller and cleaner than the problem, rather than a
+  case where a simple domain refusal or documented limit is better. Findings failing either
+  question become a follow-up issue or fixture, not a blocker.
+- **No silent escalation (defer by default):** never add an unplanned subsystem, new UI/API
+  surface, or contract/policy shift to satisfy review feedback. Never more than double the PR's
+  production diff during review on your own. For non-blockers on core realistic criteria, add a
+  simple guard or refusal if trivial, or file a follow-up issue and keep shipping. If a finding
+  truly blocks merge, leave only that PR off `queue`, finish all other unblocked work, and
+  batch the trade-off at run end. Autonomous multi-PR runs stay within their initial brief;
+  newly discovered side problems become backlog issues rather than chained PRs.
+
 ## Public text
 
 - Commits, PR/issue titles and bodies, comments, and tracked files are public. Never include
