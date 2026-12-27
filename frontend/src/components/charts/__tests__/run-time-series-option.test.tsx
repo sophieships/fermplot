@@ -814,13 +814,16 @@ describe('buildRunTimeSeriesOption caller controls (#586)', () => {
 });
 
 describe('buildRunTimeSeriesOption value extents', () => {
-  it('centers a narrow temperature overlay on the plotted readings', () => {
+  it.each([
+    [24.6, 25.1],
+    [24.6137, 25.0921],
+  ])('renders clean ticks covering the minimum temperature span for %s–%s °C', (low, high) => {
     const data = {
       ...fourUnitRun,
-      variables: [{ ...fourUnitRun.variables[3], values: [24.6, 24.9, null, 25.1] }],
+      variables: [{ ...fourUnitRun.variables[3], values: [low, 24.9, null, high] }],
     };
-    const ticks = leftAxisTickLabels(renderExpectingNoMissingModules(optionFor(data)));
-    expect(ticks).toEqual(expect.arrayContaining([23.85, 25.85]));
+    const labels = renderedTexts(renderExpectingNoMissingModules(optionFor(data)));
+    expect(labels).toEqual(expect.arrayContaining(['23.5', '26']));
   });
 
   it('scales the axis to the data rather than to zero', () => {

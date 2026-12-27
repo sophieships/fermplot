@@ -21,6 +21,7 @@ import {
 import type { ChartTheme } from '@/lib/chart-theme';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
+import { niceExtent } from '@/lib/numeric-extent';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
 import { controlledYSpan, expandedYDomain } from './controlled-y-span';
 import { axisOriginLabel, hoursFromAxisName } from './event-label-placement';
@@ -362,11 +363,14 @@ export function buildRunTimeSeriesOption(
       xDomain
     );
     if (!span.span) return {};
-    // ECharts supplies the union of all visible curves and markers, including flagged assays.
-    return {
-      min: ({ min, max }: { min: number; max: number }) => expandedYDomain([min, max], span)?.[0],
-      max: ({ min, max }: { min: number; max: number }) => expandedYDomain([min, max], span)?.[1],
-    };
+    // ECharts prints fixed endpoints verbatim. Round them outward at its default five splits.
+    const bound =
+      (side: 'min' | 'max') =>
+      ({ min, max }: { min: number; max: number }) => {
+        const expanded = expandedYDomain([min, max], span);
+        return expanded && niceExtent(expanded, 5)?.[side];
+      };
+    return { min: bound('min'), max: bound('max') };
   }
 
   const yAxis = visible.axes.map((axis, index) => ({
