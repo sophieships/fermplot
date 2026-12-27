@@ -265,7 +265,7 @@ it('prints a grouped mean between the runs it averages', async () => {
     ];
   });
   const section = within(panel.getByRole('region', { name: 'Confirmation runs' }));
-  expect(section.getByText('Mean').nextSibling).toHaveTextContent(/^10\.002 g\/L$/);
+  expect(section.getByText('Arithmetic mean').nextSibling).toHaveTextContent(/^10\.002 g\/L$/);
   expect(section.getByText('10.0019 to 11.0021 g/L')).toBeVisible();
   expect(section.getByRole('row', { name: 'Low run 10.001 g/L pass' })).toBeVisible();
   expect(section.getByRole('row', { name: 'High run 10.003 g/L pass' })).toBeVisible();
