@@ -22,6 +22,7 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
+import { controlledYSpan, expandedYDomain } from './controlled-y-span';
 import { axisOriginLabel, hoursFromAxisName } from './event-label-placement';
 import {
   CENSORED_MARKER_SYMBOLS,
@@ -348,12 +349,34 @@ export function buildRunTimeSeriesOption(
   const isolated = buildRunIsolatedScatterSeries(data, drawn.series);
   const series = [...drawn.series, ...isolated, ...(eventSeries ? [eventSeries] : [])];
 
+  function linearBounds(index: number) {
+    const axis = visible.axes[index];
+    const span = controlledYSpan(
+      axis.variables.map((id) => ({
+        name: displayNames.get(id) ?? id,
+        unit: axis.unit,
+        series: variableSeries.flatMap((entry) =>
+          entry.id === id && !isFlaggedScatterSeries(entry) ? [{ points: entry.data }] : []
+        ),
+      })),
+      xDomain
+    );
+    if (!span.span) return {};
+    // ECharts supplies the union of all visible curves and markers, including flagged assays.
+    return {
+      min: ({ min, max }: { min: number; max: number }) => expandedYDomain([min, max], span)?.[0],
+      max: ({ min, max }: { min: number; max: number }) => expandedYDomain([min, max], span)?.[1],
+    };
+  }
+
   const yAxis = visible.axes.map((axis, index) => ({
     ...(scaleByAxisIndex[index] === 'log' ? baseLogAxis() : baseValueAxis()),
     // ECharts computes log(0) for an axis with nothing drawable, which renders NaN ticks.
-    ...(scaleByAxisIndex[index] === 'log' && drawn.drawnByAxisIndex[index] === 0
-      ? { min: 1, max: 10 }
-      : {}),
+    ...(scaleByAxisIndex[index] !== 'log'
+      ? linearBounds(index)
+      : drawn.drawnByAxisIndex[index] === 0
+        ? { min: 1, max: 10 }
+        : {}),
     name: axisTitle(axis, displayNames),
     nameLocation: 'middle' as const,
     nameGap: Y_AXIS_NAME_GAP,

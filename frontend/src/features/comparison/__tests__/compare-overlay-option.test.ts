@@ -515,6 +515,21 @@ describe('buildCompareOverlayOption', () => {
     ).toBe(false);
   });
 
+  it('widens tight pH and temperature ranges before aligning the overlay ticks', () => {
+    const option = optionFor([
+      panel({ code: 'ph', name: 'Acidity', unit: 'pH', yDomain: [4.96, 5.04] }),
+      panel({ code: 'temperature', name: 'Temperature', unit: '°C', yDomain: [24.6, 25.1] }),
+    ]);
+    const [ph, temperature] = option.yAxis as { min: number; max: number; interval: number }[];
+    expect(ph.min).toBeLessThanOrEqual(4.75);
+    expect(ph.max).toBeGreaterThanOrEqual(5.25);
+    expect(temperature.min).toBeLessThanOrEqual(23.85);
+    expect(temperature.max).toBeGreaterThanOrEqual(25.85);
+    expect((temperature.max - temperature.min) / temperature.interval).toBeCloseTo(
+      (ph.max - ph.min) / ph.interval
+    );
+  });
+
   it('spans the union of both panels on a shared axis, rounded out above the maximum', () => {
     const option = optionFor([
       panel({ yDomain: [0, 4] }),

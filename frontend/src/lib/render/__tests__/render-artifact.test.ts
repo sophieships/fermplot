@@ -41,6 +41,19 @@ describe('timeseries rendering', () => {
     expect(tabled).toEqual(stored);
   });
 
+  it('uses the controlled temperature span in a saved board figure', () => {
+    const { payload } = seriesRendering();
+    for (const series of payload.series) {
+      series.variable_display_name = 'Temperature (C)';
+      series.unit = '°C';
+      series.values = [24.6, 25, 25.1];
+    }
+    const [chart] = renderArtifact(payload, 'Temperature', options).charts;
+    const axis = artifactChartOption(chart, options).yAxis as { min: number; max: number };
+    expect(axis.min).toBeLessThanOrEqual(23.85);
+    expect(axis.max).toBeGreaterThanOrEqual(25.85);
+  });
+
   it('labels every curve with the run name frozen at capture', () => {
     const { rendering } = seriesRendering();
     expect(rendering.charts[0].series.map((series) => series.name)).toEqual([

@@ -7,6 +7,7 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
+import { controlledYSpan, expandedYDomain } from '@/components/charts/controlled-y-span';
 import {
   AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
@@ -318,9 +319,10 @@ export function buildCompareOverlayOption(
 ): CompareOverlayOption & { grid: { left: number; right: number } } {
   const { theme } = input;
   const axes = overlayAxisGroup(input.panels);
-  const unions = axes.map((group) =>
-    numericExtent(group.flatMap((panel) => (panel.yDomain ? [...panel.yDomain] : [])))
-  );
+  const unions = axes.map((group) => {
+    const domain = numericExtent(group.flatMap((panel) => panel.yDomain ?? []));
+    return domain ? (expandedYDomain(domain, controlledYSpan(group)) ?? domain) : null;
+  });
   const yExtents = alignedAxisExtents(unions);
   const labelStyle = {
     color: theme.axis,

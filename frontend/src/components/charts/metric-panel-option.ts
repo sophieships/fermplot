@@ -31,6 +31,7 @@ import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
+import { controlledYSpan, expandedYDomain } from './controlled-y-span';
 import {
   AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
@@ -530,10 +531,20 @@ function logAxisExtent(
 
 /** The values a linear axis covers; null on a log axis and where nothing is plotted. */
 function linearValueExtent(
-  { yScale, yDomain, xDomain }: Pick<MetricPanelInput, 'yScale' | 'yDomain' | 'xDomain'>,
+  {
+    yScale,
+    yDomain,
+    xDomain,
+    metricName,
+    unit,
+  }: Pick<MetricPanelInput, 'yScale' | 'yDomain' | 'xDomain' | 'metricName' | 'unit'>,
   plotted: readonly MetricPanelSeriesInput[]
 ) {
-  return yScale === 'log' ? null : (yDomain ?? plottedValueExtent(plotted, xDomain));
+  if (yScale === 'log') return null;
+  const domain = yDomain ?? plottedValueExtent(plotted, xDomain);
+  if (!domain) return null;
+  const span = controlledYSpan([{ name: metricName, unit, series: plotted }], xDomain);
+  return expandedYDomain(domain, span) ?? domain;
 }
 
 /** The y gutter one panel's tick labels need. A linked group uses its widest on every panel. */

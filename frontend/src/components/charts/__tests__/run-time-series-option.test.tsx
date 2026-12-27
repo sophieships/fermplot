@@ -814,6 +814,15 @@ describe('buildRunTimeSeriesOption caller controls (#586)', () => {
 });
 
 describe('buildRunTimeSeriesOption value extents', () => {
+  it('centers a narrow temperature overlay on the plotted readings', () => {
+    const data = {
+      ...fourUnitRun,
+      variables: [{ ...fourUnitRun.variables[3], values: [24.6, 24.9, null, 25.1] }],
+    };
+    const ticks = leftAxisTickLabels(renderExpectingNoMissingModules(optionFor(data)));
+    expect(ticks).toEqual(expect.arrayContaining([23.85, 25.85]));
+  });
+
   it('scales the axis to the data rather than to zero', () => {
     const container = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
     const ticks = leftAxisTickLabels(container);
