@@ -259,7 +259,7 @@ def _history(settings, blocks, *, lost=(), centers=()):
     rows = tuple(
         PlanningRow(
             unit_id=UUID(int=i + 1),
-            values=(Decimal(value),),
+            values=tuple(map(Decimal, value if isinstance(value, tuple) else (value,))),
             block=block,
             center=i in centers,
             pending=False,
@@ -271,22 +271,45 @@ def _history(settings, blocks, *, lost=(), centers=()):
     return PlanningSnapshot(len(rows), rows, "raw")
 
 
+@pytest.mark.parametrize(("lost", "df"), [((), 2), ((0,), 1)])
+def test_center_only_followup_offers_axial_points_even_without_a_result(lost, df):
+    history = _history([(0, 0)], [""], centers=(0,), lost=lost)
+    request = _request(2, 4, response_id=IDS[2])
+    preview = compare_designs(request, "v1", history)
+    plans = {p.key: p for p in preview.proposals}
+    axial = plans["surface_points"]
+    assert sorted(_settings(axial).tolist()) == [[-1, 0], [0, -1], [0, 1], [1, 0]]
+    assert axial.metrics is not None
+    assert axial.metrics.rank == 3
+    assert axial.metrics.residual_df == df
+    assert not {"repeats", "foldover"}.intersection(plans)
+
+
+def test_ill_conditioned_repeats_do_not_hide_a_precise_followup():
+    history = _history(["0.99998", 1, 1], "AAA")
+    preview = compare_designs(_request(1, 1, block_label="A"), "v1", history)
+    assert preview.baseline is None
+    assert any("ill-conditioned" in note for note in preview.warnings)
+    plans = {p.key: p for p in preview.proposals}
+    repeat = plans["repeats"]
+    assert repeat.metrics is repeat.efficiency is None
+    assert not repeat.full_rank()
+    assert any("ill-conditioned" in note for note in repeat.warnings)
+    targeted = plans["targeted"]
+    assert targeted.metrics is not None
+    assert targeted.metrics.standard_error == pytest.approx(0.5773521947)
+    assert targeted.metrics.worst_loss_full_rank
+    assert targeted.metrics.worst_loss_estimable is None
+    assert targeted.metrics.worst_loss_power is None
+    assert targeted.alternative_phase is None
+    assert any("loss" in note and "ill-conditioned" in note for note in targeted.warnings)
+    assert any("Alternative" in note and "ill-conditioned" in note for note in targeted.warnings)
+
+
 def _followup(high, prior, count, **overrides):
     axes = [PlannerFactor(factor_id=i, low="0", high=high, step="1") for i in IDS[: len(prior[0])]]
     request = _request(len(axes), count, **overrides).model_copy(update={"factors": axes})
-    rows = tuple(
-        PlanningRow(
-            unit_id=UUID(int=i),
-            values=tuple(map(Decimal, values)),
-            block="",
-            center=False,
-            pending=False,
-            missing=False,
-            result_id=UUID(int=i + 10),
-        )
-        for i, values in enumerate(prior, 1)
-    )
-    preview = compare_designs(request, "v1", PlanningSnapshot(len(rows), rows, "raw"))
+    preview = compare_designs(request, "v1", _history(prior, [""] * len(prior)))
     return next(item for item in preview.proposals if item.key == "targeted")
 
 

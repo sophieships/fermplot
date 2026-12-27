@@ -53,7 +53,7 @@ The request body limit is 16 KiB.
 Each numeric axis supplies a decimal `low`, a greater `high` and an optional positive
 `step` that divides the span exactly. Steps start at the low endpoint.
 Planned factor values must fit the storage limits of 38 digits and 18 fractional
-places. Version 6 subtracts the midpoint and divides by the half-range
+places. The planner subtracts the midpoint and divides by the half-range
 exactly, then rounds once to binary64 as [Effects](study-effects.md) does.
 The requested endpoints always code as −1 and +1.
 A narrower proposed range triggers a warning because [Effects](study-effects.md)
@@ -157,7 +157,9 @@ Omit layouts requiring unavailable midpoints and singular Plackett–Burman
 sheets for a quadratic model.
 
 Offer `surface_points` for a follow-up of two axial points per factor on
-two or more axes. `repeats` uses distinct original non-center settings.
+two or more axes. Any eligible planned unit makes this a follow-up, even
+when all units are centers or none has a result for the selected response.
+Only distinct original non-center settings supply `repeats` and `foldover`.
 For a [mirror foldover](https://www.itl.nist.gov/div898/handbook/pri/section3/pri3381.htm),
 subtract each original coordinate from the sum of its requested endpoints.
 Both sheets use complete copies of the eligible set and a distinct subset
@@ -176,7 +178,7 @@ Retain historical points between new steps in
 the original design at their exact values. They cannot supply repeats or
 foldovers. Omit the repair sheet if any replacement falls off the grid.
 
-Version 6 searches corners with replication. For quadratics cross the endpoints
+The planner searches corners with replication. For quadratics cross the endpoints
 with each available midpoint or the nearest interior pair on odd grids.
 Exclude the joint center from the search. On one axis use the nearest
 noncentral interior pair or the quarter points without a step.
@@ -253,6 +255,27 @@ A row or coefficient is estimable when its null-space projection has norm
 at most 10⁻¹². See Golub and Van Loan, *Matrix Computations*, fourth edition,
 section 5.4.1.
 
+For each numeric fit, version 7 limits the condition number of the retained
+subspace to 100. Divide the largest retained singular value of X by the
+smallest. Discarded directions do not count, so exact aliases can still
+leave estimable terms. The limit is a planner policy. Rounding in a
+near-collinear basis can exceed the projection tolerance and distort
+standard errors and power.
+
+Above 100, return a conditioning warning and null scores for the affected
+baseline, proposal or alternative block. An unscored proposal has no
+efficiency bounds and cannot be adopted. Score other fits independently.
+For example, two prior settings at 99.999 and 100 on a 0–100 axis can
+support a precise slope after adding a run at 0 in the same block.
+
+For a main-effects reference, use X1 = (1, −1, 0, −1, 1, −1, −1, 1)
+and X2 = 0.0052 × (13, −10, 0, −7, 13, −7, −13, 10). With unit noise
+and unit X1 effect, the X1 standard error is 1.900882894873 and maximum
+variance inflation is 24.841820987654 within 10⁻¹⁰ relative error.
+The noncentral F reference gives power 0.071773297656 within 10⁻¹⁰
+absolute error. Changing the X2 multiplier to 0.005 raises the condition
+number above 100 and withholds the scores.
+
 For full rank, multiply each factor term’s centered sum of squares by its
 diagonal of M⁻¹ to obtain its variance inflation factor.
 Project omitted pairwise products onto X as in [Effects](study-effects.md).
@@ -282,6 +305,10 @@ prior rows, the original coding and every block column through each deletion.
 Equivalent deletions of replicates share a calculation.
 Report target estimability and full rank separately across all losses.
 Worst power requires full rank and available power for every deletion.
+
+If a deletion exceeds the conditioning limit, keep the intact scores and
+the single-loss rank check. Warn and withhold worst-loss power and target
+estimability unless another loss already establishes a non-estimable target.
 
 For mean responses, use σ√(xᵀM⁺x) on an equally weighted grid of corners
 and origin, adding distinct axial points for quadratics. This grid evaluates

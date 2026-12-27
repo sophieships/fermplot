@@ -11,6 +11,7 @@ from app.schemas.design_planner import PlannerMetrics
 
 type Term = tuple[int, ...]
 TOLERANCE = 1e-12
+MAX_CONDITION = 100
 
 
 def model_terms(factors: int, model: str, interaction: Term) -> list[Term]:
@@ -91,6 +92,10 @@ class Precision:
         u, singular, vt = np.linalg.svd(matrix, full_matrices=False)
         self.cutoff = singular.max(initial=0.0) * max(matrix.shape) * np.finfo(float).eps
         self.rank = int(np.count_nonzero(singular > self.cutoff))
+        # Counting discarded directions would reject estimable contrasts in aliased designs.
+        self.ill_conditioned = (
+            self.rank > 0 and singular[0] > MAX_CONDITION * singular[self.rank - 1]
+        )
         self.df = len(matrix) - self.rank
         basis = vt[: self.rank]
         self.fitted_space = u[:, : self.rank]
@@ -173,20 +178,24 @@ def _loss(
     """Refit every distinct single-row loss with the same coding."""
     if len(matrix) == existing:
         return None, None, None
+    survives = True
     full_rank = True
     powers = []
     _, indices = np.unique(matrix[existing:], axis=0, return_index=True)
     for index in indices:
         lost = Precision(np.delete(matrix, existing + index, axis=0))
+        full_rank &= lost.rank == matrix.shape[1]
+        if lost.ill_conditioned:
+            survives = None
+            continue
         if lost.confounded[column]:
             return False, False, None
         if lost.rank < matrix.shape[1]:
-            full_rank = False
             continue
         _, power = lost.coefficient(column, noise, effect)
         if power is not None:
             powers.append(power)
-    return True, full_rank, min(powers) if len(powers) == len(indices) else None
+    return survives, full_rank, min(powers) if len(powers) == len(indices) else None
 
 
 def score(
@@ -197,8 +206,8 @@ def score(
     noise: float,
     effect: float,
     blocks: Blocks = Blocks(),
-) -> PlannerMetrics:
-    """Score a target coefficient, mean-response precision and single-run losses."""
+) -> PlannerMetrics | None:
+    """Score a numeric design, returning None outside the conditioning limit."""
     existing = len(blocks.prior)
     x = canonical(x, existing)
     unseen = len(x) == existing and blocks.phase not in blocks.prior
@@ -206,6 +215,8 @@ def score(
         blocks = Blocks(blocks.prior, min(blocks.prior))
     matrix = blocks.combined(design_matrix(x, terms))
     precision = Precision(matrix)
+    if precision.ill_conditioned:
+        return None
     se, power = precision.coefficient(column, noise, effect)
     survives, full_rank, worst_power = _loss(matrix, column, noise, effect, existing)
     mean = median = p90 = worst = center = None

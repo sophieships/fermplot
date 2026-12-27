@@ -106,6 +106,7 @@ def _sheets(
         blocks,
         _coded(request, treatments),
         {key: _coded(request, points) for key, points in alternatives.items()},
+        followup=bool(snapshot.rows),
     )
     sheets = {
         key: [tuple(exact[i][v] for i, v in enumerate(row)) for row in rows]
@@ -263,9 +264,16 @@ def _numeric_proposals(
             alternate_label = f"Same block as {phase or 'the unlabeled runs'}"
         alternate = Blocks(blocks.prior, phase)
 
-    def metrics(rows: np.ndarray, layout: Blocks) -> PlannerMetrics:
+    def metrics(
+        rows: np.ndarray, layout: Blocks, notes: list[str], label: str
+    ) -> PlannerMetrics | None:
         assert request.effect is not MISSING
-        return score(rows, terms, column, predictions, request.noise, request.effect, layout)
+        result = score(rows, terms, column, predictions, request.noise, request.effect, layout)
+        if result is None:
+            notes.append(f"{label} scores withheld because the design is ill-conditioned.")
+        elif result.worst_loss_full_rank is not None and result.worst_loss_estimable is None:
+            notes.append(f"{label} loss estimates withheld because a refit is ill-conditioned.")
+        return result
 
     sheets, candidates = _sheets(
         request, snapshot, x, blocks, terms, column, grid, center_allowed, warnings
@@ -294,8 +302,8 @@ def _numeric_proposals(
             ):
                 notes.append("Scores use the requested ranges. Treatments cover a narrower range.")
             rows = np.vstack((x, _coded(request, points)))
-            stats = metrics(rows, blocks)
-            if stats.rank < stats.columns:
+            stats = metrics(rows, blocks, notes, "Design")
+            if stats is not None and stats.rank < stats.columns:
                 if key == "plackett_burman" and request.model == "full_quadratic":
                     continue
                 notes.append("This design cannot separate all requested model terms.")
@@ -303,7 +311,7 @@ def _numeric_proposals(
                     notes.append(
                         "Curvature needs three values. Reserve a center or use a finer step."
                     )
-            elif runs:
+            elif stats is not None and runs:
                 allocation = tuple(sorted(points))
                 if allocation not in efficiencies:
                     efficiencies[allocation] = efficiency(
@@ -316,14 +324,15 @@ def _numeric_proposals(
                         request.model,
                     )
                 bounds = efficiencies[allocation]
-            if not stats.residual_df:
-                notes.append("No residual degrees of freedom remain for estimating noise.")
-            elif stats.estimable and stats.power is None:
-                notes.append("Power is unavailable at this numerical scale.")
+            if stats is not None:
+                if not stats.residual_df:
+                    notes.append("No residual degrees of freedom remain for estimating noise.")
+                elif stats.estimable and stats.power is None:
+                    notes.append("Power is unavailable at this numerical scale.")
             if prior and not shared and blocks.phase not in blocks.prior:
                 notes.append("No shared setting directly checks the shift between blocks.")
             if alternate is not None:
-                alternative = metrics(rows, alternate)
+                alternative = metrics(rows, alternate, notes, "Alternative block")
         proposals.append(
             PlannerProposal(
                 key=key,
@@ -338,7 +347,8 @@ def _numeric_proposals(
         )
     if not any(item.full_rank() for item in proposals):
         warnings.append("No sheet found supports the full model. Other designs may exist.")
-    return proposals, metrics(x, blocks) if prior else None, warnings
+    baseline = metrics(x, blocks, warnings, "Baseline") if prior else None
+    return proposals, baseline, warnings
 
 
 def comparison_digest(
