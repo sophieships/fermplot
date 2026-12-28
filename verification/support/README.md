@@ -27,37 +27,53 @@ numbers to integer ratios. It samples the Python implementation on chosen inputs
 
 ## Elemental closure receipts
 
-Given a validated `RetainedBalanceResult` and the `root_sha256` from its retained
-input manifest, an authorized caller can export a receipt without a database write.
-Keep the expected digest separately, or recompute it from the trusted result and
-manifest at verification time.
+**Arithmetic re-checked** applies to the primary report of a complete elemental
+closure. This offline check adds no live server badge. Given a validated
+`RetainedBalanceResult` and the root from its retained input manifest, an
+authorized caller can export the receipt without a database write.
 
 ```python
-from app.services.balance.closure_receipt import ClosureLedger, ClosureReceipt
+from app.services.balance.closure_receipt import ledger_digest, ledger_from_result
 
-ledger = ClosureLedger.from_result(result, root_sha256=root_sha256)
-expected_digest = ledger.digest()
+ledger = ledger_from_result(result, root_sha256=root_sha256)
+expected_digest = ledger_digest(ledger)
 payload = ledger.receipt().model_dump_json()
-verified = ClosureReceipt.model_validate_json(payload).verify(expected_digest)
 ```
 
-The pin hashes the artifact profile, method, manifest root, run, evaluator version,
-implementation digest, element, interval, named terms and primary report with
-`ARTIFACT_V1`. Species names sort by key. A pin supplied by the sender alone
+The portable package needs Python and Pydantic. Supply the independently trusted
+pin and a callable implementing the same ledger digest as the backend.
+
+```python
+from fermplot.closure_receipt import ClosureReceipt
+
+receipt = ClosureReceipt.model_validate_json(payload)
+outcome = receipt.verify(expected_digest, digest=ledger_digest)
+```
+
+Compare the outcome explicitly. All three strings are truthy. `agreed` and
+`boundary_rounding_ambiguous` both require a matching binary64 report. Only the
+latter disagrees with the exact publication decision. A failed check returns
+`mismatch`. See the [rounding rule](../../docs/contracts/reactor-closure.md#optional-arithmetic-receipt).
+
+The backend hashes `{"profile": "artifact-canonical-json-1", "method": "closure:v1",
+"ledger": ledger.model_dump()}` with `ARTIFACT_V1`. This binds the manifest root,
+run, evaluator version, implementation digest, element, interval, named terms and
+primary report. Species names sort by key. A pin supplied by the sender alone
 cannot authenticate the result. Handle receipts as private run data.
 
-Python checks this binding, the reported outcome, and the input, output and
-accumulation totals rounded to binary64. [The driver](replay_closure.py) sends
-the electron flag, signed uptake, oxygen contribution, row count and rows in
-species order to Lean. Each row contains start, end, delivery, withdrawal,
-removal and the claimed net. Formed, consumed, exact and reported deficits,
-then a presence flag and optional ratio follow. Each rational uses a signed
-numerator and a positive denominator.
+Python checks this binding, the retained outcome, and the binary64 input, output
+and accumulation totals. [The driver](replay_closure.py) sends the electron flag,
+signed uptake, oxygen contribution, row count and rows in species order to Lean.
+Each row contains start, end, delivery, withdrawal, removal and the claimed net.
+Formed, consumed, exact and reported deficits, a presence flag, optional ratio and
+an ambiguity flag follow. Each rational uses a signed numerator and a positive
+denominator. Lean rejects a wrong flag as well as a damaged report.
 
 `Support.Closure.accept_sound` proves the signed nets, oxygen contribution,
-totals, conservation identity, publication decision and
-[rounding rule](../../docs/contracts/reactor-closure.md#optional-arithmetic-receipt)
-for accepted records. The proof starts at the admitted molar terms.
-Species selection, gas measurements, composition, provenance and the Python
-implementation remain outside the theorem. Partial coverage, alternative
-ingredient totals and intermediate endpoints are outside the receipt.
+totals, conservation identity, magnitude-relative deficit bound and agreement
+with the rational model of binary64 reporting. It proves the ambiguity flag
+identifies exactly when publication differs from the exact 5% rule. The proof
+begins at the admitted molar terms. Species selection, measurements, composition,
+provenance and correspondence between the model and the runtime remain outside
+the theorem. Partial coverage, alternative ingredient totals and intermediate
+endpoints are outside the receipt.
