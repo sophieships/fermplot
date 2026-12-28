@@ -37,19 +37,27 @@ function cleanParams(params: WorkspaceAuditLogParams): CleanAuditQuery {
   if (fromDate) query.from_date = fromDate;
   const toDate = params.to_date?.trim();
   if (toDate) query.to_date = toDate;
-  if (params.limit !== undefined) query.limit = params.limit;
-  if (params.offset !== undefined) query.offset = params.offset;
+  if (params.limit != null) query.limit = params.limit;
+  if (params.offset != null) query.offset = params.offset;
   return query;
 }
 
 export const workspaceAuditLogsAPI = {
-  list: (params: WorkspaceAuditLogParams = {}, config: RequestConfig = {}) =>
-    openapiRequest(
+  list: async (
+    params: WorkspaceAuditLogParams = {},
+    config: RequestConfig = {}
+  ): Promise<AuditLogListResponse> => {
+    const response = await openapiRequest(
       'get',
       '/api/workspace-audit-logs',
       { params: { query: cleanParams(params) } },
       { ...config, cache: 'no-store', params: undefined, schema: undefined }
-    ),
+    );
+    if (typeof response === 'string') {
+      throw new TypeError('Unexpected text response for JSON workspace audit log list');
+    }
+    return response;
+  },
 
   exportCsv: (
     params: WorkspaceAuditLogParams = {},

@@ -10,6 +10,7 @@ const AUDIT_ACTION_LABELS = {
   ingest: 'Ingest',
   verify: 'Verify',
   refuse: 'Refuse',
+  export: 'Export',
 } satisfies Record<AuditAction, string>;
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -21,6 +22,7 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   'ingest',
   'verify',
   'refuse',
+  'export',
 ];
 
 const AUDIT_TARGET_TYPE_KEYS = {
@@ -61,6 +63,7 @@ const AUDIT_TARGET_TYPE_KEYS = {
   upload: true,
   user: true,
   vessel: true,
+  workspace: true,
 } satisfies Record<AuditTargetType, true>;
 
 export const AUDIT_TARGET_TYPES: readonly AuditTargetType[] = (
@@ -78,6 +81,7 @@ const AUDIT_ACTION_TONES = {
   ingest: 'neutral',
   verify: 'success',
   refuse: 'blocked',
+  export: 'neutral',
 } satisfies Record<AuditAction, AuditActionTone>;
 
 export function formatAuditAction(action: string): string {

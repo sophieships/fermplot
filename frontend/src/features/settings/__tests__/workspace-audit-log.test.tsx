@@ -280,12 +280,19 @@ describe('WorkspaceAuditLogView', () => {
     await renderWithProviders(<WorkspaceAuditLogView />);
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
-    await user.selectOptions(screen.getByLabelText('Action'), 'update');
+    await user.selectOptions(screen.getByLabelText('Action'), 'export');
+    await user.selectOptions(screen.getByLabelText('Target type'), 'workspace');
     await user.type(screen.getByLabelText('From date'), '2026-09-01');
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
     await waitFor(() =>
       expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { action: 'update', from_date: '2026-09-01T00:00:00Z', limit: 50, offset: 0 },
+        {
+          action: 'export',
+          target_type: 'workspace',
+          from_date: '2026-09-01T00:00:00Z',
+          limit: 50,
+          offset: 0,
+        },
         expect.anything()
       )
     );
@@ -294,7 +301,11 @@ describe('WorkspaceAuditLogView', () => {
 
     await waitFor(() =>
       expect(workspaceAuditLogsAPI.exportCsv).toHaveBeenCalledWith(
-        { action: 'update', from_date: '2026-09-01T00:00:00Z' },
+        {
+          action: 'export',
+          target_type: 'workspace',
+          from_date: '2026-09-01T00:00:00Z',
+        },
         expect.objectContaining({ signal: expect.any(AbortSignal) })
       )
     );
