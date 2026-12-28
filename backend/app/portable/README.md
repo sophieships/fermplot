@@ -16,7 +16,8 @@ It does not resolve metrics or validate sample metadata against a workspace.
 
 A read exits 0 and lists source rows, channels, units and time ranges. A refusal or
 an unresolved layout exits 1. The report gives the refusal code and available cell
-coordinates or lists the layout decisions still needed. Use `--json` for scripts.
+coordinates or lists the layout decisions still needed. Invalid arguments, missing
+check dependencies and unexpected reader failures exit 2. Use `--json` for scripts.
 
 `--skeleton` writes a new file even when the layout needs review, if the scrubber can
 replace the values safely. A workbook skeleton contains one sheet. Check the output

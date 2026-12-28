@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from pydantic import ValidationError
+
 from app.core import layout_profile as lp
 from app.core.assay_rows import (
     ASSAY_REPEAT_FIELDS,
@@ -67,16 +69,19 @@ def plain_timeseries(table: lp.Sheet) -> lp.LayoutProfile | None:
             columns.append(lp.ValueColumn(role="value", time_column=clock))
         else:
             return None
-    return lp.LayoutProfile(
-        grammar_version=1,
-        target="timeseries",
-        container=table.container,
-        header=lp.Header(find=table.header),
-        shape="wide",
-        units="row_below_header" if table.units else "in_header",
-        number=lp.NumberFormat(decimal="."),
-        columns=tuple(columns),
-    )
+    try:
+        return lp.LayoutProfile(
+            grammar_version=1,
+            target="timeseries",
+            container=table.container,
+            header=lp.Header(find=table.header),
+            shape="wide",
+            units="row_below_header" if table.units else "in_header",
+            number=lp.NumberFormat(decimal="."),
+            columns=tuple(columns),
+        )
+    except ValidationError:
+        return None
 
 
 def plain_assay(table: lp.Sheet) -> dict[str, object]:

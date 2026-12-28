@@ -45,6 +45,26 @@ def test_local_timeseries_counts_source_rows_and_reports_units(
     assert result["time_range"]["hours"] == [0, 2.5]
 
 
+def test_trailing_blank_column_leaves_the_readings_intact(tmp_path, check):
+    path = tmp_path / "run.csv"
+    path.write_text("Time (h),pH,\n0,6.8,\n1,6.9,\n")
+    result = check(path)
+    assert result["status"] == "read"
+    assert result["channels"] == [{"name": "pH", "unit": None}]
+    assert result["rows"] == 2
+    assert result["time_range"]["hours"] == [0, 1]
+
+
+def test_mixed_clocks_ask_which_time_column_to_use(tmp_path, check):
+    path = tmp_path / "run.csv"
+    path.write_text(
+        "Timestamp,Time (h),pH\n2026-01-01T00:00:00Z,0,6.8\n2026-01-01T01:00:00Z,1,6.9\n"
+    )
+    result = check(path, success=False)
+    assert result["status"] == "preview"
+    assert "time_column" in result["questions"]
+
+
 def test_plain_assay_uses_analytes_as_channels(tmp_path, check):
     path = tmp_path / "samples.csv"
     path.write_text("sample_code,sample_time_hours,analyte,value,unit\nS1,3,glucose,45,g/L\n")
