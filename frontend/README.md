@@ -90,7 +90,6 @@ TanStack Query loads all workspace data in the browser (`../docs/architecture.md
   at a time and keeps its key while the outcome is unknown. After success or a server
   refusal, it invalidates the query keys the caller names. Study authoring manages its
   own retry. Batch ingestion has no batch-level key and writes its result to the cache.
-  `../docs/agents/write-path.md` names the rest of the chain.
 
 ## Troubleshooting
 

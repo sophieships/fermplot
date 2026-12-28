@@ -67,7 +67,7 @@ sequenceDiagram
 - **Single committer:** handlers stage rows and audit entries without committing. `make lint-session-commits` enforces `backend/session-commit-allowlist.txt` for commits outside the runners.
 - **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE` (see [`workspace-ownership.md`](contracts/workspace-ownership.md#audit-trail)).
 
-Rule: [`docs/agents/write-path.md`](agents/write-path.md) and [`docs/contracts/conventions.md`](contracts/conventions.md).
+Rule: [`docs/contracts/conventions.md`](contracts/conventions.md) and `backend/app/api/command_routes.py`.
 
 ## Ingestion layers, channel rows, and curation
 

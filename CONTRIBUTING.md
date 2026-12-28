@@ -16,8 +16,7 @@ You need no secrets and no `.env` file.
 
 The tests need `uv` and Bun. CI installs the versions in
 [.github/actions/toolchain/action.yml](.github/actions/toolchain/action.yml).
-`make help` lists every target. [docs/verification-commands.md](docs/verification-commands.md)
-says what each one checks.
+`make help` lists every target.
 
 | Command | Use |
 | --- | --- |
@@ -44,7 +43,7 @@ database.
 ## Issues
 
 Report bugs and ask for features in GitHub Issues. Sophie triages each issue with one of
-these labels ([docs/agents/triage-labels.md](docs/agents/triage-labels.md)):
+these labels:
 
 | Label | Meaning |
 | --- | --- |
@@ -82,7 +81,7 @@ and agree the design in it before you write the code.
   contract for the area you change. Change the contract in the same pull request that
   changes the behavior.
 - **Schema changes.** Add a new Alembic revision. Never edit a merged revision or the
-  baseline ([docs/pre-v0-1-migration-policy.md](docs/pre-v0-1-migration-policy.md)).
+  baseline.
 - **Public text.** Commits, titles, bodies and files are public. Put no local file
   paths, host names, user names or account IDs in them. The `Public text` check and the
   hooks from `make hooks` look for them.

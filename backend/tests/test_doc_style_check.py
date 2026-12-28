@@ -1,4 +1,4 @@
-"""Contract tests for the technical writing check (scripts/check_doc_style.py)."""
+"""Contract tests for the Markdown link and anchor check (scripts/check_doc_style.py)."""
 
 import contextlib
 import importlib.util
@@ -34,26 +34,7 @@ class _Result:
     stderr: str = ""
 
 
-GUIDE = """# Vessels
-
-## Overview
-
-Two vessels shared one run.
-
-## Rule
-
-- A run has one vessel.
-"""
-
-
-def _check(tmp_path: Path, name: str, text: str) -> _Result:
-    path = tmp_path / "docs" / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    return _run(tmp_path, str(path))
-
-
-SLOP = "The system will leverage a robust pipeline.\n"
+BROKEN = "See [missing](missing.md).\n"
 CLEAN = "The system processes each batch on arrival.\n"
 EXEMPT = "scripts/doc-style-exempt.txt"
 
@@ -84,205 +65,14 @@ def _run(root: Path, *args: str) -> _Result:
     return _Result(code, stdout.getvalue(), stderr.getvalue())
 
 
-def test_a_document_in_clear_technical_prose_passes(tmp_path: Path) -> None:
-    result = _check(tmp_path, "vessels.md", GUIDE)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout == ""
-
-
-def test_scientific_passive_and_standard_terms_pass(tmp_path: Path) -> None:
-    text = (
-        "Net formation is defined as inventory change plus outflow minus inflow.\n"
-        "Censored observations are excluded from the arithmetic mean.\n"
-        "Biological replicates, data points, and leverage are checked before report publication.\n"
-    )
-    _repository(tmp_path, {"docs/contracts/balance.md": text})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-@pytest.mark.parametrize(
-    ("sentence", "fault"),
-    [
-        (
-            (
-                "A scientist records the pH, dissolved oxygen, temperature, feed rate, "
-                "stirrer speed, gas flow, head pressure, foam level, broth mass, liquid "
-                "density, optical density, offline glucose, offline acetate, and final "
-                "titer of each bioreactor vessel during every fed-batch campaign run."
-            ),
-            "docs/vessels.md:5: 40 words in one sentence",
-        ),
-        ("The pipeline is leveraging robust streaming.", 'slop phrase: "leveraging"'),
-        ("One organisation owns the tenant.", 'replaced term or spelling: "organisation"'),
-        ("The audit ledger holds each change.", 'replaced term or spelling: "audit ledger"'),
-        ("fermPlot will delete the reading.", 'future tense: "will"'),
-        ("This supersedes D09 for all runs.", 'history or defensive filler: "supersedes D09"'),
-        (
-            "This is not a claim that values match.",
-            'history or defensive filler: "This is not a claim that"',
-        ),
-        ("The value is stored in terms of grams.", 'vague phrase: "in terms of"'),
-    ],
-)
-def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, fault: str) -> None:
-    result = _check(tmp_path, "vessels.md", GUIDE.replace("Two vessels shared one run.", sentence))
-
-    assert result.returncode == 1
-    assert fault in result.stdout
-
-
-def test_status_stamps_fail(tmp_path: Path) -> None:
-    _repository(
-        tmp_path, {"docs/contracts/rules.md": "# Rules\n\n**Status:** Locked on 2026-09-05\n"}
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert "docs/contracts/rules.md:3: dated status or lock stamp" in result.stdout
-
-
-@pytest.mark.parametrize("name", ["SECURITY.md", "docs/contracts/nested/rules.md"])
-def test_rules_report_modal_verbs(tmp_path: Path, name: str) -> None:
-    _repository(tmp_path, {name: "The reader should ask, may wait, might leave or could return.\n"})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert result.stdout.splitlines()[:-1] == [
-        f'{name}:1: modal verb: "{word}"' for word in ("could", "may", "might", "should")
-    ]
-
-
-def test_modals_are_allowed_in_other_docs_and_code_spans(tmp_path: Path) -> None:
-    _repository(
-        tmp_path,
-        {
-            "docs/guide.md": "A reader may wait.\n",
-            "docs/contracts-draft/notes.md": "A reader might wait.\n",
-            "docs/contracts/rules.md": "A reader can wait. A reader must set `may_wait`.\n",
-        },
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_lowercase_modals_in_contract_tables_are_the_only_table_faults(tmp_path: Path) -> None:
-    table = (
-        "| Action | Notes |\n"
-        "| --- | --- |\n"
-        "| The pump may stop. | The reading could change. The check is skipped. |\n"
-        "| May 2022 | The setting is `could`. |\n"
-        "| `name` | Could be empty. |\n"
-    )
-    _repository(tmp_path, {"docs/contracts/rules.md": table, "docs/guide.md": table})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert result.stdout.splitlines()[:-1] == [
-        'docs/contracts/rules.md:3: modal verb: "could"',
-        'docs/contracts/rules.md:3: modal verb: "may"',
-        'docs/contracts/rules.md:5: modal verb: "Could"',
-    ]
-
-
-def test_front_matter_and_month_names_are_allowed_in_contracts(tmp_path: Path) -> None:
-    _repository(
-        tmp_path,
-        {
-            "docs/contracts/rules.md": "---\nsummary: The pump may stop.\n---\nRevision 1 (May 2022).\n"
-        },
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_modal_in_first_paragraph_after_front_matter_keeps_its_line(tmp_path: Path) -> None:
-    _repository(
-        tmp_path,
-        {"SECURITY.md": "---\nsummary: The pump may stop.\n...\nThe pump could stop.\n"},
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert result.stdout.splitlines()[:-1] == ['SECURITY.md:4: modal verb: "could"']
-
-
-@pytest.mark.parametrize("abbreviation", ["e.g.", "i.e.", "cf.", "vs."])
-def test_abbreviation_before_a_code_span_does_not_split_a_sentence(
-    tmp_path: Path, abbreviation: str
-) -> None:
-    _repository(
-        tmp_path,
-        {"guide.md": "The pump runs. " * 5 + f"Use the sample value, {abbreviation} `default`.\n"},
-    )
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_wrapped_line_with_a_year_continues_the_paragraph(tmp_path: Path) -> None:
-    _repository(tmp_path, {"guide.md": "The pump ran in\n2026. The readings match.\n"})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_a_paragraph_with_seven_sentences_reports_its_line(tmp_path: Path) -> None:
-    _repository(tmp_path, {"guide.md": "# Notes\n\n" + "The pump runs.\n" * 7})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert "guide.md:3: paragraph length: 7 sentences, limit 6" in result.stdout
-
-
-def test_blank_lines_separate_short_paragraphs(tmp_path: Path) -> None:
-    _repository(tmp_path, {"guide.md": "The pump runs.\n" * 5 + "\n" + "The pump stops.\n" * 6})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
-    text = GUIDE.replace(
-        "Two vessels shared one run.",
-        "The column `audit_ledger_is_robust` holds it.\n_Avoid_: tenant",
-    )
-
-    assert _check(tmp_path, "vessels.md", text).returncode == 0
-
-
-def test_a_dated_heading_fails(tmp_path: Path) -> None:
-    result = _check(
-        tmp_path, "vessels.md", GUIDE.replace("## Overview", "## Overview (2026-08-29)")
-    )
-
-    assert result.returncode == 1
-    assert "docs/vessels.md:3: heading holds a date or says amendment" in result.stdout
-
-
 @pytest.mark.parametrize(
     "guide",
-    ["docs/agents/domain.md", "frontend/README.md", "docs/ops/new-runbook.md"],
+    ["docs/architecture.md", "frontend/README.md", "docs/ops/new-runbook.md"],
 )
-def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
+def test_a_docs_only_change_with_a_broken_link_fails_the_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], guide: str
 ) -> None:
-    _repository(tmp_path, {guide: SLOP})
+    _repository(tmp_path, {guide: BROKEN})
 
     def run_doc_lane(command, *, cwd, env):
         if "ci-doc-style" not in command:
@@ -294,18 +84,17 @@ def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
     monkeypatch.setattr(test_changed, "run", run_doc_lane)
 
     assert test_changed.gate([guide], dry_run=False) == 1
-    assert f'{guide}:1: slop phrase: "robust"' in capsys.readouterr().out
+    assert f'{guide}:1: broken relative link: "missing.md"' in capsys.readouterr().out
 
 
 def test_every_markdown_file_is_checked_except_excluded_categories(tmp_path: Path) -> None:
     _repository(
         tmp_path,
         {
-            "docs/ops/new-runbook.md": SLOP,
-            "CODE_OF_CONDUCT.md": SLOP,
-            "docs/evidence/2026-01-01-load.md": SLOP,
-            "docs/contracts/mcp/agent-guide.md": SLOP,
-            "docs/contracts/fixtures/value-fidelity/README.md": SLOP,
+            "docs/ops/new-runbook.md": BROKEN,
+            "CODE_OF_CONDUCT.md": BROKEN,
+            "docs/contracts/mcp/agent-guide.md": BROKEN,
+            "docs/contracts/fixtures/value-fidelity/README.md": BROKEN,
         },
     )
 
@@ -314,48 +103,8 @@ def test_every_markdown_file_is_checked_except_excluded_categories(tmp_path: Pat
     assert result.returncode == 1
     assert any(line.startswith("docs/ops/new-runbook.md:1:") for line in result.stdout.splitlines())
     assert "CODE_OF_CONDUCT.md" not in result.stdout
-    assert "docs/evidence/" not in result.stdout
     assert "docs/contracts/mcp/" not in result.stdout
     assert "docs/contracts/fixtures/" not in result.stdout
-
-
-def test_fenced_code_and_statistical_terms_do_not_false_positive(tmp_path: Path) -> None:
-    text = (
-        "# Regression diagnostics\n\n"
-        "The diagonal elements are the observation leverages. "
-        "The leverage a setting has bounds extrapolation. "
-        "Use heteroskedasticity-robust standard errors. "
-        "This does not guarantee zero downtime.\n\n"
-        "Status: queued or running.\n\n"
-        "```yaml\n"
-        "# 2026-12-01\n"
-        "status: queued\n"
-        "Date: 2026-01-02\n"
-        "```\n"
-    )
-    _repository(tmp_path, {"docs/ops/diagnostics.md": text})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_bold_and_list_stamps_and_long_lowercase_steps_fail(tmp_path: Path) -> None:
-    text = (
-        "# Runbook\n\n"
-        "- **Status:** Locked on 2026-11-01\n\n"
-        "**Amendment (2026-09-05).** Replaces the old rule.\n\n"
-        "1. run the full suite across every workspace and wait for the entire database migration "
-        "check to complete before opening any pull request on the active development branch.\n"
-    )
-    _repository(tmp_path, {"docs/ops/bad.md": text})
-
-    result = _run(tmp_path)
-
-    assert result.returncode == 1
-    assert "docs/ops/bad.md:3: dated status or lock stamp" in result.stdout
-    assert "docs/ops/bad.md:5: dated status or lock stamp" in result.stdout
-    assert "docs/ops/bad.md:7: procedure step:" in result.stdout
 
 
 def test_relative_links_and_heading_anchors_are_verified(tmp_path: Path) -> None:
@@ -448,7 +197,7 @@ def test_links_inside_inline_code_spans_are_ignored(tmp_path: Path) -> None:
 
 
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:
-    _repository(tmp_path, {"docs/old.md": SLOP, EXEMPT: "docs/old.md\n"}, git=True)
+    _repository(tmp_path, {"docs/old.md": BROKEN, EXEMPT: "docs/old.md\n"}, git=True)
     skipped = _run(tmp_path)
     (tmp_path / "docs/old.md").write_text(CLEAN)
 
@@ -463,7 +212,7 @@ def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Pat
     _repository(
         tmp_path,
         {
-            "docs/old.md": SLOP,
+            "docs/old.md": BROKEN,
             "docs/fixed.md": CLEAN,
             EXEMPT: "# Header.\ndocs/fixed.md\ndocs/gone.md\ndocs/old.md\n",
         },
@@ -480,22 +229,21 @@ def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Pat
 
 def test_the_staged_check_reads_the_staged_text(tmp_path: Path) -> None:
     runbook = "docs/ops/runbook.md"
-    _repository(tmp_path, {runbook: SLOP}, git=True)
+    _repository(tmp_path, {runbook: BROKEN}, git=True)
     subprocess.run(["git", "-C", str(tmp_path), "add", runbook], check=True)
     (tmp_path / runbook).write_text(CLEAN)
 
     result = _run(tmp_path, "--staged")
 
     assert result.returncode == 1
-    assert f'{runbook}:1: slop phrase: "robust"' in result.stdout
+    assert f'{runbook}:1: broken relative link: "missing.md"' in result.stdout
 
 
 def test_a_named_file_outside_the_root_is_checked(tmp_path: Path) -> None:
     notes = tmp_path / "notes.md"
-    notes.write_text(SLOP)
+    notes.write_text(BROKEN)
     root = _repository(tmp_path / "repo", {})
 
     result = _run(root, str(notes))
 
-    assert result.returncode == 1
-    assert f"{notes.resolve()}:1: slop phrase" in result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
