@@ -143,6 +143,7 @@ def test_upload_audit_failure_rolls_back_in_a_non_strict_environment(
     uploads, guarded_database, monkeypatch, tmp_path
 ):
     client, engine, _ = uploads
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     before = _committed(engine)
     owner = create_engine(guarded_database.migration_database_url)

@@ -342,6 +342,7 @@ def test_log_event_raises_on_payload_serialization_error_when_not_strict():
             raise RuntimeError("cannot stringify")
 
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         with pytest.raises(RuntimeError, match="cannot stringify"):
             log_event(
@@ -358,6 +359,7 @@ def test_log_event_raises_unexpected_write_error_when_not_strict():
     db = _ExecuteAuditDb(execute_error=TypeError("unexpected column type"))
 
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         with pytest.raises(TypeError, match="unexpected column type"):
             log_event(
@@ -388,6 +390,7 @@ def test_log_event_returns_false_on_db_error_when_not_strict():
     session = FailingSession()
 
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         monkeypatch.setattr("app.services.audit.logger.error", lambda *a, **kw: None)
         result = log_event(
@@ -407,6 +410,7 @@ def test_log_event_returns_false_for_unsupported_db_when_not_strict():
         pass
 
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         monkeypatch.setattr("app.services.audit.logger.warning", lambda *a, **kw: None)
         result = log_event(
@@ -789,6 +793,7 @@ def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client):
 
 def test_resolve_audit_actor_name_falls_back_when_not_strict():
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         errors: list[str] = []
 
@@ -812,6 +817,7 @@ def test_resolve_audit_actor_name_raises_when_strict():
 
 def test_resolve_audit_actor_name_strict_override_true():
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         with pytest.raises(ValueError, match="Cannot resolve"):
             resolve_audit_actor_name(None, context="revision", strict=True)
@@ -883,8 +889,42 @@ def test_resolve_audit_actor_name_happy_path(candidate: object, expected: str):
 )
 def test_is_strict_env_var_parsing(env_value: str | None, expected: bool):
     with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("ENV", "development")
         if env_value is None:
             monkeypatch.delenv("AUDIT_STRICT", raising=False)
         else:
             monkeypatch.setenv("AUDIT_STRICT", env_value)
         assert _is_strict() is expected
+
+
+@pytest.mark.parametrize("env", ["production", None, "staging", ""])
+@pytest.mark.parametrize("env_value", ["false", "FALSE", "0", "no", "maybe", ""])
+def test_is_strict_refuses_false_outside_development(env: str | None, env_value: str):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if env is None:
+            monkeypatch.delenv("ENV", raising=False)
+        else:
+            monkeypatch.setenv("ENV", env)
+        monkeypatch.setenv("AUDIT_STRICT", env_value)
+        with pytest.raises(
+            RuntimeError,
+            match="AUDIT_STRICT=false only allowed when ENV=development",
+        ):
+            _is_strict()
+
+
+@pytest.mark.parametrize("env", ["production", None])
+@pytest.mark.parametrize("env_value", [None, "true", "1", "yes"])
+def test_is_strict_allows_strict_or_unset_outside_development(
+    env: str | None, env_value: str | None
+):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if env is None:
+            monkeypatch.delenv("ENV", raising=False)
+        else:
+            monkeypatch.setenv("ENV", env)
+        if env_value is None:
+            monkeypatch.delenv("AUDIT_STRICT", raising=False)
+        else:
+            monkeypatch.setenv("AUDIT_STRICT", env_value)
+        assert _is_strict() is True

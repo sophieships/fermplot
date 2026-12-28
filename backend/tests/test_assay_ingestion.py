@@ -711,6 +711,7 @@ def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothin
     )
     assert response.status_code == 202, response.text
     request.getfixturevalue("rejecting_audit")
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
 
     with SessionLocal() as db:
