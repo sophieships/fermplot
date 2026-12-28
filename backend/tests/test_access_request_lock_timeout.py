@@ -55,6 +55,8 @@ def test_decision_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
     admin_client, guarded_database, mail, monkeypatch, decision, held, audit_strict
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
+    if audit_strict == "false":
+        monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", audit_strict)
     request_id = commit_access_request()
     before = decision_state(request_id)

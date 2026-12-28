@@ -299,6 +299,7 @@ def test_audit_failure_rolls_back_even_in_non_strict_environment(
     planning, guarded_database, monkeypatch
 ):
     client, engine, _ = planning
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     owner = create_engine(guarded_database.migration_database_url)
     with owner.begin() as connection:

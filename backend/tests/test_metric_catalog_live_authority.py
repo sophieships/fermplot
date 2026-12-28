@@ -80,6 +80,7 @@ def test_metric_write_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
     metric, api_client, owner, monkeypatch, write, held
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     client = api_client(principal=commit_platform_admin("Catalog Admin"))
     before = catalog_state()

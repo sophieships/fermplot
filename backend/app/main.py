@@ -119,6 +119,7 @@ from app.middleware import (
     DelegatedPolicyMiddleware,
     TrustedOriginMiddleware,
 )
+from app.services.audit_context import is_audit_strict
 
 logger = logging.getLogger(__name__)
 install_access_log_redaction()
@@ -126,15 +127,17 @@ install_access_log_redaction()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    """Warm slow first uses and fail startup on invalid auth or mail configuration.
+    """Warm slow first uses and fail startup on invalid auth, audit, or mail configuration.
 
     Raises:
         RuntimeError: If ``AUTH_MODE`` is unknown or ``disabled`` outside
-            ``ENV=development``, ``EMAIL_BACKEND`` is unknown (background sends after 202
+            ``ENV=development``, ``AUDIT_STRICT`` is false outside ``ENV=development``,
+            ``EMAIL_BACKEND`` is unknown (background sends after 202
             would fail silently), or ``PRIVACY_NOTICE_URL`` is not an absolute http(s) URL.
     """
     if get_auth_mode() == AuthMode.JWT:
         validate_token_config()
+    is_audit_strict()
     privacy_notice_url()
     configured_capabilities()
     email_backend()

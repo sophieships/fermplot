@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from app.core.env import env_float
 from app.core.request_logging import configure_logging
 from app.services import reservation_sweep
+from app.services.audit_context import is_audit_strict
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
 from app.workers.job_threads import start_job_threads
@@ -28,6 +29,7 @@ def main() -> int:
     configure_logging(os.getenv("LOG_LEVEL", "INFO").upper())
     exit_on_thread_death()
     require_lease_outlasts_publication()
+    is_audit_strict()
     stopping = threading.Event()
 
     def request_stop(signum: int, _frame: object) -> None:

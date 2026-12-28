@@ -198,6 +198,8 @@ def test_reversal_retires_a_change_without_a_before_state(source):
 def test_a_correction_whose_audit_fails_commits_nothing(
     source, rejecting_audit, monkeypatch, strict
 ):
+    if strict == "false":
+        monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", strict)
     cell = _glucose(source)
     with SessionLocal() as db:
