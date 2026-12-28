@@ -2061,18 +2061,6 @@
       {
         "rule": "not-subscriptable",
         "startColumn": 11,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
         "endColumn": 23,
         "lineCount": 1
       }

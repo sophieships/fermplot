@@ -2,12 +2,15 @@
 
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
-from app.api.endpoints import runs
-from app.api.endpoints.runs import _PreparedBundleResponse
-from tests.unit_resolution_support import create_run
+from app.api.endpoints import run_export
+from app.api.endpoints.run_export import _PreparedBundleResponse
+from app.db.database import SessionLocal
+from app.models.domain import AuditAction, AuditLog, TargetType
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, create_run
 from tests.unit_resolution_support import ingest_auth as ingest_auth
 
 
@@ -17,7 +20,7 @@ def test_export_releases_snapshot_before_delivery_and_removes_file(
 ):
     snapshot_open = False
     prepared_path: Path | None = None
-    scientific_read_session = runs.scientific_read_session
+    scientific_read_session = run_export.scientific_read_session
 
     @contextmanager
     def snapshot(bind):
@@ -27,7 +30,7 @@ def test_export_releases_snapshot_before_delivery_and_removes_file(
             yield db
         snapshot_open = False
 
-    original_call = runs._PreparedBundleResponse.__call__
+    original_call = run_export._PreparedBundleResponse.__call__
 
     async def send_prepared(response, scope, receive, send):
         nonlocal prepared_path
@@ -36,14 +39,46 @@ def test_export_releases_snapshot_before_delivery_and_removes_file(
         assert prepared_path.stat().st_mode & 0o777 == 0o600
         await original_call(response, scope, receive, send)
 
-    monkeypatch.setattr(runs, "scientific_read_session", snapshot)
-    monkeypatch.setattr(runs._PreparedBundleResponse, "__call__", send_prepared)
+    monkeypatch.setattr(run_export, "scientific_read_session", snapshot)
+    monkeypatch.setattr(run_export._PreparedBundleResponse, "__call__", send_prepared)
     run_id = create_run("Export snapshot")
     response = client.get(
         f"/api/runs/{run_id}/export?include=metadata", headers={"Authorization": ingest_auth}
     )
     assert response.status_code == 200, response.text
     assert prepared_path is not None and not prepared_path.exists()
+
+    with SessionLocal() as db:
+        audit_row = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT,
+                AuditLog.target_type == TargetType.RUN.value,
+                AuditLog.target_id == run_id,
+            )
+            .one()
+        )
+    assert audit_row.workspace_id == INGEST_WORKSPACE_ID
+    assert audit_row.principal_id is not None
+    assert audit_row.after_json is not None
+    assert audit_row.after_json["components"] == ["metadata"]
+    assert audit_row.after_json["filename"].endswith(".zip")
+
+    missing_id = str(uuid4())
+    missing = client.get(
+        f"/api/runs/{missing_id}/export?include=metadata", headers={"Authorization": ingest_auth}
+    )
+    assert missing.status_code == 404
+    with SessionLocal() as db:
+        assert (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT,
+                AuditLog.target_id == missing_id,
+            )
+            .count()
+            == 0
+        )
 
 
 @pytest.mark.asyncio

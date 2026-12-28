@@ -5,14 +5,12 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
-from fastapi.responses import FileResponse
 from pydantic import MISSING
 from sqlalchemy import (
     union_all,
 )
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
-from starlette.types import Receive, Scope, Send
 
 from app.api.admission import demo_preparation, get_scientific_db
 from app.api.command_routes import run_command
@@ -51,9 +49,7 @@ from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.core.release import running_release
 from app.core.run_status import RunStatusValue
 from app.db.database import (
-    ScientificReadUnavailable,
     get_db,
-    scientific_read_session,
 )
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
@@ -149,15 +145,6 @@ from app.services.run_discovery import (
     facet_value,
     run_sort_criteria,
     run_summary_query,
-)
-from app.services.run_export import (
-    BUNDLE_COMPONENTS,
-    DEFAULT_COMPONENTS,
-    BundleTooLarge,
-    SourceChecksumMismatch,
-    bundle_filename,
-    parse_bundle_components,
-    prepare_run_bundle,
 )
 from app.services.run_series_wire import (
     pack_comparison_assay_series,
@@ -981,85 +968,6 @@ def get_run_data(
             downsample_method="minmax" if downsampled else None,
             warnings=warnings,
         )
-
-
-class _PreparedBundleResponse(FileResponse):
-    """Release a private artifact even when delivery is cancelled before the first byte."""
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        from pathlib import Path
-
-        scope = {
-            **scope,
-            "extensions": {
-                key: value
-                for key, value in scope.get("extensions", {}).items()
-                if key != "http.response.pathsend"
-            },
-        }
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            Path(self.path).unlink(missing_ok=True)  # noqa: ASYNC240 - one local unlink
-
-
-@router.get(
-    "/runs/{run_id}/export",
-    response_class=FileResponse,
-    dependencies=[Depends(require_workspace_viewer), Depends(demo_preparation)],
-)
-@limiter.limit(DATA_LIMIT)
-def export_run_bundle(
-    request: Request,
-    run_id: str,
-    include: str = Query(
-        DEFAULT_COMPONENTS,
-        description=f"Comma-separated bundle components: {', '.join(BUNDLE_COMPONENTS)}.",
-    ),
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-) -> FileResponse:
-    """Prepare a bounded run bundle in one snapshot, then release the database before delivery."""
-    try:
-        components = parse_bundle_components(include)
-    except ValueError as exc:
-        raise Refusal(RefusalKind.INVALID, "invalid_export_components", message=str(exc)) from exc
-    path = None
-    try:
-        bind = db.get_bind()
-        db.close()
-        with scientific_read_session(bind) as snapshot:
-            run = _get_scoped_run_or_404(snapshot, run_id, actor)
-            filename = bundle_filename(run)
-            path = prepare_run_bundle(snapshot, actor, run, components)
-    except (BundleTooLarge, ScientificReadUnavailable, SourceChecksumMismatch) as exc:
-        if path is not None:
-            path.unlink(missing_ok=True)
-        code = (
-            "run_export_too_large"
-            if isinstance(exc, BundleTooLarge)
-            else "source_checksum_mismatch"
-            if isinstance(exc, SourceChecksumMismatch)
-            else "scientific_read_unavailable"
-        )
-        raise HTTPException(
-            status_code=413 if isinstance(exc, BundleTooLarge) else 503,
-            detail={"code": code},
-            headers={
-                **NO_STORE,
-                **({"Retry-After": "1"} if isinstance(exc, ScientificReadUnavailable) else {}),
-            },
-        ) from exc
-    except BaseException:
-        if path is not None:
-            path.unlink(missing_ok=True)
-        raise
-    return _PreparedBundleResponse(
-        path,
-        media_type="application/zip",
-        filename=filename,
-        headers=NO_STORE,
-    )
 
 
 @router.get(
