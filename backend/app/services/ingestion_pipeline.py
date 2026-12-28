@@ -129,11 +129,9 @@ from app.services.scientific_eligibility import (
     retained_profile_revisions,
 )
 from app.services.unit_conversion import (
+    ColumnConversion,
     ConversionOverflowError,
     NonFiniteValueError,
-    conversion_rule_identity,
-    normalize_value,
-    units_share_dimension,
 )
 from app.services.unit_resolution import (
     UNCURATABLE_UNIT_STATES,
@@ -711,6 +709,7 @@ class IngestionPipeline:
         measurement_type: MeasurementType,
         timezone: str | None,
         resolver: UnitResolver,
+        conversions: dict[str, ColumnConversion],
     ) -> MeasurementNormalized:
         state = UnitResolutionState(mapping.unit_resolution)
         if state is UnitResolutionState.EXPLICIT_UNRESOLVED:
@@ -734,17 +733,6 @@ class IngestionPipeline:
             source_unit,
             resolver,
         )
-        # Check dimension compatibility before converting: an off-dimension reading must be
-        # flagged as incompatible rather than converted.
-        if (
-            source_unit is not None
-            and target_unit is not None
-            and source_unit.id != target_unit.id
-            and not units_share_dimension(source_unit, target_unit)
-        ):
-            return self._incompatible_normalized_row(
-                raw, mapping, measurement_type, source_unit, target_unit
-            )
         normalized_value = raw.value_numeric
         normalized_unit_id = target_unit.id if target_unit is not None else None
         norm_metadata: dict[str, Any] | None = resolve_error
@@ -752,18 +740,22 @@ class IngestionPipeline:
         if norm_metadata is None and source_unit is None and target_unit is not None:
             norm_metadata = {"unit_assumption": "metric_default"}
 
-        if (
-            raw.value_numeric is not None
-            and source_unit is not None
-            and target_unit is not None
-            and source_unit.id != target_unit.id
-        ):
-            converted, norm_metadata = self._convert_normalized_value(raw, source_unit, target_unit)
-            if converted is None:
-                normalized_unit_id = source_unit.id
-            else:
-                normalized_value = converted
-                normalized_unit_id = target_unit.id
+        if source_unit is not None and target_unit is not None and source_unit.id != target_unit.id:
+            conversion = conversions.get(raw.column_name)
+            if conversion is None:
+                conversion = conversions[raw.column_name] = ColumnConversion(
+                    source_unit, target_unit
+                )
+            if not conversion.compatible:
+                return self._incompatible_normalized_row(
+                    raw, mapping, measurement_type, source_unit, target_unit
+                )
+            if raw.value_numeric is not None:
+                converted, norm_metadata = self._convert_normalized_value(raw, conversion)
+                if converted is None:
+                    normalized_unit_id = source_unit.id
+                else:
+                    normalized_value = converted
 
         normalization_failed = norm_metadata is not None and not norm_metadata.get(
             "unit_normalized", True
@@ -800,8 +792,7 @@ class IngestionPipeline:
     def _convert_normalized_value(
         self,
         raw: MeasurementRaw,
-        source_unit: Unit,
-        target_unit: Unit,
+        conversion: ColumnConversion,
     ) -> tuple[float | None, dict[str, Any]]:
         """Convert a raw value into a same-dimension target unit.
 
@@ -811,9 +802,9 @@ class IngestionPipeline:
         Returns:
             ``(converted_value, provenance)``, or ``(None, error_metadata)`` when non-finite.
         """
+        source_unit, target_unit = conversion.source, conversion.target
         try:
-            converted = normalize_value(raw.value_numeric, source_unit, target_unit)
-            rule = conversion_rule_identity(source_unit, target_unit)
+            converted = conversion.convert(raw.value_numeric)
         except NonFiniteValueError as exc:
             logger.warning(
                 "Unable to normalize raw measurement %s (%s -> %s): %s",
@@ -833,7 +824,7 @@ class IngestionPipeline:
             "unit_normalized": True,
             "source_unit_symbol": source_unit.symbol,
             "target_unit_symbol": target_unit.symbol,
-            "conversion_rule": rule,
+            "conversion_rule": conversion.rule,
         }
 
     def _step_intake(
@@ -1125,6 +1116,7 @@ class IngestionPipeline:
 
         unit_fingerprints = unit_evidence_fingerprints(self._db)
         normalized_batch = []
+        conversions: dict[str, ColumnConversion] = {}
         rows_skipped = 0
         rows_normalization_failed = 0
         unusable_unit_rows: Counter[tuple[str, str]] = Counter()
@@ -1163,6 +1155,7 @@ class IngestionPipeline:
                     measurement_type,
                     timezone,
                     unit_resolver,
+                    conversions,
                 )
             except ConversionOverflowError as exc:
                 self._refuse_unconvertible(

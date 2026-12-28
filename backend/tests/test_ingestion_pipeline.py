@@ -648,12 +648,15 @@ class TestNormalizationHelpers:
         )
 
         pipeline = IngestionPipeline(MagicMock())
+        conversions = {}
+        resolver = UnitResolver([celsius, fahrenheit])
         normalized = pipeline._normalize_raw_measurement(
             raw,
             mapping,
             measurement_type,
             "UTC",
-            UnitResolver([celsius, fahrenheit]),
+            resolver,
+            conversions,
         )
 
         assert normalized.time_source == time_source
@@ -671,6 +674,13 @@ class TestNormalizationHelpers:
             "target_unit_symbol": "°C",
             "conversion_rule": "°F[5/9,-160/9]>°C|°C",
         }
+        raw.value_numeric = 98.6
+        following = pipeline._normalize_raw_measurement(
+            raw, mapping, measurement_type, "UTC", resolver, conversions
+        )
+        assert following.value_numeric == 37.0
+        assert following.norm_metadata == normalized.norm_metadata
+        assert following.norm_metadata is not normalized.norm_metadata
 
     @pytest.mark.parametrize("default", ["none", "dangling"])
     def test_a_metric_without_a_catalogue_unit_keeps_the_source_unit(self, default):
@@ -716,7 +726,7 @@ class TestNormalizationHelpers:
         )
 
         normalized = IngestionPipeline(MagicMock())._normalize_raw_measurement(
-            raw, mapping, measurement_type, "UTC", UnitResolver([grams, milligrams])
+            raw, mapping, measurement_type, "UTC", UnitResolver([grams, milligrams]), {}
         )
 
         assert (normalized.unit_id, normalized.original_unit_id) == (milligrams.id, milligrams.id)

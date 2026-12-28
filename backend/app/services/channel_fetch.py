@@ -11,8 +11,9 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from sqlalchemy import LargeBinary, Select, func, select
+from sqlalchemy import LargeBinary, Select, SmallInteger, case, cast, func, literal, select
 from sqlalchemy.orm import Session, load_only
+from sqlalchemy.sql.selectable import Exists
 
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
@@ -25,6 +26,10 @@ from app.models.domain import (
     Run,
     Unit,
     ValueCondition,
+)
+from app.services.stored_channel_eligibility import (
+    ChannelIneligibility,
+    stored_channel_ineligibility,
 )
 
 NO_INSTANT = np.iinfo(np.int64).min
@@ -127,6 +132,18 @@ def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
         elements = np.ascontiguousarray(cells.reshape(count, width)[:, 4:])
         return elements.view(wire).reshape(count).astype(native)
     decoded = np.full(count, null, dtype=native)
+    if wire.itemsize == 8:
+        words = np.frombuffer(data, dtype=">i4", offset=20)
+        headers = np.flatnonzero(words == 8)
+        # Each cell has one length word and each present value adds two words.
+        # Extra matches are payload bits, so only trust an exact count.
+        if words.size == count + 2 * headers.size:
+            if headers.size:
+                payloads = np.ndarray(
+                    words.size - 2, dtype=wire, buffer=data, offset=24, strides=(4,)
+                )
+                decoded[headers - 2 * np.arange(headers.size)] = payloads[headers]
+            return decoded
     offset = 20
     for position in range(count):
         if struct.unpack_from(">i", data, offset)[0] >= 0:
@@ -134,6 +151,115 @@ def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
             offset += wire.itemsize
         offset += 4
     return decoded
+
+
+@dataclass(frozen=True)
+class ChannelStats:
+    """One stored chunk and the conditions for using its numeric aggregates."""
+
+    channel: MeasurementChannel
+    unit: str | None
+    eligibility: ChannelIneligibility
+    complete: bool
+    last_ties: int
+
+
+def applied_point_override(*, quality_only: bool = False) -> Exists:
+    override = MeasurementPointOverride
+    statement = (
+        select(literal(1))
+        .select_from(override)
+        .join(CurationAction, CurationAction.id == override.curation_action_id)
+        .where(
+            override.workspace_id == MeasurementChannel.workspace_id,
+            override.data_source_id == MeasurementChannel.data_source_id,
+            override.column_name == MeasurementChannel.column_name,
+            CurationAction.status == "applied",
+        )
+    )
+    if quality_only:
+        statement = statement.where(override.quality.is_not(None))
+    return statement.exists()
+
+
+def channel_stats(
+    db: Session,
+    workspace_id: UUID,
+    run_ids: Sequence[UUID],
+    codes: Sequence[str],
+    last_codes: Sequence[str],
+    fingerprints: dict[str, str],
+    *,
+    trace_codes: Sequence[str] = (),
+) -> tuple[dict[str, str], dict[tuple[str, str], list[ChannelStats]]]:
+    """Read names and chunk statistics, counting final ties before the source row tiebreak."""
+    row = MeasurementChannel
+    bad = cast(literal(CHANNEL_QUALITY_CODES.index("bad")), SmallInteger)
+    complete = (
+        row.value_condition.is_(None)
+        & row.last_value.is_not(None)
+        & row.min_value.is_not(None)
+        & row.max_value.is_not(None)
+        & func.array_position(row.quality, bad).is_(None)
+        & ~applied_point_override()
+    )
+    if trace_codes:
+        # The interpolation reader rejects a repeated time anywhere on a trace,
+        # even when the requested endpoint itself is unique.
+        hour = func.unnest(row.time_hours).column_valued("hour")
+        distinct_hours = select(func.count(hour.distinct())).correlate(row).scalar_subquery()
+        complete &= case(
+            (MeasurementType.code.in_(trace_codes), distinct_hours == row.point_count),
+            else_=True,
+        )
+    ties = case(
+        (
+            MeasurementType.code.in_(last_codes),
+            func.cardinality(func.array_positions(row.time_hours, row.last_time_hours)),
+        ),
+        else_=0,
+    )
+    rows = db.execute(
+        select(MeasurementType.code, MeasurementType.name, row, CHANNEL_UNIT_SYMBOL, complete, ties)
+        .select_from(MeasurementType)
+        .outerjoin(
+            row,
+            (row.measurement_type_id == MeasurementType.id)
+            & (row.workspace_id == workspace_id)
+            & row.run_id.in_(run_ids),
+        )
+        .outerjoin(Unit, Unit.id == row.unit_id)
+        .where(MeasurementType.code.in_([code for code in codes if "\x00" not in code]))
+        .options(
+            load_only(
+                row.run_id,
+                row.acquisition_id,
+                row.measurement_type_id,
+                row.measurement_type_version,
+                row.unit_id,
+                row.source_unit_id,
+                row.unit_resolution,
+                row.unit_evidence,
+                row.unit_review,
+                row.point_count,
+                row.last_time_hours,
+                row.min_value,
+                row.max_value,
+                row.last_value,
+                raiseload=True,
+            )
+        )
+    )
+    names = {}
+    groups: dict[tuple[str, str], list[ChannelStats]] = {}
+    for code, name, channel, unit, whole, count in rows:
+        names[code] = name
+        if channel is not None:
+            eligibility = stored_channel_ineligibility(channel, unit_fingerprints=fingerprints)
+            groups.setdefault((str(channel.run_id), code), []).append(
+                ChannelStats(channel, unit, eligibility, whole, count)
+            )
+    return names, groups
 
 
 def _overrides(
