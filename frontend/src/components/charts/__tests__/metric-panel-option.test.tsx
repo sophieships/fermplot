@@ -143,6 +143,7 @@ describe('buildMetricPanelOption', () => {
       const option = buildMetricPanelOption(
         input({
           theme,
+          metricName: 'Signal',
           yScale,
           yDomain: [low, high],
           points: [

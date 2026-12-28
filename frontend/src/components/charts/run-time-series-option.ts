@@ -21,14 +21,16 @@ import {
 import type { ChartTheme } from '@/lib/chart-theme';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
+import { niceExtent } from '@/lib/numeric-extent';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
+import { controlledYSpan, expandedYDomain } from './controlled-y-span';
 import { axisOriginLabel, hoursFromAxisName } from './event-label-placement';
 import {
   CENSORED_MARKER_SYMBOLS,
   FLAGGED_MARKER_SYMBOLS,
   flaggedMarkerSeriesId,
 } from './flagged-markers';
-import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
+import { insideTimeZoom, type MetricPanelAssayPoint, type YAxisScale } from './metric-panel-option';
 import { EVENT_LABEL_STRIP_PX } from './panel-style';
 import { eventAnnotationSeries, RUN_EVENT_SERIES_ID, runEventMarkers } from './run-event-markers';
 import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
@@ -348,12 +350,37 @@ export function buildRunTimeSeriesOption(
   const isolated = buildRunIsolatedScatterSeries(data, drawn.series);
   const series = [...drawn.series, ...isolated, ...(eventSeries ? [eventSeries] : [])];
 
+  function linearBounds(index: number) {
+    const axis = visible.axes[index];
+    const span = controlledYSpan(
+      axis.variables.map((id) => ({
+        name: displayNames.get(id) ?? id,
+        unit: axis.unit,
+        series: variableSeries.flatMap((entry) =>
+          entry.id === id && !isFlaggedScatterSeries(entry) ? [{ points: entry.data }] : []
+        ),
+      })),
+      xDomain
+    );
+    if (!span.span) return {};
+    // ECharts prints fixed endpoints verbatim. Round them outward at its default five splits.
+    const bound =
+      (side: 'min' | 'max') =>
+      ({ min, max }: { min: number; max: number }) => {
+        const expanded = expandedYDomain([min, max], span);
+        return expanded && niceExtent(expanded, 5)?.[side];
+      };
+    return { min: bound('min'), max: bound('max') };
+  }
+
   const yAxis = visible.axes.map((axis, index) => ({
     ...(scaleByAxisIndex[index] === 'log' ? baseLogAxis() : baseValueAxis()),
     // ECharts computes log(0) for an axis with nothing drawable, which renders NaN ticks.
-    ...(scaleByAxisIndex[index] === 'log' && drawn.drawnByAxisIndex[index] === 0
-      ? { min: 1, max: 10 }
-      : {}),
+    ...(scaleByAxisIndex[index] !== 'log'
+      ? linearBounds(index)
+      : drawn.drawnByAxisIndex[index] === 0
+        ? { min: 1, max: 10 }
+        : {}),
     name: axisTitle(axis, displayNames),
     nameLocation: 'middle' as const,
     nameGap: Y_AXIS_NAME_GAP,
@@ -410,7 +437,7 @@ export function buildRunTimeSeriesOption(
       outerBoundsContain: 'axisLabel',
     },
     dataZoom: [
-      { type: 'inside', start: 0, end: 100 },
+      insideTimeZoom(),
       ...(drawsZoomSlider
         ? [
             {

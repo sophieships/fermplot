@@ -31,6 +31,7 @@ import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
+import { controlledYSpan, expandedYDomain } from './controlled-y-span';
 import {
   AXIS_LABEL_MARGIN_PX,
   axisOriginLabel,
@@ -530,16 +531,37 @@ function logAxisExtent(
 
 /** The values a linear axis covers; null on a log axis and where nothing is plotted. */
 function linearValueExtent(
-  { yScale, yDomain, xDomain }: Pick<MetricPanelInput, 'yScale' | 'yDomain' | 'xDomain'>,
+  {
+    yScale,
+    yDomain,
+    xDomain,
+    metricName,
+    unit,
+  }: Pick<MetricPanelInput, 'yScale' | 'yDomain' | 'xDomain' | 'metricName' | 'unit'>,
   plotted: readonly MetricPanelSeriesInput[]
 ) {
-  return yScale === 'log' ? null : (yDomain ?? plottedValueExtent(plotted, xDomain));
+  if (yScale === 'log') return null;
+  const domain = yDomain ?? plottedValueExtent(plotted, xDomain);
+  if (!domain) return null;
+  const span = controlledYSpan([{ name: metricName, unit, series: plotted }], xDomain);
+  return expandedYDomain(domain, span) ?? domain;
 }
 
 /** The y gutter one panel's tick labels need. A linked group uses its widest on every panel. */
 export function panelGutterPx(input: Omit<MetricPanelInput, 'theme'>, mono = 'monospace'): number {
   const values = linearValueExtent(input, metricPanelSeriesInputs(input));
   return tickGutterPx(niceExtent(values), PANEL_Y_GUTTER_PX, mono);
+}
+
+export function insideTimeZoom(): DataZoomComponentOption {
+  return {
+    type: 'inside',
+    xAxisIndex: 0,
+    zoomOnMouseWheel: true,
+    moveOnMouseWheel: false,
+    moveOnMouseMove: true,
+    filterMode: 'filter',
+  };
 }
 
 /** The option for one panel. Linking panels (`echarts.connect`) is the caller's job. */
@@ -588,17 +610,7 @@ export function buildMetricPanelOption(
       showContent: false,
       triggerOn: 'none',
     },
-    // Shift-scroll only: a plain wheel over the grid must scroll the page.
-    dataZoom: [
-      {
-        type: 'inside',
-        xAxisIndex: 0,
-        zoomOnMouseWheel: 'shift',
-        moveOnMouseWheel: false,
-        moveOnMouseMove: true,
-        filterMode: 'filter',
-      },
-    ],
+    dataZoom: [insideTimeZoom()],
     xAxis: {
       type: 'value',
       min: input.xDomain[0],
