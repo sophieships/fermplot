@@ -36,6 +36,7 @@ _PAGE_ROUTES = (
     "/runs",
     "/runs/{id}",
     "/settings/agent-credentials",
+    "/settings/audit-log",
     "/templates",
     "/upload",
 )
