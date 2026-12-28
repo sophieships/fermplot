@@ -78,7 +78,7 @@ def plain_timeseries(table: lp.Sheet) -> lp.LayoutProfile | None:
             container=table.container,
             header=lp.Header(find=table.header),
             shape="wide",
-            units="row_below_header" if table.units else "in_header",
+            units="row_below_header" if bool(table.units) else "in_header",
             number=lp.NumberFormat(decimal="."),
             columns=tuple(columns),
         )
@@ -118,12 +118,12 @@ def plain_assay(table: lp.Sheet) -> dict[str, object]:
         if read_cell(row["value"])[1] is None:
             raise invalid("value")
         hours = None
-        if raw := row.get("sample_time_hours"):
+        if raw := row.get("sample_time_hours", ""):
             _, hours = read_cell(raw)
             if hours is None:
                 raise invalid("sample_time_hours")
         instant = None
-        if raw := row.get("sample_timestamp"):
+        if raw := row.get("sample_timestamp", ""):
             try:
                 instant = parse_timestamp(
                     raw, interpretation, row_number=index + 1, column_name="sample_timestamp"

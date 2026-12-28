@@ -55,7 +55,7 @@ def _analyzer(data: bytes, suffix: str) -> Report | None:
 
     keys = reader.keys(data)
     # Report keys without units are counters the reader cannot turn into measurements.
-    analytes = {k.key: k.key if k.unit or reader is CedexBioHtReader else None for k in keys}
+    analytes = {k.key: k.key if bool(k.unit) or reader is CedexBioHtReader else None for k in keys}
     if not any(analytes.values()):
         return {"status": "preview", "profile": name, "questions": ["analytes"]}
     options = reader.options.model_validate({"reader": name, "analytes": analytes})

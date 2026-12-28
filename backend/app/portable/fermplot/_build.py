@@ -1,6 +1,6 @@
 """Bundle only the offline reader dependencies when building from the repository."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import chdir, contextmanager
 from importlib import import_module
 from pathlib import Path
@@ -32,7 +32,7 @@ def _uv_build() -> ModuleType:
 
 
 @contextmanager
-def _sources() -> Iterator[None]:
+def _sources() -> Generator[None, None, None]:
     if Path("fermplot/_readers").is_dir():
         yield
         return
