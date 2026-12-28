@@ -51805,7 +51805,8 @@
           "unit",
           "upload",
           "user",
-          "vessel"
+          "vessel",
+          "workspace"
         ],
         "title": "TargetType",
         "type": "string"

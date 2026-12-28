@@ -61,3 +61,4 @@ class TargetType(StrEnum):
     UPLOAD = "upload"
     USER = "user"
     VESSEL = "vessel"
+    WORKSPACE = "workspace"
