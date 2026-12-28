@@ -51,6 +51,25 @@ describe('SettingsModal', () => {
     expect(screen.queryByRole('link', { name: 'Agent credentials' })).not.toBeInTheDocument();
   });
 
+  it('links to the workspace audit log only for workspace admins', async () => {
+    access.role = 'admin';
+    access.agentAccess = false;
+    const admin = await renderAt('/', <SettingsModal />);
+    expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute(
+      'href',
+      '/settings/audit-log'
+    );
+    admin.unmount();
+
+    for (const role of ['scientist', 'technician', 'viewer']) {
+      access.role = role;
+      access.agentAccess = true;
+      const rendered = await renderAt('/', <SettingsModal />);
+      expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument();
+      rendered.unmount();
+    }
+  });
+
   it('opens from the shared modal registry rather than a trigger of its own', async () => {
     shortcutMocks.isModalOpen.mockReturnValue(false);
     const { unmount } = await renderAt('/', <SettingsModal />);

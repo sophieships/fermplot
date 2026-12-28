@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { canManageAgentCredentials } from '@/lib/credential-management';
+import { isWorkspaceAdmin } from '@/lib/workspace-admin';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 /**
@@ -24,6 +25,7 @@ export function SettingsModal(): React.ReactElement {
   const credentials =
     capabilities.enabled('agent_access') &&
     canManageAgentCredentials(principal?.active_workspace?.role);
+  const auditLog = isWorkspaceAdmin(principal?.active_workspace?.role);
 
   return (
     <Dialog open={isModalOpen('settings')} onOpenChange={(open) => !open && closeModal('settings')}>
@@ -37,6 +39,11 @@ export function SettingsModal(): React.ReactElement {
         {credentials ? (
           <Button variant="outline" asChild onClick={() => closeModal('settings')}>
             <Link to="/settings/agent-credentials">Agent credentials</Link>
+          </Button>
+        ) : null}
+        {auditLog ? (
+          <Button variant="outline" asChild onClick={() => closeModal('settings')}>
+            <Link to="/settings/audit-log">Audit log</Link>
           </Button>
         ) : null}
       </DialogContent>

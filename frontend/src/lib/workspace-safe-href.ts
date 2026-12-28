@@ -17,6 +17,7 @@ const STATIC_DASHBOARD_ROUTES = new Set([
   '/reports',
   '/runs',
   '/settings/agent-credentials',
+  '/settings/audit-log',
   '/templates',
   '/upload',
 ]);

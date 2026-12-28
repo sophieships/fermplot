@@ -18,6 +18,7 @@ describe('buildBreadcrumbs', () => {
       [{ label: 'Data library', href: '/data-library' }, { label: 'Metrics' }],
     ],
     ['/admin/access-requests', [{ label: 'Admin' }, { label: 'Access requests' }]],
+    ['/settings/audit-log', [{ label: 'Settings' }, { label: 'Audit log' }]],
   ])('builds the trail for %s', (pathname, expected) => {
     expect(buildBreadcrumbs(pathname)).toEqual(expected);
   });

@@ -45,6 +45,8 @@ import {
 } from './hooks/use-agent-credentials';
 import { RESOURCE_MODE_LABELS, SCOPE_LABELS } from './lib/credential-labels';
 
+export { WorkspaceAuditLogView } from './workspace-audit-log-view';
+
 function when(iso: string | null): string {
   return formatTimestamp(iso, iso ?? 'Never');
 }
