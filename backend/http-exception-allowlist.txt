@@ -36,7 +36,6 @@ backend/app/api/endpoints/metric_reads.py::build_metric_response
 backend/app/api/endpoints/metric_reads.py::fetch_sub_metrics
 backend/app/api/endpoints/runs.py::_get_scoped_run_or_404
 backend/app/api/endpoints/runs.py::compare_runs
-backend/app/api/endpoints/runs.py::export_run_bundle
 backend/app/api/endpoints/runs.py::get_run_data
 backend/app/api/endpoints/samples.py::_get_scoped_observation
 backend/app/api/endpoints/samples.py::_get_scoped_run_or_404

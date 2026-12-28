@@ -4466,7 +4466,8 @@
           "upload",
           "ingest",
           "verify",
-          "refuse"
+          "refuse",
+          "export"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -51804,7 +51805,8 @@
           "unit",
           "upload",
           "user",
-          "vessel"
+          "vessel",
+          "workspace"
         ],
         "title": "TargetType",
         "type": "string"
@@ -60197,11 +60199,17 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           },
           {
@@ -60223,6 +60231,10 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "csv",
+                    "jsonl"
+                  ],
                   "type": "string"
                 },
                 {
@@ -60255,6 +60267,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditLogListResponse"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -116972,11 +116994,17 @@
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           },
           {
@@ -116998,6 +117026,10 @@
             "schema": {
               "anyOf": [
                 {
+                  "enum": [
+                    "csv",
+                    "jsonl"
+                  ],
                   "type": "string"
                 },
                 {
@@ -117046,6 +117078,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditLogListResponse"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
                 }
               }
             },

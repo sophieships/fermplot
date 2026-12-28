@@ -4,12 +4,12 @@ import json
 from datetime import datetime, timezone
 from io import StringIO
 from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from app.api.endpoints.audit import _serialize_csv
+from app.api.endpoints.audit import _stream_csv
+from app.models.domain import AuditLog
 from app.services.csv_safety import SafeCsvWriter, safe_cell
 
 FORMULA_CELLS = json.loads(
@@ -47,7 +47,7 @@ def test_safe_csv_writer_escapes_every_field():
     ]
 
 
-def _audit_log(**overrides):
+def _audit_log(**overrides) -> AuditLog:
     values = {
         "id": 1,
         "event_time": datetime(2026, 8, 16, 12, 0, tzinfo=timezone.utc),
@@ -61,13 +61,15 @@ def _audit_log(**overrides):
         "ip_address": None,
         "user_agent": None,
         "workspace_id": uuid4(),
+        "principal_id": None,
+        "receipt_id": None,
     }
     values.update(overrides)
-    return SimpleNamespace(**values)
+    return AuditLog(**values)
 
 
 def test_audit_csv_export_escapes_formula_cells():
-    payload = _serialize_csv([_audit_log()])
+    payload = "".join(_stream_csv(iter([[_audit_log()]])))
 
     header, row = payload.splitlines()[:2]
     assert header.startswith("id,event_time,actor")
@@ -76,7 +78,7 @@ def test_audit_csv_export_escapes_formula_cells():
 
 
 def test_audit_csv_export_keeps_empty_and_numeric_columns_plain():
-    payload = _serialize_csv([_audit_log(actor="operator", target_id="-1")])
+    payload = "".join(_stream_csv(iter([[_audit_log(actor="operator", target_id="-1")]])))
 
     row = payload.splitlines()[1]
     assert row.startswith("1,2026-08-16T12:00:00+00:00,operator,create,run,-1,,")
