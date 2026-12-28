@@ -11,6 +11,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   runs: 'Runs',
   settings: 'Settings',
   'agent-credentials': 'Agent credentials',
+  'audit-log': 'Audit log',
   upload: 'Upload',
 };
 
