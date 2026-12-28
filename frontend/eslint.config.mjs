@@ -235,7 +235,7 @@ const eslintConfig = [
     rules: { 'fermplot/no-handwritten-response-schema': 'error' },
   },
   keyFactoryRule('runs', 'runKeys', 'src/lib/run-query-keys.ts'),
-  keyFactoryRule('reports', 'reportKeys', 'src/features/reports/lib/query-keys.ts'),
+  keyFactoryRule('reports', 'reportKeys', 'src/lib/report-query-keys.ts'),
   {
     files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/hooks/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
