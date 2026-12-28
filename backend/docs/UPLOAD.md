@@ -81,7 +81,7 @@ returns a generic `404` for a staged file outside the caller's workspace.
 
 For a `timeseries` upload with a `layout_profile` form field, the reader uses that profile
 in place of the plain CSV parser. The field takes a grammar 1 profile of at most 512 KiB
-(`docs/contracts/source-interpretation.md`) with `target` of `timeseries`. For an `assay`
+with `target` of `timeseries`. For an `assay`
 upload with a `samples` profile, the reader uses the profile in place of the plain
 assay CSV parser. It reads the file into samples and assay results.
 
@@ -107,8 +107,7 @@ The following errors create no data source.
 
 A file that does not match its profile fails the ingestion job permanently with a
 `layout_*` or plain CSV code naming the cell. The same bytes under another profile on
-the same run return `409 source_interpretation_conflict`
-(`docs/contracts/source-interpretation.md`, "Profiled table adapter").
+the same run return `409 source_interpretation_conflict`.
 
 `GET /api/upload/limits` reports the profiled extensions, media types, and field bound
 beside the plain ones. It also reports the station extensions (`station_extensions`)
@@ -133,8 +132,7 @@ The route creates no data source in these cases. A file the reader refuses fails
 ingestion job permanently.
 The job gives a `bio_ht_*`, `layout_*`, or plain CSV code naming the row and field.
 The same bytes under another map on the same run return
-`409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
-"Cedex Bio HT reader").
+`409 source_interpretation_conflict`.
 
 `{"reader": "vi_cell_xr", ...}` reads a `.txt` Beckman Vi-CELL XR 2.06.3 report.
 `{"reader": "nucleoview", ...}` reads a `.csv` ChemoMetec NucleoView NC-200 report.
@@ -144,8 +142,7 @@ or `null`. It must name every result in the report. The reader uses the unit tha
 key states and keeps the value at its original scale.
 
 A file the reader refuses fails the ingestion job permanently. The job gives a
-`report_*`, `value_not_numeric`, `timestamp_*`, or plain CSV code naming the line
-(`docs/contracts/source-interpretation.md`, "Analyser report readers").
+`report_*`, `value_not_numeric`, `timestamp_*`, or plain CSV code naming the line.
 
 `GET /api/source-files/{source_file_id}/assay-reader-keys?reader=cedex_bio_ht|vi_cell_xr|nucleoview`
 lists the keys a staged file holds that an upload with that reader must name in

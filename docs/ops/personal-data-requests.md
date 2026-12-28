@@ -104,7 +104,7 @@ COMMIT;
 
 Run the export again to verify the result. Look up the captured audit IDs directly in
 `audit_logs` and check that they show the actor and event without the fields the
-script cleared. [Workspace ownership and authorization](../contracts/workspace-ownership.md#audit-trail)
+script cleared. [Architecture — audit trail](../architecture.md#audit-trail)
 defines the audit trail rules.
 
 Approving an access request can name the new workspace after the requester. The

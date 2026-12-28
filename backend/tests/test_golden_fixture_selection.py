@@ -23,7 +23,7 @@ GOLDEN = "docs/contracts/fixtures/golden/"
     ],
 )
 def test_a_fixture_keeps_its_integration_reader_during_unit_fallback(fixture, reader):
-    paths = [fixture, "docs/contracts/delegated-credentials.md"]
+    paths = [fixture, "docs/contracts/workspace-route-permissions.json"]
     _, selected, _, _, fallback = test_changed.gate_plan(paths, {}, {})
 
     assert fallback
@@ -32,7 +32,7 @@ def test_a_fixture_keeps_its_integration_reader_during_unit_fallback(fixture, re
 
 def test_fixture_documentation_does_not_trigger_a_unit_fallback():
     lanes, _, _, _, fallback = test_changed.gate_plan(
-        ["docs/contracts/fixtures/value-fidelity/README.md"], {}, {}
+        ["docs/contracts/fixtures/example/README.md"], {}, {}
     )
 
     assert not fallback

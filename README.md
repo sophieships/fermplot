@@ -98,28 +98,24 @@ The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/doc
   the feed additions and sample withdrawals you record. It calculates how much of each
   substance the culture produces or consumes. You can check closure for carbon, nitrogen,
   electrons and total broth mass
-  ([material balances](docs/contracts/reactor-balance.md) and
-  [closure calculations](docs/contracts/reactor-closure.md)).
+  ([scientific methods](docs/scientific-methods.md#reactor-material-balances)).
 
 ## Experiments, results and reports
 
 - **Plan an experiment.** Declare the factors, their levels and the replicates, attach runs, and
-  calculate one result per run for each response
-  ([`docs/contracts/analysis-plan.md`](docs/contracts/analysis-plan.md)).
+  calculate one result per run for each response.
 - **Estimate effects.** The Effects view of an experiment's Results tab fits one model to one
   response. The model estimates the effect of each factor against its reference level.
   When the design cannot support an answer, the view gives a named refusal and no number.
   Examples include no residual degrees of freedom, a rank-deficient design and undeclared replicates
-  ([`docs/contracts/study-effects.md`](docs/contracts/study-effects.md)).
+  ([scientific methods](docs/scientific-methods.md#experiment-effects-and-design-planning)).
 - **Save a result.** A saved result is a fixed snapshot of its definition and evidence. A
-  refresh saves new evidence beside the old one
-  ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
+  refresh saves new evidence beside the old one.
 - **Arrange a board.** A board holds saved results and written notes. Each note pins the
-  exact versions of the results its author used when writing it
-  ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
+  exact versions of the results its author used when writing it.
 - **Publish a report.** Publishing a board makes a frozen report edition. Each
   figure in the edition has a pin to its exact data. Each written note cites the results
-  it relies on. Only a person can publish ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
+  it relies on. Only a person can publish.
 
 ## AI assistants through MCP
 
@@ -131,10 +127,10 @@ see.
 
 The assistant can find experiments and runs, query data, preview results, and draft experiments,
 saved results and boards. It cannot publish, export, start an experiment, assign runs, change
-data or manage keys, so what it drafts waits for a person.
-[`docs/contracts/local-mcp.md`](docs/contracts/local-mcp.md) has the rules and the three
-environment variables the server needs, and [`docs/contracts/mcp/`](docs/contracts/mcp/)
-has the tool reference, which `make mcp-guide` regenerates.
+data or manage keys, so what it drafts waits for a person. Configure `FERMPLOT_API_ORIGIN`,
+`FERMPLOT_API_TOKEN`, and `FERMPLOT_WORKSPACE_ID` (see `backend/app/mcp/`);
+[`docs/contracts/mcp/tools.json`](docs/contracts/mcp/tools.json) holds the generated tool
+manifest, which `make mcp-guide` regenerates.
 
 ## Engineering
 

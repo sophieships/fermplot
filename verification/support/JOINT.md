@@ -46,7 +46,7 @@ application inputs and producing the certificate remain external steps.
 ## Replay
 
 The balance evaluator calls `_jointly_positive` only when both separate maxima are
-positive, as the [balance contract](../../docs/contracts/reactor-balance.md) requires.
+positive, as the balance evaluator (`backend/app/services/balance/evaluator/`) requires.
 The replay supplies positive maxima and signed coefficients for each reading.
 To compare on a unit box it multiplies each coefficient by the reading's limit,
 using the limit's shortest decimal representation as the contract states. It

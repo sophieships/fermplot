@@ -94,7 +94,7 @@ An observation imported from a time-series file, recording a metric value at a s
 An offline analytical observation reported for a sample. An assay result can store a finite number, a censored limit (such as `< 0.1 g/L`), text, or structured data. Scalar responses retain censored results as evidence and exclude them from numeric averages and slopes.
 
 **Titer**:
-Product concentration or activity in a culture. A [titer basis](docs/contracts/scientific-specifications.md#titer-and-harvest-titer) specifies how the assay reports product:
+Product concentration or activity in a culture. A [titer basis](docs/scientific-methods.md#scalar-methods) specifies how the assay reports product:
 
 - **Concentration**: product mass per volume of broth (g/L).
 - **Cell content**: product mass per dry cell mass (g/g DCW).

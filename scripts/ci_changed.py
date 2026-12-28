@@ -84,11 +84,10 @@ BACKEND_TEST_INPUTS = {
     "scripts/reformat-branch",
 }
 
-# Changes to these contracts select backend tests even for a prose-only diff.
-SCIENTIFIC_SPECIFICATIONS = "docs/contracts/scientific-specifications.md"
+# Changes to these files select backend tests even for a doc-only diff.
+SCIENTIFIC_SPECIFICATIONS = "docs/scientific-methods.md"
 TESTED_CONTRACTS = (
     "docs/contracts/mcp/",
-    "docs/contracts/delegated-credentials.md",
     SCIENTIFIC_SPECIFICATIONS,
 )
 SUPPORT_PROOF = "verification/support/"
@@ -137,7 +136,6 @@ SUPPORT_PROOF_INPUTS = (
     "backend/app/services/balance/evaluator/closure.py",
     "backend/app/services/balance/evaluator/projection.py",
     "backend/tests/test_reactor_stoichiometric_closure.py",
-    "docs/contracts/reactor-closure.md",
     *DEPENDENCY_FILES,
 )
 

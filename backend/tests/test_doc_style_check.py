@@ -93,8 +93,6 @@ def test_every_markdown_file_is_checked_except_excluded_categories(tmp_path: Pat
         {
             "docs/ops/new-runbook.md": BROKEN,
             "CODE_OF_CONDUCT.md": BROKEN,
-            "docs/contracts/mcp/agent-guide.md": BROKEN,
-            "docs/contracts/fixtures/value-fidelity/README.md": BROKEN,
         },
     )
 
@@ -103,8 +101,6 @@ def test_every_markdown_file_is_checked_except_excluded_categories(tmp_path: Pat
     assert result.returncode == 1
     assert any(line.startswith("docs/ops/new-runbook.md:1:") for line in result.stdout.splitlines())
     assert "CODE_OF_CONDUCT.md" not in result.stdout
-    assert "docs/contracts/mcp/" not in result.stdout
-    assert "docs/contracts/fixtures/" not in result.stdout
 
 
 def test_relative_links_and_heading_anchors_are_verified(tmp_path: Path) -> None:

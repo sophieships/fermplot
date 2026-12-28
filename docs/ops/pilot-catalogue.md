@@ -71,8 +71,7 @@ canonical unit as an assumed default (`unit_origin: metric_default`). fermPlot
 withholds the observation with `reported_unit_missing` unless the active plan approves
 the metric with `absent_unit: adopt_canonical`. It admits an observation with an adopted
 unit only when the mapping is exact or someone confirms it. An unconfirmed fuzzy mapping
-stays `mapping_unconfirmed`
-([metric identity contract](../contracts/metric-identity.md#scientific-admission-gates)).
+stays `mapping_unconfirmed`.
 
 Give pH and OD600 their canonical units first. This plan applies when the catalog lists
 unit `1` for `ph` and `od_600`. The plan

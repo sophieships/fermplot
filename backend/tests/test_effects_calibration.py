@@ -45,6 +45,16 @@ PLAN = replace(EFFECTS_PLAN, response_limits=LIMITS, constrain_candidates=True)
 
 
 def test_fixed_and_selected_gaussian_prediction_coverage_matches_r():
+    """Match R 4.4.2 coverage counts on 4,096 Box-Behnken draws (5 residual df).
+
+    Export training + confirmation draws with numpy.savetxt (primary rows stacked above
+    secondary rows, 15 training columns then 1 fresh value), then in R:
+      d <- as.matrix(read.table(file))
+      fit <- lm.fit(X, t(d[, 1:15]))
+      selected <- max.col(t(fit$fitted.values[, 1:4096]), "first")
+      # Evaluate T = (F - Y) / (s * sqrt(1 + h)) with diag(X %*% solve(crossprod(X)) %*% t(X))
+      # against qt(.95, 5), qt(.975, 5), and Bonferroni qt(1 - .05/26, 5).
+    """
     menu = finite_menu(4096)
     assert menu["fixed"] == {
         "primary_bias": pytest.approx(0.00062789944821),

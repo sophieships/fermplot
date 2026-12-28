@@ -1,7 +1,7 @@
 # Single-run deletion
 
-[Deletion.lean](Deletion.lean) checks the exact identities behind the
-[planner's single-run comparison](../../docs/contracts/design-planner.md#sheets-and-order).
+[Deletion.lean](Deletion.lean) checks the exact identities behind the planner's
+single-run deletion comparison (`backend/app/services/design_planner/`).
 Let H invert XᵀX. For row x at index i, write z = Hx, h = xᵀz and Y for X
 with row i set to zero. This preserves the indices and gives the same Gram
 matrix and null space as deleting that row.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Fail when backend application code refuses with a 422 whose detail is a plain string.
 
-Every ``422`` answers a coded detail (``docs/contracts/conventions.md``, "Unprocessable
-content"). Under ``backend/app`` this check fails on:
+Every ``422`` answers a coded detail (see ``backend/app/kernel/refusals.py``). Under
+``backend/app`` this check fails on:
 
 - an ``HTTPException`` with status ``422`` (``422``, ``status.HTTP_422_...``) whose
   ``detail`` is a string literal, an f-string or a sum of them;
@@ -87,8 +87,11 @@ def main(argv: list[str] | None = None) -> int:
     for failure in failures:
         print(failure)
     if failures:
-        print("A 422 answers a coded detail; see docs/contracts/conventions.md, "
-              '"Unprocessable content".', file=sys.stderr)
+        print(
+            "A 422 answers a coded detail; use Refusal(RefusalKind.INVALID, code=...) "
+            "(see backend/app/kernel/refusals.py).",
+            file=sys.stderr,
+        )
     return 1 if failures else 0
 
 

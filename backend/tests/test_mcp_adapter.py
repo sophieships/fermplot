@@ -14,7 +14,7 @@ from mcp.client.session import ClientSession
 
 from app.kernel.wire import RECEIPT_ID_HEADER
 from app.mcp import ADAPTER_NAME, ADAPTER_VERSION
-from app.mcp.guide import GUIDE_FILE, TOOLS_FILE, render_guide, render_manifest, tool_manifest
+from app.mcp.guide import TOOLS_FILE, render_manifest, tool_manifest
 from app.mcp.schemas import TEMPLATE_KEY_MAX, TEMPLATE_KEY_PATTERN
 from app.mcp.tools import SDK_PROTOCOL_VERSION, SDK_VERSION, TOOL_NAMES, TOOL_ROUTES, build_server
 from app.services.starter_templates import TEMPLATES
@@ -489,11 +489,10 @@ def test_get_capabilities_reports_the_pinned_sdk_and_the_credential_restriction(
     assert body["capabilities"] == capabilities
 
 
-def test_the_committed_guide_and_tool_fixtures_are_current():
+def test_the_committed_tool_manifest_is_current():
     manifest = tool_manifest()
 
     assert (FIXTURES / TOOLS_FILE).read_text() == render_manifest(manifest)
-    assert (FIXTURES / GUIDE_FILE).read_text() == render_guide(manifest)
     assert manifest["adapter"]["sdk"] == {"package": "mcp", "version": "2.3.0"}
     assert manifest["adapter"]["sdk_protocol_version"] == "2026-07-28"
     assert [tool["name"] for tool in manifest["tools"]] == list(TOOL_NAMES)

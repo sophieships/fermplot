@@ -100,7 +100,6 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
         ("backend/app/schemas/retained_balance_results.py", True),
         ("backend/app/core/digests.py", True),
         ("backend/tests/test_reactor_stoichiometric_closure.py", True),
-        ("docs/contracts/reactor-closure.md", True),
         ("backend/app/services/effects/fit/model.py", False),
         ("backend/app/services/effects/fit/__init__.py", False),
         ("verification/support/replay_deletion.py", True),
@@ -125,7 +124,7 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
         ("backend/app/services/boards.py", False),
         ("backend/app/schemas/experiments.py", True),
         ("backend/tests/test_reactor_balance.py", False),
-        ("docs/contracts/reactor-balance.md", False),
+        ("docs/scientific-methods.md", False),
         ("frontend/src/router.tsx", False),
     ],
 )
@@ -210,8 +209,6 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
     "path",
     [
         "docs/architecture.md",
-        "docs/contracts/run-data.md",
-        "docs/contracts/fixtures/value-fidelity/README.md",
         "docs/ops/deploy-production.md",
         "frontend/README.md",
         "scripts/doc-style-exempt.txt",
@@ -328,9 +325,9 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
 @pytest.mark.parametrize(
     ("path", "frontend"),
     [
-        ("backend/docs/DATABASE.md", False),
-        ("docs/contracts/mcp/agent-guide.md", False),
-        ("docs/contracts/delegated-credentials.md", False),
+        ("backend/docs/UPLOAD.md", False),
+        ("docs/contracts/mcp/tools.json", False),
+        ("docs/scientific-methods.md", False),
         ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
         (".gitignore", False),
