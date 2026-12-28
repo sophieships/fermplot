@@ -184,11 +184,25 @@ describe('Compare treatment mean lines', () => {
         descriptor: { ...series(id).descriptor, metric_id: RUN_A, unit_id: null },
       })
     );
+    const compare = mockCompareRuns.runsAPI.compare;
+    const respond = compare.getMockImplementation()!;
+    let active = 0;
+    let peak = 0;
+    compare.mockImplementation(async (request, options) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        return await respond(request, options);
+      } finally {
+        active -= 1;
+      }
+    });
     await renderView(<CompareView />, search);
     expect(
       within(await screen.findByTestId('treatment-strip')).getAllByTestId('cohort-chip')
     ).toHaveLength(9);
-    const requests = mockCompareRuns.runsAPI.compare.mock.calls.map(([request]) => request);
+    expect(peak).toBeLessThanOrEqual(2);
+    const requests = compare.mock.calls.map(([request]) => request);
     expect(
       requests
         .filter(({ group_by }) => group_by !== 'treatment')
@@ -205,16 +219,16 @@ describe('Compare treatment mean lines', () => {
     await user.click(toggle);
     await waitFor(() => expect(plotted().members).toHaveLength(28));
     expect(chart).toBeInTheDocument();
-    expect(runsAPI.compare).toHaveBeenLastCalledWith(
-      expect.objectContaining({ group_by: 'treatment', include_members: true }),
-      expect.anything()
-    );
+    expect(compare.mock.lastCall?.[0]).toMatchObject({
+      group_by: 'treatment',
+      include_members: true,
+    });
     await user.click(toggle);
     await settleChart();
     expect(plotted().members).toHaveLength(0);
     await user.click(toggle);
     expect(plotted().members).toHaveLength(28);
-    expect(runsAPI.compare).toHaveBeenCalledTimes(5);
+    expect(compare).toHaveBeenCalledTimes(5);
     const perRun = screen.getByRole('radio', { name: 'Per run' });
     expect(perRun).toBeDisabled();
     expect(perRun).toHaveAccessibleDescription('Per run and Clock time accept up to 12 runs.');

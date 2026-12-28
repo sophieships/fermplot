@@ -6,7 +6,10 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run
+from app.kernel.refusals import Refusal
+from app.models.domain import ReportPublication, Run
+from app.schemas.report_publication import parse_manifest
+from app.services.report_publication import read_publication
 from tests.artifact_fixtures import _timeseries_spec
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
@@ -53,6 +56,25 @@ def test_reads_are_private_paged_scoped_and_generic(study):
     assert hidden.headers["Cache-Control"] == "private, no-store"
     detail = study.client.get(f"/api/report-publications/{published[0]}")
     assert detail.headers["ETag"] == f'"report_publication:{published[0]}:1"'
+
+
+def test_read_verifies_the_frozen_manifest_before_returning_it(study):
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head, caption="Titer over time")]
+    _place(study, items)
+    publication_id = UUID(_published(study, items).json()["result"]["id"])
+
+    with Session(study.engine) as db:
+        row = db.get_one(ReportPublication, publication_id)
+        detail = read_publication(db, study.actor, publication_id)
+        assert parse_manifest(detail.manifest).items[0].caption == "Titer over time"
+
+        row.manifest["items"][0]["caption"] = "Altered caption"
+        with pytest.raises(Refusal) as error:
+            read_publication(db, study.actor, publication_id)
+
+    assert error.value.status == 500
+    assert error.value.detail == {"code": "publication_manifest_hash_mismatch"}
 
 
 def test_publication_search_matches_frozen_titles_and_scopes_the_cursor(study):

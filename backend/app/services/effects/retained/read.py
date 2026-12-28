@@ -228,7 +228,7 @@ def _response_effects(
             controls,
             response.objective,
             plan.primary_question,
-            has_response_limits=response.id in plan.response_limits,
+            response_limit=plan.response_limits.get(response.id),
             value_cache=comparison_values,
         ),
         equivalence=[

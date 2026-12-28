@@ -13,6 +13,7 @@ import pytest
 
 from app.core.response_objective import ResponseObjective
 from app.services.effects.fit.result import Scale
+from tests.test_study_effects import WIDE_LIMIT
 from tests.test_study_effects_cancellation import _effects, _fit, _margins
 from tests.test_study_effects_contact import _fit as _fit_units
 
@@ -65,7 +66,7 @@ def test_recorded_decimals_of_one_level_do_not_reverse_a_change(case, sign, fami
     plan = {
         "pointwise": {"objective": best},
         "control": {"objective": best, "controls": {"A": "0"}},
-        "tukey": {"objective": best, "has_response_limits": True},
+        "tukey": {"objective": best, "response_limit": WIDE_LIMIT},
         "hsu": {"objective": best},
     }[family]
     if family in ("tukey", "hsu"):
@@ -110,7 +111,7 @@ def test_canceling_levels_leave_other_ties_in_place(order, split):
     stored = [_stored_mean(row) for row in table]
     assert stored[2] != stored[3]
     rows, plots = _crossing([table[i] for i in order])
-    fit = _fit(rows, plots if split else None, objective=MAXIMIZE, has_response_limits=True)
+    fit = _fit(rows, plots if split else None, objective=MAXIMIZE, response_limit=WIDE_LIMIT)
     assert fit.best_levels["A"] == str(order.index(1))
     for (level, reference), effect in _effects(fit, "A").items():
         i, j = order[int(level)], order[int(reference)]
@@ -202,7 +203,7 @@ def test_every_reported_order_comes_from_the_stored_or_the_recorded_readings(see
         for kind in (0, 1)
     )
     scale = Scale.LOG if log_scale else Scale.RAW
-    plan = {"objective": MAXIMIZE, "has_response_limits": True, "scale": scale}
+    plan = {"objective": MAXIMIZE, "response_limit": WIDE_LIMIT, "scale": scale}
     decisions = []
     for replicates in (2, 45):
         rows, plots = _crossing(table, replicates)
@@ -254,7 +255,7 @@ def test_the_ranking_agrees_with_the_direct_contrast_of_two_close_levels(
     fit = _fit(
         [(levels, sign * reading) for levels, reading in rows],
         objective=MINIMIZE if sign > 0 else MAXIMIZE,
-        has_response_limits=limits,
+        response_limit=WIDE_LIMIT if limits else None,
         **plan,
     )
     assert fit.best_levels["A"] == best

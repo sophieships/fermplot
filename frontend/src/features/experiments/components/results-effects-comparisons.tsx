@@ -36,9 +36,15 @@ export function EffectsTable({
   };
   const level = (input: string | null, factor: string | null) => {
     if (factor === null) return blockLabel(input);
+    if (input === null) return NO_VALUE;
     const symbol = fit.numeric_factor_units[factor];
-    return input === null ? NO_VALUE : `${input}${symbol ? ` ${symbol}` : ''}`;
+    const verdict = fit.ranking_limits?.[factor]?.verdicts[input];
+    const value = symbol ? `${input} ${symbol}` : input;
+    if (verdict === 'unknown') return `${value} (limit verdict unknown)`;
+    if (verdict === 'fail') return `${value} (fails limit)`;
+    return value;
   };
+  const missingPairs = Object.entries(fit.ranking_limits ?? {}).filter(([, item]) => item.reason);
   return (
     <div
       className="overflow-x-auto rounded-md border bg-card"
@@ -47,9 +53,21 @@ export function EffectsTable({
       tabIndex={0}
     >
       <table className="w-full min-w-[800px] text-left text-sm">
-        {!fit.equivalence.length && (
+        {(!fit.equivalence.length || missingPairs.length > 0) && (
           <caption className="border-b px-3 py-2 text-left">
-            <span className="font-medium">Equivalence</span> · {NO_MARGIN}
+            {missingPairs.map(([factor, { reason }]) => (
+              <div key={factor}>
+                <span className="font-medium">{factor}</span> ·{' '}
+                {reason === 'all_levels_failed'
+                  ? 'No best or runner-up. All observed levels fail the response limits.'
+                  : 'No runner-up. Only one level remains after response limits apply.'}
+              </div>
+            ))}
+            {!fit.equivalence.length && (
+              <>
+                <span className="font-medium">Equivalence</span> · {NO_MARGIN}
+              </>
+            )}
           </caption>
         )}
         <thead className="text-muted-foreground border-b text-xs">

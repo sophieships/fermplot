@@ -23,6 +23,7 @@ from app.services.effects.fit.model import fit_effects_design
 from app.services.effects.fit.result import Scale, StudyEffects
 from app.services.effects.fit.selection import StudyEffectsDesign
 from tests.high_precision_ols import fit_high_precision_ols
+from tests.test_study_effects import WIDE_LIMIT
 
 pytestmark = pytest.mark.reference
 
@@ -160,7 +161,7 @@ def test_levels_one_reading_step_apart_have_one_order(sign, order):
         assert effect.estimate == pytest.approx(sign * gap * step, rel=1e-12)
 
     for effects in (
-        _effects(_fit(rows, has_response_limits=True, **plan), "A"),
+        _effects(_fit(rows, response_limit=WIDE_LIMIT, **plan), "A"),
         _effects(_fit(rows, controls={"A": "1"}, **plan), "A"),
     ):
         for (level, reference), effect in effects.items():
@@ -198,7 +199,7 @@ def test_rounded_codes_do_not_separate_levels(levels, noise):
         for sign in (1, -1)
     ]
     plan = {"model": "main_effects", "numeric": ("B",)}
-    fit = _fit(rows, objective=MAXIMIZE, has_response_limits=True, **plan)
+    fit = _fit(rows, objective=MAXIMIZE, response_limit=WIDE_LIMIT, **plan)
     assert fit.best_levels["A"] == "a"
     assert _effects(fit, "A")["a", "b"].estimate == 0
 
@@ -206,7 +207,7 @@ def test_rounded_codes_do_not_separate_levels(levels, noise):
     raised = [
         ((a, x), math.nextafter(float(y), 100) if a == "b" else float(y)) for (a, x), y in rows
     ]
-    fit = _fit(raised, objective=MAXIMIZE, has_response_limits=True, **plan)
+    fit = _fit(raised, objective=MAXIMIZE, response_limit=WIDE_LIMIT, **plan)
     assert fit.best_levels["A"] == "b"
     assert _effects(fit, "A")["b", "a"].estimate > 0
 
@@ -430,7 +431,7 @@ def test_random_canceling_studies_match_a_rational_fit(seed):
         plots if split else None,
         model="two_factor_interactions" if interaction else "main_effects",
         objective=MAXIMIZE,
-        has_response_limits=True,
+        response_limit=WIDE_LIMIT,
     )
     exact = fit_high_precision_ols(
         [_oracle_row(cell, sizes, interaction) for cell in cells], [y for _, y in rows]
@@ -487,7 +488,7 @@ def test_unrounded_codes_span_the_same_model():
 
 FAMILIES = {
     "pointwise": {},
-    "tukey": {"objective": MAXIMIZE, "has_response_limits": True},
+    "tukey": {"objective": MAXIMIZE, "response_limit": WIDE_LIMIT},
     "dunnett": {"controls": {"A": "a"}},
     "hsu": {"objective": MAXIMIZE},
 }

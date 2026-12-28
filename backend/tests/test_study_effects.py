@@ -3,10 +3,12 @@
 import math
 import random
 from statistics import fmean
+from uuid import UUID
 
 import pytest
 from scipy import optimize, stats
 
+from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.model import (
@@ -14,6 +16,7 @@ from app.services.effects.fit.model import (
 )
 from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, StudyEffects
 
+WIDE_LIMIT = AnalysisPlanResponseLimit(response_id=UUID(int=1), upper=1e300)
 EXACT = 1e-9
 R = RefusalReason
 

@@ -31,7 +31,23 @@ theorem conservation (rows : List Row) (oxygen : Rat)
       split <;> split <;> grind
     grind
 
-def rounded (x : Rat) : Int := (x * 1000000000 + 1/2).floor
+/-- Round to the nearest binary64 spacing, with ties to even, for finite results. -/
+def binary64 (x : Rat) : Rat :=
+  if x = 0 then 0 else
+  let e := (x.num.natAbs.log2 : Int) - (x.den.log2 : Int)
+  let exponent := if x.abs < (2 : Rat) ^ e then e - 1 else e
+  let step := (2 : Rat) ^ (max exponent (-1022) - 52)
+  let scaled := x / step
+  let n := scaled.floor
+  let delta := scaled - n
+  let rounded := if delta < 1/2 ∨ (delta = 1/2 ∧ n % 2 = 0) then n else n + 1
+  rounded * step
+
+inductive Outcome where
+  | agreed
+  | boundary_rounding_ambiguous
+  | mismatch
+  deriving DecidableEq
 
 structure Record where
   electrons : Bool
@@ -43,6 +59,7 @@ structure Record where
   deficit : Rat
   reportedDeficit : Rat
   ratio : Option Rat
+  ambiguous : Bool
 
 namespace Record
 
@@ -51,13 +68,30 @@ variable (r : Record)
 def incoming := (r.rows.map Row.input).sum
 def nets := r.oxygen :: r.rows.map Row.net
 
-def check : Bool := decide (
-  (r.electrons = true ∨ r.uptake = 0) ∧ r.oxygen = 4 * r.uptake ∧
-  (∀ row ∈ r.rows, row.net = row.output - row.input) ∧
-  0 < r.incoming ∧ r.made = formed r.nets ∧ r.used = consumed r.nets ∧
-  r.deficit = r.used - r.made ∧ rounded r.reportedDeficit = rounded r.deficit ∧
-  r.ratio.map rounded =
-    if 0 < r.used ∧ r.incoming ≤ 20 * r.used then some (rounded (r.made / r.used)) else none)
+def roundedMade := binary64 (formed (r.nets.map binary64))
+def roundedUsed := binary64 (consumed (r.nets.map binary64))
+
+def report : Option Rat :=
+  if 0 < r.roundedUsed ∧ binary64 (binary64 (1/20) * binary64 r.incoming) ≤ r.roundedUsed
+  then some (binary64 (r.roundedMade / r.roundedUsed))
+  else none
+
+def classification : Outcome :=
+  if r.ratio.isSome = decide (r.incoming ≤ 20 * r.used) then .agreed
+  else .boundary_rounding_ambiguous
+
+def claim : Outcome := if r.ambiguous then .boundary_rounding_ambiguous else .agreed
+
+def outcome : Outcome :=
+  if (r.electrons = true ∨ r.uptake = 0) ∧ r.oxygen = 4 * r.uptake ∧
+    (∀ row ∈ r.rows, row.net = row.output - row.input) ∧
+    0 < r.incoming ∧ r.made = formed r.nets ∧ r.used = consumed r.nets ∧
+    r.deficit = r.used - r.made ∧
+    (r.reportedDeficit - r.deficit).abs * 2^50 ≤ r.made + r.used ∧
+    r.reportedDeficit = binary64 (r.roundedUsed - r.roundedMade) ∧ r.ratio = r.report
+  then r.classification else .mismatch
+
+def check : Bool := decide (r.outcome = r.claim)
 
 def Correct : Prop :=
   r.oxygen = (if r.electrons then 4 * r.uptake else 0) ∧
@@ -65,21 +99,23 @@ def Correct : Prop :=
   0 < r.incoming ∧ r.made = formed r.nets ∧ r.used = consumed r.nets ∧
   r.deficit = r.used - r.made ∧
   r.deficit = r.incoming - ((r.rows.map Row.output).sum + r.oxygen) ∧
-  rounded r.reportedDeficit = rounded r.deficit ∧
-  (r.ratio.isSome ↔ 0 < r.used ∧ r.incoming / 20 ≤ r.used) ∧
-  ∀ q, r.ratio = some q → rounded q = rounded (r.made / r.used)
+  (r.reportedDeficit - r.deficit).abs * 2^50 ≤ r.made + r.used ∧
+  r.reportedDeficit = binary64 (r.roundedUsed - r.roundedMade) ∧ r.ratio = r.report ∧
+  (r.ambiguous = false ↔ (r.ratio.isSome ↔ r.incoming / 20 ≤ r.used))
 
 theorem sound (ok : r.check) : r.Correct := by
-  obtain ⟨gas, oxygen, rows, pos, made, used, deficit, reported, ratio⟩ :=
-    of_decide_eq_true ok
-  refine ⟨?_, rows, pos, made, used, deficit, ?_, reported, ?_, ?_⟩
-  · split <;> grind
-  · rw [deficit, made, used]
-    exact conservation r.rows r.oxygen rows
-  · cases h : r.ratio <;> rw [h] at ratio <;> split at ratio <;> simp_all <;> grind
-  · intro q h
-    rw [h] at ratio
-    split at ratio <;> simp_all
+  have h : r.outcome = r.claim := of_decide_eq_true ok
+  unfold outcome claim at h
+  split at h
+  · rename_i valid
+    obtain ⟨gas, oxygen, rows, pos, made, used, deficit, bound, reported, ratio⟩ := valid
+    refine ⟨?_, rows, pos, made, used, deficit, ?_, bound, reported, ratio, ?_⟩
+    · split <;> grind
+    · rw [deficit, made, used]
+      exact conservation r.rows r.oxygen rows
+    · unfold classification at h
+      split at h <;> split at h <;> grind
+  · split at h <;> contradiction
 
 end Record
 
@@ -95,7 +131,7 @@ def read : Read Record := do
   let deficit ← rat
   let reported ← rat
   let ratio ← if ← flag then some <$> rat else pure none
-  return ⟨electrons, uptake, oxygen, rows, made, used, deficit, reported, ratio⟩
+  return ⟨electrons, uptake, oxygen, rows, made, used, deficit, reported, ratio, ← flag⟩
 
 def parse (line : String) : Option Record := do
   let (r, []) ← read.run (line.splitOn " ") | none
@@ -114,7 +150,7 @@ theorem accept_sound (line : String) (ok : accept line) :
   · contradiction
 
 private def threshold : Record :=
-  ⟨false, 0, 0, [⟨20, 19, 0, 0, 0, -1⟩], 0, 1, 1, 1, some 0⟩
+  ⟨false, 0, 0, [⟨20, 19, 0, 0, 0, -1⟩], 0, 1, 1, 1, some 0, false⟩
 
 theorem threshold_publishes : threshold.check = true := by decide +kernel
 

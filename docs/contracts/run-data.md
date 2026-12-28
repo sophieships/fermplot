@@ -140,7 +140,7 @@ Typed scientific queries (`series`, `responses`, `table`) enforce whole-operatio
 
 - Visibility resolves before counts or metric lookups so hidden runs/experiments always return generic `404`.
 - Exceeding a budget returns `422` (or `413` for byte limits) with `scientific_query_refused` listing each limit, requested value, and allowance. `/estimate` computes bounded discovery counts (halting one past each ceiling) without extracting observations or taking a preparation slot.
-- **Shared preparation admission:** interactive queries, response previews, template preparations, and demo-account compares/exports share database-backed slots (`60/min` and `2` concurrent per principal; `300/min` and `8` concurrent per workspace; `429` on exhaustion). A slot that is never released expires after `30 s` for a query, `10 s` for a response preview, and `10 min` for artifact materialization. Slots are acquired and released in short transactions outside the read snapshot.
+- **Shared preparation admission** applies to interactive queries, response previews, template preparations, and demo comparisons and exports. The demo account shares a `60/min` limit across all visitors and allows `2` concurrent preparations per verified session. Other principals each have limits of `60/min` and `2` concurrent preparations. The server returns `429` if a request exceeds these limits or the workspace limits of `300/min` and `8` concurrent preparations. A slot that is never released expires after `30 s` for a query, `10 s` for a response preview, and `10 min` for artifact materialization. The server acquires and releases database-backed slots in short transactions outside the read snapshot.
 
 ## Growth window suggestion and run export
 

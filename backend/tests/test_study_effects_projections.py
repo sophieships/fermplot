@@ -17,6 +17,7 @@ from scipy import stats
 from app.core.response_objective import ResponseObjective
 from app.services.effects.fit import recorded
 from app.services.effects.fit.refined_tests import RefinedTest
+from tests.test_study_effects import WIDE_LIMIT
 from tests.test_study_effects_cancellation import LARGE, _effects, _fit, _margins
 
 pytestmark = pytest.mark.reference
@@ -43,7 +44,7 @@ DECIMAL_TIES = {
 }
 FAMILIES = {
     "pointwise": {"objective": MINIMIZE},
-    "tukey": {"objective": MINIMIZE, "has_response_limits": True},
+    "tukey": {"objective": MINIMIZE, "response_limit": WIDE_LIMIT},
     "dunnett": {"controls": {"A": "00"}},
     "hsu": {"objective": MINIMIZE},
 }
@@ -324,7 +325,7 @@ def test_means_of_a_complete_crossing_need_no_elimination(monkeypatch, model):
         for a, b in product(range(3), repeat=2)
     }
     monkeypatch.setattr(recorded, "_GRAM_BITS", 0)
-    fit = _fit(rows, model=model, objective=MAXIMIZE, has_response_limits=True)
+    fit = _fit(rows, model=model, objective=MAXIMIZE, response_limit=WIDE_LIMIT)
     for axis, factor in enumerate("AB"):
         expected = {
             f"{i:02}": sum(Fraction(v) for cell, v in cells.items() if cell[axis] == i) / 3
@@ -465,7 +466,7 @@ def test_a_small_change_beside_a_weak_direction_moves_its_equivalence_endpoint(l
                 numeric=("B",),
                 bounds={"A": ("02", "01", -5, bound)},
                 objective="maximize",
-                has_response_limits=True,
+                response_limit=WIDE_LIMIT,
             )
             result = fit.equivalence[0].result
             assert (result.estimate, result.low, result.high) == pytest.approx(

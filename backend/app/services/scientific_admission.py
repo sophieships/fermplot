@@ -26,6 +26,7 @@ from app.models.domain import (
     PreviewJob,
     ScientificPreparationAdmission,
     ScientificWorkspaceControl,
+    UserSession,
 )
 from app.services.command_receipts import advisory_lock_key
 
@@ -136,6 +137,7 @@ def admit_preparation(
     workspace_id: UUID,
     principal_id: UUID,
     ttl_seconds: int,
+    demo_session_id: UUID | None = None,
 ) -> ScientificPreparationAdmission:
     """Admit one interactive preparation under the workspace control lock.
 
@@ -153,13 +155,20 @@ def admit_preparation(
     lock_workspace_control(db, workspace_id)
     moment = database_now(db)
     model = ScientificPreparationAdmission
+    # Demo sessions share one account's minute budget even when the visitor signs in again.
+    rate_principal = model.principal_id == principal_id
+    if demo_session_id is not None:
+        sessions = select(UserSession.id).where(UserSession.user_id == principal_id)
+        rate_principal = or_(rate_principal, model.principal_id.in_(sessions))
+    slot_owner = demo_session_id or principal_id
+    workspace = model.workspace_id == workspace_id
     scopes = {
-        "workspace": model.workspace_id == workspace_id,
-        "principal": model.principal_id == principal_id,
+        "workspace": (workspace, workspace),
+        "principal": (rate_principal, model.principal_id == slot_owner),
     }
-    for scope, predicate in scopes.items():
+    for scope, (rate_scope, concurrent_scope) in scopes.items():
         recent = db.execute(
-            select(func.count(model.id)).where(predicate, model.admitted_at > moment - _MINUTE)
+            select(func.count(model.id)).where(rate_scope, model.admitted_at > moment - _MINUTE)
         ).scalar_one()
         if recent >= PREPARATION_MINUTE_LIMITS[scope]:
             raise AdmissionRefused(
@@ -167,7 +176,7 @@ def admit_preparation(
             )
         active = db.execute(
             select(func.count(model.id)).where(
-                predicate,
+                concurrent_scope,
                 or_(
                     and_(model.finished_at.is_(None), model.expires_at > moment - _OVERRUN),
                     _held_job(),
@@ -183,7 +192,7 @@ def admit_preparation(
     admission = model(
         id=uuid4(),
         workspace_id=workspace_id,
-        principal_id=principal_id,
+        principal_id=slot_owner,
         token=uuid4(),
         admitted_at=moment,
         expires_at=moment + timedelta(seconds=ttl_seconds),

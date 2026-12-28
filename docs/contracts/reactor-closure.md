@@ -50,18 +50,37 @@ Elemental and mass closures account for five streams: start, end, delivered, wit
 
 ### Optional arithmetic receipt
 
-The [receipt](../../verification/support/README.md#elemental-closure-receipts) checks
-the primary ratio of a complete retained ledger, including a decision to withhold it.
-It treats each stored binary64 molar term as its exact integer ratio. For electrons,
-the retained `oxygen_mol` already contains four equivalents per mole of uptake.
-The receipt recovers signed uptake by dividing that term by four.
+**Arithmetic re-checked** describes an offline check of the primary ratio or its
+withholding on a complete retained ledger. The [proof](../../verification/support/README.md#elemental-closure-receipts)
+begins at the admitted molar terms. It does not establish measurement accuracy,
+species selection, or coverage. Verification leaves the retained decision unchanged
+and adds no live server badge.
 
-The check uses the exact 5% boundary, including equality. It compares the reported
-ratio and signed deficit with their exact values at nine decimal places, using
-`floor(10⁹ x + 1/2)` on each side. Ties round toward positive infinity.
-The exact witness retains the full deficit. Intermediate binary64 rounding in
-the evaluator can cause a disagreement at a boundary. Verification leaves the
-stored result and its publication decision unchanged.
+Each stored binary64 term enters the witness as an exact fraction. For electrons,
+`oxygen_mol` already includes four equivalents per mole of uptake. Divide it by
+four to recover signed uptake. The exact publication rule is `20 · consumed ≥ in`
+for positive input, including equality.
+
+The replay also models the evaluator's [IEEE 754-2019](https://doi.org/10.1109/IEEESTD.2019.8766229)
+binary64 arithmetic with rounding to nearest, ties to even. Round each species
+net before summing positive and negative amounts separately, then round both
+sums. Publish only for positive rounded consumption at least the rounded product
+of binary64 `0.05` and rounded input. The reported deficit and any published ratio
+must equal the binary64 difference and quotient of those rounded sums.
+
+Bound the absolute deficit error by `2⁻⁵⁰ · (consumed + formed)` using the exact
+amounts. This allows for rounding the nets, their sums and the subtraction even
+when the two sums nearly cancel. The bound alone cannot excuse an edited report.
+
+| Outcome | Meaning |
+| --- | --- |
+| `agreed` | The pin, witnesses, totals and report pass, and both publication decisions agree. |
+| `boundary_rounding_ambiguous` | All checks pass, but the exact and binary64 decisions differ at 5%. |
+| `mismatch` | The pin, witnesses, totals, error bound or binary64 report fails, including a flipped decision at the boundary. |
+
+For example, with one consumed and one unchanged species, the amounts
+`(0.01, 0.19)` mol yield a withheld ratio and `(0.13, 2.47)` mol a published
+zero. Both decisions are ambiguous under exact replay of the stored terms.
 
 ## Total broth mass closure
 

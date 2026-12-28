@@ -1,12 +1,15 @@
 """Database engine and session configuration."""
 
+import logging
 import os
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager, nullcontext
+from time import monotonic
 
 from psycopg.errors import LockNotAvailable, QueryCanceled
 from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.env import env_int
@@ -14,6 +17,8 @@ from app.db.engines import create_utc_engine
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
+
+logger = logging.getLogger(__name__)
 
 SCIENTIFIC_READ_TIMEOUT_MS = 10_000
 SCIENTIFIC_STATEMENT_TIMEOUT_MS = 5_000
@@ -65,11 +70,18 @@ def get_db() -> Iterator[Session]:
 
 
 @contextmanager
-def scientific_read_session(bind: Engine | Connection) -> Generator[Session]:
+def scientific_read_session(
+    bind: Engine | Connection, *, operation: str = "scientific_read"
+) -> Generator[Session]:
     """Build a complete scientific response in one short, read-only snapshot."""
+    started = monotonic()
+    checked_out = None
+    phase = "checkout"
     try:
         connection_context = bind.connect() if isinstance(bind, Engine) else nullcontext(bind)
         with connection_context as connection:
+            checked_out = monotonic()
+            phase = "setup"
             connection = connection.execution_options(
                 isolation_level="REPEATABLE READ", postgresql_readonly=True
             )
@@ -80,11 +92,38 @@ def scientific_read_session(bind: Engine | Connection) -> Generator[Session]:
                     statement_timeout_ms=SCIENTIFIC_STATEMENT_TIMEOUT_MS,
                     lock_timeout_ms=SCIENTIFIC_LOCK_TIMEOUT_MS,
                 ):
+                    phase = "read"
                     yield db
+                    phase = "commit"
                     db.commit()
-    except TransactionBudgetExceeded as exc:
+    except (
+        TransactionBudgetExceeded,
+        PoolTimeout,
+        DBAPIError,
+        LockNotAvailable,
+        QueryCanceled,
+    ) as exc:
+        error = exc.orig if isinstance(exc, DBAPIError) else exc
+        sqlstate = getattr(error, "sqlstate", None)
+        if isinstance(exc, TransactionBudgetExceeded):
+            cause = "transaction_budget"
+        elif isinstance(exc, PoolTimeout) and phase == "checkout":
+            cause = "pool_timeout"
+        elif sqlstate == "57014":
+            cause = "statement_timeout"
+        elif sqlstate == "55P03":
+            cause = "lock_timeout"
+        else:
+            raise
+        ended = monotonic()
+        logger.warning(
+            "scientific_read_unavailable operation=%s phase=%s cause=%s sqlstate=%s "
+            "checkout_ms=%.1f elapsed_ms=%.1f",
+            operation,
+            phase,
+            cause,
+            sqlstate or "none",
+            ((checked_out or ended) - started) * 1000,
+            (ended - started) * 1000,
+        )
         raise ScientificReadUnavailable() from exc
-    except DBAPIError as exc:
-        if isinstance(exc.orig, (LockNotAvailable, QueryCanceled)):
-            raise ScientificReadUnavailable() from exc
-        raise

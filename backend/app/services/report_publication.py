@@ -20,8 +20,9 @@ from sqlalchemy.orm import Session, defer
 
 from app.auth import active_workspace, assert_record_revision, workspace_not_found
 from app.core.clock import transaction_now
-from app.core.digests import ARTIFACT_V1, canonical_bytes
+from app.core.digests import ARTIFACT_V1, canonical_bytes, canonical_digest
 from app.core.listing import keyset_page, search_keyset
+from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
@@ -888,6 +889,8 @@ def read_publication(
     """Read one edition and its stored manifest; nothing is redrawn from current science."""
     workspace_id = active_workspace(actor).id
     row = visible_publication(db, workspace_id, publication_id)
+    if canonical_digest(row.manifest, ARTIFACT_V1) != row.manifest_hash:
+        raise Refusal(RefusalKind.FAILED, "publication_manifest_hash_mismatch", headers=NO_STORE)
     status = source_status(db, workspace_id, [row])[row.id]
     return ReportPublicationDetail(
         publication=_publication_read(row, status), manifest=row.manifest

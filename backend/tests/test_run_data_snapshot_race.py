@@ -16,6 +16,7 @@ from starlette.requests import Request
 from app.api.admission import get_scientific_db
 from app.api.endpoints import runs as runs_endpoint
 from app.auth import active_workspace
+from app.core.request_logging import RequestIdFilter
 from app.db import database as database_module
 from app.db import transaction_budget as budget_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session
@@ -111,7 +112,7 @@ def test_scientific_timeout_closes_snapshot_and_restores_reused_connection(
 
 @pytest.mark.integration
 def test_scientific_dependency_refuses_expired_preparation_before_response(
-    guarded_database, monkeypatch
+    guarded_database, monkeypatch, caplog
 ):
     engine = create_engine(guarded_database.database_url, pool_size=1, max_overflow=0)
     observer_engine = create_engine(guarded_database.database_url)
@@ -121,7 +122,7 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
             pid = connection.execute(text("SELECT pg_backend_pid()")).scalar_one()
         with observer_engine.connect() as observer:
             with pytest.raises(ScientificReadUnavailable) as refused:
-                with contextmanager(get_scientific_db)(Session(engine)):
+                with contextmanager(get_scientific_db)(Request({"type": "http"}), Session(engine)):
                     sleep(0.06)
             assert observer.execute(
                 text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"),
@@ -133,9 +134,52 @@ def test_scientific_dependency_refuses_expired_preparation_before_response(
         assert refused.value.status == 503
         assert refused.value.detail == {"code": "scientific_read_unavailable"}
         assert refused.value.headers == {"Cache-Control": "private, no-store", "Retry-After": "1"}
+        assert "phase=commit cause=transaction_budget sqlstate=none" in caplog.text
     finally:
         engine.dispose()
         observer_engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("pool_size", "statement_ms", "diagnostic"),
+    [
+        (1, 5000, "phase=checkout cause=pool_timeout sqlstate=none"),
+        (2, 100, "phase=read cause=statement_timeout sqlstate=57014"),
+        (2, 5000, "phase=read cause=lock_timeout sqlstate=55P03"),
+    ],
+)
+def test_run_data_logs_the_failed_wait_and_returns_a_retryable_refusal(
+    guarded_database, api_client, monkeypatch, caplog, pool_size, statement_ms, diagnostic
+):
+    monkeypatch.setattr(caplog.handler, "filters", [*caplog.handler.filters, RequestIdFilter()])
+    engine = create_engine(
+        guarded_database.database_url, pool_size=pool_size, max_overflow=0, pool_timeout=0
+    )
+    try:
+        workspace_id, run_id, _ = seed_revision_zero_run(engine)
+        client = api_client(authorization=revision_zero_viewer(workspace_id), db=Session(engine))
+        path = f"/api/runs/{run_id}/data?series_representation=acquisition-v2"
+        # With two connections the reader reaches the table lock. With one it waits at checkout.
+        with engine.begin() as blocker, monkeypatch.context() as wait:
+            blocker.execute(text("LOCK TABLE runs IN ACCESS EXCLUSIVE MODE"))
+            wait.setattr(database_module, "SCIENTIFIC_STATEMENT_TIMEOUT_MS", statement_ms)
+            refused = client.get(path)
+
+        assert refused.status_code == 503
+        assert refused.json() == {"detail": {"code": "scientific_read_unavailable"}}
+        assert refused.headers["cache-control"] == "private, no-store"
+        assert refused.headers["retry-after"] == "1"
+        (record,) = [r for r in caplog.records if r.name == "app.db.database"]
+        assert record.request_id == refused.headers["X-Request-ID"]
+        assert "operation=/api/runs/{run_id}/data" in record.getMessage()
+        assert diagnostic in record.getMessage()
+        assert str(run_id) not in record.getMessage()
+        assert "SELECT" not in record.getMessage()
+        assert record.exc_info is None
+        assert client.get(path).status_code == 200
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.integration

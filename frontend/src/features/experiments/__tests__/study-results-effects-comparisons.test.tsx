@@ -1,9 +1,11 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
+import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
+import { EffectsTable } from '../components/results-effects-comparisons';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
   useAnalysisChoices: () => ({ data: undefined }),
@@ -116,6 +118,67 @@ describe('Effects comparisons', () => {
     expect(first).toHaveTextContent('Best vs runner-up');
     expect(first).toHaveTextContent('Tukey–Kramer-adjusted');
     expect(within(first).getByRole('cell', { name: 'Not detected' })).toBeVisible();
+  });
+
+  it('shows the two passing recipes first and keeps the comparisons with the failed recipe', () => {
+    const response = structuredClone(effectsPayload.responses[0]);
+    const fit = response.fit!;
+    fit.factors = ['Recipe', 'Feed'];
+    fit.factor_coding = { Recipe: { kind: 'categorical' }, Feed: { kind: 'categorical' } };
+    fit.ranking_limits = {
+      Recipe: { verdicts: { A: 'pass', B: 'pass', C: 'fail' }, reason: null },
+      Feed: { verdicts: { high: 'unknown', low: 'unknown' }, reason: null },
+    };
+    const recipe = { ...fit.effects[1], factor: 'Recipe', adjustment: 'tukey_kramer' as const };
+    fit.effects = [
+      { ...recipe, level: 'B', reference: 'A', best_vs_runner_up: true, priority: 'primary' },
+      { ...recipe, level: 'C', reference: 'A' },
+      { ...recipe, level: 'B', reference: 'C' },
+      {
+        ...fit.effects[2],
+        factor: 'Feed',
+        level: 'high',
+        reference: 'low',
+        best_vs_runner_up: true,
+      },
+    ];
+    const saved = EffectsEvidenceSchema.parse(response);
+    if (!saved.fit || 'kind' in saved.fit) throw new Error('Expected a fitted response');
+    render(<EffectsTable fit={saved.fit} label="Titer" />);
+    const [, lead, first, second, feed] = screen.getAllByRole('row');
+    expect(lead).toHaveTextContent('B vs A');
+    expect(lead).toHaveTextContent('Best vs runner-up');
+    expect(first).toHaveTextContent('C (fails limit) vs A');
+    expect(second).toHaveTextContent('B vs C (fails limit)');
+    expect(feed).toHaveTextContent('high (limit verdict unknown) vs low (limit verdict unknown)');
+    expect(feed).toHaveTextContent('Best vs runner-up');
+  });
+
+  it('explains why no level can lead without hiding the failed comparisons', async () => {
+    const payload = structuredClone(effectsPayload);
+    const fit = payload.responses[0].fit!;
+    fit.ranking_limits = {
+      Temperature: { verdicts: { '30': 'fail', '37': 'fail' }, reason: 'all_levels_failed' },
+      IPTG: { verdicts: { '0.1': 'fail', '0.5': 'fail' }, reason: 'all_levels_failed' },
+    };
+    await renderAt('/', <EffectsView effects={payload} />);
+    const table = screen.getByRole('region', { name: 'Effects for Titer' });
+    expect(table).toHaveTextContent(
+      'Temperature · No best or runner-up. All observed levels fail the response limits.'
+    );
+    expect(table).toHaveTextContent('37 °C (fails limit) vs 30 °C (fails limit)');
+    expect(table).not.toHaveTextContent('Best vs runner-up');
+  });
+
+  it('explains when the sole eligible level has no runner-up', () => {
+    const fit = structuredClone(effectsPayload.responses[0].fit!);
+    fit.ranking_limits = {
+      Temperature: { verdicts: { '30': 'fail', '37': 'pass' }, reason: 'one_eligible_level' },
+    };
+    render(<EffectsTable fit={fit} label="Titer" />);
+    const table = screen.getByRole('region', { name: 'Effects for Titer' });
+    expect(table).toHaveTextContent('Temperature · No runner-up. Only one level remains');
+    expect(table).toHaveTextContent('37 °C vs 30 °C (fails limit)');
   });
 
   it('labels the first comparison when the plan puts the declared control first', async () => {

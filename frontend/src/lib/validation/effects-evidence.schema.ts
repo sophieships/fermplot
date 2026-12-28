@@ -151,6 +151,15 @@ const fit = z.strictObject({
   scale,
   comparison_family: z.enum(['by_factor', 'each_effect_alone']),
   best_levels: z.record(text, text).optional(),
+  ranking_limits: z
+    .record(
+      text,
+      z.strictObject({
+        verdicts: z.record(text, limit.verdict),
+        reason: z.enum(['all_levels_failed', 'one_eligible_level']).nullable(),
+      })
+    )
+    .optional(),
   test_level: number,
   power: number,
   screening: z.boolean(),
