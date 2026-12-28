@@ -1,9 +1,21 @@
+import { CustomChart, LineChart } from 'echarts/charts';
+import { DataZoomComponent, GridComponent, TooltipComponent } from 'echarts/components';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
 import { expect, it } from 'vitest';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
-import { renderMetricPanelSvg } from '@/components/charts/__tests__/fixtures/metric-panel-svg';
-import { buildCompareOverlayOption } from '../lib/compare-overlay-option';
+import { buildCompareOverlayOption, OVERLAY_CHART_HEIGHT_PX } from '../lib/compare-overlay-option';
 import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 import { mockTreatments } from './compare-view-fixtures';
+
+echarts.use([
+  CustomChart,
+  LineChart,
+  DataZoomComponent,
+  GridComponent,
+  TooltipComponent,
+  SVGRenderer,
+]);
 
 it('breaks the shaded band at a single-run time and clips it after zoom', () => {
   const { grouped: comparison } = mockTreatments([3]);
@@ -28,8 +40,20 @@ it('breaks the shaded band at a single-run time and clips it after zoom', () => 
   });
   const fills = (svg: string) =>
     Array.from(svg.matchAll(/<path d="([^"]+)"[^>]*fill="blue"/g), ([, path]) => path);
-  const full = fills(renderMetricPanelSvg(option, 640));
-  expect(full).toHaveLength(2);
-  for (const path of full) expect(path).toMatch(/^M[\d.]+ [\d.]+(?:L[\d.]+ [\d.]+){3}Z$/);
-  expect(fills(renderMetricPanelSvg(option, 640, [3, 4]))).toHaveLength(1);
+  const container = document.createElement('div');
+  const chart = echarts.init(container, undefined, {
+    renderer: 'svg',
+    width: 640,
+    height: OVERLAY_CHART_HEIGHT_PX,
+  });
+  try {
+    chart.setOption(option);
+    const full = fills(container.innerHTML);
+    expect(full).toHaveLength(2);
+    for (const path of full) expect(path).toMatch(/^M[\d.]+ [\d.]+(?:L[\d.]+ [\d.]+){3}Z$/);
+    chart.dispatchAction({ type: 'dataZoom', startValue: 3, endValue: 4 }, { flush: true });
+    expect(fills(container.innerHTML)).toHaveLength(1);
+  } finally {
+    chart.dispose();
+  }
 });

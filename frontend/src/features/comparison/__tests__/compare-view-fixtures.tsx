@@ -24,6 +24,8 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
+import { cohortXDomain } from '../lib/compare-cohort';
+import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 
 export const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 export const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -203,6 +205,36 @@ export function mockTreatments(
   return {
     grouped,
     search: `runs=${ids.join(',')}&align=elapsed&group=treatment&metrics=${metrics.map(({ variable_name }) => variable_name).join(',')}`,
+  };
+}
+
+export function treatmentZoomProps(showMembers: boolean) {
+  const { grouped: comparison } = mockTreatments([3]);
+  comparison.treatment_grids![0].times = [0, 23.7];
+  comparison.series = comparison.runs.map(({ id }) =>
+    series(id, { descriptor: { ...series(id).descriptor, metric_id: RUN_A, unit_id: null } })
+  );
+  const panels = treatmentPanels(
+    {
+      comparison,
+      metricCodes: ['product_concentration'],
+      runIds: comparison.request.run_ids,
+      units: 'strict',
+    },
+    cohortTreatments(comparison),
+    'sd',
+    showMembers
+  );
+  return {
+    panels,
+    cohortRunCount: 1,
+    group: 'treatment' as const,
+    xDomain: cohortXDomain(panels)!,
+    xMode: 'relative' as const,
+    clockOriginMs: null,
+    eventBands: [],
+    slotColor: () => 'blue',
+    highlightRunId: null,
   };
 }
 

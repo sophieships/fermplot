@@ -17,9 +17,9 @@ import {
   MetricHoverCard,
   type MetricHoverRow,
 } from '@/components/charts/metric-hover-card';
-import { useChartZoom } from '@/components/charts/metric-panel-chart';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { eventHoursNear, eventLabelsAt } from '@/components/charts/run-event-markers';
+import { useChartZoom } from '@/components/charts/use-chart-zoom';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   type CohortPlot,

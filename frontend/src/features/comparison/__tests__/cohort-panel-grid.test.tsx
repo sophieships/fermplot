@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { finishRendering, liveChart } from '@/__tests__/echarts-core-double';
 import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
+import * as metricPanel from '@/components/charts/metric-panel';
 import { decodeComparison } from '@/lib/api/endpoints/run-series';
 import {
   FIXTURE_ACQUISITION_ID,
@@ -11,6 +13,13 @@ import {
 import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CohortTableSheet } from '../components/cohort-table-sheet';
 import { type CohortPanel, cohortPanels } from '../lib/compare-cohort';
+import { treatmentZoomProps } from './compare-view-fixtures';
+
+vi.mock('echarts/core', async (importOriginal) => {
+  const { format } = await importOriginal<typeof import('echarts/core')>();
+  const { echartsCore } = await import('@/__tests__/echarts-core-double');
+  return { ...echartsCore, format };
+});
 
 it('shows decoded comparison origins in point order in the table', () => {
   const runId = 'run-a';
@@ -240,6 +249,30 @@ describe('CohortPanelGrid flags', () => {
 });
 
 describe('CohortPanelGrid x axis', () => {
+  it('keeps the grid zoom when members outlast the treatment grid', async ({ onTestFinished }) => {
+    const actual = await vi.importActual<typeof metricPanel>('@/components/charts/metric-panel');
+    const panel = vi.spyOn(metricPanel, 'MetricPanel').mockImplementation(actual.MetricPanel);
+    onTestFinished(() => panel.mockRestore());
+    const grid = (showMembers: boolean) => (
+      <CohortPanelGrid
+        {...treatmentZoomProps(showMembers)}
+        groupId="zoom"
+        units="strict"
+        onExportPanel={vi.fn()}
+        onViewAsTable={vi.fn()}
+      />
+    );
+    const { rerender } = render(grid(false));
+    await screen.findByRole('img');
+    await finishRendering();
+    liveChart().dispatchAction({ type: 'dataZoom', start: 25, end: 75 });
+    for (const showMembers of [true, false]) {
+      rerender(grid(showMembers));
+      expect(liveChart().getOption().xAxis).toMatchObject([{ min: 0, max: 23.7 }]);
+      expect(liveChart().zoomWindow()).toMatchObject({ start: 25, end: 75 });
+    }
+  });
+
   it('names each panel’s x axis by the frame its series came back in', () => {
     const descriptor = fixtureDescriptor('run-a');
     renderGrid([

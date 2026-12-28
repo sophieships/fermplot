@@ -40,7 +40,6 @@ import { PANEL_RIGHT_PX } from './event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
-  type MetricPanelOption,
   metricPanelLogOmissions,
   nearestPlottedHours,
   panelEventMarkers,
@@ -50,6 +49,7 @@ import {
 import { PANEL_CHART_HEIGHT_PX } from './panel-style';
 import { eventHoursNear } from './run-event-markers';
 import { SeriesSwatch } from './series-swatch';
+import { useChartZoom } from './use-chart-zoom';
 
 echarts.use([
   TooltipComponent,
@@ -94,43 +94,6 @@ export interface MetricPanelProps {
    * change keeps the panel's zoom; given at all, the panel keeps it applied.
    */
   dimmedSeriesKeys?: ReadonlySet<string>;
-}
-
-interface SavedZoom {
-  start: number;
-  end: number;
-  xDomain: readonly [number, number];
-}
-
-// ECharts resets zoom when notMerge replaces the option. Read the old window in the
-// layout cleanup and restore it before paint only if the time axis still matches.
-export function useChartZoom(
-  instance: EChartsInstance | null,
-  option: MetricPanelOption,
-  xDomain: readonly [number, number]
-) {
-  const savedZoomRef = useRef<SavedZoom | null>(null);
-  useLayoutEffect(() => {
-    if (!instance) return;
-    const saved = savedZoomRef.current;
-    if (
-      saved &&
-      saved.xDomain[0] === xDomain[0] &&
-      saved.xDomain[1] === xDomain[1] &&
-      (saved.start > 0 || saved.end < 100)
-    ) {
-      instance.dispatchAction({ type: 'dataZoom', start: saved.start, end: saved.end });
-    }
-    return () => {
-      if (instance.isDisposed()) return;
-      const zoom = (
-        instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined
-      )?.[0];
-      savedZoomRef.current = zoom
-        ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain }
-        : null;
-    };
-  }, [option, xDomain, instance]);
 }
 
 /** One metric on one axis, in one card (#568). */
