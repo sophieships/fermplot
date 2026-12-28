@@ -8,10 +8,11 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.auth import active_workspace, get_authorization_context
+from app.core.access_log import route_template
 from app.db import database
 from app.db.database import engine, get_db
 from app.kernel.wire import NO_STORE
@@ -25,11 +26,12 @@ from app.services.scientific_admission import (
 )
 
 
-def get_scientific_db(db: Session = Depends(get_db)) -> Iterator[Session]:
+def get_scientific_db(request: Request, db: Session = Depends(get_db)) -> Iterator[Session]:
     """Release the authorization transaction before acquiring the read-only snapshot."""
     bind = db.get_bind()
     db.close()
-    with database.scientific_read_session(bind) as snapshot:
+    operation = route_template(request.scope)
+    with database.scientific_read_session(bind, operation=operation) as snapshot:
         yield snapshot
 
 
@@ -53,6 +55,7 @@ class PreparationSlot:
                             control,
                             workspace_id=active_workspace(self._actor).id,
                             principal_id=self._actor.id,
+                            demo_session_id=self._actor.session_id if self._actor.demo else None,
                             ttl_seconds=ADMISSION_TTL_SECONDS,
                         ).token
                     ),
@@ -122,9 +125,8 @@ def demo_preparation(
 ) -> Iterator[PreparationSlot | None]:
     """Hold a shared preparation slot for the demo account on a heavy synchronous read.
 
-    Every demo visitor is the same principal, so the slot's per-principal allowance is one
-    ceiling across all of them, on top of each visitor's per-address rate budget. Other
-    callers take no slot here, so their comparisons and exports are unchanged.
+    Each demo session has its own concurrency limit. Visitors share the account's
+    minute limit and the workspace limits. Other callers take no slot here.
 
     Raises:
         HTTPException: 429 when the demo principal or its workspace allowance is exhausted.

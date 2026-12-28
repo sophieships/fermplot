@@ -167,11 +167,25 @@ describe('Compare treatment mean lines', () => {
   it('discovers metrics in batches for 28 runs and compares the whole cohort as nine treatments', async () => {
     session.role = 'technician';
     const { search } = mockTreatments([4, 4, 4, 4, 4, 2, 2, 2, 2]);
+    const compare = mockCompareRuns.runsAPI.compare;
+    const respond = compare.getMockImplementation()!;
+    let active = 0;
+    let peak = 0;
+    compare.mockImplementation(async (request, options) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        return await respond(request, options);
+      } finally {
+        active -= 1;
+      }
+    });
     await renderView(<CompareView />, search);
     expect(
       within(await screen.findByTestId('treatment-strip')).getAllByTestId('cohort-chip')
     ).toHaveLength(9);
-    const requests = mockCompareRuns.runsAPI.compare.mock.calls.map(([request]) => request);
+    expect(peak).toBeLessThanOrEqual(2);
+    const requests = compare.mock.calls.map(([request]) => request);
     expect(
       requests
         .filter(({ group_by }) => group_by !== 'treatment')

@@ -32,12 +32,13 @@ export function useCohortMetrics(runIds: readonly string[], enabled: boolean): C
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: ['cohort-metrics', scopeKey, runIds],
-    queryFn: ({ signal }) => {
-      // Small per-run reads discover metrics without aggregating unselected treatment readings.
-      const requests = [];
+    queryFn: async ({ signal }) => {
+      // Serial discovery leaves the second demo slot free for the plotted comparison.
+      const responses: RunComparisonResponse[] = [];
       for (let offset = 0; offset < runIds.length; offset += MAX_COMPARISON_RUNS) {
-        requests.push(
-          runsAPI.compare(
+        signal.throwIfAborted();
+        responses.push(
+          await runsAPI.compare(
             {
               run_ids: runIds.slice(offset, offset + MAX_COMPARISON_RUNS),
               max_points_per_series: CATALOG_POINTS_PER_SERIES,
@@ -47,7 +48,7 @@ export function useCohortMetrics(runIds: readonly string[], enabled: boolean): C
           )
         );
       }
-      return Promise.all(requests);
+      return responses;
     },
     enabled: enabled && runIds.length > 0,
     select: (responses) => ({

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.api.admission import PreparationSlot
 from app.core import mail
 from app.core.clock import utc_now
 from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
@@ -537,12 +538,13 @@ def test_the_purge_deletes_only_sessions_no_token_can_use(demo):
     assert client.post("/api/auth/refresh").status_code == 200
 
 
+DEMO_COMPARE = (
+    "post",
+    "/api/runs/compare",
+    {"series_representation": "acquisition-v2", "run_ids": [str(DEMO_RUN)]},
+)
 HEAVY_DEMO_READS = [
-    (
-        "post",
-        "/api/runs/compare",
-        {"series_representation": "acquisition-v2", "run_ids": [str(DEMO_RUN)]},
-    ),
+    DEMO_COMPARE,
     ("get", f"/api/runs/{DEMO_RUN}/export", None),
     ("get", f"/api/experiments/{DEMO_STUDY}/export", None),
 ]
@@ -553,7 +555,7 @@ def _heavy_read(client: TestClient, method: str, path: str, body: dict | None, i
 
 
 @pytest.mark.parametrize(("method", "path", "body"), HEAVY_DEMO_READS)
-def test_demo_visitors_share_one_ceiling_on_heavy_reads(demo, monkeypatch, method, path, body):
+def test_demo_visitors_share_the_minute_limit_on_heavy_reads(demo, monkeypatch, method, path, body):
     client, _ = demo
     monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, "principal", 2)
     second = TestClient(app)
@@ -571,6 +573,45 @@ def test_demo_visitors_share_one_ceiling_on_heavy_reads(demo, monkeypatch, metho
         "code": "preparation_rate_exceeded",
         "scope": "principal",
         "limit": 2,
+    }
+
+
+def test_demo_compare_limits_concurrency_per_session_and_across_the_workspace(demo, monkeypatch):
+    client, _ = demo
+    # Hold the admissions beyond response teardown to exercise overlap without timing races.
+    monkeypatch.setattr(PreparationSlot, "release", lambda self: None)
+
+    def new_visitor():
+        client.cookies.clear()
+        assert _start(client).status_code == 200
+
+    def compare():
+        return _heavy_read(client, *DEMO_COMPARE, ip="198.51.100.1")
+
+    new_visitor()
+    assert compare().status_code == 200
+    assert compare().status_code == 200
+    assert client.post("/api/auth/refresh").status_code == 200
+    refused = compare()
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == {
+        "code": "preparation_concurrency_exceeded",
+        "scope": "principal",
+        "limit": 2,
+    }
+
+    for _ in range(3):
+        new_visitor()
+        assert compare().status_code == 200
+        assert compare().status_code == 200
+
+    new_visitor()
+    refused = compare()
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == {
+        "code": "preparation_concurrency_exceeded",
+        "scope": "workspace",
+        "limit": 8,
     }
 
 
