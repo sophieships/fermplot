@@ -65,6 +65,8 @@ def plain_timeseries(table: lp.Sheet) -> lp.LayoutProfile | None:
             clock = index
             stamp = lp.Timestamp(kind="timestamp", format="iso8601")
             columns.append(lp.TimeColumn(role="time", time=stamp))
+        elif not header.strip():
+            columns.append(lp.UnreadColumn(role="unread", reason="other"))
         elif clock >= 0:
             columns.append(lp.ValueColumn(role="value", time_column=clock))
         else:
