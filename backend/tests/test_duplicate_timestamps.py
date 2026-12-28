@@ -20,14 +20,14 @@ from app.core.source_interpretation import current_interpretation
 from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     Run,
+    ValueCondition,
 )
-from app.services.ingestion_pipeline import CodedIngestionInputError
+from app.services.ingestion_pipeline import CodedIngestionInputError, NormalizedPoint
 from app.services.initiating_authority import host_operator
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
@@ -95,15 +95,17 @@ def _ingest(
     return {**accepted, "run_id": run_id}
 
 
-def _normalized_rows(data_source_id: str) -> list[tuple[MeasurementNormalized, MeasurementRaw]]:
+def _channels(data_source_id: str) -> list[MeasurementChannel]:
     with SessionLocal() as db:
-        return (
-            db.query(MeasurementNormalized, MeasurementRaw)
-            .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
-            .filter(MeasurementNormalized.data_source_id == UUID(data_source_id))
-            .order_by(MeasurementRaw.row_index)
+        channels = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == UUID(data_source_id))
+            .order_by(MeasurementChannel.column_name)
             .all()
         )
+        for ch in channels:
+            db.expunge(ch)
+        return channels
 
 
 @contextmanager
@@ -176,9 +178,17 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
         assert job.error_detail["row_indexes"] == [0, 2]
         source_id = UUID(accepted["data_source_id"])
         assert (
-            db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).count() == 0
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == source_id)
+            .count()
+            == 0
         )
-        assert db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).count() == 0
+        assert (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.run_id == UUID(accepted["run_id"]))
+            .count()
+            == 0
+        )
 
 
 @pytest.mark.integration
@@ -195,11 +205,19 @@ def test_independent_columns_record_one_metric_at_the_same_instant(
     with SessionLocal() as db:
         job = db.get_one(IngestionJob, UUID(accepted["job_id"]))
         assert job.status == "completed"
-        rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
-        assert sorted(row.value_numeric for row in rows) == [0.1, 0.3]
-        assert len({row.acquisition_id for row in rows}) == 2
-        assert all(row.acquisition_id is not None and row.quality == "good" for row in rows)
-        assert {row.observation_origin["column_name"] for row in rows} == {"OD 600", "OD600"}
+        channels = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.run_id == UUID(accepted["run_id"]))
+            .all()
+        )
+        assert sorted(v for ch in channels for v in ch.value) == [0.1, 0.3]
+        assert len({ch.acquisition_id for ch in channels}) == 2
+        assert all(
+            ch.acquisition_id is not None
+            and (ch.quality is None or all(CHANNEL_QUALITY_CODES[q] == "good" for q in ch.quality))
+            for ch in channels
+        )
+        assert {ch.column_name for ch in channels} == {"OD 600", "OD600"}
 
 
 @pytest.mark.integration
@@ -208,14 +226,19 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
 ):
     accepted = _ingest(ingest_auth, client, "duplicate-relative.csv", DUPLICATE_RELATIVE_CSV)
 
-    rows = _normalized_rows(accepted["data_source_id"])
-    assert [raw.row_index for _, raw in rows] == [0, 1, 2]
-    assert [normalized.quality for normalized, _ in rows] == ["good", "suspect", "suspect"]
+    [channel] = _channels(accepted["data_source_id"])
+    assert list(channel.row_index) == [0, 1, 2]
+    assert [
+        CHANNEL_QUALITY_CODES[q] if channel.quality is not None else "good"
+        for q in (channel.quality or [0] * channel.point_count)
+    ] == ["good", "suspect", "suspect"]
+    flag_detail = channel.flag_detail or {}
     flagged_rules = [
-        [flag["rule"] for flag in (normalized.validation_flags or [])] for normalized, _ in rows
+        [flag["rule"] for flag in flag_detail.get(str(row_idx), [])]
+        for row_idx in channel.row_index
     ]
     assert flagged_rules == [[], ["duplicate_timestamp"], ["duplicate_timestamp"]]
-    duplicate_flag = rows[1][0].validation_flags[0]
+    duplicate_flag = flag_detail["1"][0]
     assert duplicate_flag["severity"] == "warn"
     assert duplicate_flag["params"] == {"row_count": 2}
 
@@ -234,7 +257,7 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
                     "metric": "od_600",
                     "time_hours": 0.5,
                     "row_indexes": [1, 2],
-                    "acquisition_id": str(rows[0][0].acquisition_id),
+                    "acquisition_id": str(channel.acquisition_id),
                     "columns": ["OD 600"],
                 }
             ],
@@ -285,13 +308,17 @@ def test_interleaved_probes_keep_separate_origins_without_time_collisions(
         "Time (h),OD 600,OD600\n0,1,\n1,,100\n2,3,\n3,,200\n",
     )
     with SessionLocal() as db:
-        rows = db.query(Measurement).filter(Measurement.run_id == accepted["run_id"]).all()
-        by_acquisition = {}
-        for row in rows:
-            by_acquisition.setdefault(row.acquisition_id, []).append(row.value_numeric)
+        channels = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.run_id == UUID(accepted["run_id"]))
+            .all()
+        )
+        by_acquisition: dict[UUID, list[float]] = {}
+        for ch in channels:
+            by_acquisition.setdefault(ch.acquisition_id, []).extend(ch.value)
         assert sorted(sorted(values) for values in by_acquisition.values()) == [[1, 3], [100, 200]]
         assert sorted(sum(values) / len(values) for values in by_acquisition.values()) == [2, 150]
-        assert all(row.acquisition_id is not None for row in rows)
+        assert all(ch.acquisition_id is not None for ch in channels)
 
 
 @pytest.mark.integration
@@ -355,42 +382,6 @@ def test_duplicate_relative_rows_keep_distinct_curation_identities(
 
 
 @pytest.mark.integration
-def test_rows_without_ingestion_lineage_raise_no_warning(
-    ingest_auth, requires_postgres, client, monkeypatch
-):
-    """Two pre-lineage files share a NULL job id; that is not a duplicate (#688 review)."""
-    with SessionLocal() as db:
-        seed_metrics(db)
-    run_id = _create_run("legacy rows without lineage")
-    with SessionLocal() as db:
-        metric_id = db.query(MeasurementType.id).filter(MeasurementType.code == "od_600").scalar()
-        db.add_all(
-            Measurement(
-                workspace_id=INGEST_WORKSPACE_ID,
-                run_id=UUID(run_id),
-                measurement_type_id=metric_id,
-                time_hours=0.0,
-                value_numeric=value,
-                quality="good",
-                measurement_metadata={
-                    "variable_name": "od_600",
-                    "variable_display_name": "OD 600",
-                    "unit_symbol": "AU",
-                },
-            )
-            for value in (0.10, 0.30)
-        )
-        db.commit()
-
-    response = _run_data(ingest_auth, client, run_id)
-    assert response.status_code == 200, response.text
-    payload = response.json()
-    assert payload["variables"] == []
-    assert payload["eligibility_exclusions"] == []
-    assert payload["warnings"] == []
-
-
-@pytest.mark.integration
 def test_run_data_statement_count_does_not_grow_with_measurements(
     ingest_auth, requires_postgres, client, monkeypatch
 ):
@@ -424,7 +415,6 @@ def test_run_data_statement_count_does_not_grow_with_measurements(
 
 def test_projected_relative_duplicates_keep_the_source_policy():
     from datetime import UTC, datetime
-    from types import SimpleNamespace
     from unittest.mock import MagicMock
     from uuid import uuid4
 
@@ -433,36 +423,43 @@ def test_projected_relative_duplicates_keep_the_source_policy():
     metric = MeasurementType(id=uuid4(), code="od_600", name="OD 600")
     job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
     projected_acquisition, export_acquisition = uuid4(), uuid4()
+    segment_id = uuid4()
     rows = [
-        MeasurementNormalized(
-            id=uuid4(),
-            acquisition_id=acquisition_id,
-            raw_measurement_id=uuid4(),
+        NormalizedPoint(
             job_id=job.id,
             data_source_id=job.data_source_id,
+            acquisition_id=acquisition_id,
+            acquisition_source_segment_id=segment_id,
+            row_index=index,
+            column_name="OD 600",
             measurement_type_id=metric.id,
+            measurement_type_version=1,
+            metric_mapping_id=None,
             time_hours=0.5,
             ts_utc=datetime(2025, 1, 1, tzinfo=UTC),
             time_source=time_source,
+            timezone=None,
+            unit_id=None,
+            unit_resolution="absent",
+            original_unit_id=None,
             value_numeric=0.2,
+            original_value=0.2,
+            value_condition=ValueCondition.FINITE,
             quality="good",
         )
-        for acquisition_id, time_source in [
-            (projected_acquisition, "projected"),
-            (projected_acquisition, "projected"),
-            (export_acquisition, "export"),
-            (export_acquisition, "export"),
-        ]
+        for index, (acquisition_id, time_source) in enumerate(
+            [
+                (projected_acquisition, "projected"),
+                (projected_acquisition, "projected"),
+                (export_acquisition, "export"),
+                (export_acquisition, "export"),
+            ]
+        )
     ]
     db = MagicMock()
-    query = db.query.return_value.filter.return_value
-    query.all.side_effect = [rows, [metric]]
-    query.with_entities.return_value.all.return_value = [
-        SimpleNamespace(id=row.raw_measurement_id, row_index=index, column_name="OD 600")
-        for index, row in enumerate(rows)
-    ]
+    db.query.return_value.filter.return_value.all.return_value = [metric]
 
-    IngestionPipeline(db)._step_validate(job)
+    IngestionPipeline(db)._step_validate(job, rows)
 
     assert [row.quality for row in rows] == ["suspect", "suspect", "good", "good"]
     assert [[flag["rule"] for flag in row.validation_flags or []] for row in rows] == [

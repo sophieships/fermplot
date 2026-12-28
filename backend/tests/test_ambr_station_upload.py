@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -10,11 +12,11 @@ import pytest
 
 from app.core.ambr.options import channel_token, plan_interpretation
 from app.db.database import SessionLocal
+from app.models.channels import CHANNEL_VALUE_CONDITION_CODES, MeasurementChannel
 from app.models.domain import (
     AcquisitionSourceSegment,
     DataSource,
     IngestionJob,
-    MeasurementRaw,
 )
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
@@ -101,17 +103,22 @@ def _run_data(client, auth, run_id) -> dict:
     return {variable["variable_name"]: variable for variable in response.json()["variables"]}
 
 
-def _raw_rows(data_source_id: str, column_name: str) -> list[MeasurementRaw]:
+def _channel(data_source_id: str, column_name: str) -> MeasurementChannel | None:
     with SessionLocal() as db:
         return (
-            db.query(MeasurementRaw)
+            db.query(MeasurementChannel)
             .filter(
-                MeasurementRaw.data_source_id == UUID(data_source_id),
-                MeasurementRaw.column_name == column_name,
+                MeasurementChannel.data_source_id == UUID(data_source_id),
+                MeasurementChannel.column_name == column_name,
             )
-            .order_by(MeasurementRaw.row_index)
-            .all()
+            .one_or_none()
         )
+
+
+def _value_conditions(channel: MeasurementChannel) -> list[str]:
+    if channel.value_condition is None:
+        return ["finite"] * channel.point_count
+    return [CHANNEL_VALUE_CONDITION_CODES[code] for code in channel.value_condition]
 
 
 def _sources(run_id: str) -> list[DataSource]:
@@ -139,15 +146,16 @@ def test_the_default_channels_import_and_temperature_plots_under_its_metric_name
     assert plotted["temperature"]["variable_display_name"] == "Temperature"
     assert plotted["temperature"]["original_point_count"] == 298
 
-    first = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))[0]
-    assert (first.row_index, first.value_raw, first.value_numeric, first.value_condition) == (
-        0,
-        "NaN",
-        None,
-        "nan",
-    )
-    first_ph = _raw_rows(detail["data_source_id"], _token(PH, PH_KEY))[0]
-    assert (first_ph.row_index, first_ph.value_raw, first_ph.value_condition) == (0, "NaN", "nan")
+    temperature_channel = _channel(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
+    assert temperature_channel is not None
+    assert temperature_channel.row_index[0] == 0
+    assert math.isnan(temperature_channel.value[0])
+    assert _value_conditions(temperature_channel)[0] == "nan"
+    ph_channel = _channel(detail["data_source_id"], _token(PH, PH_KEY))
+    assert ph_channel is not None
+    assert ph_channel.row_index[0] == 0
+    assert math.isnan(ph_channel.value[0])
+    assert _value_conditions(ph_channel)[0] == "nan"
 
 
 def test_every_segment_carries_the_descriptor_of_its_member(ingest_env, client, ambr_station_zip):
@@ -238,13 +246,14 @@ def test_an_interval_keeps_its_start_row_drops_its_end_row_and_counts_each_row_o
     (variable,) = parse["variables"]
     assert (variable["point_count"], variable["interval_excluded"]) == (5, 295)
     assert parse["total_rows"] == variable["point_count"] + variable["interval_excluded"]
-    kept = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
-    assert [row.time_raw for row in kept] == [
-        start,
-        "2020-10-05T21:09:15.7596363",
-        "2020-10-05T21:09:25.9086121",
-        "2020-10-05T21:09:36.0353914",
-        "2020-10-05T21:09:46.1623049",
+    kept = _channel(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
+    assert kept is not None
+    assert kept.ts_utc == [
+        datetime(2020, 10, 5, 21, 9, 5, 634036, tzinfo=UTC),
+        datetime(2020, 10, 5, 21, 9, 15, 759636, tzinfo=UTC),
+        datetime(2020, 10, 5, 21, 9, 25, 908612, tzinfo=UTC),
+        datetime(2020, 10, 5, 21, 9, 36, 35391, tzinfo=UTC),
+        datetime(2020, 10, 5, 21, 9, 46, 162304, tzinfo=UTC),
     ]
 
 
@@ -309,9 +318,12 @@ def test_total_o2_flow_keeps_its_catalog_unit_verbatim_and_stays_unmapped(
         mapping.unit_resolution,
     ) == (None, "mL/min", "explicit_unresolved")
     assert curated_codes(run_id) == {"temperature"}
-    rows = _raw_rows(detail["data_source_id"], token)
-    assert len(rows) == 300
-    assert {row.unit_raw for row in rows} == {"mL/min"}
+    assert _channel(detail["data_source_id"], token) is None
+    parsed = {
+        variable["variable_key"]: variable
+        for variable in detail["step_details"]["parse"]["variables"]
+    }
+    assert parsed[O2_FLOW_KEY]["point_count"] == 300
 
 
 def test_a_channel_matching_no_metric_is_named_by_its_variable_key_in_the_failure(
@@ -350,8 +362,9 @@ def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr
         options={"channels": [TEMPERATURE_KEY]},
     )
 
-    rows = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
-    assert [row.value_condition for row in rows[:6]] == [
+    channel = _channel(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))
+    assert channel is not None
+    assert _value_conditions(channel)[:6] == [
         "nan",
         "nan",
         "finite",
@@ -447,5 +460,9 @@ def test_a_history_line_that_is_not_utf8_fails_the_job_naming_the_member(
     )
     with SessionLocal() as db:
         context = db.get_one(IngestionJob, UUID(job_id)).error_detail
-        stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id)).count()
+        stored = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.ingestion_job_id == UUID(job_id))
+            .count()
+        )
     assert (context["member"], context["offset"], stored) == (TEMPERATURE, offset, 0)

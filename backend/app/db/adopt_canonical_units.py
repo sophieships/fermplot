@@ -302,10 +302,7 @@ def adopt_canonical_units(
                                 basis=basis,
                             ),
                         }
-                    if (
-                        result.measurement_id is None
-                        and (result.observation_origin or {}).get("kind") != "source_cell"
-                    ):
+                    if (result.observation_origin or {}).get("kind") != "source_cell":
                         apply_assay_quality_rules(result, metric)
         if not changed_assays:
             continue

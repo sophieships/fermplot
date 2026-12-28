@@ -39,7 +39,8 @@ PARSER_VERSION = "fermplot_table_v2"
 TIMESTAMP_POLICY = "declared_format_v1"
 LAYOUT_UNIT_CHANGED = "layout_unit_changed"
 
-# The widths of measurements_raw's columns; app.core does not import the models.
+# Channel-name bound matches measurement_channels.column_name; time and value bounds cap
+# parsed cell text. app.core does not import the models.
 CHANNEL_CHARS = 255
 TIME_CHARS = 100
 VALUE_CHARS = 500

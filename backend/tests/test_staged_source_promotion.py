@@ -13,7 +13,8 @@ from app.db.database import engine
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    MeasurementRaw,
+    MeasurementChannel,
+    MetricMapping,
     StagedSourceFile,
     UploadedFile,
 )
@@ -68,7 +69,16 @@ def _ingested(job_id: str) -> dict:
         job = db.get_one(IngestionJob, UUID(job_id))
         source = db.get_one(DataSource, job.data_source_id)
         uploaded = db.get_one(UploadedFile, source.uploaded_file_id)
-        records = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id)
+        channels = (
+            db.query(MeasurementChannel, MetricMapping.unit_symbol_raw)
+            .join(
+                MetricMapping,
+                (MetricMapping.data_source_id == MeasurementChannel.data_source_id)
+                & (MetricMapping.column_name == MeasurementChannel.column_name),
+            )
+            .filter(MeasurementChannel.ingestion_job_id == job.id)
+            .all()
+        )
         return {
             "job": (job.status, job.error_message),
             "source": (
@@ -82,7 +92,9 @@ def _ingested(job_id: str) -> dict:
             ),
             "file": (uploaded.filename, uploaded.file_size, uploaded.status),
             "records": sorted(
-                (row.row_index, row.column_name, row.value_numeric, row.unit_raw) for row in records
+                (row_idx, channel.column_name, val, unit_raw)
+                for channel, unit_raw in channels
+                for row_idx, val in zip(channel.row_index, channel.value, strict=True)
             ),
         }
 

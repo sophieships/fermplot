@@ -2,13 +2,14 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Query, Session, undefer
+from sqlalchemy.orm import Session, undefer
 
 from app.core.assay_rows import AssayCSVError, ParsedAssayRow
 from app.core.clock import database_now
@@ -43,7 +44,6 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.core.state_machine import transition
-from app.db.bulk import insert_models_in_batches
 from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
@@ -53,10 +53,7 @@ from app.models.domain import (
     DataSourceKind,
     DataSourceOriginProvenance,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
@@ -73,7 +70,6 @@ from app.services.acquisitions import (
     ASSAY_CHANNEL,
     ChannelTokenCollision,
     ensure_source_segment,
-    source_cell_origin,
 )
 from app.services.assay_csv import (
     parse_assay_csv,
@@ -110,7 +106,7 @@ from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
     restore_demoted_ingestion_artifacts,
 )
-from app.services.measurement_channels import write_generation_channels
+from app.services.measurement_channels import ChannelPoint, write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
 from app.services.run_time_frame_publication import RunOriginChanged, publish_ingestion_time_frame
@@ -125,6 +121,7 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import (
+    EVIDENCE_KEY,
     record_normalization_unit_evidence,
     retained_profile_revisions,
 )
@@ -154,13 +151,52 @@ KEPT_MAPPING = or_(
 )
 
 
-def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
-    """Return the raw rows parsed by one ingestion job.
+@dataclass(slots=True)
+class ParsedPoint:
+    """One parsed source cell passed from parse to normalize in memory."""
 
-    Kept at module level so `backend/scripts/performance/compile_statements.py`
-    can compile the exact statement without a session.
-    """
-    return db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
+    job_id: UUID
+    data_source_id: UUID
+    acquisition_id: UUID
+    acquisition_source_segment_id: UUID
+    row_index: int
+    column_name: str
+    time_raw: str | None
+    time_hours: float
+    ts_utc: datetime | None
+    value_raw: str | None
+    value_numeric: float | None
+    value_condition: str
+    unit_raw: str | None
+    raw_metadata: dict[str, Any] | None
+
+
+@dataclass(slots=True)
+class NormalizedPoint:
+    """One normalized observation passed through validate and curate in memory."""
+
+    job_id: UUID
+    data_source_id: UUID
+    acquisition_id: UUID
+    acquisition_source_segment_id: UUID
+    row_index: int
+    column_name: str
+    measurement_type_id: UUID
+    measurement_type_version: int | None
+    metric_mapping_id: UUID | None
+    time_hours: float
+    ts_utc: datetime | None
+    time_source: str
+    timezone: str | None
+    unit_id: UUID | None
+    unit_resolution: str
+    original_unit_id: UUID | None
+    value_numeric: float | None
+    original_value: float | None
+    value_condition: str
+    quality: str
+    norm_metadata: dict[str, Any] | None = None
+    validation_flags: list[ValidationFlag] | None = None
 
 
 def _naming_source(
@@ -260,15 +296,20 @@ class IngestionPipeline:
         try:
             self._step_intake(job, file_path, data_source)
             self._reset_generation(job)
-            parsed_origin = self._step_parse(job, file_path, data_source_id, interpretation)
-            self._step_normalize(job, data_source_id, timezone, interpretation)
-            self._step_validate(job)
+            parsed_origin, parsed_points = self._step_parse(
+                job, file_path, data_source_id, interpretation
+            )
+            norm_points = self._step_normalize(
+                job, data_source_id, timezone, interpretation, parsed_points
+            )
+            self._step_validate(job, norm_points)
             self._step_curate(
                 job,
                 run_id,
                 timezone,
                 data_source_id,
                 resolved_workspace_id,
+                norm_points,
             )
             if self._empty_ingestion_failure(job) is None:
                 self._publish_run_time_axis(job, data_source, parsed_origin)
@@ -577,18 +618,9 @@ class IngestionPipeline:
         self._db.query(SampleImport).filter(SampleImport.ingestion_job_id == job.id).delete(
             synchronize_session=False
         )
-        self._db.query(Measurement).filter(Measurement.ingestion_job_id == job.id).delete(
-            synchronize_session=False
-        )
         self._db.query(MeasurementChannel).filter(
             MeasurementChannel.ingestion_job_id == job.id
         ).delete(synchronize_session=False)
-        self._db.query(MeasurementNormalized).filter(MeasurementNormalized.job_id == job.id).delete(
-            synchronize_session=False
-        )
-        self._db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).delete(
-            synchronize_session=False
-        )
         details = job.step_details if isinstance(job.step_details, dict) else {}
         job.step_details = {
             key: value
@@ -611,31 +643,30 @@ class IngestionPipeline:
             return source_unit, {"unit_normalized": False, "unit_normalization_error": str(exc)}
         return (source_unit if canonical is None else canonical), None
 
-    def _unresolved_normalized_row(
+    def _unresolved_normalized_point(
         self,
-        raw: MeasurementRaw,
+        raw: ParsedPoint,
         mapping: MetricMapping,
         measurement_type: MeasurementType,
-    ) -> MeasurementNormalized:
-        """Build a suspect normalized row with no unit when the supplied symbol did not resolve.
+    ) -> NormalizedPoint:
+        """Build a suspect normalized point with no unit when the supplied symbol did not resolve.
 
         Never adopt the metric's default unit here (#634); the curate step excludes
-        ``EXPLICIT_UNRESOLVED`` rows from canonical measurements.
+        ``EXPLICIT_UNRESOLVED`` points from stored channels.
         """
         supplied = mapping.unit_symbol_raw or raw.unit_raw
-        return MeasurementNormalized(
-            id=uuid4(),
-            raw_measurement_id=raw.id,
+        return NormalizedPoint(
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
             acquisition_id=raw.acquisition_id,
             acquisition_source_segment_id=raw.acquisition_source_segment_id,
-            measurement_type_id=mapping.measurement_type_id,
+            row_index=raw.row_index,
+            column_name=raw.column_name,
+            measurement_type_id=measurement_type.id,
             measurement_type_version=measurement_type.current_version,
             metric_mapping_id=mapping.id,
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
-            ts_raw=raw.time_raw,
             time_source=(raw.raw_metadata or {}).get("time_source", "export"),
             timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
             if raw.ts_utc is not None
@@ -654,32 +685,31 @@ class IngestionPipeline:
             },
         )
 
-    def _incompatible_normalized_row(
+    def _incompatible_normalized_point(
         self,
-        raw: MeasurementRaw,
+        raw: ParsedPoint,
         mapping: MetricMapping,
         measurement_type: MeasurementType,
         source_unit: Unit,
         target_unit: Unit,
-    ) -> MeasurementNormalized:
-        """Build a suspect normalized row for a unit outside the metric's dimension.
+    ) -> NormalizedPoint:
+        """Build a suspect normalized point for a unit outside the metric's dimension.
 
         Keeps the source value and unit unconverted; the curate step excludes
-        ``INCOMPATIBLE`` rows from canonical measurements.
+        ``INCOMPATIBLE`` points from stored channels.
         """
-        return MeasurementNormalized(
-            id=uuid4(),
-            raw_measurement_id=raw.id,
+        return NormalizedPoint(
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
             acquisition_id=raw.acquisition_id,
             acquisition_source_segment_id=raw.acquisition_source_segment_id,
-            measurement_type_id=mapping.measurement_type_id,
+            row_index=raw.row_index,
+            column_name=raw.column_name,
+            measurement_type_id=measurement_type.id,
             measurement_type_version=measurement_type.current_version,
             metric_mapping_id=mapping.id,
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
-            ts_raw=raw.time_raw,
             time_source=(raw.raw_metadata or {}).get("time_source", "export"),
             timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
             if raw.ts_utc is not None
@@ -704,16 +734,16 @@ class IngestionPipeline:
 
     def _normalize_raw_measurement(
         self,
-        raw: MeasurementRaw,
+        raw: ParsedPoint,
         mapping: MetricMapping,
         measurement_type: MeasurementType,
         timezone: str | None,
         resolver: UnitResolver,
         conversions: dict[str, ColumnConversion],
-    ) -> MeasurementNormalized:
+    ) -> NormalizedPoint:
         state = UnitResolutionState(mapping.unit_resolution)
         if state is UnitResolutionState.EXPLICIT_UNRESOLVED:
-            return self._unresolved_normalized_row(raw, mapping, measurement_type)
+            return self._unresolved_normalized_point(raw, mapping, measurement_type)
 
         source_unit = None
         if state is UnitResolutionState.RESOLVED:
@@ -726,7 +756,7 @@ class IngestionPipeline:
                     mapping.id,
                     mapping.unit_id,
                 )
-                return self._unresolved_normalized_row(raw, mapping, measurement_type)
+                return self._unresolved_normalized_point(raw, mapping, measurement_type)
 
         target_unit, resolve_error = self._resolve_target_unit(
             measurement_type,
@@ -736,7 +766,7 @@ class IngestionPipeline:
         normalized_value = raw.value_numeric
         normalized_unit_id = target_unit.id if target_unit is not None else None
         norm_metadata: dict[str, Any] | None = resolve_error
-        # Record every metric-default adoption so rows without a source unit remain traceable.
+        # Record every metric-default adoption so points without a source unit remain traceable.
         if norm_metadata is None and source_unit is None and target_unit is not None:
             norm_metadata = {"unit_assumption": "metric_default"}
 
@@ -747,7 +777,7 @@ class IngestionPipeline:
                     source_unit, target_unit
                 )
             if not conversion.compatible:
-                return self._incompatible_normalized_row(
+                return self._incompatible_normalized_point(
                     raw, mapping, measurement_type, source_unit, target_unit
                 )
             if raw.value_numeric is not None:
@@ -762,19 +792,18 @@ class IngestionPipeline:
         )
         quality = "suspect" if normalization_failed else "good"
 
-        return MeasurementNormalized(
-            id=uuid4(),
-            raw_measurement_id=raw.id,
+        return NormalizedPoint(
             job_id=raw.job_id,
             data_source_id=raw.data_source_id,
             acquisition_id=raw.acquisition_id,
             acquisition_source_segment_id=raw.acquisition_source_segment_id,
-            measurement_type_id=mapping.measurement_type_id,
+            row_index=raw.row_index,
+            column_name=raw.column_name,
+            measurement_type_id=measurement_type.id,
             measurement_type_version=measurement_type.current_version,
             metric_mapping_id=mapping.id,
             time_hours=raw.time_hours,
             ts_utc=raw.ts_utc,
-            ts_raw=raw.time_raw,
             time_source=(raw.raw_metadata or {}).get("time_source", "export"),
             timezone=(raw.raw_metadata or {}).get("timestamp_timezone")
             if raw.ts_utc is not None
@@ -791,7 +820,7 @@ class IngestionPipeline:
 
     def _convert_normalized_value(
         self,
-        raw: MeasurementRaw,
+        raw: ParsedPoint,
         conversion: ColumnConversion,
     ) -> tuple[float | None, dict[str, Any]]:
         """Convert a raw value into a same-dimension target unit.
@@ -807,8 +836,9 @@ class IngestionPipeline:
             converted = conversion.convert(raw.value_numeric)
         except NonFiniteValueError as exc:
             logger.warning(
-                "Unable to normalize raw measurement %s (%s -> %s): %s",
-                raw.id,
+                "Unable to normalize %s row %s (%s -> %s): %s",
+                raw.column_name,
+                raw.row_index,
                 source_unit.symbol,
                 target_unit.symbol,
                 exc,
@@ -858,11 +888,11 @@ class IngestionPipeline:
         file_path: str,
         data_source_id: str,
         interpretation: SourceInterpretation | None = None,
-    ) -> tuple[datetime | None, str | None]:
-        """Parse the source into raw rows and return the run's pre-parse origin.
+    ) -> tuple[tuple[datetime | None, str | None], list[ParsedPoint]]:
+        """Parse the source into in-memory points and return the run's pre-parse origin.
 
         Returns:
-            ``(origin_ts_utc, origin_kind)`` as read from the run before parsing.
+            ``((origin_ts_utc, origin_kind), parsed_points)``.
         """
         step = "parse"
         t0 = time.monotonic()
@@ -897,8 +927,9 @@ class IngestionPipeline:
             )
 
         raw_records = result["raw_records"]
+        source_uuid = UUID(str(data_source_id))
         segments = {}
-        raw_batch = []
+        parsed_points: list[ParsedPoint] = []
         for rec in raw_records:
             channel = rec["column_name"]
             if channel not in segments:
@@ -919,17 +950,16 @@ class IngestionPipeline:
                         str(exc), code=exc.code, context=exc.context
                     ) from exc
             segment = segments[channel]
-            raw_batch.append(
-                MeasurementRaw(
-                    id=uuid4(),
+            parsed_points.append(
+                ParsedPoint(
                     job_id=job.id,
-                    data_source_id=data_source_id,
+                    data_source_id=source_uuid,
                     acquisition_id=segment.acquisition_id,
                     acquisition_source_segment_id=segment.id,
                     row_index=rec["row_index"],
                     column_name=rec["column_name"],
                     time_raw=rec.get("time_raw"),
-                    time_hours=rec.get("time_hours"),
+                    time_hours=rec["time_hours"],
                     ts_utc=rec.get("ts_utc"),
                     value_raw=rec.get("value_raw"),
                     value_numeric=rec.get("value_numeric"),
@@ -939,7 +969,6 @@ class IngestionPipeline:
                 )
             )
 
-        insert_models_in_batches(self._db, raw_batch)
         provenance = result["metadata"].get("origin_provenance")
         if provenance is not None:
             data_source.origin_provenance = DataSourceOriginProvenance(provenance)
@@ -974,7 +1003,7 @@ class IngestionPipeline:
                 "origin_rebased": False,
             },
         )
-        return parsed_origin
+        return parsed_origin, parsed_points
 
     def _source_and_run(self, data_source_id: str) -> tuple[DataSource, Run]:
         data_source = self._db.get(DataSource, data_source_id)
@@ -991,7 +1020,8 @@ class IngestionPipeline:
         data_source_id: str,
         timezone: str | None,
         interpretation: SourceInterpretation,
-    ) -> None:
+        raw_rows: Sequence[ParsedPoint],
+    ) -> list[NormalizedPoint]:
         step = "normalize"
         t0 = time.monotonic()
         self._enter_step(job, step)
@@ -1001,8 +1031,6 @@ class IngestionPipeline:
             if self._parsed_catalogue_epoch is not None
             else read_catalog_epoch(self._db)
         )
-
-        raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
 
         resolver = MetricResolver(self._db)
         data_source, run = self._source_and_run(data_source_id)
@@ -1115,12 +1143,12 @@ class IngestionPipeline:
         )
 
         unit_fingerprints = unit_evidence_fingerprints(self._db)
-        normalized_batch = []
+        normalized_batch: list[NormalizedPoint] = []
         conversions: dict[str, ColumnConversion] = {}
         rows_skipped = 0
         rows_normalization_failed = 0
         unusable_unit_rows: Counter[tuple[str, str]] = Counter()
-        first_row_at_instant: dict[tuple[UUID, UUID, datetime], MeasurementRaw] = {}
+        first_row_at_instant: dict[tuple[UUID, UUID, datetime], ParsedPoint] = {}
         for raw in raw_rows:
             if raw.acquisition_id is None or raw.acquisition_source_segment_id is None:
                 raise ValueError("A new normalized generation requires a recorded acquisition")
@@ -1131,8 +1159,9 @@ class IngestionPipeline:
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
             if measurement_type is None:
                 logger.warning(
-                    "Skipping raw measurement %s because metric %s is missing",
-                    raw.id,
+                    "Skipping %s row %s because metric %s is missing",
+                    raw.column_name,
+                    raw.row_index,
                     mapping.measurement_type_id,
                 )
                 rows_skipped += 1
@@ -1177,7 +1206,9 @@ class IngestionPipeline:
                 specified_schema_digest=schema_digest,
                 gas_flow_stamp=gas_flow_stamps.get(raw.column_name),
             )
-            if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
+            if norm_row.norm_metadata is not None and not norm_row.norm_metadata.get(
+                "unit_normalized", True
+            ):
                 rows_normalization_failed += 1
             reason = UNIT_NOTICE_REASONS.get(norm_row.unit_resolution)
             if reason is not None:
@@ -1186,7 +1217,6 @@ class IngestionPipeline:
 
         norm_count = len(normalized_batch)
         self._check_catalogue_epoch(job, step, catalogue_epoch, "normalization")
-        insert_models_in_batches(self._db, normalized_batch)
         ignored_columns = {
             column_name: mapping.ignore_reason
             for column_name, mapping in sorted(mapping_cache.items())
@@ -1245,6 +1275,7 @@ class IngestionPipeline:
                 },
             },
         )
+        return normalized_batch
 
     def _channel_rules(self, job: IngestionJob, step: str, data_source: DataSource) -> Rules:
         """Return the channel rules the source pins; a stale pin fails the job, never resolves."""
@@ -1263,8 +1294,8 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
         step: str,
-        first: MeasurementRaw,
-        second: MeasurementRaw,
+        first: ParsedPoint,
+        second: ParsedPoint,
         measurement_type: MeasurementType,
     ) -> NoReturn:
         timestamp, acquisition_id = second.ts_utc, first.acquisition_id
@@ -1286,22 +1317,20 @@ class IngestionPipeline:
             context=error.context,
         )
 
-    def _step_validate(self, job: IngestionJob) -> None:
+    def _step_validate(self, job: IngestionJob, norm_rows: Sequence[NormalizedPoint]) -> None:
         step = "validate"
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
 
-        norm_rows: list[MeasurementNormalized] = (
-            self._db.query(MeasurementNormalized)
-            .filter(MeasurementNormalized.job_id == job.id)
-            .all()
-        )
-
         type_ids = {r.measurement_type_id for r in norm_rows}
-        types = self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all()
+        types = (
+            self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all()
+            if type_ids
+            else []
+        )
         type_map = {t.id: t for t in types}
-        groups: dict[tuple[object, object, object, str], list[MeasurementNormalized]] = {}
+        groups: dict[tuple[object, object, object, str], list[NormalizedPoint]] = {}
         for norm in norm_rows:
             if norm.value_numeric is None:
                 continue
@@ -1316,7 +1345,7 @@ class IngestionPipeline:
             groups.setdefault(key, []).append(norm)
 
         flagged = 0
-        duplicate_groups: list[tuple[str, list[MeasurementNormalized]]] = []
+        duplicate_groups: list[tuple[str, list[NormalizedPoint]]] = []
         engine = RuleEngine()
         for (_, measurement_type_id, _, frame), rows in groups.items():
             mt = type_map.get(measurement_type_id)
@@ -1333,11 +1362,12 @@ class IngestionPipeline:
                 [row.time_hours for row in sorted_rows],
                 [row.value_numeric for row in sorted_rows],
             )
-            row_flags: dict[MeasurementNormalized, list[ValidationFlag]] = {}
+            row_flags: dict[int, list[ValidationFlag]] = {}
             for evaluation in engine.evaluate(points, mt, mt.quality_rules):
-                row = sorted_rows[evaluation["point"]]
+                position = evaluation["point"]
+                row = sorted_rows[position]
                 flag = evaluation["flag"]
-                row_flags.setdefault(row, []).append(flag)
+                row_flags.setdefault(position, []).append(flag)
                 if evaluation["removes_reading"]:
                     row.quality = "suspect"
 
@@ -1356,16 +1386,16 @@ class IngestionPipeline:
                     message="Another row reports this metric at the same relative time",
                     params={"row_count": len(group)},
                 )
-                for row in group:
-                    row_flags.setdefault(row, []).append(flag)
-                    row.quality = "suspect"
+                for position in positions:
+                    row_flags.setdefault(position, []).append(flag)
+                    sorted_rows[position].quality = "suspect"
                 duplicate_groups.append((mt.code, group))
 
-            for row, flags in row_flags.items():
-                row.validation_flags = flags
+            for position, flags in row_flags.items():
+                sorted_rows[position].validation_flags = flags
             flagged += len(row_flags)
 
-        duplicate_time_groups = self._duplicate_time_groups(job, duplicate_groups)
+        duplicate_time_groups = self._duplicate_time_groups(duplicate_groups)
         self._db.flush()
         self._record_step(
             job,
@@ -1375,7 +1405,7 @@ class IngestionPipeline:
                 "rows_validated": len(norm_rows),
                 "rows_flagged": flagged,
                 # Schema contract: read back by GET /runs/{id}/data to avoid scanning
-                # curated measurements for duplicates.
+                # stored channels for duplicates.
                 "duplicate_time": {
                     "row_count": sum(len(group["row_indexes"]) for group in duplicate_time_groups),
                     "groups": duplicate_time_groups[:DUPLICATE_TIME_DETAIL_LIMIT],
@@ -1385,19 +1415,17 @@ class IngestionPipeline:
 
     def _duplicate_time_groups(
         self,
-        job: IngestionJob,
-        duplicate_groups: Sequence[tuple[str, list[MeasurementNormalized]]],
+        duplicate_groups: Sequence[tuple[str, list[NormalizedPoint]]],
     ) -> list[dict[str, Any]]:
         if not duplicate_groups:
             return []
-        raw_coordinates = self._raw_coordinates(job.id)
         described = [
             {
                 "metric": metric_code,
                 "acquisition_id": str(group[0].acquisition_id),
                 "time_hours": group[0].time_hours,
-                "columns": sorted({raw_coordinates[row.raw_measurement_id][1] for row in group}),
-                "row_indexes": sorted(raw_coordinates[row.raw_measurement_id][0] for row in group),
+                "columns": sorted({row.column_name for row in group}),
+                "row_indexes": sorted(row.row_index for row in group),
             }
             for metric_code, group in duplicate_groups
         ]
@@ -1406,45 +1434,30 @@ class IngestionPipeline:
         )
         return described
 
-    def _raw_coordinates(self, job_id: UUID) -> dict[UUID, tuple[int, str]]:
-        rows = (
-            job_raw_measurements_query(self._db, job_id)
-            .with_entities(MeasurementRaw.id, MeasurementRaw.row_index, MeasurementRaw.column_name)
-            .all()
-        )
-        return {row.id: (row.row_index, row.column_name) for row in rows}
-
     def _step_curate(
         self,
         job: IngestionJob,
         run_id: str,
         timezone: str | None,
         data_source_id: str,
-        workspace_id: UUID | None = None,
+        workspace_id: UUID | None,
+        norm_rows: Sequence[NormalizedPoint],
     ) -> None:
         step = "curate"
         t0 = time.monotonic()
         self._enter_step(job, step)
         self._db.flush()
 
-        data_source = self._db.get(DataSource, data_source_id)
-        file_id = data_source.uploaded_file_id if data_source is not None else None
+        if workspace_id is None:
+            raise ValueError("Workspace snapshot is required for curation")
 
         # A unit that did not resolve, and a unit on another dimension, never enter a
-        # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution").
-        norm_rows: list[MeasurementNormalized] = (
-            self._db.query(MeasurementNormalized)
-            .filter(
-                MeasurementNormalized.job_id == job.id,
-                MeasurementNormalized.unit_resolution.notin_(UNCURATABLE_UNIT_STATES),
-            )
-            .all()
-        )
-        # Normalized lineage guarantees the same job as the raw row. Separate job lookups
-        # prevent a quadratic nested loop on tables whose statistics lag behind bulk inserts.
-        raw_coordinates = self._raw_coordinates(job.id) if norm_rows else {}
+        # stored plot channel (docs/contracts/metric-identity.md, "Unit resolution").
+        curatable = [
+            norm for norm in norm_rows if norm.unit_resolution not in UNCURATABLE_UNIT_STATES
+        ]
 
-        type_ids = {n.measurement_type_id for n in norm_rows}
+        type_ids = {n.measurement_type_id for n in curatable}
         types = (
             (self._db.query(MeasurementType).filter(MeasurementType.id.in_(type_ids)).all())
             if type_ids
@@ -1452,56 +1465,52 @@ class IngestionPipeline:
         )
         type_map = {t.id: t for t in types}
 
-        unit_ids = {n.unit_id for n in norm_rows if n.unit_id}
+        unit_ids = {n.unit_id for n in curatable if n.unit_id}
         units = (self._db.query(Unit).filter(Unit.id.in_(unit_ids)).all()) if unit_ids else []
         unit_map = {u.id: u.symbol for u in units}
 
-        curated_batch = []
-        for norm in norm_rows:
-            row_index, column_name = raw_coordinates[norm.raw_measurement_id]
+        run_uuid = UUID(str(run_id))
+        channel_points: list[ChannelPoint] = []
+        for norm in curatable:
             mt = type_map.get(norm.measurement_type_id)
             unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
-
-            curated_batch.append(
-                Measurement(
-                    id=uuid4(),
+            channel_points.append(
+                ChannelPoint(
                     workspace_id=workspace_id,
+                    run_id=run_uuid,
+                    data_source_id=norm.data_source_id,
                     acquisition_id=norm.acquisition_id,
                     acquisition_source_segment_id=norm.acquisition_source_segment_id,
-                    observation_origin=source_cell_origin(
-                        norm.data_source_id, row_index, column_name
-                    ),
-                    file_id=file_id,
-                    run_id=run_id,
+                    row_index=norm.row_index,
+                    column_name=norm.column_name,
                     measurement_type_id=norm.measurement_type_id,
                     measurement_type_version=norm.measurement_type_version,
+                    variable_name=mt.code if mt is not None else "",
+                    variable_display_name=self._column_labels.get(
+                        norm.column_name, norm.column_name
+                    ),
+                    unit_symbol=unit_symbol,
+                    unit_id=norm.unit_id,
+                    source_unit_id=norm.original_unit_id,
+                    unit_resolution=norm.unit_resolution,
+                    unit_evidence=(norm.norm_metadata or {}).get(EVIDENCE_KEY),
+                    metric_mapping_id=norm.metric_mapping_id,
                     time_hours=norm.time_hours,
                     ts_utc=norm.ts_utc,
-                    ts_raw=norm.ts_raw,
                     time_source=norm.time_source,
                     timezone=norm.timezone,
-                    unit_id=norm.unit_id,
-                    # The curated table stores exactly one value per row, so an unavailable
-                    # observation keeps NaN in the value column beside its condition.
                     value_numeric=norm.value_numeric
                     if norm.value_condition == ValueCondition.FINITE
                     else float("nan"),
+                    original_value=norm.original_value,
                     value_condition=norm.value_condition,
                     quality=norm.quality,
-                    measurement_metadata={
-                        "variable_name": mt.code if mt is not None else "",
-                        "variable_display_name": self._column_labels.get(column_name, column_name),
-                        "unit_symbol": unit_symbol,
-                    },
-                    normalized_measurement_id=norm.id,
-                    ingestion_job_id=job.id,
+                    validation_flags=norm.validation_flags,
                 )
             )
 
-        curated_count = len(curated_batch)
-        insert_models_in_batches(self._db, curated_batch)
-        write_generation_channels(self._db, job.id, curated_batch, norm_rows)
-        self._record_step(job, step, t0, {"rows_curated": curated_count})
+        write_generation_channels(self._db, job.id, channel_points)
+        self._record_step(job, step, t0, {"rows_curated": len(channel_points)})
 
     def _step_assay_ingest(
         self,
@@ -1872,15 +1881,20 @@ class IngestionPipeline:
 
             self._db.flush()
 
-            parsed_origin = self._step_parse(job, file_path, data_source_id, interpretation)
-            self._step_normalize(job, data_source_id, timezone, interpretation)
-            self._step_validate(job)
+            parsed_origin, parsed_points = self._step_parse(
+                job, file_path, data_source_id, interpretation
+            )
+            norm_points = self._step_normalize(
+                job, data_source_id, timezone, interpretation, parsed_points
+            )
+            self._step_validate(job, norm_points)
             self._step_curate(
                 job,
                 run_id,
                 timezone,
                 data_source_id,
                 resolved_workspace_id,
+                norm_points,
             )
             # Gate replacement on curated rows: replacing with an empty generation would
             # delete prior rows and corrections before the job fails (#706).
@@ -1906,18 +1920,22 @@ class IngestionPipeline:
         return job
 
     def _require_curated_generation(self, job: IngestionJob) -> None:
-        """Abort a reprocess whose staged generation curated no rows.
+        """Abort a reprocess whose staged generation curated no points.
 
         Must run before the replay lock and canonical replacement so rollback leaves
         the prior generation, mappings, corrections, and revision intact (#706).
 
         Raises:
-            CodedIngestionInputError: When the generation holds no curated rows.
+            CodedIngestionInputError: When the generation holds no channel rows.
         """
-        curated_rows = (
-            self._db.query(Measurement).filter(Measurement.ingestion_job_id == job.id).count()
+        has_channels = self._db.scalar(
+            select(
+                select(MeasurementChannel.id)
+                .where(MeasurementChannel.ingestion_job_id == job.id)
+                .exists()
+            )
         )
-        if curated_rows > 0:
+        if has_channels is True:
             return
 
         failure = self._empty_ingestion_failure(job) or self._unparsed_ingestion_failure(job)
@@ -1976,33 +1994,9 @@ class IngestionPipeline:
         """Supersede older source generations; call only after the new generation is complete."""
         if data_source.source_kind == "assay":
             replace_assay_generation(self._db, data_source, job.id, ctx)
-        self._db.query(Measurement).filter(
-            Measurement.ingestion_job_id.in_(
-                select(IngestionJob.id).where(
-                    IngestionJob.data_source_id == data_source.id,
-                    IngestionJob.id != job.id,
-                )
-            )
-        ).delete(synchronize_session=False)
-        self._db.query(Measurement).filter(
-            Measurement.normalized_measurement_id.in_(
-                select(MeasurementNormalized.id).where(
-                    MeasurementNormalized.data_source_id == data_source.id,
-                    MeasurementNormalized.job_id != job.id,
-                )
-            )
-        ).delete(synchronize_session=False)
         self._db.query(MeasurementChannel).filter(
             MeasurementChannel.data_source_id == data_source.id,
             MeasurementChannel.ingestion_job_id != job.id,
-        ).delete(synchronize_session=False)
-        self._db.query(MeasurementNormalized).filter(
-            MeasurementNormalized.data_source_id == data_source.id,
-            MeasurementNormalized.job_id != job.id,
-        ).delete(synchronize_session=False)
-        self._db.query(MeasurementRaw).filter(
-            MeasurementRaw.data_source_id == data_source.id,
-            MeasurementRaw.job_id != job.id,
         ).delete(synchronize_session=False)
         replaced = self._db.scalars(
             select(IngestionJob).where(

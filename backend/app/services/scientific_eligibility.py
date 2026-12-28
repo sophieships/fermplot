@@ -1,6 +1,7 @@
 """Generation-pinned source-unit evidence shared by scientific reads and inventory."""
 
 from collections.abc import Iterable, Mapping
+from typing import Any, Protocol
 from uuid import UUID
 
 from sqlalchemy import String, and_, case, cast, func, literal, null, select
@@ -12,7 +13,7 @@ from app.core.gas_references import GAS_CHECK_VERSION
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.models.domain import (
     AssayResult,
-    MeasurementNormalized,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Unit,
@@ -229,26 +230,33 @@ def retained_profile_revisions(
     ]
     if not mapping_ids:
         return {}
-    mapping_id = MeasurementNormalized.metric_mapping_id
-    revision_id = MeasurementNormalized.norm_metadata[EVIDENCE_KEY][
-        "source_profile_revision_id"
-    ].astext
+    mapping_id = MeasurementChannel.metric_mapping_id
+    revision_id = MeasurementChannel.unit_evidence["source_profile_revision_id"].astext
     return dict(
         db.execute(
             select(mapping_id, revision_id)
             .where(
-                MeasurementNormalized.data_source_id == source_id,
+                MeasurementChannel.data_source_id == source_id,
                 mapping_id.in_(mapping_ids),
                 revision_id.is_not(None),
             )
             .ext(distinct_on(mapping_id))
-            .order_by(mapping_id, MeasurementNormalized.id)
+            .order_by(mapping_id, MeasurementChannel.id)
         ).all()
     )
 
 
+class NormalizedEvidenceTarget(Protocol):
+    """In-memory normalized point fields read and updated with unit evidence."""
+
+    original_unit_id: UUID | None
+    unit_id: UUID | None
+    unit_resolution: str
+    norm_metadata: dict[str, Any] | None
+
+
 def record_normalization_unit_evidence(
-    normalized: MeasurementNormalized,
+    normalized: NormalizedEvidenceTarget,
     mapping: MetricMapping,
     metric: MeasurementType,
     *,
@@ -257,7 +265,7 @@ def record_normalization_unit_evidence(
     specified_schema_digest: str | None = None,
     gas_flow_stamp: GasFlowStamp | None = None,
 ) -> None:
-    """Capture the actual mapping decision when a new normalization row is authored.
+    """Capture the actual mapping decision when a normalized point is authored.
 
     This records source-unit meaning independently of numeric availability and quality.
     Catalogue approval and acquisition selection are separate scientific requirements.

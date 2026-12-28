@@ -12,8 +12,6 @@ from sqlalchemy.orm import Session
 from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.models.domain import (
     ExperimentResponseValueChange,
-    Measurement,
-    MeasurementNormalized,
     Run,
     Unit,
     Workspace,
@@ -21,7 +19,7 @@ from app.models.domain import (
 from app.schemas.prepared_study import PreparedStudy
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
-from tests.channel_eligibility_fixtures import rewrite_run_channels
+from tests.analysis_plan_fixtures import set_retained_peak
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.planning_fixtures import complete_retained_study
 from tests.response_fixtures import (
@@ -153,10 +151,7 @@ def test_changed_run_records_data_cause(retained_study, release, other_pins_chan
     study = retained_study
     publish_next_response(study)
     with Session(study.engine) as db:
-        reading = db.scalars(select(Measurement).filter_by(run_id=study.run_id, time_hours=0)).one()
-        reading.value_numeric = 5.0
-        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 5.0
-        rewrite_run_channels(db, study.run_id)
+        set_retained_peak(db, study.run_id, 5.0, hours=0)
         db.get_one(Run, study.run_id).data_revision += 1
         if other_pins_changed:
             db.get_one(Unit, study.catalogue["unit_id"]).name = "Renamed result unit"

@@ -18,7 +18,7 @@ from app.models.domain import (
     AssayResult,
     AuditLog,
     DataSource,
-    Measurement,
+    MeasurementChannel,
     MeasurementType,
     MetricRevision,
     Run,
@@ -30,6 +30,7 @@ from app.models.domain import (
 from app.services.audit import stage_required_audit
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import assay_ineligibility_reason
+from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 
 
 @pytest.mark.parametrize(
@@ -95,18 +96,20 @@ def rollout_database(guarded_database, monkeypatch):
                 quality="good",
             )
             db.add(result)
-            db.add(
-                Measurement(
-                    id=uuid4(),
-                    run_id=run.id,
-                    workspace_id=workspace,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    unit_id=reported.id,
-                    value_numeric=1000,
-                    time_hours=1,
-                    quality="good",
-                )
+            establish_scientific_read_fixture(
+                db,
+                readings=[
+                    FixtureReading(
+                        workspace_id=workspace,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        unit_id=reported.id,
+                        value_numeric=1000,
+                        time_hours=1,
+                        quality="good",
+                    )
+                ],
             )
             ids.append((run.id, result.id, sample.id, workspace))
         db.commit()
@@ -164,8 +167,9 @@ def test_catalog_and_historical_assays_commit_once_in_their_own_workspaces(rollo
         event = db.scalar(select(AuditLog).where(AuditLog.target_id == str(run_id)))
         assert event.workspace_id == workspace_id
         assert event.after_json["operation"] == "canonical_assay_backfill"
-        point = db.scalar(select(Measurement).where(Measurement.run_id == run_id))
-        assert (point.value_numeric, point.unit_id) == (1000, reported_id)
+        channel = db.scalar(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id))
+        assert channel is not None
+        assert (channel.value[0], channel.unit_id) == (1000, reported_id)
     replay = adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.commit()
     assert replay["changed_runs"] == 0

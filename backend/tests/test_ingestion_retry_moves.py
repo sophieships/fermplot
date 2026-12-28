@@ -10,7 +10,7 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     IngestionJob,
-    Measurement,
+    MeasurementChannel,
     TargetType,
     UploadedFile,
 )
@@ -129,13 +129,12 @@ def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(a
     assert _job(dead).status == "completed"
     assert _job(first).status == "superseded"
     with SessionLocal() as db:
-        generations = [
-            job_id
-            for (job_id,) in db.query(Measurement.ingestion_job_id).filter(
-                Measurement.run_id == run_id
-            )
-        ]
-    assert generations == [dead, dead]
+        generations = (
+            db.query(MeasurementChannel.ingestion_job_id, MeasurementChannel.point_count)
+            .filter(MeasurementChannel.run_id == run_id)
+            .all()
+        )
+    assert generations == [(dead, 2)]
 
 
 def test_an_operator_retry_returns_a_failed_upload_to_processing(auth, client):

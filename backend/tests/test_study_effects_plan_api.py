@@ -3,12 +3,11 @@
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
+from app.models.domain import MeasurementType, Run
+from tests.analysis_plan_fixtures import set_retained_peak
 from tests.analysis_plan_fixtures import study as study
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -139,14 +138,7 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
         )
     with Session(study.engine) as db:
         for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
-            reading = db.scalars(
-                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-            ).one()
-            reading.value_numeric = value
-            assert reading.normalized_measurement_id is not None
-            normalized = db.get_one(MeasurementNormalized, reading.normalized_measurement_id)
-            normalized.value_numeric = value
-            rewrite_run_channels(db, run_id)
+            set_retained_peak(db, run_id, value)
         db.commit()
     study.refresh(study.run_ids)
 

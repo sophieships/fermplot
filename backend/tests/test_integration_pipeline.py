@@ -224,17 +224,11 @@ class TestParseToRawIntegration:
         )
         file_path = write_csv(df)
 
-        batches: list[list] = []
-        with patch(
-            "app.services.ingestion_pipeline.insert_models_in_batches",
-            side_effect=lambda _db, rows: batches.append(list(rows)),
-        ):
-            pipeline._step_parse(job, file_path, str(source.id))
+        _, parsed = pipeline._step_parse(job, file_path, str(source.id))
 
-        assert len(batches) == 1
-        assert len(batches[0]) == 3
+        assert len(parsed) == 3
 
-        first_raw = batches[0][0]
+        first_raw = parsed[0]
         assert first_raw.column_name == "Temperature (°C)"
         assert first_raw.unit_raw == "°C"
         assert first_raw.value_numeric is not None

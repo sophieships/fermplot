@@ -47,9 +47,7 @@ from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
     DataSource,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     ProcessPhase,
     RetainedStorageCapacity,
@@ -615,9 +613,7 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
     def record_insert(_conn, _cursor, statement, _parameters, _context, _executemany):
         normalized = statement.lstrip().lower()
         for table_name in (
-            "measurements_raw",
-            "measurements_normalized",
-            "measurements",
+            "measurement_channels",
             "run_events",
             "process_phases",
         ):
@@ -650,13 +646,15 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         assert run.run_end_ts_utc is not None
         assert run.run_end_ts_utc <= datetime.now(timezone.utc)
 
-        measurements = db.query(Measurement).filter(Measurement.run_id == run.id).all()
-        assert measurements
-        for measurement in measurements:
-            assert measurement.ts_utc == run.run_start_ts_utc + timedelta(
-                hours=measurement.time_hours
+        channels = db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).all()
+        assert channels
+        for channel in channels:
+            assert channel.time_source == "projected"
+            assert channel.ts_utc is None
+            assert channel.point_count > 0
+            assert run.run_start_ts_utc + timedelta(hours=channel.last_time_hours) <= (
+                run.run_end_ts_utc
             )
-            assert measurement.time_source == "projected"
 
         assays = db.query(AssayResult).filter(AssayResult.run_id == run.id).all()
         assert assays
@@ -681,13 +679,7 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         feed = next(phase for phase in phases if phase.phase_type == "feed")
         assert feed.end_ts_utc > feed.start_ts_utc
 
-        row_counts = {
-            "measurements_raw": db.query(MeasurementRaw).count(),
-            "measurements_normalized": db.query(MeasurementNormalized).count(),
-            "measurements": len(measurements),
-        }
-        for table_name, row_count in row_counts.items():
-            assert insert_counts[table_name] <= 8 * math.ceil(row_count / 1_000)
+        assert insert_counts["measurement_channels"] <= 8 * math.ceil(len(channels) / 1_000)
         assert insert_counts["run_events"] <= 1
         assert insert_counts["process_phases"] <= 1
     finally:

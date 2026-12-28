@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime
 from uuid import UUID
 
@@ -13,7 +14,8 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     AcquisitionSourceSegment,
     DataSource,
-    MeasurementRaw,
+    MeasurementChannel,
+    MetricMapping,
 )
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import (
@@ -91,17 +93,30 @@ def _import(client, auth, run_id, name, layout, **form) -> dict:
 
 def _records(job_id: str) -> list[tuple]:
     with SessionLocal() as db:
-        rows = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == UUID(job_id)).all()
-        return sorted(
-            (
-                row.row_index,
-                row.column_name,
-                row.value_numeric,
-                row.unit_raw,
-                None if row.ts_utc is None else row.ts_utc.isoformat(),
+        channels = (
+            db.query(MeasurementChannel, MetricMapping.unit_symbol_raw)
+            .join(
+                MetricMapping,
+                (MetricMapping.data_source_id == MeasurementChannel.data_source_id)
+                & (MetricMapping.column_name == MeasurementChannel.column_name),
             )
-            for row in rows
+            .filter(MeasurementChannel.ingestion_job_id == UUID(job_id))
+            .all()
         )
+        rows = []
+        for channel, unit_raw in channels:
+            timestamps = channel.ts_utc or [None] * channel.point_count
+            for row_idx, val, ts in zip(channel.row_index, channel.value, timestamps, strict=True):
+                rows.append(
+                    (
+                        row_idx,
+                        channel.column_name,
+                        None if math.isnan(val) else val,
+                        unit_raw,
+                        None if ts is None else ts.isoformat(),
+                    )
+                )
+        return sorted(rows)
 
 
 def _run_data(client, auth, run_id) -> dict:
@@ -472,16 +487,18 @@ def test_a_workbook_under_a_preamble_and_a_merged_two_row_header_is_read_as_type
 
     instant = "2026-03-29T{}:00+00:00"
     readings = [
-        (37, "00:00", [50.5, 0.04, 20.9, 37.0]),
-        (38, "00:30", [49.75, 0.4, 20.5, 37.25]),
-        (39, "01:00", [48.0, 1.25, 19.75, 37.5]),
+        (37, "00:00", [50.5, 37.0]),
+        (38, "00:30", [49.75, 37.25]),
+        (39, "01:00", [48.0, 37.5]),
     ]
-    channels = [("DO (%)", "%"), ("Offgas (%) / CO2", "%"), ("Offgas (%) / O2", "%"), (TEMP, "°C")]
+    channels = [("DO (%)", "%"), (TEMP, "°C")]
     assert _records(detail["id"]) == [
         (row, name, number, unit, instant.format(clock))
         for row, clock, numbers in readings
         for (name, unit), number in zip(channels, numbers, strict=True)
     ]
+    for offgas in ("Offgas (%) / O2", "Offgas (%) / CO2"):
+        assert mapping_for(run_id, offgas).unit_symbol_raw == "%"
     assert _run_data(client, ingest_env, run_id) == {
         "do": ("%", [0.0, 0.5, 1.0], [50.5, 49.75, 48.0]),
         "temperature": ("C", [0.0, 0.5, 1.0], [37.0, 37.25, 37.5]),

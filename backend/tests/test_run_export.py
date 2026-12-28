@@ -17,7 +17,6 @@ from app.models.domain import (
     AssayResult,
     AuditLog,
     CurationAction,
-    Measurement,
     MeasurementType,
     ProcessPhase,
     RunEvent,
@@ -44,7 +43,10 @@ from tests.run_export_fixtures import (
 )
 from tests.run_export_fixtures import stub_run_export_catalog as stub_run_export_catalog
 from tests.scientific_query_fixtures import _seed_runs
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    FixtureReading,
+    establish_scientific_read_fixture,
+)
 from tests.test_unavailable_observations import (
     UNAVAILABLE_SENTINEL,
     _csv,
@@ -351,23 +353,21 @@ def test_series_members_are_grouped_and_chronological_across_pages(
             )
         }
         series = [("do", 0.0), ("do", 1.0), ("ph", 0.0), ("ph", 1.0), ("ph", 2.0)]
-        for index, (code, hours) in enumerate(series):
-            db.add(
-                Measurement(
-                    id=UUID(int=100 - index),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metrics[code].id,
-                    measurement_type_version=1,
-                    unit_id=metrics[code].default_unit_id,
-                    time_hours=hours,
-                    ts_utc=NOW + timedelta(hours=hours),
-                    value_numeric=1.0,
-                    quality="good",
-                )
+        readings = [
+            FixtureReading(
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                measurement_type_id=metrics[code].id,
+                measurement_type_version=1,
+                unit_id=metrics[code].default_unit_id,
+                time_hours=hours,
+                ts_utc=NOW + timedelta(hours=hours),
+                value_numeric=1.0,
+                quality="good",
             )
-        db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run.id])
+            for code, hours in series
+        ]
+        establish_scientific_read_fixture(db, readings=readings)
         assays = [
             ("S3", None, "glucose"),
             ("S1", 1.0, "glucose"),

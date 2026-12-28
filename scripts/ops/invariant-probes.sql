@@ -15,19 +15,18 @@ LEFT JOIN uploaded_files u ON u.id = ds.uploaded_file_id
 WHERE r.id IS NULL OR r.workspace_id <> ds.workspace_id
    OR (ds.uploaded_file_id IS NOT NULL AND (u.id IS NULL OR u.workspace_id <> ds.workspace_id));
 
-SELECT 'W4' AS code, count(*) AS violations FROM measurements m
-LEFT JOIN runs r ON r.id = m.run_id
-WHERE m.run_id IS NOT NULL AND (r.id IS NULL OR r.workspace_id <> m.workspace_id);
+SELECT 'W4' AS code, count(*) AS violations FROM measurement_channels mc
+LEFT JOIN runs r ON r.id = mc.run_id
+WHERE r.id IS NULL OR r.workspace_id <> mc.workspace_id;
 
-SELECT 'W5' AS code, count(*) AS violations FROM measurements m
-JOIN ingestion_jobs j ON j.id = m.ingestion_job_id
+SELECT 'W5' AS code, count(*) AS violations FROM measurement_channels mc
+JOIN ingestion_jobs j ON j.id = mc.ingestion_job_id
 JOIN data_sources ds ON ds.id = j.data_source_id
-WHERE ds.run_id IS DISTINCT FROM m.run_id OR ds.workspace_id <> m.workspace_id;
+WHERE ds.run_id IS DISTINCT FROM mc.run_id OR ds.workspace_id <> mc.workspace_id;
 
-SELECT 'W6' AS code, count(*) AS violations FROM measurements m
-LEFT JOIN acquisitions a ON a.id = m.acquisition_id
-WHERE m.acquisition_id IS NOT NULL
-  AND (a.id IS NULL OR a.run_id IS DISTINCT FROM m.run_id OR a.workspace_id <> m.workspace_id);
+SELECT 'W6' AS code, count(*) AS violations FROM measurement_channels mc
+LEFT JOIN acquisitions a ON a.id = mc.acquisition_id
+WHERE a.id IS NULL OR a.run_id IS DISTINCT FROM mc.run_id OR a.workspace_id <> mc.workspace_id;
 
 SELECT 'W7' AS code, count(*) AS violations FROM workspaces
 WHERE status NOT IN ('active', 'archived', 'quarantined');
@@ -52,108 +51,124 @@ LEFT JOIN experiments e ON e.id = cre.experiment_id
 LEFT JOIN command_receipts r ON r.id = cre.receipt_id
 WHERE e.workspace_id IS DISTINCT FROM cre.workspace_id OR r.workspace_id IS DISTINCT FROM cre.workspace_id;
 
-SELECT 'M1' AS code, count(*) AS violations FROM measurements m
-LEFT JOIN measurements_normalized n ON n.id = m.normalized_measurement_id
-LEFT JOIN measurements_raw w ON w.id = n.raw_measurement_id
-WHERE n.id IS NULL OR w.id IS NULL;
+SELECT 'M1' AS code, count(*) AS violations FROM measurement_channels mc
+LEFT JOIN acquisition_source_segments s ON s.id = mc.acquisition_source_segment_id
+LEFT JOIN data_sources ds ON ds.id = mc.data_source_id
+WHERE s.id IS NULL OR ds.id IS NULL
+   OR s.acquisition_id <> mc.acquisition_id
+   OR s.data_source_id <> mc.data_source_id;
 
-SELECT 'M2' AS code, count(*) AS violations FROM measurements m
-JOIN measurements_normalized n ON n.id = m.normalized_measurement_id
-JOIN data_sources ds ON ds.id = n.data_source_id
-WHERE m.ingestion_job_id IS DISTINCT FROM n.job_id
-   OR m.run_id IS DISTINCT FROM ds.run_id
-   OR m.workspace_id <> ds.workspace_id
-   OR m.acquisition_id IS DISTINCT FROM n.acquisition_id
-   OR m.acquisition_source_segment_id IS DISTINCT FROM n.acquisition_source_segment_id;
+SELECT 'M2' AS code, count(*) AS violations FROM measurement_channels mc
+JOIN ingestion_jobs j ON j.id = mc.ingestion_job_id
+JOIN data_sources ds ON ds.id = mc.data_source_id
+WHERE j.data_source_id <> mc.data_source_id
+   OR mc.run_id <> ds.run_id
+   OR mc.workspace_id <> ds.workspace_id;
 
-SELECT 'M3' AS code, count(*) AS violations FROM measurements_normalized n
-JOIN measurements_raw w ON w.id = n.raw_measurement_id
-WHERE n.job_id <> w.job_id
-   OR n.data_source_id <> w.data_source_id
-   OR n.acquisition_id IS DISTINCT FROM w.acquisition_id
-   OR n.acquisition_source_segment_id IS DISTINCT FROM w.acquisition_source_segment_id;
+SELECT 'M3' AS code, count(*) AS violations FROM measurement_point_overrides o
+LEFT JOIN curation_actions ca ON ca.id = o.curation_action_id
+LEFT JOIN data_sources ds ON ds.id = o.data_source_id
+WHERE ca.id IS NULL OR ds.id IS NULL
+   OR ca.workspace_id <> o.workspace_id
+   OR ds.workspace_id <> o.workspace_id;
 
-SELECT 'M4' AS code, count(*) AS violations FROM (
-    SELECT quality FROM measurements
-    UNION ALL SELECT quality FROM measurements_normalized
-    UNION ALL SELECT quality FROM assay_results
-) q WHERE quality IS NULL OR quality NOT IN ('good', 'suspect', 'bad');
+SELECT 'M4' AS code, (
+    SELECT count(*) FROM assay_results
+    WHERE quality IS NULL OR quality NOT IN ('good', 'suspect', 'bad')
+) + (
+    SELECT count(*) FROM measurement_point_overrides
+    WHERE quality IS NOT NULL AND quality NOT IN ('good', 'suspect', 'bad')
+) + (
+    SELECT count(*) FROM measurement_channels
+    WHERE quality IS NOT NULL AND NOT quality <@ '{0,1,2}'::smallint[]
+) AS violations;
 
-SELECT 'M5' AS code, count(*) AS violations FROM (
-    SELECT time_hours, value_numeric FROM measurements
-    UNION ALL SELECT time_hours, value_numeric FROM measurements_normalized
-    UNION ALL SELECT time_hours, value_numeric FROM measurements_raw
-) v WHERE time_hours IN ('Infinity', '-Infinity') OR value_numeric IN ('Infinity', '-Infinity');
+SELECT 'M5' AS code, (
+    SELECT count(*) FROM measurement_channels
+    WHERE 'Infinity'::float8 = ANY(time_hours) OR '-Infinity'::float8 = ANY(time_hours)
+       OR 'Infinity'::float8 = ANY(value) OR '-Infinity'::float8 = ANY(value)
+       OR (source_value IS NOT NULL
+           AND ('Infinity'::float8 = ANY(source_value) OR '-Infinity'::float8 = ANY(source_value)))
+) + (
+    SELECT count(*) FROM measurement_point_overrides
+    WHERE value IN ('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)
+) AS violations;
 
 SELECT 'M6' AS code, coalesce(sum(n - 1), 0) AS violations FROM (
-    SELECT count(*) AS n FROM measurements
-    WHERE ts_utc IS NOT NULL AND time_source IS DISTINCT FROM 'projected'
-      AND ingestion_job_id IS NOT NULL AND acquisition_id IS NOT NULL
-    GROUP BY ingestion_job_id, acquisition_id, measurement_type_id, ts_utc
+    SELECT count(*) AS n
+    FROM measurement_channels mc
+    CROSS JOIN LATERAL unnest(mc.ts_utc) AS instant
+    WHERE mc.ts_utc IS NOT NULL
+      AND mc.time_source IS DISTINCT FROM 'projected'
+      AND instant IS NOT NULL
+    GROUP BY mc.ingestion_job_id, mc.acquisition_id, mc.measurement_type_id, instant
     HAVING count(*) > 1
 ) d;
 
 SELECT 'M7' AS code, count(*) AS violations FROM (
-    SELECT j.data_source_id FROM (SELECT DISTINCT ingestion_job_id FROM measurements) g
+    SELECT j.data_source_id
+    FROM (SELECT DISTINCT ingestion_job_id FROM measurement_channels) g
     JOIN ingestion_jobs j ON j.id = g.ingestion_job_id
     GROUP BY j.data_source_id
     HAVING count(*) > 1 OR bool_or(j.status <> 'completed')
 ) s;
 
-SELECT 'M8' AS code, count(*) AS violations FROM measurements m
-JOIN runs r ON r.id = m.run_id
-WHERE m.ts_utc IS NOT NULL AND r.origin_ts_utc IS NOT NULL
-  AND abs(m.time_hours - extract(epoch FROM m.ts_utc - r.origin_ts_utc) / 3600.0) > 1e-9;
+SELECT 'M8' AS code, count(*) AS violations FROM measurement_channels mc
+JOIN runs r ON r.id = mc.run_id
+CROSS JOIN LATERAL unnest(mc.time_hours, mc.ts_utc) AS pt(time_hours, ts_utc)
+WHERE mc.ts_utc IS NOT NULL AND pt.ts_utc IS NOT NULL AND r.origin_ts_utc IS NOT NULL
+  AND abs(pt.time_hours - extract(epoch FROM pt.ts_utc - r.origin_ts_utc) / 3600.0) > 1e-9;
 
 SELECT 'M9' AS code, count(*) AS violations FROM runs
 WHERE (origin_ts_utc IS NULL) <> (origin_kind IS NULL);
 
 SELECT 'M10' AS code, count(*) AS violations FROM runs r
 WHERE r.origin_ts_utc IS NULL AND EXISTS (
-    SELECT 1 FROM measurements m
-    WHERE m.run_id = r.id AND m.ts_utc IS NOT NULL AND m.time_source IS DISTINCT FROM 'projected');
+    SELECT 1 FROM measurement_channels mc
+    WHERE mc.run_id = r.id AND mc.ts_utc IS NOT NULL AND mc.time_source IS DISTINCT FROM 'projected');
 
 SELECT 'M11' AS code, count(*) AS violations FROM runs r
-WHERE r.data_revision < 1 AND EXISTS (SELECT 1 FROM measurements m WHERE m.run_id = r.id);
+WHERE r.data_revision < 1 AND EXISTS (SELECT 1 FROM measurement_channels mc WHERE mc.run_id = r.id);
 
-SELECT 'M12' AS code, count(*) AS violations FROM measurements_normalized
-WHERE NOT fermplot_validation_flags_are_valid(validation_flags);
+SELECT 'M12' AS code, (
+    SELECT count(*) FROM assay_results
+    WHERE NOT fermplot_validation_flags_are_valid(validation_flags)
+) + (
+    SELECT count(*) FROM measurement_channels mc
+    CROSS JOIN LATERAL jsonb_each(mc.flag_detail) AS entry(row_key, flags)
+    WHERE mc.flag_detail IS NOT NULL AND NOT fermplot_validation_flags_are_valid(entry.flags)
+) AS violations;
 
-SELECT 'M13' AS code, count(*) AS violations FROM measurements
-WHERE num_nonnulls(value_numeric, value_text, value_json, binary_data) <> 1;
+SELECT 'M13' AS code, count(*) AS violations FROM measurement_channels
+WHERE cardinality(time_hours) <> point_count
+   OR cardinality(value) <> point_count
+   OR cardinality(row_index) <> point_count
+   OR (ts_utc IS NOT NULL AND cardinality(ts_utc) <> point_count)
+   OR (quality IS NOT NULL AND cardinality(quality) <> point_count)
+   OR (value_condition IS NOT NULL AND cardinality(value_condition) <> point_count);
 
-SELECT 'M14' AS code, count(*) AS violations FROM measurements_normalized
-WHERE jsonb_typeof(norm_metadata -> 'scientific_unit_evidence') IS DISTINCT FROM 'object';
+SELECT 'M14' AS code, count(*) AS violations FROM measurement_channels
+WHERE jsonb_typeof(unit_evidence) IS DISTINCT FROM 'object';
 
-SELECT 'M15' AS code, count(*) AS violations FROM measurements m
-JOIN measurements_normalized n ON n.id = m.normalized_measurement_id
-WHERE m.measurement_type_id <> n.measurement_type_id
-   OR m.measurement_type_version IS DISTINCT FROM n.measurement_type_version;
+SELECT 'M15' AS code, count(*) AS violations FROM measurement_channels mc
+LEFT JOIN metric_mappings mm ON mm.id = mc.metric_mapping_id
+WHERE mc.metric_mapping_id IS NOT NULL
+  AND (mm.id IS NULL OR mm.data_source_id <> mc.data_source_id
+       OR mm.measurement_type_id IS DISTINCT FROM mc.measurement_type_id);
 
-SELECT 'M16' AS code, count(*) AS violations FROM measurements_normalized n
-LEFT JOIN metric_mappings mm ON mm.id = n.metric_mapping_id
-WHERE n.metric_mapping_id IS NOT NULL
-  AND (mm.id IS NULL OR mm.data_source_id <> n.data_source_id
-       OR mm.measurement_type_id IS DISTINCT FROM n.measurement_type_id);
+SELECT 'M16' AS code, count(*) AS violations FROM measurement_channels mc
+CROSS JOIN LATERAL unnest(
+    mc.value,
+    coalesce(mc.value_condition, array_fill(0::smallint, ARRAY[mc.point_count]))
+) AS pt(val, cond)
+WHERE (pt.cond = 0) <> (pt.val IS NOT NULL AND pt.val <> 'NaN'::float8);
 
-SELECT 'M17' AS code, count(*) AS violations FROM (
-    SELECT value_condition, value_numeric FROM measurements
-    UNION ALL SELECT value_condition, value_numeric FROM measurements_normalized
-    UNION ALL SELECT value_condition, value_numeric FROM measurements_raw
-) v WHERE (value_condition = 'finite')
-       <> (value_numeric IS NOT NULL AND value_numeric <> 'NaN'::float8);
-
-SELECT 'M18' AS code, count(*) AS violations FROM measurements
-WHERE acquisition_id IS NOT NULL AND (run_id IS NULL OR observation_origin IS NULL);
-
-SELECT 'M19' AS code, count(*) AS violations FROM (
-    SELECT acquisition_id, acquisition_source_segment_id FROM measurements_raw
-    UNION ALL SELECT acquisition_id, acquisition_source_segment_id FROM measurements_normalized
-) v WHERE (acquisition_id IS NULL) <> (acquisition_source_segment_id IS NULL);
-
-SELECT 'M20' AS code, coalesce(sum(n - 1), 0) AS violations FROM (
-    SELECT count(*) AS n FROM measurements_raw
-    GROUP BY job_id, row_index, column_name HAVING count(*) > 1
+SELECT 'M17' AS code, coalesce(sum(n - 1), 0) AS violations FROM (
+    SELECT count(*) AS n
+    FROM measurement_channels mc
+    CROSS JOIN LATERAL unnest(mc.row_index) AS row_idx
+    GROUP BY mc.ingestion_job_id, mc.acquisition_source_segment_id, row_idx
+    HAVING count(*) > 1
 ) d;
 
 SELECT 'A1' AS code, count(*) AS violations FROM acquisition_source_segments s
@@ -165,20 +180,20 @@ SELECT 'A2' AS code, count(*) AS violations FROM acquisition_source_segments s
 JOIN data_sources ds ON ds.id = s.data_source_id
 WHERE ds.run_id <> s.run_id OR ds.workspace_id <> s.workspace_id;
 
-SELECT 'A3' AS code, count(*) AS violations FROM measurements_raw w
-JOIN acquisition_source_segments s ON s.id = w.acquisition_source_segment_id
-JOIN acquisitions a ON a.id = w.acquisition_id
+SELECT 'A3' AS code, count(*) AS violations FROM measurement_channels mc
+JOIN acquisition_source_segments s ON s.id = mc.acquisition_source_segment_id
+JOIN acquisitions a ON a.id = mc.acquisition_id
 JOIN data_sources ds ON ds.id = s.data_source_id
 WHERE s.channel_kind <> 'parser_column'
    OR a.source_kind <> 'timeseries'
    OR ds.source_kind <> 'timeseries'
-   OR s.data_source_id <> w.data_source_id
-   OR s.channel_key <> w.column_name;
+   OR s.data_source_id <> mc.data_source_id
+   OR s.channel_key <> mc.column_name;
 
 SELECT 'A4' AS code, count(*) AS violations FROM assay_results ar
 JOIN acquisitions a ON a.id = ar.acquisition_id
 LEFT JOIN acquisition_source_segments s ON s.id = ar.acquisition_source_segment_id
-WHERE ar.measurement_id IS NULL
+WHERE coalesce(ar.observation_origin ->> 'kind', '') <> 'source_cell'
   AND (a.source_kind <> 'assay' OR (s.id IS NOT NULL AND s.channel_kind <> 'assay_results'));
 
 SELECT 'J1' AS code, count(*) AS violations FROM ingestion_jobs
@@ -206,7 +221,7 @@ WHERE status IN ('completed', 'failed', 'dead_letter') AND completed_at IS NULL;
 
 SELECT 'J5' AS code, count(*) AS violations FROM ingestion_jobs j
 WHERE j.status = 'completed'
-  AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.ingestion_job_id = j.id)
+  AND NOT EXISTS (SELECT 1 FROM measurement_channels mc WHERE mc.ingestion_job_id = j.id)
   AND NOT EXISTS (SELECT 1 FROM assay_results ar WHERE ar.ingestion_job_id = j.id)
   AND (j.step_details -> 'curate' ->> 'rows_curated') IS DISTINCT FROM '0';
 
@@ -276,11 +291,9 @@ LEFT JOIN data_sources ds ON ds.id = ar.data_source_id
 WHERE s.run_id <> ar.run_id OR (ar.data_source_id IS NOT NULL AND ds.run_id IS DISTINCT FROM ar.run_id);
 
 SELECT 'S2' AS code, count(*) AS violations FROM assay_results ar
-JOIN runs r ON r.id = ar.run_id
-LEFT JOIN measurements m ON m.id = ar.measurement_id
-WHERE ar.measurement_id IS NOT NULL
-  AND (m.id IS NULL OR m.run_id IS DISTINCT FROM ar.run_id OR m.workspace_id <> r.workspace_id
-       OR m.measurement_type_id <> ar.measurement_type_id);
+LEFT JOIN acquisitions a ON a.id = ar.acquisition_id
+WHERE ar.observation_origin ->> 'kind' = 'source_cell'
+  AND (a.id IS NULL OR a.source_kind <> 'timeseries' OR ar.censoring IS NOT NULL);
 
 SELECT 'S3' AS code, count(*) AS violations FROM samples s
 JOIN runs r ON r.id = s.run_id
@@ -352,7 +365,7 @@ WHERE t.current_version < (SELECT max(v.version) FROM metric_revisions v
 
 SELECT 'C4' AS code, coalesce(sum(p.n), 0) AS violations FROM (
     SELECT measurement_type_id, measurement_type_version, count(*) AS n
-    FROM measurements GROUP BY measurement_type_id, measurement_type_version
+    FROM measurement_channels GROUP BY measurement_type_id, measurement_type_version
 ) p
 JOIN measurement_types t ON t.id = p.measurement_type_id
 WHERE p.measurement_type_version IS NULL

@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -16,16 +17,20 @@ from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    MeasurementNormalized,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
     Unit,
     UploadedFile,
+    ValueCondition,
 )
 from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
+from app.services.ingestion_pipeline import (
+    CodedIngestionInputError,
+    IngestionPipeline,
+    NormalizedPoint,
+    ParsedPoint,
+)
 from app.services.unit_resolution import UnitResolver
 
 
@@ -54,24 +59,63 @@ def _load_fixture_normalized_rows(
     measurement_type_id,
     data_source_id,
     job_id,
-) -> list[MeasurementNormalized]:
+) -> list[NormalizedPoint]:
     path = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa" / fixture_name
     raw_records = CSVProcessor().parse_to_raw(str(path))["raw_records"]
+    segment_id = uuid4()
     return [
-        MeasurementNormalized(
-            id=uuid4(),
-            acquisition_id=measurement_type_id,
-            raw_measurement_id=uuid4(),
+        NormalizedPoint(
             job_id=job_id,
             data_source_id=data_source_id,
+            acquisition_id=measurement_type_id,
+            acquisition_source_segment_id=segment_id,
+            row_index=record["row_index"],
+            column_name=column_name,
             measurement_type_id=measurement_type_id,
+            measurement_type_version=1,
+            metric_mapping_id=None,
             time_hours=record.get("time_hours"),
+            ts_utc=record.get("ts_utc"),
+            time_source="export",
+            timezone=None,
+            unit_id=None,
+            unit_resolution="absent",
+            original_unit_id=None,
             value_numeric=record.get("value_numeric"),
+            original_value=record.get("value_numeric"),
+            value_condition=ValueCondition.FINITE,
             quality="good",
         )
         for record in raw_records
         if record["column_name"] == column_name
     ]
+
+
+def _make_norm_point(**overrides) -> NormalizedPoint:
+    defaults: dict[str, Any] = {
+        "job_id": uuid4(),
+        "data_source_id": uuid4(),
+        "acquisition_id": uuid4(),
+        "acquisition_source_segment_id": uuid4(),
+        "row_index": 0,
+        "column_name": "OD 600",
+        "measurement_type_id": uuid4(),
+        "measurement_type_version": 1,
+        "metric_mapping_id": None,
+        "time_hours": 1.0,
+        "ts_utc": None,
+        "time_source": "export",
+        "timezone": None,
+        "unit_id": None,
+        "unit_resolution": "absent",
+        "original_unit_id": None,
+        "value_numeric": 1.0,
+        "original_value": 1.0,
+        "value_condition": ValueCondition.FINITE,
+        "quality": "good",
+    }
+    defaults.update(overrides)
+    return NormalizedPoint(**defaults)
 
 
 def _seeded_metric(code: str) -> MeasurementType:
@@ -126,18 +170,8 @@ class TestResetGeneration:
         }
 
 
-def _capture_bulk_inserts():
-    """Patch the bulk seam and collect each batch of transient ORM rows it receives."""
-    batches: list[list] = []
-    patcher = patch(
-        "app.services.ingestion_pipeline.insert_models_in_batches",
-        side_effect=lambda _db, rows: batches.append(list(rows)),
-    )
-    return batches, patcher
-
-
 class TestStepParse:
-    def test_parse_creates_raw_records(self, write_csv):
+    def test_parse_creates_parsed_points(self, write_csv):
         db = MagicMock()
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
@@ -157,15 +191,11 @@ class TestStepParse:
         df = pd.DataFrame({"Time (h)": [0.0, 1.0], "OD 600": [0.1, 0.5]})
         file_path = write_csv(df)
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher:
-            pipeline._step_parse(job, file_path, str(source.id))
+        _origin, points = pipeline._step_parse(job, file_path, str(source.id))
 
-        assert len(batches) == 1
-        assert len(batches[0]) == 2
-        assert all(row.id is not None for row in batches[0])
-        assert len({row.acquisition_id for row in batches[0]}) == 1
-        assert all(row.acquisition_source_segment_id is not None for row in batches[0])
+        assert len(points) == 2
+        assert len({point.acquisition_id for point in points}) == 1
+        assert all(point.acquisition_source_segment_id is not None for point in points)
         assert "parse" in job.step_details
         assert job.step_details["parse"]["rows_parsed"] == 2
 
@@ -210,21 +240,19 @@ class TestStepParse:
             ),
         ],
     )
-    def test_parse_persists_the_raw_metadata_of_each_record(
+    def test_parse_preserves_the_raw_metadata_of_each_record(
         self, write_csv, csv_text, run_origin, expected
     ):
         source, job, pipeline = self._source_and_pipeline(run_origin)
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher:
-            pipeline._step_parse(
-                job,
-                write_csv(csv_text),
-                str(source.id),
-                current_interpretation("timeseries", "Europe/Berlin"),
-            )
+        _origin, points = pipeline._step_parse(
+            job,
+            write_csv(csv_text),
+            str(source.id),
+            current_interpretation("timeseries", "Europe/Berlin"),
+        )
 
-        assert [row.raw_metadata for row in batches[0]] == expected
+        assert [point.raw_metadata for point in points] == expected
 
     @pytest.mark.parametrize(
         ("parser_version", "timestamp_policy", "message"),
@@ -266,8 +294,7 @@ class TestStepParse:
             parser_version=parser_version,
         )
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+        with pytest.raises(CodedIngestionInputError) as refused:
             pipeline._step_parse(
                 job, write_csv("Time (h),OD 600\n0,0.1\n"), str(source.id), profile
             )
@@ -280,13 +307,11 @@ class TestStepParse:
             "parser_version": parser_version,
             "timestamp_policy": timestamp_policy,
         }
-        assert batches == []
 
     def test_parse_stores_the_structure_refusal_on_the_job(self, write_csv):
         source, job, pipeline = self._source_and_pipeline()
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+        with pytest.raises(CodedIngestionInputError) as refused:
             pipeline._step_parse(job, write_csv("Time (h),OD 600\n0.0,0.1,7\n"), str(source.id))
 
         assert refused.value.code == "csv_parse_invalid"
@@ -297,13 +322,11 @@ class TestStepParse:
             "failure": "extra_fields",
             "header_fields": 2,
         }
-        assert batches == []
 
     def test_parse_refuses_a_file_with_no_time_column(self, write_csv):
         source, job, pipeline = self._source_and_pipeline()
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+        with pytest.raises(CodedIngestionInputError) as refused:
             pipeline._step_parse(
                 job,
                 write_csv("A,B\n1,2\n"),
@@ -314,7 +337,6 @@ class TestStepParse:
         assert refused.value.code == "csv_time_column_missing"
         assert job.error_detail["code"] == "csv_time_column_missing"
         assert job.error_detail["headers"] == ["A", "B"]
-        assert batches == []
 
 
 class TestStepValidate:
@@ -333,21 +355,20 @@ class TestStepValidate:
         )
         acquisition_ids = [uuid4(), uuid4()]
         rows = [
-            MeasurementNormalized(
-                id=uuid4(),
+            _make_norm_point(
                 acquisition_id=acquisition_ids[index % 2],
                 measurement_type_id=metric.id,
+                row_index=index,
                 time_hours=float(index),
                 value_numeric=1.0 if index % 2 == 0 else 100.0,
-                quality="good",
             )
             for index in range(6)
         ]
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.side_effect = [rows, [metric]]
+        db.query.return_value.filter.return_value.all.return_value = [metric]
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
-        IngestionPipeline(db)._step_validate(job)
+        IngestionPipeline(db)._step_validate(job, rows)
 
         assert all(row.quality == "good" for row in rows)
         assert [[flag["rule"] for flag in row.validation_flags] for row in rows] == [
@@ -363,29 +384,20 @@ class TestStepValidate:
             valid_range_max=100.0,
         )
 
-        norm = MeasurementNormalized(
-            id=uuid4(),
+        norm = _make_norm_point(
             acquisition_id=mt.id,
-            raw_measurement_id=uuid4(),
-            job_id=uuid4(),
-            data_source_id=uuid4(),
             measurement_type_id=mt.id,
             time_hours=1.0,
             value_numeric=150.0,
-            quality="good",
         )
 
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.side_effect = [
-            [norm],
-            [mt],
-            [_make_data_source_for_id(norm.data_source_id)],
-        ]
+        db.query.return_value.filter.return_value.all.return_value = [mt]
 
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
-        pipeline._step_validate(job)
+        pipeline._step_validate(job, [norm])
 
         assert norm.quality == "suspect"
         assert norm.validation_flags is not None
@@ -404,29 +416,20 @@ class TestStepValidate:
             valid_range_max=14.0,
         )
 
-        norm = MeasurementNormalized(
-            id=uuid4(),
+        norm = _make_norm_point(
             acquisition_id=mt.id,
-            raw_measurement_id=uuid4(),
-            job_id=uuid4(),
-            data_source_id=uuid4(),
             measurement_type_id=mt.id,
             time_hours=1.0,
             value_numeric=7.2,
-            quality="good",
         )
 
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.side_effect = [
-            [norm],
-            [mt],
-            [_make_data_source_for_id(norm.data_source_id)],
-        ]
+        db.query.return_value.filter.return_value.all.return_value = [mt]
 
         pipeline = IngestionPipeline(db)
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
 
-        pipeline._step_validate(job)
+        pipeline._step_validate(job, [norm])
 
         assert norm.quality == "good"
         assert norm.validation_flags is None
@@ -444,32 +447,23 @@ class TestStepValidate:
                 }
             ],
         )
+        data_source_id = uuid4()
+        job_id = uuid4()
         norms = [
-            MeasurementNormalized(
-                id=uuid4(),
+            _make_norm_point(
+                job_id=job_id,
+                data_source_id=data_source_id,
                 acquisition_id=mt.id,
-                raw_measurement_id=uuid4(),
-                job_id=uuid4(),
-                data_source_id=uuid4(),
                 measurement_type_id=mt.id,
+                row_index=index,
                 time_hours=float(index),
                 value_numeric=value,
-                quality="good",
             )
             for index, value in enumerate([10.0, 10.1, 9.9, 10.0, 10.1, 25.0])
         ]
-        data_source_id = norms[0].data_source_id
-        job_id = norms[0].job_id
-        for norm in norms:
-            norm.data_source_id = data_source_id
-            norm.job_id = job_id
 
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.side_effect = [
-            norms,
-            [mt],
-            [_make_data_source_for_id(data_source_id)],
-        ]
+        db.query.return_value.filter.return_value.all.return_value = [mt]
 
         pipeline = IngestionPipeline(db)
         job = IngestionJob(
@@ -479,7 +473,7 @@ class TestStepValidate:
             step_details={},
         )
 
-        pipeline._step_validate(job)
+        pipeline._step_validate(job, norms)
 
         assert norms[5].quality == "good"
         assert norms[5].validation_flags is not None
@@ -538,16 +532,12 @@ class TestStepValidate:
         )
 
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.side_effect = [
-            norm_rows,
-            [mt],
-            [_make_data_source_for_id(data_source_id)],
-        ]
+        db.query.return_value.filter.return_value.all.return_value = [mt]
         job = IngestionJob(
             id=job_id, data_source_id=data_source_id, status="running", step_details={}
         )
 
-        IngestionPipeline(db)._step_validate(job)
+        IngestionPipeline(db)._step_validate(job, norm_rows)
 
         flagged_rows = [row for row in norm_rows if row.validation_flags]
         assert {
@@ -563,7 +553,7 @@ class TestStepValidate:
     def test_seeded_default_rules_leave_clean_v2_fixture_unflagged(self):
         data_source_id = uuid4()
         job_id = uuid4()
-        norm_rows: list[MeasurementNormalized] = []
+        norm_rows: list[NormalizedPoint] = []
         metric_types: list[MeasurementType] = []
         for metric_name, metric_code in (
             ("DO (%)", "do"),
@@ -580,16 +570,12 @@ class TestStepValidate:
             metric_types.append(mt)
 
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.side_effect = [
-            norm_rows,
-            metric_types,
-            [_make_data_source_for_id(data_source_id)],
-        ]
+        db.query.return_value.filter.return_value.all.return_value = metric_types
         job = IngestionJob(
             id=job_id, data_source_id=data_source_id, status="running", step_details={}
         )
 
-        IngestionPipeline(db)._step_validate(job)
+        IngestionPipeline(db)._step_validate(job, norm_rows)
 
         assert len(norm_rows) == 602
         assert all(row.validation_flags is None for row in norm_rows)
@@ -633,16 +619,19 @@ class TestNormalizationHelpers:
             unit_resolution="resolved",
             unit_symbol_raw="°F",
         )
-        raw = MeasurementRaw(
-            id=uuid4(),
+        raw = ParsedPoint(
             job_id=uuid4(),
             data_source_id=uuid4(),
+            acquisition_id=uuid4(),
+            acquisition_source_segment_id=uuid4(),
             row_index=0,
             column_name="Temperature (°F)",
             time_raw="1",
             time_hours=1.0,
+            ts_utc=None,
             value_raw="68",
             value_numeric=68.0,
+            value_condition=ValueCondition.FINITE,
             unit_raw="°F",
             raw_metadata={"time_source": time_source},
         )
@@ -711,16 +700,19 @@ class TestNormalizationHelpers:
             unit_resolution="resolved",
             unit_symbol_raw="mg/L",
         )
-        raw = MeasurementRaw(
-            id=uuid4(),
+        raw = ParsedPoint(
             job_id=uuid4(),
             data_source_id=uuid4(),
+            acquisition_id=uuid4(),
+            acquisition_source_segment_id=uuid4(),
             row_index=0,
             column_name="Lysozyme (mg/L)",
             time_raw="1",
             time_hours=1.0,
+            ts_utc=None,
             value_raw="250",
             value_numeric=250.0,
+            value_condition=ValueCondition.FINITE,
             unit_raw="mg/L",
             raw_metadata={},
         )
@@ -740,18 +732,13 @@ class TestNormalizationHelpers:
 
 
 class TestStepCurate:
-    def test_curate_refreshes_run_temporal_boundaries(self):
+    def test_curate_writes_channel_points_with_frozen_metric_version(self):
         run_id = uuid4()
         data_source_id = uuid4()
-        raw_id = uuid4()
-        normalized_id = uuid4()
         measurement_type_id = uuid4()
         unit_id = uuid4()
 
-        norm = MeasurementNormalized(
-            id=normalized_id,
-            raw_measurement_id=raw_id,
-            job_id=uuid4(),
+        norm = _make_norm_point(
             data_source_id=data_source_id,
             measurement_type_id=measurement_type_id,
             measurement_type_version=4,
@@ -761,29 +748,12 @@ class TestStepCurate:
             value_numeric=5.0,
             quality="good",
         )
-        raw = MagicMock(id=raw_id, column_name="OD 600")
         measurement_type = MagicMock(id=measurement_type_id, code="od_600", current_version=9)
         unit = MagicMock(id=unit_id, symbol="AU")
-        uploaded_file_id = uuid4()
-        data_source = DataSource(
-            id=data_source_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            run_id=run_id,
-            source_type="csv_upload",
-            checksum="abc123",
-        )
-        data_source.uploaded_file_id = uploaded_file_id
-        run = Run(name="Test Run")
-        run.id = run_id
 
         db = MagicMock()
         query = db.query.return_value.filter.return_value
-        query.all.side_effect = [[norm], [measurement_type], [unit]]
-        query.with_entities.return_value.all.return_value = [raw]
-        db.get.side_effect = lambda model, id_: {
-            DataSource: data_source,
-            Run: run,
-        }.get(model)
+        query.all.side_effect = [[measurement_type], [unit]]
 
         pipeline = IngestionPipeline(db)
         job = IngestionJob(
@@ -793,27 +763,24 @@ class TestStepCurate:
             step_details={},
         )
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher, patch("app.services.ingestion_pipeline.write_generation_channels"):
-            pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
+        with patch("app.services.ingestion_pipeline.write_generation_channels") as mock_write:
+            pipeline._step_curate(
+                job, str(run_id), "UTC", str(data_source_id), LEGACY_QUARANTINE_ID, [norm]
+            )
 
-        curated_batch = batches[-1]
-        assert curated_batch[0].file_id == uploaded_file_id
-        assert curated_batch[0].run_id == str(run_id)
-        assert curated_batch[0].measurement_type_version == 4
+        written_points = mock_write.call_args.args[2]
+        assert len(written_points) == 1
+        assert written_points[0].run_id == run_id
+        assert written_points[0].measurement_type_version == 4
+        assert written_points[0].unit_symbol == "AU"
         assert job.step_details["curate"]["rows_curated"] == 1
 
-    def test_curate_propagates_summary_quality_from_normalized_row(self):
+    def test_curate_propagates_summary_quality_from_normalized_point(self):
         run_id = uuid4()
         data_source_id = uuid4()
-        raw_id = uuid4()
-        normalized_id = uuid4()
         measurement_type_id = uuid4()
 
-        norm = MeasurementNormalized(
-            id=normalized_id,
-            raw_measurement_id=raw_id,
-            job_id=uuid4(),
+        norm = _make_norm_point(
             data_source_id=data_source_id,
             measurement_type_id=measurement_type_id,
             time_hours=1.0,
@@ -828,26 +795,11 @@ class TestStepCurate:
                 }
             ],
         )
-        raw = MagicMock(id=raw_id, column_name="OD 600")
         measurement_type = MagicMock(id=measurement_type_id, code="od_600")
-        data_source = DataSource(
-            id=data_source_id,
-            workspace_id=LEGACY_QUARANTINE_ID,
-            run_id=run_id,
-            source_type="csv_upload",
-            checksum="abc123",
-        )
-        run = Run(name="Test Run")
-        run.id = run_id
 
         db = MagicMock()
         query = db.query.return_value.filter.return_value
-        query.all.side_effect = [[norm], [measurement_type], []]
-        query.with_entities.return_value.all.return_value = [raw]
-        db.get.side_effect = lambda model, id_: {
-            DataSource: data_source,
-            Run: run,
-        }.get(model)
+        query.all.side_effect = [[measurement_type]]
 
         pipeline = IngestionPipeline(db)
         job = IngestionJob(
@@ -857,14 +809,15 @@ class TestStepCurate:
             step_details={},
         )
 
-        batches, patcher = _capture_bulk_inserts()
-        with patcher, patch("app.services.ingestion_pipeline.write_generation_channels"):
-            pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
+        with patch("app.services.ingestion_pipeline.write_generation_channels") as mock_write:
+            pipeline._step_curate(
+                job, str(run_id), "UTC", str(data_source_id), LEGACY_QUARANTINE_ID, [norm]
+            )
 
-        curated_batch = batches[-1]
-        assert len(curated_batch) == 1
-        assert curated_batch[0].quality == "suspect"
-        assert curated_batch[0].normalized_measurement_id == normalized_id
+        written_points = mock_write.call_args.args[2]
+        assert len(written_points) == 1
+        assert written_points[0].quality == "suspect"
+        assert written_points[0].validation_flags == norm.validation_flags
 
 
 class TestStepDetails:

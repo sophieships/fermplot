@@ -26,7 +26,6 @@ from app.models.domain import (
     BoardItem,
     DataSource,
     Job,
-    Measurement,
     MeasurementType,
     RetainedStorageCapacity,
     Run,
@@ -48,7 +47,7 @@ from tests.response_fixtures import (
     claim_response,
     publish_claimed_response,
 )
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 
 ORIGIN = datetime(2026, 1, 1, tzinfo=timezone.utc)
 RUN_VALUES = ((1.0, 3.0, 5.0), (2.0, 6.0, 10.0))
@@ -118,6 +117,7 @@ def build_study(client, engine, actor, catalogue, tmp_path, run_values=RUN_VALUE
     unit_rows = client.get(f"/api/experiments/{experiment_id}/design-units").json()["units"]
 
     run_ids = []
+    readings = []
     with Session(engine) as db:
         metric = db.get_one(MeasurementType, catalogue["metric_id"])
         for index, values in enumerate(run_values):
@@ -132,9 +132,8 @@ def build_study(client, engine, actor, catalogue, tmp_path, run_values=RUN_VALUE
             db.add(run)
             db.flush()
             for offset, value in enumerate(values):
-                db.add(
-                    Measurement(
-                        id=uuid4(),
+                readings.append(
+                    FixtureReading(
                         workspace_id=run.workspace_id,
                         run_id=run.id,
                         measurement_type_id=metric.id,
@@ -148,7 +147,7 @@ def build_study(client, engine, actor, catalogue, tmp_path, run_values=RUN_VALUE
                 )
             run_ids.append(run.id)
         db.flush()
-        establish_scientific_read_fixture(db, run_ids=run_ids)
+        establish_scientific_read_fixture(db, readings=readings)
         for run_id in run_ids:
             source = db.scalar(select(DataSource).where(DataSource.run_id == run_id))
             path = tmp_path / str(source.id) / "input.csv"

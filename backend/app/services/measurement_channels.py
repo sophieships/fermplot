@@ -1,76 +1,113 @@
-"""Channel rows of an ingestion generation, built from the values its curated rows hold."""
+"""Channel rows of an ingestion generation, built from in-memory curated points."""
 
 import math
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.quality import ValidationFlag, validate_quality_value, validate_validation_flags
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     CHANNEL_VALUE_CONDITION_CODES,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
     ValueCondition,
 )
-from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY
 
 CHUNK_POINTS = 100_000
 
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 
 
-def _source_origin(point: Measurement) -> dict[str, Any]:
-    origin = point.observation_origin
-    if origin is None:
-        raise ValueError(f"Measurement {point.id} is missing its observation_origin")
-    return origin
+@dataclass(frozen=True, slots=True)
+class ChannelPoint:
+    """One curated observation ready to pack into a ``measurement_channels`` row."""
+
+    workspace_id: UUID
+    run_id: UUID
+    data_source_id: UUID
+    acquisition_id: UUID
+    acquisition_source_segment_id: UUID
+    row_index: int
+    column_name: str
+    measurement_type_id: UUID
+    measurement_type_version: int | None
+    variable_name: str | None
+    variable_display_name: str | None
+    unit_symbol: str | None
+    unit_id: UUID | None
+    source_unit_id: UUID | None
+    unit_resolution: str
+    unit_evidence: Mapping[str, Any] | None
+    metric_mapping_id: UUID | None
+    time_hours: float
+    ts_utc: datetime | None
+    time_source: str | None
+    timezone: str | None
+    value_numeric: float | None
+    original_value: float | None
+    value_condition: str
+    quality: str
+    validation_flags: list[ValidationFlag] | None = None
+    unit_review: Mapping[str, Any] | None = None
 
 
-def _channel_constants(
-    point: Measurement, normalized: MeasurementNormalized, zone: str | None
-) -> dict[str, object]:
-    metadata = point.measurement_metadata or {}
+def _channel_constants(point: ChannelPoint, zone: str | None) -> dict[str, object]:
     return {
         "workspace_id": str(point.workspace_id),
         "run_id": str(point.run_id),
-        "data_source_id": str(normalized.data_source_id),
+        "data_source_id": str(point.data_source_id),
         "acquisition_id": str(point.acquisition_id),
-        "column_name": _source_origin(point)["column_name"],
+        "column_name": point.column_name,
         "measurement_type_id": str(point.measurement_type_id),
         "measurement_type_version": point.measurement_type_version,
-        "variable_name": metadata.get("variable_name"),
-        "variable_display_name": metadata.get("variable_display_name"),
-        "unit_symbol": metadata.get("unit_symbol"),
+        "variable_name": point.variable_name,
+        "variable_display_name": point.variable_display_name,
+        "unit_symbol": point.unit_symbol,
         "unit_id": point.unit_id,
-        "source_unit_id": normalized.original_unit_id,
-        "unit_resolution": normalized.unit_resolution,
-        "unit_evidence": (normalized.norm_metadata or {}).get(EVIDENCE_KEY),
-        "metric_mapping_id": normalized.metric_mapping_id,
+        "source_unit_id": point.source_unit_id,
+        "unit_resolution": point.unit_resolution,
+        "unit_evidence": point.unit_evidence,
+        "metric_mapping_id": point.metric_mapping_id,
         "time_source": point.time_source,
         "timezone": point.timezone or zone,
     }
 
 
-def _chunks(
-    points: list[tuple[Measurement, MeasurementNormalized]],
-) -> Iterator[list[tuple[Measurement, MeasurementNormalized]]]:
+def _chunks(points: list[ChannelPoint]) -> Iterator[list[ChannelPoint]]:
     start = 0
     while start < len(points):
         end = min(start + CHUNK_POINTS, len(points))
-        while end < len(points) and _row(points[end]) == _row(points[end - 1]):
+        while end < len(points) and points[end].row_index == points[end - 1].row_index:
             end += 1
         yield points[start:end]
         start = end
 
 
-def _row(point: tuple[Measurement, MeasurementNormalized]) -> int:
-    return _source_origin(point[0])["row_index"]
+def _validated_point_value(point: ChannelPoint) -> tuple[float, int]:
+    """Check value/condition pairing and return the stored float and condition code."""
+    condition = ValueCondition(point.value_condition)
+    code = CHANNEL_VALUE_CONDITION_CODES.index(condition)
+    value = point.value_numeric
+    if condition is ValueCondition.FINITE:
+        if value is None or not math.isfinite(value):
+            raise ValueError(
+                f"Finite point at row {point.row_index} of {point.column_name!r} "
+                f"requires a finite numeric value (got {value!r})"
+            )
+        return float(value), code
+    if value is not None and not math.isnan(value):
+        raise ValueError(
+            f"Non-finite point ({condition.value}) at row {point.row_index} of "
+            f"{point.column_name!r} cannot carry a numeric value (got {value!r})"
+        )
+    return float("nan"), code
 
 
 def _channel_row(
@@ -78,32 +115,31 @@ def _channel_row(
     segment_id: UUID,
     chunk_no: int,
     constants: dict[str, object],
-    points: list[tuple[Measurement, MeasurementNormalized]],
+    points: list[ChannelPoint],
 ) -> MeasurementChannel:
-    curated = [point for point, _ in points]
-    times = [point.time_hours for point in curated]
-    values = [point.value_numeric for point in curated]
-    rows = [_row(point) for point in points]
-    conditions = [
-        CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition(point.value_condition))
-        for point in curated
+    times = [point.time_hours for point in points]
+    paired = [_validated_point_value(point) for point in points]
+    values = [value for value, _ in paired]
+    conditions = [code for _, code in paired]
+    rows = [point.row_index for point in points]
+    qualities = [
+        CHANNEL_QUALITY_CODES.index(validate_quality_value(point.quality)) for point in points
     ]
-    qualities = [CHANNEL_QUALITY_CODES.index(point.quality) for point in curated]
-    stamps = [point.ts_utc for point in curated]
-    flags = {
-        str(row): normalized.validation_flags
-        for row, (_, normalized) in zip(rows, points, strict=True)
-        if normalized.validation_flags
-    }
+    stamps = [point.ts_utc for point in points]
+    flags: dict[str, list[ValidationFlag]] = {}
+    for row, point in zip(rows, points, strict=True):
+        validated_flags = validate_validation_flags(point.validation_flags)
+        if validated_flags is not None and len(validated_flags) > 0:
+            flags[str(row)] = validated_flags
     reviews = {
-        row: review
-        for row, point in zip(rows, curated, strict=True)
-        if (review := (point.measurement_metadata or {}).get(REVIEW_KEY))
+        row: point.unit_review
+        for row, point in zip(rows, points, strict=True)
+        if point.unit_review is not None and len(point.unit_review) > 0
     }
     finite = [
         (time, row, value)
         for time, row, value, condition in zip(times, rows, values, conditions, strict=True)
-        if condition == _FINITE and value is not None and not math.isnan(value)
+        if condition == _FINITE and not math.isnan(value)
     ]
     finite_values = [value for _, _, value in finite]
     projected = constants["time_source"] == "projected"
@@ -118,7 +154,7 @@ def _channel_row(
         unit_review=with_point_reviews(None, reviews, rows),
         time_hours=times,
         value=values,
-        source_value=[normalized.original_value for _, normalized in points] if converted else None,
+        source_value=[point.original_value for point in points] if converted else None,
         row_index=rows,
         ts_utc=None if projected or all(stamp is None for stamp in stamps) else stamps,
         quality=qualities if any(qualities) else None,
@@ -136,58 +172,75 @@ def _channel_row(
 def write_generation_channels(
     db: Session,
     job_id: UUID,
-    curated: Sequence[Measurement],
-    normalized: Iterable[MeasurementNormalized],
+    points: Sequence[ChannelPoint],
 ) -> int:
-    """Insert one channel row per segment and chunk of a generation's curated rows.
+    """Insert one channel row per segment and chunk of a generation's curated points.
 
-    Every curated row must name the normalized row it was built from. A chunk holds
-    ``CHUNK_POINTS`` points, extended so a source row never straddles two chunks. A channel
-    whose source unit differs from its canonical unit also holds the value each normalized
-    row kept from before normalization. The channel's ``timezone`` is the zone its naive
-    timestamps were placed in; a point whose timestamp carried its own offset names no zone
-    and takes the channel's.
+    A chunk holds ``CHUNK_POINTS`` points, extended so a source row never straddles two
+    chunks. A channel whose source unit differs from its canonical unit also holds the
+    reported value each point kept from before normalization. The channel's ``timezone``
+    is the zone its naive timestamps were placed in; a point whose timestamp carried its
+    own offset names no zone and takes the channel's.
 
     Returns:
         The number of channel rows written.
 
     Raises:
-        ValueError: When a value the channel row holds once varies among its points.
+        ValueError: When a value the channel row holds once varies among its points, a
+            finite/condition pairing is broken, a source row repeats within one segment,
+            or two non-projected points share a physical instant for the same metric in
+            one acquisition.
     """
-    by_id = {row.id: row for row in normalized}
-    segments: dict[UUID, list[tuple[Measurement, MeasurementNormalized]]] = defaultdict(list)
-    for point in curated:
-        segment_id, normalized_id = (
-            point.acquisition_source_segment_id,
-            point.normalized_measurement_id,
-        )
-        if segment_id is None or normalized_id is None:
+    segments: dict[UUID, list[ChannelPoint]] = defaultdict(list)
+    seen_instants: set[tuple[UUID, UUID, datetime]] = set()
+    for point in points:
+        if point.row_index < 0:
             raise ValueError(
-                f"Measurement {point.id} needs an acquisition_source_segment_id "
-                f"and a matching normalized_measurement_id (got {segment_id}, {normalized_id})"
+                f"Point of {point.column_name!r} in job {job_id} has negative row_index "
+                f"{point.row_index}"
             )
-        segments[segment_id].append((point, by_id[normalized_id]))
+        if not math.isfinite(point.time_hours):
+            raise ValueError(
+                f"Point at row {point.row_index} of {point.column_name!r} in job {job_id} "
+                f"has non-finite time_hours {point.time_hours!r}"
+            )
+        if point.ts_utc is not None and point.time_source != "projected":
+            instant_key = (point.acquisition_id, point.measurement_type_id, point.ts_utc)
+            if instant_key in seen_instants:
+                raise ValueError(
+                    f"Duplicate physical instant {point.ts_utc.isoformat()} for metric "
+                    f"{point.measurement_type_id} in acquisition {point.acquisition_id}"
+                )
+            seen_instants.add(instant_key)
+        segments[point.acquisition_source_segment_id].append(point)
     channels = []
-    for segment_id, points in segments.items():
-        points.sort(key=_row)
+    for segment_id, segment_points in segments.items():
+        segment_points.sort(key=lambda point: point.row_index)
+        for previous, current in zip(segment_points, segment_points[1:], strict=False):
+            if previous.row_index == current.row_index:
+                raise ValueError(
+                    f"Duplicate row_index {current.row_index} in segment {segment_id} "
+                    f"of job {job_id}"
+                )
         zone = next(
-            (point.timezone for point, _ in points if point.timezone not in (None, "")), None
+            (point.timezone for point in segment_points if point.timezone not in (None, "")),
+            None,
         )
-        constants = _channel_constants(*points[0], zone)
-        for point in points[1:]:
+        constants = _channel_constants(segment_points[0], zone)
+        for point in segment_points[1:]:
             varying = [
                 f"{key} ({constants[key]!r} and {value!r})"
-                for key, value in sorted(_channel_constants(*point, zone).items())
+                for key, value in sorted(_channel_constants(point, zone).items())
                 if value != constants[key]
             ]
             if varying:
                 raise ValueError(
                     f"Channel {constants['column_name']!r} of job {job_id} varies in "
-                    f"{', '.join(varying)} at row {_row(point)}"
+                    f"{', '.join(varying)} at row {point.row_index}"
                 )
         channels.extend(
             _channel_row(job_id, segment_id, chunk_no, constants, chunk)
-            for chunk_no, chunk in enumerate(_chunks(points))
+            for chunk_no, chunk in enumerate(_chunks(segment_points))
         )
     insert_models_in_batches(db, channels)
     return len(channels)
@@ -236,9 +289,9 @@ def with_point_reviews(
 ) -> dict[str, object] | None:
     """Return a channel's ``unit_review`` once the points in ``reviews`` hold their documents.
 
-    ``reviews`` maps a row index to the review document its curated row holds, and
-    ``held`` is the channel's row indices in ascending order. Points that share every
-    field but ``normalized_id`` and ``manifest_digest`` form one group, which keeps their
+    ``reviews`` maps a row index to the review document its point holds, and ``held`` is
+    the channel's row indices in ascending order. Points that share every field but
+    ``normalized_id`` and ``manifest_digest`` form one group, which keeps their
     row-index ranges and each digest once, in the order first seen. A range starts and
     ends on a row the channel holds and spans the rows it lacks, so two ranges of a group
     stay apart only where a point between them is in another state. A point leaves the

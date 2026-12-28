@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 from uuid import UUID
 
 import pytest
@@ -16,7 +17,7 @@ from sqlalchemy import select
 
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementChannel, MeasurementNormalized, MeasurementRaw, Run
+from app.models.domain import CHANNEL_VALUE_CONDITION_CODES, MeasurementChannel, Run
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import (
@@ -98,20 +99,29 @@ def test_layout_missing_markers_break_the_plot_line_and_blank_cells_do_not(
     )
 
     with SessionLocal() as db:
-        rows = db.scalars(
-            select(MeasurementRaw)
-            .where(MeasurementRaw.data_source_id == UUID(accepted["data_source_id"]))
-            .order_by(MeasurementRaw.row_index)
-        )
-        assert [(r.row_index, r.value_numeric, r.value_raw, r.value_condition) for r in rows] == [
-            (1, 0.50, "0.50", "finite"),
-            (3, 0.48, "0.48", "finite"),
-            (4, None, "BAD", "invalid_lexical"),
-            (5, None, "BAD", "invalid_lexical"),
-            (6, 0.45, "0.45", "finite"),
-            (7, None, "NaN", "nan"),
-            (8, 0.43, "0.43", "finite"),
-            (9, 0.42, "0.42", "finite"),
+        channel = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.data_source_id == UUID(accepted["data_source_id"])
+            )
+        ).one()
+        assert [
+            (
+                channel.row_index[i],
+                None if math.isnan(channel.value[i]) else channel.value[i],
+                CHANNEL_VALUE_CONDITION_CODES[channel.value_condition[i]]
+                if channel.value_condition is not None
+                else "finite",
+            )
+            for i in range(channel.point_count)
+        ] == [
+            (1, 0.50, "finite"),
+            (3, 0.48, "finite"),
+            (4, None, "invalid_lexical"),
+            (5, None, "invalid_lexical"),
+            (6, 0.45, "finite"),
+            (7, None, "nan"),
+            (8, 0.43, "finite"),
+            (9, 0.42, "finite"),
         ]
 
     variable = _variable(client, ingest_auth, accepted["run_id"])
@@ -135,19 +145,18 @@ def test_nan_between_finite_observations_breaks_the_line(
     assert variable["terminal_gap_reason"] is None
     assert variable["original_point_count"] == 5
     with SessionLocal() as db:
-        raw, normalized = (
-            db.query(MeasurementRaw, MeasurementNormalized)
-            .join(
-                MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
+        channel = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.data_source_id == UUID(accepted["data_source_id"])
             )
-            .filter(
-                MeasurementRaw.data_source_id == UUID(accepted["data_source_id"]),
-                MeasurementRaw.row_index == 3,
-            )
-            .one()
-        )
-        assert (raw.value_raw, raw.value_numeric, raw.value_condition) == ("NaN", None, "nan")
-        assert (normalized.value_numeric, normalized.value_condition) == (None, "nan")
+        ).one()
+        pos = list(channel.row_index).index(3)
+        assert math.isnan(channel.value[pos])
+        assert (
+            CHANNEL_VALUE_CONDITION_CODES[channel.value_condition[pos]]
+            if channel.value_condition is not None
+            else "finite"
+        ) == "nan"
 
 
 def test_trailing_nan_marks_the_series_end(client, monkeypatch, nan_producer, ingest_auth):

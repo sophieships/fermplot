@@ -24,13 +24,31 @@ def test_concurrent_ingestion_rejects_competing_source_mutation(
             _insert(
                 connection,
                 """
-                INSERT INTO measurements_raw (
-                    job_id, data_source_id, row_index, column_name, value_condition
+                INSERT INTO measurement_channels (
+                    workspace_id, run_id, data_source_id, ingestion_job_id,
+                    acquisition_id, acquisition_source_segment_id, measurement_type_id,
+                    chunk_no, column_name, variable_name, variable_display_name,
+                    unit_resolution, time_source, point_count,
+                    first_time_hours, last_time_hours,
+                    row_index, time_hours, value
                 )
-                VALUES (:job_id, :source_id, 10, 'retry', 'blank')
+                VALUES (
+                    :workspace_id, :run_id, :source_id, :job_id,
+                    :acquisition_id, :segment_id, :metric_id,
+                    1, 'retry', 'od_600', 'retry',
+                    'absent', 'export', 1,
+                    0.0, 0.0,
+                    ARRAY[10]::integer[], ARRAY[0.0]::double precision[],
+                    ARRAY[0.0]::double precision[]
+                )
                 """,
-                job_id=ids["job_a"],
+                workspace_id=ids["workspace_a"],
+                run_id=ids["run_a"],
                 source_id=ids["source_a"],
+                job_id=ids["job_a"],
+                acquisition_id=ids["acquisition_a"],
+                segment_id=ids["segment_a"],
+                metric_id=ids["metric_a"],
             )
         return "inserted"
 
@@ -67,8 +85,8 @@ def test_concurrent_ingestion_rejects_competing_source_mutation(
             text(
                 """
                 SELECT count(DISTINCT data_source_id), count(*)
-                FROM measurements_raw
-                WHERE job_id = :job_id AND column_name = 'retry'
+                FROM measurement_channels
+                WHERE ingestion_job_id = :job_id AND column_name = 'retry'
                 """
             ),
             {"job_id": ids["job_a"]},

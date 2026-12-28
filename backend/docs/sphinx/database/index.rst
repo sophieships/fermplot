@@ -19,9 +19,9 @@ Table groups
 - **Runs**: ``experiments``, ``runs``, ``run_events``, ``process_phases``.
 - **Sources and ingestion**: ``uploaded_files``, ``data_sources``, ``ingestion_jobs``,
   ``corpus_loads``, ``corpus_load_items``.
-- **Measurements**: ``measurements_raw`` (immutable parsed cells),
-  ``measurements_normalized`` (resolved metric and unit, quality flags), ``measurements``
-  (curated read surface), ``samples``, ``assay_results``, ``curation_actions``.
+- **Measurements**: ``measurement_channels`` (chunked channel-array storage per generation),
+  ``measurement_point_overrides`` (curation overrides per source cell), ``samples``,
+  ``assay_results``, ``curation_actions``.
 - **Metric catalog**: ``units``, ``measurement_types``, ``metric_revisions``,
   ``metric_hierarchies``, ``metric_mappings``.
 - **Analysis**: ``analysis_runs``, ``analysis_results``.

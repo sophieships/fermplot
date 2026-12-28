@@ -181,8 +181,8 @@ def test_candidate_generation_is_separate_and_requires_complete_inventory(monkey
     path = FIXTURES / f"{case.key}.json"
     original = path.read_bytes()
     actual = json.loads(original)
-    actual["ingestion"]["measurements"] += 1
-    with pytest.raises(AssertionError, match="ingestion.measurements"):
+    actual["ingestion"]["measurement_points"] += 1
+    with pytest.raises(AssertionError, match="ingestion.measurement_points"):
         report.compare(case, actual, {}, {"runtime_build_probe": "incidental"})
     assert path.read_bytes() == original
     assert (

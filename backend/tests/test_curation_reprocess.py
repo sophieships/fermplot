@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import struct
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -11,7 +12,7 @@ from typing import ClassVar
 from uuid import UUID
 
 import pytest
-from sqlalchemy import create_engine, func, select, tuple_
+from sqlalchemy import create_engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -26,7 +27,6 @@ from app.models.domain import (
     Job,
     MeasurementChannel,
     MeasurementPointOverride,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
@@ -237,25 +237,25 @@ def test_reprocess_replays_then_reverses_current_rows(
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
 
     def raw_readings(db, job_id):
-        return db.execute(
-            select(
-                MeasurementRaw.column_name,
-                func.convert_to(MeasurementRaw.value_raw, "UTF8"),
-                func.float8send(MeasurementRaw.value_numeric),
-            )
+        targets = {"Glucose (g/L)": 0, "OD 600": 1}
+        channels = db.scalars(
+            select(MeasurementChannel)
             .where(
-                MeasurementRaw.job_id == job_id,
-                tuple_(MeasurementRaw.column_name, MeasurementRaw.row_index).in_(
-                    [("Glucose (g/L)", 0), ("OD 600", 1)]
-                ),
+                MeasurementChannel.ingestion_job_id == job_id,
+                MeasurementChannel.column_name.in_(list(targets)),
             )
-            .order_by(MeasurementRaw.column_name)
+            .order_by(MeasurementChannel.column_name)
         ).all()
+        readings = []
+        for ch in channels:
+            pos = list(ch.row_index).index(targets[ch.column_name])
+            readings.append((ch.column_name, struct.pack("!d", ch.value[pos])))
+        return readings
 
     original_job = UUID(payload["job_id"])
     expected_raw = [
-        ("Glucose (g/L)", b"13.0", bytes.fromhex("402a000000000000")),
-        ("OD 600", b"0.25", bytes.fromhex("3fd0000000000000")),
+        ("Glucose (g/L)", bytes.fromhex("402a000000000000")),
+        ("OD 600", bytes.fromhex("3fd0000000000000")),
     ]
     with SessionLocal() as db:
         assert raw_readings(db, original_job) == expected_raw

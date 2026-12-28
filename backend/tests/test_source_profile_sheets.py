@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.models.domain import (
     CommandReceipt,
     Job,
-    Measurement,
     MeasurementChannel,
     Run,
     StagedSourceFileLayout,
@@ -441,11 +440,12 @@ def test_a_file_holding_the_revisions_table_is_taken_and_fails_with_the_reads_re
     assert outcome["reasons"] == [{"status": "failed", "code": "layout_cell_error", "count": 1}]
     run_id = UUID(outcome["files"][0]["run"]["id"])
     with Session(engine) as db:
-        stored = [
-            db.scalar(select(func.count()).select_from(model).where(model.run_id == run_id))
-            for model in (Measurement, MeasurementChannel)
-        ]
-    assert stored == [0, 0]
+        stored = db.scalar(
+            select(func.count())
+            .select_from(MeasurementChannel)
+            .where(MeasurementChannel.run_id == run_id)
+        )
+    assert stored == 0
 
 
 def _run_names(engine, run_ids: list[str]) -> list[str]:
@@ -547,4 +547,4 @@ def test_a_planned_file_holding_no_table_at_ingest_fails_and_stores_nothing(spli
         ("failed", "layout_not_matched")
     ]
     with Session(engine) as db:
-        assert db.scalar(select(func.count()).select_from(Measurement)) == 0
+        assert db.scalar(select(func.count()).select_from(MeasurementChannel)) == 0

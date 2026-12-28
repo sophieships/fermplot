@@ -20,9 +20,9 @@ from tests.channel_rules_fixtures import (
 from tests.layout_profile_fixtures import HOURS, TAG, document, value
 from tests.unit_resolution_support import (
     adopt_default_units,
+    channel_rows,
     keyed,
     mapping_for,
-    normalized_rows,
     stored_unit_values,
     unit_evidence,
 )
@@ -90,12 +90,12 @@ def test_a_rule_naming_no_unit_binds_its_metric_in_the_stated_unit_or_leaves_it_
     }
     o2 = mapping_for(source["run_id"], O2)
     assert (o2.unit_resolution, o2.unit_symbol_raw) == ("explicit_unresolved", "Nl/min")
-    assert source["rows"]["curated"] == Counter({AIR: 2})
+    assert source["channels"] == Counter({AIR: 2})
     assert stored_unit_values(source["run_id"], "airflow_lpm") == (
         {"mol/h"},
         pytest.approx([2.494271814756027, 2.494271814756027], rel=1e-9),
     )
-    evidence = unit_evidence(normalized_rows(source["run_id"], AIR)[0])
+    evidence = unit_evidence(channel_rows(source["run_id"], AIR)[0])
     assert (evidence["unit_origin"], evidence["source_profile_revision_id"]) == (
         "header",
         revision_id,
@@ -170,7 +170,7 @@ def test_rule_free_ingestion_leaves_a_setpoint_marked_long_channel_unbound(inges
 
     assert source["job"] == ("completed", None, None)
     assert source["mappings"]["Air Flow"] == ("unresolved", None, None, False, None)
-    assert source["rows"]["curated"] == Counter({"Temperature": 1})
+    assert source["channels"] == Counter({"Temperature": 1})
 
 
 def test_clearing_the_unit_does_not_let_a_mapping_bind_a_long_setpoint(

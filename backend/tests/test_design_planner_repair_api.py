@@ -4,11 +4,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized
+from app.models.domain import MeasurementChannel
 from scripts.effects_reference.designs import plackett_burman
-from tests.analysis_plan_fixtures import add_other_response, set_retained_peak
+from tests.analysis_plan_fixtures import (
+    add_other_response,
+    set_retained_peak,
+    set_retained_quality,
+)
 from tests.analysis_plan_fixtures import study as study
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.planning_fixtures import _planner_experiment, _planner_request
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -19,10 +22,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.reference]
 
 
 def _lose_value(db, run_id):
-    for reading in db.scalars(select(Measurement).where(Measurement.run_id == run_id)):
-        reading.quality = "bad"
-        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
-    rewrite_run_channels(db, run_id)
+    set_retained_quality(db, run_id, "bad")
 
 
 def _screen(study):
@@ -226,14 +226,12 @@ def test_log_response_identifies_the_scale_of_the_planning_inputs(study):
 @pytest.mark.parametrize(("study", "code"), [("raw", 200), ("log", 422)], indirect=["study"])
 def test_zero_is_an_observation_only_on_the_raw_scale(study, code):
     with Session(study.engine) as db, db.begin():
-        for reading in db.scalars(
-            select(Measurement).where(
-                Measurement.run_id == study.run_ids[0], Measurement.time_hours < 2
-            )
+        for channel in db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == study.run_ids[0])
         ):
-            reading.value_numeric = 0
-            db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 0
-        rewrite_run_channels(db, study.run_ids[0])
+            channel.value = [
+                0.0 if t < 2 else v for t, v in zip(channel.time_hours, channel.value, strict=True)
+            ]
     study.refresh(study.run_ids)
     result = _repair(study)
     assert result.status_code == code, result.text

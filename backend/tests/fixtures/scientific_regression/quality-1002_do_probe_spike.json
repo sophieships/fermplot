@@ -12,9 +12,8 @@
     }
   ],
   "ingestion": {
-    "measurements_raw": 2218,
-    "measurements_normalized": 2218,
-    "measurements": 2218,
+    "measurement_channels": 16,
+    "measurement_points": 2218,
     "expected_measurements": null,
     "jobs": [
       {
@@ -545,18 +544,6 @@
           }
         ]
       },
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "do": {
         "code": "do",
         "version": 1,
@@ -606,6 +593,18 @@
             "severity": "warn"
           }
         ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
       },
       "temperature": {
         "code": "temperature",

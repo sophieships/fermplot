@@ -117,17 +117,12 @@ def _stored_channel_reason(
 def stored_channel_ineligibility(
     channel: MeasurementChannel, *, unit_fingerprints: dict[str, str]
 ) -> ChannelIneligibility:
-    """Return the reasons ``measurement_ineligibility_reason`` gives a stored channel's points.
+    """Return the scientific eligibility reasons for a stored channel's points.
 
-    The channel row holds once what the row form reads from every point: the metric and
-    its version, the canonical and source units, ``unit_resolution`` and ``unit_evidence``.
-    They decide ``reason``. Only the review varies by point: ``unit_review`` groups the
-    row-index ranges that share one review, and a point's place in a range stands in for
-    the ``normalized_id`` its curated row's review names. A range appears in ``reviewed``
-    only where the review changes the reason.
-
-    A channel row is written from curated rows that agree with their normalized rows and
-    records a metric-default assumption only as its evidence's ``unit_origin``, so it holds
+    The channel row holds once the metric and its version, the canonical and source units,
+    ``unit_resolution``, and ``unit_evidence``. They decide the base ``reason``. Only the
+    review varies by point: ``unit_review`` groups the row-index ranges that share one
+    review, and a range appears in ``reviewed`` only where the review changes the reason.
     no state for ``unit_provenance_missing``, ``metric_lineage_mismatch``,
     ``unit_lineage_mismatch`` or ``source_unit_assumed``.
     """

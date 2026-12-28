@@ -59,9 +59,6 @@ pytestmark = pytest.mark.integration
 
 OBSERVATION_TABLES = (
     "measurement_channels",
-    "measurements",
-    "measurements_raw",
-    "measurements_normalized",
     "assay_results",
 )
 

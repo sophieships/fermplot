@@ -224,8 +224,6 @@ def _mini_sandbox_manifest(tmp_path, fixtures=MINI_SANDBOX_FIXTURES):
 
 def _expected_reset_counts(manifest_path, *, assay_uploads, samples, assay_results):
     entries = read_manifest(manifest_path)
-    csv_readings = sum(entry["expected_measurement_count"] for entry in entries)
-    measurements = csv_readings - assay_results
     return {
         "runs": len(entries),
         "ingestion_jobs": len(entries) + assay_uploads,
@@ -233,9 +231,6 @@ def _expected_reset_counts(manifest_path, *, assay_uploads, samples, assay_resul
         "assay_results": assay_results,
         "run_events": sum(len(entry["events"]) for entry in entries),
         "process_phases": sum(len(entry["phases"]) for entry in entries),
-        "measurements_raw": measurements,
-        "measurements_normalized": measurements,
-        "measurements": measurements,
     }
 
 
@@ -328,6 +323,7 @@ def _assert_reset_bootstrap_cycle(db, *, workspace, load, expected_counts, retai
     )
     for name, count in expected_counts.items():
         assert dry_run.counts[name] == count, name
+    assert dry_run.counts["measurement_channels"] >= run_count
     assert dry_run.counts["metric_mappings"] > 0
     assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == run_count
     with pytest.raises(ValueError, match=f"RESET {workspace.slug}"):
@@ -424,7 +420,7 @@ def test_sandbox_scale_reset_bootstrap_cycle_preserves_identity_and_audit(
         SANDBOX_MANIFEST, assay_uploads=7, samples=161, assay_results=410
     )
     assert expected_counts["runs"] == 8
-    assert expected_counts["measurements"] == 53630
+    assert expected_counts["assay_results"] == 410
     engine = create_engine(os.environ["DATABASE_URL"])
     db = sessionmaker(bind=engine)()
     try:

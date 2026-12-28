@@ -127,7 +127,7 @@ def test_metric_alternative_names_and_titer_roles_round_trip(guarded_database):
             """)
             )
 
-        upgraded = _alembic(target, "upgrade", "head")
+        upgraded = _alembic(target, "upgrade", "metric_titer_defaults_20261209")
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.begin() as connection:
             assert connection.execute(metrics).all() == [
@@ -276,6 +276,65 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
         assert (
             negative_error.value.orig.diag.constraint_name == "chk_runs_data_revision_nonnegative"
         )
+
+        with engine.connect() as connection:
+            legacy_tables = (
+                connection.execute(
+                    text(
+                        """
+                    SELECT tablename FROM pg_tables
+                    WHERE schemaname = 'public'
+                      AND tablename IN ('measurements_raw', 'measurements_normalized', 'measurements')
+                    """
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert legacy_tables == []
+            assay_measurement_col = (
+                connection.execute(
+                    text(
+                        """
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'assay_results'
+                      AND column_name = 'measurement_id'
+                    """
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert assay_measurement_col == []
+            kept_functions = set(
+                connection.execute(
+                    text(
+                        """
+                        SELECT proname FROM pg_proc
+                        WHERE pronamespace = 'public'::regnamespace
+                          AND proname IN (
+                              'fermplot_keep_lineage_identity',
+                              'fermplot_validation_flags_are_valid',
+                              'fermplot_check_curated_acquisition',
+                              'fermplot_check_curated_measurement_lineage',
+                              'fermplot_check_normalized_acquisition',
+                              'fermplot_check_normalized_measurement_lineage',
+                              'fermplot_keep_normalized_mapping_identity',
+                              'fermplot_check_raw_acquisition',
+                              'fermplot_check_raw_measurement_lineage'
+                          )
+                        """
+                    )
+                ).scalars()
+            )
+            assert kept_functions == {
+                "fermplot_keep_lineage_identity",
+                "fermplot_validation_flags_are_valid",
+            }
+        downgraded = _alembic(target, "downgrade", "-1")
+        assert downgraded.returncode != 0
+        assert "Dropped measurement row tables cannot be reconstructed" in downgraded.stderr
     finally:
         engine.dispose()
 

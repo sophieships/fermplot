@@ -6,10 +6,10 @@ from app.db.database import SessionLocal
 from app.models.domain import Unit
 from tests.unit_resolution_support import (
     adopt_default_units,
+    channel_rows,
     create_run,
     curated_codes,
     ingest,
-    normalized_rows,
     prepare_ingest_env,
     stored_unit_values,
     unit_evidence,
@@ -44,8 +44,9 @@ def test_grams_and_milliliters_are_stored_in_the_metric_unit(ingest_env, client,
     )
     assert detail["status"] == "completed", detail
 
-    base = normalized_rows(run_id, "Base Weight (g)")[0]
-    assert (base.unit_resolution, base.value_numeric, base.original_value) == (
+    base = channel_rows(run_id, "Base Weight (g)")[0]
+    assert base.source_value is not None
+    assert (base.unit_resolution, base.value[0], base.source_value[0]) == (
         "resolved",
         0.25,
         250.0,
@@ -55,8 +56,6 @@ def test_grams_and_milliliters_are_stored_in_the_metric_unit(ingest_env, client,
         "g",
         "kg",
     )
-    assert base.norm_metadata is not None
-    assert base.norm_metadata["conversion_rule"] == "g[1/1000,0]>kg|kg"
     assert stored_unit_values(run_id, "base_weight") == ({"kg"}, [0.25, 0.5])
     assert stored_unit_values(run_id, "vessel_volume") == ({"L"}, [0.0043, 1.5])
 
@@ -71,11 +70,7 @@ def test_millimoles_on_a_mass_metric_wait_at_unit_review(ingest_env, client):
         run_id,
     )
 
-    row = normalized_rows(run_id, "Glucose Delivered (mmol)")[0]
-    assert (row.unit_resolution, row.value_numeric) == ("incompatible", 12.0)
-    assert row.norm_metadata is not None
-    assert row.norm_metadata["source_unit_symbol"] == "mmol"
-    assert "conversion_rule" not in row.norm_metadata
+    assert channel_rows(run_id, "Glucose Delivered (mmol)") == []
     assert "glucose_delivered" not in curated_codes(run_id)
     assert detail["step_details"]["normalize"]["unresolved_units"]["columns"] == [
         {

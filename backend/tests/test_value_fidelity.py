@@ -368,8 +368,6 @@ def test_values_round_trip_through_storage_and_run_data(
 ) -> None:
     observed = observe_file(client, filename, ingest_auth)
 
-    _assert_rows(filename, "measurements_raw", observed["measurements_raw"])
-    _assert_rows(filename, "measurements_normalized", observed["measurements_normalized"])
     _assert_rows(filename, "measurements", observed["measurements"])
     _assert_timestamp_origin(filename, observed["measurements"])
     _assert_run_data(filename, observed["run_data"])

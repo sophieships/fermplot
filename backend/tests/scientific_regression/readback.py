@@ -24,7 +24,6 @@ from app.models.domain import (
     AnalysisRun,
     DataSource,
     ExperimentResponseResult,
-    Measurement,
     ResponseJob,
     Run,
     ScientificInputManifest,
@@ -36,7 +35,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_execution import prepare_scalar_preview
 from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
 from tests.retained_execution_fixtures import SyntheticAttemptGuard, prepare, publish
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 from tests.scientific_regression.edge_effects import (
     prepare_effects_replicates,
     read_censoring_effects,
@@ -421,10 +420,10 @@ def _literal_runs(fixture):
         }
         db.add_all(runs.values())
         db.flush()
-        for key, value in (("low", 2.0), ("high", 6.0)):
-            db.add(
-                Measurement(
-                    id=uuid4(),
+        establish_scientific_read_fixture(
+            db,
+            readings=[
+                FixtureReading(
                     workspace_id=fixture.actor.active_workspace.id,
                     run_id=runs[key].id,
                     measurement_type_id=fixture.metric_ids["product_concentration"],
@@ -435,9 +434,9 @@ def _literal_runs(fixture):
                     value_numeric=value,
                     quality="good",
                 )
-            )
-        db.flush()
-        establish_scientific_read_fixture(db, run_ids=[runs[key].id for key in ("low", "high")])
+                for key, value in (("low", 2.0), ("high", 6.0))
+            ],
+        )
         for key, value in (("low", 2), ("high", 6)):
             source = db.scalar(select(DataSource).where(DataSource.run_id == runs[key].id))
             path = fixture.root / "readback-literals" / f"{key}.txt"

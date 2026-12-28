@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -17,8 +17,7 @@ from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     Acquisition,
     DataSource,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     RetainedStorageCapacity,
     Run,
@@ -33,13 +32,19 @@ from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.jobs import NewJob, enqueue_unreceipted
+from app.services.measurement_channels import write_generation_channels
 from app.services.retained_execution import prepare_retained_scalar
 from app.services.retained_publication import begin_retained_publication, publish_retained_execution
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
 from app.workers.job_queue import claim
 from app.workers.response_control import RESPONSE_KIND
-from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    curated_measurement,
+    establish_scientific_read_fixture,
+    stage_fixture_readings,
+    unpack_channel_points,
+)
 
 
 class SyntheticAttemptGuard:
@@ -109,8 +114,7 @@ def retained_run(
         )
         if unit_id is not None:
             reading.unit_id = unit_id
-        db.add(reading)
-    db.flush()
+        stage_fixture_readings(db, reading)
     return run
 
 
@@ -214,57 +218,64 @@ def retained_allowance(engine, storage_root) -> None:
         db.commit()
 
 
-def _copied(db, row, **changes):
-    mapper = inspect(row).mapper
-    values = {
-        attr.key: getattr(row, attr.key)
-        for attr in mapper.column_attrs
-        if getattr(row, attr.key) is not None
-    }
-    copy = mapper.class_(**{**values, "id": uuid4(), **changes})
-    db.add(copy)
-    db.flush()
-    return copy
+def shifted_column(
+    db: Session,
+    channel: MeasurementChannel,
+    row_index: int,
+    source_unit_id,
+    original_value=None,
+) -> MeasurementChannel:
+    """Move one point from ``channel`` into a new column segment on its acquisition.
 
-
-def shifted_column(db, point, source_unit_id, original_value=None):
-    """Replace one curated reading with a copy in a column of its own on its acquisition.
-
-    The copy's source reported ``original_value`` in ``source_unit_id``.
+    The moved point's source reported ``original_value`` in ``source_unit_id``.
     """
-    normalized = db.get_one(MeasurementNormalized, point.normalized_measurement_id)
-    raw = db.get_one(MeasurementRaw, normalized.raw_measurement_id)
-    acquisition = db.get_one(Acquisition, point.acquisition_id)
+    acquisition = db.get_one(Acquisition, channel.acquisition_id)
     segment = ensure_source_segment(
         db,
-        db.get(DataSource, normalized.data_source_id),
+        db.get_one(DataSource, channel.data_source_id),
         channel_key="shifted_source_unit",
         channel_kind="parser_column",
         coordinate_frame=acquisition.native_origin["kind"],
         acquisition_id=acquisition.id,
         declared_native_origin=acquisition.native_origin,
     )
-    moved = {"acquisition_source_segment_id": segment.id}
-    raw_copy = _copied(db, raw, column_name=segment.channel_key, **moved)
-    normalized_copy = _copied(
-        db,
-        normalized,
-        raw_measurement_id=raw_copy.id,
-        original_unit_id=source_unit_id,
+    chunks = db.scalars(
+        select(MeasurementChannel)
+        .where(
+            MeasurementChannel.ingestion_job_id == channel.ingestion_job_id,
+            MeasurementChannel.acquisition_source_segment_id
+            == channel.acquisition_source_segment_id,
+        )
+        .order_by(MeasurementChannel.chunk_no)
+    ).all()
+    all_points = unpack_channel_points(chunks)
+    kept = [point for point in all_points if point.row_index != row_index]
+    (target,) = [point for point in all_points if point.row_index == row_index]
+    moved_point = replace(
+        target,
+        acquisition_source_segment_id=segment.id,
+        column_name=segment.channel_key,
+        source_unit_id=source_unit_id,
         original_value=original_value,
-        **moved,
     )
-    copy = _copied(
-        db,
-        point,
-        normalized_measurement_id=normalized_copy.id,
-        observation_origin={**point.observation_origin, "column_name": segment.channel_key},
-        **moved,
+    db.execute(
+        delete(MeasurementChannel)
+        .where(
+            MeasurementChannel.ingestion_job_id == channel.ingestion_job_id,
+            MeasurementChannel.acquisition_source_segment_id
+            == channel.acquisition_source_segment_id,
+        )
+        .execution_options(synchronize_session=False)
     )
-    for row in (point, normalized, raw):
-        db.delete(row)
-        db.flush()
-    return copy
+    if kept:
+        write_generation_channels(db, channel.ingestion_job_id, kept)
+    write_generation_channels(db, channel.ingestion_job_id, [moved_point])
+    return db.scalars(
+        select(MeasurementChannel).where(
+            MeasurementChannel.ingestion_job_id == channel.ingestion_job_id,
+            MeasurementChannel.acquisition_source_segment_id == segment.id,
+        )
+    ).one()
 
 
 @pytest.fixture

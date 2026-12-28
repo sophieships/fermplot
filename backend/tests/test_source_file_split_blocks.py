@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementRaw
+from app.models.domain import MeasurementChannel
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import _counts, _drain, _outcome, _split, _staged
@@ -67,8 +67,11 @@ def test_a_column_moved_in_the_reviewed_block_cannot_switch_another_blocks_measu
     (entry,) = _outcome(client, split.json()["result"]["id"])["series"]
     assert entry["status"] == "completed"
     with Session(engine) as db:
-        assert db.execute(
-            select(MeasurementRaw.column_name, MeasurementRaw.value_numeric).where(
-                MeasurementRaw.job_id == UUID(entry["job_id"])
+        channels = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.ingestion_job_id == UUID(entry["job_id"])
             )
-        ).all() == [("pH", 6)]
+        ).all()
+        assert [(channel.column_name, val) for channel in channels for val in channel.value] == [
+            ("pH", 6)
+        ]

@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.layout_profile import canonical_json, select_series
 from app.db.database import engine
-from app.models.domain import MeasurementRaw
+from app.models.domain import MeasurementChannel
 from app.services import source_file_preview
 from tests.layout_profile_fixtures import SAMPLE_CODE, SERIES_KEY, analyte, timestamp, value
 from tests.planning_fixtures import _design_seed
@@ -64,17 +64,15 @@ def test_excel_dates_1_001333_seconds_apart_preview_and_store_1_002_seconds_apar
         "2026-01-08T10:15:01.125000Z",
     ]
     with Session(engine) as db:
-        records = db.scalars(
-            select(MeasurementRaw)
-            .where(MeasurementRaw.job_id == UUID(job_id))
-            .order_by(MeasurementRaw.row_index)
-        ).all()
-        assert [row.time_raw for row in records] == [
-            "2026-01-08T10:15:00.123000",
-            "2026-01-08T10:15:01.125000",
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.ingestion_job_id == UUID(job_id))
+        ).one()
+        assert channel.ts_utc == [
+            datetime(2026, 1, 8, 10, 15, 0, 123000, tzinfo=UTC),
+            datetime(2026, 1, 8, 10, 15, 1, 125000, tzinfo=UTC),
         ]
-        hours = records[1].time_hours
-        assert hours is not None and hours * 3600 == pytest.approx(1.002)
+        hours = channel.time_hours[1]
+        assert hours * 3600 == pytest.approx(1.002)
 
 
 def test_rounding_refuses_the_same_two_rows_in_preview_and_ingestion(client, previewing):

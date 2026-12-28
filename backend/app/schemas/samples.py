@@ -136,7 +136,6 @@ class AssayResultRead(ResponseModel):
     canonical_unit_id: Optional[UUID] = None
     canonical_unit_symbol: Optional[str] = None
     canonical_status: CanonicalStatus
-    measurement_id: Optional[UUID] = None
     acquisition_id: UUID | None = None
     acquisition_source_segment_id: UUID | None = None
     observation_origin: ObservationOrigin | None = None

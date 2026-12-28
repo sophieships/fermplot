@@ -9,15 +9,16 @@ from tests.channel_rules_fixtures import source_state, uploaded
 from tests.layout_profile_fixtures import HOURS, TAG, document, value
 from tests.unit_resolution_support import (
     adopt_default_units,
+    channel_rows,
     choose_mapping_and_reprocess,
     curated_codes,
     keyed,
     mapping_for,
-    normalized_rows,
     remap_command_counts,
     reprocess_ingestion,
     run_ingestion_worker,
     stored_unit_values,
+    unit_evidence,
 )
 from tests.upload_fixtures import _approved_revision, _previewed, _staged
 from tests.upload_fixtures import previewing as previewing
@@ -112,8 +113,7 @@ def test_fresh_profile_ingestion_withholds_a_conflicting_reference(long_flow, fl
         "explicit_unresolved",
         None,
     )
-    (row,) = normalized_rows(run_id, flow_column)
-    assert (row.value_numeric, row.quality, row.unit_id) == (1.0, "suspect", None)
+    assert channel_rows(run_id, flow_column) == []
     assert curated_codes(run_id) == {"ph"}
 
 
@@ -242,9 +242,7 @@ def test_reprocess_withholds_a_reference_that_conflicts_with_the_value_header(
         retained.unit_origin,
         retained.is_confirmed,
     ) == (None, "explicit_unresolved", None, True)
-    (row,) = normalized_rows(run_id, flow_column)
-    assert row.job_id != job_id
-    assert (row.unit_id, row.unit_resolution) == (None, "explicit_unresolved")
+    assert channel_rows(run_id, flow_column) == []
     assert curated_codes(run_id) == {"ph"}
 
     if origin == "mapping":
@@ -315,10 +313,9 @@ def test_reprocess_preserves_a_custom_flows_saved_default_provenance(client, lon
     assert (retained.unit_resolution, retained.unit_origin) == ("absent_default", "metric_default")
     with SessionLocal() as db:
         assert db.get_one(Unit, retained.unit_id).symbol == "mol/h"
-    (row,) = normalized_rows(run_id, "Custom flow")
-    assert row.job_id != job_id
-    assert row.norm_metadata is not None
-    evidence = row.norm_metadata["scientific_unit_evidence"]
+    (channel,) = channel_rows(run_id, "Custom flow")
+    assert channel.ingestion_job_id != job_id
+    evidence = unit_evidence(channel)
     assert (
         evidence["unit_origin"],
         evidence["effective_unit_id"],

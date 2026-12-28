@@ -106,10 +106,15 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     assert payload["run_id"]
     assert payload["status"] == "pending"
 
-    from app.models.domain import Measurement
+    from app.models.domain import MeasurementChannel
 
     with SessionLocal() as db:
-        assert db.query(Measurement).filter(Measurement.file_id == file_id).count() == 0
+        assert (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == payload["data_source_id"])
+            .count()
+            == 0
+        )
         assert db.get_one(Run, payload["run_id"]).data_revision == 0
 
     _run_next_ingestion()
@@ -119,10 +124,14 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     assert detail["result"]["rows_processed"] == 2
 
     with SessionLocal() as db:
-        rows = db.query(Measurement).filter(Measurement.file_id == file_id).all()
-        assert len(rows) >= 4
+        channels = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == payload["data_source_id"])
+            .all()
+        )
+        assert sum(channel.point_count for channel in channels) >= 4
 
-        times = sorted([row.time_hours for row in rows if row.time_hours is not None])
+        times = sorted(t for channel in channels for t in channel.time_hours)
         assert times, "No timestamps stored"
 
         uploaded_file = db.query(UploadedFile).filter(UploadedFile.id == file_id).first()
@@ -145,7 +154,7 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
 ):
     """Winter and summer wall times persist with the declared zone's offsets (#632)."""
 
-    from app.models.domain import Measurement
+    from app.models.domain import MeasurementChannel
 
     auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
@@ -165,21 +174,16 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
     _run_next_ingestion()
 
     with SessionLocal() as db:
-        rows = (
-            db.query(Measurement)
-            .filter(Measurement.file_id == payload["file_id"])
-            .order_by(Measurement.ts_utc)
-            .all()
+        channel = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == payload["data_source_id"])
+            .one()
         )
-        assert [row.ts_utc for row in rows] == [
+        assert channel.ts_utc == [
             datetime(2025, 1, 15, 16, tzinfo=UTC),
             datetime(2025, 7, 15, 15, tzinfo=UTC),
         ]
-        assert [row.ts_raw for row in rows] == [
-            "2025-01-15T08:00:00",
-            "2025-07-15T08:00:00",
-        ]
-        assert {row.timezone for row in rows} == {"America/Los_Angeles"}
+        assert channel.timezone == "America/Los_Angeles"
 
 
 @pytest.mark.integration

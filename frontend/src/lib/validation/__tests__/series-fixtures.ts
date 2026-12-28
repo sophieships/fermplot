@@ -94,7 +94,6 @@ export const fixtureAssayReadFields = {
   unit_id: null,
   canonical_unit_id: null,
   canonical_unit_symbol: null,
-  measurement_id: null,
   censoring: null,
   value_text: null,
   value_json: null,
