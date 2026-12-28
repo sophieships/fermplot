@@ -105,7 +105,7 @@ def _link_faults(
     text: str,
     anchor_cache: dict[Path, set[str]],
 ) -> list[tuple[int, str]]:
-    """Verify relative Markdown file links and ``#anchor`` fragments resolve inside ``root``."""
+    """Verify relative Markdown file links and ``#anchor`` fragments inside ``root`` (skipping files outside ``root``)."""
     source = (root / name).resolve()
     if not source.is_relative_to(root):
         return []
@@ -242,7 +242,7 @@ def main(argv: list[str]) -> int:
             print(f"{name}: {EXEMPT} lists it, but the check skips it; run `make doc-style-prune`")
             total += 1
     if total:
-        print(f"{total} broken documentation link(s).")
+        print(f"{total} documentation check fault(s).")
     return 1 if total else 0
 
 

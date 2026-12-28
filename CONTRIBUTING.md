@@ -16,7 +16,7 @@ You need no secrets and no `.env` file.
 
 The tests need `uv` and Bun. CI installs the versions in
 [.github/actions/toolchain/action.yml](.github/actions/toolchain/action.yml).
-`make help` lists every target.
+`make help` lists common targets.
 
 | Command | Use |
 | --- | --- |
@@ -29,7 +29,7 @@ The tests need `uv` and Bun. CI installs the versions in
 | `make test-frontend FRONTEND_TEST_PATHS=src/x.test.ts` | Selected frontend tests. |
 | `make ci-backend-docstyle`, `make ci-frontend-static` | Lint, format check and type check. |
 | `make format-backend`, `make format-frontend` | Format the code before you commit. |
-| `make hooks` | Turn on the repository's git hooks (file-size cap, type check, plain language, public text). |
+| `make hooks` | Turn on the repository's git hooks (file-size cap, type check, doc links, public text). |
 
 `make ci-pr`, `make ci` and the integration targets need the compose database:
 

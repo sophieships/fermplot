@@ -30,9 +30,6 @@ backend/tests/fixtures/scientific_regression/preview-*.json linguist-generated
 backend/tests/fixtures/scientific_regression/quality-*.json linguist-generated
 backend/tests/fixtures/scientific_regression/*-contracts.json linguist-generated
 
-# Claude Design exports.
-docs/design/claude-design-pack/exports/** linguist-vendored
-
 # Outside the file-size cap: a merged revision is never edited, data is not split, and a
 # contract only grows by appended sections.
 backend/alembic/versions/*.py -size-cap

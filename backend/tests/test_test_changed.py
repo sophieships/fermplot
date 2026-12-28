@@ -333,7 +333,7 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff(_cli):
 
 @pytest.mark.parametrize("extra_paths", [[], ["Makefile"]], ids=["migration", "migration-and-gate"])
 def test_a_migration_runs_its_full_lanes_and_checks_doc_style(_cli, extra_paths):
-    paths = ["backend/alembic/versions/0040_example.py", "docs/agents/domain.md", *extra_paths]
+    paths = ["backend/alembic/versions/0040_example.py", "docs/architecture.md", *extra_paths]
 
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=full"
 

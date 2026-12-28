@@ -49,7 +49,7 @@ From the repository root, the Makefile runs these commands with the appropriate 
 - `make dev-db-rebuild` runs a guarded rebuild of a disposable local development database.
 - The Makefile also provides `make db-inventory` and `make db-backup`.
 
-`make help` lists the full set.
+`make help` lists common repository targets.
 
 Schema changes are new Alembic revisions on top of the frozen baseline
 `pre_user_20260827_01`; never edit the baseline files or a merged revision. Live schema

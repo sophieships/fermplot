@@ -124,9 +124,15 @@ the same PR that changes behavior.
   request bodies never choose an owner. Hidden workspaces or objects return generic `404`;
   insufficient roles can return `403 workspace_permission_denied` before lookup. Enforce
   same-workspace lineage in PostgreSQL constraints/triggers, not only in Python.
-- **Schema migrations:** Alpha's database is rebuildable until a first real user. Add a new Alembic revision on head, stating in its
-  docstring whether alpha needs a corpus reload. Never edit `backend/alembic/baseline/`, merged
-  revisions, or `alembic_version`. Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`)
+- **Schema migrations:** Alpha's database is rebuildable only while it holds no real user
+  accounts or manual uploads (leave alpha access requests unapproved). Once a real user
+  exists, copy rows to `<table>_quarantine` before destructive revisions and ship
+  `NOT NULL` backfills in the same revision. Add a new Alembic revision on head, stating in
+  its docstring whether alpha needs a corpus reload; if two PRs create sibling revisions on
+  the same parent, renumber one instead of adding a merge revision. Never edit
+  `backend/alembic/baseline/`, merged revisions, or `alembic_version`. When retiring old
+  per-revision migration tests after alpha runs them, keep the single-head, forward-upgrade,
+  and ORM-model-match checks. Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`)
   whenever a release cannot read data written by the previous release; bumping it causes
   `scripts/ops/deploy.sh` to refuse an in-place deploy so alpha runs a slot rebuild instead.
 - **Scientific reproducibility:** Cite the published method or standard in `docs/contracts/`

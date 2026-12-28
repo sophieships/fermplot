@@ -90,7 +90,7 @@ markers = [
     "performance: isolated wall-clock budgets; run by make ci-performance",
     "reference: scientific baselines and numeric reference cases selected outside the cap for changes to scientific modules or case inputs",
     "synth: synthetic-data generator tests (backend/scripts/synth_data); run by `make test-synth`, excluded from `make ci-backend-unit`",
-    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-speed-lessons.md)",
+    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration`",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"

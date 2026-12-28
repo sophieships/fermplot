@@ -1,2 +1,2 @@
-# Files that do not pass the plain-language check yet. The check skips them.
+# Files that do not pass the documentation link check yet. The check skips them.
 # Remove a file once it passes (`make doc-style-prune`); adding one needs `ratchet-loosen`.

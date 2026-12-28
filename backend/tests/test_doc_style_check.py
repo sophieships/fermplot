@@ -239,7 +239,7 @@ def test_the_staged_check_reads_the_staged_text(tmp_path: Path) -> None:
     assert f'{runbook}:1: broken relative link: "missing.md"' in result.stdout
 
 
-def test_a_named_file_outside_the_root_is_checked(tmp_path: Path) -> None:
+def test_a_named_file_outside_the_root_is_skipped(tmp_path: Path) -> None:
     notes = tmp_path / "notes.md"
     notes.write_text(BROKEN)
     root = _repository(tmp_path / "repo", {})

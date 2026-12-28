@@ -13,8 +13,7 @@ the running backend serves the live schema at ``/api/docs/schema``.
    database/models
 
 The schema is built by the frozen Alembic baseline ``pre_user_20260827_01`` plus every
-revision appended since; see ``backend/docs/DATABASE.md`` and
-``docs/pre-v0-1-migration-policy.md`` in the repository.
+revision appended since.
 
 Indices and tables
 ==================

@@ -200,7 +200,7 @@ def test_a_proof_change_adds_no_other_test_lane_and_no_local_lean_target():
 
 
 def test_an_unchecked_document_selects_only_the_doc_style_lane():
-    lanes, unknown = ci_changed.classify_paths(["docs/performance/README.md"])
+    lanes, unknown = ci_changed.classify_paths(["CODE_OF_CONDUCT.md"])
 
     assert unknown == []
     assert lanes.make_targets() == "ci-doc-style"
@@ -212,12 +212,12 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
         "docs/architecture.md",
         "docs/contracts/run-data.md",
         "docs/contracts/fixtures/value-fidelity/README.md",
-        "docs/verification-commands.md",
+        "docs/ops/deploy-production.md",
         "frontend/README.md",
         "scripts/doc-style-exempt.txt",
     ],
 )
-def test_a_checked_document_selects_the_plain_language_check(path):
+def test_a_checked_document_selects_the_doc_link_check(path):
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", "--format", "targets"],
         input=f"{path}\n",
@@ -239,7 +239,7 @@ def test_a_checked_document_selects_the_plain_language_check(path):
         ("backend/app/services/boards.py", True),
         ("frontend/package.json", False),
         ("frontend/vitest.config.ts", False),
-        ("docs/verification-commands.md", False),
+        ("docs/architecture.md", False),
     ],
 )
 def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_change_it(path, science):
