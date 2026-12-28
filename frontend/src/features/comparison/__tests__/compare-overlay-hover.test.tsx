@@ -32,6 +32,7 @@ vi.mock('echarts-for-react/lib/core', async () => {
         onChartReady({
           isDisposed: () => false,
           resize: () => undefined,
+          getOption: () => chart.option,
           setOption: () => undefined,
           dispatchAction: (action: unknown) => chart.dispatched.push(action),
           containPixel: (_finder: unknown, [x, y]: number[]) =>

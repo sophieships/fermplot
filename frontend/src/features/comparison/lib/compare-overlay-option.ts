@@ -65,6 +65,7 @@ import {
   cohortXDomain,
 } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
+import { treatmentChartSeries } from './treatment-chart';
 
 export type CompareOverlayOption = ComposeOption<
   | CustomSeriesOption
@@ -338,6 +339,17 @@ export function buildCompareOverlayOption(
       ? undefined
       : input.highlightRunId !== null && runId !== input.highlightRunId;
 
+  const layers = axes.flatMap((group, axisIndex) =>
+    (yExtents[axisIndex] ? group : []).flatMap((panel) =>
+      treatmentChartSeries(
+        panel,
+        theme,
+        dimmed,
+        axisIndex,
+        overlayMetricDash(metricOrder.get(panel.code) ?? 0)
+      )
+    )
+  );
   const series: LineSeriesOption[] = axes.flatMap((group, axisIndex) =>
     group
       .filter((panel) => !panel.offline)
@@ -487,6 +499,6 @@ export function buildCompareOverlayOption(
         ...(unions[index] && !extent ? unplottableAxis(theme.axis, right) : {}),
       };
     }),
-    series: [...series, ...markers, ...(events ? [events] : [])],
+    series: [...series, ...markers, ...layers, ...(events ? [events] : [])],
   };
 }

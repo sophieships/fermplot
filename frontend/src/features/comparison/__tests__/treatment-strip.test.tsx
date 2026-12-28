@@ -15,6 +15,7 @@ it('previews and pins a treatment and removes all of its runs together', async (
     return (
       <TreatmentStrip
         treatments={treatments}
+        spread="sd"
         runCount={4}
         viewMode="grid"
         slotColor={() => '#111'}

@@ -111,7 +111,11 @@ function TreatmentTableSheet({
       open
       onOpenChange={onOpenChange}
       testId="cohort-table-sheet"
-      title={<PanelTableTitle panel={panel} />}
+      title={
+        <>
+          <PanelTableTitle panel={panel} /> · Bracketed linear interpolation
+        </>
+      }
       description={
         all.length > rows.length
           ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} rows. Export the panel as CSV for all of them.`

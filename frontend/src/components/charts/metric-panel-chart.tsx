@@ -1,5 +1,12 @@
 import { IconDots } from '@tabler/icons-react';
-import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
+import {
+  CustomChart,
+  type CustomSeriesOption,
+  LineChart,
+  type LineSeriesOption,
+  ScatterChart,
+  type ScatterSeriesOption,
+} from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -42,6 +49,7 @@ import {
 import { PANEL_CHART_HEIGHT_PX } from './panel-style';
 import { eventHoursNear } from './run-event-markers';
 import { SeriesSwatch } from './series-swatch';
+import { useChartZoom } from './use-chart-zoom';
 
 echarts.use([
   TooltipComponent,
@@ -57,6 +65,9 @@ echarts.use([
 
 export interface MetricPanelProps {
   chart: Omit<MetricPanelInput, 'theme'>;
+  extraSeries?: (
+    input: MetricPanelInput
+  ) => (CustomSeriesOption | LineSeriesOption | ScatterSeriesOption)[];
   /** Apart from `chart`, so a change in one panel's ticks keeps the other panels' chart objects. */
   gutterPx?: number;
   groupId: string;
@@ -85,15 +96,10 @@ export interface MetricPanelProps {
   dimmedSeriesKeys?: ReadonlySet<string>;
 }
 
-interface SavedZoom {
-  start: number;
-  end: number;
-  xDomain: readonly [number, number];
-}
-
 /** One metric on one axis, in one card (#568). */
 export function MetricPanel({
   chart,
+  extraSeries,
   gutterPx,
   groupId,
   footnote,
@@ -117,18 +123,26 @@ export function MetricPanel({
   const headingId = useId();
   const logReasonId = useId();
   const unit = formatUnitSymbol(chart.unit);
+  const buildOption = useCallback(
+    (input: MetricPanelInput) => {
+      const option = buildMetricPanelOption(input);
+      if (extraSeries && Array.isArray(option.series)) option.series.push(...extraSeries(input));
+      return option;
+    },
+    [extraSeries]
+  );
   // Memoised: `echarts-for-react` deep-compares `option` and a differing one costs the
   // zoom, and a rebuilt option never compares equal because its formatters are functions.
   const option = useMemo(
-    () => buildMetricPanelOption({ ...chart, gutterPx, theme }),
-    [chart, gutterPx, theme]
+    () => buildOption({ ...chart, gutterPx, theme }),
+    [buildOption, chart, gutterPx, theme]
   );
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const fade = useCallback(
     (target: EChartsInstance) => {
       if (!dimmedSeriesKeys) return;
-      const faded = buildMetricPanelOption({
+      const faded = buildOption({
         ...chart,
         series: chart.series?.map((entry) => ({
           ...entry,
@@ -138,7 +152,7 @@ export function MetricPanel({
       });
       target.setOption({ series: faded.series }, { notMerge: false });
     },
-    [dimmedSeriesKeys, chart, theme]
+    [buildOption, dimmedSeriesKeys, chart, theme]
   );
   const fadeRef = useRef(fade);
   fadeRef.current = fade;
@@ -148,31 +162,7 @@ export function MetricPanel({
     if (instance) fade(instance);
   }, [option, fade, instance]);
 
-  // A rebuilt option replaces the chart whole (`notMerge`), which resets its zoom. The window is
-  // read in the cleanup, before the replacement is applied, and put back after it, so a scale
-  // change keeps the time window the linked panels still show. A new x domain resets it.
-  const savedZoomRef = useRef<SavedZoom | null>(null);
-  useLayoutEffect(() => {
-    if (!instance) return;
-    const saved = savedZoomRef.current;
-    if (
-      saved &&
-      saved.xDomain[0] === chart.xDomain[0] &&
-      saved.xDomain[1] === chart.xDomain[1] &&
-      (saved.start > 0 || saved.end < 100)
-    ) {
-      instance.dispatchAction({ type: 'dataZoom', start: saved.start, end: saved.end });
-    }
-    return () => {
-      if (instance.isDisposed()) return;
-      const zoom = (
-        instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined
-      )?.[0];
-      savedZoomRef.current = zoom
-        ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain: chart.xDomain }
-        : null;
-    };
-  }, [option, chart.xDomain, instance]);
+  useChartZoom(instance, option, chart.xDomain);
 
   const log = chart.yScale === 'log';
   const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);

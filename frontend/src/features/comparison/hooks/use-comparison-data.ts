@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
@@ -43,6 +43,7 @@ export interface ComparisonRequestParams {
   atTimes?: RunComparisonRequest['at_times'];
   alignment: CompareAlignment;
   group?: ComparisonGroup;
+  showMembers?: boolean;
   occurrence?: EventOccurrence;
   showInvalidated?: boolean;
   /** False until the plotted codes are known; firing earlier sends an unfiltered request for every metric. */
@@ -88,6 +89,10 @@ export function useComparisonData(
     showInvalidated = false,
   } = params;
   const snapshotKey = snapshot?.fingerprint;
+  const wantsMembers =
+    group === 'treatment' &&
+    (params.runIds.length <= MAX_COMPARISON_RUNS || !!params.showMembers || !!snapshot);
+  const membersRequested = useRef(false);
 
   useEffect(() => {
     pendingSnapshotRef.current = snapshot;
@@ -153,7 +158,7 @@ export function useComparisonData(
         : await discover();
       if (superseded()) return;
 
-      const includeMembers = group === 'treatment' && runIds.length <= MAX_COMPARISON_RUNS;
+      const includeMembers = membersRequested.current;
       const fetchFor = (mode: CompareAlignment, include_members = includeMembers) =>
         runsAPI.compare(
           {
@@ -262,8 +267,12 @@ export function useComparisonData(
   }, [comparison]);
 
   const fetchedOnceRef = useRef(false);
-  useEffect(() => {
+  const resetSelection = useEffectEvent(() => {
+    membersRequested.current = wantsMembers;
     setComparison(null);
+  });
+  useEffect(() => {
+    resetSelection();
     const abortInFlight = () => controllerRef.current?.abort();
     if (!fetchedOnceRef.current) {
       fetchedOnceRef.current = true;
@@ -278,6 +287,14 @@ export function useComparisonData(
       abortInFlight();
     };
   }, [load, enabled, runKey]);
+
+  // Hiding the traces is a display change. Keep both the chart and its member data
+  // until the selection changes, even if the user hides them during the first fetch.
+  useEffect(() => {
+    if (!comparison || !wantsMembers || membersRequested.current) return;
+    membersRequested.current = true;
+    void load();
+  }, [comparison, wantsMembers, load]);
 
   useEffect(() => {
     const revalidate = () => void load();

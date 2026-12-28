@@ -19,8 +19,13 @@ import {
 } from '@/components/charts/metric-hover-card';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { eventHoursNear, eventLabelsAt } from '@/components/charts/run-event-markers';
+import { useChartZoom } from '@/components/charts/use-chart-zoom';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { type CohortPlot, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
+import {
+  type CohortPlot,
+  cohortHoverRows,
+  cohortXDomain,
+} from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   MAX_OVERLAY_METRICS,
@@ -127,6 +132,9 @@ export function CompareOverlay({
   useLayoutEffect(() => {
     if (instance) highlight(instance);
   }, [option, highlight, instance]);
+
+  const plottedDomain = useMemo(() => cohortXDomain(chosen) ?? xDomain, [chosen, xDomain]);
+  useChartZoom(instance, option, plottedDomain);
 
   const events = useMemo(() => {
     const clear = () => {

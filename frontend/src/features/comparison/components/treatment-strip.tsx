@@ -3,10 +3,12 @@ import { MAX_TREATMENT_RUNS } from '@/lib/validation/runs.schema';
 import type { ComparisonViewMode } from '../hooks/use-comparison-params';
 import type { RunHighlight } from '../hooks/use-run-highlight';
 import type { CohortTreatment } from '../lib/compare-treatments';
+import { type TreatmentSpread, treatmentBandLabels } from '../lib/treatment-statistics';
 import { AddRunsButton, CohortChip } from './cohort-strip';
 
 interface TreatmentStripProps {
   treatments: readonly CohortTreatment[];
+  spread: TreatmentSpread;
   runCount: number;
   viewMode: ComparisonViewMode;
   slotColor: (slot: number) => string;
@@ -17,6 +19,7 @@ interface TreatmentStripProps {
 
 export function TreatmentStrip({
   treatments,
+  spread,
   runCount,
   viewMode,
   slotColor,
@@ -28,6 +31,7 @@ export function TreatmentStrip({
   const full = runCount >= MAX_TREATMENT_RUNS;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="treatment-strip">
+      <span className="mr-1 text-xs text-muted-foreground">{treatmentBandLabels[spread]}</span>
       {treatments.map((treatment) => (
         <CohortChip
           key={treatment.id}

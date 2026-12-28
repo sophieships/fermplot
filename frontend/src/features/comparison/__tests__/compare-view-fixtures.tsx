@@ -24,6 +24,8 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
+import { cohortXDomain } from '../lib/compare-cohort';
+import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 
 export const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 export const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -175,6 +177,7 @@ export function mockTreatments(
     request: { ...raw.request, group_by: 'treatment' },
     alignment: { ...raw.alignment, interpolation: 'linear_bracketed' },
     treatments,
+    t_quantiles: { 2: 12.7062, 3: 4.30265272975, 4: 3.18245 },
     treatment_grids: grids,
     treatment_series: grids.flatMap(({ panel_id }) =>
       treatments.map(({ id, run_ids }, index) => {
@@ -188,19 +191,50 @@ export function mockTreatments(
             .map((run_id) => ({ run_id, reason: 'no_readings' })),
           n: [members.length, members.length],
           mean: members.length ? [4.1 + index, 5 + index] : [null, null],
-          sd: [null, null],
-          min: [null, null],
-          max: [null, null],
+          sd: members.length >= 2 ? [0.4, 0.4] : [null, null],
+          min: members.length >= 2 ? [3.7 + index, 4.6 + index] : [null, null],
+          max: members.length >= 2 ? [4.5 + index, 5.4 + index] : [null, null],
         };
       })
     ),
   };
-  mockCompareRuns.runsAPI.compare.mockImplementation(async (request) =>
-    request.group_by === 'treatment' ? grouped : { ...raw, metrics }
-  );
+  mockCompareRuns.runsAPI.compare.mockImplementation(async (request) => {
+    if (request.group_by !== 'treatment') return { ...raw, metrics };
+    return request.include_members ? grouped : { ...grouped, series: [], assay_series: [] };
+  });
   return {
     grouped,
     search: `runs=${ids.join(',')}&align=elapsed&group=treatment&metrics=${metrics.map(({ variable_name }) => variable_name).join(',')}`,
+  };
+}
+
+export function treatmentZoomProps(showMembers: boolean) {
+  const { grouped: comparison } = mockTreatments([3]);
+  comparison.treatment_grids![0].times = [0, 23.7];
+  comparison.series = comparison.runs.map(({ id }) =>
+    series(id, { descriptor: { ...series(id).descriptor, metric_id: RUN_A, unit_id: null } })
+  );
+  const panels = treatmentPanels(
+    {
+      comparison,
+      metricCodes: ['product_concentration'],
+      runIds: comparison.request.run_ids,
+      units: 'strict',
+    },
+    cohortTreatments(comparison),
+    'sd',
+    showMembers
+  );
+  return {
+    panels,
+    cohortRunCount: 1,
+    group: 'treatment' as const,
+    xDomain: cohortXDomain(panels)!,
+    xMode: 'relative' as const,
+    clockOriginMs: null,
+    eventBands: [],
+    slotColor: () => 'blue',
+    highlightRunId: null,
   };
 }
 

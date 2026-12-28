@@ -1,8 +1,9 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { finishRendering, liveChart } from '@/__tests__/echarts-core-double';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortSample, runAPanel } from './cohort-panel-fixtures';
+import { treatmentZoomProps } from './compare-view-fixtures';
 
 // The real `echarts-for-react`, which builds a throwaway chart before the one it keeps; only
 // ECharts itself is replaced, since happy-dom cannot paint a canvas.
@@ -58,4 +59,16 @@ it('fades the runs behind the pinned run once the chart echarts-for-react keeps 
 
   expect(lineOpacity('run_b — Titer')).toBe(0.15);
   expect(lineOpacity('run_a — Titer')).toBe(1);
+});
+
+it('keeps the overlay zoom when members outlast the treatment grid', async () => {
+  const { rerender } = render(<CompareOverlay {...treatmentZoomProps(false)} />);
+  await screen.findByRole('img');
+  await finishRendering();
+  liveChart().dispatchAction({ type: 'dataZoom', start: 25, end: 75 });
+  for (const showMembers of [true, false]) {
+    rerender(<CompareOverlay {...treatmentZoomProps(showMembers)} />);
+    expect(liveChart().getOption().xAxis).toMatchObject([{ min: 0, max: 23.7 }]);
+    expect(liveChart().zoomWindow()).toMatchObject({ start: 25, end: 75 });
+  }
 });

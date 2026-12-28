@@ -1,14 +1,17 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { countLabel } from '@/lib/count-label';
 import { formatMeasurementValue } from '@/lib/format-measurement';
 import { numericExtent } from '@/lib/numeric-extent';
 import { assignRunStyles, type RunStyle } from '@/lib/run-styles';
 import { frameAxisName, withSuffix } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
+import { comparisonPlotSeries, comparisonSeriesSamples } from './compare-assay-series';
 import {
   type CohortPanel,
   type CohortPanelInput,
   type CohortRunSeries,
+  cohortLine,
   panelUnit,
 } from './compare-cohort';
 import {
@@ -43,26 +46,58 @@ export function cohortTreatments(comparison: RunComparisonResponse): CohortTreat
   }));
 }
 
+function panelMembers(comparison: RunComparisonResponse, { panel }: TreatmentGrid) {
+  const names = new Map(comparison.runs.map(({ id, name }) => [id, name]));
+  return comparisonPlotSeries(comparison)
+    .filter(
+      ({ variable_name, descriptor, frame }) =>
+        variable_name === panel.metric_code &&
+        descriptor.metric_id === panel.metric_id &&
+        descriptor.metric_version === panel.metric_version &&
+        descriptor.unit_id === panel.unit_id &&
+        descriptor.unit_symbol === panel.unit_symbol &&
+        descriptor.method === panel.method &&
+        descriptor.basis === panel.basis &&
+        descriptor.acquisition.source_kind === panel.source_kind &&
+        frame === panel.frame
+    )
+    .map((entry) => {
+      const { points, flaggedPoints } = cohortLine(comparisonSeriesSamples(entry, 'relative'));
+      return {
+        runId: entry.run_id,
+        id: JSON.stringify([entry.run_id, entry.series_id]),
+        name: names.get(entry.run_id) ?? entry.run_id,
+        points,
+        flaggedPoints,
+      };
+    });
+}
+
 function meanSeries(
   line: TreatmentLine,
   grid: TreatmentGrid,
   treatment: CohortTreatment,
   toleranceHours: number,
   spread: TreatmentSpread,
-  quantiles: TreatmentQuantiles
-): CohortRunSeries {
+  quantiles: TreatmentQuantiles,
+  members: ReturnType<typeof panelMembers>
+) {
   const { id, name, slot, dash, condition } = treatment;
+  const band: NonNullable<CohortRunSeries['treatment']>['band'] = [];
   const samples = grid.times.map((hours, index) => {
     const statistics = treatmentPoint(line, index);
     const value = statistics.mean;
     const text = treatmentText(statistics, spread, quantiles, formatMeasurementValue);
+    band.push([hours, text.bounds?.low ?? null, text.bounds?.high ?? null]);
     return {
       hours,
       timeHours: hours,
       value,
       valueText: text.mean,
       pointNote:
-        value === null ? undefined : `${text.note ? `${text.note}, ` : ''}n = ${statistics.n}`,
+        value === null
+          ? undefined
+          : `${text.note ? `${text.note}, ` : ''}n = ${countLabel(statistics.n, 'run')}`,
       timestampUtc: null,
       sourceTimeHours: null,
       gapAfter: false,
@@ -77,6 +112,7 @@ function meanSeries(
     dash,
     condition,
     samples,
+    treatment: { band, members: members.filter(({ runId }) => line.run_ids.includes(runId)) },
     points: samples.map(({ hours, value }) => [hours, value]),
     unit: grid.panel.unit_symbol,
     gapSpans: [],
@@ -87,7 +123,7 @@ function meanSeries(
     downsampled: false,
     summary: null,
     toleranceHours,
-  };
+  } satisfies CohortRunSeries;
 }
 
 function plottedUnit(grid: TreatmentGrid): string | null {
@@ -102,7 +138,8 @@ export function treatmentPanels(
     units,
   }: Pick<CohortPanelInput, 'comparison' | 'metricCodes' | 'runIds' | 'units'>,
   treatments: readonly CohortTreatment[],
-  spread: TreatmentSpread = 'sd'
+  spread: TreatmentSpread = 'sd',
+  showMembers = false
 ): CohortPanel[] {
   const grids = comparison.treatment_grids ?? [];
   const byPanel = new Map<string, TreatmentLine[]>();
@@ -148,10 +185,19 @@ export function treatmentPanels(
         0,
         ...grid.times.slice(1).map((time, i) => (time - grid.times[i]) / 2)
       );
+      const members = showMembers ? panelMembers(comparison, grid) : [];
       const series = plottedLines
         .get(grid.panel_id)!
         .map((line) =>
-          meanSeries(line, grid, byTreatment.get(line.treatment_id)!, tolerance, spread, quantiles)
+          meanSeries(
+            line,
+            grid,
+            byTreatment.get(line.treatment_id)!,
+            tolerance,
+            spread,
+            quantiles,
+            members
+          )
         );
       const excluded = matching
         .filter((other) => plottedUnit(other) !== plottedUnit(grid))
@@ -176,9 +222,15 @@ export function treatmentPanels(
         excluded,
         converted: [],
         yDomain: numericExtent(
-          series.flatMap(({ samples }) =>
-            samples.flatMap(({ value }) => (value === null ? [] : [value]))
-          )
+          series.flatMap(({ samples, treatment }) => [
+            ...samples.flatMap(({ value }) => (value === null ? [] : [value])),
+            ...treatment.band.flatMap(([, low, high]) =>
+              low === null || high === null ? [] : [low, high]
+            ),
+            ...treatment.members.flatMap(({ points }) =>
+              points.flatMap(([, value]) => (value === null ? [] : [value]))
+            ),
+          ])
         ),
         offline: false,
         treatment: { grid, lines: byPanel.get(grid.panel_id)!, labels, quantiles },
