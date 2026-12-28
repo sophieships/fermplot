@@ -1,9 +1,9 @@
 # Backend
 
-FastAPI 0.135 on Python 3.13, SQLAlchemy 2, PostgreSQL 16, Alembic, pandas/NumPy/SciPy,
+FastAPI on Python 3.13, SQLAlchemy 2, PostgreSQL 16, Alembic, pandas/NumPy/SciPy,
 uvicorn. [uv](https://docs.astral.sh/uv/) manages dependencies in `pyproject.toml` (PEP
-735 groups: `test` and `dev`, which includes `test` and `openpyxl`; `uv sync` installs
-`dev` by default).
+735 groups: `test`, `lint`, `mcp`, `reference`, `test-audit`, and `dev`, which includes
+`test`; `uv sync` installs `dev` by default).
 
 ## Setup
 

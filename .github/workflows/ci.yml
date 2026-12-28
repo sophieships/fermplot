@@ -342,7 +342,7 @@ jobs:
     env:
       CI_SHARD_COUNT: &integration-shard-count "8"
       UV_NO_SYNC: "1"
-      # `make mcp-serve` in the tests would otherwise sync the docs group, which needs Graphviz.
+      # Avoid redundant uv sync inside test subprocesses such as `make mcp-serve`.
       CI_ENV_READY: "1"
       CI_SHARD: ${{ matrix.shard }}/8
       PYTEST_MARKERS: integration and not scale and not conformance_sweep

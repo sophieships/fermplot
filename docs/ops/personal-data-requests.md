@@ -15,7 +15,7 @@ Runbook for responding to access, correction, restriction, or deletion requests 
 ## Export personal data
 
 On a trusted host using the DB owner role (`MIGRATION_DATABASE_URL`) from the repo root,
-export to a mode-`077` private directory outside the checkout:
+export to a private (mode `0700`) directory outside the checkout:
 
 ```sh
 umask 077

@@ -31,6 +31,7 @@ Tests the production Compose overlay locally (nginx listens on `http://127.0.0.1
 ```bash
 cp .env.prod.example .env.prod
 echo 'FERMPLOT_DATA_ROOT=./.data' >> .env.prod   # macOS Docker Desktop cannot bind /srv
+echo "JWT_SECRET=$(openssl rand -hex 32)" >> .env.prod   # required when AUTH_MODE=jwt
 export IMAGE_TAG=prod-$(date +%s)
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml build --no-cache backend frontend
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d

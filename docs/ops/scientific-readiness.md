@@ -67,17 +67,22 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 
 Previews and refresh jobs refuse (`pilot_plan_inactive` / `pilot_plan_stale`) until an
 approved catalog plan is registered and active for the current catalog snapshot. When
-`alpha_smoke` exits `3` (`pilot plan current` fails), re-register and activate on the live
-stack (`--env-file .env.prod`):
+`alpha_smoke` exits `3` (`pilot plan current` fails), inspect the live snapshot first
+(using `dcp` from [`deploy-production.md`](deploy-production.md#stack-and-health-checks),
+i.e. `docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml`):
 
 ```sh
 dcp exec backend python -m app.db.pilot_catalogue                                         # snapshot + digest
 docker cp pilot-plan.json "$(dcp ps -q backend)":/tmp/
 dcp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json             # validate
 dcp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json --register --activate --actor "<operator>"
+# Only if the plan does not already carry rate approvals (preview first, then apply):
+dcp exec backend python -m app.db.rate_activation --actor "<operator>" --reviewer "<operator>"
 dcp exec backend python -m app.db.rate_activation --actor "<operator>" --reviewer "<operator>" --apply
 ```
 
-Alpha's plan approves canonical metrics (with `pH` and `OD600` at
-`absent_unit: adopt_canonical` and `NL/min 0°C 1 atm` approved for `airflow_lpm`), then
-re-run `app.db.alpha_smoke`.
+If the catalog digest is unchanged, re-register and activate the existing plan file; if
+the digest changed, review the new snapshot and update `expected_catalogue_digest` (and
+any affected rows) before registering. Alpha's plan approves canonical metrics (with `pH`
+and `OD600` at `absent_unit: adopt_canonical` and `NL/min 0°C 1 atm` approved for
+`airflow_lpm`). Re-run `app.db.alpha_smoke` afterward.

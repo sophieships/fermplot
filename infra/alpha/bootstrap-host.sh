@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-time host prep for the alpha box: docs/ops/deploy-production.md (b) on a fresh
-# Ubuntu 22.04 arm64 instance. Run as the ubuntu user; safe to re-run.
+# One-time host prep for the alpha box (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy)
+# on a fresh Ubuntu 22.04 arm64 instance. Run as the ubuntu user; safe to re-run.
 #
 #   ssh fermplot-alpha 'bash -s' < infra/alpha/bootstrap-host.sh <data-volume-id>
 set -euo pipefail
@@ -48,7 +48,7 @@ if [ ! -e /swapfile ]; then
 fi
 sudo swapon -a
 
-# Ownership: deploy-production.md (b) "Data directory ownership".
+# Ownership: docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy.
 sudo mkdir -p "$mount_point"/{pgdata,storage/uploads,backend-data,deploy,corpus}
 sudo chown 999:999 "$mount_point/storage" "$mount_point/storage/uploads" "$mount_point/backend-data"
 sudo chown 70:70 "$mount_point/pgdata"

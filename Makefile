@@ -3,8 +3,8 @@
 help:
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run the local gate as a"
-	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
-	@echo "                             frontend static/test/build, Sphinx, integration, security"
+	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style,"
+	@echo "                             frontend static/test/build, integration, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, the core set and"

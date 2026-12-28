@@ -70,7 +70,9 @@ retention. On a fresh `candidate` VM, configure AWS web-identity mail env vars
 (`AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE=/app/data/mail.jwt`,
 `AWS_EC2_METADATA_DISABLED=true`, `AWS_REGION=us-east-1`,
 `EMAIL_SES_CONFIGURATION_SET=fermplot-beta`), rehearse a logical restore per
-[`deploy-production.md#backups-and-restore`](../../docs/ops/deploy-production.md#backups-and-restore),
+[`deploy-production.md#backups-and-restore`](../../docs/ops/deploy-production.md#backups-and-restore)
+(on a fresh host, start only `db` and create the `fermplot_app` role first so plain-dump
+`GRANT` statements succeed, matching `scripts/ops/pg-restore-rehearsal.sh`),
 copy quiesced storage/data/corpus/data-generation (excluding `mail.jwt`, `.identity.*`,
 and live `pgdata`), run `deploy.sh`, enable `fermplot-check.timer`, and test
 `sudo fermplot-identity backup --suffix <unique>` (verifying `gce-check/` upload,

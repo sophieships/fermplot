@@ -40,6 +40,7 @@ curl -s -H 'X-Dev-Persona: developer' http://localhost:8100/api/auth/me
 curl -s -H 'X-Dev-Persona: developer' -H "X-Workspace-ID: $WS" http://localhost:8100/api/runs
 # Upload without browser (rate-limited to 5/min; synthetic_data_01 is pre-seeded):
 curl -s -H 'X-Dev-Persona: developer' -H "X-Workspace-ID: $WS" \
+  -H "Idempotency-Key: $(uuidgen)" \
   -F file=@backend/sample-data/synthetic_data_02.csv http://localhost:8100/api/upload
 ```
 
