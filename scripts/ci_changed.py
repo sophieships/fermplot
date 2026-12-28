@@ -136,6 +136,8 @@ SUPPORT_PROOF_INPUTS = (
     "backend/app/services/balance/evaluator/closure.py",
     "backend/app/services/balance/evaluator/projection.py",
     "backend/tests/test_reactor_stoichiometric_closure.py",
+    SCIENTIFIC_SPECIFICATIONS,
+    "docs/statistical-methods.md",
     *DEPENDENCY_FILES,
 )
 

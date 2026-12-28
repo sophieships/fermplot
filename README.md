@@ -108,7 +108,7 @@ The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/doc
   response. The model estimates the effect of each factor against its reference level.
   When the design cannot support an answer, the view gives a named refusal and no number.
   Examples include no residual degrees of freedom, a rank-deficient design and undeclared replicates
-  ([scientific methods](docs/scientific-methods.md#experiment-effects-and-design-planning)).
+  ([statistical methods](docs/statistical-methods.md)).
 - **Save a result.** A saved result is a fixed snapshot of its definition and evidence. A
   refresh saves new evidence beside the old one.
 - **Arrange a board.** A board holds saved results and written notes. Each note pins the
@@ -159,8 +159,11 @@ words. The main rules:
   any other move.
 - The database enforces same-workspace links. The application code also checks them.
 
-[`docs/contracts/`](docs/contracts/) holds the detailed rules, and
-[`GLOSSARY.md`](GLOSSARY.md) defines the domain terms.
+[`docs/scientific-methods.md`](docs/scientific-methods.md) and
+[`docs/statistical-methods.md`](docs/statistical-methods.md) cover equations and
+literature citations, [`docs/contracts/`](docs/contracts/) holds the machine-checked
+route/scope/OpenAPI/MCP manifests and fixtures, and [`GLOSSARY.md`](GLOSSARY.md) defines
+the domain terms.
 
 ### Testing
 

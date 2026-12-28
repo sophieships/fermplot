@@ -725,6 +725,12 @@ def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, u
 def test_constrained_search_finds_the_negative_optimum_on_an_interior_tie(
     prepared_studies, offset, upper, setting, estimate
 ):
+    """Match R predict.lm(interval = "prediction", level = 0.9) on 5 - x^2 +- 1.
+
+    One-sided 95% upper bounds are 8.076145 at +-1 and 9.076145 at 0; upper limit 8.5 ties
+    at +-0.58352317 (tie rule picks negative), shifting to -0.58383424 at offset 2^40, and
+    upper limit 8.0761 passes near -0.99068709.
+    """
     fit, _, _ = _quadratic_limit(prepared_studies, offset, upper)
     [candidate] = fit.candidates
     [limit] = candidate.limits

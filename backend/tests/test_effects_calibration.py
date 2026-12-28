@@ -191,6 +191,13 @@ def selected(starts):
 
 
 def test_enforcing_both_limits_moves_the_continuous_choice(selected):
+    """Verify constrained Box-Behnken optimum against an independent R KKT check.
+
+    At start 0 with both bounds active (primary lower > -1.5, secondary upper < 2),
+    solving the zero-slack and zero-gradient KKT system by Newton iteration from
+    (0.7, -0.5, -0.8, 1, 1) gives positive weights 1.461541 and 1.441228 and
+    coordinates (0.712682956, -0.500086953, -0.781449083), compared within 1e-6.
+    """
     _, free = _select(training(0), replace(PLAN, constrain_candidates=False))
     assert not free.accepted and free.secondary.one_sided[1] > 2
     assert selected.accepted and selected.setting != free.setting

@@ -52,8 +52,10 @@ outcome = receipt.verify(expected_digest, digest=ledger_digest)
 
 Compare the outcome explicitly. All three strings are truthy. `agreed` and
 `boundary_rounding_ambiguous` both require a matching binary64 report. Only the
-latter disagrees with the exact publication decision. A failed check returns
-`mismatch` (see [`docs/scientific-methods.md`](../../docs/scientific-methods.md#elemental-and-mass-closures)).
+latter disagrees with the exact publication decision (`20 · consumed ≥ in` vs binary64
+`0.05 · in` after rounding each species net and the positive/negative sums under
+IEEE 754-2019 ties-to-even). A failed check — including a deficit error above
+`2⁻⁵⁰ · (consumed + formed)` or a mismatched binary64 report — returns `mismatch`.
 
 The backend hashes `{"profile": "artifact-canonical-json-1", "method": "closure:v1",
 "ledger": ledger.model_dump()}` with `ARTIFACT_V1`. This binds the manifest root,

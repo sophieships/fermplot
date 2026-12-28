@@ -115,10 +115,10 @@ in the same commit that removes sites.
 
 ## Core invariants
 
-Read `docs/architecture.md`, `docs/scientific-methods.md`, the relevant source modules, and
-any machine-checked manifests under `docs/contracts/` before modifying scientific
-calculations, quality rules, curation, comparison, or workspace ownership. Keep
-`docs/scientific-methods.md` and JSON manifests updated when behavior changes.
+Read `docs/architecture.md`, `docs/scientific-methods.md`, `docs/statistical-methods.md`,
+the relevant source modules, and any machine-checked manifests under `docs/contracts/`
+before modifying scientific calculations, quality rules, curation, comparison, or workspace
+ownership. Keep the methods docs and JSON manifests updated when behavior changes.
 
 - **Workspace boundary:** Workspaces own private product data; metrics, units, organisms,
   species, roles, and settings are global. `X-Workspace-ID` is the sole workspace selector;
@@ -137,8 +137,8 @@ calculations, quality rules, curation, comparison, or workspace ownership. Keep
   whenever a release cannot read data written by the previous release; bumping it causes
   `scripts/ops/deploy.sh` to refuse an in-place deploy so alpha runs a slot rebuild instead.
 - **Scientific reproducibility:** Cite the published method or standard in
-  `docs/scientific-methods.md` for any new or changed calculation and add `@pytest.mark.reference`
-  test cases covering edge conventions.
+  `docs/scientific-methods.md` or `docs/statistical-methods.md` for any new or changed
+  calculation and add `@pytest.mark.reference` test cases covering edge conventions.
   When a scientific regression baseline changes, bump the corresponding version constant so
   stored results become stale: `EVALUATOR_VERSION` (`services/scientific_methods.py`),
   `BALANCE_METHODS` versions (`services/balance/evaluator/methods.py`), `RESOLVER_VERSION`

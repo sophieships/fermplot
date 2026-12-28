@@ -124,7 +124,8 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
         ("backend/app/services/boards.py", False),
         ("backend/app/schemas/experiments.py", True),
         ("backend/tests/test_reactor_balance.py", False),
-        ("docs/scientific-methods.md", False),
+        ("docs/scientific-methods.md", True),
+        ("docs/architecture.md", False),
         ("frontend/src/router.tsx", False),
     ],
 )

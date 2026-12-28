@@ -1,8 +1,9 @@
 # fermPlot architecture
 
 How fermPlot's backend, worker, PostgreSQL database, and browser client connect. Domain
-terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); published scientific equations and
-literature citations live in [`docs/scientific-methods.md`](scientific-methods.md).
+terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); published scientific and
+statistical methods live in [`docs/scientific-methods.md`](scientific-methods.md) and
+[`docs/statistical-methods.md`](statistical-methods.md).
 Machine-checked route, scope, field-ownership, OpenAPI, and MCP tool manifests live under
 `docs/contracts/`.
 
@@ -171,7 +172,8 @@ materialization, and source-profile matching) runs in the worker process from th
   preparation), `evaluator` (methods and projection), `run_facts` (declarations and
   reactor-record assembly), and `kernel` (pure unsteady-state balance, closure, and gas
   math), enforced by import-linter contracts.
-- **Methods and citations:** [`docs/scientific-methods.md`](scientific-methods.md).
+- **Methods and citations:** [`docs/scientific-methods.md`](scientific-methods.md) and
+  [`docs/statistical-methods.md`](statistical-methods.md).
 
 ## Frontend client
 

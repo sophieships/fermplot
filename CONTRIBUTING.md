@@ -77,9 +77,12 @@ and agree the design in it before you write the code.
 - **Exceptions.** Catch one only where the code recovers from it or translates it for
   the caller.
 - **TypeScript.** No `any`. API response types come from the generated OpenAPI types.
-- **Rules the code keeps.** [docs/contracts/](docs/contracts/) states them. Read the
-  contract for the area you change. Change the contract in the same pull request that
-  changes the behavior.
+- **Rules the code keeps.** Read [`docs/architecture.md`](docs/architecture.md),
+  [`docs/scientific-methods.md`](docs/scientific-methods.md),
+  [`docs/statistical-methods.md`](docs/statistical-methods.md), the relevant source
+  modules, and any machine-checked manifests under [`docs/contracts/`](docs/contracts/)
+  before changing behavior, and update the methods docs or JSON manifests in the same pull
+  request.
 - **Schema changes.** Add a new Alembic revision. Never edit a merged revision or the
   baseline.
 - **Public text.** Commits, titles, bodies and files are public. Put no local file

@@ -1,8 +1,7 @@
 """Unavailable source observations break plot continuity (#1288).
 
-`docs/contracts/run-data.md`, "Unavailable observations". The CSV
-producer refuses non-finite tokens, so a stand-in producer turns the CSV value -1 into
-the record a source with NaN tokens emits.
+The CSV producer refuses non-finite tokens, so a stand-in producer turns the CSV value -1
+into the record a source with NaN tokens emits.
 """
 
 from __future__ import annotations
