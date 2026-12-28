@@ -1,16 +1,22 @@
 import { expect, it } from 'vitest';
 import { controlledYSpan, expandedYDomain } from '../controlled-y-span';
-import { buildMetricPanelOption } from '../metric-panel-option';
-import { metricPanelInput } from './fixtures/metric-panel-svg';
+import { buildMetricPanelOption, type MetricPanelInput } from '../metric-panel-option';
+import { TEST_CHART_THEME } from './fixtures/chart-theme';
 
 function panelAxis(metricName: string, unit: string, values: readonly number[]) {
-  const option = buildMetricPanelOption(
-    metricPanelInput({
-      metricName,
-      unit,
-      points: values.map((value, index) => [index, value]),
-    })
-  );
+  const input: MetricPanelInput = {
+    metricName,
+    unit,
+    points: values.map((value, index) => [index, value]),
+    flaggedPoints: [],
+    events: [],
+    productionBand: null,
+    xDomain: [0, values.length - 1],
+    xMode: 'relative',
+    clockOriginMs: null,
+    theme: TEST_CHART_THEME,
+  };
+  const option = buildMetricPanelOption(input);
   return option.yAxis as { min: number; max: number };
 }
 

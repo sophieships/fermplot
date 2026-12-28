@@ -5,14 +5,36 @@ import { describe, expect, it, vi } from 'vitest';
 import '../run-time-series-chart';
 import type { DataZoomEvent } from '../chart-window';
 import { EChart } from '../echart';
-import { buildMetricPanelOption } from '../metric-panel-option';
+import { buildMetricPanelOption, type MetricPanelInput } from '../metric-panel-option';
 import { buildRunTimeSeriesOption } from '../run-time-series-option';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME } from './fixtures/chart-theme';
-import { twoRunTiterChart } from './fixtures/metric-panel-chart';
 import { singleUnitRun } from './fixtures/synthetic-runs';
 
 echarts.use([SVGRenderer]);
+
+const twoRunPanel: MetricPanelInput = {
+  metricName: 'Titer',
+  unit: 'g/L',
+  flaggedPoints: [],
+  events: [],
+  productionBand: null,
+  xDomain: [0, 48],
+  xMode: 'relative',
+  clockOriginMs: null,
+  theme: TEST_CHART_THEME,
+  series: ['Run A', 'Run B'].map((name, slot) => ({
+    key: name,
+    name,
+    slot,
+    points: [
+      [0, slot + 1],
+      [12, slot + 2],
+    ],
+    gapSpans: [],
+    flaggedPoints: [],
+  })),
+};
 
 function wheel(modifiers: Pick<WheelEventInit, 'shiftKey' | 'ctrlKey'> = {}) {
   // happy-dom omits the mouse fields and makes cancelBubble read-only, which breaks zrender.
@@ -39,7 +61,7 @@ describe.each([
   },
   {
     chart: 'multi-run panel',
-    option: buildMetricPanelOption({ ...twoRunTiterChart(), theme: TEST_CHART_THEME }),
+    option: buildMetricPanelOption(twoRunPanel),
   },
 ])('$chart', ({ option }) => {
   it.each([
