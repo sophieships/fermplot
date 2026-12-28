@@ -6,9 +6,8 @@ from importlib import import_module
 from pathlib import Path
 from shutil import copy2, copytree, ignore_patterns
 from tempfile import TemporaryDirectory
+from types import ModuleType
 
-uv_build = import_module("uv_build")
-build_editable = uv_build.build_editable
 _CORE = (
     "assay_reader_options",
     "assay_rows",
@@ -26,6 +25,10 @@ _CORE = (
     "vi_cell_xr",
     "withdrawal_kinds",
 )
+
+
+def _uv_build() -> ModuleType:
+    return import_module("uv_build")
 
 
 @contextmanager
@@ -63,7 +66,7 @@ def _sources() -> Iterator[None]:
 
 def build_sdist(sdist_directory: str, config_settings: Mapping[str, object] | None = None) -> str:
     with _sources():
-        return uv_build.build_sdist(sdist_directory, config_settings)
+        return _uv_build().build_sdist(sdist_directory, config_settings)
 
 
 def build_wheel(
@@ -72,4 +75,12 @@ def build_wheel(
     metadata_directory: str | None = None,
 ) -> str:
     with _sources():
-        return uv_build.build_wheel(wheel_directory, config_settings, metadata_directory)
+        return _uv_build().build_wheel(wheel_directory, config_settings, metadata_directory)
+
+
+def build_editable(
+    wheel_directory: str,
+    config_settings: Mapping[str, object] | None = None,
+    metadata_directory: str | None = None,
+) -> str:
+    return _uv_build().build_editable(wheel_directory, config_settings, metadata_directory)
