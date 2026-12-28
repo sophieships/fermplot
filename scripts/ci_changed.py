@@ -16,7 +16,7 @@ from urllib.parse import unquote
 from backend_import_graph import module_name, source_closure
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth", "support_proof")
+LANE_NAMES = ("backend", "frontend", "docstyle", "synth", "support_proof")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
 OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -207,7 +207,6 @@ class LaneSelection:
     backend: bool = False
     frontend: bool = False
     docstyle: bool = False
-    docs_models: bool = False
     synth: bool = False
     support_proof: bool = False
     docs_prose: bool = False
@@ -219,7 +218,6 @@ class LaneSelection:
             backend=True,
             frontend=True,
             docstyle=True,
-            docs_models=True,
             synth=True,
             support_proof=True,
             docs_prose=True,
@@ -245,8 +243,6 @@ class LaneSelection:
             targets.append("test-synth")
         if self.docstyle:
             targets.append("ci-backend-docstyle")
-        if self.docs_models:
-            targets.append("ci-backend-docs-validate")
         if self.frontend:
             targets.append("ci-frontend")
         if self.backend:
@@ -311,8 +307,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
                 )
             ):
                 lanes.enable("backend")
-        elif path.startswith("backend/app/models/"):
-            lanes.enable("backend", "docstyle", "docs_models")
         elif path.startswith((
             "backend/app/", "backend/alembic/", "backend/tests/", "backend/scripts/"
         )) or path in {"backend/pyproject.toml", "backend/ruff-clock.toml", "backend/ruff-engines.toml"}:

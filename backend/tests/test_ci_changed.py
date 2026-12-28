@@ -42,7 +42,7 @@ def test_database_change_selects_backend_and_style_lanes():
     "path",
     [
         "backend/tests/test_runs_api.py",
-        "backend/scripts/validate_model_docstrings.py",
+        "backend/scripts/gf07.py",
         "backend/alembic/env.py",
         "backend/alembic/versions/0019_scientific_catalog_epoch.py",
         "backend/ruff-clock.toml",
@@ -393,31 +393,19 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git
     [
         (
             "frontend/vitest.config.ts",
-            (
-                "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false\n"
-                "support_proof=false"
-            ),
+            "backend=false\nfrontend=true\ndocstyle=false\nsynth=false\nsupport_proof=false",
         ),
         (
             "verification/support/Joint.lean",
-            (
-                "backend=false\nfrontend=false\ndocstyle=false\ndocs_models=false\nsynth=false\n"
-                "support_proof=true"
-            ),
+            "backend=false\nfrontend=false\ndocstyle=false\nsynth=false\nsupport_proof=true",
         ),
         (
             "backend/app/db/test_database.py",
-            (
-                "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false\nsynth=false\n"
-                "support_proof=false"
-            ),
+            "backend=true\nfrontend=false\ndocstyle=true\nsynth=false\nsupport_proof=false",
         ),
         (
             "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-            (
-                "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false\n"
-                "support_proof=false"
-            ),
+            "backend=true\nfrontend=true\ndocstyle=false\nsynth=false\nsupport_proof=false",
         ),
     ],
     ids=["frontend-only", "support-proof", "backend-only", "shared-test-input"],
@@ -515,8 +503,7 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
     )
 
     assert (
-        result.stdout.strip()
-        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true\n"
+        result.stdout.strip() == "backend=true\nfrontend=true\ndocstyle=true\nsynth=true\n"
         "support_proof=true\ngolden_openapi=false"
     )
     assert mode.stdout.strip() == "mode=full"

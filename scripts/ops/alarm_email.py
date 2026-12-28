@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 STUCK_STATES_DOC = "docs/ops/stuck-states.md"
 DEPLOY_DOC = "docs/ops/deploy-production.md"
-LOGS_DOC = "docs/ops/logs.md"
+LOGS_DOC = "docs/ops/deploy-production.md#logs"
 REPORT_COMMAND = (
     "docker compose --env-file .env.prod -f docker-compose.base.yml "
     "-f docker-compose.prod.yml exec worker python -m app.db.stuck_states"
@@ -119,7 +119,7 @@ MESSAGES = {
                 ),
                 (
                     "Never run docker system prune --volumes. "
-                    f"Runbook: {DEPLOY_DOC}, section (k), 'Image space'."
+                    f"Runbook: {DEPLOY_DOC}#image-space."
                 ),
                 "You will get another email when 3 GB or more is free.",
             ],
@@ -204,7 +204,7 @@ MESSAGES = {
                     "sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh "
                     "--suffix manual-$(date -u +%H%M)"
                 ),
-                f"Runbook: {DEPLOY_DOC}, section (i), 'Backups and restore'.",
+                f"Runbook: {DEPLOY_DOC}#backups-and-restore.",
                 "You will get another email when a backup completes.",
             ],
         ),

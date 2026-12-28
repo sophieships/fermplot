@@ -47,11 +47,6 @@ jobs:
       - name: Toolchain
         uses: ./.github/actions/toolchain
 
-      - name: Install Graphviz
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
-
       - name: Backend environment
         run: make backend-env
 

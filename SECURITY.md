@@ -10,8 +10,7 @@
 | Older releases     | :x:                |
 
 A security fix goes to `main`, to the next release and to alpha.fermplot.com. There are
-no release branches, so an older release gets no fix
-([docs/ops/releases.md](docs/ops/releases.md)).
+no release branches, so older releases do not receive backports.
 
 ## Report a vulnerability
 

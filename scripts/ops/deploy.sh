@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Routine deploy on the box (docs/ops/deploy-production.md (g)): pull IMAGE_TAG from
+# Routine deploy on the box (docs/ops/deploy-production.md#routine-deploy): pull IMAGE_TAG from
 # the env file (FERMPLOT_ENV_FILE, default .env.prod) and start it. A release whose data
 # generation differs from the data root's is refused before anything stops
-# (docs/ops/empty-database-bootstrap.md). When the image's Alembic head differs from the
+# (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy). When the image's Alembic head differs from the
 # database's stamp, every writer is stopped first and the migration runs once from a
-# one-off container (docs/ops/scientific-workbench-rollout.md, "Drained maintenance window").
+# one-off container.
 # Before that migration the database is copied, so scripts/ops/undo-migration.sh can put it
 # back. A rerun after a failure at any step resumes from the database's stamp.
 # `deploy.sh --image-generation` pulls and prints the release's generation, changing nothing.
@@ -394,7 +394,7 @@ if [ "$mode" = "--classify" ]; then
 fi
 echo "Image data generation: $release_generation; data root: $data_generation"
 if [ "$release_generation" != "$data_generation" ]; then
-    echo "Refusing to deploy: the image reads data generation $release_generation and the data root holds generation $data_generation. Rebuild through a slot (docs/ops/empty-database-bootstrap.md); nothing was stopped." >&2
+    echo "Refusing to deploy: the image reads data generation $release_generation and the data root holds generation $data_generation. Rebuild through a slot (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy); nothing was stopped." >&2
     exit 1
 fi
 
