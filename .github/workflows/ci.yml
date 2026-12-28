@@ -56,7 +56,6 @@ jobs:
       backend: ${{ steps.changes.outputs.backend }}
       frontend: ${{ steps.changes.outputs.frontend }}
       docstyle: ${{ steps.changes.outputs.docstyle }}
-      docs_models: ${{ steps.changes.outputs.docs_models }}
       synth: ${{ steps.changes.outputs.synth }}
       support_proof: ${{ steps.probe.outputs.probe != 'true' && steps.changes.outputs.support_proof }}
       golden_openapi: ${{ steps.changes.outputs.golden_openapi }}
@@ -229,10 +228,8 @@ jobs:
   backend:
     name: Backend (unit, security, docs)
     needs: detect-changes
-    # Every docs lane in scripts/ci_changed.py also enables `backend`, so gating on
-    # backend alone covers docstyle and docs_models. Those lanes and the main-only Sphinx
-    # build run as conditional steps below, so 10-40 seconds of work does not pay for its
-    # own checkout, uv install and billed minute.
+    # Every backend style lane in scripts/ci_changed.py also enables `backend`, so gating on
+    # backend alone covers docstyle as conditional steps below.
     if: >-
       needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true' &&
       needs.detect-changes.outputs.probe != 'true'
@@ -241,8 +238,6 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    # UV_NO_SYNC: an implicit `uv run` sync includes the dev group, whose docs deps
-    # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
       PYTEST_MARKERS: not integration and not performance and not synth
@@ -312,37 +307,6 @@ jobs:
       - name: Committed merge-conflict markers
         working-directory: .
         run: scripts/check-conflict-markers.sh
-
-      # --- Sphinx documentation (main only) -----------------------------------------
-      - name: Install Graphviz
-        if: github.event_name != 'pull_request'
-        run: &install-graphviz |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
-
-      - name: Install docs dependencies
-        if: github.event_name != 'pull_request'
-        run: uv sync --locked --no-dev --group test --group docs
-
-      - name: Generate ER diagram
-        if: github.event_name != 'pull_request'
-        run: |
-          cd docs/sphinx
-          uv run --project ../.. python generate_diagram.py
-
-      - name: Build HTML documentation
-        if: github.event_name != 'pull_request'
-        run: |
-          cd docs/sphinx
-          uv run --project ../.. make html
-
-      - name: Verify critical documentation files
-        if: github.event_name != 'pull_request'
-        run: |
-          test -f docs/sphinx/_build/html/index.html
-          test -f docs/sphinx/_build/html/database/models.html
-          test -f docs/sphinx/_build/html/database/index.html
-          test -f docs/sphinx/_build/html/_static/schema-diagram.svg
 
       # A wait step always runs, so a failing test cannot hide a vulnerable dependency.
       - name: Wait for the backend dependency audit
@@ -691,9 +655,6 @@ jobs:
         uses: ./.github/actions/toolchain
         with:
           bun: "true"
-
-      - name: Install Graphviz development headers for the docs dependency group
-        run: *install-graphviz
 
       - *relax-postgres-durability
 

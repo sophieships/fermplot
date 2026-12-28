@@ -98,7 +98,7 @@ consumed, and ratios of concentration differences are not yields.
   [Helsel, *Statistics for Censored Environmental Data*][helsel-2012] and
   [ICH M10][ich-m10]. Joint strict positivity of rate and full-window consumption uses
   fractional-knapsack optimization (Cormen et al., *Introduction to Algorithms*, 3rd ed.,
-  §16.2) verified by Lean certificates in [`verification/support/JOINT.md`](../verification/support/JOINT.md).
+  §16.2) verified by Lean certificates in [`verification/support/Joint.lean`](../verification/support/Joint.lean).
 - **Scope exclusions:** stripped volatile products, CO exchange, continuous/perfusion
   liquid effluent, and propagation of measurement uncertainty through balance formulas.
 

@@ -249,7 +249,6 @@ def gate_plan(
         "lint-review-rules",
         "ci-scientific-versions",
         "ci-backend-docstyle",
-        "ci-backend-docs-validate",
     ]
     notes: list[str] = []
     if any(path.startswith(DEPENDENCY_FILES) for path in paths):

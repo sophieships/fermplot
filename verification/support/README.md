@@ -10,9 +10,9 @@ Set `BACKEND` and `PYTHON` separately to check another backend tree.
   private and unused theorems. Only `propext`, `Classical.choice` and `Quot.sound`
   are allowed as axiom dependencies.
 - `make replay` calls production code and checks its decisions against exact records.
-  The [joint sign check](JOINT.md) compares the balance evaluator's search for two
+  The [joint sign check](Joint.lean) compares the balance evaluator's search for two
   positive quantities with certificates constructed from the corners of the same box.
-  The [single-run deletion check](DELETION.md) compares the planner's worst loss with
+  The [single-run deletion check](Deletion.lean) compares the planner's worst loss with
   exact rational deletions and direct numerical refits.
   The [closure check](Closure.lean) replays the primary elemental balance.
 

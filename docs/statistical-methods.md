@@ -64,7 +64,7 @@ tests.
   designs. Efficiency bounds and single-run deletion updates follow
   [Kiefer and Wolfowitz (1960)][kiefer], [Elfving (1952)][elfving],
   [Cook and Wong (1994)][cook], and [Sherman–Morrison][sherman] (verified in
-  [`verification/support/DELETION.md`](../verification/support/DELETION.md)).
+  [`verification/support/Deletion.lean`](../verification/support/Deletion.lean)).
 - **Run-count sizing and power:** follow [Browne (1995)][browne],
   [NIST chi-square variance pivot][nist-eda358], [NIST replicated designs][nist-pmd446],
   [Beal (SAS/STAT power)][sas-beal], and [Schuirmann and Phillips][sas-sp].

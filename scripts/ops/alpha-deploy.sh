@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Routine alpha deploy, run on the Mac (docs/ops/deploy-production.md (g)):
+# Routine alpha deploy, run on the Mac (docs/ops/deploy-production.md#routine-deploy):
 #   alpha-deploy.sh [--allow-migration] <image-tag>
 #   alpha-deploy.sh --undo --allow-migration <image-tag>
 # It refuses a release that is not code-only before the stack on the box changes, syncs
@@ -31,7 +31,7 @@ keep_tools=""
 LOCK_REFUSED=73
 STILL_RUNNING=75
 STALE_PLAN=3
-REACTIVATE='the active pilot plan is behind the catalogue, so refresh jobs and previews refuse. Register and activate the plan again with the steps in docs/ops/empty-database-bootstrap.md, "Pilot plan and rate results", run on the live stack (docs/ops/alpha-release.md, "Stale pilot plan").'
+REACTIVATE='the active pilot plan is behind the catalogue, so refresh jobs and previews refuse. Register and activate the plan again on the live stack (docs/ops/scientific-readiness.md#pilot-plan-reactivation).'
 NGINX_FILES=(
     docker/nginx/nginx.conf.template
     docker/nginx/entrypoint.sh
@@ -180,7 +180,7 @@ release() {
     fi
     run_detached "$4" "${5:-}" "$TOOLS/deploy.sh --apply-release $TOOLS/release.tar $3 $restart" || return $?
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- docker/nginx/app-vhost.example.conf; then
-        echo "alpha-deploy: docker/nginx/app-vhost.example.conf differs; reinstall the host vhost (docs/ops/deploy-production.md (f))" >&2
+        echo "alpha-deploy: docker/nginx/app-vhost.example.conf differs; reinstall the host vhost (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy)" >&2
     fi
 }
 
@@ -338,10 +338,10 @@ case "$kind" in
         [ -n "$allow_migration" ] || refuse "$tag carries a migration, which needs Sophie's go. Run again with --allow-migration when she gave it."
         ;;
     rebuild)
-        refuse "$tag reads another data generation, so it goes through a slot rebuild (docs/ops/empty-database-bootstrap.md)."
+        refuse "$tag reads another data generation, so it goes through a slot rebuild (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy)."
         ;;
     behind)
-        refuse "$tag does not know the revision the database is at: the database was migrated by a later release. Undo that migration first (docs/ops/alpha-release.md)."
+        refuse "$tag does not know the revision the database is at: the database was migrated by a later release. Undo that migration first (docs/ops/deploy-production.md#rollback)."
         ;;
     *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
 esac

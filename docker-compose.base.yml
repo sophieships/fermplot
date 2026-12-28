@@ -108,7 +108,7 @@ volumes:
     driver: local
   # The storage parent, not `uploads`: the retained-file exclusion locks are created
   # beside `uploads`, so a service mounting only `uploads` gets its own private locks
-  # and cannot exclude the others (docs/ops/retained-storage.md).
+  # and cannot exclude the others.
   fermplot_storage:
     driver: local
   fermplot_pgdata:
