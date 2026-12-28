@@ -4,7 +4,9 @@ Storage layers, quality rules, scientist curations, point overrides, atomic gene
 
 ## Stored layers and channel rows
 
-Time-series ingestion writes `measurements_raw`, `measurements_normalized`, and chunked curated `measurement_channels` rows (about 100,000 points per chunk; chunk splits keep readings from the same source row together). Readings whose unit state is `explicit_unresolved` or `incompatible` are marked `suspect` in normalization and omitted from curated channel rows. Plots, exports, comparisons, quality review (`GET /api/data/normalized`), and response jobs read channel rows combined with active point overrides.
+Time-series ingestion writes `measurements_raw`, `measurements_normalized`, per-row curated `measurements`, and chunked curated `measurement_channels` rows (about 100,000 points per chunk; chunk splits keep readings from the same source row together). Readings whose unit state is `explicit_unresolved` or `incompatible` are marked `suspect` in normalization and omitted from curated channel rows. Plots, exports, comparisons, quality review (`GET /api/data/normalized`), and response jobs read channel rows combined with active point overrides.
+
+Channel rows stay inside PostgreSQL rather than external Parquet files so transactions, backups, and workspace foreign keys cover them. Reads select channel chunks by run and time window rather than cross-run time ranges where TimescaleDB optimizes. Plot reduction runs in Python rather than unnesting full series inside PostgreSQL.
 
 Each channel row pins its `metric_mapping_id`; database checks forbid deleting a mapping still referenced by a channel row.
 
@@ -17,13 +19,15 @@ Quality is a closed vocabulary (`good`, `suspect`, `bad`) enforced by database C
 Scientist curations (`curation_actions`) execute on `run_scoped_command` with required `Idempotency-Key` and increment `runs.data_revision` (except deviation notes).
 
 - **Stable correction identity:** point curations address readings by source cell `(data_source_id, column_name, row_index)`, independent of ingestion generation so overrides survive reprocessing.
-- **Point overrides:** point curations (`mark_invalid`, `mark_suspect`, `restore_quality`, `edit_value`) never mutate channel rows. They write `measurement_point_overrides` rows (same-workspace lineage enforced by FK). Readers apply `applied` overrides in `(created_at, id)` order; each non-null field supersedes earlier overrides.
+- **Point overrides:** point curations (`mark_invalid`, `mark_suspect`, `restore_quality`, `edit_value`) never mutate channel rows. They write `measurement_point_overrides` rows (same-workspace lineage enforced by FK). Separating overrides from channel rows preserves ingestion provenance across reprocessing. Readers apply `applied` overrides in `(created_at, id)` order; each non-null field supersedes earlier overrides.
 - **Value edit guard:** `edit_value` requires the `measurement_type_id` and `unit` seen in quality review and verifies them under the source lock so a concurrent metric remap cannot misapply a numeric edit.
 - **Reversal:** `POST /api/curation/actions/{action_id}/reverse` moves an `applied` curation to `reversed` (the only permitted status transition; `reversed` and `failed` are terminal), links `reversed_by_action_id`, and writes an audit row. Reversals cannot be reversed.
 - **Metric remap:** `remap_metric` updates the channel mapping to `manual` + confirmed and triggers source reprocessing without writing point overrides. Reverse applied remaps on the same source column newest first. A reversal returns `409 curation_remap_superseded` if a newer remap still applies or the column's metric, unit, unit resolution, or unit origin differs from the recorded result. Both the API and worker lock the action before the mapping. If the worker finds a conflict after queueing, the job ends with `curation_remap_superseded` without reprocessing or retrying.
 - **Samples and assay results:** scientist/admin corrections (`POST /api/samples/{id}/corrections`, `POST /api/assay-results/{id}/corrections`) require a reason, preserve history, and increment `runs.data_revision`.
 
 ## Atomic generation replacement and replay
+
+Tables hold only the current generation rather than keeping older generations or event-sourcing bulk loads. Retaining older generations would force every reader to filter for the current generation, and event-sourcing millions of bulk-loaded readings would slow reads while bypassing direct database constraints.
 
 An ingestion worker job transforms a source's retained file into one generation:
 

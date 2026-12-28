@@ -34,14 +34,6 @@ NOT_CHECKED = (
 MAX_SENTENCE_WORDS = 35
 MAX_STEP_WORDS = 25
 MAX_PARAGRAPH_SENTENCES = 6
-MAX_ADR_WORDS = 700
-ADR_HEADINGS = [
-    "Problem",
-    "Decision",
-    "Rejected options",
-    "What would show it wrong",
-    "Cost to reverse",
-]
 
 SLOP_WORDS = (
     r"leveraged|leveraging|leverage\s+(?:our|this|these|existing)\b|"
@@ -96,9 +88,6 @@ SENTENCE_END = re.compile(
     r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)"
 )
 WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
-_SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
-_RULE_TARGET = rf"`[\w./-]+`(?:, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?)?"
-ADR_RULE = re.compile(rf"Rule: {_RULE_TARGET}(?:,? and {_RULE_TARGET})?\.")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
@@ -277,9 +266,9 @@ def _plain(block: str) -> str:
     """Remove markup, code spans, and inline citations so checks inspect prose only."""
     block = re.sub(r"`[^`]*`", "CODE", block)
     block = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", block)
-    block = re.sub(r"\((?:CODE|ADR-\d+|same evidence)[^()]*\)", "", block)
+    block = re.sub(r"\(CODE[^()]*\)", "", block)
     block = LIST_MARKER.sub("", block)
-    block = re.sub(r"^(?:Rule|Reason): .*$", "", block)
+    block = re.sub(r"^Rule: .*$", "", block)
     return re.sub(r"[*_]{1,2}", "", block)
 
 
@@ -365,33 +354,11 @@ def _prose_faults(text: str, *, check_modals: bool) -> list[tuple[int, str]]:
     return faults
 
 
-def _adr_faults(text: str) -> list[tuple[int, str]]:
-    faults: list[tuple[int, str]] = []
-    lines = text.splitlines()
-    if not lines or not re.match(r"# ADR-\d{4}: \S", lines[0]):
-        faults.append((1, "title is not '# ADR-NNNN: <the decision as one sentence>'"))
-    headings = [line[3:] for line in lines if line.startswith("## ")]
-    if headings != ADR_HEADINGS:
-        faults.append((1, f"sections are {headings}, expected {ADR_HEADINGS}"))
-    decision = re.search(r"^## Decision\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
-    if decision is None or not any(
-        ADR_RULE.fullmatch(block) for _, block, _ in _blocks(decision[1])[1:]
-    ):
-        faults.append((1, "no 'Rule: `<path>`...' pointer after the decision"))
-    count = len(text.split())
-    if count > MAX_ADR_WORDS:
-        faults.append((1, f"{count} words, limit {MAX_ADR_WORDS}"))
-    return faults
-
-
 def check(name: str, text: str) -> list[tuple[int, str]]:
     """Return the faults of one document as (line, message)."""
     path = PurePosixPath(name)
     check_modals = path == PurePosixPath("SECURITY.md") or path.is_relative_to("docs/contracts")
-    faults = _prose_faults(text, check_modals=check_modals)
-    if re.fullmatch(r"\d{4}-.*\.md", path.name) and path.parent.name == "adr":
-        faults += _adr_faults(text)
-    return sorted(faults)
+    return sorted(_prose_faults(text, check_modals=check_modals))
 
 
 def _git(root: Path, *args: str) -> str | None:

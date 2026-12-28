@@ -59,7 +59,7 @@ def test_changed_lane_targets_resolve_in_the_gate():
             "--format",
             "targets",
         ],
-        input="backend/app/db/test_database.py\nfrontend/x.tsx\ndocs/adr/0042-one-vessel.md\n",
+        input="backend/app/db/test_database.py\nfrontend/x.tsx\ndocs/architecture.md\n",
         capture_output=True,
         check=True,
         text=True,

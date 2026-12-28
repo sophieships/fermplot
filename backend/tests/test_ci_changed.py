@@ -209,7 +209,7 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
 @pytest.mark.parametrize(
     "path",
     [
-        "docs/adr/0042-one-vessel.md",
+        "docs/architecture.md",
         "docs/contracts/run-data.md",
         "docs/contracts/fixtures/value-fidelity/README.md",
         "docs/verification-commands.md",

@@ -16,7 +16,7 @@ class RunStatus(StrEnum):
 
 
 class RunStatusActor(StrEnum):
-    """Who may move a run's status (ADR-0006, "Allowed moves")."""
+    """Who may move a run's status in ``RUN_STATUS``."""
 
     COMMAND = "command"
     PUBLICATION = "publication"

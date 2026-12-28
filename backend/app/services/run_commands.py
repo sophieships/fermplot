@@ -121,8 +121,8 @@ def update_run(
     Archiving is its own command, so no status here can archive.
 
     Raises:
-        MoveRefused: The status is a move ADR-0006 does not give a command, or a restore
-            to ``completed`` of a run with no curated generation.
+        MoveRefused: The status move is not allowed for commands in ``RUN_STATUS``, or a
+            restore to ``completed`` of a run with no stored channel or assay result.
         Refusal: The organism is unknown or inactive, or the strain has no organism.
     """
     run = locked_run(db, context, run_id)

@@ -51,7 +51,8 @@ only shrinks.
   different canonical path, precondition or validated body is `409 idempotency_key_mismatch`.
 - **Authority.** Admission resolves the caller's credential, workspace and effective
   role. The runner uses that role, including any delegated ceiling. Changes to the
-  caller's access take effect at the next admission. A capability gate applies unless
+  caller's access take effect at the next admission because workspaces are teams within
+  one organization, so an admitted request can finish. A capability gate applies unless
   the operation is in `UNGATED_OPERATIONS`.
 - **Authority in workers.** Workers check current authority with plain reads before
   preparing or publishing work admitted by an earlier request.
@@ -65,8 +66,7 @@ only shrinks.
   receipts. A workspace reset deletes the rest. The same key then runs the handler
   again because the original target is gone.
 
-ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why. `GLOSSARY.md`
-defines command, receipt and data revision.
+`GLOSSARY.md` defines command, receipt and data revision.
 
 ## System response refresh
 
@@ -83,5 +83,3 @@ Platform and credential writes use `run_global_command` in `services/global_comm
 Platform routes supply admitted platform-admin authority. Credential handlers verify any
 credential or proof the caller supplies. The runner commits the change and any audit rows the
 handler stages in one bounded transaction, with no workspace receipt.
-
-Decision: ADR-0002.

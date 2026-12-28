@@ -6,7 +6,7 @@ Isolation, role permissions, request scoping, and database lineage invariants fo
 
 One fermPlot deployment serves one organization, and its workspaces are teams within that organization. Workspaces own private product data (`Experiment`, `Run`, `Vessel`, `UploadedFile`, `DataSource`, `Measurement`, `MeasurementChannel`, `MeasurementPointOverride`, `Acquisition`, `AcquisitionSourceSegment`, `AnalysisRun`, `CurationAction`, `CurationReplayOutcome`, `Artifact`, `Board`, `ReportPublication`, `CommandReceipt`, `Job`, `CorpusLoad`). Global catalog and platform records (`measurement_types`, `units`, `organisms`, `species`, `roles`, `system_settings`, `analysis_convention_versions`, and identity principals) are shared deployment-wide. `AuditLog` carries a nullable `workspace_id` (`NULL` for platform events and pre-workspace refusals).
 
-fermPlot does not use PostgreSQL row-level security. Isolating untrusted organizations requires separate deployments and databases per customer.
+fermPlot does not use PostgreSQL row-level security or per-organization catalogs and settings. Isolating untrusted organizations requires separate deployments and databases per customer. A shared multi-organization database requires row-level security on each table plus organization-scoped catalogs and settings. Keeping `workspace_id` on directly owned tables preserves that migration path without paying that cost today.
 
 ## Membership and roles
 
@@ -45,3 +45,9 @@ PostgreSQL enforces same-workspace lineage via composite `(id, workspace_id)` fo
 ## Lifecycle and demo reset
 
 Workspace status is `active`, `archived`, or `quarantined`. Ordinary APIs never delete a workspace. Demo reset preserves workspace, identity, membership, platform role, and audit rows while deleting workspace product rows and their retained/uploaded/corpus files under whole-volume exclusion.
+
+## Audit trail
+
+Commands stage append-only `audit_logs` rows with their changes; an accepted command that changes nothing adds no entry, while refused system commands and pre-workspace refusals record refusal entries. The application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its partitions, with no `UPDATE` or `DELETE`.
+
+Audit entries use no in-database hash chain. Chain-head locking serialized concurrent writes (see [audit-contention.md](../performance/audit-contention.md)) without stopping a database-privileged actor from recomputing hashes. Tamper evidence against database administrators requires signed copies outside the database.
