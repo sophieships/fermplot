@@ -95,9 +95,12 @@ The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/doc
 - **Export a run bundle.** One ZIP holds the run's time series, assay results, events,
   phases, source files, curation actions and a manifest with the run's data revision.
 - **Find a growth window.** fermPlot suggests an exponential window on a biomass channel.
-
-Rates and other values that fermPlot calculates today do not correct for feed additions or
-sample withdrawals.
+- **Calculate material balances.** fermPlot accounts for changes in working volume and
+  the feed additions and sample withdrawals you record. It calculates how much of each
+  substance the culture produces or consumes. You can check closure for carbon, nitrogen,
+  electrons and total broth mass
+  ([material balances](docs/contracts/reactor-balance.md) and
+  [closure calculations](docs/contracts/reactor-closure.md)).
 
 ## Experiments, results and reports
 

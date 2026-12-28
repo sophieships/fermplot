@@ -262,8 +262,10 @@ def restrict_delegated_resources[RowT](
     returned, so a query this ceiling does not understand can never widen it.
     """
     grant = principal.delegated
-    if grant is None or grant.resource_mode != "runs":
+    if grant is None or grant.resource_mode == "workspace":
         return query
+    if grant.resource_mode != "runs":
+        raise resource_denied_error()
     entity = workspace_column.class_
     if entity is Run:
         return query.filter(Run.id.in_(grant.run_ids))

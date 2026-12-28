@@ -241,6 +241,16 @@ def test_a_workspace_wide_caller_leaves_a_scoped_query_untouched(grant):
     assert restrict_delegated_resources(query, Run.workspace_id, _principal(grant)) is query
 
 
+def test_an_unknown_resource_mode_denies_even_a_run_query():
+    grant = _grant().model_copy(update={"resource_mode": "unknown"})
+
+    with pytest.raises(HTTPException) as error:
+        restrict_delegated_resources(MagicMock(), Run.workspace_id, _principal(grant))
+
+    assert error.value.status_code == 403
+    assert error.value.detail == {"code": "delegated_resource_denied"}
+
+
 def test_a_fixed_run_credential_narrows_a_run_owned_model_by_lineage():
     run_id, excluded_run_id = uuid4(), uuid4()
     granted_id, excluded_id = uuid4(), uuid4()
