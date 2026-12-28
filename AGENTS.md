@@ -55,7 +55,7 @@ with the source code, follow the source code and fix this file.
   `queue`.
 - An open `main-red` issue (from `.github/workflows/ci-recovery.yml`) or scheduled-workflow
   issue (`CI over budget`, nightly failures) takes top priority; independent PRs still merge.
-- All CI jobs run on GitHub-hosted runners (`docs/verification-commands.md#ci-runner-selection`).
+- All CI jobs run on GitHub-hosted runners.
   Manual workflow checks (`gh workflow run ci.yml --ref <branch>`) run at most twice per
   workflow change, only for workflows outside PR CI, never on `main` or `train/*`, and never for
   workflows that publish, deploy, or write stored data. Never add temporary workflow files.
@@ -124,10 +124,15 @@ the same PR that changes behavior.
   request bodies never choose an owner. Hidden workspaces or objects return generic `404`;
   insufficient roles can return `403 workspace_permission_denied` before lookup. Enforce
   same-workspace lineage in PostgreSQL constraints/triggers, not only in Python.
-- **Schema migrations:** Alpha's database is rebuildable until a first real user
-  (`docs/pre-v0-1-migration-policy.md`). Add a new Alembic revision on head, stating in its
-  docstring whether alpha needs a corpus reload. Never edit `backend/alembic/baseline/`, merged
-  revisions, or `alembic_version`. Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`)
+- **Schema migrations:** Alpha's database is rebuildable only while it holds no real user
+  accounts or manual uploads (leave alpha access requests unapproved). Once a real user
+  exists, copy rows to `<table>_quarantine` before destructive revisions and ship
+  `NOT NULL` backfills in the same revision. Add a new Alembic revision on head, stating in
+  its docstring whether alpha needs a corpus reload; if two PRs create sibling revisions on
+  the same parent, renumber one instead of adding a merge revision. Never edit
+  `backend/alembic/baseline/`, merged revisions, or `alembic_version`. When retiring old
+  per-revision migration tests after alpha runs them, keep the single-head, forward-upgrade,
+  and ORM-model-match checks. Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`)
   whenever a release cannot read data written by the previous release; bumping it causes
   `scripts/ops/deploy.sh` to refuse an in-place deploy so alpha runs a slot rebuild instead.
 - **Scientific reproducibility:** Cite the published method or standard in `docs/contracts/`
@@ -142,7 +147,7 @@ the same PR that changes behavior.
 ## Code conventions
 
 - **Write paths:** Use `run_scoped_command` (`api/command_routes.py`) for workspace writes
-  (`docs/agents/write-path.md`) and `run_global_command` (`services/global_commands.py`) for
+  and `run_global_command` (`services/global_commands.py`) for
   platform/credential writes. Do not copy legacy `Depends(require_workspace_*)` handlers with a
   bare `db.commit()`. `make lint-session-commits` rejects unlisted `db.commit()` calls outside
   `backend/session-commit-allowlist.txt`.
@@ -166,6 +171,6 @@ the same PR that changes behavior.
   and factories in `backend/tests/conftest.py` or existing helper modules.
 - **Plans and commits:** Keep plans in `spec`-labeled GitHub issues or temporary branch files
   deleted before merge. Use atomic conventional commits (`type(scope): subject`).
-- **Issues and cleanup:** Follow `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`,
-  and `docs/agents/domain.md`. Include one cleanup task from #659 in every batch of
-  `ready-for-agent` lanes.
+- **Issues and cleanup:** Use `gh` for GitHub Issues (`needs-triage`, `needs-info`,
+  `ready-for-agent`, `ready-for-human`, `wontfix`). Include one cleanup task from #659 in
+  every batch of `ready-for-agent` lanes.

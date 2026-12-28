@@ -37,5 +37,4 @@ The schema is built by the frozen Alembic baseline ``pre_user_20260827_01``, whi
 replays ``alembic/baseline/schema.sql`` and ``structural_rows.sql`` exactly as beta ran
 them on 2026-08-27, followed by every revision appended since. Models own ordinary
 relational objects; the PostgreSQL-only surface (audit partitions, functions, triggers,
-column-list foreign keys) lives in the baseline and later revisions. See
-``docs/pre-v0-1-migration-policy.md``.
+column-list foreign keys) lives in the baseline and later revisions.

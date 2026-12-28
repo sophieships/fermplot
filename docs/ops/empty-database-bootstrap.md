@@ -381,5 +381,5 @@ Delete an old `failed/` directory by its literal path.
 and `failed/` hold, and free disk.
 
 Alpha has now run every migration through the release's head. In the next pull request,
-delete the migration tests for those revisions as described in the
-[schema migration policy](../pre-v0-1-migration-policy.md).
+delete the per-revision migration tests for those revisions while keeping the single-head,
+forward-upgrade, and ORM-model-match checks.

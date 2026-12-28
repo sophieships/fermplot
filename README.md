@@ -49,8 +49,7 @@ has the other modes. `backend/README.md` and `frontend/README.md` explain how to
 service natively.
 
 A mechanistic reactor simulator generates the local demo data. It writes the true
-values for every run so you can score the analysis against them
-([`docs/synthetic-corpus-simulators.md`](docs/synthetic-corpus-simulators.md)).
+values for every run so you can score the analysis against them.
 
 The Public example workspace uses Tamminen, A., Turunen, R., Barth, D., Vidgren, V., and
 Wiebe, M. G. (2022). *Data for growth of marine Trichoderma sp. T2 in ambr250 to produce
@@ -189,30 +188,6 @@ words. The main rules:
   [Codecov](https://app.codecov.io/gh/sophieships/fermplot) under the `backend` and
   `frontend` flags.
 
-### Measured results
-
-Each file in [`docs/evidence/`](docs/evidence/) records one measurement with its commit,
-host and command.
-
-- [Holdout analysis scoring](docs/evidence/2026-11-15-analysis-scoring-holdout.md) compares
-  growth rates and ethanol yield with the generator's true values for 180 simulated runs.
-  The developers used none of these runs to develop analysis changes. The
-  [biomass yield on the same runs](docs/evidence/2026-11-15-biomass-yield-holdout.md) also
-  uses the generator's true values.
-- [Experiment effects calibration](docs/evidence/2026-11-16-study-effects-calibration.md)
-  uses 400 separately generated simulations of the experiment. It measures how often the effects model's 95% interval
-  covers the known true value. It also measures how often the model reports an effect
-  when there is none.
-- [Public intake set](docs/evidence/2026-11-30-intake-public-set.md): which of 21 public
-  instrument files fermPlot reads, which it refuses and with which code, and which have no
-  layout yet.
-- [Backend test coverage](docs/evidence/2026-12-01-backend-coverage.md): statement and
-  branch coverage of the backend package by its unit and integration tests, in one run.
-- [Mutation scores for run code](docs/evidence/2026-10-24-mutation-scores-run-slice.md)
-  give the share of small, deliberate changes to run endpoints and frontend run code
-  that tests catch.
-- [`docs/performance/`](docs/performance/): earlier database and query measurements.
-
 ### Gates
 
 `make help` lists every target.
@@ -235,10 +210,9 @@ host and command.
 | Path | Contents |
 | --- | --- |
 | `frontend/` | React single-page app; `frontend/README.md` |
-| `backend/` | FastAPI service; `backend/README.md`, `backend/docs/API.md`, `backend/docs/DATABASE.md` |
+| `backend/` | FastAPI service; `backend/README.md`, `backend/docs/UPLOAD.md` |
 | `docker/` | Dockerfiles, nginx; `docker/README.md` for local Compose operation |
-| `docs/` | Index in `docs/README.md`: contracts, ops runbooks, performance evidence, design |
-| `docs/design/` | The interface's visual language; `docs/design/README.md` |
+| `docs/` | Architecture overview, specifications, and ops runbooks |
 | `AGENTS.md` | Rules for coding agents; `CLAUDE.md` is a one-line import of it |
 
 ## Contributing

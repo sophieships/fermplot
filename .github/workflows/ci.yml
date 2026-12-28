@@ -133,7 +133,7 @@ jobs:
           steps.probe.outputs.probe != 'true'
         uses: ./.github/actions/previous-durations
 
-      - name: Plain-language documents
+      - name: Documentation links
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
         run: make ci-doc-style
 

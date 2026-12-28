@@ -108,9 +108,6 @@ Reset that database with the guarded target when finished. It caps source rows a
 with missing samples. The report includes table/index footprints and PostgreSQL
 and client-platform metadata; it never includes a DSN.
 
-The 2026-09-05 results and their hardware/workload limits are in
-[the audit contention measurement](../performance/audit-contention.md).
-
 ## Upload cleanup and mail failures
 
 ```sql

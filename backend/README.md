@@ -27,8 +27,7 @@ change most often:
 - `AUTH_MODE` (`jwt` by default, `disabled` in development), `JWT_*` TTLs, `EMAIL_BACKEND`
   (`console` | `ses` | `disabled`), `ALLOWED_ORIGINS` (CORS list and the trusted-origin
   set for cookie auth routes), `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`).
-- `RATE_LIMIT_*` — SlowAPI rate strings, defaults in `app/core/rate_limit.py`, per-route
-  mapping in `docs/API.md`.
+- `RATE_LIMIT_*` — SlowAPI rate strings, defaults in `app/core/rate_limit.py`.
 
 ## Commands
 
@@ -50,11 +49,11 @@ From the repository root, the Makefile runs these commands with the appropriate 
 - `make dev-db-rebuild` runs a guarded rebuild of a disposable local development database.
 - The Makefile also provides `make db-inventory` and `make db-backup`.
 
-`../docs/verification-commands.md` has the full list.
+`make help` lists common repository targets.
 
 Schema changes are new Alembic revisions on top of the frozen baseline
-`pre_user_20260827_01`; never edit the baseline files or a merged revision. Rules:
-`../docs/pre-v0-1-migration-policy.md`; schema overview: `docs/DATABASE.md`.
+`pre_user_20260827_01`; never edit the baseline files or a merged revision. Live schema
+introspection is at `/api/docs/schema`.
 
 ## Layout
 
@@ -65,7 +64,7 @@ backend/
 ├── scripts/          # dev-only tooling: synth_data, validate_model_docstrings (not in the image)
 ├── tests/
 ├── sample-data/      # CSV fixtures; v2 and v3 corpora
-└── docs/             # API.md, UPLOAD.md, DATABASE.md, sphinx/
+└── docs/             # UPLOAD.md, sphinx/
 ```
 
 Inside the container, uploads are under `/app/storage/uploads`, application data under
@@ -73,5 +72,5 @@ Inside the container, uploads are under `/app/storage/uploads`, application data
 
 ## API reference
 
-Full reference, including auth modes, session cookies, invites and password reset:
-`docs/API.md`.
+Interactive OpenAPI docs live at `/docs` and `/redoc`; the golden schema snapshot is
+`../docs/contracts/fixtures/golden/openapi.json`.

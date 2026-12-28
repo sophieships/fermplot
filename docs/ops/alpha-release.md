@@ -207,8 +207,7 @@ If `lsblk` shows partition 1, run `sudo growpart /dev/nvme1n1 1` and then
 partition, then check `df -h /srv/fermplot`. You cannot reverse volume growth
 in place.
 
-Migration history is append-only from the frozen baseline `pre_user_20260827_01`
-(`docs/pre-v0-1-migration-policy.md`). A release that carries a new Alembic
+Migration history is append-only from the frozen baseline `pre_user_20260827_01`. A release that carries a new Alembic
 revision is a `migration` release. Complete these steps before deploying it.
 
 1. Get Sophie's approval.

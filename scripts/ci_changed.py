@@ -202,7 +202,7 @@ def sensitive_reasons(paths: list[str]) -> list[str]:
 
 @dataclass
 class LaneSelection:
-    """Select CI lanes. GitHub Actions schedules the plain-language check separately."""
+    """Select CI lanes. GitHub Actions schedules the documentation link check separately."""
 
     backend: bool = False
     frontend: bool = False

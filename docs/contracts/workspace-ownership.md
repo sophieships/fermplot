@@ -50,4 +50,4 @@ Workspace status is `active`, `archived`, or `quarantined`. Ordinary APIs never 
 
 Commands stage append-only `audit_logs` rows with their changes; an accepted command that changes nothing adds no entry, while refused system commands and pre-workspace refusals record refusal entries. The application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its partitions, with no `UPDATE` or `DELETE`.
 
-Audit entries use no in-database hash chain. Chain-head locking serialized concurrent writes (see [audit-contention.md](../performance/audit-contention.md)) without stopping a database-privileged actor from recomputing hashes. Tamper evidence against database administrators requires signed copies outside the database.
+Audit entries use no in-database hash chain. Chain-head locking serialized concurrent writes (up to ~47 s audit INSERT durations under four writers) without stopping a database-privileged actor from recomputing hashes. Tamper evidence against database administrators requires signed copies outside the database.

@@ -144,8 +144,8 @@ def problems(root: Path, allowlist: Path) -> list[str]:
     for key in sorted(found.keys() | listed.keys()):
         if found[key] > listed[key]:
             messages.append(
-                f"{key}: {found[key]} commit(s), {listed[key]} listed; commit through a runner "
-                "(docs/agents/write-path.md) instead of adding to the list"
+                f"{key}: {found[key]} commit(s), {listed[key]} listed; commit through "
+                "run_scoped_command or run_global_command instead of adding to the list"
             )
         elif found[key] < listed[key]:
             messages.append(
