@@ -132,6 +132,31 @@ If `gzip | psql` fails partway through, do **not** rerun the rename — run
 `DROP DATABASE fermplot`, then recreate and reload `fermplot` so `fermplot_failed` stays
 intact.
 
+### Generic self-hosted backup and restore
+
+Sites running Docker Compose without AWS S3 need two backups: PostgreSQL and the file
+storage directory mounted at `/app/storage` (which holds `UPLOAD_STORAGE_DIR`, defaulting
+to `/app/storage/uploads`, and sibling lock files).
+
+```bash
+set -o pipefail
+# 1. Database dump (fail on non-zero pg_dump exit; verify archive integrity)
+dcp exec -T db pg_dump -U "${POSTGRES_USER:-fermplot}" -d "${POSTGRES_DB:-fermplot}" \
+  | gzip > fermplot-db.sql.gz
+gzip -t fermplot-db.sql.gz
+
+# 2. Uploaded and retained files (back up the /app/storage host bind or fermplot_storage volume)
+tar -czf fermplot-storage.tar.gz -C "${FERMPLOT_DATA_ROOT:-/srv/fermplot}" storage
+```
+
+Keep both archives together and copy them off-host. Before relying on a backup, rehearse a
+restore into a disposable PostgreSQL 16 database with `psql -v ON_ERROR_STOP=1`, confirm
+`alembic_version` and expected row counts load without errors, and verify the storage
+archive extracts cleanly with ownership readable by uid `999` (`backend` and `worker`). To
+restore a self-hosted stack, stop `backend`, `worker`, `frontend`, and `nginx`, restore the
+storage directory and PostgreSQL database using the rename-and-reload sequence above, then
+start the stack and verify `/health` and `/api/runs`.
+
 ## Logs
 
 When `.env.prod` sets `FERMPLOT_LOG_GROUP=fermplot-alpha`, `deploy.sh` and `alpha-slot.sh`
