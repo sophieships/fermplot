@@ -14,9 +14,8 @@ inventories, or migration logs in prose.
 | Kind of fact | Home | Holds | Does not hold |
 | --- | --- | --- | --- |
 | Domain vocabulary | `../GLOSSARY.md` | Precise definitions, standard synonyms to avoid, and short examples | Detailed calculation rules, table names, or function names |
-| Scientific specs and invariants | `contracts/` | Equations, published citations, reference cases, data-integrity rules, and security boundaries as they hold today | Dated amendments, history of superseded rules, route/schema mirrors, or internal implementation trivia |
-| Architectural trade-offs | `adr/` | Non-obvious, costly-to-reverse decisions, rejected alternatives, and falsification criteria | Obvious structural descriptions or full rule lists |
-| System overview | `architecture.md` | How subsystems connect, with links to specifications and ADRs | Glossary definitions or detailed per-endpoint rules |
+| Scientific specs and invariants | `contracts/` | Equations, published citations, reference cases, data-integrity rules, security boundaries, and brief rationale for rejected alternatives as they hold today | Dated amendments, history of superseded rules, route/schema mirrors, or internal implementation trivia |
+| System overview | `architecture.md` | How subsystems connect, with links to specifications | Glossary definitions or detailed per-endpoint rules |
 | Measurements and benchmarks | `evidence/` | Immutable dated records with commit SHA, environment, and command | Living rules or updated totals (new runs add a new file) |
 | Operational procedures | `ops/` | Step-by-step runbooks for deploy, bootstrap, and recovery | Current host state |
 | Plans and progress | GitHub issues (`spec`) | Proposals, design discussions, and delivery checklists | Merged documentation |

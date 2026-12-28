@@ -34,35 +34,21 @@ class _Result:
     stderr: str = ""
 
 
-ADR = """# ADR-0042: A run has one vessel
+GUIDE = """# Vessels
 
-## Problem
+## Overview
 
 Two vessels shared one run.
 
-## Decision
+## Rule
 
 - A run has one vessel.
-
-Rule: `docs/contracts/run-data.md`, "Vessels".
-
-## Rejected options
-
-- **Two vessels.** The plots mixed their readings.
-
-## What would show it wrong
-
-- A scientist needs two vessels in one run.
-
-## Cost to reverse
-
-Low. One database revision removes the check.
 """
 
 
 def _check(tmp_path: Path, name: str, text: str) -> _Result:
-    path = tmp_path / "docs" / "adr" / name
-    path.parent.mkdir(parents=True)
+    path = tmp_path / "docs" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return _run(tmp_path, str(path))
 
@@ -99,7 +85,7 @@ def _run(root: Path, *args: str) -> _Result:
 
 
 def test_a_document_in_clear_technical_prose_passes(tmp_path: Path) -> None:
-    result = _check(tmp_path, "0042-one-vessel.md", ADR)
+    result = _check(tmp_path, "vessels.md", GUIDE)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout == ""
@@ -128,7 +114,7 @@ def test_scientific_passive_and_standard_terms_pass(tmp_path: Path) -> None:
                 "density, optical density, offline glucose, offline acetate, and final "
                 "titer of each bioreactor vessel during every fed-batch campaign run."
             ),
-            "docs/adr/0042-one-vessel.md:5: 40 words in one sentence",
+            "docs/vessels.md:5: 40 words in one sentence",
         ),
         ("The pipeline is leveraging robust streaming.", 'slop phrase: "leveraging"'),
         ("One organisation owns the tenant.", 'replaced term or spelling: "organisation"'),
@@ -143,9 +129,7 @@ def test_scientific_passive_and_standard_terms_pass(tmp_path: Path) -> None:
     ],
 )
 def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, fault: str) -> None:
-    result = _check(
-        tmp_path, "0042-one-vessel.md", ADR.replace("Two vessels shared one run.", sentence)
-    )
+    result = _check(tmp_path, "vessels.md", GUIDE.replace("Two vessels shared one run.", sentence))
 
     assert result.returncode == 1
     assert fault in result.stdout
@@ -274,61 +258,21 @@ def test_blank_lines_separate_short_paragraphs(tmp_path: Path) -> None:
 
 
 def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
-    text = ADR.replace(
+    text = GUIDE.replace(
         "Two vessels shared one run.",
         "The column `audit_ledger_is_robust` holds it.\n_Avoid_: tenant",
     )
 
-    assert _check(tmp_path, "0042-one-vessel.md", text).returncode == 0
-
-
-def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
-    text = ADR.replace("## Cost to reverse\n\nLow. One database revision removes the check.\n", "")
-
-    result = _check(tmp_path, "0042-one-vessel.md", text)
-
-    assert result.returncode == 1
-    assert "docs/adr/0042-one-vessel.md:1: sections are" in result.stdout
-
-
-def test_adr_rule_pointer_accepts_contract_or_code_path(tmp_path: Path) -> None:
-    text = ADR.replace(
-        'Rule: `docs/contracts/run-data.md`, "Vessels".',
-        "Rule: `backend/app/core/run_status.py`.",
-    )
-
-    result = _check(tmp_path, "0042-one-vessel.md", text)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_a_contract_pointer_in_the_cost_section_fails(tmp_path: Path) -> None:
-    pointer = 'Rule: `docs/contracts/run-data.md`, "Vessels".'
-    text = ADR.replace(f"{pointer}\n\n", "") + f"\n{pointer}\n"
-
-    result = _check(tmp_path, "0042-one-vessel.md", text)
-
-    assert result.returncode == 1
-    assert "docs/adr/0042-one-vessel.md:1: no 'Rule:" in result.stdout
-
-
-def test_an_empty_adr_reports_a_missing_title(tmp_path: Path) -> None:
-    result = _check(tmp_path, "0042-one-vessel.md", "")
-
-    assert result.returncode == 1
-    assert (
-        "docs/adr/0042-one-vessel.md:1: title is not '# ADR-NNNN: <the decision as one sentence>'"
-        in result.stdout
-    )
+    assert _check(tmp_path, "vessels.md", text).returncode == 0
 
 
 def test_a_dated_heading_fails(tmp_path: Path) -> None:
     result = _check(
-        tmp_path, "0042-one-vessel.md", ADR.replace("## Problem", "## Problem (2026-08-29)")
+        tmp_path, "vessels.md", GUIDE.replace("## Overview", "## Overview (2026-08-29)")
     )
 
     assert result.returncode == 1
-    assert "docs/adr/0042-one-vessel.md:3: heading holds a date or says amendment" in result.stdout
+    assert "docs/vessels.md:3: heading holds a date or says amendment" in result.stdout
 
 
 @pytest.mark.parametrize(

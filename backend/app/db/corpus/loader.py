@@ -1,3 +1,9 @@
+"""Synthetic corpus loader routed through the upload pipeline and audited status moves.
+
+Bulk loads reuse the interactive ingestion path because a separate bulk writer previously
+misattached assay results to time-series acquisitions and skipped run status audit rows.
+"""
+
 from __future__ import annotations
 
 import json

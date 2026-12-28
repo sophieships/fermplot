@@ -155,16 +155,16 @@ words. The main rules:
 
 - A workspace owns its private data. Metrics, units and organisms are global. A workspace
   or object you cannot see answers a generic `404`.
-- Each write goes through one command runner. It takes an advisory lock, checks access
-  again inside the transaction and stores a receipt. A retry with the same idempotency
+- Each write goes through one command runner. It takes an advisory lock, checks visibility
+  and capability, and stores a receipt. A retry with the same idempotency
   key returns the stored result.
 - A reading has three layers: raw, normalized and curated.
 - Run, job and file status changes follow declared state machines. Database triggers refuse
   any other move.
 - The database enforces same-workspace links. The application code also checks them.
 
-[`docs/adr/`](docs/adr/) records the decisions behind these rules, and `docs/contracts/`
-holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain terms.
+[`docs/contracts/`](docs/contracts/) holds the detailed rules, and
+[`GLOSSARY.md`](GLOSSARY.md) defines the domain terms.
 
 ### Testing
 

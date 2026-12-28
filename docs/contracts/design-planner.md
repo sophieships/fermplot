@@ -114,7 +114,7 @@ runs do not block a comparison.
 - `missing_unit_ids` lists eligible units bound to a run with a current missing
   outcome for the selected response, in planned order. Losing a replicate
   counts even when another run at that setting has a value.
-  [Run status](../adr/0006-run-lifecycle.md) does not establish when
+  Run status does not establish when
   fermentation ended.
 - `missing_settings` lists distinct exact settings among those losses that
   have no contributing replicate in any block.

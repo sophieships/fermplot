@@ -6,7 +6,7 @@ Isolation, role permissions, request scoping, and database lineage invariants fo
 
 One fermPlot deployment serves one organization, and its workspaces are teams within that organization. Workspaces own private product data (`Experiment`, `Run`, `Vessel`, `UploadedFile`, `DataSource`, `Measurement`, `MeasurementChannel`, `MeasurementPointOverride`, `Acquisition`, `AcquisitionSourceSegment`, `AnalysisRun`, `CurationAction`, `CurationReplayOutcome`, `Artifact`, `Board`, `ReportPublication`, `CommandReceipt`, `Job`, `CorpusLoad`). Global catalog and platform records (`measurement_types`, `units`, `organisms`, `species`, `roles`, `system_settings`, `analysis_convention_versions`, and identity principals) are shared deployment-wide. `AuditLog` carries a nullable `workspace_id` (`NULL` for platform events and pre-workspace refusals).
 
-fermPlot does not use PostgreSQL row-level security. Isolating untrusted organizations requires separate deployments and databases per customer.
+fermPlot does not use PostgreSQL row-level security or per-organization catalogs and settings. Isolating untrusted organizations requires separate deployments and databases per customer. Separate deployments avoid per-table policies and catalog duplication across organizations, while `workspace_id` columns on directly owned tables preserve future migration flexibility.
 
 ## Membership and roles
 
@@ -45,3 +45,9 @@ PostgreSQL enforces same-workspace lineage via composite `(id, workspace_id)` fo
 ## Lifecycle and demo reset
 
 Workspace status is `active`, `archived`, or `quarantined`. Ordinary APIs never delete a workspace. Demo reset preserves workspace, identity, membership, platform role, and audit rows while deleting workspace product rows and their retained/uploaded/corpus files under whole-volume exclusion.
+
+## Audit trail
+
+Commands stage append-only `audit_logs` rows with their changes; a command that changes nothing adds no entry. The application database role holds `INSERT` and `SELECT` privileges on `audit_logs` and its partitions, with no `UPDATE` or `DELETE`.
+
+Audit entries use no in-database hash chain. Chain-head locking serialized concurrent writes (up to 47.2 s wait in [audit-contention.md](../performance/audit-contention.md)) without stopping a database-privileged actor from recomputing hashes. Tamper evidence against database administrators requires signed copies outside the database.

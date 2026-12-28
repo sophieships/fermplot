@@ -65,8 +65,7 @@ only shrinks.
   receipts. A workspace reset deletes the rest. The same key then runs the handler
   again because the original target is gone.
 
-ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why. `GLOSSARY.md`
-defines command, receipt and data revision.
+`GLOSSARY.md` defines command, receipt and data revision.
 
 ## System response refresh
 
@@ -83,5 +82,3 @@ Platform and credential writes use `run_global_command` in `services/global_comm
 Platform routes supply admitted platform-admin authority. Credential handlers verify any
 credential or proof the caller supplies. The runner commits the change and any audit rows the
 handler stages in one bounded transaction, with no workspace receipt.
-
-Decision: ADR-0002.

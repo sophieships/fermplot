@@ -1,6 +1,6 @@
 # fermPlot architecture
 
-How fermPlot's backend, worker, PostgreSQL database, and browser client connect. Domain terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); detailed specifications live in [`docs/contracts/`](contracts/) and costly-to-reverse trade-offs in [`docs/adr/`](adr/).
+How fermPlot's backend, worker, PostgreSQL database, and browser client connect. Domain terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); detailed specifications live in [`docs/contracts/`](contracts/).
 
 ## Workspace boundary
 
@@ -30,13 +30,13 @@ flowchart LR
 - PostgreSQL composite `(id, workspace_id)` foreign keys and deferrable constraint triggers enforce same-workspace lineage across direct and inherited tables.
 - fermPlot does not use PostgreSQL row-level security; isolating untrusted organizations requires separate deployments and databases.
 
-Rule: [`docs/contracts/workspace-ownership.md`](contracts/workspace-ownership.md). Reason: [ADR-0011](adr/0011-one-organization-per-deployment.md).
+Rule: [`docs/contracts/workspace-ownership.md`](contracts/workspace-ownership.md).
 
 ## Reads, data revisions, and snapshots
 
 Each run carries a monotonic integer `data_revision` incremented once per committed command that alters scientific or plot inputs. Scientific reads (`GET /api/runs/{id}/data`, comparison, typed scientific queries) open a repeatable-read, read-only PostgreSQL snapshot returning points, companions, and revisions coherently. Browser query keys include `data_revision` so cache invalidation never serves stale series data across writes.
 
-Rule: [`docs/contracts/run-data.md`](contracts/run-data.md). Reason: [ADR-0001](adr/0001-data-revision-and-receipt.md).
+Rule: [`docs/contracts/run-data.md`](contracts/run-data.md).
 
 ## Command runners, receipts, and audit trail
 
@@ -65,9 +65,9 @@ sequenceDiagram
 
 - **Idempotent retries:** a committed workspace command stores one receipt keyed by `(workspace, principal, operation, idempotency_key)`. Matching retries replay the receipt (`Command-Replayed: true`); reusing a key for a different canonical request returns `409 idempotency_key_mismatch`.
 - **Single committer:** handlers stage rows and audit entries without committing. `make lint-session-commits` enforces `backend/session-commit-allowlist.txt` for commits outside the runners.
-- **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE`.
+- **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE`. Audit entries use no in-database hash chain because chain-head locking serialized concurrent writes (up to 47.2 s wait in [`audit-contention.md`](performance/audit-contention.md)) without stopping database-privileged actors from recomputing hashes.
 
-Rule: [`docs/agents/write-path.md`](agents/write-path.md) and [`docs/contracts/conventions.md`](contracts/conventions.md). Reason: [ADR-0001](adr/0001-data-revision-and-receipt.md), [ADR-0002](adr/0002-one-command-runner-for-workspace-writes.md), and [ADR-0009](adr/0009-the-audit-trail.md).
+Rule: [`docs/agents/write-path.md`](agents/write-path.md) and [`docs/contracts/conventions.md`](contracts/conventions.md).
 
 ## Ingestion layers, channel rows, and curation
 
@@ -84,7 +84,7 @@ flowchart LR
 - Reprocessing atomically commits a new generation, replays eligible curations in `(created_at, id)` order, deletes the prior generation, and marks prior terminal jobs `superseded`.
 - Scientist point curations write `measurement_point_overrides` addressed by source cell `(data_source_id, column_name, row_index)` and apply at read time without mutating channel rows.
 
-Rule: [`docs/contracts/source-interpretation.md`](contracts/source-interpretation.md) and [`docs/contracts/measurement-rw.md`](contracts/measurement-rw.md). Reason: [ADR-0004](adr/0004-channel-rows.md), [ADR-0005](adr/0005-a-reprocess-replaces-the-generation.md), and [ADR-0007](adr/0007-acquisitions-and-bulk-loads.md).
+Rule: [`docs/contracts/source-interpretation.md`](contracts/source-interpretation.md) and [`docs/contracts/measurement-rw.md`](contracts/measurement-rw.md).
 
 ## Declared state machines and background jobs
 
@@ -104,7 +104,7 @@ stateDiagram-v2
 
 Background work (ingestion, response evaluation, response previews, async artifact materialization, and source-profile matching) runs in the worker process from the shared `jobs` table. Workers use lease tokens, per-workspace concurrency slot pools, fixed SQL/wall deadlines, and a reaper thread (`make stuck-states` inspects overdue rows).
 
-Rule: [`docs/contracts/scientific-response-jobs.md`](contracts/scientific-response-jobs.md) and [`docs/ops/stuck-states.md`](ops/stuck-states.md). Reason: [ADR-0006](adr/0006-run-lifecycle.md) and [ADR-0010](adr/0010-declared-status-moves.md).
+Rule: [`docs/contracts/scientific-response-jobs.md`](contracts/scientific-response-jobs.md) and [`docs/ops/stuck-states.md`](ops/stuck-states.md).
 
 ## Scientific evaluation and balance packages
 
