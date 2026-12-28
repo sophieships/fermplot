@@ -40,6 +40,7 @@ import { PANEL_RIGHT_PX } from './event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
+  type MetricPanelOption,
   metricPanelLogOmissions,
   nearestPlottedHours,
   panelEventMarkers,
@@ -99,6 +100,37 @@ interface SavedZoom {
   start: number;
   end: number;
   xDomain: readonly [number, number];
+}
+
+// ECharts resets zoom when notMerge replaces the option. Read the old window in the
+// layout cleanup and restore it before paint only if the time axis still matches.
+export function useChartZoom(
+  instance: EChartsInstance | null,
+  option: MetricPanelOption,
+  xDomain: readonly [number, number]
+) {
+  const savedZoomRef = useRef<SavedZoom | null>(null);
+  useLayoutEffect(() => {
+    if (!instance) return;
+    const saved = savedZoomRef.current;
+    if (
+      saved &&
+      saved.xDomain[0] === xDomain[0] &&
+      saved.xDomain[1] === xDomain[1] &&
+      (saved.start > 0 || saved.end < 100)
+    ) {
+      instance.dispatchAction({ type: 'dataZoom', start: saved.start, end: saved.end });
+    }
+    return () => {
+      if (instance.isDisposed()) return;
+      const zoom = (
+        instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined
+      )?.[0];
+      savedZoomRef.current = zoom
+        ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain }
+        : null;
+    };
+  }, [option, xDomain, instance]);
 }
 
 /** One metric on one axis, in one card (#568). */
@@ -167,31 +199,7 @@ export function MetricPanel({
     if (instance) fade(instance);
   }, [option, fade, instance]);
 
-  // A rebuilt option replaces the chart whole (`notMerge`), which resets its zoom. The window is
-  // read in the cleanup, before the replacement is applied, and put back after it, so a scale
-  // change keeps the time window the linked panels still show. A new x domain resets it.
-  const savedZoomRef = useRef<SavedZoom | null>(null);
-  useLayoutEffect(() => {
-    if (!instance) return;
-    const saved = savedZoomRef.current;
-    if (
-      saved &&
-      saved.xDomain[0] === chart.xDomain[0] &&
-      saved.xDomain[1] === chart.xDomain[1] &&
-      (saved.start > 0 || saved.end < 100)
-    ) {
-      instance.dispatchAction({ type: 'dataZoom', start: saved.start, end: saved.end });
-    }
-    return () => {
-      if (instance.isDisposed()) return;
-      const zoom = (
-        instance.getOption()?.dataZoom as { start?: number; end?: number }[] | undefined
-      )?.[0];
-      savedZoomRef.current = zoom
-        ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain: chart.xDomain }
-        : null;
-    };
-  }, [option, chart.xDomain, instance]);
+  useChartZoom(instance, option, chart.xDomain);
 
   const log = chart.yScale === 'log';
   const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);

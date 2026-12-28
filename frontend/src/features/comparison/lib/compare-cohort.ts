@@ -369,13 +369,10 @@ export function cohortCoordinateDomain(
   return cohortXDomain(panels.filter((panel) => panel.coordinateKey === coordinateKey));
 }
 
-/** The x span every panel shares: the cohort's longest run. */
+/** Treatment panels keep the shared grid's time span even when a member ends beyond its last step. */
 export function cohortXDomain(panels: readonly CohortPlot[]): [number, number] | null {
   const hours = panels.flatMap((panel) => [
-    ...panel.series.flatMap((entry) => [
-      ...entry.samples.map((sample) => sample.hours),
-      ...(entry.treatment?.members.flatMap(({ points }) => points.map(([hours]) => hours)) ?? []),
-    ]),
+    ...panel.series.flatMap((entry) => entry.samples.map((sample) => sample.hours)),
     ...(panel.alignmentOrigin === undefined ? [] : [panel.alignmentOrigin]),
   ]);
   return numericExtent(hours);

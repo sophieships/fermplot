@@ -74,7 +74,13 @@ remaining values differ in series kind, metric version, unit, method, or basis, 
 withholds those values with `incompatible_series`. Each cell uses the same statistics and
 t quantiles as the summaries.
 
-Compare defaults to SD and offers 95% CI and range for tooltip notes and table cells.
+Compare shades a band around each treatment mean in Grid and Overlay. The band breaks
+where fewer than two runs contribute (`n < 2`). The band, tooltips and table cells use
+one sample SD by default, with options for the 95% CI of the run mean or the range.
+The legend gives each treatment's run count. The tooltip gives the count for that metric
+and time. **Individual runs** draws the contributing runs as thin lines behind the bands
+and means on the same time axis.
+
 Treatment CSVs include the selected spread in their metadata and report all available
 statistics. Series exports use elapsed or anchor-relative hours in the `time` column.
 Summary exports use `time` for the requested hour of an “at t” cell and leave it blank

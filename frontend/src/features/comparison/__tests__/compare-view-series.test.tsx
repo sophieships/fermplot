@@ -26,6 +26,7 @@ import {
   renderView,
   series,
   session,
+  settleChart,
   setupCompareView,
 } from './compare-view-fixtures';
 
@@ -175,6 +176,7 @@ describe('Compare treatment mean lines', () => {
   });
 
   it('plots FP-101 as nine treatments and requests its 28 members on demand', async () => {
+    const user = fakeTimerUser();
     session.role = 'technician';
     const { grouped, search } = mockTreatments([4, 4, 4, 4, 4, 2, 2, 2, 2]);
     grouped.series = grouped.runs.map(({ id }) =>
@@ -198,19 +200,28 @@ describe('Compare treatment mean lines', () => {
     expect(plotted().means).toHaveLength(9);
     expect(plotted().bands).toHaveLength(9);
     expect(plotted().members).toHaveLength(0);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Individual runs' }));
+    const toggle = screen.getByRole('checkbox', { name: 'Individual runs' });
+    const chart = await screen.findByTestId('echarts');
+    await user.click(toggle);
     await waitFor(() => expect(plotted().members).toHaveLength(28));
+    expect(chart).toBeInTheDocument();
     expect(runsAPI.compare).toHaveBeenLastCalledWith(
       expect.objectContaining({ group_by: 'treatment', include_members: true }),
       expect.anything()
     );
+    await user.click(toggle);
+    await settleChart();
+    expect(plotted().members).toHaveLength(0);
+    await user.click(toggle);
+    expect(plotted().members).toHaveLength(28);
+    expect(runsAPI.compare).toHaveBeenCalledTimes(5);
     const perRun = screen.getByRole('radio', { name: 'Per run' });
     expect(perRun).toBeDisabled();
     expect(perRun).toHaveAccessibleDescription('Per run and Clock time accept up to 12 runs.');
     const save = screen.getByRole('button', { name: 'Save as artifact' });
     expect(save).toBeDisabled();
     expect(save).toHaveAccessibleDescription('Saved selections accept up to 12 runs.');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Time alignment' }));
+    await user.click(screen.getByRole('combobox', { name: 'Time alignment' }));
     expect(screen.getByRole('option', { name: 'Clock time' })).toHaveAttribute(
       'aria-disabled',
       'true'
