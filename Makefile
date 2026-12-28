@@ -1,10 +1,10 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
 
 help:
 	@echo "Local CI targets:"
 	@echo "  make ci                    Run the local gate as a"
-	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
-	@echo "                             frontend static/test/build, Sphinx, integration, security"
+	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style,"
+	@echo "                             frontend static/test/build, integration, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, the core set and"
@@ -16,14 +16,13 @@ help:
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: the ci-pr bounded gate for the diff"
 	@echo "                             (incl. uncommitted); a sensitive diff stays bounded"
 	@echo "  make ci-fast               The no-services subset of ci (skips integration, security)"
-	@echo "  make ci-backend            Run backend unit/style/doc validation"
+	@echo "  make ci-backend            Run backend unit, lint, format and type checks"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
 	@echo "  make format-backend        Sort imports and format backend Python with ruff"
 	@echo "  make format-frontend       Sort imports and format frontend code with Biome"
 	@echo "  make ci-backend-types      Type-check Python and verify the backend ty baseline"
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
-	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
 	@echo "  make ci-frontend           Run frontend lint/typecheck/tests/build"
 	@echo "  make ci-frontend-static    Just lint, format check and typecheck"
@@ -31,11 +30,10 @@ help:
 	@echo "  make ci-frontend-build     Just the production build and its per-route JavaScript budget"
 	@echo "  make frontend-bundle-budget  Record the build's per-route gzip sizes in frontend/bundle-budget.json"
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
-	@echo "  make perf-smoke            Open a run in Chromium (docs/performance/open-run.md)"
+	@echo "  make perf-smoke            Open a run in Chromium"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
-	@echo "  make ci-doc-style          Check plain-language documentation"
+	@echo "  make ci-doc-style          Check Markdown links and heading anchors"
 	@echo "  make doc-style-prune       Remove the files that now pass from scripts/doc-style-exempt.txt"
-	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"
 	@echo "  make ci-security           Run backend dependency audit"
@@ -53,12 +51,12 @@ help:
 	@echo "  make test-synth            Run the synthetic-data generator tests (marker: synth);"
 	@echo "                             not part of ci, run nightly and by a pull request that changes them"
 	@echo "  make analysis-scoring CORPUS=DIR  Score the analysis against generator truth on a corpus"
-	@echo "                             directory; non-zero on a tolerance breach (docs/analysis-scoring.md)"
+	@echo "                             directory; non-zero on a tolerance breach"
 	@echo "  make intake-public-set     Download and verify the public intake files into"
 	@echo "                             backend/generated-data/ and report the plain CSV parser and the proposer per file"
 	@echo "                             and the workbook reader per sheet; not in CI"
 	@echo "  make proposer-score        Score deterministic or saved drafts and held-out exports"
-	@echo "                             (DRAFTS=JSONL, LEDGER=JSONL, INPUTS=DIR); not in CI"
+	@echo "                             (DRAFTS=JSONL, LEDGER=JSONL, INPUTS=DIR; keep private pilot exports out of git); not in CI"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -89,7 +87,7 @@ help:
 	@echo "  make retained-reconcile    Report stale upload reservations; RECONCILE_ARGS='--apply' releases them"
 	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
 	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
-	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
+	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/tools.json from the tool definitions"
 	@echo "  make layout-skeleton       Build layout_skeleton.pyz, the one file a site runs to share"
 	@echo "                             the layouts of linked delimited and .xlsx exports with just"
 	@echo "                             Python 3.9 or later (LAYOUT_SKELETON_OUT=PATH)"
@@ -101,7 +99,7 @@ help:
 	@echo "  make lint-http-exceptions  Fail on unlisted HTTPException raises and subclass declarations"
 	@echo "  make lint-fake-db-doubles  Reject new fake ORM doubles and stale allowlist entries"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
-	@echo "  make hooks                 Enable .githooks (file-size cap, type check, plain language, public text) for this clone"
+	@echo "  make hooks                 Enable .githooks (file-size cap, type check, doc links, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
 	@echo "  make publish-images        Dispatch the image publish workflow for main's head"
@@ -111,7 +109,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-doc-style lint-fake-db-doubles ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
+ci-serial: ci-doc-style lint-fake-db-doubles ci-backend ci-compose ci-conflict-markers ci-frontend ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -144,7 +142,7 @@ acceptance:
 
 # CI_ENV_READY=1 (set by scripts/ci_gate.py after the env lanes) skips the per-lane sync:
 # a lane-specific `uv sync --group` uninstalls packages a concurrent lane is using.
-BACKEND_GROUPS := --group test --group docs --group lint --group mcp
+BACKEND_GROUPS := --group test --group lint --group mcp
 ifeq ($(CI_ENV_READY),1)
 BACKEND_SYNC := true
 FRONTEND_INSTALL := true
@@ -176,7 +174,7 @@ layout-skeleton:
 frontend-env:
 	cd frontend && bun install --frozen-lockfile
 
-ci-backend: ci-backend-unit ci-backend-docstyle ci-backend-docs-validate
+ci-backend: ci-backend-unit ci-backend-docstyle
 
 # `env -u`: backend/tests/conftest.py switches to integration mode at import time
 # when TEST_DATABASE_URL is set, so an exported DSN would silently change this lane.
@@ -241,10 +239,6 @@ types-baseline:
 	$(TY_CHECK) --update-baseline
 	@counts=$$(python3 scripts/check_type_baseline.py --count) && $(REPO_GATES) metrics record $$counts
 
-ci-backend-docs-validate:
-	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -m scripts.validate_model_docstrings
-
 ci-compose:
 	python3 scripts/check-worker-compose.py
 
@@ -274,15 +268,6 @@ ci-frontend-build:
 
 ci-conflict-markers:
 	scripts/check-conflict-markers.sh
-
-ci-docs:
-	$(BACKEND_SYNC)
-	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. python generate_diagram.py
-	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. make html
-	test -f backend/docs/sphinx/_build/html/index.html
-	test -f backend/docs/sphinx/_build/html/database/models.html
-	test -f backend/docs/sphinx/_build/html/database/index.html
-	test -f backend/docs/sphinx/_build/html/_static/schema-diagram.svg
 
 CHECKOUT_TAG := $(shell python3 -c 'import hashlib, pathlib; print(hashlib.sha256(str(pathlib.Path.cwd().resolve()).encode()).hexdigest()[:8])')
 TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test_$(CHECKOUT_TAG)

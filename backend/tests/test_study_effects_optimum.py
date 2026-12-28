@@ -258,6 +258,8 @@ def test_constrained_search_finds_an_interior_or_stationary_optimum_per_level(
     optima = search_optima(
         *fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE, limits=[constraint]
     )
+    # R predict.lm(interval = "prediction", level = 0.9) for 5 - x^2 +- 2 (M) and
+    # 1 - x^2 +- 2 (N) gives the negative 95% one-sided upper-bound root -0.62544785 in M.
     for group, expected in [("M", -0.62544785), ("N", 0)]:
         optimum = optima[(group,)]
         assert optimum is not None

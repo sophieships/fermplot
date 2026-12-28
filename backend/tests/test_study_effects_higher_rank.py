@@ -115,6 +115,13 @@ def test_hsu_keeps_a_single_control_run_in_contention_after_covariate_adjustment
 def test_near_singular_adjusted_intervals_match_conditioning_on_the_control_and_slope(
     counts, starts, nearest, two_sided, one_sided
 ):
+    """Check Hsu/Dunnett quantiles against conditioning on the control, slope, and scale.
+
+    Reference recipe: set m_i = x_i + (n_i - 1)/2, S = sum n_i(n_i^2 - 1)/12, and
+    b_i = (m_i - m_a)/sqrt(S); numerator Z_i/sqrt(n_i) - Z_a/sqrt(n_a) + b_i*W divided by
+    sqrt(1/n_i + 1/n_a + b_i^2) and chi_nu/sqrt(nu); condition on (Z_a, W, scale), multiply
+    univariate normal probabilities, integrate, and solve for 0.95 coverage.
+    """
     units = []
     for level, n, start in zip("abcdefgh"[: len(counts)], counts, starts, strict=True):
         errors = (1, -2, 1, 0) if n >= 3 else (0, 0)

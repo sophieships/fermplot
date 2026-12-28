@@ -100,6 +100,7 @@ def test_unit_update_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
 
 def test_unit_update_never_commits_without_its_audit_row(unit, api_client, owner, monkeypatch):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     client = api_client(principal=commit_platform_admin("Platform Admin"))
     before = unit_state(unit)

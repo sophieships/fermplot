@@ -10,9 +10,9 @@ Set `BACKEND` and `PYTHON` separately to check another backend tree.
   private and unused theorems. Only `propext`, `Classical.choice` and `Quot.sound`
   are allowed as axiom dependencies.
 - `make replay` calls production code and checks its decisions against exact records.
-  The [joint sign check](JOINT.md) compares the balance evaluator's search for two
+  The [joint sign check](Joint.lean) compares the balance evaluator's search for two
   positive quantities with certificates constructed from the corners of the same box.
-  The [single-run deletion check](DELETION.md) compares the planner's worst loss with
+  The [single-run deletion check](Deletion.lean) compares the planner's worst loss with
   exact rational deletions and direct numerical refits.
   The [closure check](Closure.lean) replays the primary elemental balance.
 
@@ -52,8 +52,10 @@ outcome = receipt.verify(expected_digest, digest=ledger_digest)
 
 Compare the outcome explicitly. All three strings are truthy. `agreed` and
 `boundary_rounding_ambiguous` both require a matching binary64 report. Only the
-latter disagrees with the exact publication decision. A failed check returns
-`mismatch`. See the [rounding rule](../../docs/contracts/reactor-closure.md#optional-arithmetic-receipt).
+latter disagrees with the exact publication decision (`20 · consumed ≥ in` vs binary64
+`0.05 · in` after rounding each species net and the positive/negative sums under
+IEEE 754-2019 ties-to-even). A failed check — including a deficit error above
+`2⁻⁵⁰ · (consumed + formed)` or a mismatched binary64 report — returns `mismatch`.
 
 The backend hashes `{"profile": "artifact-canonical-json-1", "method": "closure:v1",
 "ledger": ledger.model_dump()}` with `ARTIFACT_V1`. This binds the manifest root,

@@ -4,7 +4,7 @@
 
 It signs in as the demo account through ``POST /api/auth/demo``, so the deployment
 needs ``DEMO_USER_EMAIL``, the demo account, and the studies and lead overlay that the
-demo opens (docs/ops/empty-database-bootstrap.md).
+demo opens (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy).
 
 From a checkout, ``--demo-readiness`` also checks the lead board's evidence, its latest
 report edition, automatic recompute, featured response counts and current productivity.
@@ -39,7 +39,7 @@ STALE_PLAN_EXIT = 3
 STALE_PLAN = (
     "the active pilot registration is behind the catalogue epoch or the plan schema; refresh"
     " jobs and previews refuse until a plan is registered and activated again"
-    ' (docs/ops/empty-database-bootstrap.md, "Pilot plan and rate results")'
+    " (docs/ops/scientific-readiness.md#pilot-plan-reactivation)"
 )
 PLAN_STATES = {"current": "", "none": "no active plan", None: "not reported by this deployment"}
 

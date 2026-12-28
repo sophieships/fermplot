@@ -53,6 +53,8 @@ def test_user_admin_write_waiting_on_its_audit_append_is_busy_and_commits_nothin
     admin_client, guarded_database, mail, monkeypatch, write, audit_strict
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
+    if audit_strict == "false":
+        monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", audit_strict)
     targets = commit_targets()
     before = identity_state()

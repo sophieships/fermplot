@@ -1,8 +1,7 @@
 """Contract tests for the duplicate-timestamp rule (#688).
 
-`docs/contracts/source-interpretation.md`, "Duplicate timestamp amendment
-(2026-09-04)": a repeated instant is a parse-time rejection, a repeated relative
-time is kept and flagged.
+A repeated instant is a parse-time rejection, while a repeated relative time is
+kept and flagged.
 """
 
 from __future__ import annotations

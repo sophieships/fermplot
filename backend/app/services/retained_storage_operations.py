@@ -3,7 +3,7 @@
 The measurement reports arithmetic over what the host and database actually hold; it
 invents no policy. Apply re-reads the same state under row locks, refuses when it differs
 from what the operator reviewed or from the ledger it must describe, never releases or
-relabels a reservation, and stages the strict audit last (docs/ops/retained-storage.md).
+relabels a reservation, and stages the strict audit last.
 Approval grants a new workspace the deployment's configured default allowance, if any.
 """
 

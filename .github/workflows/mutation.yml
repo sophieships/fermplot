@@ -21,7 +21,6 @@ concurrency:
 
 jobs:
   mutation:
-    # ubuntu-24.04 as in ci.yml: pygraphviz 1.14 does not compile with the newer image's compiler.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -29,10 +28,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/toolchain
-      - name: Install Graphviz development headers for the docs dependency group
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
       - name: Measure and check the mutation score
         run: make ci-mutation
 

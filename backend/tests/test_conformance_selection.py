@@ -118,7 +118,7 @@ def test_a_module_every_route_imports_runs_every_conformance_module_and_says_why
 
 def test_a_change_no_route_reaches_runs_no_conformance_module(cached_backend_graph):
     _, selected, _, notes, _ = test_changed.gate_plan(
-        ["backend/scripts/validate_model_docstrings.py"], cached_backend_graph(), {}
+        ["backend/scripts/gf07.py"], cached_backend_graph(), {}
     )
 
     assert _conformance(selected) == []

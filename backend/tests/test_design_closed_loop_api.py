@@ -1,4 +1,13 @@
-"""Prospective decisions on a synthetic surface with one missing study result."""
+"""Prospective decisions on a synthetic surface with one missing study result.
+
+Base R power reference for the 15-run Box-Behnken design (12 lexicographic edge midpoints
+plus 3 centers, sigma = 1, change = 2.25 on A^2):
+  X <- model.matrix(~(A+B+C)^2 + I(A^2) + I(B^2) + I(C^2), d)
+  v <- diag(solve(crossprod(X)))["I(A^2)"]
+  df <- nrow(X) - 10
+  pf(qf(.95, 1, df), 1, df, ncp = 2.25^2 / v, lower.tail = FALSE)
+  # 0.927393 intact, 0.825505 after losing an edge, 0.847413 after losing a center.
+"""
 
 from decimal import Decimal
 from itertools import product

@@ -1,4 +1,10 @@
-"""Small paired draws checked independently with R's lm.fit and Student quantiles."""
+"""Small paired draws checked independently with R's lm.fit and Student quantiles.
+
+Independent R 4.4.2 check on starts 2, 6, 10, 12, and 108: fit each draw with ``lm.fit``,
+compute leverage via ``hat(X, intercept=FALSE)``, use ``qt(.975, df)`` (6 residual df for
+quadratics, 9 for main effects), and test B by projecting onto its column after removing
+the intercept and A against the full-fit residual variance.
+"""
 
 import pytest
 

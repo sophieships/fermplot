@@ -39,15 +39,8 @@ test = [
     "marimo==0.26.1",
     { include-group = "mcp" },
 ]
-docs = [
-    "sphinx==8.2.3",
-    "sphinx-autodoc-typehints==3.2.0",
-    "sphinx-rtd-theme==3.1.0",
-    "eralchemy2==1.4.1",
-]
 dev = [
     { include-group = "test" },
-    { include-group = "docs" },
 ]
 lint = [
     { include-group = "reference" },
@@ -90,7 +83,7 @@ markers = [
     "performance: isolated wall-clock budgets; run by make ci-performance",
     "reference: scientific baselines and numeric reference cases selected outside the cap for changes to scientific modules or case inputs",
     "synth: synthetic-data generator tests (backend/scripts/synth_data); run by `make test-synth`, excluded from `make ci-backend-unit`",
-    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration` (see docs/testing-speed-lessons.md)",
+    "scale: production-sized data-volume scenarios; run by `make ci-scale`, excluded from `make ci-integration`",
 ]
 testpaths = ["tests"]
 asyncio_mode = "auto"

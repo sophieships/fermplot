@@ -7,7 +7,7 @@
    --primary (teal) is every piece of interactive chrome; --event / --cta (orange) are
    reserved for run events, phase markers and the single primary CTA on a screen, and are
    never a warning — warning is its own yellow-amber; accent colours never appear as chart
-   series. Source of record: docs/design/claude-design-pack/tokens/hybrid-instrument-theme.css */
+   series. */
 
 /* `.chart-light` shares this block so the publication export can read the light token
    values while the UI is dark (#565): an element carrying the class matches these

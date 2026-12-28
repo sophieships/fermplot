@@ -24,7 +24,6 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
-    libgraphviz-dev \
     libmagic1 \
     procps \
     tzdata \

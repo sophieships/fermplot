@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build a second stack (the slot) beside the live one, check it, swap it in, and undo the
-# swap (docs/ops/empty-database-bootstrap.md). Run on the box from the deploy directory:
+# swap (docs/ops/deploy-production.md#slot-rebuilds-and-first-deploy). Run on the box from the deploy directory:
 #   alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry
 #                 | finish --yes --backup <snapshot-id> | status
 # swap and rollback detach from the terminal and log to ~/alpha-slot-<command>-<time>.log,

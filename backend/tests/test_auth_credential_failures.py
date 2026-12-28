@@ -74,6 +74,7 @@ def _redeem_under(failure, client, kind: str):
 
 @EACH_RECOVERY
 def test_recovery_audit_failure_rolls_back(credential_client, guarded_database, monkeypatch, kind):
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
 
     response, token = _redeem_under(
@@ -88,6 +89,7 @@ def test_recovery_audit_failure_rolls_back(credential_client, guarded_database, 
 def test_recovery_audit_appends_held_answers_busy_and_rolls_back(
     credential_client, guarded_database, monkeypatch, kind
 ):
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
 

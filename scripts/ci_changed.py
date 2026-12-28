@@ -16,7 +16,7 @@ from urllib.parse import unquote
 from backend_import_graph import module_name, source_closure
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth", "support_proof")
+LANE_NAMES = ("backend", "frontend", "docstyle", "synth", "support_proof")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
 OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -84,11 +84,10 @@ BACKEND_TEST_INPUTS = {
     "scripts/reformat-branch",
 }
 
-# Changes to these contracts select backend tests even for a prose-only diff.
-SCIENTIFIC_SPECIFICATIONS = "docs/contracts/scientific-specifications.md"
+# Changes to these files select backend tests even for a doc-only diff.
+SCIENTIFIC_SPECIFICATIONS = "docs/scientific-methods.md"
 TESTED_CONTRACTS = (
     "docs/contracts/mcp/",
-    "docs/contracts/delegated-credentials.md",
     SCIENTIFIC_SPECIFICATIONS,
 )
 SUPPORT_PROOF = "verification/support/"
@@ -137,7 +136,8 @@ SUPPORT_PROOF_INPUTS = (
     "backend/app/services/balance/evaluator/closure.py",
     "backend/app/services/balance/evaluator/projection.py",
     "backend/tests/test_reactor_stoichiometric_closure.py",
-    "docs/contracts/reactor-closure.md",
+    SCIENTIFIC_SPECIFICATIONS,
+    "docs/statistical-methods.md",
     *DEPENDENCY_FILES,
 )
 
@@ -202,12 +202,11 @@ def sensitive_reasons(paths: list[str]) -> list[str]:
 
 @dataclass
 class LaneSelection:
-    """Select CI lanes. GitHub Actions schedules the plain-language check separately."""
+    """Select CI lanes. GitHub Actions schedules the documentation link check separately."""
 
     backend: bool = False
     frontend: bool = False
     docstyle: bool = False
-    docs_models: bool = False
     synth: bool = False
     support_proof: bool = False
     docs_prose: bool = False
@@ -219,7 +218,6 @@ class LaneSelection:
             backend=True,
             frontend=True,
             docstyle=True,
-            docs_models=True,
             synth=True,
             support_proof=True,
             docs_prose=True,
@@ -245,8 +243,6 @@ class LaneSelection:
             targets.append("test-synth")
         if self.docstyle:
             targets.append("ci-backend-docstyle")
-        if self.docs_models:
-            targets.append("ci-backend-docs-validate")
         if self.frontend:
             targets.append("ci-frontend")
         if self.backend:
@@ -311,8 +307,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
                 )
             ):
                 lanes.enable("backend")
-        elif path.startswith("backend/app/models/"):
-            lanes.enable("backend", "docstyle", "docs_models")
         elif path.startswith((
             "backend/app/", "backend/alembic/", "backend/tests/", "backend/scripts/"
         )) or path in {"backend/pyproject.toml", "backend/ruff-clock.toml", "backend/ruff-engines.toml"}:

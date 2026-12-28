@@ -17,7 +17,7 @@ SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
     "path",
     [
         "backend/tests/test_scientific_methods.py",
-        "docs/contracts/scientific-specifications.md",
+        "docs/scientific-methods.md",
         "backend/app/services/scientific_methods.py",
         "backend/scripts/gf07.py",
     ],

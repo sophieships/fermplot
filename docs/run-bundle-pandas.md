@@ -2,8 +2,6 @@
 
 This guide reads a run bundle in a notebook. It gives one pandas data frame for each
 channel of the run. Each frame keeps its unit and the source digest when available.
-The [run data contract](contracts/run-data.md#growth-window-suggestion-and-run-export)
-describes the export.
 
 ## Get the bundle
 

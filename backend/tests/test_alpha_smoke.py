@@ -140,7 +140,7 @@ def test_a_stale_pilot_plan_runs_every_check_and_exits_with_its_own_status(capsy
     assert [result.name for result in results if not result.ok] == ["pilot plan current"]
     assert results[-1].name == "GET /api/experiments/{id}/summary"
     assert report(results, BASE) == 3
-    assert "Pilot plan and rate results" in capsys.readouterr().out
+    assert "docs/ops/scientific-readiness.md#pilot-plan-reactivation" in capsys.readouterr().out
 
 
 def test_a_stale_pilot_plan_with_another_failure_is_an_ordinary_failure(capsys):
