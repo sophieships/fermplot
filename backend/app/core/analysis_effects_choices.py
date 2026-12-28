@@ -60,7 +60,7 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _FIXED,
         _EFFECTS,
         "effects_adjustment_by_factor",
-        1,
+        2,
         "Two-level factors and block contrasts use pointwise intervals."
         " For factors with more than two levels, Effects uses Dunnett for comparisons with a"
         " declared control."
@@ -72,12 +72,18 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         " Without a control or response limits, maximizing or minimizing uses Hsu's comparisons"
         " with the best (MCB). Without a control and with response limits, maximizing or minimizing"
         " uses Tukey–Kramer for all pairs over every level, computed before limits apply."
+        " Limits remove only failing levels from the ranking. Levels with an unknown limit"
+        " verdict remain eligible and are marked unknown."
         " All other cases use Tukey–Kramer for all pairs."
         " When the residual standard deviation is zero, pointwise intervals replace Dunnett"
         " and Tukey–Kramer intervals.",
         "tests/test_study_effects_comparisons.py::test_adjusted_intervals_match_independent_unequal_group_references",
         facts=("control_levels",),
-        schema_paths=("EffectsFit.comparison_family", "EffectsFit.effects.adjustment"),
+        schema_paths=(
+            "EffectsFit.comparison_family",
+            "EffectsFit.effects.adjustment",
+            "EffectsFit.ranking_limits.verdicts",
+        ),
     ),
     "effects_equivalence_interval": ChoiceEntry.default(
         "Effects equivalence interval",

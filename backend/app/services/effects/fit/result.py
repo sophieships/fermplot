@@ -12,6 +12,7 @@ from app.schemas.study_effects import (
     EffectsEquivalence,
     EffectsFitChecks,
     EffectsNumericCoding,
+    EffectsRankingLimits,
     FitWarning,
 )
 from app.schemas.study_effects_anova import EffectsWholePlotError
@@ -126,6 +127,7 @@ class StudyEffects:
     margins: tuple[LevelMean, ...]
     effects: tuple[Effect, ...]
     best_levels: dict[str, str]
+    ranking_limits: dict[str, EffectsRankingLimits]
     equivalence: list[EffectsEquivalence]
     units: tuple[UnitFit, ...]
     left_out: tuple[LeftOutUnit, ...]

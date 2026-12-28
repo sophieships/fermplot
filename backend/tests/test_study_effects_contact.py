@@ -42,6 +42,7 @@ from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN, _response, _run, _scale, _study
+from tests.test_study_effects import WIDE_LIMIT
 
 pytestmark = pytest.mark.reference
 
@@ -245,7 +246,7 @@ def test_a_tied_runner_up_is_the_first_in_design_order():
         fit = _fit(
             [((level,), [Decimal(v) * Decimal(unit)]) for level, *row in rows for v in row],
             objective=ResponseObjective.MAXIMIZE,
-            has_response_limits=True,
+            response_limit=WIDE_LIMIT,
         )
         lead = next(effect for effect in fit.effects if effect.best_vs_runner_up)
         assert (lead.level, lead.reference) == ("d", "b")
@@ -625,7 +626,7 @@ def test_levels_that_read_the_same_share_the_best_call(sign):
         ADJACENT[1]: ("could_be_best", 0),
         ADJACENT[2]: ("could_be_best", 0),
     }
-    for plan in ({"has_response_limits": True}, {"controls": {"A": ADJACENT[1]}}):
+    for plan in ({"response_limit": WIDE_LIMIT}, {"controls": {"A": ADJACENT[1]}}):
         effects = _fit(rows, numeric=("A",), objective=objective, **plan).effects
         tied = [e.resolved for e in effects if {e.level, e.reference} == set(ADJACENT[1:])]
         assert tied == [False]
@@ -840,7 +841,7 @@ def test_tied_levels_are_not_solved_beyond_the_comparison_budget(
     # Identical replicates need no solution, but every tied level needs its exact mean.
     monkeypatch.setattr(RepresentedFit, "marginal", unexpected)
     rows = [(levels, [v]) for levels in product("abcd", repeat=factors) for v in values]
-    plan = {"objective": ResponseObjective.MAXIMIZE, "has_response_limits": True}
+    plan = {"objective": ResponseObjective.MAXIMIZE, "response_limit": WIDE_LIMIT}
     with pytest.raises(CellBudgetExceeded):
         _fit(rows, max_cells=budget - 1, **plan)
     with pytest.raises(AssertionError, match="budget refusal"):

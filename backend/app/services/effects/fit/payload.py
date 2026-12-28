@@ -91,6 +91,7 @@ def fit_payload(
         scale=effects.scale.value,
         comparison_family="by_factor",
         best_levels=effects.best_levels,
+        ranking_limits=effects.ranking_limits,
         test_level=effects.test_level,
         power=effects.power,
         screening=effects.screening,
