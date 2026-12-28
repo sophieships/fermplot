@@ -22,12 +22,8 @@ from urllib.parse import unquote
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 EXEMPT = "scripts/doc-style-exempt.txt"
-# Adopted legal text, generated references, and fixture docs.
-NOT_CHECKED = (
-    "CODE_OF_CONDUCT.md",
-    "docs/contracts/mcp/*",
-    "docs/contracts/fixtures/*",
-)
+# Adopted legal text.
+NOT_CHECKED = ("CODE_OF_CONDUCT.md",)
 
 FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")

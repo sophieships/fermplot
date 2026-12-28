@@ -1,4 +1,22 @@
-"""Fixed mixed contrasts checked against independent R model matrices and QR refits."""
+"""Fixed mixed contrasts checked against independent R model matrices and QR refits.
+
+Base R reference for the four 12-run / deleted / midpoint cases (sigma = sqrt(0.5),
+contrast_size = 2 for C - A difference of X slopes):
+
+    d <- expand.grid(rep=1:2, x=c(-1,1), g=factor(c("A","B","C")))
+    X <- model.matrix(~g*x, d)
+    w <- X[12,] - X[10,] - X[4,] + X[2,]
+    mid <- (X[12,] + X[10,])/2
+    for (M in list(X, X[-12,], X[1:10,], rbind(X[1:10,], mid))) {
+      r <- qr(M)$rank; df <- nrow(M) - r; se <- power <- NA
+      if (qr(rbind(M, w))$rank == r) {
+        keep <- qr(M)$pivot[seq_len(r)]
+        se <- sqrt(0.5 * drop(crossprod(w[keep], solve(crossprod(M[,keep]), w[keep]))))
+        if (r == ncol(M)) power <- pf(qf(.95,1,df), 1, df, (2/se)^2, lower.tail=FALSE)
+      }
+      print(c(rank=r, df=df, se=se, power=power))
+    }
+"""
 
 from collections import Counter
 from uuid import UUID

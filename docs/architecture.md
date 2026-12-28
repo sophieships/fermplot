@@ -1,10 +1,18 @@
 # fermPlot architecture
 
-How fermPlot's backend, worker, PostgreSQL database, and browser client connect. Domain terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); detailed specifications live in [`docs/contracts/`](contracts/).
+How fermPlot's backend, worker, PostgreSQL database, and browser client connect. Domain
+terms are defined in [`GLOSSARY.md`](../GLOSSARY.md); published scientific and
+statistical methods live in [`docs/scientific-methods.md`](scientific-methods.md) and
+[`docs/statistical-methods.md`](statistical-methods.md).
+Machine-checked route, scope, field-ownership, OpenAPI, and MCP tool manifests live under
+`docs/contracts/`.
 
 ## Workspace boundary
 
-One deployment serves one organization whose teams operate in separate **workspaces**. Private product data (runs, experiments, files, observations, artifacts, boards, reports, receipts, jobs) belongs to one workspace. Platform reference data (metrics, units, organisms, species, roles, settings, analysis conventions, user accounts) is global.
+One deployment serves one organization whose teams operate in separate **workspaces**.
+Private product data (runs, experiments, files, observations, artifacts, boards, reports,
+receipts, jobs) belongs to one workspace. Platform reference data (metrics, units,
+organisms, species, roles, settings, analysis conventions, user accounts) is global.
 
 ```mermaid
 flowchart LR
@@ -26,21 +34,32 @@ flowchart LR
 ```
 
 - `X-Workspace-ID` is the sole workspace selector; request bodies never choose an owner.
-- Unknown or inaccessible workspaces and objects return generic `404`; insufficient workspace roles return `403 workspace_permission_denied`.
-- PostgreSQL composite `(id, workspace_id)` foreign keys and deferrable constraint triggers enforce same-workspace lineage across direct and inherited tables.
-- fermPlot does not use PostgreSQL row-level security; isolating untrusted organizations requires separate deployments and databases.
-
-Rule: [`docs/contracts/workspace-ownership.md`](contracts/workspace-ownership.md).
+- Unknown or inaccessible workspaces and objects return generic `404`; insufficient
+  workspace roles return `403 workspace_permission_denied`.
+- PostgreSQL composite `(id, workspace_id)` foreign keys and deferrable constraint
+  triggers enforce same-workspace lineage across direct and inherited tables.
+- **No row-level security:** fermPlot does not use PostgreSQL RLS or per-organization
+  catalogs and settings. Isolating untrusted organizations requires separate deployments
+  and databases per customer. Keeping `workspace_id` on directly owned tables preserves
+  a future shared-database path without paying that complexity cost today.
+- Every exposed OpenAPI operation is classified in
+  `docs/contracts/workspace-route-permissions.json` and
+  `docs/contracts/workspace-read-scopes/`.
 
 ## Reads, data revisions, and snapshots
 
-Each run carries a monotonic integer `data_revision` incremented once per committed command that alters scientific or plot inputs. Scientific reads (`GET /api/runs/{id}/data`, comparison, typed scientific queries) open a repeatable-read, read-only PostgreSQL snapshot returning points, companions, and revisions coherently. Browser query keys include `data_revision` so cache invalidation never serves stale series data across writes.
-
-Rule: [`docs/contracts/run-data.md`](contracts/run-data.md).
+Each run carries a monotonic integer `data_revision` incremented once per committed
+command that alters scientific or plot inputs. Scientific reads
+(`GET /api/runs/{id}/data`, comparison, typed scientific queries) open a repeatable-read,
+read-only PostgreSQL snapshot returning points, companions, and revisions coherently.
+Browser query keys include `data_revision` so cache invalidation never serves stale series
+data across writes.
 
 ## Command runners, receipts, and audit trail
 
-Workspace mutations execute through `run_scoped_command` (`backend/app/api/command_routes.py`), and platform or credential writes execute through `run_global_command` (`backend/app/services/global_commands.py`).
+Workspace mutations execute through `run_scoped_command`
+(`backend/app/api/command_routes.py`), and platform or credential writes execute through
+`run_global_command` (`backend/app/services/global_commands.py`).
 
 ```mermaid
 sequenceDiagram
@@ -63,11 +82,25 @@ sequenceDiagram
   end
 ```
 
-- **Idempotent retries:** a committed workspace command stores one receipt keyed by `(workspace, principal, operation, idempotency_key)`. Matching retries replay the receipt (`Command-Replayed: true`); reusing a key for a different canonical request returns `409 idempotency_key_mismatch`.
-- **Single committer:** handlers stage rows and audit entries without committing. `make lint-session-commits` enforces `backend/session-commit-allowlist.txt` for commits outside the runners.
-- **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE` (see [`workspace-ownership.md`](contracts/workspace-ownership.md#audit-trail)).
+- **Idempotent retries:** a committed workspace command stores one receipt keyed by
+  `(workspace, principal, operation, idempotency_key)`. Matching retries replay the
+  receipt (`Command-Replayed: true`); reusing a key for a different canonical request
+  returns `409 idempotency_key_mismatch`.
+- **Single committer:** handlers stage rows and audit entries without committing.
+  `make lint-session-commits` enforces `backend/session-commit-allowlist.txt` for commits
+  outside the runners.
 
-Rule: [`docs/contracts/conventions.md`](contracts/conventions.md) and `backend/app/api/command_routes.py`.
+### Audit trail
+
+Commands stage append-only `audit_logs` rows with their changes; an accepted command that
+changes nothing adds no entry, while refused system commands and pre-workspace refusals
+record refusal entries. The application database role holds `INSERT` and `SELECT`
+privileges on `audit_logs` and its partitions, with no `UPDATE` or `DELETE`.
+
+Audit entries use no in-database hash chain. Chain-head locking serialized concurrent
+writes (up to ~47 s audit INSERT durations under four writers) without stopping a
+database-privileged actor from recomputing hashes. Tamper evidence against database
+administrators requires signed copies outside the database.
 
 ## Ingestion layers, channel rows, and curation
 
@@ -79,16 +112,32 @@ flowchart LR
   chunks --> reads["plots, exports, and scientific responses"]
 ```
 
-- Time-series ingestion writes raw, normalized, and chunked curated `measurement_channels` rows (~100,000 points per chunk). Readings with unresolved or incompatible units stay in normalization as `suspect` and produce no curated rows.
-- Each source channel maps to one **acquisition** by default; the synthetic corpus loader uses the same ingestion path as interactive uploads.
-- Reprocessing atomically commits a new generation, replays eligible curations in `(created_at, id)` order, deletes the prior generation, and marks prior terminal jobs `superseded`.
-- Scientist point curations write `measurement_point_overrides` addressed by source cell `(data_source_id, column_name, row_index)` and apply at read time without mutating channel rows.
-
-Rule: [`docs/contracts/source-interpretation.md`](contracts/source-interpretation.md) and [`docs/contracts/measurement-rw.md`](contracts/measurement-rw.md).
+- Time-series ingestion writes `measurements_raw`, `measurements_normalized`, per-row
+  curated `measurements`, and chunked curated `measurement_channels` rows (~100,000 points
+  per chunk). Readings with unresolved or incompatible units stay in normalization as
+  `suspect` and produce no curated rows.
+- **Why PostgreSQL channel rows:** channel rows stay inside PostgreSQL rather than
+  external Parquet files so transactions, backups, and workspace foreign keys cover them.
+  Reads select channel chunks by run and time window rather than cross-run time ranges
+  where TimescaleDB optimizes. Plot reduction runs in Python rather than unnesting full
+  series inside PostgreSQL.
+- Each source channel maps to one **acquisition** by default; the synthetic corpus loader
+  uses the same ingestion path as interactive uploads.
+- **Current generation only:** tables hold only the current generation rather than keeping
+  older generations (which would force every reader to filter by generation) or
+  event-sourcing bulk loads (which would slow reads and bypass direct DB constraints).
+  Reprocessing atomically commits a new generation, replays eligible curations in
+  `(created_at, id)` order, deletes the prior generation, and marks prior terminal jobs
+  `superseded`.
+- **Point overrides:** scientist point curations write `measurement_point_overrides`
+  addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
+  time without mutating channel rows, preserving ingestion provenance across reprocessing.
 
 ## Declared state machines and background jobs
 
-Five core status machines (`RUN_STATUS`, `INGESTION_JOB`, `UPLOADED_FILE`, `EXPERIMENT_STATUS`, `JOB`) are declared in `backend/app/core/*_status.py` and enforced by PostgreSQL triggers so invalid transitions fail for every writer.
+Five core status machines (`RUN_STATUS`, `INGESTION_JOB`, `UPLOADED_FILE`,
+`EXPERIMENT_STATUS`, `JOB`) are declared in `backend/app/core/*_status.py` and enforced
+by PostgreSQL triggers so invalid transitions fail for every writer.
 
 ```mermaid
 stateDiagram-v2
@@ -102,16 +151,34 @@ stateDiagram-v2
   archived --> completed: PATCH status, with channel or assay
 ```
 
-Background work (ingestion, response evaluation, response previews, async artifact materialization, and source-profile matching) runs in the worker process from the shared `jobs` table. Workers use lease tokens, per-workspace concurrency slot pools, fixed SQL/wall deadlines, and a reaper thread (`make stuck-states` inspects overdue rows).
+Background work (ingestion, response evaluation, response previews, async artifact
+materialization, and source-profile matching) runs in the worker process from the shared
+`jobs` table (`docs/ops/stuck-states.md` covers recovery):
 
-Rule: [`docs/contracts/scientific-response-jobs.md`](contracts/scientific-response-jobs.md) and [`docs/ops/stuck-states.md`](ops/stuck-states.md).
+- **Slots and backends:** per-workspace concurrency slot pools bound parallelism without
+  starving other workspaces; a job holds its slot until both execution and its registered
+  PostgreSQL backend finish (a stopped heartbeat does not prove database work ended).
+- **Confined system identity:** automated response refreshes after catalog/version updates
+  run under an internal system identity restricted by database constraints to that single
+  operation, with no API key or workspace membership. This avoids attributing automated
+  refreshes to a person, breaking when a user leaves, or granting a service principal
+  workspace-wide roles.
 
 ## Scientific evaluation and balance packages
 
-- **Analysis choices:** `backend/app/core/analysis_choices.py` holds the single code register of guarantees, defaults, and declarations served at `GET /api/analysis-choices`.
-- **Balance packages:** `app.services.balance` separates `retained` (resolution and preparation), `evaluator` (methods and projection), `run_facts` (declarations and reactor-record assembly), and `kernel` (pure unsteady-state balance, closure, and gas math), enforced by import-linter contracts.
-- **Specifications:** [`scientific-specifications.md`](contracts/scientific-specifications.md), [`reactor-balance.md`](contracts/reactor-balance.md), [`reactor-closure.md`](contracts/reactor-closure.md), [`reactor-gas.md`](contracts/reactor-gas.md), [`study-effects.md`](contracts/study-effects.md), and [`run-calibrations.md`](contracts/run-calibrations.md).
+- **Analysis choices:** `backend/app/core/analysis_choices.py` holds the single code
+  register of guarantees, defaults, and declarations served at `GET /api/analysis-choices`.
+- **Balance packages:** `app.services.balance` separates `retained` (resolution and
+  preparation), `evaluator` (methods and projection), `run_facts` (declarations and
+  reactor-record assembly), and `kernel` (pure unsteady-state balance, closure, and gas
+  math), enforced by import-linter contracts.
+- **Methods and citations:** [`docs/scientific-methods.md`](scientific-methods.md) and
+  [`docs/statistical-methods.md`](statistical-methods.md).
 
 ## Frontend client
 
-The frontend (`frontend/`) is a static React 19 single-page application built with Vite and served by nginx (routing `/api` to FastAPI and fallback paths to `index.html`). All workspace data is fetched client-side through TanStack Query with per-resource revisioned key factories, generated OpenAPI response types, and shared receipt/idempotency hooks (`frontend/README.md`).
+The frontend (`frontend/`) is a static React 19 single-page application built with Vite
+and served by nginx (routing `/api` to FastAPI and fallback paths to `index.html`). All
+workspace data is fetched client-side through TanStack Query with per-resource revisioned
+key factories, generated OpenAPI response types, and shared receipt/idempotency hooks
+([`frontend/README.md`](../frontend/README.md)).

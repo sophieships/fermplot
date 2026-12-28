@@ -80,7 +80,7 @@ def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_gra
     ("extra", "fallback"),
     [
         ("backend/tests/test_delegated_credentials.py", False),
-        ("docs/contracts/delegated-credentials.md", True),
+        ("docs/contracts/workspace-route-permissions.json", True),
         ("backend/pyproject.toml", True),
         ("backend/tests/test_removed.py", True),
         ("backend/tests/conftest.py", True),
@@ -99,7 +99,7 @@ def test_a_second_change_keeps_the_selected_integration_test(cached_backend_grap
 @pytest.mark.parametrize(
     ("path", "whole_frontend_suite"),
     [
-        ("docs/contracts/delegated-credentials.md", False),
+        ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/csv-formula-cells.json", True),
         ("docs/contracts/fixtures/artifact-payloads/kpi-v1.json", True),
     ],

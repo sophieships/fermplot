@@ -32,7 +32,8 @@ constant and prop.
 Keep a comment only when the code does something a competent reader would otherwise
 "fix", and the comment says what breaks. Examples include Postgres planner behavior,
 a Vite or ECharts quirk, or a bug that an issue number identifies. A production incident,
-a contract in `docs/contracts/`, or a CI constraint also qualifies.
+a rule in `docs/architecture.md` or `docs/scientific-methods.md`, or a CI constraint also
+qualifies.
 
 Form: one to three lines, literal language, present tense, the reason first.
 

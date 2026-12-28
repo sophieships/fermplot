@@ -89,7 +89,7 @@ help:
 	@echo "  make retained-reconcile    Report stale upload reservations; RECONCILE_ARGS='--apply' releases them"
 	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
 	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
-	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
+	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/tools.json from the tool definitions"
 	@echo "  make layout-skeleton       Build layout_skeleton.pyz, the one file a site runs to share"
 	@echo "                             the layouts of linked delimited and .xlsx exports with just"
 	@echo "                             Python 3.9 or later (LAYOUT_SKELETON_OUT=PATH)"

@@ -56,7 +56,7 @@ def _():
     sample mean, even though the concentration reaches 10 g/L after just one hour
     and stays there for nine hours under this assumption.
 
-    [Scalar method rules](../../docs/contracts/scientific-specifications.md#scalar-methods)
+    [Scalar method rules](../../docs/scientific-methods.md#scalar-methods)
     """)
     return
 
