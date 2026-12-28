@@ -14,6 +14,7 @@ class AuditAction(StrEnum):
     INGEST = "ingest"
     VERIFY = "verify"
     REFUSE = "refuse"
+    EXPORT = "export"
 
 
 class TargetType(StrEnum):

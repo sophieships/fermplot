@@ -9,11 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    AuditAction,
+    AuditLog,
     ConditionAssignment,
     Experiment,
     ExperimentDesignUnit,
     ExperimentUnitBinding,
     Run,
+    TargetType,
     Unit,
 )
 from app.services import experiment_context, experiment_export
@@ -473,3 +476,37 @@ def test_export_catalogue_chain_enforces_one_cumulative_context_budget(planning,
     assert response.status_code == 413, response.text
     assert response.json()["detail"]["code"] == "context_snapshot_too_large"
     assert 1 <= len(catalogue_reads) < len(identifiers)
+
+
+def test_experiment_export_records_audit_event_only_on_success(planning):
+    client, engine, actor = planning
+    source, _, units = _design_seed(client)
+
+    exported = client.get(
+        f"/api/experiments/{source}/export",
+        params={"format": "csv", "unit_ids": units[0]["id"]},
+    )
+    assert exported.status_code == 200, exported.text
+
+    missing_id = str(uuid4())
+    missing = client.get(f"/api/experiments/{missing_id}/export")
+    assert missing.status_code == 404
+
+    with Session(engine) as db:
+        rows = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT,
+                AuditLog.target_type == TargetType.EXPERIMENT.value,
+            )
+            .all()
+        )
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.target_id == source
+    assert row.workspace_id == DEVELOPMENT_SANDBOX_ID
+    assert row.principal_id == actor.id
+    assert row.after_json is not None
+    assert row.after_json["format"] == "csv"
+    assert row.after_json["representation"] == "design"
+    assert row.after_json["unit_ids"] == [units[0]["id"]]

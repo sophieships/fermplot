@@ -8,14 +8,17 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.admission import demo_preparation, get_scientific_db
+from app.api.admission import demo_preparation
 from app.api.command_routes import private_refusals
 from app.api.refusals import MATRIX_SORT_REFUSALS, TEXT, coded_refusal, validation_responses
 from app.auth import active_workspace, require_workspace_viewer
+from app.core.access_log import route_template
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
+from app.db.database import get_db, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
+from app.models.domain import TargetType
 from app.schemas.auth import Principal
 from app.schemas.experiment_export import ExperimentExportManifest, ExperimentMatrixExport
 from app.schemas.prepared_study import PreparedSelection, matrix_query_controls
@@ -25,8 +28,62 @@ from app.services.experiment_export import (
     export_response_matrix,
     matrix_csv,
 )
+from app.services.export_audit import record_export_audit
 
 router = APIRouter()
+
+
+def _export_audit_parameters(
+    *,
+    format: Literal["json", "csv"],
+    representation: Literal["design", "matrix"],
+    unit_ids: list[UUID] | None,
+    run_ids: list[UUID] | None,
+    reference_run_ids: list[UUID] | None,
+    response_ids: list[UUID] | None,
+    sort_response_id: UUID | None,
+    direction: Literal["asc", "desc"],
+    limit: int,
+    offset: int,
+    include_retired: bool,
+    completion_snapshot_id: UUID | None,
+    factor_version_ids: str | None,
+    condition_kind: Literal["planned", "recorded"] | None,
+    sort: str | None,
+    group_by: Literal["treatment"] | None,
+    value_filter: str | None,
+) -> dict[str, object]:
+    parameters: dict[str, object] = {
+        "format": format,
+        "representation": representation,
+        "limit": limit,
+        "offset": offset,
+        "include_retired": include_retired,
+        "direction": direction,
+    }
+    if completion_snapshot_id is not None:
+        parameters["completion_snapshot_id"] = str(completion_snapshot_id)
+    if unit_ids is not None:
+        parameters["unit_ids"] = [str(uid) for uid in unit_ids]
+    if run_ids is not None:
+        parameters["run_ids"] = [str(rid) for rid in run_ids]
+    if reference_run_ids is not None:
+        parameters["reference_run_ids"] = [str(rid) for rid in reference_run_ids]
+    if response_ids is not None:
+        parameters["response_ids"] = [str(rid) for rid in response_ids]
+    if sort_response_id is not None:
+        parameters["sort_response_id"] = str(sort_response_id)
+    if factor_version_ids is not None:
+        parameters["factor_version_ids"] = factor_version_ids
+    if condition_kind is not None:
+        parameters["condition_kind"] = condition_kind
+    if sort is not None:
+        parameters["sort"] = sort
+    if group_by is not None:
+        parameters["group_by"] = group_by
+    if value_filter is not None:
+        parameters["value_filter"] = value_filter
+    return parameters
 
 
 @router.get(
@@ -64,9 +121,10 @@ def get_export(
     group_by: Literal["treatment"] | None = Query(None),
     value_filter: str | None = Query(None, max_length=512),
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db, scope="function"),
+    db: Session = Depends(get_db),
 ) -> Response:
     """Download an explicitly described selection without implying a full-cohort export."""
+    workspace_id = active_workspace(actor).id
     with private_refusals():
         if representation == "matrix":
             if unit_ids is not None or include_retired:
@@ -98,14 +156,17 @@ def get_export(
                     "invalid_export_selection",
                     message="The selection is invalid for this export representation.",
                 ) from exc
-            manifest = export_response_matrix(
-                db,
-                active_workspace(actor).id,
-                experiment_id,
-                selection,
-                completion_snapshot_id,
-            )
-            content = matrix_csv(manifest) if format == "csv" else None
+            bind = db.get_bind()
+            db.close()
+            with scientific_read_session(bind, operation=route_template(request.scope)) as snapshot:
+                manifest = export_response_matrix(
+                    snapshot,
+                    workspace_id,
+                    experiment_id,
+                    selection,
+                    completion_snapshot_id,
+                )
+                content = matrix_csv(manifest) if format == "csv" else None
         else:
             if (
                 run_ids is not None
@@ -124,20 +185,50 @@ def get_export(
                     "invalid_export_selection",
                     message="The selection is invalid for this export representation.",
                 )
-            manifest = export_experiment(
-                db,
-                active_workspace(actor).id,
-                experiment_id,
+            bind = db.get_bind()
+            db.close()
+            with scientific_read_session(bind, operation=route_template(request.scope)) as snapshot:
+                manifest = export_experiment(
+                    snapshot,
+                    workspace_id,
+                    experiment_id,
+                    unit_ids=unit_ids,
+                    limit=limit,
+                    offset=offset,
+                    include_retired=include_retired,
+                    completion_snapshot_id=completion_snapshot_id,
+                )
+                content = design_csv(manifest) if format == "csv" else None
+        if content is None:
+            content = json.dumps(manifest.model_dump(mode="json"), sort_keys=True).encode()
+        media_type = "text/csv; charset=utf-8" if format == "csv" else "application/json"
+        record_export_audit(
+            bind,
+            request=request,
+            actor=actor,
+            target_type=TargetType.EXPERIMENT,
+            target_id=str(experiment_id),
+            workspace_id=workspace_id,
+            parameters=_export_audit_parameters(
+                format=format,
+                representation=representation,
                 unit_ids=unit_ids,
+                run_ids=run_ids,
+                reference_run_ids=reference_run_ids,
+                response_ids=response_ids,
+                sort_response_id=sort_response_id,
+                direction=direction,
                 limit=limit,
                 offset=offset,
                 include_retired=include_retired,
                 completion_snapshot_id=completion_snapshot_id,
-            )
-            content = design_csv(manifest) if format == "csv" else None
-        if content is None:
-            content = json.dumps(manifest.model_dump(mode="json"), sort_keys=True).encode()
-        media_type = "text/csv; charset=utf-8" if format == "csv" else "application/json"
+                factor_version_ids=factor_version_ids,
+                condition_kind=condition_kind,
+                sort=sort,
+                group_by=group_by,
+                value_filter=value_filter,
+            ),
+        )
     return Response(
         content=content,
         media_type=media_type,
