@@ -155,9 +155,10 @@ words. The main rules:
 
 - A workspace owns its private data. Metrics, units and organisms are global. A workspace
   or object you cannot see answers a generic `404`.
-- Each write goes through one command runner. It takes an advisory lock, checks visibility
-  and capability, and stores a receipt. A retry with the same idempotency
-  key returns the stored result.
+- Workspace writes execute through one command runner. It takes an advisory lock, checks
+  visibility and any applicable capability gate, and stores a receipt so a matching retry
+  returns the stored result. Platform and credential writes use a separate bounded global
+  runner without workspace receipts.
 - A reading has three layers: raw, normalized and curated.
 - Run, job and file status changes follow declared state machines. Database triggers refuse
   any other move.

@@ -62,7 +62,7 @@ Its routes and navigation require the `reports` capability, which defaults to of
 Configuration files: `vite.config.ts`, `index.html`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `biome.json`, `components.json` (shadcn), `postcss.config.mjs`.
 
-TanStack Query loads all workspace data in the browser (`../docs/architecture.md`). Keeping workspace fetches in the browser avoids duplicating workspace scoping and revision sync between server and client. In a signed-in application, database queries rather than initial HTML delivery dominate page latency. See `../AGENTS.md` for code rules.
+TanStack Query loads all workspace data in the browser (`../docs/architecture.md`). Keeping workspace fetches in the browser rather than server-side rendering avoids duplicating workspace scoping and revision sync. See `../AGENTS.md` for code rules.
 
 ## Routes and serving
 

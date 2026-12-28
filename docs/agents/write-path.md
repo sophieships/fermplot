@@ -51,7 +51,8 @@ only shrinks.
   different canonical path, precondition or validated body is `409 idempotency_key_mismatch`.
 - **Authority.** Admission resolves the caller's credential, workspace and effective
   role. The runner uses that role, including any delegated ceiling. Changes to the
-  caller's access take effect at the next admission. A capability gate applies unless
+  caller's access take effect at the next admission because workspaces are teams within
+  one organization, so an admitted request can finish. A capability gate applies unless
   the operation is in `UNGATED_OPERATIONS`.
 - **Authority in workers.** Workers check current authority with plain reads before
   preparing or publishing work admitted by an earlier request.

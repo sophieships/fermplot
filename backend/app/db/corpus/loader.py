@@ -1,7 +1,7 @@
 """Synthetic corpus loader routed through the upload pipeline and audited status moves.
 
-Bulk loads reuse the interactive ingestion path because a separate bulk writer previously
-misattached assay results to time-series acquisitions and skipped run status audit rows.
+Reusing the interactive ingestion path keeps bulk loads covered by the acquisition
+lineage guards and audited run-status transitions that a separate bulk writer bypasses.
 """
 
 from __future__ import annotations

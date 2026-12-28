@@ -266,7 +266,7 @@ def _plain(block: str) -> str:
     """Remove markup, code spans, and inline citations so checks inspect prose only."""
     block = re.sub(r"`[^`]*`", "CODE", block)
     block = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", block)
-    block = re.sub(r"\((?:CODE|same evidence)[^()]*\)", "", block)
+    block = re.sub(r"\(CODE[^()]*\)", "", block)
     block = LIST_MARKER.sub("", block)
     block = re.sub(r"^Rule: .*$", "", block)
     return re.sub(r"[*_]{1,2}", "", block)

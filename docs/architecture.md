@@ -65,7 +65,7 @@ sequenceDiagram
 
 - **Idempotent retries:** a committed workspace command stores one receipt keyed by `(workspace, principal, operation, idempotency_key)`. Matching retries replay the receipt (`Command-Replayed: true`); reusing a key for a different canonical request returns `409 idempotency_key_mismatch`.
 - **Single committer:** handlers stage rows and audit entries without committing. `make lint-session-commits` enforces `backend/session-commit-allowlist.txt` for commits outside the runners.
-- **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE`. Audit entries use no in-database hash chain because chain-head locking serialized concurrent writes (up to 47.2 s wait in [`audit-contention.md`](performance/audit-contention.md)) without stopping database-privileged actors from recomputing hashes.
+- **Append-only audit trail:** the application database role has `INSERT` and `SELECT` privileges on `audit_logs`, with no `UPDATE` or `DELETE` (see [`workspace-ownership.md`](contracts/workspace-ownership.md#audit-trail)).
 
 Rule: [`docs/agents/write-path.md`](agents/write-path.md) and [`docs/contracts/conventions.md`](contracts/conventions.md).
 
