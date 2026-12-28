@@ -642,6 +642,7 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
             receipt_id=receipt_id,
         )
 
+        platform_admin = _make_principal(admin=True)
         response = get_audit_logs(
             request=audit_request(),
             actor_filter=None,
@@ -653,6 +654,7 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
             limit=50,
             offset=0,
             response_format="csv",
+            actor=platform_admin,
             db=db,
         )
 
@@ -665,20 +667,38 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
     assert rows[0]["receipt_id"] == str(receipt_id)
     assert "workspace_id" in body.splitlines()[0]
 
+    with audit_db() as db:
+        export_row = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT,
+                AuditLog.target_type == TargetType.SYSTEM_COMMAND.value,
+                AuditLog.target_id == "audit_logs",
+            )
+            .one()
+        )
+        assert export_row.principal_id == platform_admin.id
+        assert export_row.after_json is not None
+        assert export_row.after_json["format"] == "csv"
+
 
 @requires_guarded_postgres
 @pytest.mark.asyncio
-async def test_get_audit_logs_streams_full_unpaged_csv_and_jsonl(audit_db, audit_request):
+async def test_get_audit_logs_streams_full_unpaged_csv_and_jsonl(
+    audit_db, audit_request, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(audit_endpoints, "AUDIT_EXPORT_BATCH_SIZE", 60)
     base_time = datetime(2026, 7, 18, 9, 0, tzinfo=timezone.utc)
     principal_id = uuid4()
     receipt_id = uuid4()
     row_count = 235
+    platform_admin = _make_principal(admin=True)
 
     with audit_db() as db:
         db.add_all(
             [
                 AuditLog(
-                    event_time=base_time + timedelta(seconds=index),
+                    event_time=base_time + timedelta(seconds=index // 3),
                     actor=f"actor-{index}",
                     action=AuditAction.EXPORT,
                     target_type=TargetType.RUN.value,
@@ -695,26 +715,28 @@ async def test_get_audit_logs_streams_full_unpaged_csv_and_jsonl(audit_db, audit
             request=audit_request(),
             actor_filter=None,
             action=None,
-            target_type=None,
+            target_type=TargetType.RUN,
             target_id=None,
             from_date=None,
             to_date=None,
             limit=None,
             offset=0,
             response_format="csv",
+            actor=platform_admin,
             db=db,
         )
         jsonl_response = get_audit_logs(
             request=audit_request(),
             actor_filter=None,
             action=None,
-            target_type=None,
+            target_type=TargetType.RUN,
             target_id=None,
             from_date=None,
             to_date=None,
             limit=None,
             offset=0,
             response_format="jsonl",
+            actor=platform_admin,
             db=db,
         )
 
@@ -1028,17 +1050,26 @@ async def test_audit_export_streams_unpaged_batches_and_honors_explicit_limit(
     audit_request, monkeypatch: pytest.MonkeyPatch
 ):
     monkeypatch.setattr(audit_endpoints, "AUDIT_EXPORT_BATCH_SIZE", 60)
+
+    def run_without_pg_timeouts(db, handler, *, serializer=None):
+        result = handler(0.0)
+        db.commit()
+        return result
+
+    monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
+    monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
     engine = _sqlite_audit_engine()
     workspace_a = uuid4()
     workspace_b = uuid4()
     principal_id = uuid4()
     receipt_id = uuid4()
+    platform_admin = _make_principal(admin=True)
     base_time = datetime(2026, 7, 18, 9, 0, tzinfo=timezone.utc)
     try:
         with Session(engine) as db:
             rows = [
                 AuditLog(
-                    event_time=base_time + timedelta(seconds=index),
+                    event_time=base_time + timedelta(seconds=index // 3),
                     actor=f"actor-{index}",
                     action=AuditAction.EXPORT.value,
                     target_type=TargetType.RUN.value,
@@ -1056,26 +1087,28 @@ async def test_audit_export_streams_unpaged_batches_and_honors_explicit_limit(
                 request=audit_request(),
                 actor_filter=None,
                 action=None,
-                target_type=None,
+                target_type=TargetType.RUN,
                 target_id=None,
                 from_date=None,
                 to_date=None,
                 limit=None,
                 offset=0,
                 response_format="csv",
+                actor=platform_admin,
                 db=db,
             )
             bounded_jsonl = get_audit_logs(
                 request=audit_request(),
                 actor_filter=None,
                 action=None,
-                target_type=None,
+                target_type=TargetType.RUN,
                 target_id=None,
                 from_date=None,
                 to_date=None,
                 limit=10,
                 offset=5,
                 response_format="jsonl",
+                actor=platform_admin,
                 db=db,
             )
             workspace_access = WorkspaceAccess(
@@ -1093,7 +1126,7 @@ async def test_audit_export_streams_unpaged_batches_and_honors_explicit_limit(
                 request=audit_request(path="/api/workspace-audit-logs"),
                 actor_filter=None,
                 action=None,
-                target_type=None,
+                target_type=TargetType.RUN,
                 target_id=None,
                 from_date=None,
                 to_date=None,
@@ -1107,7 +1140,7 @@ async def test_audit_export_streams_unpaged_batches_and_honors_explicit_limit(
                 request=audit_request(path="/api/workspace-audit-logs"),
                 actor_filter=None,
                 action=None,
-                target_type=None,
+                target_type=TargetType.RUN,
                 target_id=None,
                 from_date=None,
                 to_date=None,
@@ -1146,6 +1179,29 @@ async def test_audit_export_streams_unpaged_batches_and_honors_explicit_limit(
         assert [row["target_id"] for row in ws_tail] == [
             f"run-{index}" for index in reversed(range(10))
         ]
+
+        with Session(engine) as db:
+            platform_exports = (
+                db.query(AuditLog)
+                .filter(
+                    AuditLog.action == AuditAction.EXPORT.value,
+                    AuditLog.target_type == TargetType.SYSTEM_COMMAND.value,
+                    AuditLog.target_id == "audit_logs",
+                )
+                .all()
+            )
+            workspace_exports = (
+                db.query(AuditLog)
+                .filter(
+                    AuditLog.action == AuditAction.EXPORT.value,
+                    AuditLog.target_type == TargetType.WORKSPACE.value,
+                    AuditLog.target_id == str(workspace_a),
+                    AuditLog.workspace_id == workspace_a,
+                )
+                .all()
+            )
+        assert len(platform_exports) == 2
+        assert len(workspace_exports) == 2
     finally:
         engine.dispose()
 
@@ -1156,7 +1212,9 @@ def test_record_export_audit_stages_and_commits_export_row(
     engine = _sqlite_audit_engine()
     workspace_id = uuid4()
     actor = _make_principal(admin=False)
+    long_ua = "fermplot-client/" + ("x" * 320)
     request = audit_request(path="/api/runs/run-42/export")
+    request.state.user_agent = long_ua
 
     def run_without_pg_timeouts(db, handler, *, serializer=None):
         result = handler(0.0)
@@ -1166,7 +1224,7 @@ def test_record_export_audit_stages_and_commits_export_row(
     monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
     monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
     try:
-        export_audit.record_export_audit(
+        export_id = export_audit.record_export_audit(
             engine,
             request=request,
             actor=actor,
@@ -1177,6 +1235,7 @@ def test_record_export_audit_stages_and_commits_export_row(
         )
         with Session(engine) as db:
             row = db.query(AuditLog).one()
+        assert row.id == export_id
         assert row.action == AuditAction.EXPORT.value
         assert row.target_type == TargetType.RUN.value
         assert row.target_id == "run-42"
@@ -1184,7 +1243,40 @@ def test_record_export_audit_stages_and_commits_export_row(
         assert row.principal_id == actor.id
         assert row.actor == actor.display_name
         assert row.request_id == request.state.request_id
+        assert row.user_agent == long_ua[:255]
         assert row.after_json == {"components": ["metadata"], "filename": "run.zip"}
+    finally:
+        engine.dispose()
+
+
+def test_record_export_audit_raises_even_when_audit_strict_is_false(
+    audit_request, monkeypatch: pytest.MonkeyPatch
+):
+    engine = _sqlite_audit_engine()
+    actor = _make_principal(admin=False)
+    request = audit_request(path="/api/runs/run-42/export")
+    monkeypatch.setenv("AUDIT_STRICT", "false")
+
+    def run_without_pg_timeouts(db, handler, *, serializer=None):
+        return handler(0.0)
+
+    def fail_insert(_db, _values):
+        return False
+
+    monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
+    monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
+    monkeypatch.setattr("app.services.audit._add_audit_log_row", fail_insert)
+    try:
+        with pytest.raises(RuntimeError, match="Audit log write rejected"):
+            export_audit.record_export_audit(
+                engine,
+                request=request,
+                actor=actor,
+                target_type=TargetType.RUN,
+                target_id="run-42",
+                workspace_id=uuid4(),
+                parameters={"components": ["metadata"], "filename": "run.zip"},
+            )
     finally:
         engine.dispose()
 

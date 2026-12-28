@@ -12,6 +12,7 @@ from app.auth import active_workspace, parse_id_or_not_found, require_workspace_
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import ScientificReadUnavailable, get_db, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.roles import role_at_least
 from app.kernel.wire import NO_STORE
 from app.models.domain import TargetType
 from app.schemas.auth import Principal
@@ -79,6 +80,12 @@ def export_run_bundle(
             workspace_id = run.workspace_id
             filename = bundle_filename(run)
             path = prepare_run_bundle(snapshot, actor, run, components)
+        workspace = active_workspace(actor)
+        delivered_components = sorted(
+            component
+            for component in components
+            if component != "audit" or role_at_least(workspace.role, "admin")
+        )
         record_export_audit(
             bind,
             request=request,
@@ -86,7 +93,11 @@ def export_run_bundle(
             target_type=TargetType.RUN,
             target_id=str(exported_run_id),
             workspace_id=workspace_id,
-            parameters={"components": sorted(components), "filename": filename},
+            parameters={
+                "components": delivered_components,
+                "requested_components": sorted(components),
+                "filename": filename,
+            },
         )
     except (BundleTooLarge, ScientificReadUnavailable, SourceChecksumMismatch) as exc:
         if path is not None:

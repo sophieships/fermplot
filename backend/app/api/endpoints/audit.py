@@ -30,6 +30,7 @@ from app.schemas.audit import AuditLogEntry, AuditLogListResponse
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import SafeCsvWriter
+from app.services.export_audit import record_export_audit
 
 router = APIRouter()
 
@@ -109,15 +110,14 @@ def _iter_export_batches(
     to_date: datetime | None,
     limit: int | None,
     offset: int,
-    batch_size: int = AUDIT_EXPORT_BATCH_SIZE,
+    exclude_id: int | None = None,
 ) -> Iterator[list[AuditLog]]:
-    """Yield ordered audit rows in bounded batches, or one bounded page when limit is set."""
-    session_ctx: AbstractContextManager[Session] = (
-        Session(bind) if bind is not None else nullcontext(db)
-    )
-    with session_ctx as stream_db:
+    """Yield ordered audit rows in short per-batch sessions, or one bounded page with limit."""
+    batch_size = AUDIT_EXPORT_BATCH_SIZE
+
+    def _query(session: Session) -> SAQuery[AuditLog]:
         ordered = _filtered_query(
-            stream_db,
+            session,
             workspace_id=workspace_id,
             actor=actor,
             action=action,
@@ -125,17 +125,26 @@ def _iter_export_batches(
             target_id=target_id,
             from_date=from_date,
             to_date=to_date,
-        ).order_by(AuditLog.event_time.desc(), AuditLog.id.desc())
+        )
+        if exclude_id is not None:
+            ordered = ordered.filter(AuditLog.id != exclude_id)
+        return ordered.order_by(AuditLog.event_time.desc(), AuditLog.id.desc())
 
-        if limit is not None:
-            rows = ordered.offset(offset).limit(limit).all()
-            if rows:
-                yield rows
-            return
+    def _open_session() -> AbstractContextManager[Session]:
+        return Session(bind) if bind is not None else nullcontext(db)
 
-        cursor: tuple[datetime, int] | None = None
-        first_batch = True
-        while True:
+    if limit is not None:
+        with _open_session() as stream_db:
+            rows = _query(stream_db).offset(offset).limit(limit).all()
+        if rows:
+            yield rows
+        return
+
+    cursor: tuple[datetime, int] | None = None
+    first_batch = True
+    while True:
+        with _open_session() as stream_db:
+            ordered = _query(stream_db)
             if cursor is not None:
                 page = ordered.filter(
                     tuple_(AuditLog.event_time, AuditLog.id)
@@ -147,13 +156,13 @@ def _iter_export_batches(
                 page = ordered
             first_batch = False
             batch = page.limit(batch_size).all()
-            if not batch:
-                return
-            yield batch
-            if len(batch) < batch_size:
-                return
-            last = batch[-1]
-            cursor = (last.event_time, last.id)
+        if not batch:
+            return
+        yield batch
+        if len(batch) < batch_size:
+            return
+        last = batch[-1]
+        cursor = (last.event_time, last.id)
 
 
 def _stream_csv(batches: Iterator[list[AuditLog]]) -> Iterator[str]:
@@ -188,6 +197,8 @@ def _stream_jsonl(batches: Iterator[list[AuditLog]]) -> Iterator[bytes]:
 def _list_or_export_audit_logs(
     db: Session,
     *,
+    request: Request,
+    principal: Principal | None,
     workspace_id: UUID | None,
     filename_stem: str,
     actor: str | None,
@@ -204,8 +215,32 @@ def _list_or_export_audit_logs(
         raw_bind = db.get_bind() if hasattr(db, "get_bind") else None
         engine_bind = raw_bind if isinstance(raw_bind, Engine) else None
         if engine_bind is not None:
-            # Release the request session before streaming so each export holds one connection.
+            # Release the request session before auditing and streaming.
             db.close()
+        export_audit_id: int | None = None
+        if engine_bind is not None and principal is not None:
+            export_audit_id = record_export_audit(
+                engine_bind,
+                request=request,
+                actor=principal,
+                target_type=(
+                    TargetType.WORKSPACE if workspace_id is not None else TargetType.SYSTEM_COMMAND
+                ),
+                target_id=str(workspace_id) if workspace_id is not None else filename_stem,
+                workspace_id=workspace_id,
+                parameters={
+                    "format": response_format,
+                    "filename": f"{filename_stem}.{response_format}",
+                    "actor": actor,
+                    "action": action.value if action is not None else None,
+                    "target_type": target_type.value if target_type is not None else None,
+                    "target_id": target_id,
+                    "from_date": from_date.isoformat() if from_date is not None else None,
+                    "to_date": to_date.isoformat() if to_date is not None else None,
+                    "limit": limit,
+                    "offset": offset,
+                },
+            )
         batches = _iter_export_batches(
             db,
             bind=engine_bind,
@@ -218,6 +253,7 @@ def _list_or_export_audit_logs(
             to_date=to_date,
             limit=limit,
             offset=offset,
+            exclude_id=export_audit_id,
         )
         if response_format == "csv":
             return StreamingResponse(
@@ -274,11 +310,14 @@ def get_audit_logs(
     limit: int | None = Query(None, ge=1, le=200),
     offset: Offset = 0,
     response_format: Literal["csv", "jsonl"] | None = Query(None, alias="format"),
+    actor: Principal = Depends(require_platform_admin),
     db: Session = Depends(get_db),
 ) -> AuditLogListResponse | StreamingResponse:
     """List audit logs for administrators with filtering and export support."""
     return _list_or_export_audit_logs(
         db,
+        request=request,
+        principal=actor if isinstance(actor, Principal) else None,
         workspace_id=None,
         filename_stem="audit_logs",
         actor=actor_filter,
@@ -318,6 +357,8 @@ def get_workspace_audit_logs(
     workspace = active_workspace(actor)
     return _list_or_export_audit_logs(
         db,
+        request=request,
+        principal=actor,
         workspace_id=workspace.id,
         filename_stem="workspace_audit_logs",
         actor=actor_filter,

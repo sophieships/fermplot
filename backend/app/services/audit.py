@@ -210,7 +210,11 @@ def _stage_audit_row(
         "after_json": _normalize_json_payload(after),
         "request_id": ctx.request_id,
         "ip_address": ctx.ip_address if workspace_id is not None else None,
-        "user_agent": ctx.user_agent if workspace_id is not None else None,
+        "user_agent": (
+            ctx.user_agent[:255]
+            if (workspace_id is not None and ctx.user_agent is not None)
+            else None
+        ),
         "workspace_id": workspace_id,
         "idempotency_key": idempotency_key,
         "principal_id": ctx.principal_id,
