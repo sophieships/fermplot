@@ -11,6 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import test_changed
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 CHANGED_BACKEND_TESTS = [
     "backend/tests/test_profiled_table_upload.py",
     "backend/tests/test_ci_changed.py",
@@ -45,7 +47,7 @@ FRONTEND_OVER_THE_CAP_GRAPH = {
     ],
 )
 def test_repository_inputs_run_their_readers_without_a_full_suite(path, reader):
-    _, selected, _, _, fallback = test_changed.gate_plan([path], {}, {})
+    _, selected, *_, fallback = test_changed.gate_plan([path], {}, {})
 
     assert reader in selected
     assert not fallback
@@ -169,7 +171,7 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
 def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
     other_paths, graph, note
 ):
-    lanes, selected, _, notes, _ = test_changed.gate_plan(
+    lanes, selected, _, notes, *_ = test_changed.gate_plan(
         [*other_paths, *CHANGED_BACKEND_TESTS], graph, {}
     )
 
@@ -182,7 +184,7 @@ def test_the_diffs_own_backend_test_files_run_when_the_selection_falls_back(
 
 
 def test_an_unmapped_input_does_not_hide_the_integration_cap():
-    _, _, _, notes, _ = test_changed.gate_plan(
+    _, _, _, notes, *_ = test_changed.gate_plan(
         ["backend/app/core/units.py", "backend/pyproject.toml"], OVER_THE_CAP_GRAPH, {}
     )
 
@@ -259,7 +261,7 @@ def test_the_whole_frontend_unit_suite_runs_when_the_selection_falls_back(paths,
         "frontend/src/__tests__/removed-by-this-diff.test.ts",
     ]
 
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(paths, {}, graph)
+    lanes, _, frontend_tests, notes, *_ = test_changed.gate_plan(paths, {}, graph)
 
     assert frontend_tests == []
     assert {"ci-frontend-static", "ci-frontend-test"} <= set(lanes)

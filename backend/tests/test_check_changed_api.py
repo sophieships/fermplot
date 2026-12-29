@@ -13,6 +13,8 @@ SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
 sys.path.insert(0, str(SCRIPT_PATH.parent))
 import ci_changed  # noqa: E402
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 
 def test_operation_selection_follows_transitive_refs_and_keeps_methods_separate(tmp_path, git_repo):
     golden = tmp_path / ci_changed.GOLDEN_OPENAPI

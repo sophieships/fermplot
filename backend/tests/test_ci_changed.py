@@ -11,6 +11,8 @@ SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
 sys.path.insert(0, str(SCRIPT_PATH.parent))
 import ci_changed  # noqa: E402
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 
 @pytest.mark.parametrize(
     "path",

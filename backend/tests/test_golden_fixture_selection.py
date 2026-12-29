@@ -9,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import frontend_import_graph
 import test_changed
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 GOLDEN = "docs/contracts/fixtures/golden/"
 
 
@@ -25,14 +27,14 @@ GOLDEN = "docs/contracts/fixtures/golden/"
 )
 def test_a_fixture_keeps_its_integration_reader_during_unit_fallback(fixture, reader):
     paths = [fixture, "docs/contracts/workspace-route-permissions.json"]
-    _, selected, _, _, fallback = test_changed.gate_plan(paths, {}, {})
+    _, selected, *_, fallback = test_changed.gate_plan(paths, {}, {})
 
     assert fallback
     assert f"backend/tests/{reader}" in selected
 
 
 def test_fixture_documentation_does_not_trigger_a_unit_fallback():
-    lanes, _, _, _, fallback = test_changed.gate_plan(
+    lanes, *_, fallback = test_changed.gate_plan(
         ["docs/contracts/fixtures/example/README.md"], {}, {}
     )
 
@@ -56,7 +58,7 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
         monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
     graph = test_changed.frontend_graph()
 
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
+    lanes, _, frontend_tests, notes, *_ = test_changed.gate_plan(
         [GOLDEN + "openapi.json"], {}, graph
     )
     assert frontend_tests == ["frontend/src/lib/__tests__/vocab.test.ts"]

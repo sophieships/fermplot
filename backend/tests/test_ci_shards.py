@@ -12,6 +12,8 @@ import pytest
 from tests import ci_shards
 from tests.ci_shards import ANCHORED, assign, parse_shard
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 BACKEND = Path(__file__).resolve().parents[1]
 
 

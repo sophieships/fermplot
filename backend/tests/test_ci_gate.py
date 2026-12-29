@@ -11,6 +11,8 @@ from uuid import UUID
 import pytest
 import yaml
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "ci_gate.py"
 SPEC = importlib.util.spec_from_file_location("ci_gate", SCRIPT_PATH)

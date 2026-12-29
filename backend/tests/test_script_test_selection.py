@@ -8,6 +8,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import test_sets
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 
 def test_a_module_in_a_script_directory_selects_the_tests_that_load_the_directory():
     selected = test_sets.script_tests(["scripts/layout_skeleton/skeleton_times.py"])

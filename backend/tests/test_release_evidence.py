@@ -16,6 +16,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import build_release_evidence as evidence  # noqa: E402
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "release-evidence.yml"
 
 

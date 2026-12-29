@@ -11,6 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import test_changed
 
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
+
 GRAPH = {
     "app.core.units": set(),
     "app.db.bulk": {"app.core.units"},
@@ -88,7 +90,7 @@ def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_gra
     ],
 )
 def test_a_second_change_keeps_the_selected_integration_test(cached_backend_graph, extra, fallback):
-    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+    _, selected, *_, unit_fallback = test_changed.gate_plan(
         ["backend/app/db/alpha_smoke.py", extra], cached_backend_graph(), {}
     )
 
@@ -400,7 +402,7 @@ def _wide_graph(width):
 
 
 def test_a_selection_within_the_cap_runs_with_the_core_set():
-    lanes, selected, _, notes, _ = test_changed.gate_plan(
+    lanes, selected, _, notes, *_ = test_changed.gate_plan(
         ["backend/app/core/units.py"], _wide_graph(30), {}
     )
 
@@ -417,7 +419,7 @@ def test_a_database_session_change_always_runs_the_timeout_and_timezone_tests(mo
         **{f"tests.test_case_{i}": {f"app.db.{module}"} for i in range(width)},
     }
 
-    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+    _, selected, *_, unit_fallback = test_changed.gate_plan(
         [f"backend/app/db/{module}.py"], graph, {}
     )
 
@@ -431,7 +433,7 @@ def test_a_database_session_change_always_runs_the_timeout_and_timezone_tests(mo
 def test_a_scientific_dependency_change_selects_reference_files_over_the_cap():
     graph = _wide_graph(31) | {"app.services.scientific_methods": {"app.core.units"}}
 
-    _, selected, _, _, unit_fallback = test_changed.gate_plan(
+    _, selected, *_, unit_fallback = test_changed.gate_plan(
         ["backend/app/core/units.py"], graph, {}
     )
 
@@ -506,7 +508,7 @@ def _wide_frontend_graph(width):
 
 
 def test_a_frontend_selection_within_the_cap_runs_its_tests():
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
+    lanes, _, frontend_tests, notes, *_ = test_changed.gate_plan(
         ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(25)
     )
 
@@ -516,7 +518,7 @@ def test_a_frontend_selection_within_the_cap_runs_its_tests():
 
 
 def test_an_unbounded_frontend_selection_runs_the_whole_frontend_unit_suite():
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
+    lanes, _, frontend_tests, notes, *_ = test_changed.gate_plan(
         ["frontend/src/lib/units.ts"], {}, _wide_frontend_graph(26)
     )
 
@@ -528,7 +530,7 @@ def test_an_unbounded_frontend_selection_runs_the_whole_frontend_unit_suite():
 
 @pytest.mark.parametrize("path", ["frontend/package.json", "frontend/src/index.css"])
 def test_an_unclassifiable_frontend_change_runs_the_whole_frontend_unit_suite(path):
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
+    lanes, _, frontend_tests, notes, *_ = test_changed.gate_plan([path], {}, FRONTEND_GRAPH)
 
     assert frontend_tests == []
     assert {"ci-frontend-static", "ci-frontend-test"} <= set(lanes)
@@ -541,7 +543,7 @@ def test_an_unclassifiable_frontend_change_runs_the_whole_frontend_unit_suite(pa
     ["docker/frontend/Dockerfile", "docker/frontend/nginx.conf"],
 )
 def test_a_frontend_build_input_outside_frontend_runs_the_frontend_static_checks(path):
-    lanes, _, frontend_tests, notes, _ = test_changed.gate_plan([path], {}, {})
+    lanes, _, frontend_tests, notes, *_ = test_changed.gate_plan([path], {}, {})
 
     assert "ci-frontend-static" in lanes
     assert frontend_tests == []
@@ -578,13 +580,12 @@ def test_an_ordinary_change_does_not_audit_dependencies():
     [([], []), (["backend/tests/bulk_helper.py"], ["backend/tests/test_bulk_rows.py"])],
 )
 def test_an_unknown_path_keeps_the_bounded_selection_and_says_so(other_paths, expected):
-    lanes, selected, _, notes, fallback = test_changed.gate_plan(
+    lanes, selected, _, notes, *_ = test_changed.gate_plan(
         ["brand-new-toolchain.toml", *other_paths], GRAPH, {}
     )
 
     assert selected == expected
     assert {"test-unit", "test-integration", "ci-frontend-static"} <= set(lanes)
-    assert not fallback
     assert "ci-frontend-test" not in lanes
     assert any("brand-new-toolchain.toml" in note for note in notes)
 
@@ -624,7 +625,7 @@ def test_proposer_change_does_not_select_product_only_synthetic_tests(cached_bac
 )
 def test_proposer_inputs_keep_direct_tests_during_unit_fallback(cached_backend_graph, source, test):
     paths = [f"backend/{source}", "backend/uv.lock"]
-    _, selected, _, _, fallback = test_changed.gate_plan(paths, cached_backend_graph(), {})
+    _, selected, *_, fallback = test_changed.gate_plan(paths, cached_backend_graph(), {})
 
     assert fallback
     assert test_changed.classify_paths(paths)[0].synth

@@ -25,6 +25,8 @@ from tests.ops_host_fixtures import (
 )
 from tests.ops_host_fixtures import releases as releases
 
+pytestmark = pytest.mark.tooling
+
 
 @pytest.fixture
 def migrated_release(releases: Releases) -> Releases:

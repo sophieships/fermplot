@@ -8,6 +8,8 @@ import pytest
 
 from tests.ops_host_fixtures import deploy, set_revisions, slot, stub_host, stub_slot
 
+pytestmark = pytest.mark.tooling
+
 
 @pytest.fixture
 def host(tmp_path: Path) -> Path:
