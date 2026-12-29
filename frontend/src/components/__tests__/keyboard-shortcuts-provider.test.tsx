@@ -1,10 +1,8 @@
 import { fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
-
+import { SidebarProvider } from '@/components/ui/sidebar';
 import { KeyboardShortcutsProvider, useKeyboardShortcuts } from '../keyboard-shortcuts-provider';
-
-vi.mock('@/components/ui/sidebar', () => ({ useSidebar: () => ({ toggleSidebar: vi.fn() }) }));
 
 function Probe(): React.ReactElement {
   const { isModalOpen } = useKeyboardShortcuts();
@@ -19,9 +17,11 @@ function Probe(): React.ReactElement {
 async function renderProvider(): Promise<void> {
   await renderAt(
     '/',
-    <KeyboardShortcutsProvider>
-      <Probe />
-    </KeyboardShortcutsProvider>
+    <SidebarProvider>
+      <KeyboardShortcutsProvider>
+        <Probe />
+      </KeyboardShortcutsProvider>
+    </SidebarProvider>
   );
 }
 

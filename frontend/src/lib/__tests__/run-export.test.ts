@@ -1,13 +1,9 @@
-import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
+// @vitest-environment happy-dom
+import { assert, describe, expect, it } from 'vitest';
+import { captureDownloads } from '@/__tests__/downloads';
 import { generateTestRun } from '@/__tests__/test-utils';
-import { downloadFile } from '@/lib/download';
 import { processStatusMeta, runStatusMeta } from '@/lib/status';
 import { exportRuns } from '../run-export';
-
-vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
-beforeEach(() => {
-  vi.mocked(downloadFile).mockClear();
-});
 
 describe('run export', () => {
   it('writes escaped CSV cells while preserving numbers and neutralizing formulas', async () => {
@@ -41,9 +37,11 @@ describe('run export', () => {
     );
 
     runs.push(generateTestRun({ name: 'Dated run' }));
+    const downloads = captureDownloads();
     await exportRuns(runs, { format: 'csv' });
 
-    const [blob, downloadName] = vi.mocked(downloadFile).mock.calls[0];
+    expect(downloads).toHaveLength(1);
+    const [{ source: blob, filename }] = downloads;
     assert(blob instanceof Blob);
     expect(blob.type).toBe('text/csv');
     expect(await blob.text()).toBe(
@@ -53,14 +51,16 @@ describe('run export', () => {
         'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1',
       ].join('\n')
     );
-    expect(downloadName).toMatch(/^bioprocess-runs-\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(filename).toMatch(/^bioprocess-runs-\d{4}-\d{2}-\d{2}\.csv$/);
   });
 
   it('downloads JSON with run dates, timezone and experiment identity', async () => {
+    const downloads = captureDownloads();
     await exportRuns([generateTestRun({ name: 'Run A', timezone: 'Europe/Zurich' })], {
       format: 'json',
     });
-    const [blob, downloadName] = vi.mocked(downloadFile).mock.calls[0];
+    expect(downloads).toHaveLength(1);
+    const [{ source: blob, filename }] = downloads;
     assert(blob instanceof Blob);
     expect(blob.type).toBe('application/json');
     expect(JSON.parse(await blob.text())).toEqual([
@@ -74,12 +74,13 @@ describe('run export', () => {
         timezone: 'Europe/Zurich',
       },
     ]);
-    expect(downloadName).toMatch(/\.json$/);
+    expect(filename).toMatch(/\.json$/);
   });
 
   it('refuses an empty export before creating a download', async () => {
+    const downloads = captureDownloads();
     await expect(exportRuns([], { format: 'csv' })).rejects.toThrow('No runs to export');
-    expect(downloadFile).not.toHaveBeenCalled();
+    expect(downloads).toEqual([]);
   });
 });
 

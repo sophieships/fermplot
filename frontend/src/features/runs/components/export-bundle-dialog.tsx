@@ -37,7 +37,7 @@ const BUNDLE_TIMEOUT_MS = 120_000;
 
 // `APIError`'s own message is `API Error: 403 Forbidden`, and the workspace read gate's
 // detail is a dict, so the generic extractor would show the status line.
-export function exportErrorMessage(error: unknown): string {
+function exportErrorMessage(error: unknown): string {
   if (isAPIError(error)) {
     if (error.status === 403) return 'Exporting this run needs access to its workspace.';
     if (error.status >= 500) return 'The server could not build the bundle. Try again shortly.';

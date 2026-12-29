@@ -1,11 +1,15 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
-import { APIError } from '@/lib/api/errors';
+import { describe, expect, it } from 'vitest';
+import {
+  type ApiFetchStub,
+  inTurn,
+  type Reply,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
+import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 import { GrowthSuggestionCard } from '../growth-suggestion-card';
 import {
   DCW_METRIC,
@@ -27,28 +31,25 @@ const GLUCOSE_METRIC = {
   name: 'Glucose concentration',
 };
 
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { growthSuggestion: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-const { runsAPI } = await import('@/lib/api/endpoints/runs');
-const read = vi.mocked(runsAPI.growthSuggestion);
+const SUGGESTION = '/api/runs/{run_id}/growth-suggestion';
 
-function renderCard() {
-  return render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <TestAuthProvider>
-        <GrowthSuggestionCard
-          runId={SUGGESTION_RUN_ID}
-          dataRevision="3"
-          catalogFingerprint={'a'.repeat(64)}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
+async function renderCard(reply: Reply<GrowthSuggestion> = fixtureSuggestedGrowth()) {
+  const api = stubApiFetch();
+  api.on('get', SUGGESTION, reply);
+  await renderApp(
+    <GrowthSuggestionCard
+      runId={SUGGESTION_RUN_ID}
+      dataRevision="3"
+      catalogFingerprint={'a'.repeat(64)}
+    />
   );
+  return api;
+}
+
+function lastQuery(api: ApiFetchStub) {
+  const { pathParams, query } = api.lastRequest('get', SUGGESTION);
+  expect(pathParams).toEqual({ run_id: SUGGESTION_RUN_ID });
+  return Object.fromEntries(query);
 }
 
 async function chooseMetric(name: string) {
@@ -57,13 +58,8 @@ async function chooseMetric(name: string) {
 }
 
 describe('GrowthSuggestionCard', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    read.mockResolvedValue(fixtureSuggestedGrowth());
-  });
-
   it('shows the exploratory rate and fit diagnostics', async () => {
-    renderCard();
+    await renderCard();
 
     const result = await screen.findByTestId('growth-suggestion-result');
     expect(result).toHaveTextContent('SeriesDry Cell Weight (g/L)');
@@ -86,7 +82,7 @@ describe('GrowthSuggestionCard', () => {
   });
 
   it('flags a window that starts at the first reading', async () => {
-    renderCardWith(
+    await renderCard(
       fixtureSuggestedGrowth({
         window: { start_hours: 0, end_hours: 6.5, starts_at_first_reading: true },
       })
@@ -99,7 +95,7 @@ describe('GrowthSuggestionCard', () => {
 
   it('says why a chosen window has no rate', async () => {
     const body = fixtureSuggestedGrowth();
-    read.mockResolvedValue({
+    await renderCard({
       ...body,
       rate: body.rate && {
         ...body.rate,
@@ -111,7 +107,6 @@ describe('GrowthSuggestionCard', () => {
         reason: 'insufficient_points',
       },
     });
-    renderCard();
 
     const result = await screen.findByTestId('growth-suggestion-result');
     expect(result).toHaveTextContent(
@@ -122,15 +117,14 @@ describe('GrowthSuggestionCard', () => {
   });
 
   it('shows no number when the search finds no window', async () => {
-    read.mockResolvedValue(fixtureGrowthSuggestion({ outcome: 'no_window', metric: DCW_METRIC }));
-    renderCard();
+    await renderCard(fixtureGrowthSuggestion({ outcome: 'no_window', metric: DCW_METRIC }));
 
     expect(await screen.findByText('No exponential window found')).toBeInTheDocument();
     expect(screen.queryByTestId('growth-suggestion-result')).not.toBeInTheDocument();
   });
 
   it('refuses a log-linear rate on a unit with an offset', async () => {
-    read.mockResolvedValue(
+    await renderCard(
       fixtureGrowthSuggestion({
         outcome: 'log_unit_incompatible',
         metric: {
@@ -142,7 +136,6 @@ describe('GrowthSuggestionCard', () => {
         unit: 'C',
       })
     );
-    renderCard();
 
     expect(
       await screen.findByText('No log-linear rate of Temperature (°C): its unit has an offset')
@@ -156,10 +149,9 @@ describe('GrowthSuggestionCard', () => {
   });
 
   it('shows no number when the search stops at its budget', async () => {
-    read.mockResolvedValue(
+    await renderCard(
       fixtureGrowthSuggestion({ outcome: 'search_budget_exceeded', metric: DCW_METRIC })
     );
-    renderCard();
 
     expect(
       await screen.findByText('Series too long and noisy to search for a window')
@@ -169,30 +161,27 @@ describe('GrowthSuggestionCard', () => {
 
   it('offers the metrics with data when the run has no biomass metric', async () => {
     const message = 'No biomass, viable-cell or optical-density data on this run';
-    renderCardWith(fixtureGrowthSuggestion({ message, available_metrics: [GLUCOSE_METRIC] }));
+    const api = await renderCard(
+      fixtureGrowthSuggestion({ message, available_metrics: [GLUCOSE_METRIC] })
+    );
 
     expect(await screen.findByText(message)).toBeInTheDocument();
-    read.mockResolvedValue(
-      fixtureSuggestedGrowth({
-        available_metrics: [GLUCOSE_METRIC],
-        metric: GLUCOSE_METRIC,
-      })
+    api.on(
+      'get',
+      SUGGESTION,
+      fixtureSuggestedGrowth({ available_metrics: [GLUCOSE_METRIC], metric: GLUCOSE_METRIC })
     );
     await chooseMetric('Glucose concentration');
 
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
       'SeriesGlucose concentration (g/L)'
     );
-    expect(read).toHaveBeenLastCalledWith(
-      SUGGESTION_RUN_ID,
-      { metric_id: GLUCOSE_METRIC.id, quality: 'good' },
-      expect.anything()
-    );
+    expect(lastQuery(api)).toEqual({ metric_id: GLUCOSE_METRIC.id, quality: 'good' });
   });
 
   it('shows the dry weight and optical density candidates on first open', async () => {
     const metrics = [DCW_METRIC, GLUCOSE_METRIC, OD_METRIC];
-    renderCardWith(
+    const api = await renderCard(
       fixtureGrowthSuggestion({
         outcome: 'metric_choice_required',
         available_metrics: metrics,
@@ -208,7 +197,7 @@ describe('GrowthSuggestionCard', () => {
         .map((item) => item.textContent)
     ).toEqual([DCW_METRIC.name, OD_METRIC.name]);
     expect(screen.getByRole('combobox', { name: 'Metric' })).toHaveTextContent('Choose a metric');
-    read.mockResolvedValue(fixtureSuggestedGrowth({ available_metrics: metrics }));
+    api.on('get', SUGGESTION, fixtureSuggestedGrowth({ available_metrics: metrics }));
     await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(
       metrics.map((metric) => metric.name)
@@ -218,15 +207,11 @@ describe('GrowthSuggestionCard', () => {
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
       'SeriesDry Cell Weight (g/L)'
     );
-    expect(read).toHaveBeenLastCalledWith(
-      SUGGESTION_RUN_ID,
-      { metric_id: DCW_METRIC.id, quality: 'good' },
-      expect.anything()
-    );
+    expect(lastQuery(api)).toEqual({ metric_id: DCW_METRIC.id, quality: 'good' });
   });
 
   it('lists the series when the metric has more than one', async () => {
-    renderCardWith(
+    await renderCard(
       fixtureGrowthSuggestion({
         outcome: 'series_choice_required',
         metric: DCW_METRIC,
@@ -252,30 +237,19 @@ describe('GrowthSuggestionCard', () => {
   });
 
   it('reads suspect points only after the user includes them', async () => {
-    renderCard();
+    const api = await renderCard();
     await screen.findByTestId('growth-suggestion-result');
-    expect(read).toHaveBeenLastCalledWith(
-      SUGGESTION_RUN_ID,
-      { metric_id: undefined, quality: 'good' },
-      expect.anything()
-    );
+    expect(lastQuery(api)).toEqual({ quality: 'good' });
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Include suspect points' }));
 
-    await waitFor(() =>
-      expect(read).toHaveBeenLastCalledWith(
-        SUGGESTION_RUN_ID,
-        { metric_id: undefined, quality: 'good,suspect' },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(lastQuery(api)).toEqual({ quality: 'good,suspect' }));
   });
 
   it('reports a failed read and reads again on request', async () => {
-    read.mockRejectedValueOnce(
-      new APIError(404, 'Not Found', { detail: 'Metric holds no number on this run' })
+    await renderCard(
+      inTurn(refusal(404, 'Metric holds no number on this run'), fixtureSuggestedGrowth())
     );
-    renderCard();
 
     expect(await screen.findByText('Metric holds no number on this run')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -283,8 +257,3 @@ describe('GrowthSuggestionCard', () => {
     expect(await screen.findByTestId('growth-suggestion-result')).toBeInTheDocument();
   });
 });
-
-function renderCardWith(body: ReturnType<typeof fixtureGrowthSuggestion>) {
-  read.mockResolvedValue(body);
-  return renderCard();
-}

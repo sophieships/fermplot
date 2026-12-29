@@ -1,43 +1,24 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderAt } from '@/__tests__/memory-router';
-import { type TestUser } from '@/__tests__/test-auth';
+import { currentCatalogue } from '@/__tests__/app-api';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
+import { ThemeProvider } from '../theme-provider';
 import { WorkspaceAppShell } from '../workspace-app-shell';
 
-vi.mock('@/components/stale-catalogue-banner', () => ({
-  StaleCatalogueBanner: () => null,
-}));
-
-vi.mock('@/components/app-sidebar', () => ({
-  AppSidebar: () => <aside>Sidebar</aside>,
-}));
-
-vi.mock('@/components/keyboard-shortcuts-provider', () => ({
-  KeyboardShortcutsProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
-
-vi.mock('@/components/modals/help-modal', () => ({
-  HelpModal: () => null,
-}));
-
-vi.mock('@/components/modals/keyboard-shortcuts-modal', () => ({
-  KeyboardShortcutsModal: () => null,
-}));
-
-vi.mock('@/components/modals/search-modal', () => ({
-  SearchModal: () => null,
-}));
-
-vi.mock('@/components/modals/settings-modal', () => ({
-  SettingsModal: () => null,
-}));
-
-vi.mock('@/components/site-header', () => ({
-  SiteHeader: () => <header>Header</header>,
-}));
-
 let signedInAs: TestUser;
+
+function renderShell(children: React.ReactNode) {
+  return renderApp(
+    <ThemeProvider>
+      <WorkspaceAppShell>{children}</WorkspaceAppShell>
+    </ThemeProvider>,
+    { url: '/runs', auth: () => signedInAs }
+  );
+}
 
 function StatefulWorkspace(): React.ReactElement {
   const [selectionCount, setSelectionCount] = useState(0);
@@ -52,6 +33,9 @@ describe('WorkspaceAppShell', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     signedInAs = { scopeKey: 'principal:workspace-a', principal: {} };
+    const api = stubApiFetch();
+    api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+    api.on('get', '/api/catalogue-status', currentCatalogue);
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -82,9 +66,7 @@ describe('WorkspaceAppShell', () => {
         scopeKey: 'principal:workspace-a',
         principal: { demo: true, active_workspace: workspace },
       };
-      const { router } = await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>, {
-        auth: () => signedInAs,
-      });
+      const { router } = await renderShell('Run list');
       expect(screen.getByRole('status', { name: banner })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('link', { name: 'Request access' }));
       await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
@@ -96,33 +78,35 @@ describe('WorkspaceAppShell', () => {
       scopeKey: 'principal:workspace-a',
       principal: { demo: false },
     };
-    await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>, {
-      auth: () => signedInAs,
-    });
+    await renderShell('Run list');
+    expect(screen.getByText('Run list')).toBeInTheDocument();
     expect(screen.queryByText(/Demo workspace/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Request access' })).not.toBeInTheDocument();
   });
 
   it('remounts route state when the workspace scope changes', async () => {
-    const rendered = await renderAt(
-      '/runs',
-      <WorkspaceAppShell>
-        <StatefulWorkspace />
-      </WorkspaceAppShell>,
-      { auth: () => signedInAs }
-    );
+    const rendered = await renderShell(<StatefulWorkspace />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Selected 0' }));
     expect(screen.getByRole('button', { name: 'Selected 1' })).toBeInTheDocument();
 
     signedInAs = { scopeKey: 'principal:workspace-b', principal: {} };
     rendered.rerender(
-      <WorkspaceAppShell>
-        <StatefulWorkspace />
-      </WorkspaceAppShell>
+      <ThemeProvider>
+        <WorkspaceAppShell>
+          <StatefulWorkspace />
+        </WorkspaceAppShell>
+      </ThemeProvider>
     );
 
     expect(screen.getByRole('button', { name: 'Selected 0' })).toBeInTheDocument();
+  });
+
+  it('draws the sidebar and header around the page', async () => {
+    await renderShell('Run list');
+
+    expect(screen.getByRole('link', { name: 'Experiments' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'breadcrumb' })).toHaveTextContent('Runs');
   });
 
   it('offers a direct retry when identity loading fails', async () => {
@@ -136,16 +120,12 @@ describe('WorkspaceAppShell', () => {
       retry,
     };
 
-    await renderAt(
-      '/runs',
-      <WorkspaceAppShell>
-        <p>Hidden content</p>
-      </WorkspaceAppShell>,
-      { auth: () => signedInAs }
-    );
+    await renderShell(<p>Hidden content</p>);
 
-    expect(screen.getByText('Identity unavailable')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const page = within(screen.getByRole('main'));
+    expect(page.getByText('Identity unavailable')).toBeInTheDocument();
+    expect(screen.queryByText('Hidden content')).not.toBeInTheDocument();
+    fireEvent.click(page.getByRole('button', { name: 'Retry' }));
     expect(retry).toHaveBeenCalledOnce();
   });
 });

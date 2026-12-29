@@ -1,229 +1,132 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { renderWithProviders } from '@/__tests__/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { commandReceipt } from '@/__tests__/command-receipt';
+import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { toast } from '@/__tests__/toast-mock';
 import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
-import { RunStatus } from '@/lib/run-status';
-import RunsView from '../runs-view';
-
-const authMocks = vi.hoisted(() => ({ role: 'admin' }));
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: {
-        list: vi.fn(),
-        facets: vi.fn(),
-        archive: vi.fn(),
-        summary: vi.fn(),
-      },
-      metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
+import { FACETS, listPage, RUN, RUNS, renderRuns, runNamed, serveRuns } from './runs-view-fixtures';
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({
-      metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/units',
-  () =>
-    ({
-      unitsAPI: { list: vi.fn(async () => []) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
-);
-
-const signedInAs = () => ({ role: authMocks.role });
-
-const archiveReceipt = {
-  receipt_id: '11111111-1111-4111-8111-111111111111',
-  operation: 'run.archive' as const,
-  idempotency_key: 'ui-test',
-  status_code: 200,
-  committed_at: '2026-08-17T00:00:00Z',
-  result: { kind: 'run' as const, id: '22222222-2222-4222-8222-222222222222', data_revision: '0' },
-};
-const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
-const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
-
 preloadRunsTable();
 
-function renderRuns() {
-  return renderWithProviders(<RunsView />, { auth: signedInAs, url: '/runs' });
+afterEach(() => vi.unstubAllGlobals());
+
+const archived = commandReceipt('run.archive', 'run', '22222222-2222-4222-8222-222222222222');
+
+async function openArchiveDialog(reasonLabel = 'Cleanup', note = 'Superseded') {
+  await userEvent.click(screen.getByTestId('archive-runs-button'));
+  const dialog = await screen.findByRole('alertdialog');
+  await userEvent.click(within(dialog).getByRole('radio', { name: reasonLabel }));
+  await userEvent.type(
+    within(dialog).getByLabelText(reasonLabel === 'Other' ? 'Note (required)' : 'Note (optional)'),
+    note
+  );
+  return dialog;
 }
 
+async function selectAllAndOpenDialog(names: string[]) {
+  const api = serveRuns(...names.map((name) => runNamed(name)));
+  api.on('delete', RUN, archived);
+  await renderRuns();
+  await screen.findByRole('checkbox', { name: `Select ${names.at(-1)}` });
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
+  return { api, dialog: await openArchiveDialog() };
+}
+
+const confirm = () => userEvent.click(screen.getByRole('button', { name: /^Archive runs?$/ }));
+
+/** The archive commands sent, as run, reason note and key. */
+const archives = (api: ApiFetchStub) =>
+  api.requestsTo('delete', RUN).map(({ pathParams, query, headers }) => ({
+    run: pathParams.run_id,
+    query: Object.fromEntries(query),
+    key: headers.get('Idempotency-Key'),
+  }));
+
+const cleanup = (note: string) => ({
+  change_reason: 'cleanup',
+  change_reason_note: note,
+  reason: note,
+});
+
 describe('RunsViewContent bulk archive', () => {
-  function listOf(names: string[]) {
-    return {
-      runs: names.map((name, index) =>
-        runListItemFixture({
-          id: `run-${index}`,
-          name,
-          status: RunStatus.COMPLETED,
-          created_at: '2026-01-01T00:00:00Z',
-        })
-      ),
-      total: names.length,
-      limit: 50,
-      offset: 0,
-    };
-  }
+  it('names the selected runs, then archives each and refetches the list and its facets', async () => {
+    const { api, dialog } = await selectAllAndOpenDialog(['Run One', 'Run Two']);
 
-  async function openArchiveDialog(
-    user: ReturnType<typeof userEvent.setup>,
-    reasonLabel = 'Cleanup',
-    note = 'Superseded'
-  ) {
-    await user.click(screen.getByTestId('archive-runs-button'));
-    const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('radio', { name: reasonLabel }));
-    if (note) {
-      await user.type(
-        within(dialog).getByLabelText(
-          reasonLabel === 'Other' ? 'Note (required)' : 'Note (optional)'
-        ),
-        note
-      );
-    }
-    return dialog;
-  }
-
-  async function selectAllAndOpenDialog(names: string[]) {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(names));
-    await renderRuns();
-    await screen.findByRole('checkbox', { name: `Select ${names.at(-1)}` });
-    await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
-    await openArchiveDialog(user);
-    return user;
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(runsAPI.archive).mockReset().mockResolvedValue(archiveReceipt);
-    authMocks.role = 'admin';
-    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('names the selected runs and archives nothing until confirmed', async () => {
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
-
-    const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 2 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run One')).toBeInTheDocument();
     expect(within(dialog).getByText('Run Two')).toBeInTheDocument();
-    expect(runsAPI.archive).not.toHaveBeenCalled();
+    expect(archives(api)).toHaveLength(0);
+    const listReads = api.requestsTo('get', RUNS).length;
+    const facetReads = api.requestsTo('get', FACETS).length;
 
-    await user.click(screen.getByRole('button', { name: 'Archive runs' }));
-    await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
+    await confirm();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.'));
+    const key = expect.stringMatching(/^ui-/);
+    expect(archives(api)).toEqual([
+      { run: 'run-one', query: cleanup('Superseded'), key },
+      { run: 'run-two', query: cleanup('Superseded'), key },
+    ]);
+    await waitFor(() => expect(api.requestsTo('get', RUNS).length).toBeGreaterThan(listReads));
+    expect(api.requestsTo('get', FACETS).length).toBeGreaterThan(facetReads);
   });
 
   it('counts the overflow instead of listing every selected run', async () => {
-    await selectAllAndOpenDialog(Array.from({ length: 12 }, (_, i) => `Run ${i}`));
+    const { dialog } = await selectAllAndOpenDialog(
+      Array.from({ length: 12 }, (_, index) => `Run ${index}`)
+    );
 
-    const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Archive 12 runs?')).toBeInTheDocument();
     expect(within(dialog).getByText('Run 9')).toBeInTheDocument();
     expect(within(dialog).queryByText('Run 10')).not.toBeInTheDocument();
     expect(within(dialog).getByText('and 2 more')).toBeInTheDocument();
   });
 
-  it('archives each run and refetches the list and its facets', async () => {
-    vi.mocked(runsAPI.archive).mockResolvedValue(archiveReceipt);
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
-    const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
-    const facetCallsBefore = vi.mocked(runsAPI.facets).mock.calls.length;
+  it('summarises a partial failure and keeps the failed run selected', async () => {
+    const { api } = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
+    api.on('delete', RUN, inTurn(archived, refusal(422, 'boom'), archived));
+    const listReads = api.requestsTo('get', RUNS).length;
 
-    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
-
-    await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(
-      1,
-      'run-0',
-      expect.stringMatching(/^ui-/),
-      { change_reason: 'cleanup', change_reason_note: 'Superseded' },
-      'Superseded'
-    );
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(
-      2,
-      'run-1',
-      expect.stringMatching(/^ui-/),
-      { change_reason: 'cleanup', change_reason_note: 'Superseded' },
-      'Superseded'
-    );
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
-    );
-    expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(facetCallsBefore);
-    expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.');
-  });
-
-  it('summarises a partial failure rather than reporting nothing', async () => {
-    vi.mocked(runsAPI.archive)
-      .mockResolvedValueOnce(archiveReceipt)
-      .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce(archiveReceipt);
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
-    const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
-
-    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
+    await confirm();
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
     );
     expect(toast.success).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
-    );
+    await waitFor(() => expect(api.requestsTo('get', RUNS).length).toBeGreaterThan(listReads));
     expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
   });
 
-  const lost = new TypeError('Connection lost');
-  const denied = new APIError(403, 'Forbidden', {
-    detail: { code: 'workspace_permission_denied' },
-  });
+  const lost = () => {
+    throw new TypeError('Connection lost');
+  };
 
   it.each([
     ['reuses each lost response key for the same reason', 'Superseded', lost, true],
     ['uses a new key for a changed reason', 'Probe drift', lost, false],
-    ['uses a new key after a confirmed refusal', 'Superseded', denied, false],
-    ['reuses each key after a 429', 'Superseded', new APIError(429, 'Too Many Requests'), true],
+    [
+      'uses a new key after a confirmed refusal',
+      'Superseded',
+      refusal(403, { code: 'workspace_permission_denied' }),
+      false,
+    ],
+    ['reuses each key after a 429', 'Superseded', refusal(429, 'Too Many Requests'), true],
     [
       'reuses each key after command_busy',
       'Superseded',
-      new APIError(409, 'Conflict', { detail: { code: 'command_busy' } }),
+      refusal(409, { code: 'command_busy' }),
       true,
     ],
-  ] as const)('%s', async (_name, reason, failure, reuses) => {
-    const archive = vi.mocked(runsAPI.archive);
-    const names = ['Run One', 'Run Two', 'Run Three'];
-    const user = await selectAllAndOpenDialog(names);
-    archive
-      .mockResolvedValueOnce(archiveReceipt)
-      .mockRejectedValueOnce(failure)
-      .mockRejectedValueOnce(failure);
-    const list = listOf(names);
-    const runs = failure === lost ? [] : list.runs.slice(1);
-    vi.mocked(runsAPI.list).mockResolvedValue({ ...list, runs, total: runs.length });
+  ])('%s', async (_name, note, failure, reuses) => {
+    const { api } = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
+    api.on('delete', RUN, inTurn(archived, failure, failure, archived));
+    const left = failure === lost ? [] : [runNamed('Run Two'), runNamed('Run Three')];
+    api.on('get', RUNS, listPage(left));
 
-    await user.click(screen.getByRole('button', { name: 'Archive runs' }));
+    await confirm();
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Archived 1 of 3 runs.'))
@@ -232,75 +135,72 @@ describe('RunsViewContent bulk archive', () => {
       await waitFor(() =>
         expect(screen.queryByRole('link', { name: 'Run Two' })).not.toBeInTheDocument()
       );
-    const retry = await openArchiveDialog(user, 'Cleanup', reason);
-    expect(retry).toHaveAccessibleName('Archive 2 runs?');
-    await user.click(within(retry).getByRole('button', { name: 'Archive runs' }));
+    expect(await openArchiveDialog('Cleanup', note)).toHaveAccessibleName('Archive 2 runs?');
+    await confirm();
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.'));
-    const retries = archive.mock.calls.slice(3);
-    expect(retries.map(([id, , , reason]) => [id, reason])).toEqual([
-      ['run-1', reason],
-      ['run-2', reason],
+    const [, second, third, ...retries] = archives(api);
+    expect(retries.map(({ run, query }) => [run, query])).toEqual([
+      ['run-two', cleanup(note)],
+      ['run-three', cleanup(note)],
     ]);
-    expect(archive.mock.calls[1][1]).not.toBe(archive.mock.calls[2][1]);
-    for (const [index, [, retryKey]] of retries.entries()) {
-      const firstKey = archive.mock.calls[index + 1][1];
-      if (reuses) expect(retryKey).toBe(firstKey);
-      else expect(retryKey).not.toBe(firstKey);
-    }
+    expect(second.key).not.toBe(third.key);
+    expect(retries.map(({ key }, index) => key === [second, third][index].key)).toEqual([
+      reuses,
+      reuses,
+    ]);
   });
 
   it('uses a fresh key after an archive with a different reason succeeds and the run is restored', async () => {
-    const archive = vi.mocked(runsAPI.archive);
-    const list = vi.mocked(runsAPI.list);
-    const user = await selectAllAndOpenDialog(['Run One']);
-    archive.mockRejectedValueOnce(lost);
-    list.mockResolvedValue(listOf([]));
+    const { api } = await selectAllAndOpenDialog(['Run One']);
+    api.on('delete', RUN, inTurn(lost, archived));
+    api.on('get', RUNS, listPage([]));
 
-    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+    await confirm();
     await waitFor(() =>
       expect(screen.queryByRole('checkbox', { name: 'Select Run One' })).not.toBeInTheDocument()
     );
 
-    await openArchiveDialog(user, 'Other', 'Probe drift');
-    list.mockResolvedValue(listOf(['Run One']));
-    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+    await openArchiveDialog('Other', 'Probe drift');
+    api.on('get', RUNS, listPage([runNamed('Run One')]));
+    await confirm();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Archived 1 run.'));
 
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
-    await openArchiveDialog(user);
-    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await openArchiveDialog();
+    await confirm();
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
-    expect(archive.mock.calls.map(([id, , , reason]) => [id, reason])).toEqual([
-      ['run-0', 'Superseded'],
-      ['run-0', 'Probe drift'],
-      ['run-0', 'Superseded'],
+    const sent = archives(api);
+    expect(sent.map(({ run, query }) => [run, query.reason])).toEqual([
+      ['run-one', 'Superseded'],
+      ['run-one', 'Probe drift'],
+      ['run-one', 'Superseded'],
     ]);
-    expect(archive.mock.calls[2][1]).not.toBe(archive.mock.calls[0][1]);
+    expect(sent[2].key).not.toBe(sent[0].key);
   });
 
   it('names every distinct failure cause instead of blaming the first', async () => {
-    vi.mocked(runsAPI.archive)
-      .mockRejectedValueOnce(new APIError(403, 'Forbidden', { detail: { code: 'x' } }))
-      .mockRejectedValueOnce(new APIError(500, 'Internal Server Error', 'Internal Server Error'));
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
+    const { api } = await selectAllAndOpenDialog(['Run One', 'Run Two']);
+    api.on(
+      'delete',
+      RUN,
+      inTurn(refusal(403, { code: 'x' }), refusal(404, 'The run no longer exists.'))
+    );
 
-    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
+    await confirm();
 
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        'Archived 0 of 2 runs. Archiving a run needs the admin role in this workspace. (Run One) The server could not complete that. Try again shortly. (Run Two)'
+        'Archived 0 of 2 runs. Archiving a run needs the admin role in this workspace. (Run One) The run no longer exists. (Run Two)'
       )
     );
   });
 
   it('offers a viewer no archive control at all', async () => {
-    authMocks.role = 'viewer';
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    serveRuns(runNamed('Run One'));
+    await renderRuns('', { role: 'viewer' });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
 
     expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
     expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
@@ -344,10 +244,9 @@ describe('RunsViewContent bulk archive', () => {
           );
         }
       });
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
+    serveRuns(runNamed('Run One'));
     await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
     const placement = () =>
       screen.getByTestId('runs-selection-toolbar').getAttribute('data-placement');
     expect(placement()).toBe('floating');
@@ -366,19 +265,18 @@ describe('RunsViewContent bulk archive', () => {
   });
 
   it('keeps the confirm disabled until a valid change reason is given', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
+    serveRuns(runNamed('Run One'));
     await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
-    await user.click(screen.getByTestId('archive-runs-button'));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
+    await userEvent.click(screen.getByTestId('archive-runs-button'));
 
     expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
 
-    await user.click(screen.getByRole('radio', { name: 'Other' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
     expect(screen.getByRole('button', { name: 'Archive run' })).toBeDisabled();
 
-    await user.click(screen.getByLabelText('Note (required)'));
-    await user.paste('Superseded');
+    await userEvent.click(screen.getByLabelText('Note (required)'));
+    await userEvent.paste('Superseded');
     expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });

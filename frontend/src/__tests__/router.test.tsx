@@ -1,78 +1,72 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseSearch } from '@/router';
+import { stubAppApi } from './app-api';
+import { type ApiFetchStub, deferredReply, refusal } from './fetch-stub';
 import { renderAppAt } from './memory-router';
 
-vi.mock('@/components/query-provider', () => ({
-  QueryProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
+let api: ApiFetchStub;
 
-vi.mock('@/providers/auth-provider', () => ({
-  AuthProvider: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="auth-provider">{children}</div>
-  ),
-}));
-
-vi.mock('@/components/session-boundary', () => ({
-  SessionBoundary: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="session-boundary">{children}</div>
-  ),
-}));
-
-vi.mock('@/components/workspace-app-shell', () => ({
-  WorkspaceAppShell: ({ children }: { children: React.ReactNode }) => (
-    <div>
-      <aside data-testid="sidebar">Sidebar</aside>
-      {children}
-    </div>
-  ),
-}));
-
-vi.mock('@/features/runs/runs-view', () => ({ default: () => <p>Runs content</p> }));
-vi.mock('@/features/dashboard/dashboard-view', () => ({ default: () => <p>Dashboard content</p> }));
-vi.mock('@/features/auth/components/login-form', () => ({ LoginForm: () => <p>Sign-in card</p> }));
-vi.mock('@/features/upload-batch/batch-view', () => ({
-  default: ({ revisionId, batchId }: { revisionId: string; batchId: string | null }) => (
-    <p>{`Batch ${revisionId} ${batchId}`}</p>
-  ),
-}));
+beforeEach(() => {
+  api = stubAppApi();
+});
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
+/** The page's own title, inside the shell's content column. */
+const pageTitle = async (name: string) =>
+  within(await screen.findByRole('main')).findByRole('heading', { level: 1, name });
+const sidebarLink = () => screen.queryByRole('link', { name: 'Source profiles' });
+
 describe('app routes', () => {
-  it('renders a workspace page inside the session boundary, inside auth', async () => {
+  it('renders a workspace page inside the shell, for the signed-in user', async () => {
     renderAppAt('/runs');
 
-    expect(await screen.findByText('Runs content')).toBeInTheDocument();
-    expect(screen.getByTestId('auth-provider')).toContainElement(
-      screen.getByTestId('session-boundary')
-    );
-    expect(screen.getByTestId('session-boundary')).toContainElement(screen.getByTestId('sidebar'));
+    expect(await pageTitle('Runs')).toBeInTheDocument();
+    expect(sidebarLink()).toBeInTheDocument();
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+  });
+
+  it('replaces the whole shell when a page read finds the session revoked', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reports = deferredReply<never>();
+    api.on('get', '/api/report-publications', () => reports.promise);
+    const router = renderAppAt('/reports');
+    expect(await pageTitle('Reports')).toBeInTheDocument();
+    expect(sidebarLink()).toBeInTheDocument();
+    // Held, so the notice stays up instead of giving way to the sign-in page.
+    router.history.block({ blockerFn: () => true, enableBeforeUnload: false });
+
+    reports.resolve(refusal(401, { code: 'credential_revoked' }));
+
+    expect(await screen.findByText('Returning to sign in…')).toBeInTheDocument();
+    expect(sidebarLink()).not.toBeInTheDocument();
+    expect(screen.queryByRole('main')).not.toBeInTheDocument();
   });
 
   it('renders the / dashboard inside the workspace shell', async () => {
     renderAppAt('/');
 
-    expect(await screen.findByText('Dashboard content')).toBeInTheDocument();
-    expect(screen.getByTestId('session-boundary')).toContainElement(screen.getByTestId('sidebar'));
+    expect(await pageTitle('Dashboard')).toBeInTheDocument();
+    expect(sidebarLink()).toBeInTheDocument();
   });
 
   it('renders an unknown path as not found inside the shell', async () => {
     renderAppAt('/no-such-page');
 
     expect(await screen.findByText('Page not found')).toBeInTheDocument();
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    expect(screen.getByTestId('auth-provider')).toContainElement(screen.getByTestId('sidebar'));
+    expect(sidebarLink()).toBeInTheDocument();
   });
 
   it('renders auth routes without the sidebar and titles the document', async () => {
+    stubAppApi({ user: null });
     renderAppAt('/login');
 
-    expect(await screen.findByText('Sign-in card')).toBeInTheDocument();
-    expect(screen.queryByTestId('sidebar')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('session-boundary')).not.toBeInTheDocument();
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+    expect(sidebarLink()).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /fermPlot/ })).toHaveAttribute('href', '/login');
     await waitFor(() => expect(document.title).toBe('Sign in · fermPlot'));
   });
@@ -85,8 +79,20 @@ describe('app routes', () => {
   });
 
   it('opens a batch only for exactly one revision', async () => {
+    const revision = '/api/source-profiles/{profile_id}/revisions/{revision_id}';
+    const ingest = '/api/source-file-batches/{batch_id}/ingest';
+    api.on('get', revision, refusal(404, 'Not found'));
+    api.on('post', ingest, refusal(404, 'Not found'));
     renderAppAt('/data-library/source-profiles/p1/batch?revision=r1&batch=b1');
-    expect(await screen.findByText('Batch r1 b1')).toBeInTheDocument();
+    expect(await pageTitle('Batch ingest')).toBeInTheDocument();
+    await waitFor(() => expect(api.requestsTo('post', ingest)).toHaveLength(1));
+    expect(api.lastRequest('get', revision).pathParams).toEqual({
+      profile_id: 'p1',
+      revision_id: 'r1',
+    });
+    expect(api.lastRequest('post', ingest).pathParams).toEqual({
+      batch_id: 'b1',
+    });
     cleanup();
 
     renderAppAt('/data-library/source-profiles/p1/batch?batch=b1');
@@ -100,7 +106,7 @@ describe('app routes', () => {
   it('sends /dashboard to / with its query', async () => {
     const router = renderAppAt('/dashboard?sample=one&sample=two');
 
-    expect(await screen.findByText('Dashboard content')).toBeInTheDocument();
+    expect(await pageTitle('Dashboard')).toBeInTheDocument();
     expect(router.state.location.href).toBe('/?sample=one&sample=two');
   });
 });
@@ -115,7 +121,7 @@ describe('search strings', () => {
 
   it('keeps search values as the raw strings in the URL', async () => {
     const router = renderAppAt('/?q=123&q=0042&flag=');
-    await screen.findByText('Dashboard content');
+    await pageTitle('Dashboard');
 
     expect(router.state.location.search).toEqual({ q: ['123', '0042'], flag: '' });
     expect(router.state.location.href).toBe('/?q=123&q=0042&flag=');

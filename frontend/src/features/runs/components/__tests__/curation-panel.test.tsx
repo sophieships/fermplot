@@ -1,98 +1,116 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { testQueryWrapper } from '@/__tests__/query-client';
+import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { curationMutationFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
-import { APIError } from '@/lib/api/errors';
+import type { CurationAction } from '@/lib/api/endpoints/curation';
+import type { components } from '@/lib/api/generated/openapi';
 import { CurationPanel } from '../curation-panel';
+import {
+  ACTIONS,
+  actionPage,
+  historyRow,
+  markSuspect,
+  RUN_ID,
+  renderCuration,
+  serveHistory,
+} from './curation-fixtures';
 
-const state = vi.hoisted(() => ({ workspaceRole: null as string | null }));
+type Schemas = components['schemas'];
+type StoredPoint = Schemas['StoredPointRead'];
 
-vi.mock(
-  '@/lib/api/endpoints/curation',
-  () =>
-    ({
-      curationAPI: {
-        listRunActions: vi.fn(),
-        listRunCurationMetrics: vi.fn(),
-        listMetricMeasurements: vi.fn(),
-        markInvalid: vi.fn(),
-        markSuspect: vi.fn(),
-        restoreQuality: vi.fn(),
-        addDeviationNote: vi.fn(),
-        editValue: vi.fn(),
-        reverseAction: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>
-);
-vi.mock(
-  '@/lib/api/endpoints/ingestions',
-  () =>
-    ({
-      ingestionsAPI: {
-        get: vi.fn(),
-        listForRun: vi.fn(async () => ({ run_id: '', jobs: [] })),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
-);
+const MEASUREMENTS = '/api/data/normalized';
+const MARK_SUSPECT = '/api/curation/measurements/mark-suspect';
+const EDIT_VALUE = '/api/curation/measurements/edit-value';
+const DENIED = 'Curating data quality needs the scientist role in this workspace.';
+const NO_ACTIONS = 'No curation actions recorded for this run.';
+const SOURCE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const OD_ID = '99999999-9999-9999-9999-999999999991';
+const PH_ID = '99999999-9999-9999-9999-999999999992';
 
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { curationAPI, type StoredPoint } from '@/lib/api/endpoints/curation';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+const pointAt = (row_index: number) => ({
+  data_source_id: SOURCE_ID,
+  column_name: 'OD 600 (AU)',
+  row_index,
+});
 
-const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
-const metricId = '99999999-9999-9999-9999-999999999991';
-
-function renderPanel(ui: ReactElement) {
-  const { workspaceRole: role } = state;
-  const auth = role ? { role } : { principal: { active_workspace: null } };
-  return render(ui, { wrapper: testQueryWrapper(undefined, auth) });
+function stored(row: number, hours: number, value: number, patch: Partial<StoredPoint> = {}) {
+  return {
+    ...pointAt(row),
+    run_id: RUN_ID,
+    measurement_type_id: OD_ID,
+    measurement_type_version: 1,
+    variable_name: 'od_600',
+    unit: 'AU',
+    unit_resolution: 'resolved',
+    time_hours: hours,
+    ts_utc: null,
+    value_numeric: value,
+    curated_value_numeric: value,
+    quality: 'good',
+    curated_quality: 'good',
+    validation_flags: null,
+    ...patch,
+  } satisfies StoredPoint;
 }
 
-const curationAction = curationMutationFixture(runId);
+const points: StoredPoint[] = [
+  stored(0, 1, 0.5),
+  stored(4, 5, 2),
+  stored(0, 1, 7, { column_name: 'pH', measurement_type_id: PH_ID }),
+];
 
-describe('CurationPanel reversal UX', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    state.workspaceRole = 'scientist';
-    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
-      run_id: runId,
-      total: 1,
-      actions: [curationAction],
-      limit: 50,
-      offset: 0,
-    });
-    vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({
-      metrics: [{ id: metricId, label: 'OD 600 (AU)', count: 1 }],
-    });
-    vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
-      measurements: [
-        {
-          data_source_id: sourceId,
-          column_name: 'OD 600 (AU)',
-          row_index: 0,
-          measurement_type_id: metricId,
-          unit: 'AU',
-          time_hours: 1,
-          value_numeric: 0.5,
-          curated_value_numeric: 0.5,
-          curated_quality: 'good',
-        },
-      ],
-    });
-    vi.mocked(curationAPI.markSuspect).mockResolvedValue(curationAction);
-    vi.mocked(curationAPI.reverseAction).mockResolvedValue({
-      ...curationAction,
-      action_type: 'reverse_action',
-      status: 'reversed',
-    });
+function measurementsIn(query: URLSearchParams): Schemas['StoredPointsResponse'] {
+  const from = Number(query.get('start_hours') ?? Number.NEGATIVE_INFINITY);
+  const to = Number(query.get('end_hours') ?? Number.POSITIVE_INFINITY);
+  const measurements = points.filter(
+    (point) =>
+      point.measurement_type_id === query.get('measurement_type_id') &&
+      point.time_hours >= from &&
+      point.time_hours <= to
+  );
+  return { run_id: RUN_ID, total: measurements.length, measurements };
+}
+
+let api: ApiFetchStub;
+function serve(...actions: CurationAction[]) {
+  api = serveHistory(...actions);
+  api.on('get', '/api/runs/{run_id}/curation-metrics', {
+    metrics: [
+      { id: OD_ID, label: 'OD 600 (AU)', count: 2 },
+      { id: PH_ID, label: 'pH', count: 1 },
+    ],
   });
+  api.on('get', MEASUREMENTS, ({ query }) => measurementsIn(query));
+  api.on('post', MARK_SUSPECT, curationMutationFixture(RUN_ID));
+}
 
-  it('reports a failed history read and reads again on retry', async () => {
-    vi.mocked(curationAPI.listRunActions).mockRejectedValueOnce(new Error('History is offline.'));
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+async function choose(label: string, option: string) {
+  await userEvent.click(await screen.findByRole('combobox', { name: label }));
+  await userEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+async function applyWith(text: Record<string, string>) {
+  for (const [label, value] of Object.entries(text))
+    await userEvent.type(screen.getByLabelText(label), value);
+  await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+}
+
+async function selectEarlyOd() {
+  await choose('Metric', 'OD 600 (AU)');
+  await userEvent.type(screen.getByLabelText('To (h)'), '2');
+  expect(await screen.findByText('1 measurement selected')).toBeInTheDocument();
+}
+
+const earlyOdQuery = { measurement_type_id: OD_ID, start_hours: null, end_hours: 2 };
+
+describe('the curation history', () => {
+  beforeEach(() => serve(markSuspect));
+
+  it('reports a failed read and reads again on retry', async () => {
+    api.on('get', ACTIONS, inTurn(refusal(500, 'History is offline.'), actionPage([markSuspect])));
+    await renderCuration();
 
     expect(await screen.findByText('History is offline.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -101,171 +119,62 @@ describe('CurationPanel reversal UX', () => {
     expect(screen.queryByText('History is offline.')).not.toBeInTheDocument();
   });
 
-  it('rejects empty reversal reasons before calling the API', async () => {
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
-
-    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Reverse Mark suspect' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
-
-    expect(curationAPI.reverseAction).not.toHaveBeenCalled();
-    expect(screen.getByText('Reason must be at least 3 characters.')).toBeInTheDocument();
-  });
-
-  it.each([{}, { receipt_id: '34343434-3434-3434-3434-343434343434' }])(
-    'reverses with the captured user reason and extra response fields %j',
-    async (extraFields) => {
-      const reversal = {
-        ...curationMutationFixture(runId, { action_type: 'reverse_action', status: 'reversed' }),
-        ...extraFields,
-      };
-      vi.mocked(curationAPI.reverseAction).mockResolvedValueOnce(reversal);
-      const onRunDataChanged = vi.fn();
-      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
-
-      await userEvent.click(await screen.findByRole('button', { name: 'Reverse Mark suspect' }));
-      const dialog = screen.getByRole('dialog', { name: 'Reverse curation action' });
-      await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'Data curation' }));
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
-
-      expect(curationAPI.reverseAction).toHaveBeenCalledWith(
-        curationAction.id,
-        { reason: 'Entered on wrong row', change_reason: 'data_curation' },
-        expect.any(String)
-      );
-      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-      expect(ingestionsAPI.get).not.toHaveBeenCalled();
-    }
-  );
-
-  it('shows stale-data banner after mutation succeeds but reload fails', async () => {
-    const onRunDataChanged = vi.fn();
-    vi.mocked(curationAPI.listRunActions)
-      .mockResolvedValueOnce({
-        run_id: runId,
-        total: 0,
-        actions: [],
-        limit: 50,
-        offset: 0,
-      })
-      .mockRejectedValueOnce(new Error('backend unavailable'));
-
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
-
-    await waitFor(() =>
-      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
-    );
-    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
-    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
-    await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
-
-    expect(curationAPI.markSuspect).toHaveBeenCalledWith(
-      expect.objectContaining({
-        points: [{ data_source_id: sourceId, column_name: 'OD 600 (AU)', row_index: 0 }],
-        reason: 'Review point',
-        change_reason: 'data_curation',
-      }),
-      expect.any(String)
-    );
-    expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
-    expect(await screen.findByText('Data may be stale; please refresh.')).toBeInTheDocument();
-    expect(onRunDataChanged).not.toHaveBeenCalled();
-  });
-
   it("shows the newly selected run's history after a run switch", async () => {
-    const otherRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id: string) => ({
-      run_id: id,
-      total: 1,
-      actions: [
-        id === runId
-          ? curationAction
-          : {
-              ...curationAction,
-              id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-              action_type: 'mark_invalid',
-            },
-      ],
-      limit: 50,
-      offset: 0,
-    }));
-    const view = renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+    api.on('get', ACTIONS, ({ pathParams }) =>
+      actionPage([
+        pathParams.run_id === RUN_ID
+          ? markSuspect
+          : { ...markSuspect, id: 'other', action_type: 'mark_invalid' },
+      ])
+    );
+    const { rerender } = await renderCuration();
     expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
 
-    view.rerender(<CurationPanel runId={otherRunId} onRunDataChanged={vi.fn()} />);
+    rerender(<CurationPanel runId="another-run" onRunDataChanged={vi.fn()} />);
 
     expect(await screen.findByRole('cell', { name: 'Mark invalid' })).toBeInTheDocument();
     expect(screen.queryByRole('cell', { name: 'Mark suspect' })).not.toBeInTheDocument();
   });
 
-  it('labels applied and reversed actions in the history table', async () => {
-    vi.mocked(curationAPI.listRunActions).mockResolvedValue({
-      run_id: runId,
-      total: 2,
-      actions: [
-        curationAction,
-        {
-          ...curationAction,
-          id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-          action_type: 'mark_invalid',
-          status: 'reversed',
-        },
-      ],
-      limit: 50,
-      offset: 0,
-    });
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+  it('labels applied and reversed actions', async () => {
+    const reversed = { ...markSuspect, id: 'reversed', action_type: 'mark_invalid' as const };
+    serve(markSuspect, { ...reversed, status: 'reversed' });
+    await renderCuration();
 
-    const appliedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
-    const reversedRow = screen.getByRole('cell', { name: 'Mark invalid' }).closest('tr')!;
-
-    expect(within(appliedRow).getByText('Completed')).toBeInTheDocument();
-    expect(within(reversedRow).getByText('Reversed')).toBeInTheDocument();
+    expect((await historyRow('Mark suspect')).getByText('Completed')).toBeInTheDocument();
+    expect((await historyRow('Mark invalid')).getByText('Reversed')).toBeInTheDocument();
     expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 
-  it('lists the new action and reports the revision after a mutation', async () => {
-    const onRunDataChanged = vi.fn();
-    vi.mocked(curationAPI.listRunActions)
-      .mockResolvedValueOnce({
-        run_id: runId,
-        total: 0,
-        limit: 50,
-        offset: 0,
-        actions: [],
-      })
-      .mockResolvedValue({
-        run_id: runId,
-        total: 1,
-        actions: [curationAction],
-        limit: 50,
-        offset: 0,
-      });
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+  it('pages to the 51st action and lets it be reversed', async () => {
+    const latest = Array.from({ length: 50 }, (_, index) => ({
+      ...markSuspect,
+      id: `dddddddd-dddd-dddd-dddd-${String(index).padStart(12, '0')}`,
+    }));
+    const oldest = { ...markSuspect, id: 'oldest', action_type: 'mark_invalid' as const };
+    api.on('get', ACTIONS, ({ query }) => {
+      expect(query.get('limit')).toBe('50');
+      return query.get('offset') === '50'
+        ? actionPage([oldest], { total: 51, offset: 50 })
+        : actionPage(latest, { total: 51 });
+    });
+    await renderCuration();
 
-    await waitFor(() =>
-      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
-    );
-    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
-    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
-    await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findAllByRole('cell', { name: 'Mark suspect' })).toHaveLength(50);
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
 
-    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
-    expect(screen.getByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    expect(
-      screen.queryByText('No curation actions recorded for this run.')
-    ).not.toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Mark invalid' })).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reverse Mark invalid' })).toBeEnabled();
   });
+});
 
-  it('disables every curation write for a viewer and says which role it needs', async () => {
-    state.workspaceRole = 'viewer';
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+describe('the role a write needs', () => {
+  beforeEach(() => serve(markSuspect));
+
+  it('disables every write for a viewer, says which role it needs, and reads no measurements', async () => {
+    await renderCuration({ role: 'viewer' });
 
     expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     for (const name of ['Action', 'Metric']) {
@@ -274,118 +183,240 @@ describe('CurationPanel reversal UX', () => {
       // Radix opens on pointerdown unless its own `disabled` prop is set, which it marks here.
       expect(select).toHaveAttribute('data-disabled');
     }
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Edit value' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reverse Mark suspect' })).toBeDisabled();
-    const reason = 'Curating data quality needs the scientist role in this workspace.';
-    expect(screen.getAllByTitle(reason)).toHaveLength(3);
-    expect(screen.getByText(reason)).toBeInTheDocument();
+    for (const name of ['Apply', 'Edit value', 'Reverse Mark suspect'])
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(screen.getAllByTitle(DENIED)).toHaveLength(3);
+    expect(screen.getByText(DENIED)).toBeInTheDocument();
+    expect(api.requestsTo('get', /curation-metrics$|normalized$/)).toHaveLength(0);
   });
 
-  it('reports a refused curation write with the role it needs', async () => {
-    state.workspaceRole = null;
-    vi.mocked(curationAPI.markSuspect).mockRejectedValue(
-      new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
-    );
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+  it('is named when the server refuses the write', async () => {
+    api.on('post', MARK_SUSPECT, refusal(403, { code: 'workspace_permission_denied' }));
+    await renderCuration({ principal: { active_workspace: null } });
 
-    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
-    await userEvent.type(screen.getByLabelText('Reason'), 'Review point');
-    await userEvent.click(screen.getByRole('radio', { name: 'Data curation' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await choose('Metric', 'OD 600 (AU)');
+    await screen.findByText('2 measurements selected');
+    await applyWith({ Reason: 'Review point' });
 
-    expect(
-      await screen.findByText('Curating data quality needs the scientist role in this workspace.')
-    ).toBeInTheDocument();
+    expect(await screen.findByText(DENIED)).toBeInTheDocument();
   });
+});
 
-  it('reads no measurements for a viewer', async () => {
-    state.workspaceRole = 'viewer';
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
-
-    expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    expect(curationAPI.listRunCurationMetrics).not.toHaveBeenCalled();
-    expect(curationAPI.listMetricMeasurements).not.toHaveBeenCalled();
-  });
+describe('a quality action', () => {
+  beforeEach(() => serve());
 
   it("reads only the chosen metric's rows in the window, and shows history meanwhile", async () => {
-    vi.mocked(curationAPI.listMetricMeasurements).mockReturnValue(new Promise(() => {}));
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+    serve(markSuspect);
+    api.on('get', MEASUREMENTS, deferredReply<Schemas['StoredPointsResponse']>().promise);
+    await renderCuration();
 
     expect(await screen.findByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
-    expect(curationAPI.listMetricMeasurements).not.toHaveBeenCalled();
+    expect(api.requestsTo('get', MEASUREMENTS)).toHaveLength(0);
     await userEvent.type(screen.getByLabelText('From (h)'), '1');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
+    await choose('Metric', 'OD 600 (AU)');
 
-    await waitFor(() =>
-      expect(curationAPI.listMetricMeasurements).toHaveBeenCalledWith(runId, {
-        measurementTypeId: metricId,
-        startHours: 1,
-        endHours: null,
-      })
-    );
+    await waitFor(() => expect(api.requestsTo('get', MEASUREMENTS)).toHaveLength(1));
+    expect(Object.fromEntries(api.lastRequest('get', MEASUREMENTS).query)).toEqual({
+      run_id: RUN_ID,
+      measurement_type_id: OD_ID,
+      start_hours: '1',
+    });
     expect(screen.getByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
 
-  it.each([
-    ['suspect', '1.0 h · 12.5 AU · suspect'],
-    ['provisional', '1.0 h · 12.5 AU · unknown quality'],
-  ])('labels an edited measurement with quality %s', async (quality, label) => {
-    vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
-      measurements: [
-        {
-          data_source_id: sourceId,
-          column_name: 'OD 600 (AU)',
-          row_index: 0,
-          measurement_type_id: metricId,
-          unit: 'AU',
-          time_hours: 1,
-          value_numeric: 0.5,
-          curated_value_numeric: 12.5,
-          curated_quality: quality as StoredPoint['curated_quality'],
-        },
-      ],
+  it('applies to the chosen metric and time range, lists itself and reports the revision', async () => {
+    api.on('post', MARK_SUSPECT, () => {
+      api.on('get', ACTIONS, actionPage([markSuspect]));
+      return curationMutationFixture(RUN_ID);
     });
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+    const { onRunDataChanged } = await renderCuration();
+    expect(await screen.findByText(NO_ACTIONS)).toBeInTheDocument();
+    await selectEarlyOd();
+    await applyWith({ Reason: 'Review point' });
 
-    await userEvent.click(await screen.findByRole('combobox', { name: 'Metric' }));
-    await userEvent.click(screen.getByRole('option', { name: 'OD 600 (AU)' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit value' })).toBeEnabled());
-    await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
-    await userEvent.click(screen.getByRole('combobox', { name: 'Measurement' }));
-
-    expect(screen.getByRole('option', { name: label })).toBeInTheDocument();
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+    const { body, headers } = api.lastRequest('post', MARK_SUSPECT);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(body).toEqual({
+      points: [pointAt(0)],
+      reason: 'Review point',
+      selection_query: earlyOdQuery,
+      change_reason: 'data_curation',
+    });
+    expect(screen.getByRole('cell', { name: 'Mark suspect' })).toBeInTheDocument();
+    expect(screen.queryByText(NO_ACTIONS)).not.toBeInTheDocument();
   });
 
-  it('pages history to the 51st action and lets it be reversed', async () => {
-    const page = Array.from({ length: 50 }, (_, index) => ({
-      ...curationAction,
-      id: `dddddddd-dddd-dddd-dddd-${String(index).padStart(12, '0')}`,
-    }));
-    const oldest = curationMutationFixture(runId, {
-      id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-      action_type: 'mark_invalid',
+  it('says the data may be stale when it succeeds but the reload fails', async () => {
+    api.on('get', ACTIONS, inTurn(actionPage([]), refusal(503, 'backend unavailable')));
+    const { onRunDataChanged } = await renderCuration();
+    await selectEarlyOd();
+    await applyWith({ Reason: 'Review point' });
+
+    expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
+    expect(await screen.findByText('Data may be stale; please refresh.')).toBeInTheDocument();
+    expect(onRunDataChanged).not.toHaveBeenCalled();
+  });
+
+  it('is retried with the same key when its answer was lost', async () => {
+    api.on(
+      'post',
+      MARK_SUSPECT,
+      inTurn(refusal(502, 'Bad Gateway'), curationMutationFixture(RUN_ID))
+    );
+    const { onRunDataChanged } = await renderCuration();
+    await selectEarlyOd();
+    await applyWith({ Reason: 'Review point' });
+    expect(await screen.findByText(/The result could not be confirmed\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+    const keys = api
+      .requestsTo('post', MARK_SUSPECT)
+      .map(({ headers }) => headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it.each([
+    ['Mark invalid', '/api/curation/measurements/mark-invalid'],
+    ['Restore quality', '/api/curation/measurements/restore-quality'],
+  ] as const)(
+    'sends %s to its own endpoint, for the whole run without a range',
+    async (action, path) => {
+      api.on('post', path, curationMutationFixture(RUN_ID));
+      const { onRunDataChanged } = await renderCuration();
+      await choose('Action', action);
+      await choose('Metric', 'OD 600 (AU)');
+      await screen.findByText('2 measurements selected');
+      await applyWith({ Reason: 'Review point' });
+
+      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+      const { body, headers } = api.lastRequest('post', path);
+      expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+      expect(body).toEqual({
+        points: [pointAt(0), pointAt(4)],
+        reason: 'Review point',
+        selection_query: { measurement_type_id: OD_ID, start_hours: null, end_hours: null },
+        change_reason: 'data_curation',
+      });
+    }
+  );
+
+  it('sends a deviation note with its reason and leaves the run data as it was', async () => {
+    const DEVIATION = '/api/curation/measurements/deviation-note';
+    api.on('post', DEVIATION, { ...markSuspect, action_type: 'add_deviation_note' });
+    const { onRunDataChanged } = await renderCuration();
+    await choose('Action', 'Deviation note');
+    await selectEarlyOd();
+    await applyWith({ Note: 'Fed-batch deviation observed', Reason: 'Deviation review' });
+
+    expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
+    const { body, headers } = api.lastRequest('post', DEVIATION);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(body).toEqual({
+      points: [pointAt(0)],
+      note: 'Fed-batch deviation observed',
+      reason: 'Deviation review',
+      selection_query: earlyOdQuery,
+      change_reason: 'data_curation',
     });
-    vi.mocked(curationAPI.listRunActions).mockImplementation(async (id, { limit, offset }) => ({
-      run_id: id,
-      total: 51,
-      limit,
-      offset,
-      actions: offset === 0 ? page : [oldest],
-    }));
-    renderPanel(<CurationPanel runId={runId} onRunDataChanged={vi.fn()} />);
+    expect(onRunDataChanged).not.toHaveBeenCalled();
+  });
+});
 
-    expect(await screen.findAllByRole('cell', { name: 'Mark suspect' })).toHaveLength(50);
-    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+describe('a value edit', () => {
+  const edits = () => api.requestsTo('post', EDIT_VALUE);
 
-    expect(await screen.findByRole('cell', { name: 'Mark invalid' })).toBeInTheDocument();
-    expect(curationAPI.listRunActions).toHaveBeenLastCalledWith(runId, { limit: 50, offset: 50 });
-    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reverse Mark invalid' })).toBeEnabled();
+  beforeEach(() => {
+    serve();
+    api.on('post', EDIT_VALUE, curationMutationFixture(RUN_ID, { action_type: 'edit_value' }));
+  });
+
+  async function openEdit() {
+    await choose('Metric', 'OD 600 (AU)');
+    await screen.findByText('2 measurements selected');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit value' }));
+    return within(screen.getByRole('dialog', { name: 'Confirm value edit' }));
+  }
+
+  async function editLatePoint() {
+    const dialog = await openEdit();
+    await choose('Measurement', '5.0 h · 2 AU · good');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Calibration correction');
+    await userEvent.click(dialog.getByRole('radio', { name: 'Correction' }));
+    return dialog;
+  }
+
+  it('is sent for a picked measurement only once confirmed with a number', async () => {
+    const { onRunDataChanged } = await renderCuration();
+    const dialog = await editLatePoint();
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+    expect(
+      screen.getByText('Measurement, numeric value, and reason are required.')
+    ).toBeInTheDocument();
+    expect(edits()).toHaveLength(0);
+
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '42.5');
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+    expect(edits()[0].headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(edits().map(({ body }) => body)).toEqual([
+      {
+        point: pointAt(4),
+        measurement_type_id: OD_ID,
+        unit: 'AU',
+        reason: 'Calibration correction',
+        value_numeric: 42.5,
+        change_reason: 'correction',
+      },
+    ]);
+  });
+
+  it('says why a remapped measurement was refused and reads the measurements again', async () => {
+    const message =
+      'The metric or unit of this measurement changed after it was loaded. Review the measurement again before editing its value.';
+    api.on(
+      'post',
+      EDIT_VALUE,
+      refusal(409, {
+        code: 'point_channel_changed',
+        message,
+        measurement_type_id: PH_ID,
+        unit: null,
+      })
+    );
+    const { onRunDataChanged } = await renderCuration();
+    const dialog = await editLatePoint();
+    await userEvent.type(dialog.getByLabelText('Numeric value'), '42.5');
+    const readsBefore = api.requestsTo('get', MEASUREMENTS).length;
+    await userEvent.click(dialog.getByRole('button', { name: 'Confirm edit' }));
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.requestsTo('get', MEASUREMENTS).length).toBeGreaterThan(readsBefore)
+    );
+    await waitFor(() => expect(dialog.getByLabelText('Numeric value')).toHaveValue(null));
+    expect(onRunDataChanged).not.toHaveBeenCalled();
+  });
+
+  it('names each measurement by its curated value and quality', async () => {
+    api.on('get', MEASUREMENTS, {
+      run_id: RUN_ID,
+      total: 2,
+      measurements: [
+        stored(0, 1, 0.5, { curated_value_numeric: 12.5, curated_quality: 'suspect' }),
+        stored(1, 2, 0.5, { curated_quality: 'provisional' as StoredPoint['curated_quality'] }),
+      ],
+    });
+    await renderCuration();
+    await openEdit();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Measurement' }));
+
+    for (const name of ['1.0 h · 12.5 AU · suspect', '2.0 h · 0.5 AU · unknown quality'])
+      expect(screen.getByRole('option', { name })).toBeInTheDocument();
   });
 });

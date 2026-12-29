@@ -1,78 +1,56 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearMetricColumnWidthCache } from '../../lib/metric-column-width';
+import { afterEach, expect, it, vi } from 'vitest';
+import { metricColumnWidth } from '../../lib/metric-column-width';
 import { useFontGeneration } from '../use-font-generation';
 
-vi.mock('../../lib/metric-column-width', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../lib/metric-column-width')>()),
-  clearMetricColumnWidthCache: vi.fn(),
-}));
-
+/** Installs a font set whose loading the test settles by hand. */
 function installFonts() {
-  let resolveReady: () => void = () => {};
-  const ready = new Promise<void>((resolve) => {
-    resolveReady = resolve;
-  });
-  const listeners = new Map<string, Set<() => void>>();
-  const fonts = {
-    ready,
-    addEventListener: (type: string, listener: () => void) => {
-      listeners.set(type, (listeners.get(type) ?? new Set()).add(listener));
-    },
-    removeEventListener: (type: string, listener: () => void) => {
-      listeners.get(type)?.delete(listener);
-    },
-    fire: (type: string) => {
-      for (const listener of listeners.get(type) ?? []) listener();
-    },
-    listenerCount: (type: string) => listeners.get(type)?.size ?? 0,
-  };
+  const { promise: ready, resolve } = Promise.withResolvers<void>();
+  const fonts = Object.assign(new EventTarget(), { ready });
   Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
-  return { fonts, resolveReady };
+  return { fonts, makeReady: () => act(async () => resolve()) };
 }
 
 afterEach(() => {
   delete (document as { fonts?: unknown }).fonts;
-  vi.clearAllMocks();
+  document.body.style.fontFamily = '';
 });
 
-describe('useFontGeneration', () => {
-  it('is 0 until the fonts are ready, then 1', async () => {
-    const { resolveReady } = installFonts();
-    const { result } = renderHook(() => useFontGeneration());
+it('advances once the fonts are ready, and measures again when more of them load', async () => {
+  let advance = 8;
+  const context = {
+    font: '',
+    measureText: (text: string) => ({ width: text.length * advance }),
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as never);
+  document.body.style.fontFamily = 'Web Sans';
+  const width = () =>
+    metricColumnWidth({ name: 'Dissolved O', aggregation: 'max' }, { measure: true });
+  const { fonts, makeReady } = installFonts();
+  const { result } = renderHook(() => useFontGeneration());
+  expect(result.current).toBe(0);
 
-    expect(result.current).toBe(0);
+  await makeReady();
+  expect(result.current).toBe(1);
+  const first = width();
+  advance = 10;
+  expect(width()).toBe(first);
 
-    await act(async () => {
-      resolveReady();
-      await Promise.resolve();
-    });
-    expect(result.current).toBe(1);
-    expect(clearMetricColumnWidthCache).not.toHaveBeenCalled();
-  });
+  act(() => void fonts.dispatchEvent(new Event('loadingdone')));
 
-  it('empties the width cache and advances when more fonts finish loading', async () => {
-    const { fonts, resolveReady } = installFonts();
-    const { result } = renderHook(() => useFontGeneration());
-    await act(async () => {
-      resolveReady();
-      await Promise.resolve();
-    });
+  expect(result.current).toBe(2);
+  expect(width()).toBeGreaterThan(first);
+});
 
-    act(() => fonts.fire('loadingdone'));
+it('stops listening when the caller unmounts', () => {
+  const { fonts } = installFonts();
+  const removed = vi.spyOn(fonts, 'removeEventListener');
+  const added = vi.spyOn(fonts, 'addEventListener');
+  const { unmount } = renderHook(() => useFontGeneration());
 
-    expect(clearMetricColumnWidthCache).toHaveBeenCalledOnce();
-    expect(result.current).toBe(2);
-  });
+  unmount();
 
-  it('stops listening when the caller unmounts', () => {
-    const { fonts } = installFonts();
-    const { unmount } = renderHook(() => useFontGeneration());
-    expect(fonts.listenerCount('loadingdone')).toBe(1);
-
-    unmount();
-
-    expect(fonts.listenerCount('loadingdone')).toBe(0);
-  });
+  expect(removed.mock.calls).toEqual(added.mock.calls);
+  expect(added).toHaveBeenCalledOnce();
 });

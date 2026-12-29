@@ -1,38 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { describe, expect, it, vi } from 'vitest';
+import { commandReceipt } from '@/__tests__/command-receipt';
+import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders as render } from '@/__tests__/test-utils';
+import { renderApp } from '@/__tests__/test-app';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { type DeclaredSolution, runSolutionsAPI } from '@/lib/api/endpoints/run-solutions';
-import { type Species, speciesAPI } from '@/lib/api/endpoints/species';
-import { APIError } from '@/lib/api/errors';
+import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
+import type { Species } from '@/lib/api/endpoints/species';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
 
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/run-solutions',
-  () =>
-    ({
-      runSolutionsAPI: { list: vi.fn(), declare: vi.fn(), replace: vi.fn(), remove: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/run-solutions')>
-);
-vi.mock(
-  '@/lib/api/endpoints/species',
-  () =>
-    ({ speciesAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/species')
-    >
-);
-
+const SOLUTIONS = '/api/runs/{run_id}/solutions';
+const SOLUTION = '/api/runs/{run_id}/solutions/{solution_id}';
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const stock: DeclaredSolution = {
   id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -75,21 +54,34 @@ const metrics = [
     quantity_kind: 'broth_volume_feed_rate',
   }),
 ];
-const receipt = {
-  receipt_id: 'receipt',
-  operation: 'run.solution.declare',
-  idempotency_key: 'key',
-  status_code: 201,
-  committed_at: '2026-12-02T09:30:00Z',
-  result: { kind: 'run_solution' as const, id: stock.id, data_revision: '1' },
-};
+const metricPage = { metrics, total: metrics.length, limit: 200, offset: 0 };
 
-async function open(solutions: DeclaredSolution[] = [], action = 'Declare solution') {
-  vi.mocked(runSolutionsAPI.list).mockResolvedValue({ run_id: runId, solutions });
+function serve(solutions: DeclaredSolution[] = []) {
+  const api = stubApiFetch();
+  api.on('get', SOLUTIONS, { run_id: runId, solutions });
+  api.on('get', '/api/metrics', metricPage);
+  api.on('get', '/api/species', ({ query }) => {
+    const species = query.get('search') === 'gluc' ? [glucose] : [];
+    return { species, total: species.length, limit: 50, offset: 0 };
+  });
+  api.on('post', SOLUTIONS, commandReceipt('run.solution.declare', 'run_solution', stock.id));
+  api.on('put', SOLUTION, commandReceipt('run.solution.replace', 'run_solution', stock.id));
+  return api;
+}
+
+async function open(action = 'Declare solution') {
   const user = userEvent.setup();
-  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />, {});
+  await renderApp(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />);
   await user.click(await screen.findByRole('button', { name: action }));
   return user;
+}
+
+async function expectDeclared(api: ApiFetchStub, body: unknown) {
+  await waitFor(() => expect(api.requestsTo('post', SOLUTIONS)).toHaveLength(1));
+  const sent = api.lastRequest('post', SOLUTIONS);
+  expect(sent.pathParams).toEqual({ run_id: runId });
+  expect(sent.body).toEqual(body);
+  expect(sent.headers.get('Idempotency-Key')).toMatch(/^ui-/);
 }
 
 function line(number: number) {
@@ -103,37 +95,20 @@ async function chooseSpecies(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('SolutionForm', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics, total: metrics.length });
-    vi.mocked(runSolutionsAPI.declare).mockResolvedValue(receipt);
-    vi.mocked(runSolutionsAPI.replace).mockResolvedValue({
-      ...receipt,
-      operation: 'run.solution.replace',
-      status_code: 200,
-    });
-    vi.mocked(speciesAPI.list).mockImplementation(async ({ search } = {}) => ({
-      species: search === 'gluc' ? [glucose] : [],
-      total: search === 'gluc' ? 1 : 0,
-      limit: 50,
-      offset: 0,
-    }));
-  });
-
   it('reports a failed metric catalogue and reads it again on retry without submitting', async () => {
-    vi.mocked(metricsAPI.list).mockRejectedValueOnce(
-      new APIError(500, 'Server Error', { detail: 'Metrics are offline.' })
-    );
+    const api = serve();
+    api.on('get', '/api/metrics', inTurn(refusal(500, 'Metrics are offline.'), metricPage));
     const user = await open();
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(runSolutionsAPI.declare).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', SOLUTIONS)).toHaveLength(0);
   });
 
   it('offers the fixed species units grouped by basis', async () => {
+    serve();
     const user = await open();
     await user.click(screen.getByRole('button', { name: 'Add line' }));
     await user.click(line(1).getByLabelText('Unit'));
@@ -149,6 +124,7 @@ describe('SolutionForm', () => {
   });
 
   it('requires a rate basis and sends the selected interpretation', async () => {
+    const api = serve();
     const user = await open();
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Feed pump');
     await chooseOption(
@@ -160,22 +136,19 @@ describe('SolutionForm', () => {
 
     const basis = screen.getByRole('combobox', { name: 'Rate basis' });
     expect(basis).toHaveAccessibleDescription('Choose a rate basis.');
-    expect(runSolutionsAPI.declare).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', SOLUTIONS)).toHaveLength(0);
     await chooseOption(basis, 'Per liter of initial broth volume', user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(runSolutionsAPI.declare).toHaveBeenCalledWith(
-        runId,
-        expect.objectContaining({
-          channel_metric_id: 'id-feed_volume_rate_per_liter',
-          rate_basis: 'initial_volume',
-        }),
-        expect.any(String)
-      )
+      expect(api.lastRequest('post', SOLUTIONS).body).toMatchObject({
+        channel_metric_id: 'id-feed_volume_rate_per_liter',
+        rate_basis: 'initial_volume',
+      })
     );
   });
 
   it('asks for solution density when the line and delivery channel use different bases', async () => {
+    const api = serve();
     const user = await open();
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Feed A');
     await user.click(screen.getByRole('button', { name: 'Add line' }));
@@ -200,29 +173,24 @@ describe('SolutionForm', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(density).toHaveAccessibleDescription('Enter a density in g/L.');
     expect(density).toHaveValue('');
-    expect(runSolutionsAPI.declare).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', SOLUTIONS)).toHaveLength(0);
     await user.type(density, '1186.45');
     await user.type(screen.getByRole('textbox', { name: 'Density source' }), 'Supplier sheet');
     await user.type(screen.getByLabelText('Lot'), 'Batch 5');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(runSolutionsAPI.declare).toHaveBeenCalledWith(
-        runId,
-        {
-          name: 'Feed A',
-          lot: 'Batch 5',
-          channel_metric_id: 'id-feed_mass',
-          density: { form: 'constant', g_per_l: 1186.45, source: 'Supplier sheet' },
-          lines: [{ kind: 'species', species: 'glucose', value: 500, unit: 'g/L' }],
-        },
-        expect.stringMatching(/^ui-/)
-      )
-    );
+    await expectDeclared(api, {
+      name: 'Feed A',
+      lot: 'Batch 5',
+      channel_metric_id: 'id-feed_mass',
+      density: { form: 'constant', g_per_l: 1186.45, source: 'Supplier sheet' },
+      lines: [{ kind: 'species', species: 'glucose', value: 500, unit: 'g/L' }],
+    });
     expect(await screen.findByRole('heading', { name: 'Solutions' })).toBeVisible();
   });
 
   it('offers only delivery metrics and sends bottle settings only on a bottle channel', async () => {
+    const api = serve();
     const user = await open();
     const channel = screen.getByLabelText('Delivery channel');
     await user.click(channel);
@@ -239,7 +207,7 @@ describe('SolutionForm', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     const resolution = screen.getByRole('textbox', { name: 'Scale resolution (g)' });
     expect(resolution).toHaveAccessibleDescription('Enter the scale resolution in grams.');
-    expect(runSolutionsAPI.declare).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', SOLUTIONS)).toHaveLength(0);
     await user.type(resolution, '2');
     await user.type(screen.getByLabelText('Bottle changes (elapsed h)'), '1.5, 3');
     await chooseOption(channel, 'Feed mass', user);
@@ -248,19 +216,16 @@ describe('SolutionForm', () => {
     await chooseOption(channel, 'Bottle weight', user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(runSolutionsAPI.declare).toHaveBeenCalledWith(
-      runId,
-      {
-        name: 'Feed B',
-        channel_metric_id: 'id-bottle',
-        bottle: { resolution_g: 2, change_hours: [1.5, 3] },
-        lines: [],
-      },
-      expect.stringMatching(/^ui-/)
-    );
+    await expectDeclared(api, {
+      name: 'Feed B',
+      channel_metric_id: 'id-bottle',
+      bottle: { resolution_g: 2, change_hours: [1.5, 3] },
+      lines: [],
+    });
   });
 
   it('sends the ingredient density and usage only with the applicable line', async () => {
+    const api = serve();
     const user = await open();
     await user.type(screen.getByRole('textbox', { name: 'Name' }), 'Feed C');
     await user.click(screen.getByRole('button', { name: 'Add line' }));
@@ -278,23 +243,19 @@ describe('SolutionForm', () => {
     await chooseOption(line(1).getByLabelText('Used by cells'), 'No', user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(runSolutionsAPI.declare).toHaveBeenCalledWith(
-      runId,
-      {
-        name: 'Feed C',
-        lines: [
-          {
-            kind: 'species',
-            species: 'glucose',
-            value: 20,
-            unit: '% v/v',
-            used_by_cells: 'no',
-            density: { form: 'constant', g_per_l: 1200, source: 'Measurement' },
-          },
-        ],
-      },
-      expect.stringMatching(/^ui-/)
-    );
+    await expectDeclared(api, {
+      name: 'Feed C',
+      lines: [
+        {
+          kind: 'species',
+          species: 'glucose',
+          value: 20,
+          unit: '% v/v',
+          used_by_cells: 'no',
+          density: { form: 'constant', g_per_l: 1200, source: 'Measurement' },
+        },
+      ],
+    });
   });
 
   it('replaces a solution with a stock dose and excludes itself from the stock choices', async () => {
@@ -303,7 +264,8 @@ describe('SolutionForm', () => {
       id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       declaration: { name: 'Stock B', lines: [] },
     };
-    const user = await open([stock, other], 'Edit Stock A');
+    const api = serve([stock, other]);
+    const user = await open('Edit Stock A');
     await user.click(screen.getByRole('button', { name: 'Add line' }));
     await chooseOption(line(1).getByLabelText('Kind'), 'Stock solution', user);
     await user.click(line(1).getByLabelText('Stock solution'));
@@ -321,49 +283,44 @@ describe('SolutionForm', () => {
     await user.type(line(1).getByLabelText('Value'), '20');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(runSolutionsAPI.replace).toHaveBeenCalledWith(
-      runId,
-      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-      {
-        name: 'Stock A',
-        lines: [
-          {
-            kind: 'solution',
-            solution_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-            value: 20,
-            unit: 'mL/L',
-          },
-        ],
-      },
-      expect.stringMatching(/^ui-/)
-    );
+    await waitFor(() => expect(api.requestsTo('put', SOLUTION)).toHaveLength(1));
+    const { pathParams, body, headers } = api.lastRequest('put', SOLUTION);
+    expect(pathParams).toEqual({ run_id: runId, solution_id: stock.id });
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(body).toEqual({
+      name: 'Stock A',
+      lines: [
+        {
+          kind: 'solution',
+          solution_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          value: 20,
+          unit: 'mL/L',
+        },
+      ],
+    });
   });
 
   it.each([
     ['lines[2].unit', 'Unit', 'This species has no formula for molarity.'],
     ['density', 'Density (g/L)', 'The solution needs a density.'],
   ])('shows the server refusal on %s', async (field, label, message) => {
-    vi.mocked(runSolutionsAPI.replace).mockRejectedValue(
-      new APIError(422, 'Unprocessable Entity', {
-        detail: { code: 'solution_invalid', field, message },
-      })
-    );
-    const user = await open(
-      [
-        {
-          ...stock,
-          declaration: {
-            name: 'Stock A',
-            lines: [
-              { kind: 'species', species: 'glucose', value: 20, unit: 'g/L' },
-              { kind: 'species', species: 'glycerol', value: 15, unit: 'g/L' },
-              { kind: 'species', species: 'biomass', value: 2, unit: 'mM' },
-            ],
-          },
+    const species = (code: string, value: number, unit: 'g/L' | 'mM') =>
+      ({ kind: 'species', species: code, value, unit }) as const;
+    const api = serve([
+      {
+        ...stock,
+        declaration: {
+          name: 'Stock A',
+          lines: [
+            species('glucose', 20, 'g/L'),
+            species('glycerol', 15, 'g/L'),
+            species('biomass', 2, 'mM'),
+          ],
         },
-      ],
-      'Edit Stock A'
-    );
+      },
+    ]);
+    api.on('put', SOLUTION, refusal(422, { code: 'solution_invalid', field, message }));
+    const user = await open('Edit Stock A');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(message);

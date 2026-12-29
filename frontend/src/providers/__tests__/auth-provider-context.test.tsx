@@ -1,37 +1,22 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { authAPI } from '@/lib/api/endpoints/auth';
-import { APIError } from '@/lib/api/errors';
+import { setAuthMode } from '@/lib/auth-mode';
 import { useCurrentUser } from '../auth-provider';
 import {
   admin,
   adminId,
+  answerMe,
   cleanUpAuthHarness,
+  failure,
   renderProvider,
   resetAuthHarness,
   sandboxId,
   scientist,
   scientistId,
+  signedOut,
   text,
 } from './auth-provider-harness';
-
-vi.mock(
-  '@/lib/api/endpoints/auth',
-  () =>
-    ({
-      authAPI: {
-        me: vi.fn(),
-        logout: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
-);
-
-vi.mock('@/lib/dev-auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: () => true,
-}));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
@@ -44,7 +29,8 @@ describe('AuthProvider context values', () => {
 
   describe('context values', () => {
     it('reports the scope, persona and role of a signed-in principal', async () => {
-      vi.mocked(authAPI.me).mockResolvedValue(admin());
+      setAuthMode('disabled');
+      answerMe(admin());
 
       await renderProvider();
 
@@ -55,9 +41,7 @@ describe('AuthProvider context values', () => {
     });
 
     it('marks the scope as needing a workspace when none is active', async () => {
-      vi.mocked(authAPI.me).mockResolvedValue(
-        scientist({ active_workspace: null, context_required: true })
-      );
+      answerMe(scientist({ active_workspace: null, context_required: true }));
 
       await renderProvider();
 
@@ -67,7 +51,7 @@ describe('AuthProvider context values', () => {
     });
 
     it('reports the anonymous scope and no persona without a session', async () => {
-      vi.mocked(authAPI.me).mockRejectedValue(new APIError(401, 'Unauthorized'));
+      answerMe(signedOut());
 
       await renderProvider({ url: '/login' });
 
@@ -80,7 +64,7 @@ describe('AuthProvider context values', () => {
     it('warns when a role is read while an identity error is pending', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      vi.mocked(authAPI.me).mockRejectedValue(new APIError(503, 'Service unavailable'));
+      answerMe(failure(503, 'Service unavailable'));
 
       await renderProvider();
 
@@ -93,7 +77,7 @@ describe('AuthProvider context values', () => {
 
     it('does not warn when reading a role without an error', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      vi.mocked(authAPI.me).mockResolvedValue(admin());
+      answerMe(admin());
 
       await renderProvider();
 
@@ -103,9 +87,7 @@ describe('AuthProvider context values', () => {
 
     it('does not warn when the pending error is a 401', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      vi.mocked(authAPI.me)
-        .mockResolvedValueOnce(admin())
-        .mockRejectedValueOnce(new APIError(401, 'Unauthorized'));
+      answerMe(admin(), signedOut());
       const user = userEvent.setup();
       await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));

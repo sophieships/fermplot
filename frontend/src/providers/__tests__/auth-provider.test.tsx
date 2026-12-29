@@ -1,29 +1,26 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { deferredBody, deferredReply } from '@/__tests__/fetch-stub';
 import { type AppRouter, renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { apiClient } from '@/lib/api/client';
-import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
-import { APIError } from '@/lib/api/errors';
+import type { Principal } from '@/lib/api/endpoints/auth';
+import { setAuthMode } from '@/lib/auth-mode';
 import { AuthProvider, useCurrentUser } from '../auth-provider';
-
-vi.mock(
-  '@/lib/api/endpoints/auth',
-  () =>
-    ({
-      authAPI: {
-        me: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
-);
-
-vi.mock('@/lib/dev-auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: () => true,
-}));
+import {
+  answerMe,
+  askedWorkspaces,
+  cleanUpAuthHarness,
+  failure,
+  flush,
+  meRequests,
+  noAnswer,
+  rememberWorkspace,
+  resetAuthHarness,
+  unreachable,
+} from './auth-provider-harness';
 
 const principalId = '00000000-0000-0000-0000-000000000202';
 const sandboxId = '00000000-0000-0000-0000-000000000100';
@@ -76,14 +73,6 @@ function companyScientistPrincipal(): Principal {
     example_workspace_id: null,
     context_required: false,
   };
-}
-
-function rememberWorkspace(forPrincipalId: string, workspaceId: string): void {
-  const entries: Record<string, string> = {
-    'fermplot.workspace.last-principal': forPrincipalId,
-    [`fermplot.workspace.${forPrincipalId}`]: workspaceId,
-  };
-  vi.mocked(localStorage.getItem).mockImplementation((key: string) => entries[key] ?? null);
 }
 
 function AuthProbe(): React.ReactElement {
@@ -196,55 +185,47 @@ function holdNavigation(router: AppRouter) {
 
 describe('AuthProvider workspace resolution', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    resetAuthHarness();
+    setAuthMode('disabled');
     overlappingTransitions = null;
     unmountTransition = null;
     personaUnmountTransition = null;
-    vi.mocked(localStorage.getItem).mockReturnValue(null);
-    apiClient.setActiveWorkspace(null);
-    // Reset the dev-only session selector between tests.
-    document.cookie = 'fermplot_dev_persona=; Max-Age=0; Path=/';
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-    cleanup();
-  });
+  afterEach(cleanUpAuthHarness);
 
   it('activates a remembered workspace with one request', async () => {
     rememberWorkspace(principalId, companyId);
-    vi.mocked(authAPI.me).mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(adminPrincipal(companyId));
 
     await renderProvider();
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenCalledTimes(1);
-    expect(authAPI.me).toHaveBeenNthCalledWith(1, companyId, expect.any(Object));
+    expect(meRequests()).toHaveLength(1);
+    expect(askedWorkspaces()[0]).toBe(companyId);
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
   it('asks without a workspace when nothing is remembered', async () => {
-    vi.mocked(authAPI.me).mockResolvedValueOnce(adminPrincipal(null));
+    answerMe(adminPrincipal(null));
 
     await renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenCalledTimes(1);
-    expect(authAPI.me).toHaveBeenNthCalledWith(1, null, expect.any(Object));
+    expect(meRequests()).toHaveLength(1);
+    expect(askedWorkspaces()[0]).toBe(null);
     expect(apiClient.getActiveWorkspace()).toBeNull();
   });
 
   it('discards a remembered workspace the server no longer accepts', async () => {
     const staleWorkspaceId = '00000000-0000-0000-0000-000000000199';
     rememberWorkspace(principalId, staleWorkspaceId);
-    vi.mocked(authAPI.me)
-      .mockRejectedValueOnce(new APIError(404, 'Not Found'))
-      .mockResolvedValueOnce(adminPrincipal(null));
+    answerMe(failure(404, 'Not Found'), adminPrincipal(null));
 
     await renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
+    expect(askedWorkspaces()[1]).toBe(null);
     expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
     expect(localStorage.removeItem).toHaveBeenCalledWith('fermplot.workspace.last-principal');
     expect(apiClient.getActiveWorkspace()).toBeNull();
@@ -252,22 +233,18 @@ describe('AuthProvider workspace resolution', () => {
 
   it('discards a remembered workspace the server answers for a different principal', async () => {
     rememberWorkspace(principalId, companyId);
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(companyScientistPrincipal())
-      .mockResolvedValueOnce(adminPrincipal(null));
+    answerMe(companyScientistPrincipal(), adminPrincipal(null));
 
     await renderProvider();
 
     expect(await screen.findByText('choose')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenCalledTimes(2);
+    expect(meRequests()).toHaveLength(2);
     expect(localStorage.removeItem).toHaveBeenCalledWith('fermplot.workspace.last-principal');
     expect(localStorage.removeItem).not.toHaveBeenCalledWith(`fermplot.workspace.${principalId}`);
   });
 
   it('persists a selection only after the server returns the matching context', async () => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(null))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(adminPrincipal(null), adminPrincipal(companyId));
     const user = userEvent.setup();
     const { queryClient, router } = await renderProvider('/analytics/compare?runs=old-run');
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
@@ -288,30 +265,25 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('switches workspaces after signing in during a retried identity load', async () => {
-    vi.mocked(authAPI.me)
-      .mockRejectedValueOnce(new Error('Identity unavailable'))
-      .mockReturnValueOnce(new Promise<Principal>(() => undefined))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(unreachable, noAnswer, adminPrincipal(companyId));
     const user = userEvent.setup();
     await renderProvider();
-    await screen.findByText('Identity unavailable');
+    await screen.findByText('Network request failed');
 
     await user.click(screen.getByRole('button', { name: 'Retry identity' }));
-    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await screen.findByText('Development Sandbox');
 
     await user.click(screen.getByRole('button', { name: 'Select company' }));
 
     await screen.findByText('Fictional Company History');
-    expect(authAPI.me).toHaveBeenLastCalledWith(companyId, expect.anything());
+    expect(askedWorkspaces().at(-1)).toBe(companyId);
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
   it('re-resolves and isolates state after selecting a development persona', async () => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(companyScientistPrincipal());
+    answerMe(adminPrincipal(sandboxId), companyScientistPrincipal());
     const user = userEvent.setup();
     const { queryClient } = await renderProvider();
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
@@ -320,7 +292,7 @@ describe('AuthProvider workspace resolution', () => {
     await user.click(screen.getByRole('button', { name: 'Select scientist' }));
 
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
-    expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
+    expect(askedWorkspaces()[1]).toBe(null);
     expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
@@ -333,9 +305,7 @@ describe('AuthProvider workspace resolution', () => {
     ['/reports/old-workspace-publication', '/reports'],
     ['/experiments/old-workspace-experiment/imports', '/experiments'],
   ])('keeps the old scope blocked until %s reaches %s', async (pathname, listRoute) => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
     const user = userEvent.setup();
     const { router } = await renderProvider(pathname);
     await screen.findByText('Development Sandbox');
@@ -361,9 +331,7 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('clears run discovery filters before switching workspaces', async () => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
     const user = userEvent.setup();
     const { router } = await renderProvider(
       '/runs?program=Legacy+Program&site=Old+Site&model_key=old-model&tag=company-only'
@@ -380,9 +348,7 @@ describe('AuthProvider workspace resolution', () => {
     ['/experiments/old-workspace-experiment'],
     ['/experiments?search=private-study&status=archived&page=2'],
   ])('clears experiment context when switching from %s', async (url) => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
     const user = userEvent.setup();
     const { router } = await renderProvider(url);
     await screen.findByText('Development Sandbox');
@@ -400,10 +366,7 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('rolls back a persona when safe navigation times out', async () => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(companyScientistPrincipal())
-      .mockResolvedValueOnce(adminPrincipal(sandboxId));
+    answerMe(adminPrincipal(sandboxId), companyScientistPrincipal(), adminPrincipal(sandboxId));
     const { router } = await renderProvider('/runs/old-workspace-run');
     await screen.findByText('Development Sandbox');
     const navigation = holdNavigation(router);
@@ -434,9 +397,7 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('clears a pending persona when navigation throws synchronously', async () => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(companyScientistPrincipal());
+    answerMe(adminPrincipal(sandboxId), companyScientistPrincipal());
     const { router } = await renderProvider('/runs/old-workspace-run');
     await screen.findByText('Development Sandbox');
     vi.spyOn(router, 'navigate').mockImplementationOnce(() => {
@@ -457,24 +418,19 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('settles overlapping selections and lets only the first transition activate', async () => {
-    let resolveWorkspaceSelection: (principal: Principal) => void = () => undefined;
-    const workspaceSelection = new Promise<Principal>((resolve) => {
-      resolveWorkspaceSelection = resolve;
-    });
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockReturnValueOnce(workspaceSelection);
+    const workspaceSelection = deferredReply<Principal>();
+    answerMe(adminPrincipal(sandboxId), workspaceSelection.promise);
     await renderProvider();
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start overlapping transitions' }));
 
-    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
     expect(document.cookie).not.toContain('fermplot_dev_persona=company-scientist');
     expect(apiClient.getActiveWorkspace()).toBe(sandboxId);
 
     await act(async () => {
-      resolveWorkspaceSelection(adminPrincipal(companyId));
+      workspaceSelection.resolve(adminPrincipal(companyId));
       await overlappingTransitions;
     });
 
@@ -485,27 +441,22 @@ describe('AuthProvider workspace resolution', () => {
     ]);
     expect(await screen.findByText('Fictional Company History')).toBeInTheDocument();
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
-    expect(authAPI.me).toHaveBeenCalledTimes(2);
+    expect(meRequests()).toHaveLength(2);
   });
 
   it('uses the route committed while workspace validation is pending', async () => {
-    let resolveWorkspaceSelection: (principal: Principal) => void = () => undefined;
-    const workspaceSelection = new Promise<Principal>((resolve) => {
-      resolveWorkspaceSelection = resolve;
-    });
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockReturnValueOnce(workspaceSelection);
+    const workspaceSelection = deferredReply<Principal>();
+    answerMe(adminPrincipal(sandboxId), workspaceSelection.promise);
     const { router } = await renderProvider('/runs');
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Select company' }));
-    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
 
     await act(() => router.navigate({ href: '/analytics/compare?runs=old-workspace-run' }));
     const navigation = holdNavigation(router);
     await act(async () => {
-      resolveWorkspaceSelection(adminPrincipal(companyId));
+      workspaceSelection.resolve(adminPrincipal(companyId));
     });
 
     await waitFor(() => expect(navigation.targets).toEqual(['/analytics/compare']));
@@ -519,9 +470,7 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('rejects a pending transition when the provider unmounts', async () => {
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockResolvedValueOnce(adminPrincipal(companyId));
+    answerMe(adminPrincipal(sandboxId), adminPrincipal(companyId));
     const { router, unmount } = await renderProvider('/runs/old-workspace-run');
     await screen.findByText('Development Sandbox');
     const navigation = holdNavigation(router);
@@ -536,26 +485,22 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('aborts workspace validation without detached scope changes on unmount', async () => {
-    let resolveWorkspaceSelection: (principal: Principal) => void = () => undefined;
-    const workspaceSelection = new Promise<Principal>((resolve) => {
-      resolveWorkspaceSelection = resolve;
-    });
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockReturnValueOnce(workspaceSelection);
+    const workspaceSelection = deferredBody<Principal>();
+    answerMe(adminPrincipal(sandboxId), workspaceSelection.response);
     const { queryClient, router, unmount } = await renderProvider('/runs/old-workspace-run');
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start unmount transition' }));
-    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
-    const validationSignal = vi.mocked(authAPI.me).mock.calls[1]?.[1]?.signal;
-    expect(validationSignal?.aborted).toBe(false);
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
+    await flush();
+    const { signal } = meRequests()[1];
+    expect(signal?.aborted).toBe(false);
 
     unmount();
-    expect(validationSignal?.aborted).toBe(true);
+    expect(signal?.aborted).toBe(true);
     await act(async () => {
-      resolveWorkspaceSelection(adminPrincipal(companyId));
+      workspaceSelection.resolve(adminPrincipal(companyId));
     });
 
     await expect(unmountTransition).rejects.toMatchObject({ name: 'AbortError' });
@@ -569,26 +514,22 @@ describe('AuthProvider workspace resolution', () => {
   });
 
   it('rolls back persona validation without detached scope changes on unmount', async () => {
-    let resolvePersonaSelection: (principal: Principal) => void = () => undefined;
-    const personaSelection = new Promise<Principal>((resolve) => {
-      resolvePersonaSelection = resolve;
-    });
-    vi.mocked(authAPI.me)
-      .mockResolvedValueOnce(adminPrincipal(sandboxId))
-      .mockReturnValueOnce(personaSelection);
+    const personaSelection = deferredBody<Principal>();
+    answerMe(adminPrincipal(sandboxId), personaSelection.response);
     const { queryClient, router, unmount } = await renderProvider('/runs/old-workspace-run');
     queryClient.setQueryData(['runs', sandboxId], ['old workspace data']);
     await screen.findByText('Development Sandbox');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start persona unmount transition' }));
-    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(meRequests()).toHaveLength(2));
     expect(document.cookie).toContain('fermplot_dev_persona=company-scientist');
-    const validationSignal = vi.mocked(authAPI.me).mock.calls[1]?.[1]?.signal;
+    await flush();
+    const { signal } = meRequests()[1];
 
     unmount();
-    expect(validationSignal?.aborted).toBe(true);
+    expect(signal?.aborted).toBe(true);
     await act(async () => {
-      resolvePersonaSelection(companyScientistPrincipal());
+      personaSelection.resolve(companyScientistPrincipal());
     });
 
     await expect(personaUnmountTransition).rejects.toMatchObject({ name: 'AbortError' });
