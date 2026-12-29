@@ -94,6 +94,10 @@ def test_new_allowlist_paths_are_rejected_against_the_base(tmp_path):
         "def test():\n    mock_db: Any = AsyncMock()",
         "db = SimpleNamespace(execute=lambda *_: None)",
         "pipeline._db = Mock(spec=Session)",
+        "IngestionPipeline(MagicMock(spec=Session))",
+        "IngestionPipeline(mock.MagicMock(spec_set=orm.Session))",
+        "@pytest.fixture\ndef store():\n    return AsyncMock(spec=AsyncSession)",
+        "IngestionPipeline(Mock(Session))",
         "client = api_client(db=MagicMock())",
         "client = api_client(scientific_db=SimpleNamespace())",
         "store = MagicMock()\nclient = api_client(db=store)",
@@ -102,6 +106,8 @@ def test_new_allowlist_paths_are_rejected_against_the_base(tmp_path):
         "store.execute.side_effect = SQLAlchemyError()",
         "with patch('app.services.runs.log_event'): pass",
         "@mock.patch('app.services.runs.log_event')\ndef test(log): pass",
+        "with patch(target='app.services.runs.log_event'): pass",
+        "@patch(new=stub, target='app.services.runs.log_event')\ndef test(): pass",
     ],
 )
 def test_a_mocked_session_or_application_name_is_rejected(tmp_path, source):
@@ -130,6 +136,8 @@ def test_a_mocked_session_or_application_name_is_rejected(tmp_path, source):
         "monkeypatch.setattr(run_export, 'BUNDLE_MAX_BYTES', 4096)",
         "monkeypatch.setattr('app.services.runs.utc_now', lambda: NOW)",
         "with patch('app.core.mail.send_email'): pass",
+        "with patch(target='app.core.mail.send_email'): pass",
+        "request = MagicMock(spec=Request)",
         "with patch('app.services.jobs.utc_now'): pass",
         "with patch('app.workers.export.subprocess.run'): pass",
         "with patch('requests.get'): pass",
