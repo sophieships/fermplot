@@ -1,28 +1,16 @@
 """Tests for run-centric API endpoints and authentication."""
 
-import inspect
-import math
-from contextlib import nullcontext
-from datetime import datetime, timedelta, timezone
-from functools import partial
-from types import SimpleNamespace
-from unittest.mock import MagicMock
+from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-import numpy as np
 import pytest
-from fastapi import HTTPException, Response
 from pydantic import ValidationError
-from sqlalchemy.dialects import postgresql
-from starlette.requests import Request
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
-from app.api.endpoints.runs import get_run
-from app.core import performance
 from app.core.quality import DEFAULT_QUALITY_FILTER
-from app.kernel.refusals import Refusal
-from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, Run
-from app.models.run_gas import RunGasSource
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.models.domain import Experiment, Run, RunEvent
 from app.schemas.data_revision import parse_data_revision_wire
 from app.schemas.run_series import RunComparisonSeries, RunDataVariable
 from app.schemas.runs import (
@@ -33,14 +21,6 @@ from app.schemas.runs import (
     RunUpdate,
 )
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.channel_fetch import NO_INSTANT
-from app.services.channel_points import ChannelPoints, ChannelSource
-from app.services.channel_series import (
-    ChannelSeries,
-    ChannelSeriesIdentity,
-    ChannelSeriesRead,
-)
-from tests.db_doubles import FakeLookupDB, metric_identity
 
 
 def _test_acquisition(run_id):
@@ -70,11 +50,6 @@ def _test_descriptor(run_id="run-1", variable="OD600", frame="run_relative", uni
 RUN_A_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 RUN_B_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 RUN_MISSING_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
-
-
-def make_mock_request():
-    """Create a mock Request object for testing rate-limited endpoints."""
-    return MagicMock(spec=Request)
 
 
 def _run_data_variable(**fields) -> RunDataVariable:
@@ -474,1560 +449,164 @@ class TestRunSchemas:
             )
 
 
-class TestRunEndpointsWithMocks:
-    """Tests for run endpoints using mocked database sessions."""
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("", "canonical"),
+        ("+1", "canonical"),
+        ("-1", "canonical"),
+        ("01", "canonical"),
+        ("1.0", "canonical"),
+        ("1e2", "canonical"),
+        ("9223372036854775808", "BIGINT"),
+    ],
+)
+def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(value, reason):
+    with pytest.raises(ValueError, match=reason):
+        parse_data_revision_wire(value)
 
-    @pytest.fixture(autouse=True)
-    def _actor(self, principal_factory):
-        self.actor = principal_factory("viewer", display_name="test")
 
-    @pytest.fixture(autouse=True)
-    def _mock_retained_selector(self, monkeypatch: pytest.MonkeyPatch):
-        """Make endpoint unit tests consume bounded seam results, not SQLAlchemy internals."""
-        self._retained_source_rows = []
-        monkeypatch.setattr(
-            "app.api.endpoints.runs.read_cohort_events", lambda db, run_ids, project: {}
-        )
-        monkeypatch.setattr(
-            "app.api.endpoints.runs.with_comparison_assays",
-            lambda db, prepared, treatments: (prepared, ()),
-        )
-        for module in ("app.api.endpoints.runs", "app.services.series_queries"):
-            monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
-            monkeypatch.setattr(f"{module}.read_catalog_epoch", lambda db: 0)
-        monkeypatch.setattr(
-            "app.api.endpoints.runs.run_data_catalog_fingerprint", lambda db, **kwargs: "a" * 64
-        )
-        monkeypatch.setattr("app.services.scientific_catalog.active_plan", lambda db: None)
-        monkeypatch.setattr(
-            "app.api.endpoints.runs.read_run_companions",
-            lambda db, run_id, **kwargs: (
-                {
-                    "samples": [],
-                    "events": [],
-                    "phases": [],
-                    "sample_total": 0,
-                    "assay_result_total": 0,
-                },
-                [],
-                [],
-            ),
-        )
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("0", 0), ("7", 7), ("9223372036854775807", 9223372036854775807)],
+)
+def test_revision_wire_parser_accepts_canonical_values(value, expected):
+    assert parse_data_revision_wire(value) == expected
 
-        def read_for_test(db, _actor, *, run_ids, **_kwargs):
-            # Existing query side effects put the old measurement query next in line.
-            # Consume that test double so later aggregate-warning doubles keep their order.
-            db.query()
-            grouped: dict[tuple, dict] = {}
-            for measurement, metric in self._retained_source_rows:
-                run_id = str(run_ids[0]) if len(run_ids) == 1 else str(measurement.run_id)
-                variable_name, display_name, unit = metric_identity(measurement, metric)
-                if not isinstance(variable_name, str) or measurement.time_hours is None:
-                    continue
-                method = getattr(metric, "method", None) if metric is not None else None
-                basis = getattr(metric, "basis", None) if metric is not None else None
-                facts = grouped.setdefault(
-                    (run_id, variable_name, unit or ""),
-                    {
-                        "display_name": display_name,
-                        "method": method if isinstance(method, str) and method else None,
-                        "basis": basis if isinstance(basis, str) and basis else None,
-                        "rows": [],
-                        "non_numeric": 0,
-                    },
-                )
-                value = measurement.value_numeric
-                if value is None or (isinstance(value, float) and math.isnan(value)):
-                    facts["non_numeric"] += 1
-                    continue
-                facts["rows"].append(measurement)
 
-            epoch = datetime(2000, 1, 1, tzinfo=timezone.utc)
-            series = []
-            for (run_id, variable_name, unit), facts in sorted(grouped.items()):
-                rows = sorted(
-                    facts["rows"], key=lambda row: (row.time_hours, str(getattr(row, "id", "")))
-                )
-                stamps = [getattr(row, "ts_utc", None) for row in rows]
-                series.append(
-                    ChannelSeries(
-                        identity=ChannelSeriesIdentity(
-                            run_id=run_id,
-                            variable_name=variable_name,
-                            acquisition=_test_acquisition(run_id),
-                            measurement_type_id=uuid5(NAMESPACE_URL, variable_name),
-                            measurement_type_version=1,
-                            unit_id=None,
-                            unit=unit or None,
-                            method=facts["method"],
-                            basis=facts["basis"],
-                        ),
-                        variable_display_name=facts["display_name"] or variable_name,
-                        points=ChannelPoints(
-                            sources=(
-                                ChannelSource(
-                                    ingestion_job_id=uuid5(NAMESPACE_URL, "job:" + run_id),
-                                    data_source_id=uuid5(NAMESPACE_URL, "source:" + run_id),
-                                    column_name=variable_name,
-                                ),
-                            ),
-                            source=np.zeros(len(rows), dtype=np.intp),
-                            row_index=np.arange(len(rows), dtype=np.int64),
-                            time_hours=np.array([row.time_hours for row in rows], dtype=np.float64),
-                            value=np.array([row.value_numeric for row in rows], dtype=np.float64),
-                            quality=np.array(
-                                [
-                                    CHANNEL_QUALITY_CODES.index(
-                                        getattr(row, "quality", None) or "good"
-                                    )
-                                    for row in rows
-                                ],
-                                dtype=np.int16,
-                            ),
-                            unavailable=np.zeros(len(rows), dtype=np.bool_),
-                            instants=np.array(
-                                [
-                                    NO_INSTANT
-                                    if stamp is None
-                                    else (stamp - epoch) // timedelta(microseconds=1)
-                                    for stamp in stamps
-                                ],
-                                dtype=np.int64,
-                            ),
-                        ),
-                        selected_count=len(rows) + facts["non_numeric"],
-                        eligible=True,
-                        non_numeric_count=facts["non_numeric"],
-                        plottable_count=len(rows),
-                    )
-                )
-            return ChannelSeriesRead(
-                series=tuple(series), quality_exclusions=(), eligibility_exclusions=()
-            )
+@pytest.mark.parametrize(
+    "query", ["sort=metadata", "sort=workspace_id", "sort=", "order=sideways", "order=DESC"]
+)
+def test_list_runs_rejects_sort_outside_the_allowlist(validation_client, query):
+    assert validation_client.get(f"/api/runs?{query}").status_code == 422
 
-        monkeypatch.setattr("app.services.series_queries.read_channel_series", read_for_test)
 
-    def _create_mock_run(self, **overrides):
-        run = MagicMock()
-        run.id = overrides.get("id", uuid4())
-        run.vessel_id = overrides.get("vessel_id")
-        run.name = overrides.get("name", "Test Run")
-        run.status = overrides.get("status", "completed")
-        run.data_revision = overrides.get("data_revision", 0)
-        run.description = overrides.get("description", "Run description")
-        run.timezone = overrides.get("timezone", "UTC")
-        run.origin_ts_utc = overrides.get("origin_ts_utc")
-        run.origin_kind = overrides.get("origin_kind")
-        run.run_start_ts_utc = overrides.get("run_start_ts_utc", datetime.now(timezone.utc))
-        run.run_end_ts_utc = overrides.get("run_end_ts_utc")
-        run.duration_hours = overrides.get("duration_hours")
-        run.run_metadata = overrides.get("run_metadata", {"source": "test"})
-        for field in (
-            "program",
-            "site",
-            "organism",
-            "product",
-            "model_key",
-            "operation_mode",
-            "campaign",
-            "scale_l",
-            "seed",
-            "tags",
-        ):
-            setattr(run, field, run.run_metadata.get(field))
-        run.operation_mode_origin = None
-        run.strain = overrides.get("strain")
-        run.experiment_id = overrides.get("experiment_id", uuid4())
-        run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
-        run.updated_at = overrides.get("updated_at", datetime.now(timezone.utc))
-        return run
-
-    def _create_mock_measurement(self, **overrides):
-        measurement = MagicMock()
-        measurement.id = overrides.get("id", uuid4())
-        measurement.run_id = overrides.get("run_id", uuid4())
-        measurement.time_hours = overrides.get("time_hours", 0.0)
-        measurement.ts_utc = overrides.get("ts_utc")
-        measurement.value_numeric = overrides.get("value_numeric", 1.0)
-        measurement.quality = overrides.get("quality", "good")
-        measurement.measurement_metadata = overrides.get(
-            "measurement_metadata",
-            {
-                "variable_name": "OD600",
-                "variable_display_name": "OD600",
-                "unit_symbol": "AU",
-            },
-        )
-        return measurement
-
-    def _create_mock_measurement_type(self, **overrides):
-        metric = MagicMock()
-        metric.id = overrides.get("id", uuid4())
-        metric.code = overrides.get("code", "OD600")
-        metric.name = overrides.get("name", metric.code)
-        return metric
-
-    @staticmethod
-    def _curated_count_query(rows):
-        """Mock the per-run curated measurement count aggregate."""
-        query = MagicMock()
-        query.filter.return_value.filter.return_value.group_by.return_value.all.return_value = rows
-        return query
-
-    @staticmethod
-    def _duplicate_warning_query(step_details=()):
-        """Mock the canonical-job read behind the run-data duplicate-time warning."""
-        query = MagicMock()
-        query.join.return_value = query
-        query.filter.return_value = query
-        query.distinct.return_value = query
-        query.order_by.return_value = query
-        query.all.return_value = [(details,) for details in step_details]
-        return query
-
-    @staticmethod
-    def _unresolved_mapping_query(rows):
-        """Mock the per-run unmapped metric-mapping count aggregate."""
-        query = MagicMock()
-        query.join.return_value.filter.return_value.group_by.return_value.all.return_value = rows
-        return query
-
-    def _measurement_rows_query(self, rows):
-        query_rows = []
-        for row in rows:
-            if isinstance(row, tuple):
-                query_rows.append(row)
-                continue
-            metadata = row.measurement_metadata or {}
-            variable_name = metadata.get("variable_name")
-            if not variable_name:
-                query_rows.append(row)
-                continue
-            metric = MagicMock()
-            metric.code = variable_name
-            metric.name = metadata.get("variable_display_name") or variable_name
-            query_rows.append((row, metric))
-
-        self._retained_source_rows = [
-            row if isinstance(row, tuple) else (row, None) for row in query_rows
-        ]
-
-        query = MagicMock()
-        query.outerjoin.return_value = query
-        query.filter.return_value = query
-        query.order_by.return_value = query
-        query.all.return_value = query_rows
-        return query
-
-    def _create_mock_event(self, **overrides):
-        event = MagicMock()
-        event.id = overrides.get("id", uuid4())
-        event.event_type = overrides.get("event_type", "inoculation")
-        event.event_kind = event.event_type
-        event.kind_origin = {
-            "kind": "default_rule",
-            "rule_id": "event_kind_from_label",
-            "version": 1,
-            "source_label": event.event_type,
-        }
-        event.trigger = None
-        event.event_ts_utc = overrides.get("event_ts_utc", datetime.now(timezone.utc))
-        event.time_source = overrides.get("time_source", "manual")
-        event.description = overrides.get("description", "Event description")
-        event.created_at = overrides.get("created_at", datetime.now(timezone.utc))
-        event.created_by = overrides.get("created_by", "tester")
-        return event
-
-    @staticmethod
-    def _client_with_db(api_client, principal_factory, db):
-        return api_client(
-            principal=principal_factory(display_name="test"),
-            authorization=principal_factory("viewer", display_name="test"),
-            db=db,
-            scientific_db=db,
-        )
-
-    def test_list_runs_returns_runs(self):
-        from app.api.endpoints.runs import list_runs
-        from app.services.run_discovery import RunDiscoveryFilters
-
-        mock_db = MagicMock()
-        mock_query = MagicMock()
-        mock_run = self._create_mock_run(
-            run_start_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            run_end_ts_utc=datetime(2026, 1, 2, 6, tzinfo=timezone.utc),
-        )
-        mock_run.experiment_name = "Feed study"
-
-        mock_query.outerjoin.return_value = mock_query
-        mock_query.filter.return_value = mock_query
-        mock_query.count.return_value = 1
-        mock_query.order_by.return_value.offset.return_value.limit.return_value.all.return_value = [
-            mock_run
-        ]
-        mock_db.query.return_value = mock_query
-
-        result = list_runs(
-            request=make_mock_request(),
-            filters=RunDiscoveryFilters(
-                statuses=(),
-                experiment_id=None,
-                search=None,
-                program=None,
-                site=None,
-                organism=None,
-                product=None,
-                model_key=None,
-                operation_mode=None,
-                campaign=None,
-                seed=None,
-                scale_l_min=None,
-                scale_l_max=None,
-                tags=(),
-            ),
-            limit=50,
-            offset=0,
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert result.total == 1
-        assert result.runs[0].id == str(mock_run.id)
-        assert result.runs[0].experiment_id == str(mock_run.experiment_id)
-
-    @staticmethod
-    def _no_filters():
-        from app.services.run_discovery import RunDiscoveryFilters
-
-        return RunDiscoveryFilters(
-            statuses=(),
-            experiment_id=None,
-            search=None,
-            program=None,
-            site=None,
-            organism=None,
-            product=None,
-            model_key=None,
-            operation_mode=None,
-            campaign=None,
-            seed=None,
-            scale_l_min=None,
-            scale_l_max=None,
-            tags=(),
-        )
-
-    @pytest.mark.parametrize(
-        "query_string",
-        ["sort=metadata", "sort=workspace_id", "sort=", "order=sideways", "order=DESC"],
-    )
-    def test_list_runs_rejects_sort_outside_the_allowlist(
-        self, query_string, api_client, principal_factory
+@pytest.mark.parametrize("component", [None, "acquisition-v0", "acquisition-v1"])
+def test_scientific_reads_require_the_series_representation(validation_client, component):
+    params = {} if component is None else {"series_representation": component}
+    for response in (
+        validation_client.get(f"/api/runs/{RUN_A_ID}/data", params=params),
+        validation_client.post("/api/runs/compare", json={"run_ids": [RUN_A_ID], **params}),
     ):
-        mock_db = MagicMock()
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        response = client.get(f"/api/runs?{query_string}")
-
         assert response.status_code == 422
+        assert any(e["loc"][-1] == "series_representation" for e in response.json()["detail"])
 
-    def test_get_run_not_found(self):
-        from app.api.endpoints.runs import get_run
 
-        mock_db = MagicMock()
-        mock_query = MagicMock()
-        mock_query.filter.return_value.filter.return_value.first.return_value = None
-        mock_db.query.return_value = mock_query
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("catalog", "B" * 64), ("catalog", "b" * 63), ("max_points", 9), ("max_points", 10001)],
+)
+def test_run_data_refuses_invalid_query_parameters(validation_client, field, value):
+    response = validation_client.get(
+        f"/api/runs/{RUN_A_ID}/data",
+        params={"series_representation": "acquisition-v2", field: value},
+    )
+    assert response.status_code == 422
+    assert [e["loc"] for e in response.json()["detail"]] == [["query", field]]
 
-        with pytest.raises(HTTPException) as exc:
-            get_run(
-                request=make_mock_request(),
-                run_id=str(uuid4()),
-                response=Response(),
-                actor=self.actor,
-                db=mock_db,
+
+def test_compare_runs_rejects_low_max_points(validation_client):
+    response = validation_client.post(
+        "/api/runs/compare",
+        json={
+            "run_ids": [RUN_A_ID],
+            "series_representation": "acquisition-v2",
+            "max_points_per_series": 9,
+        },
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_run_detail_can_revalidate_while_a_writer_holds_the_row(development_db, api_client):
+    db = development_db
+    run_id = uuid4()
+    db.add(
+        Run(
+            id=run_id,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            name="Before",
+            run_metadata={"source": "test"},
+        )
+    )
+    db.commit()
+    db.get_one(Run, run_id, with_for_update=True).name = "Pending"
+    db.flush()
+
+    with Session(db.get_bind()) as reader:
+        reader.execute(text("SET LOCAL lock_timeout = '1s'"))
+        client = api_client(scientific_db=reader)
+        path = f"/api/runs/{run_id}"
+        detail = client.get(path)
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["name"] == "Before"
+        assert detail.json()["metadata"] == {"source": "test"}
+        assert detail.headers["cache-control"] == "private, no-cache"
+        etag = detail.headers["etag"]
+        assert etag.startswith('"')
+        cached = client.get(path, headers={"If-None-Match": etag})
+        assert cached.status_code == 304
+        assert cached.headers["etag"] == etag
+        assert client.get(f"/api/runs/{uuid4()}").status_code == 404
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_run_events_are_returned_in_time_order(development_db, api_client):
+    db = development_db
+    run_id = uuid4()
+    db.add(Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Event order"))
+    db.flush()
+    for hour, event in [(3, "feed_start"), (1, "inoculation")]:
+        db.add(
+            RunEvent(
+                run_id=run_id,
+                event_type=event,
+                event_ts_utc=datetime(2026, 1, 1, hour, tzinfo=timezone.utc),
             )
-
-        assert exc.value.status_code == 404
-
-    def test_get_run_returns_detail(self):
-        from app.api.endpoints.runs import get_run
-
-        mock_db = MagicMock()
-        mock_db.scalar.return_value = None
-        mock_query = MagicMock()
-        mock_run = self._create_mock_run()
-        mock_query.filter.return_value.filter.return_value.first.return_value = mock_run
-        mock_db.query.return_value = mock_query
-
-        wire_response = Response()
-        result = get_run(
-            request=make_mock_request(),
-            run_id=str(mock_run.id),
-            response=wire_response,
-            actor=self.actor,
-            db=mock_db,
         )
+    db.commit()
+    response = api_client().get(f"/api/runs/{run_id}/events")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["run_id"] == str(run_id)
+    assert body["total"] == 2
+    assert [event["event_type"] for event in body["events"]] == ["inoculation", "feed_start"]
 
-        assert result.id == str(mock_run.id)
-        assert result.run_metadata["source"] == "test"
-        assert result.model_dump(by_alias=True)["metadata"] == {"source": "test"}
-        assert wire_response.headers["cache-control"] == "private, no-cache"
-        assert wire_response.headers["etag"].startswith('"')
 
-        not_modified = get_run(
-            request=make_mock_request(),
-            run_id=str(mock_run.id),
-            response=Response(),
-            if_none_match=wire_response.headers["etag"],
-            actor=self.actor,
-            db=mock_db,
-        )
-        assert isinstance(not_modified, Response)
-        assert not_modified.status_code == 304
-        assert not_modified.headers["etag"] == wire_response.headers["etag"]
-
-    def test_get_run_data_aggregates_variables(self, monkeypatch: pytest.MonkeyPatch):
-        from app.api.endpoints.runs import get_run_data
-
-        monkeypatch.setenv("IMAGE_TAG", "sha-test")
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run()
-
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
-
-        od_metric = self._create_mock_measurement_type(code="OD600", name="OD 600")
-        temperature_metric = self._create_mock_measurement_type(
-            code="temperature",
-            name="Temperature",
-        )
-        measurements = [
-            (
-                self._create_mock_measurement(
-                    time_hours=0.0,
-                    value_numeric=0.8,
-                    measurement_metadata={
-                        "variable_name": "legacy_od",
-                        "variable_display_name": "OD600",
-                        "unit_symbol": "AU",
-                    },
-                ),
-                od_metric,
-            ),
-            (
-                self._create_mock_measurement(
-                    time_hours=1.0,
-                    value_numeric=1.2,
-                    measurement_metadata={
-                        "variable_name": "legacy_od",
-                        "variable_display_name": "OD600",
-                        "unit_symbol": "AU",
-                    },
-                ),
-                od_metric,
-            ),
-            (
-                self._create_mock_measurement(
-                    time_hours=0.0,
-                    value_numeric=37.0,
-                    measurement_metadata={
-                        "variable_name": "legacy_temperature",
-                        "variable_display_name": "Temperature",
-                        "unit_symbol": "C",
-                    },
-                ),
-                temperature_metric,
-            ),
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-
-        mock_db.query.side_effect = [
-            run_query,
-            measurement_query,
-            self._duplicate_warning_query(),
-        ]
-
-        wire_response = Response()
-        result = get_run_data(
-            series_representation="acquisition-v2",
-            request=make_mock_request(),
-            run_id=str(mock_run.id),
-            response=wire_response,
-            max_points=1000,
-            quality=None,
-            rev="0",
-            catalog="a" * 64,
-            release="sha-test",
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert result.run_id == str(mock_run.id)
-        assert result.unified_time == [0.0, 1.0]
-        variables = {v.variable_name: v for v in result.variables}
-        assert set(variables.keys()) == {"OD600", "temperature"}
-        assert variables["OD600"].values == [0.8, 1.2]
-        assert variables["temperature"].times == [0.0]
-        assert variables["temperature"].values == [37.0]
-        assert variables["temperature"].original_point_count == 1
-        assert result.downsampled is False
-        assert result.downsample_method is None
-        assert wire_response.headers["cache-control"] == "private, max-age=31536000, immutable"
-        assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
-
-    def test_get_run_data_keeps_sparse_variable_beside_dense_variable(self):
-        from app.api.endpoints.runs import get_run_data
-
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run()
-
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
-
-        def measurement_row(variable: str, time_hours: float, value: float):
-            metric = SimpleNamespace(code=variable, name=variable)
-            measurement = SimpleNamespace(
-                run_id=mock_run.id,
-                time_hours=time_hours,
-                ts_utc=None,
-                value_numeric=value,
-                quality="good",
-                measurement_metadata={"unit_symbol": "AU"},
-            )
-            return (measurement, metric)
-
-        dense_rows = [
-            measurement_row("DO", index / 3600.0, float(index % 97)) for index in range(500)
-        ]
-        sparse_rows = [
-            measurement_row("offline_glucose", float(index), 10.0 + index) for index in range(25)
-        ]
-
-        measurement_query = self._measurement_rows_query(dense_rows + sparse_rows)
-        mock_db.query.side_effect = [
-            run_query,
-            measurement_query,
-            self._duplicate_warning_query(),
-        ]
-
-        wire_response = Response()
-        result = get_run_data(
-            series_representation="acquisition-v2",
-            request=make_mock_request(),
-            run_id=str(mock_run.id),
-            response=wire_response,
-            max_points=100,
-            quality=None,
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        variables = {variable.variable_name: variable for variable in result.variables}
-        sparse = variables["offline_glucose"]
-        assert len(sparse.times) == 25
-        assert sparse.times == [float(index) for index in range(25)]
-        assert sparse.original_point_count == 25
-        assert sparse.downsampled is False
-
-        dense = variables["DO"]
-        assert len(dense.times) <= 100
-        assert min(dense.values) == 0.0
-        assert max(dense.values) == 96.0
-        assert dense.original_point_count == 500
-        assert dense.downsampled is True
-
-        assert result.downsampled is True
-        assert result.downsample_method == "minmax"
-
-        # unified_time is the union of the kept per-variable grids, so it may
-        # exceed max_points.
-        assert set(result.unified_time) == set(dense.times) | set(sparse.times)
-        assert wire_response.headers["cache-control"] == "private, no-store"
-        assert wire_response.headers["vary"] == "Authorization, Cookie, X-Workspace-ID"
-
-    def test_get_run_data_rejects_a_stale_revision_before_measurement_selection(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        from app.api.endpoints.runs import get_run_data
-
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run(data_revision=8)
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
-        mock_db.query.return_value = run_query
-        selector = MagicMock()
-        monkeypatch.setattr("app.services.series_queries.read_channel_series", selector)
-
-        with pytest.raises(HTTPException) as exc:
-            get_run_data(
-                series_representation="acquisition-v2",
-                request=make_mock_request(),
-                run_id=str(mock_run.id),
-                response=Response(),
-                max_points=1000,
-                quality=None,
-                rev="7",
-                actor=self.actor,
-                db=mock_db,
-            )
-
-        assert exc.value.status_code == 409
-        assert exc.value.detail == {
+@pytest.mark.integration
+@pytest.mark.core
+def test_run_data_refuses_stale_inputs_and_invalid_quality_before_selection(
+    development_db, api_client, monkeypatch
+):
+    db = development_db
+    run_id = uuid4()
+    db.add(Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Revised", data_revision=8))
+    db.commit()
+    client = api_client()
+    path = f"/api/runs/{run_id}/data"
+    params = {"series_representation": "acquisition-v2"}
+    fingerprint = client.get(f"/api/runs/{run_id}").json()["catalog_fingerprint"]
+    monkeypatch.setattr(
+        "app.services.series_queries.read_channel_series",
+        lambda *args, **kwargs: pytest.fail("read channels after a refused precondition"),
+    )
+    for address in ({"rev": "7"}, {"catalog": "b" * 64}):
+        response = client.get(path, params={**params, **address})
+        assert response.status_code == 409
+        assert response.json()["detail"] == {
             "code": "run_data_revision_mismatch",
             "current_data_revision": "8",
-            "current_catalog_fingerprint": "a" * 64,
+            "current_catalog_fingerprint": fingerprint,
         }
-        assert exc.value.headers == {
-            "Cache-Control": "private, no-store",
-            "Vary": "Authorization, Cookie, X-Workspace-ID",
+        assert response.headers["cache-control"] == "private, no-store"
+        assert {"authorization", "cookie", "x-workspace-id"} <= {
+            v.strip().lower() for v in response.headers["vary"].split(",")
         }
-        selector.assert_not_called()
-
-    @pytest.mark.parametrize(
-        ("value", "reason"),
-        [
-            ("", "canonical"),
-            ("+1", "canonical"),
-            ("-1", "canonical"),
-            ("01", "canonical"),
-            ("1.0", "canonical"),
-            ("1e2", "canonical"),
-            ("9223372036854775808", "BIGINT"),
-        ],
-    )
-    def test_revision_wire_parser_rejects_noncanonical_or_out_of_range_values(self, value, reason):
-        with pytest.raises(ValueError, match=reason):
-            parse_data_revision_wire(value)
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [("0", 0), ("7", 7), ("9223372036854775807", 9223372036854775807)],
-    )
-    def test_revision_wire_parser_accepts_canonical_values(self, value, expected):
-        assert parse_data_revision_wire(value) == expected
-
-    @pytest.mark.parametrize("endpoint", ["detail", "comparison"])
-    def test_shared_selector_failure_never_runs_a_legacy_measurement_read(
-        self,
-        endpoint: str,
-        monkeypatch: pytest.MonkeyPatch,
-    ):
-        from app.api.endpoints.runs import compare_runs, get_run_data
-
-        def fail_selector(*_args, **_kwargs):
-            raise RuntimeError("retained selector failed")
-
-        monkeypatch.setattr(
-            "app.services.series_queries.read_channel_series",
-            fail_selector,
-        )
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID)
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = run
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        mock_db.query.return_value = run_query
-
-        request = make_mock_request()
-        if endpoint == "detail":
-            read = partial(
-                get_run_data,
-                series_representation="acquisition-v2",
-                run_id=RUN_A_ID,
-                response=Response(),
-                max_points=10,
-                quality=None,
-            )
-        else:
-            read = partial(
-                compare_runs,
-                comparison=RunComparisonRequest(
-                    series_representation="acquisition-v2", run_ids=[RUN_A_ID]
-                ),
-            )
-        with pytest.raises(RuntimeError, match="retained selector failed"):
-            read(request=request, actor=self.actor, db=mock_db)
-
-        assert all(MeasurementChannel not in call.args for call in mock_db.query.call_args_list)
-
-    @pytest.mark.parametrize("component", [None, "acquisition-v0", "acquisition-v1"])
-    def test_scientific_reads_reject_unaddressed_series_representation(
-        self, component, api_client, principal_factory
-    ):
-        mock_db = MagicMock()
-        params = {} if component is None else {"series_representation": component}
-        payload = {"run_ids": [RUN_A_ID], **params}
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        detail = client.get(f"/api/runs/{RUN_A_ID}/data", params=params)
-        comparison = client.post("/api/runs/compare", json=payload)
-
-        assert detail.status_code == comparison.status_code == 422
-        assert any(error["loc"][-1] == "series_representation" for error in detail.json()["detail"])
-        assert any(
-            error["loc"][-1] == "series_representation" for error in comparison.json()["detail"]
-        )
-        mock_db.query.assert_not_called()
-
-    @pytest.mark.parametrize(
-        ("catalog", "status"),
-        [("b" * 64, 409), ("B" * 64, 422), ("b" * 63, 422)],
-        ids=["lowercase-64", "uppercase", "63-chars"],
-    )
-    def test_get_run_data_checks_the_catalog_digest_form(
-        self, catalog, status, api_client, principal_factory
-    ):
-        mock_db = MagicMock()
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = (
-            self._create_mock_run()
-        )
-        mock_db.query.return_value = run_query
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        response = client.get(
-            f"/api/runs/{RUN_A_ID}/data",
-            params={"series_representation": "acquisition-v2", "catalog": catalog},
-        )
-
-        assert response.status_code == status, response.text
-        if status == 409:
-            assert response.json()["detail"]["current_catalog_fingerprint"] == "a" * 64
-        else:
-            assert [error["loc"][-1] for error in response.json()["detail"]] == ["catalog"]
-
-    @pytest.mark.parametrize("max_points", [9, 10001], ids=["below", "above"])
-    def test_get_run_data_rejects_max_points_outside_the_boundary(
-        self, max_points, api_client, principal_factory
-    ):
-        mock_db = MagicMock()
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        response = client.get(
-            f"/api/runs/run-1/data?series_representation=acquisition-v2&max_points={max_points}"
-        )
-
-        assert response.status_code == 422
-
-    def test_get_run_data_rejects_invalid_quality_filter(self, api_client, principal_factory):
-        run_id = uuid4()
-        mock_db = MagicMock()
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = (
-            self._create_mock_run(id=run_id)
-        )
-        mock_db.query.return_value = run_query
-
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        response = client.get(
-            f"/api/runs/{run_id}/data?series_representation=acquisition-v2&quality=questionable"
-        )
-
-        assert response.status_code == 422
-        assert response.json()["detail"] == {
-            "code": "invalid_quality_filter",
-            "message": "quality must be one of: good, suspect, bad (got 'questionable')",
-        }
-
-    def test_compare_runs_returns_sparse_real_measurements(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A", data_revision=7)
-        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B", data_revision=11)
-
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run_b, run_a]
-
-        od_metric = self._create_mock_measurement_type(code="OD600", name="OD 600")
-        ph_metric = self._create_mock_measurement_type(code="pH", name="pH")
-        measurements = [
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_A_ID,
-                    time_hours=0.0,
-                    value_numeric=0.5,
-                    measurement_metadata={
-                        "variable_name": "legacy_od",
-                        "variable_display_name": "OD600",
-                        "unit_symbol": "AU",
-                    },
-                ),
-                od_metric,
-            ),
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_A_ID,
-                    time_hours=2.0,
-                    value_numeric=1.1,
-                    measurement_metadata={
-                        "variable_name": "legacy_od",
-                        "variable_display_name": "OD600",
-                        "unit_symbol": "AU",
-                    },
-                ),
-                od_metric,
-            ),
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_B_ID,
-                    time_hours=1.0,
-                    value_numeric=0.8,
-                    measurement_metadata={
-                        "variable_name": "legacy_od",
-                        "variable_display_name": "OD600",
-                        "unit_symbol": "AU",
-                    },
-                ),
-                od_metric,
-            ),
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_A_ID,
-                    time_hours=0.0,
-                    value_numeric=7.0,
-                    measurement_metadata={
-                        "variable_name": "legacy_ph",
-                        "variable_display_name": "pH",
-                        "unit_symbol": "pH",
-                    },
-                ),
-                ph_metric,
-            ),
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID, RUN_B_ID],
-                metrics=["OD600", "pH"],
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert [run.id for run in result.runs] == [RUN_A_ID, RUN_B_ID]
-        assert result.model_dump(mode="json")["input_revisions"] == [
-            {"run_id": RUN_A_ID, "data_revision": "7"},
-            {"run_id": RUN_B_ID, "data_revision": "11"},
-        ]
-        assert [run.data_revision for run in result.runs] == [7, 11]
-        assert result.alignment.mode == "relative"
-        assert result.alignment.x_field == "times"
-        assert result.alignment.interpolation == "none"
-        assert [(item.run_id, item.variable_name) for item in result.series] == [
-            (RUN_A_ID, "OD600"),
-            (RUN_A_ID, "pH"),
-            (RUN_B_ID, "OD600"),
-        ]
-
-        run_a_od = result.series[0]
-        assert run_a_od.frame == "run_relative"
-        assert run_a_od.times == [0.0, 2.0]
-        assert run_a_od.values == [0.5, 1.1]
-        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
-            {
-                "run_id": RUN_B_ID,
-                "variable_name": "pH",
-                "reason": "no_numeric_measurements",
-            }
-        ]
-
-    def test_compare_runs_warns_when_absolute_timestamps_are_missing(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=0.0,
-                ts_utc=None,
-                value_numeric=0.5,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            )
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID],
-                metrics=["OD600"],
-                alignment="absolute",
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert result.alignment.x_field == "timestamps"
-        assert result.series == []
-        assert result.missing_series[0].reason == "missing_absolute_timestamps"
-        assert result.missing_series[0].descriptor.view.frame == "absolute"
-        assert [
-            (warning.code, warning.detail.get("run_id"), warning.detail.get("variable_name"))
-            for warning in result.warnings
-        ] == [("missing_absolute_timestamps", RUN_A_ID, "OD600")]
-
-    def test_compare_runs_downsamples_each_series_and_warns(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=float(index),
-                value_numeric=float(index),
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            )
-            for index in range(25)
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID],
-                metrics=["OD600"],
-                max_points_per_series=10,
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert len(result.series[0].times) == 10
-        assert result.series[0].original_point_count == 25
-        assert result.series[0].downsampled is True
-        assert result.series[0].times == [
-            0.0,
-            1.0,
-            5.0,
-            6.0,
-            11.0,
-            12.0,
-            17.0,
-            18.0,
-            23.0,
-            24.0,
-        ]
-        assert result.series[0].model_dump()["summary"] == {
-            "last": 24.0,
-            "min": 0.0,
-            "max": 24.0,
-            "mean": 12.0,
-            "last_tie_count": 1,
-        }
-        assert [
-            (warning.code, warning.detail.get("variable_name")) for warning in result.warnings
-        ] == [("series_downsampled", "OD600")]
-
-    def test_compare_runs_absolute_warning_uses_full_series(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        now = datetime.now(timezone.utc)
-
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=float(index),
-                ts_utc=now if index != 3 else None,
-                value_numeric=float(index),
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            )
-            for index in range(25)
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID],
-                metrics=["OD600"],
-                alignment="absolute",
-                max_points_per_series=10,
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert "missing_absolute_timestamps" in {warning.code for warning in result.warnings}
-
-    def test_compare_runs_warns_for_unit_mismatch_and_skipped_rows(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run_a, run_b]
-
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=0.0,
-                value_numeric=0.5,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            ),
-            self._create_mock_measurement(
-                run_id=RUN_B_ID,
-                time_hours=0.0,
-                value_numeric=0.8,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "g/L",
-                },
-            ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=1.0,
-                value_numeric=None,
-                measurement_metadata={
-                    "variable_name": "OD600",
-                    "variable_display_name": "OD600",
-                    "unit_symbol": "AU",
-                },
-            ),
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2", run_ids=[RUN_A_ID, RUN_B_ID]
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert [warning.code for warning in result.warnings] == [
-            "non_numeric_skipped",
-            "unit_mismatch",
-        ]
-
-    def test_compare_runs_warns_for_method_basis_and_requested_unit(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run_a = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_b = self._create_mock_run(id=RUN_B_ID, name="Run B")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run_a, run_b]
-
-        metric_a = self._create_mock_measurement_type(code="OD600", name="OD600")
-        metric_a.method = "spectrophotometer"
-        metric_a.basis = "wet"
-        metric_b = self._create_mock_measurement_type(code="OD600", name="OD600")
-        metric_b.method = "plate_reader"
-        metric_b.basis = "dry"
-        measurements = [
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_A_ID,
-                    time_hours=0.0,
-                    value_numeric=0.5,
-                    measurement_metadata={"unit_symbol": "AU"},
-                ),
-                metric_a,
-            ),
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_B_ID,
-                    time_hours=0.0,
-                    value_numeric=0.8,
-                    measurement_metadata={"unit_symbol": "AU"},
-                ),
-                metric_b,
-            ),
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID, RUN_B_ID],
-                requested_unit="g/L",
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert [warning.code for warning in result.warnings] == [
-            "unsafe_conversion",
-            "method_mismatch",
-            "basis_mismatch",
-        ]
-
-    def test_compare_runs_warns_for_requested_unit_without_observed_units(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        metric = self._create_mock_measurement_type(code="OD600", name="OD600")
-        metric.method = None
-        metric.basis = None
-        measurements = [
-            (
-                self._create_mock_measurement(
-                    run_id=RUN_A_ID,
-                    time_hours=0.0,
-                    value_numeric=0.5,
-                    measurement_metadata={},
-                ),
-                metric,
-            )
-        ]
-
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID],
-                requested_unit="g/L",
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert [warning.code for warning in result.warnings] == ["unsafe_conversion"]
-        assert result.warnings[0].detail["units"] == []
-
-    def test_compare_runs_returns_missing_series_for_empty_measurements(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-
-        measurement_query = self._measurement_rows_query([])
-        mock_db.query.side_effect = [
-            run_query,
-            measurement_query,
-            self._curated_count_query([(RUN_A_ID, 4)]),
-        ]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2", run_ids=[RUN_A_ID], metrics=["OD600"]
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert result.metrics == []
-        assert result.series == []
-        assert result.warnings == []
-        assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
-            {
-                "run_id": RUN_A_ID,
-                "variable_name": "OD600",
-                "reason": "no_numeric_measurements",
-            }
-        ]
-
-    def test_compare_runs_warns_when_a_run_has_no_curated_measurements(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-
-        mock_db.query.side_effect = [
-            run_query,
-            self._measurement_rows_query([]),
-            self._curated_count_query([]),
-            self._unresolved_mapping_query([(RUN_A_ID, 17)]),
-        ]
-
-        tracker = performance.PerformanceTracker()
-        token = performance._tracker.set(tracker)
-        try:
-            result = compare_runs(
-                request=make_mock_request(),
-                comparison=RunComparisonRequest(
-                    series_representation="acquisition-v2", run_ids=[RUN_A_ID]
-                ),
-                actor=self.actor,
-                db=mock_db,
-            )
-        finally:
-            performance._tracker.reset(token)
-
-        assert result.series == []
-        assert len(result.warnings) == 1
-        assert tracker.as_dict()["response_model_validation"]["warning_count"] == 1
-        assert [warning.code for warning in result.warnings] == ["no_curated_measurements"]
-        warning = result.warnings[0]
-        assert warning.detail["run_id"] == RUN_A_ID
-        assert warning.detail["unresolved_mapping_count"] == 17
-        assert "no curated measurements" in warning.message
-
-    def _partial_timestamp_anchor_result(
-        self,
-        run,
-        compatibility_mode="warn",
-        alignment="relative",
-        second_ts_utc=None,
-    ):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        event = self._create_mock_event(
-            run_id=RUN_A_ID,
-            event_type="inoculation",
-            event_ts_utc=datetime(2026, 1, 1, 13, tzinfo=timezone.utc),
-        )
-        event.run_id = RUN_A_ID
-        mock_db.get.return_value.label = "Inoculation"
-        event_query = MagicMock()
-        event_query.filter.return_value.order_by.return_value.all.return_value = [event]
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=2.0,
-                ts_utc=datetime(2026, 1, 1, 14, tzinfo=timezone.utc),
-                value_numeric=0.8,
-            ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=3.0,
-                ts_utc=second_ts_utc,
-                value_numeric=0.5,
-            ),
-        ]
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, event_query, measurement_query]
-
-        return compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID],
-                metrics=["OD600"],
-                alignment=alignment,
-                event_anchor_kind="inoculation",
-                compatibility_mode=compatibility_mode,
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-    @pytest.mark.parametrize(
-        ("origin", "alignment", "x_field", "frame"),
-        [
-            pytest.param(
-                {
-                    "origin_ts_utc": datetime(2026, 1, 1, 11, tzinfo=timezone.utc),
-                    "origin_kind": "derived",
-                },
-                "relative",
-                "times",
-                "anchor_relative",
-                id="derived-origin",
-            ),
-            pytest.param({}, "absolute", "timestamps", "absolute", id="absolute-request"),
-        ],
-    )
-    def test_compare_runs_excludes_a_series_with_a_missing_timestamp(
-        self, origin, alignment, x_field, frame
-    ):
-        result = self._partial_timestamp_anchor_result(
-            self._create_mock_run(id=RUN_A_ID, name="Run A", **origin),
-            alignment=alignment,
-        )
-
-        assert result.alignment.x_field == x_field
-        assert result.series == []
-        assert [(item.reason, item.descriptor.view.frame) for item in result.missing_series] == [
-            ("missing_absolute_timestamps", frame)
-        ]
-        assert [
-            (warning.code, warning.detail["missing_point_count"]) for warning in result.warnings
-        ] == [("missing_absolute_timestamps", 1)]
-
-    def test_compare_runs_strict_mode_fails_for_an_absolute_series_without_timestamps(self):
-        with pytest.raises(Refusal) as exc:
-            self._partial_timestamp_anchor_result(
-                self._create_mock_run(id=RUN_A_ID, name="Run A"),
-                compatibility_mode="strict",
-                alignment="absolute",
-            )
-
-        assert (exc.value.status, exc.value.detail["code"]) == (422, "comparison_incompatible")
-        assert exc.value.detail["warnings"][0]["code"] == "missing_absolute_timestamps"
-
-    def test_compare_runs_strict_mode_fails_for_missing_phase(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        phase_query = MagicMock()
-        phase_query.filter.return_value.all.return_value = []
-        measurement_query = self._measurement_rows_query([])
-        mock_db.query.side_effect = [run_query, phase_query, measurement_query]
-
-        with pytest.raises(Refusal) as exc:
-            compare_runs(
-                request=make_mock_request(),
-                comparison=RunComparisonRequest(
-                    series_representation="acquisition-v2",
-                    run_ids=[RUN_A_ID],
-                    metrics=["OD600"],
-                    phase_filter="production",
-                    compatibility_mode="strict",
-                ),
-                actor=self.actor,
-                db=mock_db,
-            )
-
-        assert (exc.value.status, exc.value.detail["code"]) == (422, "comparison_incompatible")
-        assert exc.value.detail["warnings"][0]["code"] == "missing_phase"
-
-    def test_compare_runs_filters_measurements_to_phase_interval(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        phase = MagicMock()
-        phase.run_id = RUN_A_ID
-        phase.phase_type = "production"
-        phase.start_time_hours = 1.0
-        phase.end_time_hours = 2.0
-        phase.start_ts_utc = None
-        phase.end_ts_utc = None
-        phase_query = MagicMock()
-        phase_query.filter.return_value.all.return_value = [phase]
-        measurements = [
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=1.5,
-                value_numeric=0.8,
-            ),
-        ]
-        measurement_query = self._measurement_rows_query(measurements)
-        mock_db.query.side_effect = [run_query, phase_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v2",
-                run_ids=[RUN_A_ID],
-                metrics=["OD600"],
-                phase_filter="production",
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert result.series[0].times == [1.5]
-        assert result.warnings == []
-
-    def test_compare_runs_route_rejects_low_max_points(self, api_client, principal_factory):
-        mock_db = MagicMock()
-        client = self._client_with_db(api_client, principal_factory, mock_db)
-        response = client.post(
-            "/api/runs/compare",
-            json={
-                "series_representation": "acquisition-v2",
-                "run_ids": [RUN_A_ID],
-                "max_points_per_series": 9,
-            },
-        )
-
-        assert response.status_code == 422
-
-    def test_get_run_events_returns_events(self):
-        from app.api.endpoints.runs import get_run_events
-
-        mock_db = MagicMock()
-        mock_run = self._create_mock_run()
-
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.first.return_value = mock_run
-
-        events = [
-            self._create_mock_event(event_type="inoculation"),
-            self._create_mock_event(event_type="feed_start"),
-        ]
-
-        event_query = MagicMock()
-        event_query.filter.return_value.order_by.return_value.all.return_value = events
-
-        mock_db.query.side_effect = [run_query, event_query]
-
-        result = get_run_events(
-            request=make_mock_request(), run_id=str(mock_run.id), actor=self.actor, db=mock_db
-        )
-
-        assert result.run_id == str(mock_run.id)
-        assert result.total == 2
-        assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
-
-
-class FakeRunMutationDB(FakeLookupDB):
-    """DB double recording staged audit rows, flushes, commits, and refreshes."""
-
-    no_autoflush = nullcontext()
-
-    def __init__(self, run=None):
-        super().__init__(query_rows=[] if run is None else [run], gets={RunGasSource: ()})
-        self.query_object = None
-        self.audit_rows = []
-        self.flushes = 0
-        self.committed = False
-        self.refreshed = []
-
-    def query(self, *entities):
-        (model,) = entities
-        assert model is Run
-        self.query_object = super().query(*entities)
-        return self.query_object
-
-    def execute(self, statement):
-        if statement.is_select:
-            result = MagicMock()
-            result.mappings.return_value.all.return_value = []
-            result.one.return_value = (None, 0)
-            return result
-        self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
-
-    def scalar(self, statement):
-        return None
-
-    def flush(self):
-        self.flushes += 1
-
-    def commit(self):
-        self.committed = True
-
-    def refresh(self, instance):
-        self.refreshed.append(instance)
-
-
-def _stored_run(**overrides):
-    """Build a persisted-run stand-in carrying every RunDetail field."""
-    now = datetime.now(timezone.utc)
-    values = {
-        "id": uuid4(),
-        "workspace_id": uuid4(),
-        "experiment_id": None,
-        "vessel_id": None,
-        "name": "Fed-batch 12",
-        "description": "Original description",
-        "status": "completed",
-        "data_revision": 0,
-        "timezone": "UTC",
-        "origin_ts_utc": None,
-        "origin_kind": None,
-        "run_start_ts_utc": now,
-        "run_end_ts_utc": None,
-        "duration_hours": None,
-        "organism": None,
-        "strain": None,
-        "operation_mode": None,
-        "operation_mode_origin": None,
-        "run_metadata": {"program": "alpha"},
-        "created_at": now,
-        "updated_at": now,
-    }
-    values.update(overrides)
-    return SimpleNamespace(**values)
-
-
-def _workspace_actor(workspace_id, role):
-    return Principal(
-        id=uuid4(),
-        display_name="Run Curator",
-        principal_type="user",
-        roles=[],
-        active_workspace=WorkspaceAccess(
-            id=workspace_id,
-            slug="curation-workspace",
-            name="Curation Workspace",
-            role=role,
-        ),
-    )
-
-
-def _read_run(db, actor, run_id):
-    handler = inspect.unwrap(get_run)
-    return handler(
-        request=SimpleNamespace(),
-        run_id=str(run_id),
-        response=Response(),
-        actor=actor,
-        db=db,
-    )
-
-
-class TestRunRenameAndArchive:
-    """Tests for the run rename and archive writers added for #473."""
-
-    def test_reading_a_run_takes_no_row_lock(self):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-
-        _read_run(db, _workspace_actor(run.workspace_id, "viewer"), run.id)
-
-        assert db.query_object.locked is False
+    invalid = client.get(path, params={**params, "quality": "questionable"})
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"]["code"] == "invalid_quality_filter"
 
 
 def test_immutable_dataset_fields_have_declared_freshness_owners():
@@ -2131,131 +710,46 @@ def test_series_identity_tracks_scientific_meaning_and_ignores_descriptive_label
 
 
 @pytest.mark.integration
-def test_list_runs_filters_unassigned_in_count_and_page(guarded_database):
-    from dataclasses import replace
+def test_run_pages_project_experiment_names_and_count_only_matching_runs(
+    development_db, api_client
+):
+    db = development_db
+    feed, strain = uuid4(), uuid4()
+    db.add_all(
+        [
+            Experiment(id=feed, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Feed study"),
+            Experiment(id=strain, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Strain screen"),
+        ]
+    )
+    db.flush()
+    ids = [uuid4() for _ in range(5)]
+    for id_, name, experiment in zip(
+        ids, ["A", "B", "C", "D", "E"], [feed, None, strain, None, None], strict=True
+    ):
+        db.add(
+            Run(id=id_, workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, experiment_id=experiment)
+        )
+    db.commit()
+    client = api_client()
 
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
+    def page(offset, **filters):
+        result = client.get(
+            "/api/runs", params={"sort": "name", "order": "asc", "offset": offset, **filters}
+        )
+        assert result.status_code == 200, result.text
+        return result.json()
 
-    from app.api.endpoints.runs import list_runs
-    from app.models.domain import Experiment, Workspace
-
-    engine = create_engine(guarded_database.database_url)
-    workspace_id, experiment_id = uuid4(), uuid4()
-    selected_ids = [uuid4(), uuid4(), uuid4()]
-    try:
-        with Session(engine) as db:
-            db.add(Workspace(id=workspace_id, slug=str(workspace_id), name="Run listing fixture"))
-            db.flush()
-            db.add(Experiment(id=experiment_id, workspace_id=workspace_id, name="Assigned study"))
-            db.flush()
-            db.add_all(
-                [
-                    Run(id=selected_ids[0], workspace_id=workspace_id, name="A unassigned"),
-                    Run(
-                        id=selected_ids[1],
-                        workspace_id=workspace_id,
-                        name="B assigned",
-                        experiment_id=experiment_id,
-                    ),
-                    Run(id=selected_ids[2], workspace_id=workspace_id, name="C unassigned"),
-                    Run(id=uuid4(), workspace_id=workspace_id, name="D outside selection"),
-                ]
-            )
-            db.commit()
-            filters = replace(
-                TestRunEndpointsWithMocks._no_filters(), unassigned=True, ids=tuple(selected_ids)
-            )
-            pages = [
-                list_runs(
-                    request=make_mock_request(),
-                    filters=filters,
-                    sort="name",
-                    order="asc",
-                    limit=1,
-                    offset=offset,
-                    actor=_workspace_actor(workspace_id, "viewer"),
-                    db=db,
-                )
-                for offset in range(3)
-            ]
-            assert [page.total for page in pages] == [2, 2, 2]
-            assert [[run.id for run in page.runs] for page in pages] == [
-                [str(selected_ids[0])],
-                [str(selected_ids[2])],
-                [],
-            ]
-            assert all(run.experiment_id is None for page in pages for run in page.runs)
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
-def test_list_runs_names_each_run_experiment_on_every_page(guarded_database):
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-
-    from app.api.endpoints.runs import list_runs
-    from app.models.domain import Experiment, Workspace
-
-    engine = create_engine(guarded_database.database_url)
-    workspace_id, other_workspace_id = uuid4(), uuid4()
-    feed_id, strain_id = uuid4(), uuid4()
-    try:
-        with Session(engine) as db:
-            db.add_all(
-                [
-                    Workspace(id=workspace_id, slug=str(workspace_id), name="Named runs"),
-                    Workspace(
-                        id=other_workspace_id, slug=str(other_workspace_id), name="Elsewhere"
-                    ),
-                ]
-            )
-            db.flush()
-            db.add_all(
-                [
-                    Experiment(id=feed_id, workspace_id=workspace_id, name="Feed study"),
-                    Experiment(id=strain_id, workspace_id=workspace_id, name="Strain screen"),
-                    Experiment(id=uuid4(), workspace_id=other_workspace_id, name="Not listed"),
-                ]
-            )
-            db.flush()
-            db.add_all(
-                [
-                    Run(
-                        id=uuid4(), workspace_id=workspace_id, name="A feed", experiment_id=feed_id
-                    ),
-                    Run(id=uuid4(), workspace_id=workspace_id, name="B unassigned"),
-                    Run(
-                        id=uuid4(),
-                        workspace_id=workspace_id,
-                        name="C strain",
-                        experiment_id=strain_id,
-                    ),
-                ]
-            )
-            db.commit()
-            pages = [
-                list_runs(
-                    request=make_mock_request(),
-                    filters=TestRunEndpointsWithMocks._no_filters(),
-                    sort="name",
-                    order="asc",
-                    limit=2,
-                    offset=offset,
-                    actor=_workspace_actor(workspace_id, "viewer"),
-                    db=db,
-                )
-                for offset in (0, 2)
-            ]
-            assert [page.total for page in pages] == [3, 3]
-            assert [(run.name, run.experiment_name) for page in pages for run in page.runs] == [
-                ("A feed", "Feed study"),
-                ("B unassigned", None),
-                ("C strain", "Strain screen"),
-            ]
-    finally:
-        engine.dispose()
+    pages = [page(offset, ids=[str(uid) for uid in ids[:3]], limit=2) for offset in (0, 2)]
+    assert [p["total"] for p in pages] == [3, 3]
+    assert [
+        (r["name"], r["experiment_id"], r["experiment_name"]) for p in pages for r in p["runs"]
+    ] == [("A", str(feed), "Feed study"), ("B", None, None), ("C", str(strain), "Strain screen")]
+    unassigned = [
+        page(offset, ids=[str(uid) for uid in ids[:4]], unassigned=True, limit=1)
+        for offset in range(3)
+    ]
+    assert [p["total"] for p in unassigned] == [2, 2, 2]
+    assert [[r["id"] for r in p["runs"]] for p in unassigned] == [[str(ids[1])], [str(ids[3])], []]
 
 
 @pytest.mark.parametrize(

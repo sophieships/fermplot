@@ -20,6 +20,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import read_channel_series
 from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
+from tests.value_fidelity_oracle import decode_origins
 
 CONTRACT_FIXTURE = (
     Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/run-data-bounded-selection.json"
@@ -584,69 +585,72 @@ def test_burst_cadence_series_stays_within_the_point_budget(
 
 
 @pytest.mark.integration
-def test_comparison_phase_filters_before_selection(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    engine = create_engine(guarded_database.database_url)
+@pytest.mark.core
+def test_comparison_phase_filters_before_selection(development_db, api_client):
+    db = development_db
+    metric = MeasurementType(
+        id=uuid4(), code="bounded_phase_metric", name="Phase metric", current_version=1
+    )
+    run = Run(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        name="Phase before selection",
+        status="completed",
+    )
+    db.add_all([metric, run])
+    db.flush()
+    establish_scientific_read_fixture(
+        db,
+        readings=[
+            FixtureReading(
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                measurement_type_id=metric.id,
+                time_hours=float(hour),
+                value_numeric=float(hour),
+                row_index=100 + hour,
+            )
+            for hour in range(20)
+        ],
+    )
+    db.add(
+        ProcessPhase(
+            id=uuid4(),
+            run_id=run.id,
+            phase_type="production",
+            start_time_hours=5.0,
+            end_time_hours=14.0,
+        )
+    )
+    run_id = str(run.id)
+    db.commit()
+    client = api_client()
+    request = {
+        "series_representation": "acquisition-v2",
+        "run_ids": [run_id],
+        "max_points_per_series": 10,
+        "phase_filter": "growth",
+    }
+    selected = client.post("/api/runs/compare", json={**request, "phase_filter": "production"})
+    assert selected.status_code == 200, selected.text
+    assert selected.json()["warnings"] == []
+    [series] = selected.json()["series"]
+    assert series["times"] == [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    rows = [item["row_index"] for item in decode_origins(series["observation_origins"])]
+    assert rows == [105, 106, 107, 108, 109, 110, 111, 112, 113, 114]
+    assert series["original_point_count"] == 10
+    assert not series["downsampled"]
 
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            metric = MeasurementType(
-                id=uuid4(), code="bounded_phase_metric", name="Phase metric", current_version=1
-            )
-            run = Run(
-                id=uuid4(),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                name="Phase before selection",
-                status="completed",
-            )
-            db.add_all([metric, run])
-            db.flush()
-            ids = [uuid4() for _ in range(20)]
-            row_ids = {index: measurement_id for index, measurement_id in enumerate(ids)}
-            establish_scientific_read_fixture(
-                db,
-                readings=[
-                    FixtureReading(
-                        workspace_id=run.workspace_id,
-                        run_id=run.id,
-                        measurement_type_id=metric.id,
-                        measurement_type_version=1,
-                        time_hours=float(index),
-                        quality="good",
-                        value_numeric=float(index),
-                        row_index=index,
-                    )
-                    for index in range(len(ids))
-                ],
-            )
-            db.add(
-                ProcessPhase(
-                    id=uuid4(),
-                    run_id=run.id,
-                    phase_type="production",
-                    start_time_hours=5.0,
-                    end_time_hours=14.0,
-                )
-            )
-            db.commit()
+    missing = client.post("/api/runs/compare", json=request)
+    assert missing.status_code == 200, missing.text
+    assert missing.json()["series"] == []
+    [warning] = missing.json()["warnings"]
+    assert warning["code"] == "missing_phase"
+    assert warning["detail"] == {"run_id": run_id, "phase_filter": "growth"}
 
-            [(series, _decimated, retained_ids)] = _retained(
-                db,
-                run_ids=[run.id],
-                row_ids=row_ids,
-                metric_codes=[metric.code],
-                max_points=10,
-                phase_type="production",
-            )
-
-        assert retained_ids == ids[5:15]
-        assert series.plottable_count == 10
-    finally:
-        engine.dispose()
+    strict = client.post("/api/runs/compare", json={**request, "compatibility_mode": "strict"})
+    assert strict.status_code == 422, strict.text
+    assert strict.json()["detail"]["warnings"][0]["code"] == "missing_phase"
 
 
 @pytest.mark.integration
@@ -790,6 +794,7 @@ def test_omitted_metrics_preserves_discovered_missing_series(
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_database, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
@@ -798,7 +803,12 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
         with Session(engine) as db:
             seed_development(db)
             metric = MeasurementType(
-                id=uuid4(), code="mixed_unit_series", name="Titer", current_version=1
+                id=uuid4(),
+                code="mixed_unit_series",
+                name="Titer",
+                current_version=1,
+                method="HPLC",
+                basis="broth",
             )
             run = Run(
                 id=uuid4(),
@@ -826,6 +836,16 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
                             unit_id=unit_id,
                         )
                     )
+            readings.append(
+                FixtureReading(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=metric.id,
+                    time_hours=30,
+                    value_text="not measured",
+                    unit_id=unit_id,
+                )
+            )
             establish_scientific_read_fixture(db, readings=readings)
             db.commit()
         with TestClient(app) as client:
@@ -833,18 +853,37 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
                 f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
                 params={"series_representation": "acquisition-v2", "max_points": 10},
             )
-            comparison = client.post(
-                "/api/runs/compare",
-                json={
-                    "series_representation": "acquisition-v2",
-                    "run_ids": [run_id],
-                    "max_points_per_series": 10,
-                    "compatibility_mode": "warn",
-                },
+            request = {
+                "series_representation": "acquisition-v2",
+                "run_ids": [run_id],
+                "max_points_per_series": 10,
+                "requested_unit": "kg",
+            }
+            comparison = client.post("/api/runs/compare", json=request)
+            strict = client.post(
+                "/api/runs/compare", json={**request, "compatibility_mode": "strict"}
             )
+        assert strict.status_code == 422, strict.text
+        refusal = strict.json()["detail"]
+        assert refusal["code"] == "comparison_incompatible"
+        assert {warning["code"] for warning in refusal["warnings"]} == {
+            "unit_mismatch",
+            "unsafe_conversion",
+        }
         assert detail.status_code == comparison.status_code == 200
         variables = detail.json()["variables"]
         compared = comparison.json()["series"]
+        warnings = {w["code"]: w["detail"] for w in comparison.json()["warnings"]}
+        assert warnings["non_numeric_skipped"] == {
+            "run_id": run_id,
+            "variable_name": "mixed_unit_series",
+        }
+        assert warnings["unsafe_conversion"] == {
+            "variable_name": "mixed_unit_series",
+            "requested_unit": "kg",
+            "units": ["1", "g/L", "mM"],
+        }
+        assert warnings["unit_mismatch"]["units"] == ["1", "g/L", "mM"]
         assert len(variables) == len(compared) == 3
         assert len({variable["series_id"] for variable in variables}) == 3
         assert len({series["series_id"] for series in compared}) == 3

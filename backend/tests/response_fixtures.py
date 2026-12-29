@@ -10,12 +10,13 @@ from unittest import mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.job_status import JobState
 from app.core.rate_limit import limiter
 from app.core.response_job_status import RESPONSE_TRANSIENT_FAILURES
+from app.db.engines import create_utc_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
@@ -109,7 +110,7 @@ def responses(guarded_database, monkeypatch, api_client, principal_factory):
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    engine = create_engine(guarded_database.database_url)
+    engine = create_utc_engine(guarded_database.database_url)
     with Session(engine) as db:
         seed_development(db)
         unit = Unit(

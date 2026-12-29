@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import frontend_import_graph
 import test_changed
 
 GOLDEN = "docs/contracts/fixtures/golden/"
@@ -50,8 +51,9 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
     for path, text in sources.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
-    monkeypatch.setattr(test_changed, "FRONTEND", tmp_path / "frontend")
-    monkeypatch.setattr(test_changed, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(frontend_import_graph, "FRONTEND", tmp_path / "frontend")
+    for module in (frontend_import_graph, test_changed):
+        monkeypatch.setattr(module, "REPO_ROOT", tmp_path)
     graph = test_changed.frontend_graph()
 
     lanes, _, frontend_tests, notes, _ = test_changed.gate_plan(
@@ -86,7 +88,10 @@ def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(
         test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0
     )
 
-    assert test_changed.gate([GOLDEN + "openapi.json"], False) == 0
+    def unchanged_inputs(_path):
+        return '{"paths": {}}', '{"paths": {}}'
+
+    assert test_changed.gate([GOLDEN + "openapi.json"], False, sides=unchanged_inputs) == 0
     command, options = calls[0]
     assert "test-frontend" in command
     assert "check-changed-api" in command

@@ -105,8 +105,16 @@ def test_over_budget_response_leaves_room_for_the_next_response(study):
     assert peak["refusal"]["factors"] == ["Dose"]
 
 
-@pytest.fixture
-def near_budget_responses(study):
+def _read_responses(study, response_ids=None):
+    params = {"response_ids": response_ids} if response_ids else {}
+    read = study.client.get(study.root + "/effects", params=params)
+    assert read.status_code == 200, read.text
+    return read.json()["responses"]
+
+
+@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
+@pytest.mark.usefixtures("enable_effects_artifacts")
+def test_near_budget_fits_agree_in_filtered_joint_and_captured_reads(study):
     _choose_quadratic(study)
     spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
     run_id = study.run_ids[0]
@@ -126,17 +134,6 @@ def near_budget_responses(study):
     refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
     study.refresh(study.run_ids, "Other response")
 
-
-def _read_responses(study, response_ids=None):
-    params = {"response_ids": response_ids} if response_ids else {}
-    read = study.client.get(study.root + "/effects", params=params)
-    assert read.status_code == 200, read.text
-    return read.json()["responses"]
-
-
-@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
-@pytest.mark.usefixtures("near_budget_responses")
-def test_near_budget_responses_fit_in_joint_and_filtered_reads(study):
     definitions = _versions(study.client, study.experiment_id)
     (peak,), (other,) = [
         _read_responses(study, [definitions[label]["id"]]) for label in ("Peak", "Other response")
@@ -144,18 +141,11 @@ def test_near_budget_responses_fit_in_joint_and_filtered_reads(study):
     for response in (peak, other):
         assert response["outcome"] == "fitted", response["refusal"]
         assert [effect["adjustment"] for effect in response["fit"]["effects"]] == ["hsu"] * 57
-    assert peak["fit"]["residual_df"] == other["fit"]["residual_df"] + 1
+    # Three coefficients in each quadratic. Only the second response loses the bad reading.
+    assert (peak["fit"]["residual_df"], other["fit"]["residual_df"]) == (54, 53)
 
-    together = _read_responses(study)
+    assert _read_responses(study) == [peak, other]
 
-    assert [response["outcome"] for response in together] == ["fitted", "fitted"]
-    assert together == [peak, other]
-
-
-@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
-@pytest.mark.usefixtures("near_budget_responses", "enable_effects_artifacts")
-def test_near_budget_capture_agrees_with_the_live_read(study):
-    _, other = _read_responses(study)
     spec = {
         "kind": "effects:v1",
         "title": "Other response effects",
@@ -168,6 +158,4 @@ def test_near_budget_capture_agrees_with_the_live_read(study):
 
     assert kept.status_code == 200, kept.text
     captured = kept.json()["response"]
-    assert captured["outcome"] == "fitted", captured["refusal"]
-    assert captured["outcome"] == other["outcome"], other["refusal"]
     assert captured == payload["response"] == other

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+
+import '@/__tests__/setup.dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
