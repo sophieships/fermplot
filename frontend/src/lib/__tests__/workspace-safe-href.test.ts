@@ -20,6 +20,7 @@ describe('workspaceSafeHref', () => {
     ['/data-library/metrics', '/data-library/metrics'],
     ['/data-library/source-profiles/9f1c', '/data-library/source-profiles'],
     ['/settings/agent-credentials', '/settings/agent-credentials'],
+    ['/settings/audit-log', '/settings/audit-log'],
     ['/admin/access-requests', '/admin/access-requests'],
     ['/analytics/compare', '/analytics/compare'],
     ['/settings', '/'],

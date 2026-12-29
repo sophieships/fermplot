@@ -954,6 +954,7 @@ def test_a_cleanup_failure_whose_audit_row_is_refused_records_nothing_and_raises
     upload_capacity, rejecting_audit, monkeypatch
 ):
     engine, _, root = upload_capacity
+    monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
     request_id, reservation = _orphan_elsewhere(upload_capacity)
 

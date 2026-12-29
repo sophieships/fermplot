@@ -51,7 +51,6 @@ LANES: dict[str, Lane] = {
         Lane("ci-scientific-versions", expected=1),
         Lane("ci-security", cpu=1, expected=15),
         Lane("ci-backend-docstyle", deps=("backend-env",), expected=1),
-        Lane("ci-backend-docs-validate", deps=("backend-env",), expected=2),
         Lane("check-changed-api", deps=("backend-env",), expected=3),
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
         Lane("ci-integration", deps=("backend-env",),
@@ -59,7 +58,6 @@ LANES: dict[str, Lane] = {
         Lane("test-unit", deps=("backend-env",), cpu=1, expected=15),
         Lane("test-integration", deps=("backend-env",), cpu=3, expected=40),
         Lane("test-frontend", deps=("frontend-env",), cpu=2, expected=10),
-        Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
         Lane("lint-imports", deps=("backend-env", "frontend-env"), cpu=1, expected=10),
@@ -92,7 +90,7 @@ GATES: dict[str, tuple[str, ...]] = {
 # Aliases from scripts/ci_changed.py --format targets.
 ALIASES: dict[str, tuple[str, ...]] = {
     "ci-frontend": ("ci-frontend-static", "ci-frontend-test", "ci-frontend-build"),
-    "ci-backend": ("ci-backend-unit", "ci-backend-docstyle", "ci-backend-docs-validate"),
+    "ci-backend": ("ci-backend-unit", "ci-backend-docstyle"),
 }
 
 

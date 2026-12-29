@@ -1,4 +1,10 @@
-"""Reference draws for the fixed sheet, grid selection and one confirmation."""
+"""Reference draws for the fixed sheet, grid selection and one confirmation.
+
+Independent R check repeats ``lm.fit`` on the 15-run Box-Behnken training draws for starts
+1, 3, 4, and 38 (start 38 selects ``(0, -0.5, 0.5)`` with observed ``30.689987``; under
+``22 ABC`` four starts yield 3 acceptances, 1 failure, 1 lower-bound hit, 2 two-sided hits,
+mean regret ``1.833333`` with MC SE ``0.666667``, and 63 total slots).
+"""
 
 from dataclasses import replace
 

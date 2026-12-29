@@ -1,8 +1,7 @@
 """The scoring spec of one run's element closure: its species entries, gas form and catalogue.
 
 Each column that names a species with a formula is one species entry; the corpus's oxygen
-uptake and carbon dioxide evolution rates are the rates form, divided by the vessel volume
-(``docs/analysis-scoring.md``).
+uptake and carbon dioxide evolution rates are the rates form, divided by the vessel volume.
 """
 
 from __future__ import annotations

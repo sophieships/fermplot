@@ -68,6 +68,7 @@ from app.api.endpoints import (
     response_input_discovery,
     response_preview,
     run_calibrations,
+    run_export,
     run_facts,
     run_gas,
     run_opening_amounts,
@@ -119,6 +120,7 @@ from app.middleware import (
     DelegatedPolicyMiddleware,
     TrustedOriginMiddleware,
 )
+from app.services.audit_context import is_audit_strict
 
 logger = logging.getLogger(__name__)
 install_access_log_redaction()
@@ -126,15 +128,17 @@ install_access_log_redaction()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    """Warm slow first uses and fail startup on invalid auth or mail configuration.
+    """Warm slow first uses and fail startup on invalid auth, audit, or mail configuration.
 
     Raises:
         RuntimeError: If ``AUTH_MODE`` is unknown or ``disabled`` outside
-            ``ENV=development``, ``EMAIL_BACKEND`` is unknown (background sends after 202
+            ``ENV=development``, ``AUDIT_STRICT`` is false outside ``ENV=development``,
+            ``EMAIL_BACKEND`` is unknown (background sends after 202
             would fail silently), or ``PRIVACY_NOTICE_URL`` is not an absolute http(s) URL.
     """
     if get_auth_mode() == AuthMode.JWT:
         validate_token_config()
+    is_audit_strict()
     privacy_notice_url()
     configured_capabilities()
     email_backend()
@@ -357,6 +361,7 @@ app.include_router(experiment_references.router, prefix="/api", tags=["experimen
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])
 app.include_router(response_preview.router, prefix="/api", tags=["experiments"])
 app.include_router(runs.router, prefix="/api", tags=["runs"])
+app.include_router(run_export.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])

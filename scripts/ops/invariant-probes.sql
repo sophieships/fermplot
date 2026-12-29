@@ -1,4 +1,4 @@
--- Probe codes are those of docs/evidence/2026-10-24-architecture-assessment.md.
+-- Read-only data-integrity probes for alpha/production databases.
 SHOW default_transaction_read_only;
 \pset tuples_only on
 

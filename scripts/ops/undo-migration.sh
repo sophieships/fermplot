@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Undo the newest migration on the box (docs/ops/alpha-release.md): put back the
+# Undo the newest migration on the box (docs/ops/deploy-production.md#rollback): put back the
 # database copy that deploy.sh took before it migrated, and the tag that copy ran.
 #   undo-migration.sh [--copy-tag | --yes [release-archive]]
 # Without --yes it prints what it would do and changes nothing. The migrated database is
@@ -125,7 +125,7 @@ database="$(env_value POSTGRES_DB)"
 [[ "$database" =~ ^[a-z_][a-z0-9_]*$ ]] || die "POSTGRES_DB '$database' is not a plain lower-case name"
 
 copy="$(databases_named "${database}_premigration_" | tail -n 1)"
-[ -n "$copy" ] || die "there is no copy of $database from before a migration. The other way back is a restore from a backup (docs/ops/deploy-production.md (i)); nothing was changed."
+[ -n "$copy" ] || die "there is no copy of $database from before a migration. The other way back is a restore from a backup (docs/ops/deploy-production.md#backups-and-restore); nothing was changed."
 note="$(sql "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$copy'")"
 tag="$(sed -n 's/^image_tag=\([^ ]*\) .*/\1/p' <<< "$note")"
 from="$(sed -n 's/.* from=\([^ ]*\) .*/\1/p' <<< "$note")"

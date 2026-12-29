@@ -14,7 +14,6 @@ scripts/metrics-baseline.json linguist-generated
 backend/ty-baseline.json linguist-generated
 
 # make mcp-guide
-docs/contracts/mcp/agent-guide.md linguist-generated
 docs/contracts/mcp/tools.json linguist-generated
 
 # make golden-openapi
@@ -30,15 +29,10 @@ backend/tests/fixtures/scientific_regression/preview-*.json linguist-generated
 backend/tests/fixtures/scientific_regression/quality-*.json linguist-generated
 backend/tests/fixtures/scientific_regression/*-contracts.json linguist-generated
 
-# Claude Design exports.
-docs/design/claude-design-pack/exports/** linguist-vendored
-
-# Outside the file-size cap: a merged revision is never edited, data is not split, and a
-# contract only grows by appended sections.
+# Outside the file-size cap: a merged revision is never edited, and data is not split.
 backend/alembic/versions/*.py -size-cap
 *.csv -size-cap
 **/fixtures/**/*.json -size-cap
-docs/contracts/*.md -size-cap
 
 # Test files use a 50 KB ceiling enforced by scripts/check_review_rules.py instead of the
 # 20 KB production file-size cap.

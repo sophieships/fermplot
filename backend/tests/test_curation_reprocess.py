@@ -723,6 +723,8 @@ def test_a_replay_whose_audit_fails_raises_the_database_error(
         _mark_first_glucose_invalid(db, payload["data_source_id"])
         db.commit()
     request.getfixturevalue("rejecting_audit")
+    if strict == "false":
+        monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", strict)
 
     with SessionLocal() as db:

@@ -23,7 +23,7 @@ def integral(hours, values):
 
 
 def gas_exchange(gas, signal, start, endpoints, knots):
-    """Apply the dry inert balance on each prefix's native gas knots (reactor-gas, Clocks)."""
+    """Apply the dry inert balance on each prefix's native gas knots."""
     if gas["basis"] != "dry":
         raise ValueError("Dry gas fractions are required")
     oxygen, carbon = gas["inlet_o2_fraction"], gas["inlet_co2_fraction"]
@@ -164,7 +164,7 @@ def natural_log(value):
 
 
 def slope(x, y):
-    """Equal-weight least squares with an intercept, scientific-specifications, Windowed rates."""
+    """Equal-weight least squares with an intercept (rate:v1)."""
     if len(x) < 3:
         raise ValueError("A fitted rate requires three observations")
     center = sum(x) / len(x)

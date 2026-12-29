@@ -80,7 +80,7 @@ def test_a_changed_test_file_selects_itself_and_its_importers(cached_backend_gra
     ("extra", "fallback"),
     [
         ("backend/tests/test_delegated_credentials.py", False),
-        ("docs/contracts/delegated-credentials.md", True),
+        ("docs/contracts/workspace-route-permissions.json", True),
         ("backend/pyproject.toml", True),
         ("backend/tests/test_removed.py", True),
         ("backend/tests/conftest.py", True),
@@ -99,7 +99,7 @@ def test_a_second_change_keeps_the_selected_integration_test(cached_backend_grap
 @pytest.mark.parametrize(
     ("path", "whole_frontend_suite"),
     [
-        ("docs/contracts/delegated-credentials.md", False),
+        ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/csv-formula-cells.json", True),
         ("docs/contracts/fixtures/artifact-payloads/kpi-v1.json", True),
     ],
@@ -333,7 +333,7 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff(_cli):
 
 @pytest.mark.parametrize("extra_paths", [[], ["Makefile"]], ids=["migration", "migration-and-gate"])
 def test_a_migration_runs_its_full_lanes_and_checks_doc_style(_cli, extra_paths):
-    paths = ["backend/alembic/versions/0040_example.py", "docs/agents/domain.md", *extra_paths]
+    paths = ["backend/alembic/versions/0040_example.py", "docs/architecture.md", *extra_paths]
 
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=full"
 

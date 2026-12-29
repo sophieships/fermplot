@@ -42,7 +42,7 @@ def test_database_change_selects_backend_and_style_lanes():
     "path",
     [
         "backend/tests/test_runs_api.py",
-        "backend/scripts/validate_model_docstrings.py",
+        "backend/scripts/gf07.py",
         "backend/alembic/env.py",
         "backend/alembic/versions/0019_scientific_catalog_epoch.py",
         "backend/ruff-clock.toml",
@@ -100,7 +100,6 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
         ("backend/app/schemas/retained_balance_results.py", True),
         ("backend/app/core/digests.py", True),
         ("backend/tests/test_reactor_stoichiometric_closure.py", True),
-        ("docs/contracts/reactor-closure.md", True),
         ("backend/app/services/effects/fit/model.py", False),
         ("backend/app/services/effects/fit/__init__.py", False),
         ("verification/support/replay_deletion.py", True),
@@ -125,7 +124,8 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
         ("backend/app/services/boards.py", False),
         ("backend/app/schemas/experiments.py", True),
         ("backend/tests/test_reactor_balance.py", False),
-        ("docs/contracts/reactor-balance.md", False),
+        ("docs/scientific-methods.md", True),
+        ("docs/architecture.md", False),
         ("frontend/src/router.tsx", False),
     ],
 )
@@ -200,7 +200,7 @@ def test_a_proof_change_adds_no_other_test_lane_and_no_local_lean_target():
 
 
 def test_an_unchecked_document_selects_only_the_doc_style_lane():
-    lanes, unknown = ci_changed.classify_paths(["docs/performance/README.md"])
+    lanes, unknown = ci_changed.classify_paths(["CODE_OF_CONDUCT.md"])
 
     assert unknown == []
     assert lanes.make_targets() == "ci-doc-style"
@@ -210,14 +210,12 @@ def test_an_unchecked_document_selects_only_the_doc_style_lane():
     "path",
     [
         "docs/architecture.md",
-        "docs/contracts/run-data.md",
-        "docs/contracts/fixtures/value-fidelity/README.md",
-        "docs/verification-commands.md",
+        "docs/ops/deploy-production.md",
         "frontend/README.md",
         "scripts/doc-style-exempt.txt",
     ],
 )
-def test_a_checked_document_selects_the_plain_language_check(path):
+def test_a_checked_document_selects_the_doc_link_check(path):
     result = subprocess.run(
         [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", "--format", "targets"],
         input=f"{path}\n",
@@ -239,7 +237,7 @@ def test_a_checked_document_selects_the_plain_language_check(path):
         ("backend/app/services/boards.py", True),
         ("frontend/package.json", False),
         ("frontend/vitest.config.ts", False),
-        ("docs/verification-commands.md", False),
+        ("docs/architecture.md", False),
     ],
 )
 def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_change_it(path, science):
@@ -328,9 +326,9 @@ def test_a_path_no_lane_reads_selects_no_test_lane(path):
 @pytest.mark.parametrize(
     ("path", "frontend"),
     [
-        ("backend/docs/DATABASE.md", False),
-        ("docs/contracts/mcp/agent-guide.md", False),
-        ("docs/contracts/delegated-credentials.md", False),
+        ("backend/docs/UPLOAD.md", False),
+        ("docs/contracts/mcp/tools.json", False),
+        ("docs/scientific-methods.md", False),
         ("docs/contracts/workspace-route-permissions.json", False),
         ("docs/contracts/fixtures/report-publications/manifest.json", True),
         (".gitignore", False),
@@ -395,31 +393,19 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git
     [
         (
             "frontend/vitest.config.ts",
-            (
-                "backend=false\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false\n"
-                "support_proof=false"
-            ),
+            "backend=false\nfrontend=true\ndocstyle=false\nsynth=false\nsupport_proof=false",
         ),
         (
             "verification/support/Joint.lean",
-            (
-                "backend=false\nfrontend=false\ndocstyle=false\ndocs_models=false\nsynth=false\n"
-                "support_proof=true"
-            ),
+            "backend=false\nfrontend=false\ndocstyle=false\nsynth=false\nsupport_proof=true",
         ),
         (
             "backend/app/db/test_database.py",
-            (
-                "backend=true\nfrontend=false\ndocstyle=true\ndocs_models=false\nsynth=false\n"
-                "support_proof=false"
-            ),
+            "backend=true\nfrontend=false\ndocstyle=true\nsynth=false\nsupport_proof=false",
         ),
         (
             "frontend/eslint-rules/no-swallowed-errors.test.mjs",
-            (
-                "backend=true\nfrontend=true\ndocstyle=false\ndocs_models=false\nsynth=false\n"
-                "support_proof=false"
-            ),
+            "backend=true\nfrontend=true\ndocstyle=false\nsynth=false\nsupport_proof=false",
         ),
     ],
     ids=["frontend-only", "support-proof", "backend-only", "shared-test-input"],
@@ -517,8 +503,7 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
     )
 
     assert (
-        result.stdout.strip()
-        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true\n"
+        result.stdout.strip() == "backend=true\nfrontend=true\ndocstyle=true\nsynth=true\n"
         "support_proof=true\ngolden_openapi=false"
     )
     assert mode.stdout.strip() == "mode=full"

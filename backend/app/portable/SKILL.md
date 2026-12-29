@@ -71,5 +71,3 @@ For full readings from a selected v3 bundle, call `fermplot.bundle.readings(path
 These yield CSV strings. Keep quality, censoring, advisory flags and ineligibility reasons with the values.
 Chart samples can omit points. Separate downloads can reflect different revisions.
 Keep the original ZIP with the operator and share only the requested projection.
-
-For a benchmark, keep the [review grader](../../scripts/analysis_scoring/README.md) and answer key outside the notebook.

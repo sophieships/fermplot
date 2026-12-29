@@ -124,6 +124,8 @@ def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch, change
 @pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
 def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, monkeypatch, strict):
     run_id, _, plan = historical
+    if strict == "false":
+        monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", strict)
     with SessionLocal() as db:
         batch = _batch(db, historical)

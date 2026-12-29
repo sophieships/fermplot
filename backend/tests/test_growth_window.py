@@ -26,7 +26,7 @@ def _noisy_logistic(rng, points, decimals=None):
 
 
 def _contract_window(time, biomass):
-    """The rule in run-data.md, "Growth rate window", fitted one whole window at a time."""
+    """Independent oracle for growth_window, fitted one whole window at a time."""
     points = sorted((t, x) for t, x in zip(time, biomass, strict=True) if x > 0)
     t_all = np.array([t for t, _ in points])
     y_all = np.log([x for _, x in points])

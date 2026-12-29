@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.models.domain import AuditAction, AuditIdempotencyKey, AuditLog, TargetType
 from app.services.audit_context import (
     AuditContext,
@@ -40,6 +41,8 @@ AUDIT_EXPORT_FIELDS = (
     "ip_address",
     "user_agent",
     "workspace_id",
+    "principal_id",
+    "receipt_id",
 )
 
 _is_strict = is_audit_strict
@@ -56,13 +59,15 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
         return None
 
     serialized = json.dumps(dict(payload), default=str, sort_keys=True)
-    serialized_size = len(serialized.encode("utf-8"))
+    serialized_bytes = serialized.encode("utf-8")
+    serialized_size = len(serialized_bytes)
     if serialized_size <= MAX_PAYLOAD_BYTES:
         return json.loads(serialized)
 
     truncated: dict[str, Any] = {
         "_truncated": True,
         "original_length": serialized_size,
+        "original_sha256": sha256_hex(serialized_bytes),
     }
 
     low = 0
@@ -99,6 +104,8 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
         "ip_address": log.ip_address,
         "user_agent": log.user_agent,
         "workspace_id": str(log.workspace_id) if log.workspace_id else None,
+        "principal_id": str(log.principal_id) if log.principal_id else None,
+        "receipt_id": str(log.receipt_id) if log.receipt_id else None,
     }
 
 
@@ -203,7 +210,11 @@ def _stage_audit_row(
         "after_json": _normalize_json_payload(after),
         "request_id": ctx.request_id,
         "ip_address": ctx.ip_address if workspace_id is not None else None,
-        "user_agent": ctx.user_agent if workspace_id is not None else None,
+        "user_agent": (
+            ctx.user_agent[:255]
+            if (workspace_id is not None and ctx.user_agent is not None)
+            else None
+        ),
         "workspace_id": workspace_id,
         "idempotency_key": idempotency_key,
         "principal_id": ctx.principal_id,

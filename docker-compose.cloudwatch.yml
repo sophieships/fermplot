@@ -1,5 +1,5 @@
 # Added by scripts/ops/deploy.sh and alpha-slot.sh when the env file sets FERMPLOT_LOG_GROUP
-# (docs/ops/logs.md).
+# (docs/ops/deploy-production.md#logs).
 # Non-blocking: a CloudWatch outage drops log lines instead of stopping the app.
 x-cloudwatch: &cloudwatch
   driver: awslogs

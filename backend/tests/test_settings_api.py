@@ -143,6 +143,8 @@ def test_registered_non_admin_cannot_update_setting(requires_postgres, api_clien
 def test_setting_update_whose_audit_fails_commits_nothing(
     admin_client, rejecting_audit, monkeypatch, strict
 ):
+    if strict == "false":
+        monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", strict)
     with pytest.raises(DBAPIError, match="forced audit failure"):
         admin_client.put(_TIMEZONE, json={"value": "Europe/Berlin"})

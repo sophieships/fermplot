@@ -1067,6 +1067,7 @@ class TestHandlePipelineFailure:
 
     @patch("app.services.ingestion_pipeline.log_event", side_effect=RuntimeError("audit broken"))
     def test_audit_failure_swallowed_in_non_strict(self, mock_log_event, monkeypatch):
+        monkeypatch.setenv("ENV", "development")
         monkeypatch.setenv("AUDIT_STRICT", "false")
         pipeline, job, snapshot = self._make_pipeline_and_job()
 

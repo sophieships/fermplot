@@ -436,6 +436,7 @@ def test_feature_flag_policy(monkeypatch, name, raw, expected):
     ],
 )
 def test_audit_and_timing_flag_policy(monkeypatch, raw, audit, timing):
+    monkeypatch.setenv("ENV", "development")
     for variable in ("AUDIT_STRICT", "PERFORMANCE_TIMING_ENABLED"):
         if raw is None:
             monkeypatch.delenv(variable, raising=False)
@@ -443,3 +444,18 @@ def test_audit_and_timing_flag_policy(monkeypatch, raw, audit, timing):
             monkeypatch.setenv(variable, raw)
     assert audit_context.is_audit_strict() is audit
     assert performance.performance_timing_enabled() is timing
+
+
+@pytest.mark.parametrize("env", ["production", None, "staging"])
+@pytest.mark.parametrize("raw", ["false", "0", "no", "", " \t ", "nope"])
+def test_audit_strict_false_refused_outside_development(monkeypatch, env, raw):
+    if env is None:
+        monkeypatch.delenv("ENV", raising=False)
+    else:
+        monkeypatch.setenv("ENV", env)
+    monkeypatch.setenv("AUDIT_STRICT", raw)
+    with pytest.raises(
+        RuntimeError,
+        match="AUDIT_STRICT=false only allowed when ENV=development",
+    ):
+        audit_context.is_audit_strict()

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import MagicMock
@@ -36,8 +35,6 @@ from app.schemas.delegated_credentials import (
     DelegatedScopeName,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "delegated-credentials.md"
 EXPIRY = "2026-12-01T00:00:00Z"
 CAPABILITY_UNAVAILABLE = {"code": "capability_unavailable", "capability": "agent_access"}
 
@@ -73,13 +70,6 @@ def _principal(grant: DelegatedGrant | None) -> Principal:
 
 def test_an_unclassified_operation_is_denied_at_runtime():
     assert allowance_for("GET /api/not-a-route") is None
-
-
-def test_the_contract_lists_exactly_the_allowed_operations():
-    rows = re.findall(r"^\| `([A-Z]+ /[^`]*)` \|", CONTRACT_PATH.read_text(), flags=re.MULTILINE)
-
-    assert set(rows) == set(ALLOWED_OPERATIONS)
-    assert len(rows) == len(ALLOWED_OPERATIONS)
 
 
 @pytest.fixture

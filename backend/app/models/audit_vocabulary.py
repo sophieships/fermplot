@@ -14,6 +14,7 @@ class AuditAction(StrEnum):
     INGEST = "ingest"
     VERIFY = "verify"
     REFUSE = "refuse"
+    EXPORT = "export"
 
 
 class TargetType(StrEnum):
@@ -60,3 +61,4 @@ class TargetType(StrEnum):
     UPLOAD = "upload"
     USER = "user"
     VESSEL = "vessel"
+    WORKSPACE = "workspace"

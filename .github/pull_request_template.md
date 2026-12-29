@@ -4,4 +4,4 @@
 
 ## How it was tested
 
-<!-- CONTRIBUTING.md, "Pull requests", lists what a pull request needs. -->
+<!-- CONTRIBUTING.md, "Issues and pull requests", lists what a pull request needs. -->

@@ -104,6 +104,11 @@ const ReportDetailView = lazy(() => import('@/features/reports/report-detail-vie
 const RunsView = lazy(() => import('@/features/runs/runs-view'));
 const RunDetailView = lazy(() => import('@/features/runs/run-detail-view'));
 const AgentCredentialsView = lazy(() => import('@/features/settings/agent-credentials-view'));
+const WorkspaceAuditLogView = lazy(() =>
+  import('@/features/settings/agent-credentials-view').then((module) => ({
+    default: module.WorkspaceAuditLogView,
+  }))
+);
 const UploadView = lazy(() => import('@/features/upload/upload-view'));
 
 export function parseSearch(searchStr: string): Record<string, string | string[]> {
@@ -387,6 +392,7 @@ const dashboardPages = [
   createRoute(
     page(dashboard, '/settings/agent-credentials', gated('agent_access', AgentCredentialsView))
   ),
+  createRoute(page(dashboard, '/settings/audit-log', WorkspaceAuditLogView)),
   createRoute(page(dashboard, '/templates', gated('artifacts', TemplatesView))),
   createRoute({ ...page(dashboard, '/upload', UploadView), validateSearch: UploadSearchSchema }),
 ];

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID
@@ -16,14 +17,21 @@ logger = logging.getLogger(__name__)
 
 
 def is_audit_strict() -> bool:
-    """Read AUDIT_STRICT on each call so the escape hatch works without restart."""
-    return env_bool(
+    """Read AUDIT_STRICT on each call; non-strict mode requires ENV=development.
+
+    Raises:
+        RuntimeError: If AUDIT_STRICT evaluates to false when ENV is not development.
+    """
+    strict = env_bool(
         "AUDIT_STRICT",
         default=True,
         minimum=None,
         blank="parse",
         true_values={"true", "1", "yes"},
     )
+    if not strict and os.getenv("ENV", "production") != "development":
+        raise RuntimeError("AUDIT_STRICT=false only allowed when ENV=development")
+    return strict
 
 
 def resolve_audit_actor_name(

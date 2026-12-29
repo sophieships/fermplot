@@ -210,6 +210,28 @@ def constrained_fit(prepared_studies):
 @pytest.mark.parametrize(("multiplier", "shift"), [(1.0, 0), (1e-12, 0), (1e9, 0), (1, 1e6)])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_search_matches_r_at_the_leverage_boundary(constrained_fit, reverse, multiplier, shift):
+    """Match R 4.4.2 on a constrained Box-Behnken surface (acetate upper bound 0.64).
+
+    R 4.4.2 derivation (boundary yield 5.985182477 at h = 0.75; 1-digit rounding upper
+    0.667107841 at h = 0.719343750; 2-digit upper 0.638654489 at h = 0.751317418;
+    min two-sided width 0.335819405):
+
+        d <- subset(expand.grid(A=-1:1,B=-1:1,C=-1:1), A^2+B^2+C^2==2)
+        d <- rbind(d, data.frame(A=rep(0,3),B=0,C=0))
+        y <- lm(5 - 2*A + B + C + A*B ~ (A+B+C)^2 + I(A^2)+I(B^2)+I(C^2), d)
+        z <- update(y, 3+A+B+C+c(rep(0,12),-.1,0,.1) ~ .)
+        V <- solve(crossprod(model.matrix(z)))
+        h <- function(a,b,c) { u <- c(1,a,b,c,a*a,b*b,c*c,a*b,a*c,b*c); drop(u %*% V %*% u) }
+        m <- max(hatvalues(z))
+        s <- .64-3-qt(.95,df.residual(z))*sigma(z)*sqrt(1+m)
+        bc <- function(a) { b <- uniroot(function(b) h(a,b,s-a-b)-m, c(-1,(s-a)/2), tol=1e-13)$root; c(a,b,s-a-b) }
+        yield <- function(p) predict(y, data.frame(A=p[1],B=p[2],C=p[3]))
+        a <- optimize(function(a) yield(bc(a)), c(-.9198,-.91), maximum=T, tol=1e-11)$maximum
+        p <- bc(a)
+        check <- function(p) c(p, estimate=yield(p), h=h(p[1],p[2],p[3]),
+            predict(z, data.frame(A=p[1],B=p[2],C=p[3]), interval="prediction", level=.90))
+        print(rbind(check(p), check(round(p,1)), check(round(p,2)), check(round(p,3))))
+    """
     fit, _ = constrained_fit(upper=0.64, reverse=reverse, multiplier=multiplier, shift=shift)
     [candidate] = fit.candidates
     [limit] = candidate.limits
@@ -703,6 +725,12 @@ def test_quadratic_limit_and_responses_move_together(prepared_studies, offset, u
 def test_constrained_search_finds_the_negative_optimum_on_an_interior_tie(
     prepared_studies, offset, upper, setting, estimate
 ):
+    """Match R predict.lm(interval = "prediction", level = 0.9) on 5 - x^2 +- 1.
+
+    One-sided 95% upper bounds are 8.076145 at +-1 and 9.076145 at 0; upper limit 8.5 ties
+    at +-0.58352317 (tie rule picks negative), shifting to -0.58383424 at offset 2^40, and
+    upper limit 8.0761 passes near -0.99068709.
+    """
     fit, _, _ = _quadratic_limit(prepared_studies, offset, upper)
     [candidate] = fit.candidates
     [limit] = candidate.limits

@@ -1,6 +1,6 @@
 ---
 name: code-comments
-description: fermPlot rule for code comments and docstrings. Use when adding or reviewing a comment or docstring, when the Docstring style (ruff) or Validate model docstrings CI steps fail, and when culling comments.
+description: fermPlot rule for code comments and docstrings. Use when adding or reviewing a comment or docstring, when the Docstring style (ruff) CI step fails, and when culling comments.
 ---
 
 # Code comments
@@ -13,9 +13,6 @@ Write a Google-style docstring on non-obvious Python public APIs and scientific 
 omit restatement docstrings on obvious helpers. Ruff checks docstring format (`D2xx`–`D4xx`,
 Google convention in `backend/pyproject.toml`; tests are exempt) and does not require a
 docstring on every module, class, or public function (`D100`–`D104` and `D107` are ignored).
-`app.models.base` and `app.models.domain` are rendered by Sphinx autodoc, and
-`backend/scripts/validate_model_docstrings.py` rejects any mapped ORM model class there
-whose docstring is missing or under 50 characters.
 
 - Summary line first: what the function returns or does, not how.
 - `Args`, `Returns`, `Raises` only when the type hints do not already say it.
@@ -32,7 +29,8 @@ constant and prop.
 Keep a comment only when the code does something a competent reader would otherwise
 "fix", and the comment says what breaks. Examples include Postgres planner behavior,
 a Vite or ECharts quirk, or a bug that an issue number identifies. A production incident,
-a contract in `docs/contracts/`, or a CI constraint also qualifies.
+a rule in `docs/architecture.md` or `docs/scientific-methods.md`, or a CI constraint also
+qualifies.
 
 Form: one to three lines, literal language, present tense, the reason first.
 
