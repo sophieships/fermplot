@@ -85,6 +85,33 @@ def test_ci_changed_fails_when_the_classifier_fails(tmp_path):
     assert "Error 7" in result.stderr
 
 
+@pytest.fixture(scope="module")
+def ci_success_steps():
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
+    return workflow["jobs"]["ci-success"]["steps"]
+
+
+@pytest.fixture(scope="module")
+def selected_jobs_guard(ci_success_steps):
+    return next(step for step in ci_success_steps if "PROOF" in step.get("env", {}))
+
+
+@pytest.mark.parametrize("active", ["true", ""])
+@pytest.mark.parametrize("mode", ["fast", "full", ""])
+def test_ci_success_refuses_a_plan_without_an_active_head_or_a_mode(ci_success_steps, active, mode):
+    step = next(step for step in ci_success_steps if "ACTIVE" in step.get("env", {}))
+
+    guard = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={**os.environ, "ACTIVE": active, "MODE": mode},
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+    assert (guard.returncode == 0) == bool(active and mode), guard.stdout
+
+
 @pytest.mark.parametrize(
     ("selection", "outcome", "passes"),
     [
@@ -98,18 +125,51 @@ def test_ci_changed_fails_when_the_classifier_fails(tmp_path):
         ("false", "", False),
     ],
 )
-def test_ci_success_requires_the_support_proof_that_the_diff_selects(selection, outcome, passes):
-    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/ci.yml").read_text())
-    step = next(s for s in workflow["jobs"]["ci-success"]["steps"] if "PROOF" in s.get("env", {}))
-    proof = (
-        step["env"]["PROOF"]
-        .replace("${{ needs.detect-changes.outputs.support_proof }}", selection)
-        .replace("${{ needs.support-proof.result }}", outcome)
-    )
+@pytest.mark.parametrize(
+    "job",
+    [
+        "support-proof",
+        "frontend",
+        "backend",
+        "backend-integration",
+        "backend-scale",
+        "pr-gate",
+        "pr-gate-integration",
+        "metrics-ratchet",
+    ],
+)
+def test_ci_success_requires_the_jobs_that_the_diff_selects(
+    selected_jobs_guard, job, selection, outcome, passes
+):
+    step = selected_jobs_guard
+    env = {}
+    for name, lane, output in (
+        ("PROOF", "support-proof", "support_proof"),
+        ("FRONTEND", "frontend", "frontend"),
+        ("UNITS", "backend", "full_backend"),
+        ("DATABASE", "backend-integration", "full_backend"),
+        ("SCALE", "backend-scale", "full_backend"),
+        ("GATE", "pr-gate", "mode == 'fast'"),
+        ("GATE_DATABASE", "pr-gate-integration", "mode == 'fast'"),
+        ("METRICS", "metrics-ratchet", "probe != 'true'"),
+    ):
+        selected = "true" if lane == "metrics-ratchet" else "false"
+        if (
+            job == lane
+            or (job.startswith("backend") and output == "full_backend")
+            or (job.startswith("pr-gate") and output == "mode == 'fast'")
+        ):
+            selected = selection
+        result = outcome if job == lane else "success" if selected == "true" else "skipped"
+        env[name] = (
+            step["env"][name]
+            .replace("${{ needs.detect-changes.outputs." + output + " }}", selected)
+            .replace("${{ needs." + lane + ".result }}", result)
+        )
 
     guard = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
-        env=dict(os.environ, PROOF=proof),
+        env={**os.environ, **env},
         capture_output=True,
         check=False,
         text=True,

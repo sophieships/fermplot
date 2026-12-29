@@ -29,7 +29,6 @@ TEST_FILE_SIZE_CEILINGS: dict[str, int] = {
     "backend/tests/test_artifacts_api.py": 56_000,
     "backend/tests/test_response_foundation.py": 79_000,
     "backend/tests/test_retained_execution.py": 72_000,
-    "backend/tests/test_runs_api.py": 89_000,
     "backend/tests/test_study_planning_commands.py": 65_000,
 }
 WRAPPERS = frozenset({"len", "set", "list", "sorted", "tuple", "frozenset"})

@@ -385,6 +385,14 @@ def _returning(value):
 
 
 @pytest.fixture
+def validation_client(api_client, principal_factory):
+    actor = principal_factory("viewer")
+    return api_client(
+        principal=actor, authorization=actor, db=object(), scientific_db=object(), lifespan=False
+    )
+
+
+@pytest.fixture
 def api_client():
     """Build test clients whose dependency overrides are removed on teardown."""
     from app.api.admission import get_scientific_db

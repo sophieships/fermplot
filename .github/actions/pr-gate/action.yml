@@ -2,7 +2,7 @@ name: Run bounded pull-request gate
 description: Run a group of gate lanes against the pull request event diff
 inputs:
   lanes:
-    description: Gate lanes to run (integration or rest)
+    description: Gate lanes to run (integration, backend without integration, or all except integration)
     required: true
 runs:
   using: composite

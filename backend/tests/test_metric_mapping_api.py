@@ -1,20 +1,11 @@
 """Tests for metric mapping review API endpoints."""
 
-from datetime import datetime, timezone
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy import select
 
-from app.api.endpoints.metric_mappings import (
-    list_run_metric_mappings,
-)
-from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.main import app
 from app.models.domain import (
     DataSource,
     MeasurementType,
@@ -23,265 +14,138 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from tests.db_doubles import FakeQuery
-from tests.identity_doubles import FakeQuery as FilteringQuery
-
-
-class FakeMappingDb:
-    """Small in-memory DB facade for mapping review endpoint tests."""
-
-    def __init__(
-        self,
-        *,
-        run: Run,
-        data_source: DataSource,
-        mappings: list[MetricMapping],
-        metrics: list[MeasurementType],
-        units: list[Unit],
-        uploaded_file: UploadedFile | None = None,
-    ):
-        self.run = run
-        self.data_source = data_source
-        self.mappings = mappings
-        self.metrics = metrics
-        self.units = units
-        self.uploaded_file = uploaded_file
-        self.queries = {}
-
-    def execute(self, _statement):
-        return FakeQuery([])
-
-    def query(self, *models):
-        model = models[0]
-        if model is Run:
-            query = FilteringQuery([self.run])
-        elif model is DataSource:
-            query = FilteringQuery([self.data_source])
-        elif model is MetricMapping:
-            query = FakeQuery(self.mappings)
-        elif model is MeasurementType:
-            query = FakeQuery(self.metrics)
-        elif model is Unit:
-            query = FakeQuery(self.units)
-        elif model is UploadedFile:
-            query = FakeQuery([self.uploaded_file] if self.uploaded_file else [])
-        else:
-            raise AssertionError(f"Unexpected query for {model!r}")
-        self.queries.setdefault(model, []).append(query)
-        return query
-
-
-def _mapping_fixture():
-    now = datetime.now(timezone.utc)
-    run_id = uuid4()
-    data_source_id = uuid4()
-    uploaded_file_id = uuid4()
-    unit_id = uuid4()
-    metric_id = uuid4()
-    candidate_id = uuid4()
-    workspace_id = uuid4()
-    run = Run(id=run_id, workspace_id=workspace_id, name="Mapping Run", timezone="UTC")
-    data_source = DataSource(
-        id=data_source_id,
-        workspace_id=workspace_id,
-        run_id=run_id,
-        uploaded_file_id=uploaded_file_id,
-        source_type="csv_upload",
-        source_name="mapping.csv",
-        checksum="checksum",
-        ingested_at=now,
-    )
-    uploaded_file = UploadedFile(
-        id=uploaded_file_id,
-        filename="mapping.csv",
-        file_path="/tmp/mapping.csv",
-        file_size=128,
-        status="completed",
-    )
-    unit = Unit(id=unit_id, symbol="AU", name="absorbance unit", unit_type="signal")
-    metric = MeasurementType(
-        id=metric_id,
-        code="od_600",
-        name="OD 600",
-        current_version=2,
-        is_reviewed=False,
-    )
-    candidate = MeasurementType(
-        id=candidate_id,
-        code="optical_density",
-        name="Optical Density",
-        current_version=1,
-        is_reviewed=True,
-    )
-    mapping = MetricMapping(
-        id=uuid4(),
-        data_source_id=data_source_id,
-        column_name="OD 600 (AU)",
-        measurement_type_id=metric_id,
-        unit_id=unit_id,
-        unit_resolution="resolved",
-        unit_symbol_raw="AU",
-        resolution_method="fuzzy",
-        confidence=0.0,
-        candidates_json=["optical_density"],
-        is_confirmed=False,
-        created_at=now,
-        updated_at=now,
-    )
-    db = FakeMappingDb(
-        run=run,
-        data_source=data_source,
-        mappings=[mapping],
-        metrics=[metric, candidate],
-        units=[unit],
-        uploaded_file=uploaded_file,
-    )
-    return SimpleNamespace(
-        db=db,
-        run=run,
-        data_source=data_source,
-        mapping=mapping,
-        metric=metric,
-        candidate=candidate,
-        unit=unit,
-    )
-
-
-def test_list_run_metric_mappings_returns_review_table_context(http_request, principal_factory):
-    fixture = _mapping_fixture()
-
-    result = list_run_metric_mappings(
-        request=http_request(path=f"/api/runs/{fixture.run.id}/metric-mappings"),
-        run_id=fixture.run.id,
-        confirmation_state="all",
-        resolution_method=None,
-        limit=100,
-        offset=0,
-        principal=principal_factory("viewer", workspace_id=fixture.run.workspace_id),
-        db=fixture.db,
-    )
-
-    assert result.total == 1
-    row = result.mappings[0]
-    assert row.original_column == "OD 600 (AU)"
-    assert row.current_metric.code == "od_600"
-    assert row.current_metric.is_reviewed is False
-    assert row.unit is not None
-    assert row.unit.symbol == "AU"
-    assert row.candidates[0].code == "optical_density"
-    assert row.candidates[0].display_name == "Optical Density"
-    assert row.data_source.uploaded_filename == "mapping.csv"
 
 
 @pytest.mark.integration
-def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
+@pytest.mark.core
+def test_run_and_source_mapping_reviews_filter_the_stored_candidates(development_db, api_client):
+    db = development_db
     states = {
         "confirmed fuzzy": (True, "fuzzy"),
         "unconfirmed fuzzy": (False, "fuzzy"),
         "confirmed exact": (True, "exact"),
         "unconfirmed manual": (False, "manual"),
     }
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            seed_development(db)
-            metric = MeasurementType(
-                id=uuid4(),
-                code="review_filter_metric",
-                name="Review Filter Metric",
-                current_version=1,
+    metric = MeasurementType(
+        id=uuid4(),
+        code="review_filter_metric",
+        name="Review Filter Metric",
+        current_version=2,
+        is_reviewed=False,
+    )
+    candidate = MeasurementType(
+        id=uuid4(), code="review_candidate", name="Review Candidate", current_version=1
+    )
+    unit = db.scalars(select(Unit).where(Unit.symbol == "g/L")).one()
+    db.add(candidate)
+    run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Review Run")
+    other = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Other Run")
+    db.add_all([metric, run, other])
+    db.flush()
+    sources = []
+    for label, owner in [("reviewed", run), ("sibling", run), ("unrelated", other)]:
+        uploaded = UploadedFile(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            filename=f"{label}.csv",
+            file_size=0,
+            status="completed",
+        )
+        db.add(uploaded)
+        db.flush()
+        source = DataSource(
+            id=uuid4(),
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            run_id=owner.id,
+            uploaded_file_id=uploaded.id,
+            source_type="csv_upload",
+            source_name=f"{label}.csv",
+        )
+        db.add(source)
+        sources.append(source)
+    db.flush()
+    reviewed, sibling, unrelated = sources
+    for source, column in [(sibling, "probe A"), (sibling, "probe B"), (unrelated, "probe A")]:
+        db.add(
+            MetricMapping(data_source_id=source.id, column_name=column, resolution_method="manual")
+        )
+    for source in sources:
+        for column_name, (is_confirmed, method) in states.items():
+            db.add(
+                MetricMapping(
+                    id=uuid4(),
+                    data_source_id=source.id,
+                    column_name=column_name,
+                    measurement_type_id=metric.id,
+                    resolution_method=method,
+                    candidates_json=["review_candidate"] if method == "fuzzy" else [],
+                    unit_id=unit.id,
+                    unit_origin="header",
+                    unit_resolution="resolved",
+                    unit_symbol_raw="g/L",
+                    confidence=100,
+                    is_confirmed=is_confirmed,
+                )
             )
-            run = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Review Run")
-            db.add_all([metric, run])
-            db.flush()
-            sources = []
-            for label in ("reviewed", "sibling"):
-                uploaded = UploadedFile(
-                    id=uuid4(),
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    filename=f"{label}.csv",
-                    file_size=0,
-                    status="completed",
-                )
-                db.add(uploaded)
-                db.flush()
-                source = DataSource(
-                    id=uuid4(),
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    run_id=run.id,
-                    uploaded_file_id=uploaded.id,
-                    source_type="csv_upload",
-                    source_name=f"{label}.csv",
-                )
-                db.add(source)
-                sources.append(source)
-            db.flush()
-            reviewed, sibling = sources
-            for source in sources:
-                for column_name, (is_confirmed, method) in states.items():
-                    db.add(
-                        MetricMapping(
-                            id=uuid4(),
-                            data_source_id=source.id,
-                            column_name=column_name,
-                            measurement_type_id=metric.id,
-                            resolution_method=method,
-                            confidence=100,
-                            is_confirmed=is_confirmed,
-                        )
-                    )
-            db.commit()
-            reviewed_id = reviewed.id
+    db.commit()
+    reviewed_id = reviewed.id
+    run_id = run.id
 
-        with TestClient(app) as client:
-            for confirmation_state in ("all", "confirmed", "unconfirmed"):
-                for resolution_method in (None, "fuzzy"):
-                    params = {"confirmation_state": confirmation_state}
-                    if resolution_method is not None:
-                        params["resolution_method"] = resolution_method
-                    response = client.get(
-                        f"/api/data-sources/{reviewed_id}/metric-mappings", params=params
-                    )
-                    assert response.status_code == 200
-                    expected = {
-                        column_name
-                        for column_name, (is_confirmed, method) in states.items()
-                        if confirmation_state == "all"
-                        or is_confirmed == (confirmation_state == "confirmed")
-                        if resolution_method is None or method == resolution_method
-                    }
-                    body = response.json()
-                    assert body["total"] == len(expected), params
-                    assert {
-                        mapping["original_column"] for mapping in body["mappings"]
-                    } == expected, params
-                    assert {mapping["data_source"]["id"] for mapping in body["mappings"]} == {
-                        str(reviewed_id)
-                    }, params
-    finally:
-        engine.dispose()
+    client = api_client()
+    review = client.get(
+        f"/api/runs/{run_id}/metric-mappings",
+        params={"confirmation_state": "unconfirmed", "resolution_method": "fuzzy"},
+    )
+    assert review.status_code == 200, review.text
+    assert review.json()["total"] == 2
+    rows = review.json()["mappings"]
+    assert sorted(row["data_source"]["uploaded_filename"] for row in rows) == [
+        "reviewed.csv",
+        "sibling.csv",
+    ]
+    for row in rows:
+        assert row["original_column"] == "unconfirmed fuzzy"
+        assert row["current_metric"]["code"] == "review_filter_metric"
+        assert row["current_metric"]["is_reviewed"] is False
+        assert row["unit"]["symbol"] == "g/L"
+        [suggestion] = row["candidates"]
+        assert suggestion["code"] == "review_candidate"
+        assert suggestion["display_name"] == "Review Candidate"
+
+    for confirmation, method, expected in [
+        (
+            "all",
+            None,
+            {"confirmed fuzzy", "unconfirmed fuzzy", "confirmed exact", "unconfirmed manual"},
+        ),
+        ("confirmed", None, {"confirmed fuzzy", "confirmed exact"}),
+        ("unconfirmed", None, {"unconfirmed fuzzy", "unconfirmed manual"}),
+        ("all", "fuzzy", {"confirmed fuzzy", "unconfirmed fuzzy"}),
+        ("confirmed", "fuzzy", {"confirmed fuzzy"}),
+        ("unconfirmed", "fuzzy", {"unconfirmed fuzzy"}),
+    ]:
+        params = {"confirmation_state": confirmation}
+        if method is not None:
+            params["resolution_method"] = method
+        response = client.get(f"/api/data-sources/{reviewed_id}/metric-mappings", params=params)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["total"] == len(expected), params
+        assert {row["original_column"] for row in body["mappings"]} == expected, params
+        assert {row["data_source"]["id"] for row in body["mappings"]} == {str(reviewed_id)}
+
+    comparison = client.post(
+        "/api/runs/compare",
+        json={"run_ids": [str(run_id)], "series_representation": "acquisition-v2"},
+    )
+    assert comparison.status_code == 200, comparison.text
+    assert comparison.json()["series"] == []
+    [warning] = comparison.json()["warnings"]
+    assert warning["code"] == "no_curated_measurements"
+    assert warning["detail"] == {"run_id": str(run_id), "unresolved_mapping_count": 2}
 
 
 def test_metric_mapping_routes_require_auth(client):
     response = client.get(f"/api/runs/{uuid4()}/metric-mappings")
 
     assert response.status_code == 401
-
-
-def test_metric_mapping_route_registered_with_auth_override(api_client, principal_factory):
-    fixture = _mapping_fixture()
-    actor = principal_factory(
-        "viewer",
-        display_name="mapping-reviewer",
-        workspace_id=fixture.run.workspace_id,
-    )
-    test_client = api_client(principal=actor, authorization=actor, db=fixture.db)
-    response = test_client.get(f"/api/runs/{fixture.run.id}/metric-mappings")
-
-    assert response.status_code == 200
-    assert response.json()["mappings"][0]["current_metric"]["code"] == "od_600"

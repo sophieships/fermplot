@@ -19,6 +19,7 @@ from app.db.seeds.workspaces import (
 )
 from app.main import app
 from app.models.domain import (
+    AnalysisResult,
     AnalysisRun,
     AssayResult,
     CurationAction,
@@ -117,6 +118,13 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     method_version="test-v1",
                     quality_filter=["good", "suspect"],
                     status="completed",
+                )
+                analysis.results.append(
+                    AnalysisResult(
+                        result_type="summary",
+                        variable_code=label,
+                        scalar_outputs={"value": 0.8},
+                    )
                 )
                 db.add_all([job, mapping, sample, event, analysis])
                 db.flush()
@@ -308,13 +316,19 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             for template in (
                 "/api/ingestions/{job}",
                 "/api/samples/{sample}",
-                "/api/analysis-runs/{analysis}",
             ):
                 path = template.format(
-                    **{name: ids[f"{label}_{name}"] for name in ("job", "sample", "analysis")}
+                    **{name: ids[f"{label}_{name}"] for name in ("job", "sample")}
                 )
                 response = client.get(path, headers=headers)
                 assert response.status_code == 200, (path, response.text)
+
+            analysis_id = ids[f"{label}_analysis"]
+            detail = client.get(f"/api/analysis-runs/{analysis_id}", headers=headers)
+            assert detail.status_code == 200, detail.text
+            [result] = detail.json()["results"]
+            assert result["variable_code"] == label
+            assert result["scalar_outputs"] == {"value": 0.8}
 
         workspace_jobs = client.get("/api/ingestions").json()["jobs"]
         assert [(job["run_id"], job["run_name"], job["filename"]) for job in workspace_jobs] == [
