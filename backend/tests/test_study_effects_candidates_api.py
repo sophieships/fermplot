@@ -4,8 +4,6 @@ import pytest
 
 from tests.analysis_plan_fixtures import (
     add_other_response,
-    refresh_effects_reference,
-    refresh_effects_values,
 )
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _versions
@@ -16,23 +14,38 @@ from tests.test_study_effects_prediction_api import _effects, _prediction
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.reference
-@pytest.mark.parametrize("study", [("replicated-quadratic", "maximize")], indirect=True)
-@pytest.mark.parametrize("offset", [0, 2**40])
-@pytest.mark.parametrize(("upper", "verdict"), [(6, "unknown"), (8.5, "unknown"), (12, "pass")])
-def test_shifting_responses_and_limit_preserves_prediction_and_search(
-    study, offset, upper, verdict
-):
-    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    plan = {
-        **EMPTY,
-        "effects_model": "full_quadratic",
-        "constrain_candidates": True,
-        "response_limits": [{"response_id": peak, "upper": offset + upper}],
-    }
-    study.write("PUT", "/analysis-plan", {"document": plan})
-    refresh_effects_values(study, [offset + value for value in (2, 4, 4, 6, 2, 4)])
+SHIFTED = 2**40
+QUADRATIC_PEAKS = (2, 4, 4, 6, 2, 4)
 
+
+@pytest.mark.reference
+@pytest.mark.parametrize(
+    ("study", "offset"),
+    [
+        (
+            ("replicated-quadratic", "maximize", tuple(offset + peak for peak in QUADRATIC_PEAKS)),
+            offset,
+        )
+        for offset in (0, SHIFTED)
+    ],
+    indirect=["study"],
+    ids=["unshifted", "shifted"],
+)
+def test_shifting_responses_and_limit_preserves_prediction_and_search(study, offset, subtests):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    for upper, verdict in ((6, "unknown"), (8.5, "unknown"), (12, "pass")):
+        plan = {
+            **EMPTY,
+            "effects_model": "full_quadratic",
+            "constrain_candidates": True,
+            "response_limits": [{"response_id": peak, "upper": offset + upper}],
+        }
+        study.write("PUT", "/analysis-plan", {"document": plan})
+        with subtests.test(upper=upper):
+            _assert_shifted_limit(study, offset, upper, verdict)
+
+
+def _assert_shifted_limit(study, offset, upper, verdict):
     effects = _effects(study)
     fit = effects["responses"][0]["fit"]
     assert fit["residual_sd"] == pytest.approx(1.4142135623730951)
@@ -60,7 +73,7 @@ def test_shifting_responses_and_limit_preserves_prediction_and_search(
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize", "E2")], indirect=True)
 @pytest.mark.parametrize(
     ("lower", "upper", "first", "second"),
     [(5.46, 5.86, "fail", "fail"), (5.46, 6.4, "fail", "pass"), (5, 6.4, "pass", "pass")],
@@ -75,7 +88,6 @@ def test_candidate_range_judges_each_block_even_when_the_average_fits(
         {**EMPTY, "response_limits": [{"response_id": peak, "lower": lower, "upper": upper}]},
     )
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "E2")
     effects = _effects(study)
     early, late = effects["responses"][0]["fit"]["candidates"]
     average = _prediction(study, effects, early["natural"])
@@ -103,7 +115,7 @@ def test_candidate_range_judges_each_block_even_when_the_average_fits(
             assert limit["bounds"][0] > upper
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
 def test_candidate_limit_uses_the_prediction_bounds(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = add_other_response(study, study.experiment_id, primary=False)
@@ -119,7 +131,6 @@ def test_candidate_limit_uses_the_prediction_bounds(study):
         },
     )
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "F")
 
     result = study.client.get(study.root + "/effects", params={"response_ids": peak})
     assert result.status_code == 200, result.text
@@ -151,7 +162,7 @@ def test_candidate_limit_uses_the_prediction_bounds(study):
     assert missing["prediction"] is None
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F", True)], indirect=True)
 @pytest.mark.parametrize(
     ("constrain", "upper", "verdicts", "reason"),
     [(False, 6, ["fail"], None), (True, 2, [], "no_feasible_setting")],
@@ -161,7 +172,7 @@ def test_revising_another_responses_limit_captures_the_old_search(
     study, constrain, upper, verdicts, reason
 ):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    other = add_other_response(study, study.experiment_id, primary=False)
+    other = _versions(study.client, study.experiment_id)["Other response"]["id"]
 
     def revise(upper):
         return _revise(
@@ -185,8 +196,6 @@ def test_revising_another_responses_limit_captures_the_old_search(
 
     saved = revise(upper)
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "F")
-    study.refresh(study.run_ids, "Other response")
 
     before = read_peak()
     assert limit_verdicts(before["fit"]) == verdicts
@@ -207,15 +216,13 @@ def test_revising_another_responses_limit_captures_the_old_search(
     assert capture.json()["response"] == before
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F", True)], indirect=True)
 def test_candidate_search_can_require_a_second_response_to_pass(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    other = add_other_response(study, study.experiment_id, primary=False)
+    other = _versions(study.client, study.experiment_id)["Other response"]["id"]
     limits = {**EMPTY, "response_limits": [{"response_id": other, "upper": 6.5}]}
     saved = _revise(study.client, study.experiment_id, limits)
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "F")
-    study.refresh(study.run_ids, "Other response")
 
     def candidate():
         result = study.client.get(study.root + "/effects", params={"response_ids": peak})
@@ -235,24 +242,24 @@ def test_candidate_search_can_require_a_second_response_to_pass(study):
     assert constrained["prediction"]["estimate"] < unconstrained["prediction"]["estimate"]
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
 @pytest.mark.parametrize(
-    ("refresh_limit", "verdict", "reason"),
+    ("study", "refresh_limit", "verdict", "reason"),
     [
-        (False, "unknown", "limited_response_not_fitted"),
-        (True, "fail", "no_feasible_setting"),
+        (("box-behnken", "maximize", "F"), False, "unknown", "limited_response_not_fitted"),
+        (("box-behnken", "maximize", "F", True), True, "fail", "no_feasible_setting"),
     ],
+    indirect=["study"],
     ids=["unfitted-limit", "infeasible-limit"],
 )
 def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit, verdict, reason):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
-    other = add_other_response(study, study.experiment_id, primary=False)
+    if refresh_limit:
+        other = _versions(study.client, study.experiment_id)["Other response"]["id"]
+    else:
+        other = add_other_response(study, study.experiment_id, primary=False)
     limits = {**EMPTY, "response_limits": [{"response_id": other, "upper": 2}]}
     saved = _revise(study.client, study.experiment_id, limits)
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "F")
-    if refresh_limit:
-        study.refresh(study.run_ids, "Other response")
 
     def read_fit():
         result = study.client.get(study.root + "/effects", params={"response_ids": peak})
@@ -276,10 +283,8 @@ def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit,
     }
 
 
-@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize", "E2")], indirect=True)
 def test_block_spread_warns_in_response_units_and_as_a_noise_multiple(study):
-    refresh_effects_reference(study, "E2")
-
     fit = study.effects()["fit"]
 
     assert "blocks_differ" in fit["warnings"]

@@ -35,6 +35,7 @@ from app.db.test_database import (  # noqa: E402
     rebuild_template_database,
     validate_test_upload_storage_path,
 )
+from tests import database_snapshots  # noqa: E402
 
 pytest_plugins = ["tests.ci_shards", "tests.core_selection", "tests.local_io_fixtures"]
 
@@ -71,10 +72,7 @@ else:
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
 os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
 
-# Freeze middleware in production mode before fixtures change ENV. Fixture imports
-# keep test selection scoped to the tests that use the app.
 os.environ["ENV"] = "production"
-import_module("app.main")
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -87,6 +85,17 @@ def pytest_sessionstart(session):
 def pytest_unconfigure(config):
     """Release database ownership after workers and session cleanup finish."""
     _DATABASE_OWNERSHIP.close()
+
+
+@pytest.fixture(scope="session")
+def production_app():
+    """Import the app, whose middleware keeps the ``ENV`` of its first import.
+
+    Session scope puts the import before any fixture that patches the environment. Tests
+    that never ask for the app do not pay for it, and this import by name keeps test
+    selection scoped to the tests that use it.
+    """
+    return import_module("app.main").app
 
 
 @pytest.fixture(scope="session")
@@ -280,27 +289,22 @@ def disposable_integration_state(request):
         yield
         return
 
-    source = request.getfixturevalue("migrated_database_template")
-    for resolver in getattr(request.config, "_integration_database_source_resolvers", ()):
-        resolved = resolver(request)
-        if resolved is not None:
-            source = resolved
-            break
+    request.getfixturevalue("production_app")
+    template = request.getfixturevalue("migrated_database_template")
     _INTEGRATION_RAN = True
-    _reset_database_and_uploads(source)
+    sources = (source(request) for source in database_snapshots.DATABASE_SOURCES)
+    _reset_database_and_uploads(next(filter(None, sources), template))
     yield
     _clear_uploads()
 
 
 @pytest.fixture(scope="session")
-def client():
+def client(production_app):
     try:
         import magic  # noqa: F401
     except ImportError as exc:
         pytest.skip(f"libmagic not available: {exc}")
-    from app.main import app
-
-    return TestClient(app)
+    return TestClient(production_app)
 
 
 @pytest.fixture
@@ -393,13 +397,13 @@ def validation_client(api_client, principal_factory):
 
 
 @pytest.fixture
-def api_client():
+def api_client(production_app):
     """Build test clients whose dependency overrides are removed on teardown."""
     from app.api.admission import get_scientific_db
     from app.auth import get_authorization_context, require_auth
     from app.db.database import get_db
-    from app.main import app
 
+    app = production_app
     restore = dict(app.dependency_overrides)
     stack = ExitStack()
 
@@ -451,6 +455,7 @@ def pytest_sessionfinish(session, exitstatus):
                 f"Acceptance profile rejected {len(skipped)} skipped test(s).",
                 red=True,
             )
+    database_snapshots.drop_all()
     if _INTEGRATION_RAN and _INTEGRATION_CONFIG is not None:
         _reset_database_and_uploads()
     if _UPLOAD_DIRECTORY is not None:

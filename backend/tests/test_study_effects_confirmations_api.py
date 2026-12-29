@@ -8,7 +8,6 @@ from app.models.domain import MeasurementType, Run, Unit
 from tests.analysis_plan_fixtures import (
     add_other_response,
     effects_artifact_spec,
-    refresh_effects_reference,
     set_retained_peak,
     set_retained_quality,
 )
@@ -80,7 +79,7 @@ def _confirm(study, root, rows, *, block=None, replicate_group=None, replicate_k
     return ids
 
 
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
 def test_confirmation_mean_uses_only_current_runs_and_judges_inclusive_limits(
     study, scalar_fixture
 ):
@@ -91,7 +90,6 @@ def test_confirmation_mean_uses_only_current_runs_and_judges_inclusive_limits(
         {**EMPTY, "response_limits": [{"response_id": response_id, "lower": 6.50, "upper": 6.62}]},
     )
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "F")
     before = study.effects()["fit"]
     ids = _confirm(
         study,
@@ -144,11 +142,10 @@ def test_confirmation_mean_uses_only_current_runs_and_judges_inclusive_limits(
     assert group["reason"] == "no_current_values"
 
 
-@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
 def test_grouped_confirmations_use_the_declared_fitted_block_and_one_new_unit(
     study, scalar_fixture
 ):
-    refresh_effects_reference(study, "E2")
     _confirm(
         study,
         scalar_fixture.root,
@@ -169,7 +166,7 @@ def test_grouped_confirmations_use_the_declared_fitted_block_and_one_new_unit(
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
 @pytest.mark.parametrize("block", ["future", None])
 def test_unfitted_confirmation_block_keeps_observed_limits(study, scalar_fixture, block):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
@@ -179,7 +176,6 @@ def test_unfitted_confirmation_block_keeps_observed_limits(study, scalar_fixture
         {**EMPTY, "response_limits": [{"response_id": peak, "upper": 5.3}]},
     )
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "E2")
     _confirm(study, scalar_fixture.root, [(("1.95", "0.35"), 5.3)], block=block)
 
     [group] = study.effects()["fit"]["confirmations"]
@@ -209,11 +205,10 @@ def test_unlabeled_confirmation_cannot_use_the_sole_named_fit_block(study, scala
 
 @pytest.mark.reference
 @pytest.mark.usefixtures("enable_effects_artifacts")
-@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "descriptive", "E2")], indirect=True)
 def test_confirmations_compare_each_block_and_keep_stale_and_missing_evidence(
     study, scalar_fixture
 ):
-    refresh_effects_reference(study, "E2")
     point = ("1.95", "0.35")
     late, early, future = _confirm(
         study, scalar_fixture.root, [(point, 5.48), (point, 5.32), (point, 5.0)], block="late"
@@ -290,9 +285,8 @@ def test_confirmations_compare_each_block_and_keep_stale_and_missing_evidence(
 
 
 @pytest.mark.usefixtures("enable_effects_artifacts")
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
 def test_only_a_compared_runs_result_changes_the_digest_and_saved_effects(study, scalar_fixture):
-    refresh_effects_reference(study, "F")
     compared, incomplete = _confirm(
         study,
         scalar_fixture.root,
@@ -320,7 +314,7 @@ def test_only_a_compared_runs_result_changes_the_digest_and_saved_effects(study,
 
 
 @pytest.mark.usefixtures("enable_effects_artifacts")
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
 def test_a_confirmation_result_never_supplies_a_candidate_limits_unit(study, scalar_fixture):
     spec = effects_artifact_spec(study)
     other = add_other_response(study, study.experiment_id, primary=False)
@@ -330,7 +324,6 @@ def test_a_confirmation_result_never_supplies_a_candidate_limits_unit(study, sca
         {**EMPTY, "response_limits": [{"response_id": other, "upper": 8}]},
     )
     assert revised.status_code == 200, revised.text
-    refresh_effects_reference(study, "F")
     [confirmation] = _confirm(study, scalar_fixture.root, [(("3.1", "1.5", "6.05"), 6.5)])
 
     def read():
@@ -357,9 +350,8 @@ def test_a_confirmation_result_never_supplies_a_candidate_limits_unit(study, sca
     assert _head(study, artifact)["freshness"]["reasons"] == ["result_changed"]
 
 
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
 def test_confirmation_with_a_different_factor_unit_has_no_prediction(study, scalar_fixture):
-    refresh_effects_reference(study, "F")
     factor = study.client.get(study.root + "/factors").json()["factors"][0]
     with Session(study.engine) as db:
         grams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
@@ -393,9 +385,8 @@ def test_confirmation_with_a_different_factor_unit_has_no_prediction(study, scal
     )
 
 
-@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "descriptive", "F")], indirect=True)
 def test_unspecified_confirmation_runs_have_no_independent_unit_count(study, scalar_fixture):
-    refresh_effects_reference(study, "F")
     _confirm(
         study,
         scalar_fixture.root,
@@ -412,9 +403,9 @@ def test_unspecified_confirmation_runs_have_no_independent_unit_count(study, sca
     assert group["reason"] == "undeclared_replicates"
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 @pytest.mark.parametrize("conflict", ["settings", "blocks", "whole plots", "fit"])
 def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, conflict):
-    study.refresh(study.run_ids)
     preparation = "Same preparation"
     if conflict == "fit":
         unit = study.client.get(study.root + "/design-units").json()["units"][0]

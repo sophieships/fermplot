@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Run
-from tests.analysis_plan_fixtures import refresh_effects_values, set_retained_peak
+from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -29,9 +29,8 @@ def test_an_unexecuted_unit_preserves_the_no_current_values_outcome(study):
     assert response["exclusions"] == {"unexecuted": 1}
 
 
-@pytest.mark.parametrize("study", ["unexecuted-cell"], indirect=True)
+@pytest.mark.parametrize("study", [("unexecuted-cell", "descriptive", "seeded")], indirect=True)
 def test_an_unexecuted_factor_combination_refuses_until_it_has_a_value(study, scalar_fixture):
-    study.refresh(study.run_ids)
     planned = study.client.get(study.root + "/design-units").json()["units"][3]
 
     refused = study.effects()
@@ -64,6 +63,7 @@ def test_an_unexecuted_factor_combination_refuses_until_it_has_a_value(study, sc
     }
 
 
+@pytest.mark.parametrize("study", [("raw", "descriptive", "seeded")], indirect=True)
 @pytest.mark.parametrize(
     ("block", "level", "factors", "refused_levels"),
     [("New block", "2", [], ["New block"]), (None, "50", ["Dose"], ["50"])],
@@ -71,7 +71,6 @@ def test_an_unexecuted_factor_combination_refuses_until_it_has_a_value(study, sc
 def test_an_unexecuted_unit_declares_its_block_and_level(
     study, block, level, factors, refused_levels
 ):
-    study.refresh(study.run_ids)
     study.write(
         "PUT",
         "/design-units",
@@ -113,7 +112,7 @@ def test_an_unexecuted_unit_declares_its_block_and_level(
     assert response["exclusions"] == {"unexecuted": 1}
 
 
-@pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("quadratic", "maximize", (4.0, 5.0, 6.0, 3.5))], indirect=True)
 @pytest.mark.parametrize("has_control", [False, True])
 def test_optimization_comparisons_follow_the_saved_primary_question(study, has_control):
     document = {"schema_version": 1, "effects_model": "full_quadratic"}
@@ -136,11 +135,6 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
                 ]
             },
         )
-    with Session(study.engine) as db:
-        for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
-            set_retained_peak(db, run_id, value)
-        db.commit()
-    study.refresh(study.run_ids)
 
     default = study.effects()
     assert default["fit"]["best_levels"] == {"Dose": "6"}
@@ -258,7 +252,7 @@ def test_authored_coding_preserves_the_two_level_fit_and_cites_its_revision(stud
     assert chosen in study.effects()["choices"]
 
 
-@pytest.mark.parametrize("study", ["factorial"], indirect=True)
+@pytest.mark.parametrize("study", [("factorial", "descriptive", "seeded")], indirect=True)
 def test_revising_effects_model_changes_the_fit_and_records_when_it_was_chosen(study):
     path = study.root + "/analysis-plan"
     before = study.client.get(path).json()
@@ -267,7 +261,6 @@ def test_revising_effects_model_changes_the_fit_and_records_when_it_was_chosen(s
         "model": "two_factor_interactions",
         "reason": "supports_two_factor_interactions",
     }
-    study.refresh(study.run_ids)
     initial = study.effects()
     assert initial["fit"]["model"] == "two_factor_interactions"
     assert ["Dose", "Feed"] in [term["factors"] for term in initial["fit"]["terms"]]
@@ -346,10 +339,15 @@ def test_requested_interaction_refusal_names_the_interaction_on_a_screening_desi
 @pytest.mark.parametrize(
     ("study", "categories", "expected", "reason"),
     [
-        ("box-behnken", False, "full_quadratic", "supports_full_quadratic"),
-        ("box-behnken", True, "main_effects", "screening_design"),
         (
-            ("quadratic", "maximize"),
+            ("box-behnken", "descriptive", "seeded"),
+            False,
+            "full_quadratic",
+            "supports_full_quadratic",
+        ),
+        (("box-behnken", "descriptive", "seeded"), True, "main_effects", "screening_design"),
+        (
+            ("quadratic", "maximize", "seeded"),
             False,
             "two_factor_interactions",
             "supports_two_factor_interactions",
@@ -378,7 +376,6 @@ def test_model_suggestion_matches_the_fit(study, categories, expected, reason):
         {"factor_id": factor["id"], "name": factor["name"], "coding": "number"}
         for factor in factors
     ]
-    study.refresh(study.run_ids)
     result = study.effects()
     assert result["fit"]["model"] == expected
     choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")

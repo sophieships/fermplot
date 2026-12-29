@@ -1,6 +1,7 @@
 """Convention and experiment data for analysis plan and Effects API tests."""
 
-from dataclasses import replace
+import shutil
+from dataclasses import dataclass, replace
 from itertools import product
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -9,13 +10,22 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app.db.engines import create_utc_engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import MeasurementChannel, MeasurementType, Run
 from app.services.measurement_channels import write_generation_channels
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from tests import database_snapshots
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
-from tests.retained_execution_fixtures import attach_retained_source, retained_run
+from tests.retained_execution_fixtures import (
+    RESTORED_SCALAR,
+    attach_retained_source,
+    build_scalar_fixture,
+    restored_scalar,
+    retained_run,
+    scalar_environment,
+)
 from tests.scientific_read_fixtures import unpack_channel_points
 from tests.test_study_effects_reference import _fixture
 
@@ -108,11 +118,149 @@ def refresh_effects_values(study, values):
     study.refresh(study.run_ids)
 
 
+@dataclass(frozen=True)
+class StudyCase:
+    """A study design and the results it already holds when a test receives it.
+
+    ``values`` names a reference data set, or lists one peak per run, and makes the Peak
+    results current over it. ``"seeded"`` keeps the readings every run starts with.
+    ``other`` also defines ``Other response`` and makes its results current.
+    """
+
+    variant: str = "raw"
+    objective: str = "descriptive"
+    values: str | tuple[float, ...] | None = None
+    other: bool = False
+
+
+# About 20 MB each, and enough for every study the Effects files share: rebuilding one can
+# cost 15 response jobs.
+_KEPT_STUDIES = 40
+
+
+def _study_case(param) -> StudyCase:
+    if isinstance(param, StudyCase):
+        return param
+    return StudyCase(*param) if isinstance(param, tuple) else StudyCase(param)
+
+
+def _study_source(request):
+    """Start a test that uses ``study`` from a snapshot of its case.
+
+    This runs before the test's own database fixtures, so nothing they write can reach the
+    snapshot, and the first test starts from the same restored copy as the last.
+    """
+    if getattr(request.module, "study", None) is not study or "study" not in request.fixturenames:
+        return None
+    params = request.node.callspec.params if hasattr(request.node, "callspec") else {}
+    if "scalar_fixture" in params:
+        return None
+    snapshot = _prepared_study(request, _study_case(params.get("study", "raw")))
+    request.node.stash[RESTORED_SCALAR] = snapshot
+    return snapshot.database
+
+
+database_snapshots.DATABASE_SOURCES.append(_study_source)
+
+
+def _prepared_study(request, case):
+    """Return the snapshot of ``case``, building the ones it extends that are missing."""
+    missing = []
+    parent = None
+    step = case
+    while step is not None:
+        parent = database_snapshots.find(("study", step))
+        if parent is not None:
+            break
+        missing.append(step)
+        step = _extended_case(step)
+    if not missing:
+        return parent
+
+    database = request.getfixturevalue("guarded_database")
+    request.getfixturevalue("reset_guarded_database")(parent.database if parent else None)
+    make_directory = request.getfixturevalue("tmp_path_factory").mktemp
+    root = make_directory("study")
+    engine = create_utc_engine(database.database_url)
+    with pytest.MonkeyPatch.context() as patch:
+        scalar_environment(patch)
+        fixture = (
+            restored_scalar(parent, engine, root) if parent else build_scalar_fixture(engine, root)
+        )
+        client = request.getfixturevalue("api_client")(principal=fixture.actor, lifespan=False)
+        api = _restored_study(parent, fixture, client) if parent else None
+        for step in reversed(missing):
+            if api is None:
+                api = _build_study(fixture, client, step.variant, step.objective)
+            else:
+                _extend_study(api, step)
+            if step.values is None and step != case:
+                continue  # Rebuilding a study without results costs little more than a copy.
+            engine.dispose()
+            parent = database_snapshots.take(
+                ("study", step),
+                working=database,
+                files=shutil.copytree(root, make_directory("snapshot"), dirs_exist_ok=True),
+                state=SimpleNamespace(
+                    scalar=fixture,
+                    experiment_id=api.experiment_id,
+                    run_ids=tuple(api.run_ids),
+                    reference_id=api.reference_id,
+                ),
+                limit=_KEPT_STUDIES,
+            )
+    return parent
+
+
+def _extended_case(case):
+    """Return the case ``case`` adds one step to, or None for a study without results.
+
+    A result does not depend on the objective, so every objective shares one computation.
+    """
+    if case.other:
+        return replace(case, other=False)
+    if case.values is None:
+        return None
+    if case.objective != "descriptive":
+        return replace(case, objective="descriptive")
+    return replace(case, values=None)
+
+
+def _extend_study(api, case):
+    if case.other:
+        add_other_response(api, api.experiment_id, primary=False)
+        api.refresh(api.run_ids, "Other response")
+    elif case.objective != "descriptive":
+        peak = _versions(api.client, api.experiment_id)["Peak"]["id"]
+        api.write("PUT", "/responses", {"responses": [{"id": peak, "objective": case.objective}]})
+    elif case.values == "seeded":
+        api.refresh(api.run_ids)
+    elif isinstance(case.values, str):
+        refresh_effects_reference(api, case.values)
+    else:
+        refresh_effects_values(api, case.values)
+
+
+def _restored_study(snapshot, fixture, client):
+    api = study_api(fixture, client, snapshot.state.experiment_id)
+    api.run_ids = list(snapshot.state.run_ids)
+    api.reference_id = snapshot.state.reference_id
+    return api
+
+
 @pytest.fixture
 def study(scalar_fixture, api_client, request):
-    fixture = scalar_fixture
-    variation = getattr(request, "param", "raw")
-    variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
+    """Return the study named by the parameter: a variant, or the fields of a ``StudyCase``."""
+    client = api_client(principal=scalar_fixture.actor)
+    snapshot = request.node.stash.get(RESTORED_SCALAR, None)
+    if snapshot is not None:
+        return _restored_study(snapshot, scalar_fixture, client)
+    case = _study_case(getattr(request, "param", "raw"))
+    assert case.values is None and not case.other, "results come only from a snapshot"
+    return _build_study(scalar_fixture, client, case.variant, case.objective)
+
+
+def _build_study(fixture, client, variant, objective):
     factorial = variant in ("factorial", "screening", "mixed", "unexecuted-cell")
     saturated = variant in ("lenth", "lenth-log", "lenth-lost")
     quadratic = variant in ("quadratic", "quadratic-saturated")
@@ -208,7 +356,6 @@ def study(scalar_fixture, api_client, request):
         ]
         centers = set()
     bound = [i for i in range(len(settings)) if i != absent]
-    client = api_client(principal=fixture.actor)
     created = client.post(
         "/api/experiments",
         headers={"Idempotency-Key": str(uuid4())},

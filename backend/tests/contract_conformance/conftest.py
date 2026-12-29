@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import create_engine
 
-from app.db.test_database import copy_test_database, drop_disposable_databases
+from tests import database_snapshots
 from tests.artifact_fixtures import (
     Study,
     build_study,
@@ -22,13 +22,18 @@ from tests.contract_conformance._harness import authed_client as build_client
 # A study takes seconds to build through the API on a loaded runner, and every case only
 # reads or adds to it, so each worker builds it once and later cases restore a database
 # snapshot and file copy of the built state.
-SNAPSHOTS = {}
+
+
+def _snapshot_key(name):
+    return "conformance", name
 
 
 def _snapshot_for_name(name):
-    if name is not None:
-        return SNAPSHOTS.get(name) or SNAPSHOTS.get("series")
-    return None
+    if name is None:
+        return None
+    return database_snapshots.find(_snapshot_key(name)) or database_snapshots.find(
+        _snapshot_key("series")
+    )
 
 
 @pytest.fixture
@@ -55,16 +60,10 @@ def _conformance_database_source(request):
     else:
         name = None
     snapshot = _snapshot_for_name(name)
-    return snapshot["snapshot"] if snapshot else None
+    return snapshot.database if snapshot else None
 
 
-def pytest_configure(config):
-    resolvers = getattr(config, "_integration_database_source_resolvers", None)
-    if resolvers is None:
-        resolvers = []
-        config._integration_database_source_resolvers = resolvers
-    if _conformance_database_source not in resolvers:
-        resolvers.append(_conformance_database_source)
+database_snapshots.DATABASE_SOURCES.append(_conformance_database_source)
 
 
 @pytest.fixture
@@ -73,20 +72,16 @@ def study_snapshot(study_snapshot_name):
 
 
 def _built(name, database, tmp_path, tmp_path_factory, engine, build):
-    if name in SNAPSHOTS:
-        return SNAPSHOTS[name]["state"]
-
-    from app.db.database import engine as app_engine
-
-    state = build()
-    app_engine.dispose()
-    engine.dispose()
-    snapshot = database.for_sibling_database(f"{database.target.database}_{name}")
-    copy_test_database(target=snapshot, source=database)
-    files = tmp_path_factory.mktemp(f"{name}-snapshot")
-    shutil.copytree(tmp_path, files, dirs_exist_ok=True)
-    SNAPSHOTS[name] = {"database": database, "snapshot": snapshot, "files": files, "state": state}
-    return state
+    snapshot = database_snapshots.find(_snapshot_key(name))
+    if snapshot is None:
+        state = build()
+        engine.dispose()
+        files = tmp_path_factory.mktemp(f"{name}-snapshot")
+        shutil.copytree(tmp_path, files, dirs_exist_ok=True)
+        snapshot = database_snapshots.take(
+            _snapshot_key(name), working=database, files=files, state=state
+        )
+    return snapshot.state
 
 
 @pytest.fixture
@@ -114,7 +109,7 @@ def series_study(
 
     try:
         if study_snapshot is not None:
-            shutil.copytree(study_snapshot["files"], tmp_path, dirs_exist_ok=True)
+            shutil.copytree(study_snapshot.files, tmp_path, dirs_exist_ok=True)
         state = _built("series", guarded_database, tmp_path, tmp_path_factory, engine, build)
         yield Study(client, engine, actor, **state)
     finally:
@@ -154,8 +149,6 @@ def pytest_terminal_summary(terminalreporter):
 
 
 def pytest_sessionfinish(session):
-    for saved in SNAPSHOTS.values():
-        drop_disposable_databases(saved["database"], [saved["snapshot"].target.database])
     if hasattr(session.config, "workeroutput"):
         session.config.workeroutput["conformance_counts"] = dict(EXECUTED)
 
