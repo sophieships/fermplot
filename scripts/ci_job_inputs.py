@@ -12,6 +12,7 @@ TOOLING_INPUTS = (
     "Makefile",
     "make/",
     "scripts/",
+    ".githooks/pre-commit",
     ".github/",
     "docker/",
     "docker-compose",
@@ -32,6 +33,7 @@ TOOLING_MARK = "pytest.mark.tooling"
 BROWSER_JOURNEY_INPUTS = (
     "frontend/e2e/",
     "frontend/playwright.config.ts",
+    "frontend/src/main.tsx",
     "frontend/src/router.tsx",
     "frontend/src/components/session-boundary.tsx",
     "frontend/src/components/workspace-app-shell.tsx",

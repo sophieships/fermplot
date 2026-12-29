@@ -207,6 +207,7 @@ def test_a_proof_change_adds_no_other_test_lane_and_no_local_lean_target():
     [
         ("scripts/ops/deploy.sh", ["test-tooling"]),
         ("scripts/check_doc_style.py", ["test-tooling"]),
+        (".githooks/pre-commit", ["test-tooling"]),
         (".github/workflows/coverage.yml", ["test-tooling"]),
         ("make/gates.mk", ["test-tooling"]),
         ("docker/frontend/nginx.conf", ["test-tooling"]),
@@ -237,6 +238,7 @@ def test_the_slow_tooling_tests_run_for_their_own_inputs_only(path, targets):
     ("path", "journey"),
     [
         ("frontend/e2e/runs.spec.ts", True),
+        ("frontend/src/main.tsx", True),
         ("frontend/src/router.tsx", True),
         ("frontend/src/providers/auth-provider.tsx", True),
         ("frontend/src/components/session-boundary.tsx", True),
