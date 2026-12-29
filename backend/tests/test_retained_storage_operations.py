@@ -376,6 +376,7 @@ def test_chunk_tree_walk_refuses_a_passed_deadline_and_an_oversized_tree(tmp_pat
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_measurement_refuses_more_configured_budgets_than_it_can_report(
     retained_graph, monkeypatch
 ):
@@ -410,6 +411,7 @@ def test_measurement_refuses_more_configured_budgets_than_it_can_report(
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_measurement_directory_is_private_and_never_overwritten(guarded_database, tmp_path):
     root = tmp_path / "retained"
     root.mkdir()

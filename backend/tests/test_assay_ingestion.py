@@ -151,12 +151,20 @@ def _error_detail(job_id: str) -> dict:
     return detail
 
 
+def _assay_step(job_id: str) -> dict:
+    with SessionLocal() as db:
+        steps = db.get_one(IngestionJob, job_id).step_details
+    assert steps is not None
+    return steps["assay_ingest"]
+
+
 def _only_sample(run_id: str) -> Sample:
     with SessionLocal() as db:
         return db.query(Sample).filter(Sample.run_id == run_id).one()
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_ingest_coalesces_compatible_sample_metadata(staged_assay):
     staged = staged_assay(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
@@ -181,6 +189,7 @@ def test_assay_ingest_coalesces_compatible_sample_metadata(staged_assay):
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_ingest_places_a_timestamp_on_a_derived_run_origin(staged_assay):
     staged = staged_assay(
         "sample_code,sample_timestamp,analyte,value,unit\n"
@@ -200,6 +209,7 @@ def test_assay_ingest_places_a_timestamp_on_a_derived_run_origin(staged_assay):
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_ingest_hours_anchor_omits_timezone(staged_assay):
     staged = staged_assay(
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n",
@@ -213,6 +223,7 @@ def test_assay_ingest_hours_anchor_omits_timezone(staged_assay):
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_ingest_invalid_csv_fails_the_generation(staged_assay):
     staged = staged_assay("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
 
@@ -223,6 +234,7 @@ def test_assay_ingest_invalid_csv_fails_the_generation(staged_assay):
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_ingest_opens_and_parses_retained_source_once(staged_assay, monkeypatch):
     """Summary metadata is derived from the first parse, not a second read (#665)."""
     content = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
@@ -239,10 +251,7 @@ def test_assay_ingest_opens_and_parses_retained_source_once(staged_assay, monkey
         _ingest()
 
     assert opened.count(str(staged.path)) == 1
-    with SessionLocal() as db:
-        steps = db.get_one(IngestionJob, staged.job_id).step_details
-    assert steps is not None
-    summary = steps["assay_ingest"]
+    summary = _assay_step(staged.job_id)
     assert summary["rows_parsed"] == 1
     assert summary["source_checksum"] == hashlib.sha256(content.encode()).hexdigest()
     assert summary["original_columns"] == [
@@ -255,6 +264,7 @@ def test_assay_ingest_opens_and_parses_retained_source_once(staged_assay, monkey
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_replaced_assay_source_fails_with_stable_checksum_code(staged_assay):
     """A replacement between intake and parse is coded before row validation (#665)."""
     original = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
@@ -274,6 +284,7 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(staged_assay):
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_upload_creates_linked_samples_and_results(
     requires_postgres, client, monkeypatch, tmp_path
 ):
@@ -375,9 +386,12 @@ def test_assay_upload_creates_linked_samples_and_results(
         "samples_created": 2,
         "assay_results_created": 3,
     }
+    step = _assay_step(payload["job_id"])
+    assert (step["samples_created"], step["assay_results_created"]) == (2, 3)
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monkeypatch, tmp_path):
     auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
@@ -429,6 +443,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     requires_postgres, client, monkeypatch, tmp_path
 ):

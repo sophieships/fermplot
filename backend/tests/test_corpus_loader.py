@@ -1187,6 +1187,7 @@ def test_a_directory_already_at_the_new_source_path_is_left_untouched(
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_orphan_sweep_deletes_only_unheld_unpinned_directories(
     requires_postgres, tmp_path, monkeypatch
 ):

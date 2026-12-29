@@ -14,11 +14,27 @@ UNUSED_IMPORT = "import os\n"
 CLOCK_READ = '"""Clock."""\n\nfrom datetime import datetime\n\nSTAMP = datetime.now()\n'
 
 
+def _contents(root: Path) -> dict[Path, bytes]:
+    return {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+@pytest.fixture
+def calling_repository(tmp_path_factory, monkeypatch):
+    """Return a repository that the environment names, as Git does for a hook's children."""
+    root = tmp_path_factory.mktemp("caller")
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=env)
+    (root / "staged.txt").write_text("staged\n")
+    subprocess.run(["git", "add", "."], cwd=root, check=True, env=env)
+    monkeypatch.setenv("GIT_DIR", str(root / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(root))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(root / ".git/index"))
+    return root
+
+
 @pytest.fixture(params=["main checkout", "linked worktree"])
-def checkout(request, git_repo, tmp_path_factory, tmp_path, monkeypatch):
+def checkout(request, git_repo, tmp_path_factory, tmp_path):
     """Return a checkout whose commits run the real hook, with its later gates stubbed out."""
-    for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
-        monkeypatch.delenv(name, raising=False)
     for name in (
         ".githooks/pre-commit",
         ".repo-gates.toml",
@@ -94,3 +110,15 @@ def test_the_hook_ignores_unstaged_backend_edits(checkout):
     committed = _commit(checkout, {"backend/scripts/tool.py": '"""Clean."""\n'})
 
     assert committed.returncode == 0, committed.stdout + committed.stderr
+
+
+def test_an_inherited_repository_is_left_untouched(calling_repository, request):
+    before = _contents(calling_repository)
+    git = request.getfixturevalue("git_repo")
+    checkout = request.getfixturevalue("tmp_path")
+
+    committed = _commit(checkout, {"backend/tool.py": UNUSED_IMPORT})
+
+    assert committed.returncode == 0, committed.stdout + committed.stderr
+    assert git("log", "--format=%s") == "change\nbase"
+    assert _contents(calling_repository) == before
