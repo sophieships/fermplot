@@ -3,9 +3,5 @@
 backend/tests/run_export_fixtures.py
 backend/tests/test_analysis_results_api.py
 backend/tests/test_experiments_api.py
-backend/tests/test_get_rate_limits.py
-backend/tests/test_listing.py
 backend/tests/test_metric_mapping_api.py
-backend/tests/test_metric_remap_curation.py
-backend/tests/test_remap_handler.py
 backend/tests/test_runs_api.py

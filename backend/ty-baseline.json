@@ -4519,38 +4519,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_metric_remap_curation.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 55,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 49,
-        "lineCount": 1
-      }
-    ],
     "tests/test_metric_resolver.py": [
       {
         "rule": "missing-union-attribute",
@@ -4960,32 +4928,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 44,
         "endColumn": 51,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_remap_handler.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 46,
         "lineCount": 1
       }
     ],
