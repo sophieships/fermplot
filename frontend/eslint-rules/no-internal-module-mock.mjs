@@ -5,20 +5,12 @@ const canvasModules = new Set([
   '@/features/artifacts/components/artifact-chart-canvas',
 ]);
 
-const isInternal = (specifier) => /^(?:@\/|\.\.?\/)/.test(specifier);
+// Vite resolves `/src/...` from the project root, to the same module as `@/...`.
+const isInternal = (specifier) => /^(?:@\/|\.\.?\/|\/src(?:\/|$))/.test(specifier);
 
 function memberName({ computed, property }) {
   if (!computed) return property.name;
   return property.type === 'Literal' ? property.value : undefined;
-}
-
-function callsVi({ callee }, methods) {
-  return (
-    callee.type === 'MemberExpression' &&
-    callee.object.type === 'Identifier' &&
-    ['vi', 'vitest'].includes(callee.object.name) &&
-    methods.includes(memberName(callee))
-  );
 }
 
 function definitionOf(node, scope) {
@@ -27,6 +19,36 @@ function definitionOf(node, scope) {
     if (variable) return variable.defs[0];
   }
   return undefined;
+}
+
+const viNames = ['vi', 'vitest'];
+
+// `vi` under any name it is imported by, or as a member of a namespace import.
+function isVi(node, scope) {
+  if (node.type === 'MemberExpression') {
+    if (node.object.type !== 'Identifier' || !viNames.includes(memberName(node))) return false;
+    const definition = definitionOf(node.object, scope);
+    return (
+      definition?.node.type === 'ImportNamespaceSpecifier' &&
+      definition.parent.source.value === 'vitest'
+    );
+  }
+  if (node.type !== 'Identifier') return false;
+  const definition = definitionOf(node, scope);
+  if (definition?.type !== 'ImportBinding') return viNames.includes(node.name);
+  const { imported } = definition.node;
+  return (
+    definition.parent.source.value === 'vitest' &&
+    viNames.includes(imported?.name ?? imported?.value)
+  );
+}
+
+function callsVi({ callee }, scope, methods) {
+  return (
+    callee.type === 'MemberExpression' &&
+    methods.includes(memberName(callee)) &&
+    isVi(callee.object, scope)
+  );
 }
 
 function constantValue(definition) {
@@ -71,8 +93,8 @@ function originOf(node, scope) {
       return specifierOf(node, scope)?.specifier ?? null;
     case 'CallExpression': {
       const [argument] = node.arguments;
-      if (callsVi(node, ['mocked'])) return originOf(argument, scope);
-      if (!callsVi(node, ['importActual', 'importMock'])) return null;
+      if (callsVi(node, scope, ['mocked'])) return originOf(argument, scope);
+      if (!callsVi(node, scope, ['importActual', 'importMock'])) return null;
       return specifierOf(argument, scope)?.specifier ?? null;
     }
     default:
@@ -97,11 +119,11 @@ export default {
     return {
       CallExpression(node) {
         const scope = context.sourceCode.getScope(node);
-        if (callsVi(node, ['spyOn'])) {
+        if (callsVi(node, scope, ['spyOn'])) {
           const specifier = originOf(node.arguments[0], scope);
           if (specifier && isInternal(specifier))
             context.report({ node, messageId: 'internalSpy', data: { specifier } });
-        } else if (callsVi(node, ['mock', 'doMock'])) {
+        } else if (callsVi(node, scope, ['mock', 'doMock'])) {
           const found = specifierOf(node.arguments[0], scope);
           if (!found || !isInternal(found.specifier)) return;
           if (found.exact && canvasModules.has(found.specifier)) return;

@@ -20,6 +20,11 @@ ruleTester.run('no-internal-module-mock', rule, {
     "let target = '@/lib/download'; vi.mock(target);",
     'vi.mock();',
     'vi.spyOn();',
+    "vi.mock('/srcset');",
+    "import { vi as testVi } from 'vitest'; testVi.mock('sonner'); testVi.spyOn(window, 'open');",
+    "import { fn as testVi } from 'vitest'; testVi.mock('@/lib/a');",
+    "import { vi } from './other-runner'; vi.mock('@/lib/a');",
+    "import * as other from './other-runner'; other.vi.mock('@/lib/a');",
     ...[
       'window',
       'window.location',
@@ -48,9 +53,21 @@ ruleTester.run('no-internal-module-mock', rule, {
       './compare-view-fixtures',
       '../hooks/use-comparison-data',
       '../components/artifact-chart-canvas',
+      '/src/lib/api/client',
+      '/src',
     ].map((specifier) => ({
       code: `vi.mock('${specifier}', () => ({}));`,
       errors: [{ messageId: 'internalMock', data: { specifier } }],
+    })),
+    ...[
+      "vi.doMock('/src/lib/a');",
+      "import { vi as testVi } from 'vitest'; testVi.mock('/src/lib/a');",
+      "import { vi as testVi } from 'vitest'; testVi.doMock('/src/lib/a');",
+      "import { vitest as testVi } from 'vitest'; testVi.mock('/src/lib/a');",
+      "import * as v from 'vitest'; v.vi.mock('/src/lib/a');",
+    ].map((code) => ({
+      code,
+      errors: [{ messageId: 'internalMock', data: { specifier: '/src/lib/a' } }],
     })),
     {
       code: "vi.doMock('@/lib/download');",
@@ -78,6 +95,8 @@ ruleTester.run('no-internal-module-mock', rule, {
     },
     ...[
       "import { apiClient } from '@/lib/client'; vi.spyOn(apiClient, 'request');",
+      "import { vi as t } from 'vitest'; import { a } from '@/lib/client'; t.spyOn(a, 'get');",
+      "import * as v from 'vitest'; import { a } from '@/lib/client'; v.vi.spyOn(a, 'get');",
       "import apiClient from '@/lib/client'; vi.spyOn(apiClient, method);",
       "import * as client from '@/lib/client'; vitest.spyOn(client, 'request');",
       "import * as client from '@/lib/client'; vi['spyOn'](client.apiClient, 'request');",
