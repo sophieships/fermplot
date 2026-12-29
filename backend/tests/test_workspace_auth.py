@@ -62,50 +62,20 @@ def _request(persona: str | None = None, cookies: dict[str, str] | None = None):
     )
 
 
-def _workspace(workspace_id: UUID, name: str) -> Workspace:
-    return Workspace(
-        id=workspace_id,
-        slug=name.lower().replace(" ", "-"),
-        name=name,
-        status="active",
-    )
-
-
-def _context_db(rows: list[tuple[Workspace, str]]) -> MagicMock:
-    db = MagicMock()
-    query = MagicMock()
-    result = query.join.return_value.join.return_value.filter.return_value.order_by.return_value
-    result.all.return_value = rows
-    db.query.return_value = query
-    return db
-
-
-def _dev_db(user: User, platform_roles: list[str] | None = None) -> MagicMock:
-    db = MagicMock()
-    user_query = MagicMock()
-    user_query.filter.return_value.first.return_value = user
-    role_query = MagicMock()
-    role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
-        (role_name,) for role_name in (platform_roles or [])
-    ]
-    db.query.side_effect = [user_query, role_query]
-    return db
+def _member(user_id: UUID) -> Principal:
+    return Principal(id=user_id, display_name="Member", principal_type="user", roles=[])
 
 
 def test_development_seed_rejects_non_development_environment(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.delenv("ENV", raising=False)
-    db = MagicMock()
 
     with pytest.raises(RuntimeError, match="require ENV=development"):
-        seed_development(db)
-
-    db.query.assert_not_called()
-    db.add.assert_not_called()
-    db.commit.assert_not_called()
+        seed_development(Session())
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("model", "natural_field", "natural_value", "record"),
     [
@@ -132,17 +102,15 @@ def test_development_seed_rejects_non_development_environment(
     ],
 )
 def test_reserved_seed_id_drift_fails_closed(
+    workspace_db,
     model,
     natural_field,
     natural_value: str,
     record,
 ):
-    by_id_query = MagicMock()
-    by_id_query.filter.return_value.first.return_value = record
-    by_natural_query = MagicMock()
-    by_natural_query.filter.return_value.first.return_value = None
-    db = MagicMock()
-    db.query.side_effect = [by_id_query, by_natural_query]
+    db = workspace_db
+    db.add(record)
+    db.flush()
 
     with pytest.raises(ValueError, match="stable ID collision"):
         _require_seed_identity(
@@ -156,6 +124,7 @@ def test_reserved_seed_id_drift_fails_closed(
     assert getattr(record, natural_field.key) != natural_value
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("persona", "user_id", "email", "display_name"),
     [
@@ -176,24 +145,24 @@ def test_reserved_seed_id_drift_fails_closed(
     ],
 )
 def test_disabled_auth_resolves_the_seeded_persona(
+    workspace_db,
     monkeypatch: pytest.MonkeyPatch,
     persona: str | None,
     user_id: UUID,
     email: str,
     display_name: str,
 ):
-    user = User(id=user_id, email=email, display_name=display_name, is_active=True)
-    monkeypatch.setenv("ENV", "development")
+    seed_development(workspace_db)
     monkeypatch.setenv("AUTH_MODE", "disabled")
 
     principal = require_auth(
         request=_request(persona),
         authorization=None,
-        db=_dev_db(user),
+        db=workspace_db,
     )
 
     assert principal.id == user_id
-    assert principal.email == email
+    assert (principal.email, principal.display_name) == (email, display_name)
     assert principal.principal_type == "user"
 
 
@@ -205,7 +174,7 @@ def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
         require_auth(
             request=_request("not-a-persona"),
             authorization=None,
-            db=MagicMock(),
+            db=Session(),
         )
 
     assert exc_info.value.status == 422
@@ -231,85 +200,63 @@ def test_disabled_principal_resolver_refuses_outside_development(
     monkeypatch.setenv("AUTH_MODE", "disabled")
 
     with pytest.raises(RuntimeError, match="outside ENV=development"):
-        _resolve_disabled_principal(MagicMock(), _request())
+        _resolve_disabled_principal(Session(), _request())
 
 
-def test_single_membership_becomes_default_context(principal_factory):
-    workspace = _workspace(DEVELOPMENT_SANDBOX_ID, "Development Sandbox")
+@pytest.mark.integration
+def test_memberships_decide_the_default_and_the_selected_workspace(workspace_db):
+    seed_development(workspace_db)
 
-    context = resolve_workspace_context(
-        _context_db([(workspace, "scientist")]),
-        principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
-        None,
+    single = resolve_workspace_context(workspace_db, _member(DEVELOPER_USER_ID), None)
+    several = resolve_workspace_context(workspace_db, _member(WORKSPACE_ADMIN_USER_ID), None)
+    selected = resolve_workspace_context(
+        workspace_db, _member(WORKSPACE_ADMIN_USER_ID), str(COMPANY_HISTORY_ID)
     )
 
-    assert context.context_required is False
-    assert context.active_workspace is not None
-    assert context.active_workspace.id == DEVELOPMENT_SANDBOX_ID
-    assert context.active_workspace.role == "scientist"
-
-
-def test_multiple_memberships_require_explicit_context(principal_factory):
-    sandbox = _workspace(DEVELOPMENT_SANDBOX_ID, "Development Sandbox")
-    company = _workspace(COMPANY_HISTORY_ID, "Fictional Company History")
-
-    context = resolve_workspace_context(
-        _context_db([(sandbox, "admin"), (company, "admin")]),
-        principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
-        None,
+    assert single.context_required is False
+    assert single.active_workspace is not None
+    assert (single.active_workspace.id, single.active_workspace.role) == (
+        DEVELOPMENT_SANDBOX_ID,
+        "scientist",
     )
-
-    assert context.context_required is True
-    assert context.active_workspace is None
-    assert {workspace.id for workspace in context.workspaces} == {
+    assert (several.context_required, several.active_workspace) == (True, None)
+    assert {workspace.id for workspace in several.workspaces} == {
         DEVELOPMENT_SANDBOX_ID,
         COMPANY_HISTORY_ID,
     }
+    assert selected.context_required is False
+    assert selected.active_workspace is not None
+    assert selected.active_workspace.id == COMPANY_HISTORY_ID
 
 
-def test_explicit_active_membership_selects_context(principal_factory):
-    sandbox = _workspace(DEVELOPMENT_SANDBOX_ID, "Development Sandbox")
-    company = _workspace(COMPANY_HISTORY_ID, "Fictional Company History")
+@pytest.mark.acceptance
+@pytest.mark.integration
+@pytest.mark.parametrize("raw_workspace_id", ["not-a-uuid", "", "1234"])
+def test_malformed_workspace_selector_returns_422(workspace_db, raw_workspace_id: str):
+    with pytest.raises(Refusal) as refused:
+        resolve_workspace_context(workspace_db, _member(DEVELOPER_USER_ID), raw_workspace_id)
 
-    context = resolve_workspace_context(
-        _context_db([(sandbox, "admin"), (company, "admin")]),
-        principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
-        str(COMPANY_HISTORY_ID),
+    assert (refused.value.status, refused.value.detail) == (
+        422,
+        {
+            "code": "invalid_workspace_id",
+            "message": "X-Workspace-ID must be a valid UUID.",
+        },
     )
 
-    assert context.context_required is False
-    assert context.active_workspace is not None
-    assert context.active_workspace.id == COMPANY_HISTORY_ID
-
 
 @pytest.mark.acceptance
-@pytest.mark.parametrize("raw_workspace_id", ["not-a-uuid", "", "1234"])
-def test_malformed_workspace_selector_returns_422(raw_workspace_id: str, principal_factory):
-    with pytest.raises(Refusal) as exc_info:
-        resolve_workspace_context(
-            _context_db([]),
-            principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
-            raw_workspace_id,
+@pytest.mark.integration
+def test_unknown_or_unavailable_workspace_returns_generic_404(workspace_db):
+    seed_development(workspace_db)
+    for hidden in (uuid4(), COMPANY_HISTORY_ID):
+        with pytest.raises(HTTPException) as refused:
+            resolve_workspace_context(workspace_db, _member(DEVELOPER_USER_ID), str(hidden))
+
+        assert (refused.value.status_code, refused.value.detail) == (
+            404,
+            {"code": "workspace_not_found"},
         )
-
-    assert exc_info.value.status == 422
-    assert exc_info.value.detail == {
-        "code": "invalid_workspace_id",
-        "message": "X-Workspace-ID must be a valid UUID.",
-    }
-
-
-@pytest.mark.acceptance
-def test_unknown_or_unavailable_workspace_returns_generic_404(principal_factory):
-    with pytest.raises(HTTPException) as exc_info:
-        resolve_workspace_context(
-            _context_db([]),
-            principal_factory(display_name="Test Principal", principal_type="user", roles=[]),
-            str(uuid4()),
-        )
-
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == {"code": "workspace_not_found"}
 
 
 @pytest.mark.integration

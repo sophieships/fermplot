@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject new fake ORM doubles and imports of the legacy double modules."""
+"""Reject new fake ORM doubles, mocked sessions and mocked application internals in tests."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from backend_import_graph import imported_modules
@@ -16,8 +17,26 @@ from check_session_commits import REPO_ROOT
 
 PACKAGE = "backend/tests"
 ALLOWLIST = "backend/fake-db-allowlist.txt"
+MOCK_ALLOWLIST = "backend/mock-session-allowlist.txt"
 DOUBLE_MODULES = {"db_doubles", "identity_doubles"}
-SHARED_DOUBLES = {f"{PACKAGE}/{name}.py" for name in DOUBLE_MODULES}
+MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace"}
+DATABASE_NAME = re.compile(r"(?:\w*_)?db")
+SESSION_NAME = re.compile(r"(?:\w*_)?(?:db|database|session)")
+SESSION_CLASSES = {"AsyncSession", "Session"}
+SESSION_KEYWORDS = {"db", "scientific_db"}
+SESSION_CALLS = {"execute", "query", "scalar", "scalars"}
+# A patched path naming one of these replaces mail, object storage, a clock or a process.
+BOUNDARIES = {
+    "boto3",
+    "clock",
+    "database_now",
+    "mail",
+    "s3",
+    "smtplib",
+    "subprocess",
+    "time",
+    "utc_now",
+}
 FAKE_CLASS = re.compile(r"_?Fake.*(?:DB|Database|Session|Query)")
 
 
@@ -32,17 +51,127 @@ def _violates(path: Path, tree: ast.Module) -> bool:
     )
 
 
-def find_files(root: Path) -> set[str]:
-    """Find test files that define or import a legacy ORM double."""
+def _tail(node: ast.expr) -> str:
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
+
+
+def _is_mock(node: ast.expr | None) -> bool:
+    return isinstance(node, ast.Call) and _tail(node.func) in MOCKS
+
+
+def _arguments(call: ast.Call, names: set[str]) -> list[ast.expr]:
+    """Return the first positional argument and the keyword arguments that ``names`` holds."""
+    return [*call.args[:1], *(item.value for item in call.keywords if item.arg in names)]
+
+
+def _specifies_session(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and _is_mock(node)
+        and any(_tail(spec) in SESSION_CLASSES for spec in _arguments(node, {"spec", "spec_set"}))
+    )
+
+
+def _marks_integration(nodes: list[ast.expr]) -> bool:
+    return any("mark.integration" in ast.unparse(node) for node in nodes)
+
+
+def _assignment(node: ast.AST) -> tuple[list[ast.expr], ast.expr | None]:
+    if isinstance(node, ast.Assign):
+        return node.targets, node.value
+    if isinstance(node, ast.AnnAssign | ast.NamedExpr):
+        return [node.target], node.value
+    return [], None
+
+
+def _patches_application(node: ast.AST) -> bool:
+    if not (isinstance(node, ast.Call) and _tail(node.func) == "patch"):
+        return False
+    for target in _arguments(node, {"target"}):
+        if isinstance(target, ast.Constant) and isinstance(target.value, str):
+            path = target.value.split(".")
+            return path[0] == "app" and not BOUNDARIES & set(path)
+    return False
+
+
+def _unit_patches(node: ast.AST) -> bool:
+    """Return whether code outside an integration test patches an ``app`` name."""
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        if _marks_integration(node.decorator_list):
+            return False
+    return _patches_application(node) or any(map(_unit_patches, ast.iter_child_nodes(node)))
+
+
+def _names_session(target: ast.expr) -> bool:
+    # An attribute called ``session`` is usually an HTTP client's.
+    pattern = DATABASE_NAME if isinstance(target, ast.Attribute) else SESSION_NAME
+    return pattern.fullmatch(_tail(target)) is not None
+
+
+def _mocks_session(tree: ast.Module) -> bool:
+    nodes = list(ast.walk(tree))
+    mocked = {
+        _tail(target)
+        for node in nodes
+        for targets, value in [_assignment(node)]
+        if _is_mock(value)
+        for target in targets
+    }
+    if any(
+        _names_session(target)
+        for node in nodes
+        for targets, value in [_assignment(node)]
+        if _is_mock(value)
+        for target in targets
+    ):
+        return True
+    return any(
+        _specifies_session(node)
+        or (
+            isinstance(node, ast.keyword)
+            and node.arg in SESSION_KEYWORDS
+            and (_is_mock(node.value) or _tail(node.value) in mocked)
+        )
+        or (
+            isinstance(node, ast.Attribute)
+            and node.attr in {"return_value", "side_effect"}
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr in SESSION_CALLS
+        )
+        for node in nodes
+    )
+
+
+def _mocks_internals(_path: Path, tree: ast.Module) -> bool:
+    if _mocks_session(tree):
+        return True
+    module_marks = [
+        value
+        for node in tree.body
+        for targets, value in [_assignment(node)]
+        if value is not None and any(_tail(target) == "pytestmark" for target in targets)
+    ]
+    return not _marks_integration(module_marks) and _unit_patches(tree)
+
+
+def _find(root: Path, violates: Callable[[Path, ast.Module], bool]) -> set[str]:
     found = set()
     for path in (root / PACKAGE).rglob("*.py"):
         relative = path.relative_to(root)
-        if relative.as_posix() in SHARED_DOUBLES:
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(relative))
-        if _violates(REPO_ROOT / relative, tree):
+        if violates(REPO_ROOT / relative, tree):
             found.add(relative.as_posix())
     return found
+
+
+def find_files(root: Path) -> set[str]:
+    """Find test files that define or import a legacy ORM double."""
+    return _find(root, _violates)
+
+
+def find_mock_files(root: Path) -> set[str]:
+    """Find test files that mock a session or, outside integration tests, an ``app`` name."""
+    return _find(root, _mocks_internals)
 
 
 def _entries(contents: str) -> Counter[str]:
@@ -57,34 +186,57 @@ def _git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=root, text=True)
 
 
+def _problems(
+    root: Path, base: str | None, allowlist: str, found: set[str], remedy: str
+) -> list[str]:
+    path = root / allowlist
+    listed = _entries(path.read_text(encoding="utf-8")) if path.exists() else Counter()
+    messages = [f"{name}: {remedy}" for name in sorted(found - listed.keys())]
+    messages.extend(
+        f"{name}: delete the stale allowlist entry" for name in sorted(listed.keys() - found)
+    )
+    messages.extend(
+        f"{name}: delete the duplicate allowlist entries"
+        for name in sorted(listed)
+        if listed[name] > 1
+    )
+    if base and _git(root, "ls-tree", base, "--", allowlist):
+        previous = _entries(_git(root, "show", f"{base}:{allowlist}"))
+        messages.extend(
+            f"{name}: delete the new allowlist entry and replace the double"
+            for name in sorted(listed.keys() - previous.keys())
+        )
+    if messages:
+        messages.append(f"{len(messages)} problem(s) in {allowlist}")
+    return messages
+
+
 def main(argv: list[str] | None = None) -> int:
     """Report new violations, stale entries, and growth since the base revision."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=REPO_ROOT)
     parser.add_argument("--base")
     args = parser.parse_args(argv)
-    found = find_files(args.root)
-    listed = _entries((args.root / ALLOWLIST).read_text(encoding="utf-8"))
+    fakes = find_files(args.root)
+    # A file with a fake ORM double is tracked once, by the list that is closest to empty.
     messages = [
-        f"{path}: use PostgreSQL or a unit test without a fake ORM"
-        for path in sorted(found - listed.keys())
+        *_problems(
+            args.root,
+            args.base,
+            ALLOWLIST,
+            fakes,
+            "use PostgreSQL or a unit test without a fake ORM",
+        ),
+        *_problems(
+            args.root,
+            args.base,
+            MOCK_ALLOWLIST,
+            find_mock_files(args.root) - fakes,
+            "use PostgreSQL or call the code without mocking its session or app internals",
+        ),
     ]
-    messages.extend(
-        f"{path}: delete the stale allowlist entry" for path in sorted(listed.keys() - found)
-    )
-    messages.extend(
-        f"{path}: delete the duplicate allowlist entries" for path in sorted(listed) if listed[path] > 1
-    )
-    if args.base and _git(args.root, "ls-tree", args.base, "--", ALLOWLIST):
-        previous = _entries(_git(args.root, "show", f"{args.base}:{ALLOWLIST}"))
-        messages.extend(
-            f"{path}: delete the new allowlist entry and replace the fake ORM double"
-            for path in sorted(listed.keys() - previous.keys())
-        )
     for message in messages:
         print(message, file=sys.stderr)
-    if messages:
-        print(f"fake ORM doubles: {len(messages)} problem(s) in {ALLOWLIST}", file=sys.stderr)
     return int(bool(messages))
 
 

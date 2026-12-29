@@ -1,14 +1,12 @@
-"""Tests for auth principal resolution and the auth API."""
+"""Principal resolution and the auth API: stateless refusals, and sessions in PostgreSQL."""
 
-from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from datetime import timedelta
 from uuid import uuid4
 
 import jwt
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import create_engine, text
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.auth import (
@@ -16,27 +14,18 @@ from app.auth import (
     JWT_ACCESS_COOKIE,
     MISSING_SESSION_TOKEN_DETAIL,
     PRINCIPAL_DEACTIVATED_DETAIL,
-    require_auth,
 )
 from app.core.tokens import (
     issue_access_token,
     issue_refresh_token,
 )
-from app.db.database import get_db
+from app.db.database import SessionLocal
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
-from app.models.domain import User, UserRole, UserSession
+from app.models.domain import User
 from tests.delegated_fixtures import _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.factories.users import commit_user, session_authorization
-from tests.identity_doubles import ROLE_IDS, FakeIdentityDB
-from tests.password_fixtures import suite_password_hash
-
-
-def _cookie_header(cookies: dict[str, str] | None) -> list[tuple[bytes, bytes]]:
-    if not cookies:
-        return []
-    return [(b"cookie", "; ".join(f"{name}={value}" for name, value in cookies.items()).encode())]
 
 
 @pytest.fixture
@@ -78,20 +67,6 @@ def test_startup_refuses_a_privacy_notice_link_that_is_not_a_web_address(monkeyp
     with pytest.raises(RuntimeError, match="PRIVACY_NOTICE_URL"):
         with TestClient(app):
             pass
-
-
-def test_get_auth_me_requires_auth(
-    auth_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("ENV", "production")
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
-    response = auth_client.get("/api/auth/me")
-
-    assert response.status_code == 401
-    assert response.json()["detail"] == MISSING_SESSION_TOKEN_DETAIL
 
 
 @pytest.mark.integration
@@ -153,15 +128,17 @@ def jwt_mode(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("JWT_SECRET", JWT_TEST_SECRET)
 
 
-def _make_user(is_active: bool = True) -> User:
-    return User(
-        id=uuid4(),
-        email="scientist@example.com",
-        display_name="Dr. Ada Scientist",
-        is_active=is_active,
-    )
+def _access_cookie(token: str) -> dict[str, str]:
+    return {"Cookie": f"{JWT_ACCESS_COOKIE}={token}"}
 
 
+def _assert_unauthenticated(response, detail: str) -> None:
+    assert response.status_code == 401, response.text
+    assert response.json()["detail"] == detail
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.core
 @pytest.mark.parametrize(
     ("make_token", "detail"),
     [
@@ -178,118 +155,65 @@ def _make_user(is_active: bool = True) -> User:
         ),
     ],
 )
-def test_require_auth_rejects_an_unusable_session_token(
-    jwt_mode, make_token, detail: str, http_request
+def test_an_unusable_session_token_is_refused_before_any_query(
+    jwt_mode, auth_client: TestClient, make_token, detail: str
 ):
-    cookies = {JWT_ACCESS_COOKIE: make_token()} if make_token else None
+    headers = _access_cookie(make_token()) if make_token else {}
 
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(path="/api/auth/me", headers=_cookie_header(cookies)),
-            authorization=None,
-            db=MagicMock(),
-        )
-
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == detail
-    assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
+    _assert_unauthenticated(auth_client.get("/api/auth/me", headers=headers), detail)
 
 
-def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode, http_request):
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(
-                path="/api/auth/me",
-                headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
-            ),
-            authorization=None,
-            db=_credentials_db(None),
-        )
+@pytest.mark.core
+@pytest.mark.integration
+def test_a_token_for_an_unknown_user_is_refused(requires_postgres, jwt_mode, auth_client):
+    token = issue_access_token(uuid4(), session_id=uuid4())
 
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
+    response = auth_client.get("/api/auth/me", headers=_access_cookie(token))
+
+    _assert_unauthenticated(response, INVALID_SESSION_TOKEN_DETAIL)
 
 
-def test_require_auth_rejects_a_deactivated_user(jwt_mode, http_request):
-    user = _make_user(is_active=False)
+@pytest.mark.core
+@pytest.mark.integration
+def test_a_deactivated_user_with_a_live_session_is_refused(
+    requires_postgres, jwt_mode, auth_client
+):
+    authorization = session_authorization(commit_user(is_active=False))
 
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(
-                path="/api/auth/me",
-                headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
-            ),
-            authorization=None,
-            db=_credentials_db(user),
-        )
+    response = auth_client.get("/api/auth/me", headers={"Authorization": authorization})
 
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == PRINCIPAL_DEACTIVATED_DETAIL
-    assert exc_info.value.headers == {"WWW-Authenticate": "Bearer"}
+    _assert_unauthenticated(response, PRINCIPAL_DEACTIVATED_DETAIL)
 
 
-def test_require_auth_reports_an_unreadable_identity_store(jwt_mode, http_request):
-    db = MagicMock()
-    db.query.side_effect = SQLAlchemyError("connection lost")
+@pytest.mark.core
+@pytest.mark.integration
+def test_an_unreadable_identity_store_is_unavailable(guarded_database, jwt_mode, auth_client):
+    authorization = session_authorization(commit_user())
+    owner = create_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
+        connection.execute(text("ALTER TABLE users RENAME TO users_unreadable"))
+    owner.dispose()
 
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(
-                path="/api/auth/me",
-                headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
-            ),
-            authorization=None,
-            db=db,
-        )
+    response = auth_client.get("/api/auth/me", headers={"Authorization": authorization})
 
-    assert exc_info.value.status_code == 503
+    assert response.status_code == 503, response.text
 
 
-def test_require_auth_rejects_an_unsigned_token(jwt_mode, http_request):
-    user = _make_user()
-    unsigned = jwt.encode(
-        {
-            "sub": str(user.id),
-            "typ": "access",
-            "iat": datetime.now(UTC),
-            "exp": datetime.now(UTC) + timedelta(minutes=5),
-            "jti": "unsigned",
-        },
-        key="",
-        algorithm="none",
-    )
+@pytest.mark.core
+@pytest.mark.integration
+def test_an_unsigned_token_for_a_live_session_is_refused(requires_postgres, jwt_mode, auth_client):
+    signed = session_authorization(commit_user()).removeprefix("Bearer ")
+    accepted = auth_client.get("/api/auth/me", headers=_access_cookie(signed))
+    assert accepted.status_code == 200, accepted.text
+    claims = jwt.decode(signed, options={"verify_signature": False})
+    unsigned = jwt.encode(claims, key="", algorithm="none")
 
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(
-                path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: unsigned})
-            ),
-            authorization=None,
-            db=_credentials_db(user),
-        )
+    response = auth_client.get("/api/auth/me", headers=_access_cookie(unsigned))
 
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == INVALID_SESSION_TOKEN_DETAIL
+    _assert_unauthenticated(response, INVALID_SESSION_TOKEN_DETAIL)
 
 
 LOGIN_PASSWORD = "correct-horse-battery-staple"
-
-
-def _credentials_db(user, roles=None, sessions=None):
-    role_rows = [UserRole(user_id=user.id, role_id=ROLE_IDS[role]) for role in roles or []]
-    identity = FakeIdentityDB(users=[user] if user is not None else [], user_roles=role_rows)
-    identity.tables[UserSession] = list(sessions or [])
-    return MagicMock(wraps=identity)
-
-
-def _make_credentialed_user(is_active: bool = True) -> User:
-    return User(
-        id=uuid4(),
-        email="scientist@example.com",
-        display_name="Dr. Ada Scientist",
-        password_hash=suite_password_hash(LOGIN_PASSWORD),
-        is_active=is_active,
-    )
 
 
 def _set_cookie_names(response) -> set[str]:
@@ -316,8 +240,6 @@ def test_login_is_unavailable_outside_jwt_mode(
 ):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post(
         "/api/auth/login",
         json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
@@ -334,9 +256,6 @@ def test_logout_succeeds_without_a_session(auth_client: TestClient, jwt_mode):
 
 
 def test_logout_with_a_dead_refresh_cookie_still_answers_204(auth_client: TestClient, jwt_mode):
-    db = _credentials_db(None, sessions=[])
-    app.dependency_overrides[get_db] = lambda: db
-
     response = auth_client.post(
         "/api/auth/logout",
         headers=_refresh_cookie(
@@ -345,16 +264,12 @@ def test_logout_with_a_dead_refresh_cookie_still_answers_204(auth_client: TestCl
     )
 
     assert response.status_code == 204
-    db.commit.assert_not_called()
 
 
 def test_login_refuses_a_cross_origin_browser_request(auth_client: TestClient, jwt_mode):
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-
     response = auth_client.post(
         "/api/auth/login",
-        json={"email": user.email, "password": LOGIN_PASSWORD},
+        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
         headers={"Origin": "https://evil.example"},
     )
 
@@ -375,8 +290,6 @@ def test_login_refuses_an_untrusted_browsing_context(
     jwt_mode,
     headers: dict[str, str],
 ):
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post(
         "/api/auth/login",
         json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
@@ -396,8 +309,6 @@ def test_refresh_clears_both_cookies_on_an_expired_token(
     jwt_mode,
 ):
     expired = issue_refresh_token(uuid4(), session_id=uuid4(), ttl=timedelta(seconds=-1))
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(expired))
 
     assert response.status_code == 401
@@ -424,8 +335,6 @@ def test_refresh_refuses_a_request_without_a_refresh_token(
     jwt_mode,
     make_headers,
 ):
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post("/api/auth/refresh", headers=make_headers())
 
     assert response.status_code == 401
@@ -438,8 +347,6 @@ def test_refresh_is_unavailable_outside_jwt_mode(
 ):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post("/api/auth/refresh")
 
     assert response.status_code == 503
@@ -454,8 +361,6 @@ def test_login_refuses_a_value_that_cannot_be_an_account_address(
     jwt_mode,
     submitted: str,
 ):
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post(
         "/api/auth/login",
         json={"email": submitted, "password": LOGIN_PASSWORD},
@@ -465,8 +370,6 @@ def test_login_refuses_a_value_that_cannot_be_an_account_address(
 
 
 def test_login_refuses_an_unknown_field(auth_client: TestClient, jwt_mode):
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post(
         "/api/auth/login",
         json={"email": "scientist@example.com", "password": LOGIN_PASSWORD, "admin": True},
@@ -489,8 +392,6 @@ def test_login_refuses_a_browsing_context_with_no_readable_origin(
     headers: dict[str, str],
     caplog: pytest.LogCaptureFixture,
 ):
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     with caplog.at_level("WARNING"):
         response = auth_client.post(
             "/api/auth/login",
@@ -526,31 +427,30 @@ def test_a_rejected_sign_in_body_does_not_echo_the_password(
     body: dict,
 ):
     """A body-level failure hands pydantic the raw string, which is the whole credential."""
-    app.dependency_overrides[get_db] = lambda: MagicMock()
-
     response = auth_client.post("/api/auth/login", **body)
 
     assert response.status_code == 422
     assert SIGN_IN_SECRET not in response.text
 
 
-def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPatch, http_request):
+@pytest.mark.core
+@pytest.mark.integration
+def test_a_deactivated_dev_persona_is_not_resolved(requires_postgres, monkeypatch, auth_client):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("ENV", "development")
     persona = PERSONAS_BY_KEY["developer"]
-    deactivated = User(
-        id=persona.id,
-        email=persona.email,
-        display_name=persona.display_name,
-        is_active=False,
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(path="/api/auth/me"),
-            authorization=None,
-            db=_credentials_db(deactivated),
+    with SessionLocal() as db:
+        db.merge(
+            User(
+                id=persona.id,
+                email=persona.email,
+                display_name=persona.display_name,
+                is_active=False,
+            )
         )
+        db.commit()
 
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.detail == {"code": "development_persona_unavailable"}
+    response = auth_client.get("/api/auth/me")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == {"code": "development_persona_unavailable"}

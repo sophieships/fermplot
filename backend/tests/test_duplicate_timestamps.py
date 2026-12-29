@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from uuid import UUID
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app.core.csv_processor import CSVProcessor
 from app.core.record_producers import ParseResult
@@ -29,6 +29,7 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import CodedIngestionInputError, NormalizedPoint
 from app.services.initiating_authority import host_operator
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.ingestion_job_fixtures import stored_source as stored_source
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     keyed,
@@ -413,15 +414,15 @@ def test_run_data_statement_count_does_not_grow_with_measurements(
     assert len(large_statements) == len(small_statements)
 
 
-def test_projected_relative_duplicates_keep_the_source_policy():
+@pytest.mark.integration
+def test_projected_relative_duplicates_keep_the_source_policy(stored_source):
     from datetime import UTC, datetime
-    from unittest.mock import MagicMock
     from uuid import uuid4
 
     from app.services.ingestion_pipeline import IngestionPipeline
 
-    metric = MeasurementType(id=uuid4(), code="od_600", name="OD 600")
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    db, _source, job = stored_source
+    metric = db.scalars(select(MeasurementType).where(MeasurementType.code == "od_600")).one()
     projected_acquisition, export_acquisition = uuid4(), uuid4()
     segment_id = uuid4()
     rows = [
@@ -456,9 +457,6 @@ def test_projected_relative_duplicates_keep_the_source_policy():
             ]
         )
     ]
-    db = MagicMock()
-    db.query.return_value.filter.return_value.all.return_value = [metric]
-
     IngestionPipeline(db)._step_validate(job, rows)
 
     assert [row.quality for row in rows] == ["suspect", "suspect", "good", "good"]

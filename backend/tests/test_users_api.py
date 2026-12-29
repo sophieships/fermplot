@@ -1,81 +1,63 @@
-"""Tests for the platform-admin user management API, with workspace enforcement forced on."""
+"""The platform-admin user management API, with workspace enforcement forced on.
+
+A refusal without the integration marker never opens a connection: the suite fails any test
+that connects to PostgreSQL without it.
+"""
 
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
-from app.auth import require_auth
-from app.db.database import get_db
-from app.main import app
-from app.models.domain import (
-    User,
-    UserRole,
-    Workspace,
-    WorkspaceMembership,
+from app.db.database import SessionLocal
+from app.models.domain import Workspace
+from app.services.users import create_user
+from tests.factories.access_requests import admin as admin
+from tests.factories.access_requests import admin_client as admin_client
+from tests.factories.access_requests import commit_workspace
+from tests.factories.users import (
+    commit_membership,
+    commit_user,
+    identity_state,
+    session_authorization,
 )
-from app.schemas.auth import Principal
-from app.services.users import DuplicateEmailError, create_user
-from tests.identity_doubles import ROLE_IDS, FakeIdentityDB, make_user, synthetic_principal
+from tests.factories.users import two_accounts as two_accounts
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
 ADMIN_PASSWORD = "administrator-set-password"
 
 
-def _workspace(slug: str = "lab") -> Workspace:
-    return Workspace(id=uuid4(), slug=slug, name=slug.title(), status="active")
-
-
 @pytest.fixture
-def users_client():
-    with TestClient(app) as client:
-        yield client
-    app.dependency_overrides.clear()
+def users_client(api_client, principal_factory) -> TestClient:
+    """Return a client acting as a platform administrator with no stored identity."""
+    return api_client(principal=principal_factory(principal_type="user", platform_roles=["admin"]))
 
 
-def _as_admin(db: FakeIdentityDB) -> None:
-    app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[require_auth] = lambda: synthetic_principal(["admin"])
+@pytest.mark.core
+@pytest.mark.integration
+def test_the_directory_keeps_each_account_to_its_own_roles_and_memberships(
+    admin_client, two_accounts
+):
+    response = admin_client.get("/api/users")
 
-
-def test_list_users_reports_roles_and_memberships(users_client: TestClient):
-    workspace = _workspace()
-    user = make_user()
-    db = FakeIdentityDB(
-        users=[user],
-        user_roles=[UserRole(user_id=user.id, role_id=ROLE_IDS["scientist"])],
-        workspaces=[workspace],
-        memberships=[
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=ROLE_IDS["technician"],
-                is_active=True,
-            )
-        ],
-    )
-    _as_admin(db)
-
-    response = users_client.get("/api/users")
-
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     body = response.json()
-    assert body["total"] == 1
-    entry = body["users"][0]
-    assert entry["email"] == user.email
-    assert entry["platform_roles"] == ["scientist"]
-    assert entry["memberships"] == [
-        {
-            "workspace_id": str(workspace.id),
-            "workspace_slug": workspace.slug,
-            "workspace_name": workspace.name,
-            "role": "technician",
-            "is_active": True,
-        }
-    ]
+    assert body["total"] == len(body["users"]) == 3
+    by_id = {entry["id"]: entry for entry in body["users"]}
+    alice, bob = by_id[str(two_accounts.alice)], by_id[str(two_accounts.bob)]
+    assert (alice["email"], alice["platform_roles"]) == ("alice@example.com", ["scientist"])
+    assert (bob["email"], bob["platform_roles"]) == ("bob@example.com", ["viewer"])
+    lab = {
+        "workspace_id": str(two_accounts.lab),
+        "workspace_slug": "lab",
+        "workspace_name": "Lab",
+        "is_active": True,
+    }
+    assert alice["memberships"] == [{**lab, "role": "technician"}]
+    assert bob["memberships"] == [{**lab, "role": "viewer"}]
 
 
 @pytest.mark.parametrize(
@@ -90,9 +72,6 @@ def test_create_user_rejects_a_request_it_cannot_apply(
     users_client: TestClient,
     overrides: dict,
 ):
-    db = FakeIdentityDB()
-    _as_admin(db)
-
     response = users_client.post(
         "/api/users",
         json={
@@ -104,35 +83,25 @@ def test_create_user_rejects_a_request_it_cannot_apply(
     )
 
     assert response.status_code == 422
-    assert db.tables[User] == []
 
 
 def test_assign_membership_rejects_a_role_outside_the_ladder(users_client: TestClient):
-    workspace = _workspace()
-    user = make_user()
-    _as_admin(FakeIdentityDB(users=[user], workspaces=[workspace]))
-
     response = users_client.post(
-        f"/api/users/{user.id}/memberships",
-        json={"workspace_id": str(workspace.id), "role": "owner"},
+        f"/api/users/{uuid4()}/memberships",
+        json={"workspace_id": str(uuid4()), "role": "owner"},
     )
 
     assert response.status_code == 422
 
 
 @pytest.mark.parametrize("flag", [0, 1, "false", "true"])
-def test_an_account_flag_that_is_not_a_boolean_changes_nothing(
-    users_client: TestClient, flag: object
-):
-    user = make_user()
-    _as_admin(FakeIdentityDB(users=[user]))
-
-    response = users_client.patch(f"/api/users/{user.id}", json={"is_active": flag})
+def test_an_account_flag_that_is_not_a_boolean_is_refused(users_client: TestClient, flag: object):
+    response = users_client.patch(f"/api/users/{uuid4()}", json={"is_active": flag})
 
     assert response.status_code == 422
-    assert user.is_active is True
 
 
+@pytest.mark.core
 @pytest.mark.parametrize(
     "request_kwargs",
     [
@@ -147,18 +116,18 @@ def test_an_account_flag_that_is_not_a_boolean_changes_nothing(
         {"method": "DELETE", "url": f"/api/users/{uuid4()}/memberships/{uuid4()}"},
     ],
 )
-def test_a_non_admin_is_refused(users_client: TestClient, request_kwargs: dict):
-    app.dependency_overrides[get_db] = lambda: FakeIdentityDB()
-    app.dependency_overrides[require_auth] = lambda: synthetic_principal(["scientist"])
+def test_a_non_admin_is_refused(api_client, principal_factory, request_kwargs: dict):
+    actor = principal_factory(
+        principal_type="user", roles=["scientist"], platform_roles=["scientist"]
+    )
 
-    response = users_client.request(**request_kwargs)
+    response = api_client(principal=actor).request(**request_kwargs)
 
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "platform_admin_required"}
 
 
 def test_a_rejected_password_is_not_echoed_back(users_client: TestClient):
-    _as_admin(FakeIdentityDB())
     # Not a substring of any pydantic error type or message.
     weak = "Tr0ub4dor"
 
@@ -173,8 +142,6 @@ def test_a_rejected_password_is_not_echoed_back(users_client: TestClient):
 
 
 def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClient):
-    _as_admin(FakeIdentityDB())
-
     response = users_client.post(
         "/api/users",
         json={"email": "no-at-sign", "display_name": "New Person", "password": ADMIN_PASSWORD},
@@ -184,59 +151,7 @@ def test_a_rejected_non_secret_field_is_still_echoed_back(users_client: TestClie
     assert "no-at-sign" in response.text
 
 
-@pytest.fixture
-def two_accounts():
-    """Two users in two workspaces: with one row, a dropped `user_id` filter is invisible."""
-    alice, bob = make_user("alice@example.com"), make_user("bob@example.com")
-    lab, annex = _workspace("lab"), _workspace("annex")
-    db = FakeIdentityDB(
-        users=[alice, bob],
-        user_roles=[
-            UserRole(user_id=alice.id, role_id=ROLE_IDS["scientist"]),
-            UserRole(user_id=bob.id, role_id=ROLE_IDS["viewer"]),
-        ],
-        workspaces=[lab, annex],
-        memberships=[
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=lab.id,
-                user_id=alice.id,
-                role_id=ROLE_IDS["technician"],
-                is_active=True,
-            ),
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=lab.id,
-                user_id=bob.id,
-                role_id=ROLE_IDS["viewer"],
-                is_active=True,
-            ),
-        ],
-    )
-    return db, alice, bob, lab, annex
-
-
-def test_the_directory_keeps_each_account_to_its_own_roles_and_memberships(
-    users_client: TestClient,
-    two_accounts,
-):
-    db, alice, bob, lab, _annex = two_accounts
-    _as_admin(db)
-
-    body = users_client.get("/api/users").json()
-
-    by_email = {entry["email"]: entry for entry in body["users"]}
-    assert by_email[alice.email]["platform_roles"] == ["scientist"]
-    assert by_email[bob.email]["platform_roles"] == ["viewer"]
-    assert [m["role"] for m in by_email[alice.email]["memberships"]] == ["technician"]
-    assert [m["role"] for m in by_email[bob.email]["memberships"]] == ["viewer"]
-    assert {m["workspace_id"] for m in by_email[alice.email]["memberships"]} == {str(lab.id)}
-
-
 def test_account_management_refuses_a_cross_origin_browser_request(users_client: TestClient):
-    db = FakeIdentityDB()
-    _as_admin(db)
-
     response = users_client.post(
         "/api/users",
         json={
@@ -249,14 +164,11 @@ def test_account_management_refuses_a_cross_origin_browser_request(users_client:
 
     assert response.status_code == 403
     assert response.json()["detail"] == {"code": "untrusted_origin"}
-    assert db.tables[User] == []
 
 
-def test_account_management_allows_the_deployments_own_origin(users_client: TestClient):
-    db = FakeIdentityDB()
-    _as_admin(db)
-
-    response = users_client.get("/api/users", headers={"Origin": "http://testserver"})
+@pytest.mark.integration
+def test_account_management_allows_the_deployments_own_origin(admin_client):
+    response = admin_client.get("/api/users", headers={"Origin": "http://testserver"})
 
     assert response.status_code == 200
 
@@ -274,10 +186,7 @@ def test_account_management_allows_the_deployments_own_origin(users_client: Test
 )
 def test_no_validation_error_echoes_a_password(users_client: TestClient, body: dict):
     """A model-level validator reports `loc == ("body",)`, which field-path redaction misses."""
-    user = make_user()
-    _as_admin(FakeIdentityDB(users=[user]))
-
-    response = users_client.patch(f"/api/users/{user.id}", json=body)
+    response = users_client.patch(f"/api/users/{uuid4()}", json=body)
 
     assert response.status_code == 422
     assert "Tr0ub4dorHorse" not in response.text
@@ -299,7 +208,6 @@ def test_a_credential_under_a_neighbouring_name_is_not_echoed(
     users_client: TestClient,
     field: str,
 ):
-    _as_admin(FakeIdentityDB())
     secret = "Tr0ub4dorHorse-CORRECT"
 
     response = users_client.post(
@@ -316,17 +224,8 @@ def test_a_credential_under_a_neighbouring_name_is_not_echoed(
     assert secret not in response.text
 
 
-def _as_member(user: User) -> None:
-    """Answer as the member themselves, so /auth/me resolves their own access."""
-    app.dependency_overrides[require_auth] = lambda: Principal(
-        id=user.id,
-        display_name=user.display_name,
-        principal_type="user",
-        roles=[],
-        platform_roles=[],
-    )
-
-
+@pytest.mark.core
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("membership_active", "workspace_status"),
     [
@@ -336,80 +235,60 @@ def _as_member(user: User) -> None:
     ],
 )
 def test_an_inactive_membership_or_workspace_grants_no_access(
-    users_client: TestClient,
-    membership_active: bool,
-    workspace_status: str,
+    requires_postgres, api_client, membership_active: bool, workspace_status: str
 ):
-    workspace = _workspace()
-    workspace.status = workspace_status
-    user = make_user()
-    db = FakeIdentityDB(
-        users=[user],
-        workspaces=[workspace],
-        memberships=[
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=ROLE_IDS["scientist"],
-                is_active=membership_active,
-            )
-        ],
-    )
-    app.dependency_overrides[get_db] = lambda: db
-    _as_member(user)
+    user_id = commit_user()
+    workspace_id = commit_workspace("lab", "Lab")
+    commit_membership(user_id, workspace_id, "scientist", is_active=membership_active)
+    with SessionLocal() as db:
+        db.get_one(Workspace, workspace_id).status = workspace_status
+        db.commit()
+    headers = {"Authorization": session_authorization(user_id)}
+    client = api_client()
 
-    response = users_client.get("/api/auth/me")
+    response = client.get("/api/auth/me", headers=headers)
+    selected = client.get("/api/runs", headers={**headers, "X-Workspace-ID": str(workspace_id)})
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert response.json()["workspaces"] == []
     assert response.json()["active_workspace"] is None
-
-
-def test_a_principal_sees_only_its_own_memberships(users_client: TestClient, two_accounts):
-    db, alice, bob, lab, annex = two_accounts
-    db.tables[WorkspaceMembership].append(
-        WorkspaceMembership(
-            id=uuid4(),
-            workspace_id=annex.id,
-            user_id=alice.id,
-            role_id=ROLE_IDS["admin"],
-            is_active=True,
-        )
+    assert (selected.status_code, selected.json()["detail"]) == (
+        404,
+        {"code": "workspace_not_found"},
     )
-    app.dependency_overrides[get_db] = lambda: db
-    _as_member(bob)
 
-    response = users_client.get("/api/auth/me")
 
-    assert response.status_code == 200
+@pytest.mark.core
+@pytest.mark.integration
+def test_a_principal_sees_only_its_own_memberships(api_client, two_accounts):
+    commit_membership(two_accounts.alice, two_accounts.annex, "admin")
+
+    response = api_client().get(
+        "/api/auth/me", headers={"Authorization": session_authorization(two_accounts.bob)}
+    )
+
+    assert response.status_code == 200, response.text
     assert [entry["slug"] for entry in response.json()["workspaces"]] == ["lab"]
     assert response.json()["active_workspace"]["role"] == "viewer"
 
 
-class _Diagnostic:
-    """Stands in for psycopg's error diagnostics."""
+@pytest.mark.integration
+@pytest.mark.parametrize("violated", ["named-check", "not-null"])
+def test_an_integrity_violation_that_is_not_the_address_is_re_raised(guarded_database, violated):
+    owner = create_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE users ADD CONSTRAINT refuse_new_person "
+                "CHECK (display_name <> 'New Person')"
+                if violated == "named-check"
+                else "ALTER TABLE users ADD COLUMN required_later text NOT NULL"
+            )
+        )
+    owner.dispose()
+    before = identity_state()
 
-    def __init__(self, constraint_name):
-        self.constraint_name = constraint_name
-
-
-class _DriverError(Exception):
-    """Stands in for the driver exception SQLAlchemy wraps."""
-
-    def __init__(self, constraint_name):
-        super().__init__(constraint_name)
-        self.diag = _Diagnostic(constraint_name)
-
-
-def _integrity_error(constraint_name: str) -> IntegrityError:
-    return IntegrityError("INSERT INTO users ...", {}, _DriverError(constraint_name))
-
-
-def test_a_uniqueness_violation_on_the_address_is_a_duplicate():
-    db = FakeIdentityDB(flush_error=_integrity_error("users_email_key"))
-
-    with pytest.raises(DuplicateEmailError):
+    with SessionLocal() as db, pytest.raises(IntegrityError):
         create_user(
             db,
             email="new@example.com",
@@ -418,16 +297,4 @@ def test_a_uniqueness_violation_on_the_address_is_a_duplicate():
             platform_roles=[],
         )
 
-
-@pytest.mark.parametrize("constraint", ["user_roles_role_id_fkey", "", None])
-def test_any_other_integrity_violation_is_re_raised(constraint):
-    db = FakeIdentityDB(flush_error=_integrity_error(constraint))
-
-    with pytest.raises(IntegrityError):
-        create_user(
-            db,
-            email="new@example.com",
-            display_name="New Person",
-            password=ADMIN_PASSWORD,
-            platform_roles=[],
-        )
+    assert identity_state() == before

@@ -1,0 +1,10 @@
+# One line per test file that mocks a session or patches app internals outside an integration test;
+# scripts/check_fake_db_doubles.py enforces it. Files in fake-db-allowlist.txt are not repeated.
+# Delete the line when the file no longer does either.
+backend/tests/test_assay_ingestion.py
+backend/tests/test_bulk.py
+backend/tests/test_corpus_loader.py
+backend/tests/test_job_cancel.py
+backend/tests/test_response_foundation.py
+backend/tests/test_retained_storage_operations.py
+backend/tests/test_route_threading.py

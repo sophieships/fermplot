@@ -1,16 +1,19 @@
 """Cursors keep decoding the bytes earlier releases issued; offset pages keep their key order."""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
 from pydantic import Field, ValidationError
+from sqlalchemy import select
 
+from app.api.admission import get_scientific_db
 from app.api.endpoints import experiment_response_history
 from app.core.listing import CursorInvalid, OffsetPage, decode_cursor, encode_cursor, escape_like
-from tests.db_doubles import FakeLookupDB, FakeQuery
+from app.db.database import SessionLocal
+from app.models.domain import Run
+from tests.factories.access_requests import commit_workspace
+from tests.factories.users import commit_membership, commit_user, session_authorization
 
 ISSUED = "YXJ0aWZhY3RzOmFsbHwyMDI2LTEwLTIyVDA5OjMwOjAwLjEyMzQ1NiswMDowMHw2ZjFjMmE0ZS0wYjdkLTRjMWUtOWE1NS0zZDJmOGU3YjZjMTA"
 MOMENT = datetime(2026, 10, 22, 9, 30, 0, 123456, tzinfo=UTC)
@@ -106,10 +109,11 @@ def test_list_routes_refuse_out_of_range_offsets(
     client = api_client(
         principal=actor,
         authorization=actor,
-        db=object(),
-        scientific_db=object(),
         lifespan=False,
-        overrides={experiment_response_history._history_visibility: lambda: None},
+        overrides={
+            experiment_response_history._history_visibility: lambda: None,
+            get_scientific_db: lambda: None,
+        },
     )
     response = client.get(
         path.format(id=IDENTITY),
@@ -122,28 +126,69 @@ def test_list_routes_refuse_out_of_range_offsets(
 
 @pytest.mark.parametrize("page", [0, 21474837, 461168601842738792])
 def test_metric_history_refuses_out_of_range_pages(page, api_client, principal_factory):
-    client = api_client(principal=principal_factory("admin"), db=object(), lifespan=False)
+    client = api_client(principal=principal_factory("admin"), lifespan=False)
     response = client.get("/api/metrics/glucose/history", params={"page": page, "page_size": 100})
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", "page"]
 
 
-@pytest.mark.parametrize("offset", [0, 2147483647])
-def test_metric_listing_accepts_offset_boundaries(offset, api_client, principal_factory):
-    client = api_client(principal=principal_factory("admin"), db=FakeLookupDB(), lifespan=False)
-    response = client.get("/api/metrics", params={"offset": offset})
+@pytest.mark.integration
+@pytest.mark.parametrize(("offset", "rows"), [(0, 1), (2147483647, 0)])
+def test_metric_listing_accepts_offset_boundaries(
+    requires_postgres, offset, rows, api_client, principal_factory
+):
+    client = api_client(principal=principal_factory("admin"), lifespan=False)
+    response = client.get("/api/metrics", params={"offset": offset, "limit": 1})
 
-    assert response.status_code == 200
-    assert response.json()["offset"] == offset
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["offset"], len(body["metrics"])) == (offset, rows)
+    assert body["total"] > 1
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize("page", [1, 21474836])
-def test_metric_history_accepts_page_boundaries(page, api_client, principal_factory):
-    db = Mock()
-    db.query.side_effect = [FakeQuery(first=SimpleNamespace(id=IDENTITY)), FakeQuery()]
-    client = api_client(principal=principal_factory("admin"), db=db, lifespan=False)
+def test_metric_history_accepts_page_boundaries(
+    requires_postgres, page, api_client, principal_factory
+):
+    client = api_client(principal=principal_factory("admin"), lifespan=False)
     response = client.get("/api/metrics/glucose/history", params={"page": page, "page_size": 100})
 
-    assert response.status_code == 200
-    assert response.json() == []
+    assert (response.status_code, response.json()) == (200, [])
+
+
+@pytest.mark.core
+@pytest.mark.integration
+def test_offset_pages_cover_one_workspace_once_and_never_another(requires_postgres, api_client):
+    viewer = commit_user("viewer@example.com")
+    lab, annex = commit_workspace("lab", "Lab"), commit_workspace("annex", "Annex")
+    commit_membership(viewer, lab, "viewer")
+    with SessionLocal() as db:
+        db.add_all(
+            Run(workspace_id=workspace, name=f"Run {index}")
+            for workspace in (lab, annex)
+            for index in range(5)
+        )
+        db.commit()
+        own = {str(run_id) for run_id in db.scalars(select(Run.id).where(Run.workspace_id == lab))}
+    client = api_client()
+    headers = {"Authorization": session_authorization(viewer), "X-Workspace-ID": str(lab)}
+
+    pages = [
+        client.get("/api/runs", params={"limit": 2, "offset": offset}, headers=headers).json()
+        for offset in (0, 2, 4, 6)
+    ]
+    hidden = client.get("/api/runs", headers={**headers, "X-Workspace-ID": str(annex)})
+
+    assert [(page["total"], len(page["runs"])) for page in pages] == [
+        (5, 2),
+        (5, 2),
+        (5, 1),
+        (5, 0),
+    ]
+    assert {run["id"] for page in pages for run in page["runs"]} == own
+    assert (hidden.status_code, hidden.json()) == (
+        404,
+        {"detail": {"code": "workspace_not_found"}},
+    )

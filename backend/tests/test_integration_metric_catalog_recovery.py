@@ -64,6 +64,7 @@ def _empty_the_metric_catalog() -> None:
         db.commit()
 
 
+@pytest.mark.core
 @pytest.mark.integration
 def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     requires_postgres,
@@ -101,9 +102,14 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             assert job.error_detail["code"] == "no_columns_matched_metric_catalog"
             assert job.error_detail["rows_normalized"] == 0
             assert job.error_detail["metric_catalog_size"] == 0
+            assert job.error_message and job.error_message.endswith(
+                "The metric catalog is empty; seed it with 'python -m app.db.seeds.runner metrics'"
+            )
 
             uploaded_file = db.get_one(UploadedFile, UUID(payload["file_id"]))
             assert uploaded_file.status == "failed"
+            assert uploaded_file.upload_metadata is not None
+            assert uploaded_file.upload_metadata["ingestion_error"] == job.error_message
 
             run = db.get_one(Run, UUID(payload["run_id"]))
             assert run.status == "draft"
