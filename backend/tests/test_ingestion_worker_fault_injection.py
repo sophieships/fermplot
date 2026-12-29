@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import multiprocessing
+import multiprocessing.forkserver
+import os
 import threading
 import time
 from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -68,6 +72,29 @@ _EXPECTED_ROW_COUNT = 4
 # Renewal runs at a third of this. Short enough to watch, long enough that a stall
 # in the two-CPU VM does not expire the lease and fail the publication fence.
 _OBSERVED_LEASE_SECONDS = 9
+
+# A spawned worker spends seconds importing the app. These fork from a server that imported
+# it once and holds no thread or connection, so each is still a process of its own to kill.
+_WORKERS = multiprocessing.get_context("forkserver")
+_WORKERS.set_forkserver_preload([__name__])
+
+
+@pytest.fixture(scope="module", autouse=True)
+def reaped_worker_server():
+    """Reap the server before pytest exits; the guarded runner waits for the process group."""
+    yield
+    cast(Any, multiprocessing.forkserver)._forkserver._stop()
+
+
+def _worker_process(target, args: tuple[object, ...]) -> BaseProcess:
+    return _WORKERS.Process(target=_run_in_environment, args=(dict(os.environ), target, args))
+
+
+def _run_in_environment(environment: dict[str, str], target, args: tuple[object, ...]) -> None:
+    """Run ``target`` under this test's environment; the server keeps the one it started with."""
+    os.environ.clear()
+    os.environ.update(environment)
+    target(*args)
 
 
 def _run_worker_at_pipeline_barrier(
@@ -261,10 +288,9 @@ def _start_barrier_process(
     args: tuple[object, ...],
     *,
     expected_event: str,
-) -> tuple[multiprocessing.Process, Connection]:
-    context = multiprocessing.get_context("spawn")
-    parent, child = context.Pipe(duplex=True)
-    process = context.Process(target=target, args=(*args, child))
+) -> tuple[BaseProcess, Connection]:
+    parent, child = _WORKERS.Pipe(duplex=True)
+    process = _worker_process(target, (*args, child))
     process.start()
     child.close()
     if not parent.poll(_PROCESS_TIMEOUT_SECONDS):
@@ -277,7 +303,7 @@ def _start_barrier_process(
 
 
 def _kill_at_barrier(
-    process: multiprocessing.Process,
+    process: BaseProcess,
     control: Connection,
     database_url: str,
 ) -> None:
@@ -291,7 +317,7 @@ def _kill_at_barrier(
 
 
 def _release_at_barrier(
-    process: multiprocessing.Process,
+    process: BaseProcess,
     control: Connection,
     database_url: str,
     *,
@@ -747,15 +773,11 @@ def test_two_workers_racing_one_job_publish_exactly_once(
         csv_path,
         "two-workers",
     )
-    context = multiprocessing.get_context("spawn")
-    start = context.Event()
-    workers: list[tuple[multiprocessing.Process, Connection]] = []
+    start = _WORKERS.Event()
+    workers: list[tuple[BaseProcess, Connection]] = []
     for _ in range(2):
-        parent, child = context.Pipe(duplex=False)
-        process = context.Process(
-            target=_race_worker,
-            args=(guarded_database.database_url, start, child),
-        )
+        parent, child = _WORKERS.Pipe(duplex=False)
+        process = _worker_process(_race_worker, (guarded_database.database_url, start, child))
         process.start()
         child.close()
         workers.append((process, parent))
@@ -1190,9 +1212,7 @@ def test_a_rollback_that_fails_ends_the_worker_process_after_one_attempt(
     _, _, job_id = _enqueue_timeseries_job(
         guarded_database.database_url, csv_path, "rollback-failure"
     )
-    process = multiprocessing.get_context("spawn").Process(
-        target=_run_job_loop_whose_rollback_fails, args=(guarded_database.database_url,)
-    )
+    process = _worker_process(_run_job_loop_whose_rollback_fails, (guarded_database.database_url,))
     process.start()
     try:
         process.join(_PROCESS_TIMEOUT_SECONDS)

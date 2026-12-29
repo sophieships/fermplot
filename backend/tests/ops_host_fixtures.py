@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
 import subprocess
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -220,7 +222,8 @@ STUBS = {
     'echo "/dev/stub 0 0 $(cat "$STUB_STATE/$volume") 0% /"\n',
     "setsid": 'exec "$@"\n',
     "sleep": 'if [ "$*" = 30 ]; then echo "sleep 30" >> "$STUB_STATE/calls"; exit 0; fi\n'
-    'exec /bin/sleep "$@"\n',
+    # The polled deploys end within a second. A quarter still lets tail print the log's end.
+    "exec /bin/sleep 0.25\n",
     "ssh": "shift\n"
     'if [[ "$*" == *"detached.sh alpha-deploy-"* ]]; then\n'
     '    if [ -d "$STUB_STATE/lock-before-detached" ]; then\n'
@@ -475,10 +478,9 @@ def commit_release(
     return "sha-" + _git(repo, "rev-parse", "--short=9", "HEAD")
 
 
-@pytest.fixture
-def releases(tmp_path: Path) -> Releases:
-    """Two commits of the deploy files, the first one live on the box."""
-    host = stub_host(tmp_path)
+def build_releases(root: Path) -> Releases:
+    """Publish two commits of the deploy files and leave the first one live on the box."""
+    host = stub_host(root)
     repo = host / "mac"
     (repo / "scripts" / "ops").mkdir(parents=True)
     (repo / "docker" / "nginx").mkdir(parents=True)
@@ -506,3 +508,52 @@ def releases(tmp_path: Path) -> Releases:
     with (host / "deploy" / ".env.prod").open("a") as env_file:
         env_file.write(f"IMAGE_TAG={live}\n")
     return Releases(host=host, repo=repo, live=live, new=new)
+
+
+_SEEDS: dict[str, tuple[Releases, str]] = {}
+
+
+def _tree_digest(root: Path) -> str:
+    """Hash every path under ``root`` with its mode and bytes."""
+    digest = hashlib.sha256()
+    for path in sorted(root.rglob("*")):
+        entry = path.lstat()
+        digest.update(f"{path.relative_to(root)}\0{entry.st_mode:o}\0".encode())
+        if path.is_symlink():
+            digest.update(os.readlink(path).encode())
+        elif path.is_file():
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def _copy_releases(source: Releases, host: Path) -> Releases:
+    shutil.copytree(source.host, host, symlinks=True, dirs_exist_ok=True)
+    env_file = host / "deploy" / ".env.prod"
+    env_file.write_text(env_file.read_text().replace(str(source.host), str(host)))
+    return replace(source, host=host, repo=host / source.repo.relative_to(source.host))
+
+
+def private_releases(
+    name: str,
+    build: Callable[[Path], Releases],
+    host: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Releases:
+    """Copy the box ``build`` makes once per worker into ``host``."""
+    if name not in _SEEDS:
+        seed = build(tmp_path_factory.mktemp(f"{name}-seed"))
+        _SEEDS[name] = seed, _tree_digest(seed.host)
+    return _copy_releases(_SEEDS[name][0], host)
+
+
+def assert_seeds_unchanged() -> None:
+    """Fail when a test wrote to the shared box instead of its own copy."""
+    for name, (seed, digest) in _SEEDS.items():
+        assert _tree_digest(seed.host) == digest, f"a test changed the shared {name} box"
+
+
+@pytest.fixture
+def releases(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Releases]:
+    """Two commits of the deploy files, the first one live on the box."""
+    yield private_releases("two-releases", build_releases, tmp_path, tmp_path_factory)
+    assert_seeds_unchanged()

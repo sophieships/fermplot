@@ -11,7 +11,6 @@ from app.db.seeds.workspaces import (
 )
 from tests.analysis_plan_fixtures import (
     add_other_response,
-    refresh_effects_reference,
     refresh_effects_values,
 )
 from tests.analysis_plan_fixtures import study as study
@@ -50,9 +49,8 @@ def _post(study, body, expected=200, client=None):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", [("box-behnken", "minimize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "minimize", "F")], indirect=True)
 def test_box_behnken_decimal_grid_and_physical_witness(study):
-    refresh_effects_reference(study, "F")
     effects = _effects(study)
     axes = {
         effects["factor_ids"][name]: {"low": low, "high": high, "step": step, "half_width": "0.1"}
@@ -130,7 +128,9 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     assert _post(study, _body(current, setting=setting))["result"]["center"]["response_id"] == other
 
 
-@pytest.mark.parametrize("study", [("replicated-quadratic", "maximize")], indirect=True)
+@pytest.mark.parametrize(
+    "study", [("replicated-quadratic", "maximize", (2, 4, 4, 6, 2, 4))], indirect=True
+)
 def test_equipment_identifies_mixed_unit_sizes_for_a_filtered_limit(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     other = add_other_response(study, study.experiment_id, primary=False)
@@ -152,7 +152,6 @@ def test_equipment_identifies_mixed_unit_sizes_for_a_filtered_limit(study):
         "response_limits": [{"response_id": other, "upper": 20}],
     }
     study.write("PUT", "/analysis-plan", {"document": plan})
-    refresh_effects_values(study, [2, 4, 4, 6, 2, 4])
     study.refresh(study.run_ids, "Other response")
     effects = study.client.get(study.root + "/effects", params={"response_ids": peak}).json()
     assert [row["response_id"] for row in effects["responses"]] == [peak]
@@ -195,12 +194,11 @@ def test_partial_grid_can_neither_exclude_the_rest_nor_confirm_a_winner(study):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize", "E2")], indirect=True)
 def test_execution_block_is_required_and_selects_its_own_bounds(study):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
     document = {"schema_version": 1, "response_limits": [{"response_id": peak, "upper": 5.3}]}
     study.write("PUT", "/analysis-plan", {"document": document})
-    refresh_effects_reference(study, "E2")
     effects = _effects(study)
     assert effects["equipment"][peak]["block_required"]
     body = _body(effects, setting=_setting(effects, A=("1.95", "0"), B=("0.35", "0")))
@@ -216,11 +214,10 @@ def test_execution_block_is_required_and_selects_its_own_bounds(study):
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("study", [("raw", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("raw", "maximize", "seeded")], indirect=True)
 def test_viewer_can_only_check_a_current_visible_response_without_a_write(
     study, api_client, principal_factory
 ):
-    study.refresh(study.run_ids)
     effects = _effects(study)
     viewer = api_client(
         principal=principal_factory(
@@ -272,10 +269,15 @@ def test_viewer_can_only_check_a_current_visible_response_without_a_write(
 
 
 @pytest.mark.parametrize(
-    "study", ["raw", ("mixed", "maximize"), ("lenth", "maximize")], indirect=True
+    "study",
+    [
+        ("raw", "descriptive", "seeded"),
+        ("mixed", "maximize", "seeded"),
+        ("lenth", "maximize", "seeded"),
+    ],
+    indirect=True,
 )
 def test_unsupported_objective_categorical_or_exploratory_fit_is_unavailable(study):
-    study.refresh(study.run_ids)
     _assert_unavailable(study)
 
 
@@ -300,9 +302,8 @@ def _assert_unavailable(study):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", [("box-behnken", "minimize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "minimize", "F")], indirect=True)
 def test_subset_predicts_at_complete_confirmation_and_equipment_settings(study, scalar_fixture):
-    refresh_effects_reference(study, "F")
     _confirm(
         study,
         scalar_fixture.root,
@@ -354,7 +355,7 @@ def test_subset_predicts_at_complete_confirmation_and_equipment_settings(study, 
     assert grid["pointwise"]["center"]["estimate"] == pytest.approx(predicted["estimate"])
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
 def test_subset_prediction_and_equipment_have_distinct_dependencies(study):
     other = add_other_response(study, study.experiment_id, primary=False)
     ids = _effects(study)["factor_ids"]
@@ -372,7 +373,6 @@ def test_subset_prediction_and_equipment_have_distinct_dependencies(study):
             "reason": "Check curvature in A and C",
         },
     )
-    refresh_effects_reference(study, "F")
     before = _effects(study)
     point = {"A": "1.95", "B": "0.35", "C": "3.75"}
     prediction = _prediction(study, before, point)

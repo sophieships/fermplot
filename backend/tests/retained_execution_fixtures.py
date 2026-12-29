@@ -3,8 +3,10 @@
 import hashlib
 import json
 import math
+import shutil
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -40,6 +42,7 @@ from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
 from app.workers.job_queue import claim
 from app.workers.response_control import RESPONSE_KIND
+from tests import database_snapshots
 from tests.scientific_read_fixtures import (
     curated_measurement,
     establish_scientific_read_fixture,
@@ -279,15 +282,12 @@ def shifted_column(
     ).one()
 
 
-@pytest.fixture
-def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
-    """Yield a retained run; the parameter is an hours offset for timestamped readings or ``"source_relative"`` for an elapsed-time-only source."""
-    param = getattr(request, "param", None)
-    frame = "source_relative" if param == "source_relative" else "absolute_utc"
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    engine = create_utc_engine(guarded_database.database_url)
-    actor = Principal(
+# A database source that starts a test from a prepared scalar fixture leaves it here.
+RESTORED_SCALAR = pytest.StashKey[database_snapshots.Snapshot]()
+
+
+def scalar_actor() -> Principal:
+    return Principal(
         id=DEVELOPER_USER_ID,
         display_name="Synthetic retained computation tester",
         principal_type="user",
@@ -296,6 +296,17 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
             id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
         ),
     )
+
+
+def scalar_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+
+
+def build_scalar_fixture(engine, root: Path, param=None) -> SimpleNamespace:
+    """Seed one retained run and the reviewed plan that approves its metric."""
+    frame = "source_relative" if param == "source_relative" else "absolute_utc"
+    actor = scalar_actor()
     with Session(engine) as db:
         seed_development(db)
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
@@ -307,7 +318,7 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
             name="Synthetic retained fixture",
             hours_offset=None if frame == "source_relative" else param,
         )
-        path = attach_retained_source(db, run, tmp_path, coordinate_frame=frame)
+        path = attach_retained_source(db, run, root, coordinate_frame=frame)
         db.commit()
         plan = PilotCataloguePlan.model_validate_json(
             json.dumps(
@@ -338,17 +349,42 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
                 "output": {"unit_id": metric.default_unit_id},
             }
         )
-        fixture = SimpleNamespace(
+        return SimpleNamespace(
             engine=engine,
             actor=actor,
             run_id=run.id,
             spec=spec,
             plan=plan,
-            root=tmp_path,
+            root=root,
             source_path=path,
         )
+
+
+def restored_scalar(snapshot: database_snapshots.Snapshot, engine, root: Path) -> SimpleNamespace:
+    shutil.copytree(snapshot.files, root, dirs_exist_ok=True)
+    built = snapshot.state.scalar
+    return SimpleNamespace(
+        engine=engine,
+        actor=scalar_actor(),
+        run_id=built.run_id,
+        spec=built.spec.model_copy(deep=True),
+        plan=built.plan.model_copy(deep=True),
+        root=root,
+        source_path=root / built.source_path.relative_to(built.root),
+    )
+
+
+@pytest.fixture
+def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
+    """Yield a retained run; the parameter is an hours offset for timestamped readings or ``"source_relative"`` for an elapsed-time-only source."""
+    scalar_environment(monkeypatch)
+    engine = create_utc_engine(guarded_database.database_url)
+    snapshot = request.node.stash.get(RESTORED_SCALAR, None)
     try:
-        yield fixture
+        if snapshot is not None:
+            yield restored_scalar(snapshot, engine, tmp_path)
+        else:
+            yield build_scalar_fixture(engine, tmp_path, getattr(request, "param", None))
     finally:
         engine.dispose()
 

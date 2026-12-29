@@ -12,7 +12,7 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.services.effects.fit.predictions import EffectsPredictor
-from tests.analysis_plan_fixtures import add_other_response, refresh_effects_reference
+from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
 from tests.response_fixtures import _versions
@@ -48,9 +48,8 @@ def _prediction(study, effects, values, **query):
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", ["c12"], indirect=True)
+@pytest.mark.parametrize("study", [("c12", "descriptive", "C12")], indirect=True)
 def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
-    refresh_effects_reference(study, "C12")
     effects = _effects(study)
     midpoint = dict(zip("ABCDEF", ("32", "6.7", "0.4", "2.7", "1.3", "2.3"), strict=True))
     prediction = _prediction(study, effects, midpoint)["prediction"]
@@ -75,7 +74,7 @@ def test_c12_midpoint_and_all_high_corner_are_supported_but_untested(study):
         assert item["support"]["message"] == "Within tested ranges. Combination untested."
 
 
-@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize", "F")], indirect=True)
 @pytest.mark.parametrize("constrain", [False, True])
 def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, constrain):
     peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
@@ -93,7 +92,6 @@ def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, co
         },
     )
     assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "F")
     effects = _effects(study)
     result = _prediction(study, effects, {"A": "3.25", "B": "2.15", "C": "6.15"})
 
@@ -117,7 +115,7 @@ def test_f_corner_reports_hidden_extrapolation_and_its_own_range_limit(study, co
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize", "E2")], indirect=True)
 @pytest.mark.parametrize("limited", [False, True])
 def test_e2_named_block_changes_the_estimate_and_leverage(study, limited):
     if limited:
@@ -128,7 +126,6 @@ def test_e2_named_block_changes_the_estimate_and_leverage(study, limited):
             {**EMPTY, "response_limits": [{"response_id": peak, "upper": 5.3}]},
         )
         assert saved.status_code == 200, saved.text
-    refresh_effects_reference(study, "E2")
     effects = _effects(study)
     center = {"A": "1.95", "B": "0.35"}
 
@@ -159,11 +156,10 @@ def test_e2_named_block_changes_the_estimate_and_leverage(study, limited):
     assert grid["estimates"][cell] == pytest.approx(average["prediction"]["estimate"])
 
 
-@pytest.mark.parametrize("study", ["mixed"], indirect=True)
+@pytest.mark.parametrize("study", [("mixed", "descriptive", "seeded")], indirect=True)
 def test_prediction_read_is_private_and_checks_the_named_setting(
     study, api_client, principal_factory
 ):
-    study.refresh(study.run_ids)
     effects = _effects(study)
     response_id = effects["responses"][0]["response_id"]
     path = study.root + "/effects/prediction"
@@ -216,10 +212,9 @@ def test_prediction_read_is_private_and_checks_the_named_setting(
         assert hidden.headers["Cache-Control"] == "private, no-store"
 
 
-@pytest.mark.parametrize("study", ["mixed"], indirect=True)
+@pytest.mark.parametrize("study", [("mixed", "descriptive", "seeded")], indirect=True)
 @pytest.mark.parametrize("field", ["prediction", "leverage"])
 def test_named_prediction_refuses_nonfinite_output(study, monkeypatch, field):
-    study.refresh(study.run_ids)
     effects = _effects(study)
     predict = EffectsPredictor.predict
 
@@ -244,17 +239,15 @@ def test_named_prediction_refuses_nonfinite_output(study, monkeypatch, field):
 
 
 @pytest.mark.parametrize(
-    ("study", "refresh", "reason"),
+    ("study", "reason"),
     [
-        ("raw", False, "responses_not_current"),
-        ("lenth", True, "exploratory_screening"),
-        ("quadratic-saturated", True, "no_residual_degrees_of_freedom"),
+        ("raw", "responses_not_current"),
+        (("lenth", "descriptive", "seeded"), "exploratory_screening"),
+        (("quadratic-saturated", "descriptive", "seeded"), "no_residual_degrees_of_freedom"),
     ],
     indirect=["study"],
 )
-def test_unavailable_prediction_reports_the_effects_reason(study, refresh, reason):
-    if refresh:
-        study.refresh(study.run_ids)
+def test_unavailable_prediction_reports_the_effects_reason(study, reason):
     if reason == "no_residual_degrees_of_freedom":
         saved = _revise(
             study.client, study.experiment_id, {**EMPTY, "effects_model": "full_quadratic"}
