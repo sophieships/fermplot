@@ -9,6 +9,7 @@ from sqlalchemy import event, select, text
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
+from app.db.engines import create_utc_engine
 from app.db.test_database import copy_test_database, drop_disposable_databases
 from app.models.domain import MeasurementType, PilotCatalogueRegistration, Unit
 from app.services import retained_catalogue
@@ -203,15 +204,19 @@ def test_a_rolled_back_edit_is_not_served_when_its_epoch_number_is_reused(
         assert "committed" in {unit.name for unit in units.values()}
 
 
-def test_restored_rows_are_read_again_under_the_same_epoch_number(scalar_fixture, registration_id):
+def test_restored_rows_are_read_again_under_the_same_epoch_number(
+    scalar_fixture, registration_id, guarded_database
+):
     engine = scalar_fixture.engine
     before = json.loads(_load(engine, registration_id)[0])
-    with engine.begin() as connection:
+    owner = create_utc_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
         connection.execute(text("UPDATE units SET name = 'restored' WHERE symbol = 'U/mL'"))
         # A restore writes the epoch without the guard that only lets it advance.
         connection.execute(text("ALTER TABLE scientific_catalog_epoch DISABLE TRIGGER USER"))
         connection.execute(text("UPDATE scientific_catalog_epoch SET revision = revision - 1"))
         connection.execute(text("ALTER TABLE scientific_catalog_epoch ENABLE TRIGGER USER"))
+    owner.dispose()
 
     after = json.loads(_load(engine, registration_id)[0])
 
