@@ -152,8 +152,28 @@ REQUIRED_EDIT = {**OPTIONAL_EDIT, "required": ["note", "reason"]}
                 _json_body({"anyOf": [REASON, {"type": "null"}]}, required=False),
                 Edit=REQUIRED_EDIT,
             ),
-            ["body.reason"],
+            ["body.Edit.reason"],
             id="field-of-an-optional-body",
+        ),
+        pytest.param(
+            _document(_json_body(REASON), Edit=OPTIONAL_EDIT),
+            _document(_json_body({**REASON, "required": ["reason"]}), Edit=OPTIONAL_EDIT),
+            ["body.reason"],
+            id="required-beside-a-reference",
+        ),
+        pytest.param(
+            _document(_json_body({"allOf": [REASON]}), Edit=OPTIONAL_EDIT),
+            _document(
+                _json_body({"allOf": [REASON, {"required": ["reason"]}]}), Edit=OPTIONAL_EDIT
+            ),
+            ["body.reason"],
+            id="all-of-part",
+        ),
+        pytest.param(
+            _document(_json_body(REASON), Edit={**OPTIONAL_EDIT, "allOf": [REASON]}),
+            _document(_json_body(REASON), Edit={**REQUIRED_EDIT, "allOf": [REASON]}),
+            ["body.reason"],
+            id="recursive-schema",
         ),
         pytest.param(
             _document(_json_body(REASON), Edit=REQUIRED_EDIT),
@@ -171,6 +191,38 @@ def test_newly_required_request_inputs_of_an_existing_operation_are_found(before
     assert bool(
         ci_sensitive.sensitive_reasons([golden], lambda _: (json.dumps(before), json.dumps(after)))
     ) == bool(added)
+
+
+@pytest.mark.parametrize(
+    ("schema", "field", "operations"),
+    [
+        (
+            "CompleteExperiment",
+            "reason",
+            [("post", "/api/experiments/{experiment_id}/transitions")],
+        ),
+        (
+            "ResponsesQuery-Input",
+            "run_ids",
+            [("post", "/api/scientific-queries"), ("post", "/api/scientific-queries/estimate")],
+        ),
+    ],
+)
+def test_a_field_newly_required_by_one_union_variant_takes_the_full_lanes(
+    schema, field, operations
+):
+    golden = ci_changed.GOLDEN_OPENAPI
+    before = (ci_changed.REPO_ROOT / golden).read_text()
+    after = json.loads(before)
+    variant = after["components"]["schemas"][schema]
+    assert field in variant["properties"]
+    assert field not in variant["required"]
+    variant["required"].append(field)
+
+    changes = ci_sensitive.newly_required_inputs(json.loads(before), after)
+
+    assert changes == {operation: [f"body.{schema}.{field}"] for operation in operations}
+    assert ci_sensitive.sensitive_reasons([golden], lambda _: (before, json.dumps(after)))
 
 
 def test_new_operations_and_a_new_golden_stay_bounded():
