@@ -14,9 +14,12 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 from backend_import_graph import module_name, source_closure
+from ci_job_inputs import selects_browser_journey, selects_tooling
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LANE_NAMES = ("backend", "frontend", "docstyle", "synth", "support_proof")
+LANE_NAMES = (
+    "backend", "frontend", "docstyle", "synth", "support_proof", "tooling", "tooling_tree",
+)
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
 OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
@@ -33,6 +36,7 @@ GATE_DEFINITION = (
     "scripts/frontend_import_graph.py",
     "scripts/test_sets.py",
     "scripts/ci_gate.py",
+    "scripts/ci_job_inputs.py",
     "scripts/ci_sensitive.py",
 )
 RELEASE_SCRIPTS = {
@@ -193,6 +197,8 @@ class LaneSelection:
     docstyle: bool = False
     synth: bool = False
     support_proof: bool = False
+    tooling: bool = False
+    tooling_tree: bool = False
     docs_prose: bool = False
 
     @classmethod
@@ -204,6 +210,8 @@ class LaneSelection:
             docstyle=True,
             synth=True,
             support_proof=True,
+            tooling=True,
+            tooling_tree=True,
             docs_prose=True,
         )
 
@@ -216,6 +224,12 @@ class LaneSelection:
         """Render GitHub output-file assignments."""
         return "\n".join(f"{name}={str(getattr(self, name)).lower()}" for name in LANE_NAMES)
 
+    def tooling_targets(self) -> list[str]:
+        """Return the one Make target that covers the selected tooling tests, if any."""
+        if self.tooling:
+            return ["test-tooling"]
+        return ["test-tooling-tree"] if self.tooling_tree else []
+
     def make_targets(self) -> str:
         """Render canonical Make targets in full-gate order, without the Lean support proof."""
         targets: list[str] = []
@@ -223,6 +237,7 @@ class LaneSelection:
             targets.append("ci-doc-style")
         if self.backend:
             targets.extend(("ci-backend-unit", "ci-compose"))
+        targets.extend(self.tooling_targets())
         if self.synth:
             targets.append("test-synth")
         if self.docstyle:
@@ -260,6 +275,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("synth")
         if path.startswith("scripts/") and repo_path.suffix == ".py":
             lanes.enable("backend", "docstyle")
+        if selects_tooling(path):
+            lanes.enable("tooling")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path.startswith(BACKEND_SCRIPTS) or path.startswith(
@@ -300,6 +317,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         else:
             unknown.append(path)
 
+    lanes.tooling_tree = lanes.backend
     return (LaneSelection.all(), unknown) if unknown else (lanes, [])
 
 
@@ -502,6 +520,8 @@ def main() -> int:
         check_api = not args.github or os.environ.get("EVENT_NAME") == "pull_request"
         golden_changed = check_api and (paths is None or GOLDEN_OPENAPI in paths)
         print(f"golden_openapi={str(golden_changed).lower()}")
+        browser = paths is None or selects_browser_journey(paths)
+        print(f"browser_journey={str(browser).lower()}")
     else:
         print(lanes.make_targets())
         if lanes.support_proof:
