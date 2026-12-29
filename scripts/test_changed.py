@@ -223,13 +223,15 @@ def gate_plan(
     changed_backend, changed_frontend = changed_test_files(paths)
     backend_paths = [p for p in paths if p.startswith("backend/") and not is_inert(p)]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
-    selected = sorted({*selected, *script_tests(paths)})
+    tooling = set(tooling_backend_tests())
+    selected = sorted({*selected, *script_tests(paths)} - tooling)
     contracts = unmapped_contracts(paths)
     if fail_open or contracts:
         notes.append(
             "backend or contract change the import graph cannot classify: integration stays bounded"
         )
-    if len(selected) > BACKEND_SELECTION_CAP:
+    over_cap = len(selected) > BACKEND_SELECTION_CAP
+    if over_cap:
         notes.append(
             f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: "
             "integration runs the core set and the tests selected by rule"
@@ -260,8 +262,9 @@ def gate_plan(
         *conformance,
         *changed_backend,
         *rule_tests,
-    }.difference(tooling_backend_tests()))
-    if backend_paths or contracts:
+    } - tooling)
+    # An over-cap script selection has dropped unit tests too, so it also runs the whole suite.
+    if backend_paths or contracts or over_cap:
         lanes.append("ci-backend-unit")
         if any(test.startswith(SYNTH_TESTS) for test in selected):
             lanes.append("test-unit")
@@ -310,6 +313,8 @@ def gate(
         env["CI_PR_DIFF"] = diff_args
     if reasons:
         lanes, _ = classify_paths(paths)
+        # Hosted full mode runs every tooling test whatever the diff selects.
+        lanes.enable("tooling")
         targets = list(dict.fromkeys([*PR_CHECKS, *lanes.make_targets().split()]))
         if GOLDEN_OPENAPI in paths:
             targets.append("check-changed-api")

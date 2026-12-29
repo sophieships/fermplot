@@ -864,6 +864,8 @@ jobs:
 
       - name: Fail if any matrix job did not succeed
         uses: ./.github/actions/check-matrix-jobs
+        with:
+          needs: ${{ toJSON(needs) }}
 
       - name: Download the integration splits
         if: always() && needs.backend-integration.result != 'skipped'
