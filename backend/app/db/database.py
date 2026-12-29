@@ -74,9 +74,10 @@ def scientific_read_session(
     bind: Engine | Connection,
     *,
     operation: str = "scientific_read",
-    timeout_ms: int = SCIENTIFIC_READ_TIMEOUT_MS,
+    timeout_ms: int | None = None,
 ) -> Generator[Session]:
     """Build a complete scientific response in one short, read-only snapshot."""
+    effective_timeout_ms = SCIENTIFIC_READ_TIMEOUT_MS if timeout_ms is None else timeout_ms
     started = monotonic()
     checked_out = None
     phase = "checkout"
@@ -91,7 +92,7 @@ def scientific_read_session(
             with Session(bind=connection, autoflush=False) as db:
                 with transaction_budget(
                     db.connection(),
-                    timeout_ms=timeout_ms,
+                    timeout_ms=effective_timeout_ms,
                     statement_timeout_ms=SCIENTIFIC_STATEMENT_TIMEOUT_MS,
                     lock_timeout_ms=SCIENTIFIC_LOCK_TIMEOUT_MS,
                 ):
