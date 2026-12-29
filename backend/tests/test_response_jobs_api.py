@@ -398,10 +398,8 @@ def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(
         assert not any(
             f"from {table}" in lowered or f"join {table}" in lowered
             for table in (
-                "measurements",
+                "measurement_channels",
                 "assay_results",
-                "measurements_raw",
-                "measurements_normalized",
                 "scientific_manifest_chunks",
             )
         )
@@ -748,9 +746,7 @@ def test_response_discovery_metadata_pages_omit_large_blobs_and_refuse_bytes_bef
         assert not any(
             f"from {table}" in lowered or f"join {table}" in lowered
             for table in (
-                "measurements",
-                "measurements_raw",
-                "measurements_normalized",
+                "measurement_channels",
                 "assay_results",
                 "analysis_results",
                 "scientific_input_manifests",

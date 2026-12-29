@@ -1,343 +1,91 @@
-"""Integration coverage for the locked measurement quality vocabulary."""
+"""Integration coverage for the locked measurement quality and validation-flag vocabulary."""
 
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.models.domain import MeasurementType
+from tests.upload_fixtures import ingested_channel_source, measurement_channel
 
 pytestmark = pytest.mark.integration
-LEGACY_QUARANTINE_ID = "00000000-0000-4000-8000-000000000099"
+LEGACY_QUARANTINE_ID = UUID("00000000-0000-4000-8000-000000000099")
 
 
-def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
-    measurement_type_id = conn.execute(
-        text("SELECT id FROM measurement_types ORDER BY code LIMIT 1")
-    ).scalar_one()
-
-    experiment_id = str(uuid4())
-    run_id = str(uuid4())
-    data_source_id = str(uuid4())
-    job_id = str(uuid4())
-    raw_measurement_id = str(uuid4())
-
-    conn.execute(
-        text(
-            """
-            INSERT INTO experiments (id, workspace_id, name)
-            VALUES (:id, :workspace_id, :name)
-            """
-        ),
-        {
-            "id": experiment_id,
-            "workspace_id": LEGACY_QUARANTINE_ID,
-            "name": "quality contract test",
-        },
-    )
-    conn.execute(
-        text(
-            """
-            INSERT INTO runs (id, workspace_id, experiment_id, name)
-            VALUES (:id, :workspace_id, :experiment_id, :name)
-            """
-        ),
-        {
-            "id": run_id,
-            "workspace_id": LEGACY_QUARANTINE_ID,
-            "experiment_id": experiment_id,
-            "name": "run-quality",
-        },
-    )
-    conn.execute(
-        text(
-            """
-            INSERT INTO data_sources (
-                id, workspace_id, run_id, source_type, source_name, checksum
+def test_channel_quality_codes_accept_valid_and_reject_out_of_range(guarded_database):
+    engine = sa.create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            metric = MeasurementType(
+                id=uuid4(), code=f"qual-{uuid4().hex[:8]}", name="Quality test"
             )
-            VALUES (
-                :id, :workspace_id, :run_id, :source_type, :source_name, :checksum
-            )
-            """
-        ),
-        {
-            "id": data_source_id,
-            "workspace_id": LEGACY_QUARANTINE_ID,
-            "run_id": run_id,
-            "source_type": "csv_upload",
-            "source_name": "quality.csv",
-            "checksum": uuid4().hex,
-        },
-    )
-    conn.execute(
-        text(
-            """
-            INSERT INTO ingestion_jobs (id, data_source_id, status, completed_at)
-            VALUES (:id, :data_source_id, :status, CURRENT_TIMESTAMP)
-            """
-        ),
-        {"id": job_id, "data_source_id": data_source_id, "status": "completed"},
-    )
-    conn.execute(
-        text(
-            """
-            INSERT INTO measurements_raw (
-                id,
-                job_id,
-                data_source_id,
-                row_index,
-                column_name,
-                value_raw,
-                time_hours,
-                value_numeric
-            )
-            VALUES (
-                :id,
-                :job_id,
-                :data_source_id,
-                :row_index,
-                :column_name,
-                :value_raw,
-                :time_hours,
-                :value_numeric
-            )
-            """
-        ),
-        {
-            "id": raw_measurement_id,
-            "job_id": job_id,
-            "data_source_id": data_source_id,
-            "row_index": 0,
-            "column_name": "DO (%)",
-            "value_raw": "100.0",
-            "time_hours": 0.0,
-            "value_numeric": 100.0,
-        },
-    )
+            db.add(metric)
+            db.flush()
+            for quality in (None, [0, 1, 2], [1, 1, 1], [2, 2, 2]):
+                lineage = ingested_channel_source(db, LEGACY_QUARANTINE_ID)
+                db.add(measurement_channel(lineage, metric.id, quality=quality))
+            db.commit()
 
-    return {
-        "measurement_type_id": str(measurement_type_id),
-        "data_source_id": data_source_id,
-        "run_id": run_id,
-        "workspace_id": LEGACY_QUARANTINE_ID,
-        "job_id": job_id,
-        "raw_measurement_id": raw_measurement_id,
-    }
+            for invalid_quality in ([0, 0, 0], [0, 3, 0]):
+                lineage = ingested_channel_source(db, LEGACY_QUARANTINE_ID)
+                db.commit()
+                db.add(measurement_channel(lineage, metric.id, quality=invalid_quality))
+                with pytest.raises(IntegrityError) as exc_info:
+                    db.flush()
+                diag = getattr(exc_info.value.orig, "diag", None)
+                assert getattr(diag, "constraint_name", None) == "chk_measurement_channels_quality"
+                db.rollback()
+    finally:
+        engine.dispose()
 
 
-def _insert_normalized_measurement(
-    conn: sa.Connection,
-    deps: dict[str, str],
-    quality: str,
-    validation_flags=None,
-) -> str:
-    normalized_measurement_id = str(uuid4())
-    conn.execute(
-        text(
-            """
-            INSERT INTO measurements_normalized (
-                id,
-                raw_measurement_id,
-                job_id,
-                data_source_id,
-                measurement_type_id,
-                time_hours,
-                value_numeric,
-                quality,
-                validation_flags
-            )
-            VALUES (
-                :id,
-                :raw_measurement_id,
-                :job_id,
-                :data_source_id,
-                :measurement_type_id,
-                :time_hours,
-                :value_numeric,
-                :quality,
-                CAST(:validation_flags AS jsonb)
-            )
-            """
-        ),
-        {
-            "id": normalized_measurement_id,
-            "raw_measurement_id": deps["raw_measurement_id"],
-            "job_id": deps["job_id"],
-            "data_source_id": deps["data_source_id"],
-            "measurement_type_id": deps["measurement_type_id"],
-            "time_hours": 0.0,
-            "value_numeric": 100.0,
-            "quality": quality,
-            "validation_flags": (
-                json.dumps(validation_flags) if validation_flags is not None else None
-            ),
-        },
-    )
-
-    return normalized_measurement_id
-
-
-def _insert_measurement(
-    conn: sa.Connection,
-    deps: dict[str, str],
-    quality: str,
-    normalized_measurement_id: str | None = None,
-) -> str:
-    measurement_id = str(uuid4())
-    conn.execute(
-        text(
-            """
-            INSERT INTO measurements (
-                id,
-                workspace_id,
-                run_id,
-                measurement_type_id,
-                time_hours,
-                value_numeric,
-                quality,
-                normalized_measurement_id
-            )
-            VALUES (
-                :id,
-                :workspace_id,
-                :run_id,
-                :measurement_type_id,
-                :time_hours,
-                :value_numeric,
-                :quality,
-                :normalized_measurement_id
-            )
-            """
-        ),
-        {
-            "id": measurement_id,
-            "workspace_id": deps["workspace_id"],
-            "run_id": deps["run_id"],
-            "measurement_type_id": deps["measurement_type_id"],
-            "time_hours": 0.0,
-            "value_numeric": 100.0,
-            "quality": quality,
-            "normalized_measurement_id": normalized_measurement_id,
-        },
-    )
-
-    return measurement_id
-
-
-def test_quality_constraints_accept_valid_values(guarded_database):
-    database_url = guarded_database.migration_database_url
-    engine = sa.create_engine(database_url)
-
-    with engine.begin() as conn:
-        for quality in ("good", "suspect", "bad"):
-            deps = _seed_measurement_dependencies(conn)
-            norm_id = _insert_normalized_measurement(
-                conn,
-                deps,
-                quality,
-            )
-            _insert_measurement(
-                conn,
-                deps,
-                quality,
-                norm_id,
-            )
-
-    with engine.connect() as conn:
-        norm_count = conn.execute(text("SELECT count(*) FROM measurements_normalized")).scalar_one()
-        meas_count = conn.execute(text("SELECT count(*) FROM measurements")).scalar_one()
-
-    assert norm_count == 3
-    assert meas_count == 3
-    engine.dispose()
-
-
-def test_quality_constraints_reject_invalid_values(guarded_database):
-    database_url = guarded_database.migration_database_url
-    engine = sa.create_engine(database_url)
-
-    with engine.begin() as conn:
-        deps = _seed_measurement_dependencies(conn)
-        invalid_norm_deps = _seed_measurement_dependencies(conn)
-        normalized_measurement_id = _insert_normalized_measurement(conn, deps, "good")
-
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            _insert_normalized_measurement(conn, invalid_norm_deps, "questionable")
-
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            _insert_measurement(conn, deps, "questionable", normalized_measurement_id)
-
-    engine.dispose()
-
-
-def test_validation_flags_constraints_accept_null_and_empty_array(guarded_database):
-    database_url = guarded_database.migration_database_url
-    engine = sa.create_engine(database_url)
-
-    with engine.begin() as conn:
-        empty_flags_deps = _seed_measurement_dependencies(conn)
-        null_flags_deps = _seed_measurement_dependencies(conn)
-        empty_flags_id = _insert_normalized_measurement(conn, empty_flags_deps, "good", [])
-        null_flags_id = _insert_normalized_measurement(conn, null_flags_deps, "good", None)
-
-    with engine.connect() as conn:
-        empty_flags = conn.execute(
-            text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
-            {"id": empty_flags_id},
-        ).scalar_one()
-        null_flags = conn.execute(
-            text("SELECT validation_flags FROM measurements_normalized WHERE id = :id"),
-            {"id": null_flags_id},
-        ).scalar_one()
-
-    assert empty_flags == []
-    assert null_flags is None
-    engine.dispose()
-
-
-def test_validation_flags_constraints_reject_invalid_shape(guarded_database):
-    database_url = guarded_database.migration_database_url
-    engine = sa.create_engine(database_url)
-
-    with engine.begin() as conn:
-        deps = _seed_measurement_dependencies(conn)
-
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            _insert_normalized_measurement(
-                conn,
-                deps,
-                "suspect",
-                [
-                    {
-                        "rule": "above_range",
-                        "severity": "warning",
-                        "message": "Bad severity",
-                        "params": {},
-                    }
-                ],
-            )
-
-    engine.dispose()
-
-
-def test_validation_flags_reject_legacy_rule_dicts(guarded_database):
-    database_url = guarded_database.migration_database_url
-    engine = sa.create_engine(database_url)
-
-    with engine.begin() as conn:
-        deps = _seed_measurement_dependencies(conn)
-
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            _insert_normalized_measurement(
-                conn,
-                deps,
-                "suspect",
-                {"above_range": {"value": 100.0, "max": 50.0}},
-            )
-
-    engine.dispose()
+def test_validation_flags_function_enforces_flag_shape(guarded_database):
+    engine = sa.create_engine(guarded_database.migration_database_url)
+    try:
+        with engine.connect() as conn:
+            assert conn.execute(
+                text("SELECT fermplot_validation_flags_are_valid(NULL)")
+            ).scalar_one()
+            assert conn.execute(
+                text("SELECT fermplot_validation_flags_are_valid('[]'::jsonb)")
+            ).scalar_one()
+            assert conn.execute(
+                text("SELECT fermplot_validation_flags_are_valid(CAST(:flags AS jsonb))"),
+                {
+                    "flags": json.dumps(
+                        [
+                            {
+                                "rule": "above_range",
+                                "severity": "warn",
+                                "message": "Above range",
+                                "params": {},
+                            }
+                        ]
+                    )
+                },
+            ).scalar_one()
+            assert not conn.execute(
+                text("SELECT fermplot_validation_flags_are_valid(CAST(:flags AS jsonb))"),
+                {
+                    "flags": json.dumps(
+                        [
+                            {
+                                "rule": "above_range",
+                                "severity": "warning",
+                                "message": "Bad severity",
+                                "params": {},
+                            }
+                        ]
+                    )
+                },
+            ).scalar_one()
+            assert not conn.execute(
+                text("SELECT fermplot_validation_flags_are_valid(CAST(:flags AS jsonb))"),
+                {"flags": json.dumps({"above_range": {"value": 100.0, "max": 50.0}})},
+            ).scalar_one()
+    finally:
+        engine.dispose()

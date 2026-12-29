@@ -17,8 +17,13 @@ tests.
   and axial points to `±α` per Myers, Montgomery, and Anderson-Cook (*Response Surface
   Methodology*, 3rd ed., Ch. 7); hierarchy and aliasing follow Montgomery (*Design and
   Analysis of Experiments*, 8th ed., Ch. 6 & 8).
-- **Rank, QR preconditioning, and refinement:** column scaling follows Belsley, Kuh, and
-  Welsch (1980; [Wicklin][wicklin]); numerical rank and right-preconditioned QR follow
+- **Rank, conditioning, QR preconditioning, and refinement:** nonzero design columns are
+  scaled to unit Euclidean norm before SVD or QR conditioning per Belsley, Kuh, and
+  Welsch (*Regression Diagnostics*, 1980, Ch. 3; [Wicklin][wicklin]). The design planner
+  gates prospective scores at column-normalized condition number `κ ≤ 100` on the retained
+  rank to bound collinearity-driven variance inflation rather than binary64 floating-point
+  rounding, then transforms weights, variances, and estimability back to original design
+  coordinates. Numerical rank and right-preconditioned QR follow
   [Golub and Van Loan (4th ed., Ch. 5)][golub] with iterative residual refinement
   ([Björck, 1967][bjorck]).
 - **Exact checks and numerical bounds:** exact tie, contact, and normal-equation checks

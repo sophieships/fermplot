@@ -14,19 +14,17 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.app_role import ensure_app_role
-from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
     AssayResult,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     ProcessPhase,
+    ValueCondition,
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import IngestionPipeline, NormalizedPoint
 from tests.migration_fixtures import _insert, _psycopg_url, _seed_workspace_graph
 
 pytestmark = pytest.mark.core
@@ -46,92 +44,32 @@ def _reject(
     assert exc_info.value.orig.sqlstate == sqlstate
 
 
-_NORMALIZED_INSERT = """
-    INSERT INTO measurements_normalized (
-        id, raw_measurement_id, job_id, data_source_id,
-        measurement_type_id, metric_mapping_id, time_hours, value_condition
-    )
-    VALUES (
-        :id, :raw_id, :job_id, :source_id,
-        :measurement_type_id, :mapping_id, :time_hours, 'blank'
-    )
-"""
-
-
-def _reject_copy_batch(engine: Engine, rows: list, *, sqlstate: str) -> None:
-    model = type(rows[0])
-    table = model.__tablename__
-    row_ids = [row.id for row in rows]
-    with Session(engine) as session:
-        with pytest.raises(psycopg.Error) as exc_info:
-            insert_models_in_batches(session, rows)
-        assert exc_info.value.sqlstate == sqlstate, (
-            f"the {table} COPY batch failed with {exc_info.value.sqlstate}, "
-            f"not the expected lineage rejection {sqlstate}"
-        )
-        # Read on a second connection before the rollback: only a committed row is
-        # visible there, so this is what proves insert_models_in_batches commits no
-        # batch of its own.
-        with engine.connect() as observer:
-            committed = (
-                observer.execute(select(model.id).where(model.id.in_(row_ids))).scalars().all()
-            )
-        assert committed == [], (
-            f"a {table} COPY batch holding one cross-lineage row committed "
-            f"{len(committed)} of its {len(rows)} rows"
-        )
-        session.rollback()
-
-
-def _generation_rows(ids, *, job, source, workspace, run, count, curated_job=None, segment=None):
-    lineage = (
-        {}
-        if segment is None
-        else {
-            "acquisition_id": segment.acquisition_id,
-            "acquisition_source_segment_id": segment.id,
-        }
-    )
-    raw = [
-        MeasurementRaw(
-            id=uuid4(),
+def _normalized_points(ids, *, job, source, count, segment):
+    return [
+        NormalizedPoint(
             job_id=job,
             data_source_id=source,
+            acquisition_id=segment.acquisition_id,
+            acquisition_source_segment_id=segment.id,
             row_index=i + 1,
             column_name="value",
-            value_numeric=i,
-            **lineage,
+            measurement_type_id=ids["measurement_type"],
+            measurement_type_version=1,
+            metric_mapping_id=None,
+            time_hours=float(i),
+            ts_utc=None,
+            time_source="export",
+            timezone=None,
+            unit_id=None,
+            unit_resolution="resolved",
+            original_unit_id=None,
+            value_numeric=float(i),
+            original_value=float(i),
+            value_condition=ValueCondition.FINITE,
+            quality="good",
         )
         for i in range(count)
     ]
-    normalized = [
-        MeasurementNormalized(
-            id=uuid4(),
-            raw_measurement_id=row.id,
-            job_id=job,
-            data_source_id=source,
-            measurement_type_id=ids["measurement_type"],
-            time_hours=i,
-            value_numeric=i,
-            unit_resolution="resolved",
-            **lineage,
-        )
-        for i, row in enumerate(raw)
-    ]
-    curated = [
-        Measurement(
-            id=uuid4(),
-            workspace_id=workspace,
-            run_id=run,
-            ingestion_job_id=curated_job,
-            normalized_measurement_id=row.id,
-            measurement_type_id=ids["measurement_type"],
-            time_hours=i,
-            value_numeric=i,
-        )
-        for i, row in enumerate(normalized)
-    ]
-    return raw, normalized, curated
 
 
 @pytest.mark.integration
@@ -147,33 +85,32 @@ def test_curate_more_observations_than_bind_parameters(guarded_database):
             channel_kind="parser_column",
             coordinate_frame="source_relative",
         )
-        raw, normalized, _ = _generation_rows(
+        points = _normalized_points(
             ids,
             job=ids["job_a"],
             source=ids["source_a"],
-            workspace=ids["workspace_a"],
-            run=ids["run_a"],
             count=65_536,
             segment=segment,
         )
-        insert_models_in_batches(db, raw)
-        insert_models_in_batches(db, normalized)
-        expected = {(row.id, row.value_numeric, ids["workspace_a"]) for row in normalized}
         IngestionPipeline(db)._step_curate(
             db.get(IngestionJob, ids["job_a"]),
             str(ids["run_a"]),
             "UTC",
             str(ids["source_a"]),
             ids["workspace_a"],
+            points,
         )
-        actual = db.execute(
-            select(
-                Measurement.normalized_measurement_id,
-                Measurement.value_numeric,
-                Measurement.workspace_id,
-            ).where(Measurement.normalized_measurement_id.is_not(None))
+        channels = db.scalars(
+            select(MeasurementChannel)
+            .where(
+                MeasurementChannel.ingestion_job_id == ids["job_a"],
+                MeasurementChannel.column_name == "value",
+            )
+            .order_by(MeasurementChannel.chunk_no)
         ).all()
-        assert set(actual) == expected
+        assert sum(ch.point_count for ch in channels) == 65_536
+        assert {ch.workspace_id for ch in channels} == {ids["workspace_a"]}
+        assert [v for ch in channels for v in ch.value] == [float(i) for i in range(65_536)]
 
 
 @pytest.mark.integration
@@ -191,42 +128,44 @@ def test_replace_generation_with_more_prior_rows_than_bind_parameters(guarded_da
         db.flush()
         db.add(IngestionJob(id=new_job, data_source_id=ids["source_a"]))
         db.flush()
-        source_a = {"source": ids["source_a"], "workspace": ids["workspace_a"], "run": ids["run_a"]}
-        # Older curated rows carry no generation tag, so only their normalized rows
-        # tie them to this source.
-        old = _generation_rows(ids, job=ids["job_a"], count=65_536, **source_a)
-        new = _generation_rows(ids, job=new_job, count=2, curated_job=new_job, **source_a)
-        sibling = _generation_rows(
-            ids,
-            job=ids["job_b"],
-            source=ids["source_b"],
-            workspace=ids["workspace_b"],
-            run=ids["run_b"],
-            count=2,
-            curated_job=ids["job_b"],
+        source_a = db.get_one(DataSource, ids["source_a"])
+        next_job = db.get_one(IngestionJob, new_job)
+        segment = ensure_source_segment(
+            db,
+            source_a,
+            channel_key="value",
+            channel_kind="parser_column",
+            coordinate_frame="source_relative",
         )
-        for layer in range(3):
-            for generation in (old, new, sibling):
-                insert_models_in_batches(db, generation[layer])
+        pipeline = IngestionPipeline(db)
+        pipeline._step_curate(
+            previous_job,
+            str(ids["run_a"]),
+            "UTC",
+            str(ids["source_a"]),
+            ids["workspace_a"],
+            _normalized_points(
+                ids, job=ids["job_a"], source=ids["source_a"], count=65_536, segment=segment
+            ),
+        )
+        pipeline._step_curate(
+            next_job,
+            str(ids["run_a"]),
+            "UTC",
+            str(ids["source_a"]),
+            ids["workspace_a"],
+            _normalized_points(ids, job=new_job, source=ids["source_a"], count=2, segment=segment),
+        )
+        db.flush()
 
-        IngestionPipeline(db)._replace_canonical_generation(
-            db.get(IngestionJob, new_job),
-            db.get(DataSource, ids["source_a"]),
+        pipeline._replace_canonical_generation(
+            next_job,
+            source_a,
             AuditContext(actor_name="replacement-test", source="system"),
         )
 
-        assert set(
-            db.scalars(
-                select(Measurement.id).where(Measurement.normalized_measurement_id.is_not(None))
-            )
-        ) == {row.id for row in new[2] + sibling[2]}
-        assert set(db.scalars(select(MeasurementNormalized.id))) == {
-            row.id for row in new[1] + sibling[1]
-        }
-        assert set(db.scalars(select(MeasurementRaw.id))) == {
-            ids["raw_b"],
-            *(row.id for row in new[0] + sibling[0]),
-        }
+        remaining_jobs = set(db.scalars(select(MeasurementChannel.ingestion_job_id)))
+        assert remaining_jobs == {new_job, ids["job_b"]}
         assert (
             db.scalar(select(IngestionJob.status).where(IngestionJob.id == ids["job_a"]))
             == "superseded"
@@ -267,23 +206,43 @@ def test_direct_owner_links_reject_cross_workspace_rows(guarded_database):
         ),
         (
             """
-            INSERT INTO measurements (
-                workspace_id, run_id, measurement_type_id, time_hours,
-                value_numeric
+            INSERT INTO measurement_channels (
+                workspace_id, run_id, data_source_id, ingestion_job_id,
+                acquisition_id, acquisition_source_segment_id, measurement_type_id,
+                chunk_no, column_name, unit_resolution, point_count,
+                first_time_hours, last_time_hours,
+                row_index, time_hours, value
             )
-            VALUES (:workspace, :linked_id, :measurement_type, 1, 1)
+            VALUES (
+                :workspace, :linked_id, :source_a, :job_a,
+                :acquisition_a, :segment_a, :measurement_type,
+                1, 'invalid', 'absent', 1,
+                0.0, 0.0,
+                ARRAY[0]::integer[], ARRAY[0.0]::double precision[],
+                ARRAY[1.0]::double precision[]
+            )
             """,
             ids["run_b"],
         ),
         (
             """
-            INSERT INTO measurements (
-                workspace_id, file_id, measurement_type_id, time_hours,
-                value_numeric
+            INSERT INTO measurement_channels (
+                workspace_id, run_id, data_source_id, ingestion_job_id,
+                acquisition_id, acquisition_source_segment_id, measurement_type_id,
+                chunk_no, column_name, unit_resolution, point_count,
+                first_time_hours, last_time_hours,
+                row_index, time_hours, value
             )
-            VALUES (:workspace, :linked_id, :measurement_type, 1, 1)
+            VALUES (
+                :workspace, :run_a, :linked_id, :job_a,
+                :acquisition_a, :segment_a, :measurement_type,
+                1, 'invalid', 'absent', 1,
+                0.0, 0.0,
+                ARRAY[0]::integer[], ARRAY[0.0]::double precision[],
+                ARRAY[1.0]::double precision[]
+            )
             """,
-            ids["file_b"],
+            ids["source_b"],
         ),
         (
             """
@@ -321,6 +280,10 @@ def test_direct_owner_links_reject_cross_workspace_rows(guarded_database):
                 "workspace": ids["workspace_a"],
                 "linked_id": linked_id,
                 "run_a": ids["run_a"],
+                "source_a": ids["source_a"],
+                "job_a": ids["job_a"],
+                "acquisition_a": ids["acquisition_a"],
+                "segment_a": ids["segment_a"],
                 "measurement_type": ids["measurement_type"],
             },
             sqlstate="23503",
@@ -333,27 +296,6 @@ def test_direct_owner_valid_controls_and_run_delete_restrict(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
     with engine.begin() as connection:
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements (
-                workspace_id, measurement_type_id, time_hours, value_numeric
-            )
-            VALUES (:workspace_id, :measurement_type_id, 2, 3)
-            """,
-            workspace_id=ids["workspace_a"],
-            measurement_type_id=ids["measurement_type"],
-        )
-        count = connection.execute(
-            text(
-                """
-                SELECT count(*) FROM measurements
-                WHERE workspace_id = :workspace_id
-                """
-            ),
-            {"workspace_id": ids["workspace_a"]},
-        ).scalar_one()
-        assert count == 2
         _insert(
             connection,
             """
@@ -415,54 +357,9 @@ def test_phase_events_follow_run_lineage(guarded_database):
 def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
-    normalized_id = uuid4()
-    second_raw_id = uuid4()
-    initially_unlinked_measurement_id = uuid4()
-    initially_unmapped_normalized_id = uuid4()
     phase_id = uuid4()
     assay_id = uuid4()
     with Session(engine) as db:
-        db.add(
-            MeasurementRaw(
-                id=second_raw_id,
-                job_id=ids["job_a"],
-                data_source_id=ids["source_a"],
-                row_index=1,
-                column_name="value-a",
-                value_condition="blank",
-            )
-        )
-        db.flush()
-        normalized = MeasurementNormalized(
-            id=normalized_id,
-            raw_measurement_id=second_raw_id,
-            job_id=ids["job_a"],
-            data_source_id=ids["source_a"],
-            measurement_type_id=ids["measurement_type"],
-            metric_mapping_id=ids["mapping_a"],
-            time_hours=0,
-            value_condition="blank",
-        )
-        unmapped = MeasurementNormalized(
-            id=initially_unmapped_normalized_id,
-            raw_measurement_id=ids["raw_a"],
-            job_id=ids["job_a"],
-            data_source_id=ids["source_a"],
-            measurement_type_id=ids["measurement_type"],
-            time_hours=1,
-            value_condition="blank",
-        )
-        unlinked = Measurement(
-            id=initially_unlinked_measurement_id,
-            workspace_id=ids["workspace_a"],
-            measurement_type_id=ids["measurement_type"],
-            time_hours=1,
-            value_numeric=1,
-        )
-        db.add_all([normalized, unmapped, unlinked])
-        db.flush()
-        unlinked.run_id = ids["run_a"]
-        unmapped.metric_mapping_id = ids["mapping_a"]
         db.add_all(
             [
                 ProcessPhase(
@@ -478,7 +375,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
                     run_id=ids["run_a"],
                     data_source_id=ids["source_a"],
                     measurement_type_id=ids["measurement_type"],
-                    measurement_id=ids["measurement_a"],
                     value_numeric=1,
                 ),
             ]
@@ -525,29 +421,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
             ids["source_a2"],
         ),
         (
-            """
-            UPDATE measurements_raw
-            SET data_source_id = :value
-            WHERE id = :id
-            """,
-            ids["raw_a"],
-            ids["source_a2"],
-        ),
-        (
-            """
-            UPDATE measurements_normalized
-            SET data_source_id = :value
-            WHERE id = :id
-            """,
-            normalized_id,
-            ids["source_a2"],
-        ),
-        (
-            "UPDATE measurements SET run_id = :value WHERE id = :id",
-            initially_unlinked_measurement_id,
-            ids["run_a2"],
-        ),
-        (
             "UPDATE samples SET run_id = :value WHERE id = :id",
             ids["sample_a"],
             ids["run_a2"],
@@ -568,8 +441,7 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
             UPDATE assay_results
             SET sample_id = :sample_id,
                 run_id = :value,
-                data_source_id = :source_id,
-                measurement_id = :measurement_id
+                data_source_id = :source_id
             WHERE id = :id
             """,
             assay_id,
@@ -588,7 +460,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
                 "event_id": ids["event_b"],
                 "sample_id": ids["sample_b"],
                 "source_id": ids["source_b"],
-                "measurement_id": ids["measurement_b"],
             },
             sqlstate="23514",
         )
@@ -612,16 +483,6 @@ def test_composite_links_preserve_locked_delete_semantics(guarded_database):
             id=reversal_id,
             workspace_id=ids["workspace_a"],
             action_id=ids["curation_a"],
-        )
-        connection.execute(
-            text(
-                """
-                UPDATE measurements
-                SET file_id = NULL
-                WHERE workspace_id = :workspace_id
-                """
-            ),
-            {"workspace_id": ids["workspace_a"]},
         )
         connection.execute(
             text("DELETE FROM experiments WHERE id = :id"),
@@ -696,13 +557,32 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
     _reject(
         engine,
         """
-        INSERT INTO measurements_raw (
-            job_id, data_source_id, row_index, column_name, value_condition
+        INSERT INTO measurement_channels (
+            workspace_id, run_id, data_source_id, ingestion_job_id,
+            acquisition_id, acquisition_source_segment_id, measurement_type_id,
+            chunk_no, column_name, unit_resolution, point_count,
+            first_time_hours, last_time_hours,
+            row_index, time_hours, value
         )
-        VALUES (:job_id, :source_id, 1, 'invalid', 'blank')
+        VALUES (
+            :workspace_id, :run_id, :source_id, :job_id,
+            :acquisition_id, :segment_id, :metric_id,
+            1, 'invalid', 'absent', 1,
+            0.0, 0.0,
+            ARRAY[1]::integer[], ARRAY[0.0]::double precision[],
+            ARRAY[1.0]::double precision[]
+        )
         """,
-        {"job_id": ids["job_a"], "source_id": ids["source_b"]},
-        sqlstate="23514",
+        {
+            "workspace_id": ids["workspace_a"],
+            "run_id": ids["run_a"],
+            "source_id": ids["source_b"],
+            "job_id": ids["job_a"],
+            "acquisition_id": ids["acquisition_a"],
+            "segment_id": ids["segment_a"],
+            "metric_id": ids["measurement_type"],
+        },
+        sqlstate="23503",
     )
     _reject(
         engine,
@@ -714,339 +594,38 @@ def test_ingestion_rows_preserve_source_lineage(guarded_database):
         {"job_id": ids["job_a"], "source_id": ids["source_b"]},
         sqlstate="23514",
     )
-
-    normalized_statement = """
-        INSERT INTO measurements_normalized (
-            id, raw_measurement_id, job_id, data_source_id,
-            measurement_type_id, metric_mapping_id, time_hours, value_condition
-        )
-        VALUES (
-            :id, :raw_id, :job_id, :source_id, :measurement_type,
-            :mapping_id, 0, 'blank'
-        )
-    """
-    normalized_a = uuid4()
-    normalized_b = uuid4()
-    unused_raw_a = (uuid4(), uuid4())
-    with engine.begin() as connection:
-        connection.execute(
-            text(normalized_statement),
-            {
-                "id": normalized_a,
-                "raw_id": ids["raw_a"],
-                "job_id": ids["job_a"],
-                "source_id": ids["source_a"],
-                "measurement_type": ids["measurement_type"],
-                "mapping_id": ids["mapping_a"],
-            },
-        )
-        for row_index, raw_id in enumerate(unused_raw_a, start=1):
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO measurements_raw (
-                        id, job_id, data_source_id, row_index, column_name, value_condition
-                    )
-                    VALUES (:id, :job_id, :source_id, :row_index, 'value-a', 'blank')
-                    """
-                ),
-                {
-                    "id": raw_id,
-                    "job_id": ids["job_a"],
-                    "source_id": ids["source_a"],
-                    "row_index": row_index,
-                },
-            )
-        connection.execute(
-            text(normalized_statement),
-            {
-                "id": normalized_b,
-                "raw_id": ids["raw_b"],
-                "job_id": ids["job_b"],
-                "source_id": ids["source_b"],
-                "measurement_type": ids["measurement_type"],
-                "mapping_id": ids["mapping_b"],
-            },
-        )
-
-    for raw_id, job_id, source_id, mapping_id in (
-        (
-            ids["raw_b"],
-            ids["job_a"],
-            ids["source_a"],
-            ids["mapping_a"],
-        ),
-        (
-            ids["raw_a"],
-            ids["job_b"],
-            ids["source_a"],
-            ids["mapping_a"],
-        ),
-        (
-            unused_raw_a[0],
-            ids["job_a"],
-            ids["source_b"],
-            ids["mapping_b"],
-        ),
-        (
-            unused_raw_a[1],
-            ids["job_a"],
-            ids["source_a"],
-            ids["mapping_b"],
-        ),
-    ):
-        _reject(
-            engine,
-            normalized_statement,
-            {
-                "id": uuid4(),
-                "raw_id": raw_id,
-                "job_id": job_id,
-                "source_id": source_id,
-                "measurement_type": ids["measurement_type"],
-                "mapping_id": mapping_id,
-            },
-            sqlstate="23514",
-        )
-
-    with engine.begin() as connection:
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements (
-                workspace_id, run_id, normalized_measurement_id,
-                measurement_type_id, time_hours, value_numeric
-            )
-            VALUES (
-                :workspace_id, :run_id, :normalized_id,
-                :measurement_type_id, 1, 1
-            )
-            """,
-            workspace_id=ids["workspace_a"],
-            run_id=ids["run_a"],
-            normalized_id=normalized_a,
-            measurement_type_id=ids["measurement_type"],
-        )
     _reject(
         engine,
         """
-        INSERT INTO measurements (
-            workspace_id, run_id, normalized_measurement_id,
-            measurement_type_id, time_hours, value_numeric
+        INSERT INTO measurement_channels (
+            workspace_id, run_id, data_source_id, ingestion_job_id,
+            acquisition_id, acquisition_source_segment_id, measurement_type_id,
+            metric_mapping_id, chunk_no,
+            column_name, unit_resolution, point_count,
+            first_time_hours, last_time_hours,
+            row_index, time_hours, value
         )
         VALUES (
-            :workspace_id, :run_id, :normalized_id,
-            :measurement_type_id, 1, 1
+            :workspace_id, :run_id, :source_id, :job_id,
+            :acquisition_id, :segment_id, :metric_id,
+            :mapping_id, 1,
+            'value-a', 'absent', 1,
+            0.0, 0.0,
+            ARRAY[1]::integer[], ARRAY[0.0]::double precision[],
+            ARRAY[1.0]::double precision[]
         )
         """,
         {
             "workspace_id": ids["workspace_a"],
             "run_id": ids["run_a"],
-            "normalized_id": normalized_b,
-            "measurement_type_id": ids["measurement_type"],
+            "source_id": ids["source_a"],
+            "job_id": ids["job_a"],
+            "acquisition_id": ids["acquisition_a"],
+            "segment_id": ids["segment_a"],
+            "metric_id": ids["measurement_type"],
+            "mapping_id": ids["mapping_b"],
         },
-        sqlstate="23514",
-    )
-    _reject(
-        engine,
-        """
-        UPDATE measurements_normalized
-        SET metric_mapping_id = NULL
-        WHERE id = :normalized_id
-        """,
-        {"normalized_id": normalized_a},
-        sqlstate="23514",
-    )
-    with engine.begin() as connection:
-        connection.execute(
-            text("DELETE FROM metric_mappings WHERE id = :mapping_id"),
-            {"mapping_id": ids["mapping_a"]},
-        )
-        assert (
-            connection.execute(
-                text(
-                    """
-                SELECT metric_mapping_id
-                FROM measurements_normalized
-                WHERE id = :normalized_id
-                """
-                ),
-                {"normalized_id": normalized_a},
-            ).scalar_one_or_none()
-            is None
-        )
-    engine.dispose()
-
-
-@pytest.mark.integration
-def test_measurement_lineage_copy_rejects_a_mixed_batch_atomically(guarded_database):
-    engine = create_engine(guarded_database.migration_database_url)
-    ids = _seed_workspace_graph(engine)
-    normalized_a = uuid4()
-    normalized_b = uuid4()
-    batch_raw_a = uuid4()
-    with engine.begin() as connection:
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements_raw (
-                id, job_id, data_source_id, row_index, column_name, value_condition
-            )
-            VALUES (:id, :job_id, :source_id, 40, 'copy-batch', 'blank')
-            """,
-            id=batch_raw_a,
-            job_id=ids["job_a"],
-            source_id=ids["source_a"],
-        )
-        for normalized_id, suffix in ((normalized_a, "a"), (normalized_b, "b")):
-            _insert(
-                connection,
-                _NORMALIZED_INSERT,
-                id=normalized_id,
-                raw_id=ids[f"raw_{suffix}"],
-                job_id=ids[f"job_{suffix}"],
-                source_id=ids[f"source_{suffix}"],
-                measurement_type_id=ids["measurement_type"],
-                mapping_id=ids[f"mapping_{suffix}"],
-                time_hours=0,
-            )
-
-    _reject_copy_batch(
-        engine,
-        [
-            MeasurementRaw(
-                id=uuid4(),
-                job_id=ids["job_a"],
-                data_source_id=source_id,
-                row_index=row_index,
-                column_name="copy-atomic",
-                value_condition="blank",
-            )
-            for row_index, source_id in (
-                (41, ids["source_a"]),
-                (42, ids["source_b"]),
-            )
-        ],
-        sqlstate="23514",
-    )
-    _reject_copy_batch(
-        engine,
-        [
-            MeasurementNormalized(
-                id=uuid4(),
-                raw_measurement_id=batch_raw_a,
-                job_id=ids["job_a"],
-                data_source_id=ids["source_a"],
-                measurement_type_id=ids["measurement_type"],
-                metric_mapping_id=ids["mapping_a"],
-                time_hours=41.0,
-                value_condition="blank",
-            ),
-            MeasurementNormalized(
-                id=uuid4(),
-                raw_measurement_id=ids["raw_b"],
-                job_id=ids["job_a"],
-                data_source_id=ids["source_a"],
-                measurement_type_id=ids["measurement_type"],
-                metric_mapping_id=ids["mapping_a"],
-                time_hours=42.0,
-                value_condition="blank",
-            ),
-        ],
-        sqlstate="23514",
-    )
-    _reject_copy_batch(
-        engine,
-        [
-            Measurement(
-                id=uuid4(),
-                workspace_id=ids["workspace_a"],
-                run_id=ids["run_a"],
-                normalized_measurement_id=normalized_id,
-                measurement_type_id=ids["measurement_type"],
-                time_hours=time_hours,
-                value_numeric=1.0,
-            )
-            for normalized_id, time_hours in (
-                (normalized_a, 41.0),
-                (normalized_b, 42.0),
-            )
-        ],
-        sqlstate="23514",
-    )
-    engine.dispose()
-
-
-@pytest.mark.integration
-def test_curated_lineage_check_holds_until_the_end_of_a_deferring_transaction(
-    guarded_database,
-):
-    engine = create_engine(guarded_database.migration_database_url)
-    ids = _seed_workspace_graph(engine)
-    measurement_id = uuid4()
-    normalized_a = uuid4()
-    normalized_b = uuid4()
-    with engine.begin() as connection:
-        for normalized_id, suffix in ((normalized_a, "a"), (normalized_b, "b")):
-            _insert(
-                connection,
-                _NORMALIZED_INSERT,
-                id=normalized_id,
-                raw_id=ids[f"raw_{suffix}"],
-                job_id=ids[f"job_{suffix}"],
-                source_id=ids[f"source_{suffix}"],
-                measurement_type_id=ids["measurement_type"],
-                mapping_id=ids[f"mapping_{suffix}"],
-                time_hours=50,
-            )
-        _insert(
-            connection,
-            """
-            INSERT INTO measurements (
-                id, workspace_id, run_id, normalized_measurement_id,
-                measurement_type_id, time_hours, value_numeric
-            )
-            VALUES (
-                :id, :workspace_id, :run_id, :normalized_id,
-                :measurement_type_id, 50, 1
-            )
-            """,
-            id=measurement_id,
-            workspace_id=ids["workspace_a"],
-            run_id=ids["run_a"],
-            normalized_id=normalized_a,
-            measurement_type_id=ids["measurement_type"],
-        )
-
-    with engine.connect() as connection:
-        connection.begin()
-        connection.execute(text("SET CONSTRAINTS trg_measurements_curated_lineage DEFERRED"))
-        connection.execute(
-            text(
-                """
-                UPDATE measurements
-                SET normalized_measurement_id = :normalized_id
-                WHERE id = :id
-                """
-            ),
-            {"normalized_id": normalized_b, "id": measurement_id},
-        )
-        with pytest.raises(IntegrityError) as exc_info:
-            connection.execute(text("SET CONSTRAINTS trg_measurements_curated_lineage IMMEDIATE"))
-        assert exc_info.value.orig.sqlstate == "23514", (
-            "deferring trg_measurements_curated_lineage let a cross-workspace link "
-            f"survive: SET CONSTRAINTS IMMEDIATE raised {exc_info.value.orig.sqlstate}, "
-            "not the lineage check violation 23514"
-        )
-
-    with engine.connect() as connection:
-        linked = connection.execute(
-            text("SELECT normalized_measurement_id FROM measurements WHERE id = :id"),
-            {"id": measurement_id},
-        ).scalar_one()
-    assert linked == normalized_a, (
-        f"the rolled-back deferred update left measurement {measurement_id} linked to "
-        f"{linked} instead of its own workspace's normalized row {normalized_a}"
+        sqlstate="23503",
     )
     engine.dispose()
 
@@ -1061,13 +640,29 @@ def test_measurement_insert_pins_its_parent_without_blocking_progress(guarded_da
         _insert(
             inserting,
             """
-            INSERT INTO measurements_raw (
-                job_id, data_source_id, row_index, column_name, value_condition
+            INSERT INTO measurement_channels (
+                workspace_id, run_id, data_source_id, ingestion_job_id,
+                acquisition_id, acquisition_source_segment_id, measurement_type_id,
+                chunk_no, column_name, unit_resolution, point_count,
+                first_time_hours, last_time_hours,
+                row_index, time_hours, value
             )
-            VALUES (:job_id, :source_id, 60, 'parent-lock', 'blank')
+            VALUES (
+                :workspace_id, :run_id, :source_id, :job_id,
+                :acquisition_id, :segment_id, :metric_id,
+                1, 'parent-lock', 'absent', 1,
+                0.0, 0.0,
+                ARRAY[60]::integer[], ARRAY[0.0]::double precision[],
+                ARRAY[1.0]::double precision[]
+            )
             """,
-            job_id=ids["job_a"],
+            workspace_id=ids["workspace_a"],
+            run_id=ids["run_a"],
             source_id=ids["source_a"],
+            job_id=ids["job_a"],
+            acquisition_id=ids["acquisition_a"],
+            segment_id=ids["segment_a"],
+            metric_id=ids["measurement_type"],
         )
         # lock_timeout rather than a sleep: the trigger's key-share lock is held
         # until `inserting` ends, so a blocked statement can only finish by timing
@@ -1186,18 +781,16 @@ def test_samples_and_assays_follow_run_lineage(guarded_database):
             """
             INSERT INTO assay_results (
                 sample_id, run_id, data_source_id, measurement_type_id,
-                measurement_id, value_numeric
+                value_numeric
             )
             VALUES (
-                :sample_id, :run_id, :source_id, :measurement_type,
-                :measurement_id, 1
+                :sample_id, :run_id, :source_id, :measurement_type, 1
             )
             """,
             sample_id=ids["sample_a"],
             run_id=ids["run_a"],
             source_id=ids["source_a"],
             measurement_type=ids["measurement_type"],
-            measurement_id=ids["measurement_a"],
         )
 
     sample_statement = """
@@ -1225,17 +818,15 @@ def test_samples_and_assays_follow_run_lineage(guarded_database):
     assay_statement = """
         INSERT INTO assay_results (
             sample_id, run_id, data_source_id, measurement_type_id,
-            measurement_id, value_numeric
+            value_numeric
         )
         VALUES (
-            :sample_id, :run_id, :source_id, :measurement_type,
-            :measurement_id, 2
+            :sample_id, :run_id, :source_id, :measurement_type, 2
         )
     """
-    for sample_id, source_id, measurement_id in (
-        (ids["sample_b"], None, None),
-        (ids["sample_a"], ids["source_b"], None),
-        (ids["sample_a"], None, ids["measurement_b"]),
+    for sample_id, source_id in (
+        (ids["sample_b"], None),
+        (ids["sample_a"], ids["source_b"]),
     ):
         _reject(
             engine,
@@ -1245,7 +836,6 @@ def test_samples_and_assays_follow_run_lineage(guarded_database):
                 "run_id": ids["run_a"],
                 "source_id": source_id,
                 "measurement_type": ids["measurement_type"],
-                "measurement_id": measurement_id,
             },
             sqlstate="23514",
         )

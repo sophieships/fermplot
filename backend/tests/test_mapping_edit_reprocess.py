@@ -66,9 +66,9 @@ def _assert_unit_edit_kept(client, headers, body: dict) -> None:
         kept.resolution_method,
         kept.is_confirmed,
     ) == (edited.id, grams_per_liter, "resolved", "manual", False)
-    rows = support.normalized_rows(run_id, "pH")
-    assert rows
-    assert {(row.metric_mapping_id, row.original_unit_id) for row in rows} == {
+    channels = support.channel_rows(str(run_id), "pH")
+    assert channels
+    assert {(ch.metric_mapping_id, ch.source_unit_id) for ch in channels} == {
         (edited.id, grams_per_liter)
     }
 

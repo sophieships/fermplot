@@ -13,7 +13,6 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementChannel,
-    MeasurementRaw,
     MeasurementType,
     Unit,
 )
@@ -70,7 +69,14 @@ def _ingested(job_id: str) -> tuple[dict, UUID | None]:
     with Session(engine) as db:
         job = db.get_one(IngestionJob, UUID(job_id))
         source = db.get_one(DataSource, job.data_source_id)
-        records = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id)
+        channels = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.ingestion_job_id == job.id)
+        ).all()
+        records = sorted(
+            (ch.row_index[i], ch.column_name, ch.value[i], ch.unit_symbol)
+            for ch in channels
+            for i in range(ch.point_count)
+        )
         return {
             "job": (job.status, job.error_message),
             "interpretation": (
@@ -79,9 +85,7 @@ def _ingested(job_id: str) -> tuple[dict, UUID | None]:
                 source.interpretation_options,
                 source.interpretation_fingerprint,
             ),
-            "records": sorted(
-                (row.row_index, row.column_name, row.value_numeric, row.unit_raw) for row in records
-            ),
+            "records": records,
         }, source.source_profile_revision_id
 
 
@@ -135,16 +139,17 @@ def test_an_explicit_revision_supplies_only_a_missing_elapsed_unit(profiling, cl
             "Approve a new source profile revision before uploading this file."
         )
         assert stored["job"][:2] == ("dead_letter", "layout_unit_conflict")
-        assert not any(stored["rows"].values())
+        assert not stored["channels"]
     else:
         assert preview["refusal"] is None
         assert stored["job"][0] == "completed"
         with Session(engine) as db:
-            assert db.scalars(
-                select(MeasurementRaw.time_hours)
-                .where(MeasurementRaw.job_id == UUID(job_id))
-                .order_by(MeasurementRaw.row_index)
-            ).all() == [0, 0.5]
+            (channel,) = db.scalars(
+                select(MeasurementChannel).where(
+                    MeasurementChannel.ingestion_job_id == UUID(job_id)
+                )
+            ).all()
+            assert channel.time_hours == [0, 0.5]
 
 
 @pytest.mark.parametrize(("old_name", "name"), [("Elapsed", "Elapsed"), ("Time (h)", "Time (min)")])
@@ -173,11 +178,12 @@ def test_a_changed_clock_can_be_reviewed_and_approved_on_the_original_profile(
     assert upload.status_code == 202, upload.text
     _ingest()
     with Session(engine) as db:
-        assert db.scalars(
-            select(MeasurementRaw.time_hours)
-            .where(MeasurementRaw.job_id == UUID(upload.json()["job_id"]))
-            .order_by(MeasurementRaw.row_index)
-        ).all() == [0, 0.5, 1]
+        (channel,) = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.ingestion_job_id == UUID(upload.json()["job_id"])
+            )
+        ).all()
+        assert channel.time_hours == [0, 0.5, 1]
 
 
 @pytest.mark.parametrize("path", ["multipart", "promotion"])
@@ -223,11 +229,11 @@ def test_a_workbook_upload_under_a_revision_with_other_units(profiling, client, 
     assert source.source_profile_revision_id == UUID(revision_id)
     if pinned:
         assert stored["job"][:2] == ("dead_letter", "layout_unit_conflict")
-        assert not any(stored["rows"].values())
+        assert not stored["channels"]
         assert channels == []
     else:
         assert stored["job"][0] == "completed"
-        assert stored["rows"]["curated"] == {"Glucose": 2}
+        assert stored["channels"] == {"Glucose": 2}
         assert channels == [("g/L", "g/L")]
 
 

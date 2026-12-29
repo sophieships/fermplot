@@ -23,14 +23,15 @@ from app.core.digests import ARTIFACT_V1, canonical_bytes, sha256_hex
 from app.db.routing_guard import without_libpq_routing_environment
 from app.db.test_database import TestDatabaseConfig, reset_test_database
 from app.models.domain import (
+    Acquisition,
+    AcquisitionSourceSegment,
     AnalysisResult,
     AnalysisRun,
     CurationAction,
     DataSource,
     Experiment,
     IngestionJob,
-    Measurement,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Run,
@@ -185,11 +186,12 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
         "source",
         "job",
         "mapping",
-        "raw",
+        "acquisition",
+        "segment",
+        "channel",
         "analysis",
         "result",
         "event",
-        "measurement",
         "sample",
         "curation",
     )
@@ -199,6 +201,7 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
         ids["measurement_type"] = db.scalar(
             select(MeasurementType.id).order_by(MeasurementType.code).limit(1)
         )
+        ids["metric_a"] = ids["measurement_type"]
         metric = ids["measurement_type"]
         for suffix in ("a", "b"):
             workspace, run, source = (
@@ -235,16 +238,15 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
                 )
             )
             db.flush()
-            db.add(
-                DataSource(
-                    id=source,
-                    workspace_id=workspace,
-                    run_id=run,
-                    uploaded_file_id=ids[f"file_{suffix}"],
-                    source_type="csv_upload",
-                    source_name=f"source-{suffix}",
-                )
+            data_source = DataSource(
+                id=source,
+                workspace_id=workspace,
+                run_id=run,
+                uploaded_file_id=ids[f"file_{suffix}"],
+                source_type="csv_upload",
+                source_name=f"source-{suffix}",
             )
+            db.add(data_source)
             db.add(
                 AnalysisRun(
                     id=ids[f"analysis_{suffix}"],
@@ -255,17 +257,6 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
                 )
             )
             db.add(RunEvent(id=ids[f"event_{suffix}"], run_id=run, event_type="sample"))
-            db.add(
-                Measurement(
-                    id=ids[f"measurement_{suffix}"],
-                    workspace_id=workspace,
-                    run_id=run,
-                    file_id=ids[f"file_{suffix}"],
-                    measurement_type_id=metric,
-                    time_hours=0,
-                    value_numeric=1,
-                )
-            )
             db.add(
                 CurationAction(
                     id=ids[f"curation_{suffix}"],
@@ -283,6 +274,20 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
                     column_name=f"value-{suffix}",
                     measurement_type_id=metric,
                     resolution_method="exact",
+                )
+            )
+            db.add(
+                Acquisition(
+                    id=ids[f"acquisition_{suffix}"],
+                    workspace_id=workspace,
+                    run_id=run,
+                    source_kind="timeseries",
+                    identity_status="recorded",
+                    native_origin={
+                        "schema_version": 1,
+                        "kind": "source_relative",
+                        "data_source_id": str(source),
+                    },
                 )
             )
             db.add(
@@ -304,13 +309,51 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
             )
             db.flush()
             db.add(
-                MeasurementRaw(
-                    id=ids[f"raw_{suffix}"],
-                    job_id=ids[f"job_{suffix}"],
+                AcquisitionSourceSegment(
+                    id=ids[f"segment_{suffix}"],
+                    workspace_id=workspace,
+                    run_id=run,
+                    acquisition_id=ids[f"acquisition_{suffix}"],
                     data_source_id=source,
-                    row_index=0,
+                    channel_key=f"value-{suffix}",
+                    channel_kind="parser_column",
+                    mapping_policy="new_channel",
+                    segment_metadata={
+                        "schema_version": 1,
+                        "kind": "whole_channel",
+                        "coordinate_frame": "source_relative",
+                        "parser_version": data_source.parser_version,
+                        "timestamp_policy": data_source.timestamp_policy,
+                        "interpretation_timezone": data_source.interpretation_timezone,
+                    },
+                )
+            )
+            db.flush()
+            db.add(
+                MeasurementChannel(
+                    id=ids[f"channel_{suffix}"],
+                    workspace_id=workspace,
+                    run_id=run,
+                    data_source_id=source,
+                    ingestion_job_id=ids[f"job_{suffix}"],
+                    acquisition_id=ids[f"acquisition_{suffix}"],
+                    acquisition_source_segment_id=ids[f"segment_{suffix}"],
+                    measurement_type_id=metric,
+                    metric_mapping_id=ids[f"mapping_{suffix}"],
                     column_name=f"value-{suffix}",
-                    value_condition="blank",
+                    variable_name="od_600",
+                    variable_display_name=f"value-{suffix}",
+                    unit_resolution="absent",
+                    time_source="export",
+                    point_count=1,
+                    first_time_hours=0.0,
+                    last_time_hours=0.0,
+                    min_value=1.0,
+                    max_value=1.0,
+                    last_value=1.0,
+                    row_index=[0],
+                    time_hours=[0.0],
+                    value=[1.0],
                 )
             )
         db.add(

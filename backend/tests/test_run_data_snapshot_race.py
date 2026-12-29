@@ -21,7 +21,6 @@ from app.db import database as database_module
 from app.db import transaction_budget as budget_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session
 from app.models.domain import (
-    Measurement,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -41,6 +40,7 @@ from app.services.scientific_catalog import (
 from app.services.unit_resolution import UnitResolver
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 from tests.scientific_read_fixtures import (
+    FixtureReading,
     establish_scientific_read_fixture,
     revision_zero_viewer,
     seed_revision_zero_run,
@@ -218,25 +218,26 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                 )
 
                 def commit_next_revision(writer: Session) -> int:
-                    writer.add(
-                        Measurement(
-                            id=uuid4(),
-                            workspace_id=active_workspace(actor).id,
-                            run_id=run_id,
-                            measurement_type_id=metric_id,
-                            measurement_type_version=1,
-                            unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
-                            time_hours=1.0,
-                            quality="good",
-                            value_numeric=2.0,
-                        )
+                    establish_scientific_read_fixture(
+                        writer,
+                        readings=[
+                            FixtureReading(
+                                workspace_id=active_workspace(actor).id,
+                                run_id=run_id,
+                                measurement_type_id=metric_id,
+                                measurement_type_version=1,
+                                unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
+                                time_hours=1.0,
+                                quality="good",
+                                value_numeric=2.0,
+                            )
+                        ],
                     )
                     [revision] = bump_run_data_revisions(
                         writer,
                         workspace_id=workspace_id,
                         run_ids=[run_id],
                     )
-                    establish_scientific_read_fixture(writer, run_ids=[run_id])
                     writer.commit()
                     return revision.data_revision
 
@@ -314,35 +315,35 @@ def test_comparison_revisions_and_rows_share_one_snapshot(
                 )
             )
             writer.flush()
-            writer.add(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=workspace_id,
-                    run_id=second_id,
-                    measurement_type_id=metric_id,
-                    measurement_type_version=1,
-                    unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
-                    time_hours=0,
-                    value_numeric=1,
-                    quality="good",
-                )
+            establish_scientific_read_fixture(
+                writer,
+                readings=[
+                    FixtureReading(
+                        workspace_id=workspace_id,
+                        run_id=second_id,
+                        measurement_type_id=metric_id,
+                        measurement_type_version=1,
+                        unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
+                        time_hours=0,
+                        value_numeric=1,
+                        quality="good",
+                    )
+                ],
             )
-            writer.flush()
-            establish_scientific_read_fixture(writer, run_ids=[second_id])
             writer.commit()
         original_selector = series_queries.read_channel_series
 
         def select_after_writer_commit(db, actor, **kwargs):
             with Session(engine) as writer:
+                new_readings = []
                 for run_id in [first_id, second_id][:mutated_count]:
                     writer.add(
                         RunEvent(
                             id=uuid4(), run_id=run_id, event_type="induction", time_source="manual"
                         )
                     )
-                    writer.add(
-                        Measurement(
-                            id=uuid4(),
+                    new_readings.append(
+                        FixtureReading(
                             workspace_id=workspace_id,
                             run_id=run_id,
                             measurement_type_id=metric_id,
@@ -356,9 +357,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(
                 bump_run_data_revisions(
                     writer, workspace_id=workspace_id, run_ids=[first_id, second_id][:mutated_count]
                 )
-                establish_scientific_read_fixture(
-                    writer, run_ids=[first_id, second_id][:mutated_count]
-                )
+                establish_scientific_read_fixture(writer, readings=new_readings)
                 writer.commit()
             return original_selector(db, actor, **kwargs)
 

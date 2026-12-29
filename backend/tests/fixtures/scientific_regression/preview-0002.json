@@ -16,9 +16,8 @@
     }
   ],
   "ingestion": {
-    "measurements_raw": 2348,
-    "measurements_normalized": 2348,
-    "measurements": 2348,
+    "measurement_channels": 18,
+    "measurement_points": 2348,
     "expected_measurements": 2414,
     "jobs": [
       {
@@ -414,46 +413,17 @@
   },
   "catalogue": {
     "seed": {
-      "temperature": {
-        "code": "temperature",
+      "product_concentration": {
+        "code": "product_concentration",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": "-273.150000",
+        "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "warmup",
-            "params": {
-              "min_deviation": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p+1"
-              },
-              "duration_hours": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p-2"
-              }
-            },
-            "severity": "warn"
-          },
-          {
-            "rule": "threshold",
-            "params": {
-              "max": 150,
-              "min": -5,
-              "message": "Outside the supported process temperature range"
-            },
-            "severity": "warn"
-          }
-        ]
+        "quality_rules": []
       },
       "do": {
         "code": "do",
@@ -505,17 +475,46 @@
           }
         ]
       },
-      "product_concentration": {
-        "code": "product_concentration",
+      "temperature": {
+        "code": "temperature",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
         "active": true,
         "method": null,
         "basis": null,
-        "valid_range_min": null,
+        "valid_range_min": "-273.150000",
         "valid_range_max": null,
-        "quality_rules": []
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "glucose": {
         "code": "glucose",

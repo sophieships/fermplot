@@ -11,7 +11,7 @@ from app.db.database import engine
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     SourceProfileRevision,
 )
@@ -159,12 +159,12 @@ def test_swapped_loggers_require_column_review_before_profile_reuse(profiling, c
     assert upload.status_code == 202, upload.text
     _ingest()
     with Session(engine) as db:
-        values = db.scalars(
-            select(MeasurementRaw.value_numeric).where(
-                MeasurementRaw.job_id == UUID(upload.json()["job_id"])
+        channels = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.ingestion_job_id == UUID(upload.json()["job_id"])
             )
-        )
-        assert list(values) == [6.2]
+        ).all()
+        assert [val for channel in channels for val in channel.value] == [6.2]
 
 
 @pytest.mark.parametrize(
@@ -229,11 +229,15 @@ def test_a_moved_value_uses_the_clock_approved_for_its_new_column(profiling, cli
     assert upload.status_code == 202, upload.text
     _ingest()
     with Session(engine) as db:
-        assert db.execute(
-            select(MeasurementRaw.time_hours, MeasurementRaw.value_numeric)
-            .where(MeasurementRaw.job_id == UUID(upload.json()["job_id"]))
-            .order_by(MeasurementRaw.row_index)
-        ).all() == [(10, 7.3), (20, 7.4)]
+        channel = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.ingestion_job_id == UUID(upload.json()["job_id"])
+            )
+        ).one()
+        assert list(zip(channel.time_hours, channel.value, strict=True)) == [
+            (10, 7.3),
+            (20, 7.4),
+        ]
 
 
 def test_duplicate_sample_headers_require_new_metric_assignments(profiling, client):

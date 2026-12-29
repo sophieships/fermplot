@@ -7,7 +7,7 @@ import pytest
 from app.schemas.response_templates import quantity_issue
 from app.schemas.scientific_specs import ScientificSpecV1
 from tests.factories.platform_admins import commit_platform_admin
-from tests.migration_fixtures import _alembic, insert_backfilled_plan
+from tests.migration_fixtures import insert_backfilled_plan
 from tests.response_fixtures import _experiment_with_runs, _put_responses, _spec, _versions
 from tests.response_fixtures import responses as responses
 
@@ -318,9 +318,7 @@ def test_metric_edit_reports_only_the_count_of_stored_harvest_titers(
 
 
 @pytest.mark.integration
-def test_active_harvest_titer_can_be_authored_alongside_the_existing_titer(
-    responses, harvest_spec, guarded_database
-):
+def test_active_harvest_titer_can_be_authored_alongside_the_existing_titer(responses, harvest_spec):
     client, engine, _, _ = responses
     experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
     insert_backfilled_plan(engine, experiment)
@@ -350,13 +348,6 @@ def test_active_harvest_titer_can_be_authored_alongside_the_existing_titer(
     assert created.status_code == 200, created.text
     existing = _versions(client, experiment)["Harvest titer"]
 
-    previous = "analyser_metrics_20261209_01"
-    rolled_back = _alembic(guarded_database, "downgrade", previous)
-    assert rolled_back.returncode == 0, rolled_back.stderr
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
-    assert _versions(client, experiment)["Harvest titer"] == existing
-
     metric = client.get("/api/metrics/product_active_titer")
     assert metric.status_code == 200, metric.text
     activity = metric.json()
@@ -383,7 +374,3 @@ def test_active_harvest_titer_can_be_authored_alongside_the_existing_titer(
     assert active["quantity"] == "harvest_titer"
     assert active["active_spec"]["metric_id"] == activity["id"]
     assert active["active_spec"]["spec"]["input"]["titer_basis"] == "active_titer"
-
-    refused = _alembic(guarded_database, "downgrade", previous)
-    assert refused.returncode != 0
-    assert "Remove harvest titer responses using the titer basis metrics" in refused.stderr

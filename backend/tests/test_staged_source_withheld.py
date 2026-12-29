@@ -4,15 +4,14 @@ import json
 from uuid import UUID
 
 import pytest
-from sqlalchemy import cast, null, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.layout_profile.grammar import canonical_json
 from app.db.database import engine
-from app.models.domain import MeasurementNormalized, MeasurementType
+from app.models.domain import MeasurementChannel, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
+from tests.channel_eligibility_fixtures import channel_point_reasons
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import activate_ph_plan, create_run, run_data_admission
 from tests.upload_fixtures import (
@@ -61,30 +60,20 @@ def _review_ph() -> None:
         db.commit()
 
 
-def _stored_reasons(job_id: str) -> set[str | None]:
-    # Curation keeps unresolved and incompatible rows out of measurements, so the case reads
-    # each stored row as the measurement curation copies from it.
+def _stored_reasons(run_id: str) -> set[str | None]:
     with Session(engine) as db:
-        curated = (
-            select(
-                MeasurementNormalized.id,
-                MeasurementNormalized.measurement_type_id,
-                MeasurementNormalized.measurement_type_version,
-                MeasurementNormalized.unit_id,
-                cast(null(), JSONB).label("measurement_metadata"),
+        return set(channel_point_reasons(db, UUID(run_id), unit_evidence_fingerprints(db)).values())
+
+
+def _has_channels(job_id: str) -> bool:
+    with Session(engine) as db:
+        return (
+            db.scalar(
+                select(MeasurementChannel.id)
+                .where(MeasurementChannel.ingestion_job_id == UUID(job_id))
+                .limit(1)
             )
-            .where(MeasurementNormalized.job_id == UUID(job_id))
-            .subquery()
-        )
-        reason = measurement_ineligibility_reason(
-            curated.c, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db)
-        )
-        return set(
-            db.scalars(
-                select(reason)
-                .select_from(curated)
-                .join(MeasurementNormalized, MeasurementNormalized.id == curated.c.id)
-            )
+            is not None
         )
 
 
@@ -115,7 +104,11 @@ def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(
     values, exclusions = run_data_admission(client, previewing["Authorization"], run_id)
     reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
     shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])
-    assert (series["withheld"], _stored_reasons(job_id)) == (reason, {reason})
+    assert series["withheld"] == reason
+    if curated:
+        assert _stored_reasons(run_id) == {reason}
+    else:
+        assert not _has_channels(job_id)
     assert reported == ([shown] if curated else [])
 
 
@@ -163,5 +156,9 @@ def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profil
     reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
     shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])
     assert series["binding"]["method"] == "profile"
-    assert (series["withheld"], _stored_reasons(promoted.json()["job_id"])) == (reason, {reason})
+    assert series["withheld"] == reason
+    if curated:
+        assert _stored_reasons(run_id) == {reason}
+    else:
+        assert not _has_channels(promoted.json()["job_id"])
     assert reported == ([shown] if curated else [])

@@ -95,18 +95,3 @@ def test_generation_index_refuses_two_results_with_blank_repeat_fields(assay_row
     refused, _ = _refused(engine, _IMPORTED_RESULT, {**lineage, "value": 5.4})
 
     assert refused == "23505"
-
-
-def test_raw_readings_cannot_disagree_with_their_value_condition(assay_rows):
-    engine, ids = assay_rows
-    with engine.begin() as connection:
-        lineage = _import_job(connection, **ids)
-    assert (
-        _refused(
-            engine,
-            "INSERT INTO measurements_raw (job_id, data_source_id, row_index, column_name, "
-            "value_numeric, value_condition) VALUES (:job, :source, 0, 'signal', NULL, 'finite')",
-            lineage,
-        )[0]
-        == "23514"
-    )

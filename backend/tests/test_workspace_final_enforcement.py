@@ -20,7 +20,7 @@ DIRECT_OWNER_TABLES = (
     "curation_actions",
     "data_sources",
     "experiments",
-    "measurements",
+    "measurement_channels",
     "runs",
     "uploaded_files",
 )

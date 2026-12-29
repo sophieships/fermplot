@@ -602,12 +602,9 @@ def _keyset_rows(
 
 
 def _assay_projection() -> ColumnElement[bool]:
-    return or_(
-        AssayResult.measurement_id.isnot(None),
-        and_(
-            Acquisition.source_kind == "timeseries",
-            AssayResult.observation_origin["kind"].astext == "source_cell",
-        ),
+    return and_(
+        Acquisition.source_kind == "timeseries",
+        AssayResult.observation_origin["kind"].astext == "source_cell",
     )
 
 

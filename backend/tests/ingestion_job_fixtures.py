@@ -14,9 +14,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Job,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     Run,
     UploadedFile,
 )
@@ -180,15 +178,13 @@ def _enqueue_timeseries_job(
         engine.dispose()
 
 
-def _generation_counts(db: Session, job_id: UUID) -> tuple[int, int, int]:
-    return (
-        len(db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all()),
-        len(
-            db.scalars(
-                select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
-            ).all()
-        ),
-        len(db.scalars(select(Measurement).where(Measurement.ingestion_job_id == job_id)).all()),
+def _generation_counts(db: Session, job_id: UUID) -> int:
+    return sum(
+        db.scalars(
+            select(MeasurementChannel.point_count).where(
+                MeasurementChannel.ingestion_job_id == job_id
+            )
+        ).all()
     )
 
 

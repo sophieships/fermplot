@@ -8,13 +8,13 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, MetricMapping, Unit
 from tests.unit_resolution_support import (
+    channel_rows,
     choose_mapping_and_reprocess,
     create_run,
     curated_codes,
     ingest,
     keyed,
     mapping_for,
-    normalized_rows,
     reprocess_ingestion,
     run_data_admission,
     stored_unit_values,
@@ -186,7 +186,7 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(
     ) == (None, "explicit_unresolved", None, False)
     assert curated_codes(run_id) == {"ph"}
 
-    (original,) = normalized_rows(run_id, "pH (pH)")
+    (original,) = channel_rows(run_id, "pH (pH)")
     reprocess_ingestion(client, gas_flow_ingest_env, detail["data_source_id"])
 
     retained = mapping_for(run_id, header)
@@ -195,8 +195,8 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(
         "explicit_unresolved",
         None,
     )
-    (replacement,) = normalized_rows(run_id, "pH (pH)")
-    assert replacement.job_id != original.job_id
+    (replacement,) = channel_rows(run_id, "pH (pH)")
+    assert replacement.ingestion_job_id != original.ingestion_job_id
     assert curated_codes(run_id) == {"ph"}
 
 
@@ -317,9 +317,7 @@ def test_a_mapping_edit_cannot_give_gas_flow_an_assumed_unit(
 
     reprocess_ingestion(client, gas_flow_ingest_env, detail["data_source_id"])
 
-    (row,) = normalized_rows(run_id, header)
-    assert (row.value_numeric, row.quality, row.unit_id) == (1.0, "suspect", None)
-    assert not row.norm_metadata or "unit_assumption" not in row.norm_metadata
+    assert channel_rows(run_id, header) == []
     assert curated_codes(run_id) == {"glucose"}
 
 
@@ -368,8 +366,7 @@ def test_reprocess_keeps_the_metric_and_requires_review_of_a_previously_inferred
         None,
         None,
     )
-    (row,) = normalized_rows(run_id, "Airflow")
-    assert (row.value_numeric, row.quality, row.unit_id) == (1.0, "suspect", None)
+    assert channel_rows(run_id, "Airflow") == []
     assert curated_codes(run_id) == {"glucose"}
 
     choose_mapping_and_reprocess(

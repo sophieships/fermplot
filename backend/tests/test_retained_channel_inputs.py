@@ -6,9 +6,8 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementChannel, Unit
+from app.models.domain import MeasurementChannel, Unit
 from app.services.retained_storage import RetainedStorageError
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.retained_execution_fixtures import (
     prepare,
     shifted_column,
@@ -106,13 +105,11 @@ def test_a_reading_in_another_unit_reports_the_source_value(scalar_fixture):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         source_unit = db.scalar(select(Unit.id).where(Unit.symbol == "mg/L"))
-        reading = db.scalar(
-            select(Measurement).where(
-                Measurement.run_id == fixture.run_id, Measurement.time_hours == 1
-            )
-        )
-        shifted_column(db, reading, source_unit, original_value=3000.0)
-        rewrite_run_channels(db, fixture.run_id)
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id)
+        ).one()
+        row_at_one = channel.row_index[channel.time_hours.index(1.0)]
+        shifted_column(db, channel, row_at_one, source_unit, original_value=3000.0)
         db.commit()
 
     shifted = next(

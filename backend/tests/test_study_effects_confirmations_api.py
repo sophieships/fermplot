@@ -4,17 +4,17 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run, Unit
+from app.models.domain import MeasurementType, Run, Unit
 from tests.analysis_plan_fixtures import (
     add_other_response,
     effects_artifact_spec,
     refresh_effects_reference,
     set_retained_peak,
+    set_retained_quality,
 )
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
 from tests.artifact_fixtures import _created_artifact
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -278,10 +278,7 @@ def test_confirmations_compare_each_block_and_keep_stale_and_missing_evidence(
     assert observed["reason"] is None
 
     with Session(study.engine) as db, db.begin():
-        for reading in db.scalars(select(Measurement).where(Measurement.run_id == early)):
-            reading.quality = "bad"
-            db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
-        rewrite_run_channels(db, early)
+        set_retained_quality(db, early, "bad")
         db.get_one(Run, early).data_revision += 1
     study.refresh([early])
     rows = study.client.get(study.root + "/matrix").json()["rows"]

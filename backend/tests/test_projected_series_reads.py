@@ -6,10 +6,10 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import literal, select, text
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementType, ProcessPhase, RunEvent
+from app.models.domain import MeasurementChannel, MeasurementType, ProcessPhase, RunEvent
 from tests.test_run_origin import (
     T0,
     _create_run,
@@ -39,17 +39,17 @@ def projected_run(ingest_auth, client, monkeypatch) -> UUID:
 
 def _curated_instants(run_id: UUID) -> list[str]:
     with SessionLocal() as db:
-        rows = db.execute(
-            select(Measurement.ts_utc, Measurement.time_source)
-            .where(Measurement.run_id == run_id)
-            .order_by(Measurement.time_hours)
+        [channel] = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
         ).all()
-    assert [source for _, source in rows] == ["projected"] * len(HOURS)
-    instants = []
-    for instant, _ in rows:
-        assert instant is not None
-        instants.append(instant.isoformat())
-    return instants
+        assert channel.time_source == "projected"
+        assert channel.ts_utc is None
+        return [
+            db.execute(select(literal(T0) + literal(hours) * text("INTERVAL '1 hour'")))
+            .scalar_one()
+            .isoformat()
+            for hours in sorted(channel.time_hours)
+        ]
 
 
 def _compare(ingest_auth, client, run_id: UUID, **selection) -> dict:

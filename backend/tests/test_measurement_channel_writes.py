@@ -1,7 +1,8 @@
-"""Ingestion writes channel rows equal to the curated rows of the same generation."""
+"""Ingestion writes channel rows directly for every generation."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,9 +16,10 @@ from app.core.elapsed import elapsed_hours
 from app.core.source_interpretation import current_interpretation
 from app.db.database import SessionLocal
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
+    CHANNEL_VALUE_CONDITION_CODES,
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
     MeasurementType,
     Run,
@@ -39,7 +41,6 @@ from tests.unit_resolution_support import (
     keyed,
     prepare_ingest_env,
 )
-from tests.upload_fixtures import channel_parity
 
 pytestmark = pytest.mark.integration
 
@@ -69,18 +70,46 @@ def _ingest_text(client, auth, name: str, content: str) -> dict:
     return detail
 
 
-def _parity(job_id) -> tuple[dict, dict]:
-    with SessionLocal() as db:
-        return channel_parity(db, UUID(str(job_id)))
-
-
 def _channels(source_id) -> list[MeasurementChannel]:
     with SessionLocal() as db:
-        return db.scalars(
-            select(MeasurementChannel).where(
-                MeasurementChannel.data_source_id == UUID(str(source_id))
+        return list(
+            db.scalars(
+                select(MeasurementChannel)
+                .where(MeasurementChannel.data_source_id == UUID(str(source_id)))
+                .order_by(
+                    MeasurementChannel.acquisition_source_segment_id,
+                    MeasurementChannel.chunk_no,
+                )
+            ).all()
+        )
+
+
+def _snapshot(source_id) -> dict[tuple[UUID, int], tuple]:
+    out = {}
+    for ch in _channels(source_id):
+        n = ch.point_count
+        points = [
+            (
+                ch.row_index[i],
+                ch.time_hours[i],
+                "NaN" if math.isnan(ch.value[i]) else ch.value[i],
+                CHANNEL_VALUE_CONDITION_CODES[(ch.value_condition or [0] * n)[i]],
+                CHANNEL_QUALITY_CODES[(ch.quality or [0] * n)[i]],
+                (ch.flag_detail or {}).get(str(ch.row_index[i])),
+                (ch.ts_utc or [None] * n)[i],
             )
-        ).all()
+            for i in range(n)
+        ]
+        summary = (
+            ch.point_count,
+            ch.first_time_hours,
+            ch.last_time_hours,
+            ch.min_value,
+            ch.max_value,
+            ch.last_value,
+        )
+        out[(ch.acquisition_source_segment_id, ch.chunk_no)] = (points, summary)
+    return out
 
 
 def _assert_no_curation(source_id) -> None:
@@ -90,17 +119,20 @@ def _assert_no_curation(source_id) -> None:
 
 
 @pytest.mark.parametrize("path", [BIOPROCESS, NEGATIVE_GLUCOSE], ids=["bioprocess", "flagged"])
-def test_every_channel_equals_the_curated_rows_of_its_generation(client, auth, path):
+def test_every_channel_stores_the_curated_points_of_its_generation(client, auth, path):
     detail = _ingest(client, auth, path)
     _assert_no_curation(detail["data_source_id"])
 
-    stored, rows = _parity(detail["id"])
+    channels = _channels(detail["data_source_id"])
 
-    assert stored == rows
-    assert None not in {chunk for _, chunk in rows}
+    assert channels
+    assert {ch.ingestion_job_id for ch in channels} == {UUID(detail["id"])}
+    assert (
+        sum(ch.point_count for ch in channels) == detail["step_details"]["curate"]["rows_curated"]
+    )
     if path is NEGATIVE_GLUCOSE:
-        assert any(channel.flag_detail for channel in _channels(detail["data_source_id"]))
-        assert any(channel.quality for channel in _channels(detail["data_source_id"]))
+        assert any(channel.flag_detail for channel in channels)
+        assert any(channel.quality for channel in channels)
 
 
 def test_plain_csv_ingests_with_unrelated_interpretation_options(client, auth, monkeypatch):
@@ -117,12 +149,15 @@ def test_plain_csv_ingests_with_unrelated_interpretation_options(client, auth, m
     )
 
     with SessionLocal() as db:
-        readings = db.execute(
-            select(MeasurementType.code, Measurement.time_hours, Measurement.value_numeric)
-            .join(Measurement, Measurement.measurement_type_id == MeasurementType.id)
-            .where(Measurement.ingestion_job_id == UUID(detail["id"]))
-            .order_by(MeasurementType.code, Measurement.time_hours)
+        rows = db.execute(
+            select(MeasurementType.code, MeasurementChannel.time_hours, MeasurementChannel.value)
+            .join(MeasurementChannel, MeasurementChannel.measurement_type_id == MeasurementType.id)
+            .where(MeasurementChannel.ingestion_job_id == UUID(detail["id"]))
+            .order_by(MeasurementType.code)
         ).all()
+    readings = [
+        (code, t, v) for code, times, values in rows for t, v in zip(times, values, strict=True)
+    ]
     assert readings == [
         ("ph", 0, 7.1),
         ("ph", 1, 7.2),
@@ -152,9 +187,6 @@ def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, amb
         detail = {"id": job.id, "data_source_id": job.data_source_id}
     _assert_no_curation(detail["data_source_id"])
 
-    stored, rows = _parity(detail["id"])
-
-    assert stored == rows
     channels = _channels(detail["data_source_id"])
     assert channels and all(channel.value_condition for channel in channels)
     assert all(channel.ts_utc for channel in channels)
@@ -185,25 +217,16 @@ def _reprocess(source_id) -> IngestionJob:
         return job
 
 
-def _points(chunks: dict) -> dict:
-    return {key: (chunk["points"], chunk["summary"]) for key, chunk in chunks.items()}
-
-
 def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, auth):
     detail = _ingest(client, auth, RANGE_EXCURSION)
     source_id = detail["data_source_id"]
-    first, _ = _parity(detail["id"])
+    first = _snapshot(source_id)
     _mark_invalid(source_id, "OD 600", 0)
 
     job = _reprocess(source_id)
 
     assert {channel.ingestion_job_id for channel in _channels(source_id)} == {job.id}
-    stored, rows = _parity(job.id)
-    assert _points(stored) == _points(first)
-    assert {key: chunk["constants"] for key, chunk in stored.items()} == {
-        key: chunk["constants"] for key, chunk in rows.items()
-    }
-    assert _points(stored) == _points(rows)
+    assert _snapshot(source_id) == first
     cell = SourceCell(UUID(source_id), "OD 600", 0)
     with SessionLocal() as db:
         assert read_points(db, INGEST_WORKSPACE_ID, [cell])[cell].quality == "bad"
@@ -300,13 +323,10 @@ def test_a_channel_above_the_chunk_size_is_split_between_source_rows(client, aut
     monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", 2)
     detail = _ingest(client, auth, RANGE_EXCURSION)
 
-    stored, rows = _parity(detail["id"])
-
-    assert stored == rows
-    assert None not in {chunk for _, chunk in rows}
+    stored = _snapshot(detail["data_source_id"])
     by_segment: dict = {}
-    for (segment, chunk_no), chunk in sorted(stored.items()):
-        by_segment.setdefault(segment, []).append((chunk_no, chunk["points"]))
+    for (segment, chunk_no), (points, _summary) in sorted(stored.items()):
+        by_segment.setdefault(segment, []).append((chunk_no, points))
     for chunks in by_segment.values():
         assert [chunk_no for chunk_no, _ in chunks] == list(range(len(chunks)))
         row_indexes = [point[0] for _, points in chunks for point in points]
@@ -320,10 +340,9 @@ def test_a_value_no_conversion_is_defined_on_does_not_split_its_channel(client, 
         client, auth, "gaps.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,NaN\n2,\n4,1200\n"
     )
 
-    stored, rows = _parity(detail["id"])
-
-    assert _points(stored) == _points(rows)
     (channel,) = _channels(detail["data_source_id"])
     with SessionLocal() as db:
         assert db.get_one(Unit, channel.unit_id).symbol == "g/L"
-    assert channel.value[0] == 1.0
+    assert channel.point_count == 2
+    assert channel.value == [1.0, 1.2]
+    assert channel.source_value == [1000.0, 1200.0]

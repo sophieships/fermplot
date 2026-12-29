@@ -9,10 +9,10 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementChannel, MeasurementNormalized
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel
 from app.services import measurement_channels
+from app.services.acquisitions import source_cell_origin
 from app.services.channel_series import read_channel_series
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.retained_execution_fixtures import shifted_column
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
@@ -45,27 +45,30 @@ def _read(actor, run_id: str, **selection):
 def _split_glucose(run_id: str, *, bad_with_unit: bool = False) -> None:
     """Give glucose row 0 a column of its own and drop the unit of the channel stored first."""
     with SessionLocal() as db:
-        rows = db.scalars(select(Measurement).where(Measurement.run_id == UUID(run_id))).all()
-        first = next(
-            row
-            for row in rows
-            if row.observation_origin["column_name"] == GLUCOSE and row.time_hours == 0
-        )
-        normalized = db.get_one(MeasurementNormalized, first.normalized_measurement_id)
-        moved = shifted_column(db, first, normalized.original_unit_id)
-        glucose = [moved] + [
-            row
-            for row in rows
-            if row is not first and row.measurement_type_id == moved.measurement_type_id
-        ]
-        unitless = min(row.acquisition_source_segment_id for row in glucose)
-        for row in glucose:
-            if row.acquisition_source_segment_id == unitless:
-                row.unit_id = None
-                db.get_one(MeasurementNormalized, row.normalized_measurement_id).unit_id = None
+        glucose_channel = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.run_id == UUID(run_id),
+                MeasurementChannel.column_name == GLUCOSE,
+            )
+        ).one()
+        metric_id = glucose_channel.measurement_type_id
+        row_zero = glucose_channel.row_index[glucose_channel.time_hours.index(0.0)]
+        shifted_column(db, glucose_channel, row_zero, glucose_channel.source_unit_id)
+        db.expire_all()
+        glucose = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.run_id == UUID(run_id),
+                MeasurementChannel.measurement_type_id == metric_id,
+            )
+        ).all()
+        unitless = min(ch.acquisition_source_segment_id for ch in glucose)
+        bad_code = CHANNEL_QUALITY_CODES.index("bad")
+        for ch in glucose:
+            if ch.acquisition_source_segment_id == unitless:
+                ch.unit_id = None
+                ch.source_value = None
             elif bad_with_unit:
-                row.quality = "bad"
-        rewrite_run_channels(db, UUID(run_id))
+                ch.quality = [bad_code] * ch.point_count
         db.commit()
 
 
@@ -101,16 +104,21 @@ def test_point_names_the_generation_and_source_cell_it_was_read_from(ingested, a
     read = _read(actor, payload["run_id"])
 
     with SessionLocal() as db:
-        stored = {
-            (str(row.ingestion_job_id), repr(sorted(row.observation_origin.items()))): (
-                row.time_hours,
-                row.value_numeric,
+        stored = {}
+        for channel in db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.run_id == UUID(payload["run_id"]),
+                MeasurementChannel.column_name == GLUCOSE,
             )
-            for row in db.scalars(
-                select(Measurement).where(Measurement.run_id == UUID(payload["run_id"]))
-            )
-            if row.observation_origin["column_name"] == GLUCOSE
-        }
+        ):
+            for i in range(channel.point_count):
+                origin = source_cell_origin(
+                    channel.data_source_id, channel.row_index[i], channel.column_name
+                )
+                stored[(str(channel.ingestion_job_id), repr(sorted(origin.items())))] = (
+                    channel.time_hours[i],
+                    channel.value[i],
+                )
     assert stored
     assert {
         (str(point.ingestion_job_id), repr(sorted(point.observation_origin.items()))): (

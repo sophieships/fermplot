@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement
+from app.models.domain import MeasurementChannel
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import (
@@ -67,11 +67,13 @@ def test_a_split_reads_each_read_block_into_its_own_run(splitting):
     with Session(engine) as db:
         readings = {
             entry["series"]: sorted(
-                db.scalars(
-                    select(Measurement.value_numeric).where(
-                        Measurement.run_id == UUID(entry["run"]["id"])
+                val
+                for channel in db.scalars(
+                    select(MeasurementChannel).where(
+                        MeasurementChannel.run_id == UUID(entry["run"]["id"])
                     )
                 ).all()
+                for val in channel.value
             )
             for entry in outcome["series"]
         }

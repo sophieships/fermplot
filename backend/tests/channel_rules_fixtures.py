@@ -10,14 +10,11 @@ from app.db.database import engine
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Unit,
 )
-from app.services.scientific_eligibility import EVIDENCE_KEY
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
@@ -100,21 +97,19 @@ def pins(source_id: UUID) -> tuple[str, str, int]:
         )
 
 
-def _counted(db: Session, source_id: UUID, layer: str) -> Counter:
-    query = select(MeasurementRaw.column_name).where(MeasurementRaw.data_source_id == source_id)
-    if layer != "raw":
-        query = query.join(
-            MeasurementNormalized, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id
+def _counted(db: Session, source_id: UUID) -> Counter:
+    counts: Counter = Counter()
+    for column_name, point_count in db.execute(
+        select(MeasurementChannel.column_name, MeasurementChannel.point_count).where(
+            MeasurementChannel.data_source_id == source_id
         )
-    if layer == "curated":
-        query = query.join(
-            Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id
-        )
-    return Counter(db.scalars(query))
+    ).all():
+        counts[column_name] += point_count
+    return counts
 
 
 def source_state(job_id: str) -> dict:
-    """Return a job's outcome and its source's mappings, row counts and mapping evidence."""
+    """Return a job's outcome and its source's mappings, channel point counts and evidence."""
     with Session(engine) as db:
         job = db.get_one(IngestionJob, UUID(job_id))
         source_id = job.data_source_id
@@ -123,11 +118,15 @@ def source_state(job_id: str) -> dict:
         mappings = db.scalars(
             select(MetricMapping).where(MetricMapping.data_source_id == source_id)
         ).all()
-        evidence = db.scalars(
-            select(MeasurementNormalized.norm_metadata[EVIDENCE_KEY]).where(
-                MeasurementNormalized.data_source_id == source_id
-            )
-        ).all()
+        evidence = [
+            item
+            for item in db.scalars(
+                select(MeasurementChannel.unit_evidence).where(
+                    MeasurementChannel.data_source_id == source_id
+                )
+            ).all()
+            if item is not None
+        ]
         detail = job.error_detail or {}
         return {
             "job": (job.status, detail.get("code"), detail.get("rules")),
@@ -143,9 +142,7 @@ def source_state(job_id: str) -> dict:
                 )
                 for row in mappings
             },
-            "rows": {
-                layer: _counted(db, source_id, layer) for layer in ("raw", "normalized", "curated")
-            },
+            "channels": _counted(db, source_id),
             "evidence": {
                 (item["mapping_resolution_method"], item.get("source_profile_revision_id"))
                 for item in evidence

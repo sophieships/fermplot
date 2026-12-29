@@ -61,13 +61,6 @@ def test_run_list_shape_is_the_paginated_summary_query():
     assert "ORDER BY runs.created_at DESC NULLS LAST, runs.id DESC" in statement.sql
 
 
-def test_raw_job_read_shape_is_the_ingestion_read():
-    statement = compile_shape("raw-job-read", _options())
-
-    assert "FROM measurements_raw" in statement.sql
-    assert statement.identifier_parameters == ("job_id_1",)
-
-
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("wrap", ["explain", "copy"])
 def test_script_prompts_for_identifiers_and_never_prints_one(shape, wrap):
@@ -85,7 +78,7 @@ def test_script_prompts_for_identifiers_and_never_prints_one(shape, wrap):
 
 
 def test_explain_script_captures_a_first_and_a_repeat_execution():
-    script = render_script(compile_shape("raw-job-read", _options()), wrap="explain")
+    script = render_script(compile_shape("dense-run", _options()), wrap="explain")
 
     assert script.count("EXPLAIN (ANALYZE, BUFFERS, WAL, SETTINGS, FORMAT JSON)") == 2
 

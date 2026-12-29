@@ -1,16 +1,15 @@
 """Time-series unit resolution through the real upload and worker path (#634)."""
 
 from fractions import Fraction
+from uuid import UUID
 
 import pytest
-from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Unit,
@@ -18,17 +17,17 @@ from app.models.domain import (
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.workers.ingestion import IngestionWorker
-from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
+from tests.channel_eligibility_fixtures import channel_point_reasons
 from tests.unit_resolution_support import (
     GREEK_MU,
     MICRO_SIGN,
     adopt_default_units,
+    channel_rows,
     create_run,
     curated_codes,
     ingest,
     keyed,
     mapping_for,
-    normalized_rows,
     prepare_ingest_env,
     upload,
 )
@@ -51,8 +50,7 @@ def test_a_header_unit_too_long_for_the_column_is_truncated(ingest_env, client):
         f"Time (h),{header}\n0,13.0\n",
         run_id,
     )
-    # `measurements_raw.unit_raw` is varchar(50) too, so an unclamped header fails the
-    # whole job on the raw copy before a mapping is written at all.
+    # `metric_mappings.unit_symbol_raw` is varchar(50), so an unclamped header would fail.
     assert detail["status"] == "completed", detail
 
     mapping = mapping_for(run_id, header)
@@ -77,14 +75,7 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
     assert mapping.unit_id is None
     assert mapping.unit_symbol_raw == "grams/L"
 
-    rows = normalized_rows(run_id, "Glucose (grams/L)")
-    assert [row.unit_resolution for row in rows] == ["explicit_unresolved"] * 2
-    assert all(row.unit_id is None for row in rows)
-    assert all(row.original_unit_id is None for row in rows)
-    assert all(row.quality == "suspect" for row in rows)
-    assert [row.value_numeric for row in rows] == [13.0, 15.0]
-    assert rows[0].norm_metadata["source_unit_symbol"] == "grams/L"
-
+    assert channel_rows(run_id, "Glucose (grams/L)") == []
     assert "glucose" not in curated_codes(run_id)
     assert detail["step_details"]["normalize"]["unresolved_units"] == {
         "row_count": 2,
@@ -170,7 +161,7 @@ def test_both_micro_code_points_resolve_to_one_unit(ingest_env, client):
     mu_mapping = mapping_for(mu_run, f"Glucose ({GREEK_MU}g/L)")
     assert sign_mapping.unit_resolution == "resolved"
     assert sign_mapping.unit_id == mu_mapping.unit_id
-    assert normalized_rows(sign_run, f"Glucose ({MICRO_SIGN}g/L)")[0].value_numeric == 1.0
+    assert channel_rows(sign_run, f"Glucose ({MICRO_SIGN}g/L)")[0].value == [1.0]
 
 
 @pytest.mark.integration
@@ -203,8 +194,8 @@ def test_bracketed_header_units_resolve_like_parenthesised_ones(ingest_env, clie
         "OD600 [AU]": ("od_600", "exact", "AU"),
         "Glucose [mg/L]": ("glucose", "exact", "mg/L"),
     }
-    glucose = normalized_rows(run_id, "Glucose [mg/L]")[0]
-    assert (glucose.unit_resolution, glucose.value_numeric) == ("resolved", 1.0)
+    glucose = channel_rows(run_id, "Glucose [mg/L]")[0]
+    assert (glucose.unit_resolution, glucose.value) == ("resolved", [1.0])
 
 
 @pytest.mark.integration
@@ -224,19 +215,21 @@ def test_an_absent_unit_records_the_default_it_adopted(ingest_env, client):
     with SessionLocal() as db:
         assert db.get_one(Unit, glucose.unit_id).symbol == "g/L"
 
-    glucose_row = normalized_rows(run_id, "Glucose")[0]
-    assert glucose_row.unit_resolution == "absent_default"
-    assert glucose_row.original_unit_id is None
-    assert glucose_row.norm_metadata["unit_assumption"] == "metric_default"
-    assert glucose_row.quality == "good"
+    glucose_ch = channel_rows(run_id, "Glucose")[0]
+    assert glucose_ch.unit_resolution == "absent_default"
+    assert glucose_ch.source_unit_id is None
+    assert glucose_ch.unit_evidence is not None
+    assert glucose_ch.unit_evidence["unit_origin"] == "metric_default"
+    assert glucose_ch.quality is None
 
     od_mapping = mapping_for(run_id, "OD 600")
     assert od_mapping.unit_resolution == "absent"
     assert od_mapping.unit_id is None
-    od_row = normalized_rows(run_id, "OD 600")[0]
-    assert od_row.unit_resolution == "absent"
-    assert od_row.unit_id is None
-    assert od_row.norm_metadata["scientific_unit_evidence"]["unit_resolution"] == "absent"
+    od_ch = channel_rows(run_id, "OD 600")[0]
+    assert od_ch.unit_resolution == "absent"
+    assert od_ch.unit_id is None
+    assert od_ch.unit_evidence is not None
+    assert od_ch.unit_evidence["unit_resolution"] == "absent"
 
 
 @pytest.mark.integration
@@ -252,18 +245,7 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
 
     mapping = mapping_for(run_id, "Glucose (°C)")
     assert mapping.unit_resolution == "resolved"
-
-    row = normalized_rows(run_id, "Glucose (°C)")[0]
-    assert row.unit_resolution == "incompatible"
-    assert row.value_numeric == 150.0
-    assert row.unit_id == mapping.unit_id
-    assert row.original_unit_id == mapping.unit_id
-    assert row.quality == "suspect"
-    assert row.norm_metadata["unit_normalized"] is False
-    assert row.norm_metadata["code"] == "unit_incompatible"
-    assert row.norm_metadata["source_unit_symbol"] == "C"
-    assert "conversion_rule" not in row.norm_metadata
-
+    assert channel_rows(run_id, "Glucose (°C)") == []
     assert "glucose" not in curated_codes(run_id)
     assert detail["step_details"]["normalize"]["unresolved_units"] == {
         "row_count": 1,
@@ -304,14 +286,13 @@ def test_a_converted_row_records_the_rule_that_converted_it(ingest_env, client):
         run_id,
     )
 
-    row = normalized_rows(run_id, "Glucose (mg/L)")[0]
-    assert row.value_numeric == 1.0
-    assert row.original_value == 1000.0
-    assert row.quality == "good"
-    assert row.norm_metadata["conversion_rule"] == "mg/L[1/1000,0]>g/L|g/L"
+    ch = channel_rows(run_id, "Glucose (mg/L)")[0]
+    assert ch.value == [1.0]
+    assert ch.source_value == [1000.0]
+    assert ch.quality is None
     with SessionLocal() as db:
-        assert db.get_one(Unit, row.original_unit_id).symbol == "mg/L"
-        assert db.get_one(Unit, row.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, ch.source_unit_id).symbol == "mg/L"
+        assert db.get_one(Unit, ch.unit_id).symbol == "g/L"
 
 
 @pytest.mark.integration
@@ -335,7 +316,12 @@ def test_a_reading_too_large_for_the_metric_unit_fails_the_job_naming_the_cell(i
     )
     with SessionLocal() as db:
         assert db.get_one(IngestionJob, job_id).error_detail["row_index"] == 1
-        assert db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id).count() == 0
+        assert (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.ingestion_job_id == job_id)
+            .count()
+            == 0
+        )
     assert curated_codes(run_id) == set()
 
 
@@ -375,33 +361,23 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
     assert reprocessed.unit_resolution == "resolved"
     assert reprocessed.unit_symbol_raw is None
 
-    row = normalized_rows(run_id, "Glucose")[0]
-    assert row.unit_resolution == "resolved"
-    assert row.value_numeric == 1.0
-    assert row.original_value == 1000.0
-    assert row.quality == "good"
-    assert row.norm_metadata.get("unit_assumption") is None
+    ch = channel_rows(run_id, "Glucose")[0]
+    assert ch.unit_resolution == "resolved"
+    assert ch.value == [1.0]
+    assert ch.source_value == [1000.0]
+    assert ch.quality is None
+    assert ch.unit_evidence is not None
+    assert ch.unit_evidence["unit_origin"] == "mapping"
     with SessionLocal() as db:
-        assert db.get_one(Unit, row.unit_id).symbol == "g/L"
-        assert db.get_one(Unit, row.original_unit_id).symbol == "mg/L"
+        assert db.get_one(Unit, ch.unit_id).symbol == "g/L"
+        assert db.get_one(Unit, ch.source_unit_id).symbol == "mg/L"
     assert "glucose" in curated_codes(run_id)
 
 
 def _scientific_unit_reasons(db, run_id):
-    reason = measurement_ineligibility_reason(
-        Measurement,
-        MeasurementNormalized,
-        unit_fingerprints=unit_evidence_fingerprints(db),
+    return list(
+        channel_point_reasons(db, UUID(str(run_id)), unit_evidence_fingerprints(db)).values()
     )
-    return db.scalars(
-        select(reason)
-        .select_from(Measurement)
-        .outerjoin(
-            MeasurementNormalized, MeasurementNormalized.id == Measurement.normalized_measurement_id
-        )
-        .where(Measurement.run_id == run_id)
-        .order_by(Measurement.id)
-    ).all()
 
 
 @pytest.mark.integration
@@ -410,9 +386,9 @@ def test_authored_unit_evidence_survives_value_and_quality_corrections(ingest_en
     ingest(client, ingest_env, "evidence.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
     with SessionLocal() as db:
         assert _scientific_unit_reasons(db, run_id) == [None]
-        measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
-        measurement.value_numeric = 2.5
-        measurement.quality = "bad"
+        channel = db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run_id).one()
+        channel.value = [2.5]
+        channel.quality = [CHANNEL_QUALITY_CODES.index("bad")]
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == [None]
 
@@ -428,15 +404,8 @@ def test_defaults_and_unproved_historical_generations_stay_ineligible(
     run_id = create_run("unproved-unit-evidence")
     ingest(client, ingest_env, "unproved.csv", f"Time (h),{header}\n0,1000\n", run_id)
     with SessionLocal() as db:
-        normalized = (
-            db.query(MeasurementNormalized)
-            .join(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
-            .filter(Measurement.run_id == run_id)
-            .one()
-        )
-        metadata = dict(normalized.norm_metadata)
-        metadata.pop("scientific_unit_evidence")
-        normalized.norm_metadata = metadata
+        channel = db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run_id).one()
+        channel.unit_evidence = None
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == [expected]
 
@@ -458,33 +427,30 @@ def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_en
     run_id = create_run("reviewed-unit-evidence")
     ingest(client, ingest_env, "reviewed.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
     with SessionLocal() as db:
-        measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
-        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
-        metadata = dict(normalized.norm_metadata)
-        metadata.pop("scientific_unit_evidence")
-        normalized.norm_metadata = metadata
-        review = {
-            "schema_version": 1,
+        channel = db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run_id).one()
+        channel.unit_evidence = None
+        group = {
             "decision": "safe",
-            "manifest_digest": "a" * 64,
+            "manifest_digests": ["a" * 64],
             "catalogue_fingerprint": unit_evidence_fingerprints(db)[
-                str(measurement.measurement_type_id)
+                str(channel.measurement_type_id)
             ],
-            "normalized_id": str(normalized.id),
-            "unit_id": str(measurement.unit_id),
-            "metric_id": str(measurement.measurement_type_id),
-            "metric_version": measurement.measurement_type_version,
+            "unit_id": str(channel.unit_id),
+            "metric_id": str(channel.measurement_type_id),
+            "metric_version": channel.measurement_type_version,
+            "rows": [[0, 0]],
         }
-        measurement.measurement_metadata = {"scientific_unit_review": review}
+        channel.unit_review = {"schema_version": 2, "groups": [group]}
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == [None]
-        review = {**review, "normalized_id": "00000000-0000-0000-0000-000000000001"}
-        measurement.measurement_metadata = {"scientific_unit_review": review}
+        channel.unit_review = {
+            "schema_version": 2,
+            "groups": [{**group, "unit_id": "00000000-0000-0000-0000-000000000001"}],
+        }
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == ["unit_evidence_unreviewed"]
-        review = {**review, "normalized_id": str(normalized.id)}
-        measurement.measurement_metadata = {"scientific_unit_review": review}
-        normalized.unit_resolution = "explicit_unresolved"
+        channel.unit_review = {"schema_version": 2, "groups": [group]}
+        channel.unit_resolution = "explicit_unresolved"
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == ["reported_unit_unresolved"]
 
@@ -494,23 +460,24 @@ def test_a_stored_unitless_review_does_not_admit_a_row_without_a_unit(ingest_env
     run_id = create_run("stored-unitless-review")
     ingest(client, ingest_env, "unitless.csv", "Time (h),OD 600\n0,0.1\n", run_id)
     with SessionLocal() as db:
-        measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
-        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
-        assert (normalized.unit_resolution, normalized.unit_id) == ("absent", None)
-        measurement.measurement_metadata = {
-            "scientific_unit_review": {
-                "schema_version": 1,
-                "decision": "safe",
-                "manifest_digest": "b" * 64,
-                "catalogue_fingerprint": unit_evidence_fingerprints(db)[
-                    str(measurement.measurement_type_id)
-                ],
-                "normalized_id": str(measurement.normalized_measurement_id),
-                "unit_id": None,
-                "metric_id": str(measurement.measurement_type_id),
-                "metric_version": measurement.measurement_type_version,
-                "dimensionless": True,
-            }
+        channel = db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run_id).one()
+        assert (channel.unit_resolution, channel.unit_id) == ("absent", None)
+        channel.unit_review = {
+            "schema_version": 2,
+            "groups": [
+                {
+                    "decision": "safe",
+                    "manifest_digests": ["b" * 64],
+                    "catalogue_fingerprint": unit_evidence_fingerprints(db)[
+                        str(channel.measurement_type_id)
+                    ],
+                    "unit_id": None,
+                    "metric_id": str(channel.measurement_type_id),
+                    "metric_version": channel.measurement_type_version,
+                    "dimensionless": True,
+                    "rows": [[0, 0]],
+                }
+            ],
         }
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == ["reported_unit_missing"]

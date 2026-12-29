@@ -27,14 +27,6 @@
         "lineCount": 1
       }
     ],
-    "tests/channel_eligibility_fixtures.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 8,
-        "endColumn": 53,
-        "lineCount": 1
-      }
-    ],
     "tests/conftest.py": [
       {
         "rule": "invalid-argument-type",
@@ -631,18 +623,6 @@
         "lineCount": 1
       },
       {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 63,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 9,
-        "lineCount": 23
-      },
-      {
         "rule": "not-subscriptable",
         "startColumn": 44,
         "endColumn": 65,
@@ -682,18 +662,6 @@
         "rule": "unsupported-operator",
         "startColumn": 23,
         "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 9,
-        "lineCount": 18
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 8,
-        "endColumn": 36,
         "lineCount": 1
       },
       {
@@ -1395,48 +1363,6 @@
         "lineCount": 1
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 55,
-        "endColumn": 92,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 27,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 42,
-        "endColumn": 83,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 31,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 27,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 26,
-        "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 36,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-attribute",
         "startColumn": 11,
         "endColumn": 34,
@@ -1776,42 +1702,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 24,
         "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 31,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 31,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 46,
-        "endColumn": 87,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 35,
-        "endColumn": 65,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 31,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 31,
-        "endColumn": 79,
         "lineCount": 1
       },
       {
@@ -2531,20 +2421,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_channel_eligibility.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 13,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 51,
-        "lineCount": 1
-      }
-    ],
     "tests/test_channel_mixed_timestamps.py": [
       {
         "rule": "invalid-return-type",
@@ -2554,12 +2430,6 @@
       }
     ],
     "tests/test_channel_rules.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 8,
-        "endColumn": 53,
-        "lineCount": 1
-      },
       {
         "rule": "not-subscriptable",
         "startColumn": 12,
@@ -2587,26 +2457,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_channel_series.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 52,
-        "endColumn": 80,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 52,
-        "lineCount": 1
-      }
-    ],
     "tests/test_channel_source_values.py": [
       {
         "rule": "missing-union-attribute",
@@ -2621,36 +2471,6 @@
         "lineCount": 1
       },
       {
-        "rule": "not-iterable",
-        "startColumn": 53,
-        "endColumn": 73,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 38,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 58,
-        "endColumn": 78,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-iterable",
-        "startColumn": 54,
-        "endColumn": 74,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 15,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-union-attribute",
         "startColumn": 15,
         "endColumn": 25,
@@ -2660,24 +2480,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 25,
         "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 29,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 43,
-        "endColumn": 82,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 30,
-        "endColumn": 67,
         "lineCount": 1
       }
     ],
@@ -3487,12 +3289,6 @@
     ],
     "tests/test_duplicate_timestamps.py": [
       {
-        "rule": "invalid-return-type",
-        "startColumn": 12,
-        "endColumn": 18,
-        "lineCount": 5
-      },
-      {
         "rule": "no-matching-overload",
         "startColumn": 0,
         "endColumn": 15,
@@ -3514,24 +3310,6 @@
         "rule": "not-subscriptable",
         "startColumn": 15,
         "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 22,
-        "endColumn": 55,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 16,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 21,
-        "endColumn": 51,
         "lineCount": 1
       },
       {
@@ -3964,12 +3742,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 23,
         "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 30,
-        "endColumn": 72,
         "lineCount": 1
       },
       {
@@ -4691,26 +4463,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_mapping_admission_gate.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 15,
-        "endColumn": 5,
-        "lineCount": 3
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 24,
-        "endColumn": 76,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 14,
-        "endColumn": 38,
-        "lineCount": 1
-      }
-    ],
     "tests/test_mapping_edit_reprocess.py": [
       {
         "rule": "invalid-return-type",
@@ -4728,12 +4480,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 31,
         "endColumn": 37,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 35,
-        "endColumn": 41,
         "lineCount": 1
       },
       {
@@ -4864,12 +4610,6 @@
       }
     ],
     "tests/test_measurement_channel_writes.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 15,
-        "endColumn": 15,
-        "lineCount": 5
-      },
       {
         "rule": "missing-union-attribute",
         "startColumn": 15,
@@ -5401,12 +5141,6 @@
         "lineCount": 1
       },
       {
-        "rule": "not-subscriptable",
-        "startColumn": 12,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-attribute",
         "startColumn": 15,
         "endColumn": 77,
@@ -5638,12 +5372,6 @@
       }
     ],
     "tests/test_reprocess_stored_source_refusals.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 15,
-        "endColumn": 85,
-        "lineCount": 1
-      },
       {
         "rule": "not-subscriptable",
         "startColumn": 12,
@@ -6685,20 +6413,6 @@
         "lineCount": 6
       }
     ],
-    "tests/test_response_history.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 33,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 55,
-        "endColumn": 92,
-        "lineCount": 1
-      }
-    ],
     "tests/test_response_jobs_control.py": [
       {
         "rule": "missing-union-attribute",
@@ -6981,60 +6695,6 @@
         "lineCount": 1
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 55,
-        "endColumn": 92,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 27,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 42,
-        "endColumn": 83,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 31,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 27,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 23,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 28,
-        "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 44,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 23,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-assignment",
         "startColumn": 8,
         "endColumn": 24,
@@ -7128,12 +6788,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 32,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 23,
-        "endColumn": 53,
         "lineCount": 1
       },
       {
@@ -7513,60 +7167,6 @@
         "lineCount": 1
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 33,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 29,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 31,
-        "endColumn": 54,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 35,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 36,
-        "endColumn": 64,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 33,
-        "endColumn": 58,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 27,
-        "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 23,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
         "rule": "not-subscriptable",
         "startColumn": 15,
         "endColumn": 39,
@@ -7600,12 +7200,6 @@
       }
     ],
     "tests/test_run_summary_api.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 36,
-        "endColumn": 45,
-        "lineCount": 1
-      },
       {
         "rule": "invalid-argument-type",
         "startColumn": 44,
@@ -7875,20 +7469,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_scientific_read_fixture_channels.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 29,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 50,
-        "endColumn": 87,
-        "lineCount": 1
-      }
-    ],
     "tests/test_scientific_readiness.py": [
       {
         "rule": "invalid-argument-type",
@@ -8007,24 +7587,6 @@
         "lineCount": 1
       },
       {
-        "rule": "invalid-argument-type",
-        "startColumn": 26,
-        "endColumn": 34,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 18,
-        "endColumn": 26,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 18,
-        "endColumn": 26,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-attribute",
         "startColumn": 11,
         "endColumn": 37,
@@ -8071,14 +7633,6 @@
         "startColumn": 11,
         "endColumn": 38,
         "lineCount": 1
-      }
-    ],
-    "tests/test_staged_source_blocks.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 23,
-        "lineCount": 5
       }
     ],
     "tests/test_staged_source_isolation.py": [
@@ -8428,20 +7982,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 12,
         "endColumn": 26,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_study_effects_api.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 29,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 42,
-        "endColumn": 75,
         "lineCount": 1
       }
     ],
@@ -10765,85 +10305,11 @@
         "lineCount": 1
       }
     ],
-    "tests/test_unit_origin_evidence.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 87,
-        "lineCount": 1
-      }
-    ],
     "tests/test_unit_resolution_ingestion.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 54,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 55,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 47,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 47,
-        "lineCount": 1
-      },
       {
         "rule": "not-subscriptable",
         "startColumn": 15,
         "endColumn": 73,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 11,
-        "endColumn": 32,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 19,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 19,
-        "endColumn": 49,
         "lineCount": 1
       }
     ],
@@ -11224,30 +10690,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 12,
         "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 47,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 57,
-        "endColumn": 85,
         "lineCount": 1
       },
       {

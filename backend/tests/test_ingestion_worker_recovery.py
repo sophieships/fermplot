@@ -14,13 +14,13 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import ingestion as ingestion_endpoint
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
+    Acquisition,
+    AcquisitionSourceSegment,
     AuditAction,
     AuditLog,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     Run,
     TargetType,
@@ -39,7 +39,7 @@ from tests.response_fixtures import skewed_application_clock
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("crash_after", ["raw", "normalized", "curated", "audit"])
+@pytest.mark.parametrize("crash_after", ["segment", "channel", "audit"])
 def test_crash_boundaries_replay_to_one_complete_generation(
     guarded_database,
     crash_after: str,
@@ -98,56 +98,76 @@ def test_crash_boundaries_replay_to_one_complete_generation(
 
                 def run(self, **kwargs):
                     current_job = kwargs["job"]
-                    raw_id = uuid5(NAMESPACE_URL, f"{current_job.id}:raw")
-                    normalized_id = uuid5(NAMESPACE_URL, f"{current_job.id}:normalized")
-                    curated_id = uuid5(NAMESPACE_URL, f"{current_job.id}:curated")
+                    acquisition_id = uuid5(NAMESPACE_URL, f"{current_job.id}:acquisition")
+                    segment_id = uuid5(NAMESPACE_URL, f"{current_job.id}:segment")
+                    channel_id = uuid5(NAMESPACE_URL, f"{current_job.id}:channel")
+                    source = self.db.get_one(DataSource, source_id)
                     self.db.add(
-                        MeasurementRaw(
-                            id=raw_id,
-                            job_id=current_job.id,
-                            data_source_id=source_id,
-                            row_index=1,
-                            column_name="OD 600",
-                            time_hours=0.0,
-                            value_raw="0.1",
-                            value_numeric=0.1,
-                        )
-                    )
-                    self.db.flush()
-                    self._crash("raw")
-                    self.db.add(
-                        MeasurementNormalized(
-                            id=normalized_id,
-                            raw_measurement_id=raw_id,
-                            job_id=current_job.id,
-                            data_source_id=source_id,
-                            measurement_type_id=metric_id,
-                            measurement_type_version=1,
-                            time_hours=0.0,
-                            time_source="export",
-                            value_numeric=0.1,
-                            original_value=0.1,
-                            quality="good",
-                        )
-                    )
-                    self.db.flush()
-                    self._crash("normalized")
-                    self.db.add(
-                        Measurement(
-                            id=curated_id,
+                        Acquisition(
+                            id=acquisition_id,
                             workspace_id=LEGACY_QUARANTINE_ID,
                             run_id=run_id,
-                            measurement_type_id=metric_id,
-                            measurement_type_version=1,
-                            time_hours=0.0,
-                            value_numeric=0.1,
-                            quality="good",
-                            normalized_measurement_id=normalized_id,
-                            ingestion_job_id=current_job.id,
+                            source_kind="timeseries",
+                            identity_status="recorded",
+                            native_origin={
+                                "schema_version": 1,
+                                "kind": "source_relative",
+                                "data_source_id": str(source_id),
+                            },
                         )
                     )
                     self.db.flush()
-                    self._crash("curated")
+                    self.db.add(
+                        AcquisitionSourceSegment(
+                            id=segment_id,
+                            workspace_id=LEGACY_QUARANTINE_ID,
+                            run_id=run_id,
+                            acquisition_id=acquisition_id,
+                            data_source_id=source_id,
+                            channel_key="OD 600",
+                            channel_kind="parser_column",
+                            mapping_policy="new_channel",
+                            segment_metadata={
+                                "schema_version": 1,
+                                "kind": "whole_channel",
+                                "coordinate_frame": "source_relative",
+                                "parser_version": source.parser_version,
+                                "timestamp_policy": source.timestamp_policy,
+                                "interpretation_timezone": source.interpretation_timezone,
+                            },
+                        )
+                    )
+                    self.db.flush()
+                    self._crash("segment")
+                    self.db.add(
+                        MeasurementChannel(
+                            id=channel_id,
+                            workspace_id=LEGACY_QUARANTINE_ID,
+                            run_id=run_id,
+                            data_source_id=source_id,
+                            ingestion_job_id=current_job.id,
+                            acquisition_id=acquisition_id,
+                            acquisition_source_segment_id=segment_id,
+                            measurement_type_id=metric_id,
+                            measurement_type_version=1,
+                            column_name="OD 600",
+                            variable_name=f"worker_recovery_{crash_after}",
+                            variable_display_name="OD 600",
+                            unit_resolution="absent",
+                            time_source="export",
+                            point_count=1,
+                            first_time_hours=0.0,
+                            last_time_hours=0.0,
+                            min_value=0.1,
+                            max_value=0.1,
+                            last_value=0.1,
+                            row_index=[1],
+                            time_hours=[0.0],
+                            value=[0.1],
+                        )
+                    )
+                    self.db.flush()
+                    self._crash("channel")
                     log_event(
                         self.db,
                         ctx=AuditContext.from_worker("recovery-worker", job_id=current_job.id),
@@ -183,17 +203,17 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             assert failed_attempt.failure_kind == "transient"
             assert failed_attempt.job_attempt == 1
             assert (
-                db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all()
-                == []
-            )
-            assert (
                 db.scalars(
-                    select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
+                    select(AcquisitionSourceSegment).where(
+                        AcquisitionSourceSegment.data_source_id == source_id
+                    )
                 ).all()
                 == []
             )
             assert (
-                db.scalars(select(Measurement).where(Measurement.ingestion_job_id == job_id)).all()
+                db.scalars(
+                    select(MeasurementChannel).where(MeasurementChannel.ingestion_job_id == job_id)
+                ).all()
                 == []
             )
             assert (
@@ -219,13 +239,11 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             assert recovered.status == "completed"
             assert recovered.job_attempt == 2
             assert (
-                len(db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all())
-                == 1
-            )
-            assert (
                 len(
                     db.scalars(
-                        select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
+                        select(AcquisitionSourceSegment).where(
+                            AcquisitionSourceSegment.data_source_id == source_id
+                        )
                     ).all()
                 )
                 == 1
@@ -233,7 +251,9 @@ def test_crash_boundaries_replay_to_one_complete_generation(
             assert (
                 len(
                     db.scalars(
-                        select(Measurement).where(Measurement.ingestion_job_id == job_id)
+                        select(MeasurementChannel).where(
+                            MeasurementChannel.ingestion_job_id == job_id
+                        )
                     ).all()
                 )
                 == 1

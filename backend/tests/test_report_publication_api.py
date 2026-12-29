@@ -15,7 +15,6 @@ from app.models.domain import (
     Board,
     DataSource,
     ExperimentResponseResult,
-    Measurement,
     MeasurementChannel,
     ReportPublication,
     ReportPublicationCitation,
@@ -368,7 +367,6 @@ def test_only_a_human_scientist_may_publish(study, api_client):
 def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study):
     with Session(study.engine) as db:
         db.execute(delete(ExperimentResponseResult))
-        db.execute(delete(Measurement).where(Measurement.run_id == study.run_ids[1]))
         db.execute(delete(MeasurementChannel).where(MeasurementChannel.run_id == study.run_ids[1]))
         db.commit()
     kpi, kpi_head = _artifact(study, _kpi_spec(study, statistic="eligible_count"))

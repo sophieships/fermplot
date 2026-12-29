@@ -17,7 +17,7 @@ from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import survey_workbook
 from app.db.database import engine
-from app.models.domain import IngestionJob, MeasurementRaw
+from app.models.domain import IngestionJob, MeasurementChannel
 from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import (
     HOURS,
@@ -460,9 +460,15 @@ def test_an_upload_under_an_approved_revision_stores_the_data_rows_only(profilin
 
     with Session(engine) as db:
         job = db.get_one(IngestionJob, UUID(response.json()["job_id"]))
-        stored = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id).all()
+        stored = (
+            db.query(MeasurementChannel).filter(MeasurementChannel.ingestion_job_id == job.id).all()
+        )
         status = job.status
-        rows = sorted((row.row_index, row.column_name, row.value_numeric) for row in stored)
+        rows = sorted(
+            (row_idx, channel.column_name, val)
+            for channel in stored
+            for row_idx, val in zip(channel.row_index, channel.value, strict=True)
+        )
     assert status == "completed"
     assert {row for row, _, _ in rows} == {1, 2, 4, 5}
     assert (1, GLUCOSE, 40.1) in rows and all(value != 400 for _, _, value in rows)

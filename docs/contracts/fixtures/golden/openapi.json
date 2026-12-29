@@ -4202,18 +4202,6 @@
             ],
             "title": "Injection"
           },
-          "measurement_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Id"
-          },
           "measurement_type_id": {
             "format": "uuid",
             "title": "Measurement Type Id",
@@ -4431,7 +4419,6 @@
           "canonical_unit_id",
           "canonical_unit_symbol",
           "canonical_status",
-          "measurement_id",
           "acquisition_id",
           "acquisition_source_segment_id",
           "observation_origin",
@@ -19392,7 +19379,7 @@
       },
       "IgnoreRule": {
         "additionalProperties": false,
-        "description": "The channel is not wanted: it keeps its raw rows and normalises to nothing.",
+        "description": "The channel is not wanted: the upload stays retained and no channel rows are stored.",
         "properties": {
           "action": {
             "const": "ignore",
@@ -25887,7 +25874,7 @@
         "description": "A complete ordered run sheet and the assumptions for its interpretation.",
         "properties": {
           "algorithm_version": {
-            "default": 7,
+            "default": 8,
             "title": "Algorithm Version",
             "type": "integer"
           },
@@ -44377,7 +44364,7 @@
       },
       "SeriesRead": {
         "additionalProperties": false,
-        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``unit_symbol`` is absent when\nthe file states no unit, or one long enough for the reader's cut to have changed it.\n``first`` and ``last`` are its earliest and latest readings. ``withheld`` is the reason\n``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when\nrun data would admit them or the channel binds no metric, or ``layout_unit_conflict``\nfor a channel stating a unit its rule contradicts. ``ignore_reason`` is the reason a\nchannel rule ignores the channel, which then has no binding.",
+        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``unit_symbol`` is absent when\nthe file states no unit, or one long enough for the reader's cut to have changed it.\n``first`` and ``last`` are its earliest and latest readings. ``withheld`` is the reason\nscientific eligibility gives the channel once ingested, absent when run data would admit\nit or the channel binds no metric, or ``layout_unit_conflict`` for a channel stating a\nunit its rule contradicts. ``ignore_reason`` is the reason a channel rule ignores the\nchannel, which then has no binding.",
         "properties": {
           "binding": {
             "anyOf": [

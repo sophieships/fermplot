@@ -32,7 +32,6 @@ from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
 from app.schemas.runs import RunSortField  # noqa: E402
 from app.services.channel_fetch import stored_channel_statement  # noqa: E402
-from app.services.ingestion_pipeline import job_raw_measurements_query  # noqa: E402
 from app.services.run_discovery import (  # noqa: E402
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
@@ -43,7 +42,7 @@ from app.services.run_discovery import (  # noqa: E402
 )
 
 #: Compilation targets, in the order the baseline record tabulates their plans.
-SHAPES = ("dense-run", "comparison", "run-list", "raw-job-read")
+SHAPES = ("dense-run", "comparison", "run-list")
 DEFAULT_COMPARISON_RUNS = 12
 DEFAULT_LIMIT = 50
 DEFAULT_OFFSET = 0
@@ -55,7 +54,6 @@ _PLACEHOLDER = re.compile(r"%\((?P<name>\w+)\)s")
 # test fails if a change starts inlining bound values.
 _STAND_IN_PRINCIPAL_ID = UUID(int=0x1)
 _STAND_IN_WORKSPACE_ID = UUID(int=0x2)
-_STAND_IN_JOB_ID = UUID(int=0x3)
 _STAND_IN_RUN_ID_BASE = 0x100
 
 
@@ -222,22 +220,6 @@ def run_list_statement(
     )
 
 
-def raw_job_read_statement() -> CompiledStatement:
-    """The normalize step's read of one ingestion job's parsed raw rows."""
-    sql, parameters = _compile(job_raw_measurements_query(Session(), _STAND_IN_JOB_ID).statement)
-    return CompiledStatement(
-        shape="raw-job-read",
-        request="ingestion normalize step (POST /api/uploads/{upload_id}/ingest)",
-        built_by=("app.services.ingestion_pipeline.job_raw_measurements_query",),
-        notes=(
-            "one job's raw rows, expected to be served by `idx_raw_job_id`",
-            "raw rows are job-scoped, so this read carries no workspace predicate",
-        ),
-        sql=sql,
-        parameters=parameters,
-    )
-
-
 def compile_shape(shape: str, options: argparse.Namespace) -> CompiledStatement:
     """Compile one named shape with the caller's request knobs."""
     if shape == "dense-run":
@@ -251,8 +233,6 @@ def compile_shape(shape: str, options: argparse.Namespace) -> CompiledStatement:
             sort=options.sort,
             order=options.order,
         )
-    if shape == "raw-job-read":
-        return raw_job_read_statement()
     raise ValueError(f"unknown shape: {shape}")
 
 

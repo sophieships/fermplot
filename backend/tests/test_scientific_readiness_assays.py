@@ -7,10 +7,11 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import AssayResult, Measurement, Sample
+from app.models.domain import AssayResult, Sample
 from app.services.acquisitions import source_cell_origin
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_readiness import ReadinessInventory, readiness_counts
+from tests.scientific_read_fixtures import insert_legacy_assay_projection
 from tests.scientific_readiness_fixtures import _apply, _batch, _channel
 from tests.scientific_readiness_fixtures import historical as historical
 from tests.unit_resolution_support import ingest, keyed
@@ -148,17 +149,10 @@ def test_inventory_counts_projection_aliases_apart_from_measurements(historical,
             acquisition_id=channel.acquisition_id,
             acquisition_source_segment_id=channel.acquisition_source_segment_id,
             observation_origin=source_cell_origin(channel.data_source_id, 0, channel.column_name),
-            measurement_id=db.scalars(
-                select(Measurement.id)
-                .where(Measurement.run_id == run_id)
-                .order_by(Measurement.time_hours)
-            ).first(),
             measurement_type_id=channel.measurement_type_id,
             value_numeric=9.25,
         )
-        db.add(projection)
-        db.flush()
-        projection.measurement_id = None
+        insert_legacy_assay_projection(db, projection)
         db.commit()
         batches = list(
             ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30).batches()

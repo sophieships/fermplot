@@ -7,6 +7,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy.linalg import circulant, qr
 
+from app.services.design_conditioning import column_normalized_svd
 from app.services.design_planner.metrics import Blocks, Precision, Term, canonical, design_matrix
 
 TARGET_WEIGHT = 0.85
@@ -133,7 +134,8 @@ def _repair_start(fixed: np.ndarray, pool: np.ndarray, selected: np.ndarray) -> 
 def worst_variance(
     rows: np.ndarray,
     basis: np.ndarray,
-    weights: np.ndarray,
+    normalized_weights: np.ndarray,
+    scales: np.ndarray,
     target: int,
     *,
     existing: int,
@@ -141,10 +143,12 @@ def worst_variance(
 ) -> float:
     """Find the target variance after the worst loss of a proposed row, or infinity without rank.
 
-    `basis` is U and `weights` is V/S from the SVD of `rows`, and `cutoff` decided their rank.
-    Losing run i with leverage h adds |z|²/(1 − h) to the trace of the inverse information, for
-    z = V/S uᵢ. The smallest singular value left is at least the inverse root of that trace. A run
-    whose bound does not clear the cutoff is refitted with the rows ordered as they are scored.
+    `basis` is U and `normalized_weights` is V/S from the column-normalized SVD of `rows`,
+    `scales` holds the column norms used to normalize `rows`, and `cutoff` decided their rank.
+    Losing run i with leverage h adds |z|²/(1 − h) to the trace of the inverse normalized
+    information, for z = V/S uᵢ. The smallest singular value left is at least the inverse root of
+    that trace. A run whose bound does not clear the cutoff is refitted with the rows ordered as
+    they are scored.
     """
     width = rows.shape[1]
     if len(rows) == width:
@@ -156,12 +160,16 @@ def worst_variance(
     # Summing h(1 - h) over the other runs keeps the digits that 1 - h cancels.
     predicted[own] = 0
     others = np.sum(predicted**2, axis=1)
-    coefficients = proposed @ weights.T
-    scaled_trace = np.sum(weights**2) * others + leverage * np.sum(coefficients**2, axis=1)
+    coefficients = proposed @ normalized_weights.T
+    scaled_trace = np.sum(normalized_weights**2) * others + leverage * np.sum(
+        coefficients**2, axis=1
+    )
     clear = others > (CLEAR_RANK * cutoff) ** 2 * scaled_trace
-    increase = leverage[clear] * coefficients[clear, target] ** 2 / others[clear]
+    target_scale = scales[target]
+    target_weights = normalized_weights[target] / target_scale
+    increase = leverage[clear] * (coefficients[clear, target] / target_scale) ** 2 / others[clear]
     # Near the cutoff a refit can round below the intact variance. Compare only losses.
-    worst = weights[target] @ weights[target] + increase.max(initial=-np.inf)
+    worst = target_weights @ target_weights + increase.max(initial=-np.inf)
     if not clear.all():
         ordered = canonical(rows, existing)
         for row in np.unique(rows[existing:][~clear], axis=0):
@@ -225,12 +233,12 @@ def _search(
             stale = 0
             for step in range(steps + 1):
                 rows = np.vstack((fixed, pool[selected]))
-                basis, singular, vectors = np.linalg.svd(rows, full_matrices=False)
-                cutoff = singular[0] * max(rows.shape) * np.finfo(float).eps
-                if singular[-1] <= cutoff:
+                svd = column_normalized_svd(rows)
+                if svd.rank < width:
                     break
-                scaled = vectors.T / singular
-                covariance = scaled @ scaled.T
+                normalized_weights = svd.vt.T / svd.singular
+                weights = normalized_weights / svd.scales[:, None]
+                covariance = weights @ weights.T
                 if step < steps:
                     indices = np.arange(step * batch, (step + 1) * batch) % runs
                     gains = _gains(pool, selected[indices], covariance, weight, terms)
@@ -249,9 +257,15 @@ def _search(
                 worst = 0.0
                 if len(rows) > existing + 1:
                     worst = worst_variance(
-                        rows, basis, scaled, target, existing=existing, cutoff=cutoff
+                        rows,
+                        svd.u,
+                        normalized_weights,
+                        svd.scales,
+                        target,
+                        existing=existing,
+                        cutoff=svd.cutoff,
                     )
-                logdet = 2 * np.log(singular).sum()
+                logdet = 2 * (np.log(svd.singular).sum() + np.log(svd.scales).sum())
                 integrated = np.sum(covariance * moment) if moment is not None else 0
                 trace = np.trace(covariance[1:terms, 1:terms])
                 criterion = (

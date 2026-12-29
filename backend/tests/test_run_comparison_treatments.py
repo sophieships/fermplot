@@ -56,6 +56,7 @@ def _channel(
                     time_source="manual",
                 )
             )
+        readings = []
         for hours, value, quality in data:
             reading = curated_measurement(
                 run,
@@ -70,8 +71,8 @@ def _channel(
             if value is None:
                 reading.value_text = "not recorded"
                 reading.value_condition = "invalid_lexical"
-            db.add(reading)
-        establish_scientific_read_fixture(db, run_ids=[run.id], new_acquisition=new_acquisition)
+            readings.append(reading)
+        establish_scientific_read_fixture(db, readings=readings, new_acquisition=new_acquisition)
         db.commit()
 
 

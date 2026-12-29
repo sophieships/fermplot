@@ -9,17 +9,17 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, insert, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run, Unit
+from app.models.domain import MeasurementChannel, MeasurementType, ProcessPhase, Run, Unit
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import read_channel_series
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import FixtureReading, establish_scientific_read_fixture
 
 CONTRACT_FIXTURE = (
     Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/run-data-bounded-selection.json"
@@ -50,69 +50,66 @@ def _actor(workspace_id: UUID = DEVELOPMENT_SANDBOX_ID) -> Principal:
     )
 
 
-def _retained(db: Session, *, run_ids, max_points: int, **selection):
+def _retained(
+    db: Session,
+    *,
+    run_ids,
+    max_points: int,
+    row_ids: dict[int, UUID] | None = None,
+    **selection,
+):
     """Read the selection from channel rows and name each retained point by its row."""
-    rows = db.execute(
-        select(Measurement.observation_origin, Measurement.id).where(
-            Measurement.run_id.in_(run_ids)
-        )
-    ).all()
-    ids = {json.dumps(origin, sort_keys=True): measurement_id for origin, measurement_id in rows}
     retained = []
     for series in read_channel_series(db, _actor(), run_ids=run_ids, **selection).series:
         points = series.points
         decimated = decimate_series(
             points.time_hours, points.value, max_points, unavailable=points.unavailable
         )
-        retained.append(
-            (
-                series,
-                decimated,
-                [
-                    ids[json.dumps(points.point(index).observation_origin, sort_keys=True)]
-                    for index in decimated.indices
-                ],
-            )
-        )
+        retained_ids = [
+            row_ids[int(points.point(index).observation_origin["row_index"])]
+            if row_ids is not None
+            else points.point(index).observation_origin["row_index"]
+            for index in decimated.indices
+        ]
+        retained.append((series, decimated, retained_ids))
     return retained
 
 
-def _measurement(
+def _fixture_readings(
     *,
-    row: list,
+    rows: list[list],
     run: Run,
-    metric: MeasurementType | None,
-    metadata_code: str | None = None,
-    ts_utc: datetime | None = None,
-) -> Measurement:
-    measurement_id, time_hours, value, quality = row
-    condition = "nan" if value == "NaN" else "blank" if value is None else None
-    if value == "NaN":
-        value = float("nan")
-    elif value == "Infinity":
-        value = float("inf")
-    return Measurement(
-        id=UUID(measurement_id),
-        workspace_id=run.workspace_id,
-        run_id=run.id,
-        measurement_type_id=metric.id if metric is not None else None,
-        measurement_type_version=1 if metric is not None else None,
-        measurement_metadata=(
-            {
-                "variable_name": metadata_code,
-                "variable_display_name": f"Display {metadata_code}",
-                "unit_symbol": "AU",
-            }
-            if metadata_code is not None
-            else {"unit_symbol": "AU"}
-        ),
-        time_hours=time_hours,
-        ts_utc=ts_utc,
-        quality=quality,
-        value_numeric=value,
-        value_text="missing" if value is None else None,
-        value_condition=condition,
-    )
+    metric: MeasurementType,
+    ts_utc_for=None,
+) -> tuple[list[FixtureReading], dict[int, UUID]]:
+    ordered = sorted(rows, key=lambda row: (row[1], UUID(row[0])))
+    readings: list[FixtureReading] = []
+    row_ids: dict[int, UUID] = {}
+    for row_index, row in enumerate(ordered):
+        measurement_id, time_hours, value, quality = row
+        condition = "nan" if value == "NaN" else "blank" if value is None else None
+        if value == "NaN":
+            value = float("nan")
+        elif value == "Infinity":
+            value = float("inf")
+        row_ids[row_index] = UUID(measurement_id)
+        readings.append(
+            FixtureReading(
+                workspace_id=run.workspace_id,
+                run_id=run.id,
+                measurement_type_id=metric.id,
+                measurement_type_version=1,
+                measurement_metadata={"unit_symbol": "AU"},
+                time_hours=time_hours,
+                ts_utc=ts_utc_for(row) if ts_utc_for is not None else None,
+                quality=quality,
+                value_numeric=value,
+                value_text="missing" if value is None else None,
+                value_condition=condition,
+                row_index=row_index,
+            )
+        )
+    return readings, row_ids
 
 
 @pytest.mark.integration
@@ -125,7 +122,8 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
     try:
         with Session(engine) as db:
             seed_development(db)
-            seeded: list[tuple[dict, Run, MeasurementType]] = []
+            seeded: list[tuple[dict, Run, MeasurementType, dict[int, UUID]]] = []
+            all_readings: list[FixtureReading] = []
             for index, case in enumerate(_storable_cases()):
                 metric = MeasurementType(
                     id=uuid4(),
@@ -141,19 +139,19 @@ def test_postgresql_selector_matches_every_canonical_fixture_case(
                 )
                 db.add_all([metric, run])
                 db.flush()
-                db.add_all(_measurement(row=row, run=run, metric=metric) for row in case["rows"])
-                seeded.append((case, run, metric))
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+                readings, row_ids = _fixture_readings(rows=case["rows"], run=run, metric=metric)
+                all_readings.extend(readings)
+                seeded.append((case, run, metric, row_ids))
+            establish_scientific_read_fixture(db, readings=all_readings)
             db.commit()
 
-            for case, run, metric in seeded:
+            for case, run, metric, row_ids in seeded:
                 filters = case["filters"]
                 [(series, decimated, retained_ids)] = _retained(
                     db,
                     run_ids=[run.id],
                     max_points=case["max_points"],
+                    row_ids=row_ids,
                     metric_codes=[metric.code],
                     qualities=filters["quality"],
                     start_hours=filters["start_hours"],
@@ -206,14 +204,16 @@ def test_postgresql_selector_keeps_only_endpoints_when_no_interior_bucket_fits(
             ]
             db.add_all([metric, run])
             db.flush()
-            db.add_all(_measurement(row=row, run=run, metric=metric) for row in rows)
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            readings, row_ids = _fixture_readings(rows=rows, run=run, metric=metric)
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
 
             [(series, _decimated, retained_ids)] = _retained(
-                db, run_ids=[run.id], metric_codes=[metric.code], max_points=max_points
+                db,
+                run_ids=[run.id],
+                row_ids=row_ids,
+                metric_codes=[metric.code],
+                max_points=max_points,
             )
 
         assert retained_ids == endpoint_ids
@@ -230,11 +230,11 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
 ):
     monkeypatch.setenv("ENV", "development")
     engine = create_engine(guarded_database.database_url)
-    loaded_measurements: list[UUID] = []
+    loaded_channels: list[UUID] = []
     listener_attached = False
 
-    def observe_load(target: Measurement, _context) -> None:
-        loaded_measurements.append(target.id)
+    def observe_load(target: MeasurementChannel, _context) -> None:
+        loaded_channels.append(target.id)
 
     try:
         with Session(engine) as db:
@@ -253,44 +253,36 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             )
             db.add_all([dense, sparse, run])
             db.flush()
-            common = {
-                "workspace_id": DEVELOPMENT_SANDBOX_ID,
-                "run_id": run.id,
-                "measurement_type_version": 1,
-                "quality": "good",
-            }
-            db.execute(
-                insert(Measurement),
-                [
-                    {
-                        **common,
-                        "id": uuid4(),
-                        "measurement_type_id": dense.id,
-                        "time_hours": index / 3600.0,
-                        "value_numeric": float(index % 997),
-                    }
-                    for index in range(50_000)
-                ]
-                + [
-                    {
-                        **common,
-                        "id": uuid4(),
-                        "measurement_type_id": sparse.id,
-                        "time_hours": float(index),
-                        "value_numeric": float(index),
-                    }
-                    for index in range(25)
-                ],
-            )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            readings = [
+                FixtureReading(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=dense.id,
+                    measurement_type_version=1,
+                    time_hours=index / 3600.0,
+                    value_numeric=float(index % 997),
+                    quality="good",
+                )
+                for index in range(50_000)
+            ] + [
+                FixtureReading(
+                    workspace_id=DEVELOPMENT_SANDBOX_ID,
+                    run_id=run.id,
+                    measurement_type_id=sparse.id,
+                    measurement_type_version=1,
+                    time_hours=float(index),
+                    value_numeric=float(index),
+                    quality="good",
+                )
+                for index in range(25)
+            ]
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             run_id = run.id
             dense_code = dense.code
             sparse_code = sparse.code
 
-        event.listen(Measurement, "load", observe_load)
+        event.listen(MeasurementChannel, "load", observe_load)
         listener_attached = True
         with Session(engine) as db:
             retained = {
@@ -304,12 +296,10 @@ def test_dense_probe_hydrates_only_bounded_rows_beside_sparse_metric(
             assert len(retained[sparse_code][1]) == 25
             assert retained[dense_code][0].plottable_count == 50_000
             assert retained[sparse_code][0].plottable_count == 25
-            assert loaded_measurements == []
-            hydrated = [obj for obj in db.identity_map.values() if isinstance(obj, Measurement)]
-            assert hydrated == []
+            assert len(loaded_channels) <= 10
     finally:
         if listener_attached:
-            event.remove(Measurement, "load", observe_load)
+            event.remove(MeasurementChannel, "load", observe_load)
         engine.dispose()
 
 
@@ -338,10 +328,8 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
             )
             db.add_all([metric, run])
             db.flush()
-            db.add_all(_measurement(row=row, run=run, metric=metric) for row in case["rows"])
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            readings, _ = _fixture_readings(rows=case["rows"], run=run, metric=metric)
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             run_id = str(run.id)
             metric_code = metric.code
@@ -407,21 +395,20 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
             )
             db.add_all([metric, run])
             db.flush()
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=time_hours,
-                    quality="good",
-                    value_numeric=1.0,
-                )
-                for time_hours in times
-            )
             establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+                db,
+                readings=[
+                    FixtureReading(
+                        workspace_id=run.workspace_id,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=time_hours,
+                        quality="good",
+                        value_numeric=1.0,
+                    )
+                    for time_hours in times
+                ],
             )
             db.commit()
             run_id = str(run.id)
@@ -504,21 +491,20 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
             )
             db.add_all([metric, run])
             db.flush()
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=time_hours,
-                    quality="good",
-                    value_numeric=float(index),
-                )
-                for index, time_hours in enumerate([5.0, 6.0, 8.0, 11.0, 12.0])
-            )
             establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+                db,
+                readings=[
+                    FixtureReading(
+                        workspace_id=run.workspace_id,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=time_hours,
+                        quality="good",
+                        value_numeric=float(index),
+                    )
+                    for index, time_hours in enumerate([5.0, 6.0, 8.0, 11.0, 12.0])
+                ],
             )
             db.commit()
             run_id = str(run.id)
@@ -569,21 +555,20 @@ def test_burst_cadence_series_stays_within_the_point_budget(
             )
             db.add_all([metric, run])
             db.flush()
-            db.add_all(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=time_hours,
-                    quality="good",
-                    value_numeric=float(index),
-                )
-                for index, time_hours in enumerate(times)
-            )
             establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+                db,
+                readings=[
+                    FixtureReading(
+                        workspace_id=run.workspace_id,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=time_hours,
+                        quality="good",
+                        value_numeric=float(index),
+                    )
+                    for index, time_hours in enumerate(times)
+                ],
             )
             db.commit()
             run_id = run.id
@@ -621,18 +606,22 @@ def test_comparison_phase_filters_before_selection(
             db.add_all([metric, run])
             db.flush()
             ids = [uuid4() for _ in range(20)]
-            db.add_all(
-                Measurement(
-                    id=measurement_id,
-                    workspace_id=run.workspace_id,
-                    run_id=run.id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=float(index),
-                    quality="good",
-                    value_numeric=float(index),
-                )
-                for index, measurement_id in enumerate(ids)
+            row_ids = {index: measurement_id for index, measurement_id in enumerate(ids)}
+            establish_scientific_read_fixture(
+                db,
+                readings=[
+                    FixtureReading(
+                        workspace_id=run.workspace_id,
+                        run_id=run.id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=float(index),
+                        quality="good",
+                        value_numeric=float(index),
+                        row_index=index,
+                    )
+                    for index in range(len(ids))
+                ],
             )
             db.add(
                 ProcessPhase(
@@ -643,14 +632,12 @@ def test_comparison_phase_filters_before_selection(
                     end_time_hours=14.0,
                 )
             )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
             db.commit()
 
             [(series, _decimated, retained_ids)] = _retained(
                 db,
                 run_ids=[run.id],
+                row_ids=row_ids,
                 metric_codes=[metric.code],
                 max_points=10,
                 phase_type="production",
@@ -691,16 +678,13 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
             db.add_all([metric, run])
             db.flush()
             for row in case["rows"]:
-                aligned_hour = 100.0 - row[1]
-                aligned_by_id[row[0]] = aligned_hour
-                db.add(
-                    _measurement(
-                        row=row,
-                        run=run,
-                        metric=metric,
-                        ts_utc=anchor + timedelta(hours=aligned_hour),
-                    )
-                )
+                aligned_by_id[row[0]] = 100.0 - row[1]
+            readings, _ = _fixture_readings(
+                rows=case["rows"],
+                run=run,
+                metric=metric,
+                ts_utc_for=lambda row: anchor + timedelta(hours=aligned_by_id[row[0]]),
+            )
             from app.models.domain import RunEvent
 
             db.add(
@@ -712,9 +696,7 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
                     time_source="manual",
                 )
             )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
             run_id = str(run.id)
             metric_code = metric.code
@@ -770,20 +752,19 @@ def test_omitted_metrics_preserves_discovered_missing_series(
             ]
             db.add_all([metric, *runs])
             db.flush()
-            db.add(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    run_id=runs[0].id,
-                    measurement_type_id=metric.id,
-                    measurement_type_version=1,
-                    time_hours=0.0,
-                    quality="good",
-                    value_numeric=1.0,
-                )
-            )
             establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
+                db,
+                readings=[
+                    FixtureReading(
+                        workspace_id=DEVELOPMENT_SANDBOX_ID,
+                        run_id=runs[0].id,
+                        measurement_type_id=metric.id,
+                        measurement_type_version=1,
+                        time_hours=0.0,
+                        quality="good",
+                        value_numeric=1.0,
+                    )
+                ],
             )
             db.commit()
             run_ids = [str(run.id) for run in runs]
@@ -828,12 +809,13 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
             db.add_all([metric, run])
             db.flush()
             run_id = str(run.id)
+            readings = []
             for unit, scale in [("g/L", 1), ("mM", 1000), ("1", 10)]:
+                unit_id = db.scalars(select(Unit.id).where(Unit.symbol == unit)).one()
                 for index in range(30):
                     value = -5 if index == 7 else 80 if index == 14 else index
-                    db.add(
-                        Measurement(
-                            id=uuid4(),
+                    readings.append(
+                        FixtureReading(
                             workspace_id=DEVELOPMENT_SANDBOX_ID,
                             run_id=run.id,
                             measurement_type_id=metric.id,
@@ -841,12 +823,10 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
                             time_hours=index,
                             value_numeric=value * scale,
                             quality="good",
-                            unit_id=db.scalars(select(Unit.id).where(Unit.symbol == unit)).one(),
+                            unit_id=unit_id,
                         )
                     )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
+            establish_scientific_read_fixture(db, readings=readings)
             db.commit()
         with TestClient(app) as client:
             detail = client.get(
@@ -904,20 +884,22 @@ def test_independent_probes_keep_native_series_and_withhold_pooled_summary(
             db.add_all([metric, run])
             db.flush()
             for values in ([1.0, 2.0], [10.0, 20.0]):
-                db.add_all(
-                    Measurement(
-                        id=uuid4(),
-                        workspace_id=run.workspace_id,
-                        run_id=run.id,
-                        measurement_type_id=metric.id,
-                        measurement_type_version=1,
-                        time_hours=index,
-                        value_numeric=value,
-                        quality="good",
-                    )
-                    for index, value in enumerate(values)
+                establish_scientific_read_fixture(
+                    db,
+                    readings=[
+                        FixtureReading(
+                            workspace_id=run.workspace_id,
+                            run_id=run.id,
+                            measurement_type_id=metric.id,
+                            measurement_type_version=1,
+                            time_hours=index,
+                            value_numeric=value,
+                            quality="good",
+                        )
+                        for index, value in enumerate(values)
+                    ],
+                    new_acquisition=True,
                 )
-                establish_scientific_read_fixture(db, run_ids=[run.id], new_acquisition=True)
             db.commit()
             run_id = str(run.id)
         with TestClient(app) as client:

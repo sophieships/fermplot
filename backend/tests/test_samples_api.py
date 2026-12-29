@@ -9,14 +9,16 @@ from sqlalchemy.orm import Session
 from app.auth import require_auth
 from app.models.domain import (
     AssayResult,
-    Measurement,
+    DataSource,
     MeasurementType,
     Run,
     Sample,
     Unit,
     Workspace,
 )
+from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from tests.factories.platform_admins import create_platform_admin
+from tests.scientific_read_fixtures import insert_legacy_assay_projection
 
 pytestmark = pytest.mark.integration
 
@@ -66,16 +68,43 @@ def samples(guarded_database, api_client, principal_factory):
             ]
             db.add_all(metrics)
             db.flush()
-            measurement = Measurement(
+            source = DataSource(
+                id=uuid4(),
                 workspace_id=owners[0].id,
                 run_id=runs[0].id,
-                measurement_type_id=metrics[0].id,
-                time_hours=0,
-                value_numeric=3.14,
+                source_kind="timeseries",
+                source_type="csv_upload",
             )
-            db.add(measurement)
+            db.add(source)
             db.flush()
-            results = [
+            segment = ensure_source_segment(
+                db,
+                source,
+                channel_key="sample_metric_0",
+                channel_kind="parser_column",
+                coordinate_frame="source_relative",
+            )
+            projection = insert_legacy_assay_projection(
+                db,
+                AssayResult(
+                    id=uuid4(),
+                    sample_id=rows[0].id,
+                    run_id=rows[0].run_id,
+                    data_source_id=source.id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
+                    observation_origin=source_cell_origin(source.id, 0, "sample_metric_0"),
+                    measurement_type_id=metrics[0].id,
+                    measurement_type_version=4,
+                    unit_id=units["mg/L"].id,
+                    canonical_unit_id=units["g/L"].id,
+                    value_numeric=3140,
+                    canonical_value_numeric=3.14,
+                    quality="good",
+                    result_metadata={"instrument": "hplc-01"},
+                ),
+            )
+            other_results = [
                 AssayResult(
                     id=uuid4(),
                     sample_id=sample.id,
@@ -86,13 +115,13 @@ def samples(guarded_database, api_client, principal_factory):
                     canonical_unit_id=units["g/L"].id,
                     value_numeric=3140,
                     canonical_value_numeric=3.14,
-                    measurement_id=measurement.id if i == 0 else None,
                     quality="bad" if i == 1 else "good",
                     result_metadata={"instrument": "hplc-01"},
                 )
-                for i, sample in enumerate([rows[0], rows[0], rows[1], rows[2], rows[3]])
+                for i, sample in enumerate([rows[0], rows[1], rows[2], rows[3]], start=1)
             ]
-            db.add_all(results)
+            db.add_all(other_results)
+            results = [projection, *other_results]
             db.commit()
             actor = principal_factory("scientist", workspace_id=owners[0].id, principal_type="user")
             client = api_client(principal=actor, authorization=actor, db=db, lifespan=False)
@@ -161,7 +190,6 @@ def test_reads_filter_real_rows_and_preserve_reported_and_canonical_values(sampl
             "value_numeric",
             "canonical_unit_symbol",
             "canonical_value_numeric",
-            "measurement_id",
             "metadata",
         )
     } == {
@@ -173,7 +201,6 @@ def test_reads_filter_real_rows_and_preserve_reported_and_canonical_values(sampl
         "value_numeric": 3140,
         "canonical_unit_symbol": "g/L",
         "canonical_value_numeric": 3.14,
-        "measurement_id": str(results[0].measurement_id),
         "metadata": {"instrument": "hplc-01"},
     }
     assert client.get(path, params={"quality": "legacy_valid"}).status_code == 422

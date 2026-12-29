@@ -14,8 +14,7 @@ from app.models.domain import (
     CorpusLoad,
     DataSource,
     ExperimentReferenceRun,
-    Measurement,
-    MeasurementNormalized,
+    MeasurementChannel,
     MeasurementType,
     Run,
     UploadedFile,
@@ -30,7 +29,7 @@ from scripts.synth_data.demo_bootstrap import bootstrap_profile
 from scripts.synth_data.demo_data import main
 from tests.corpus_loader_fixtures import _one_entry_manifest, adopt_corpus_gas_units
 from tests.planning_fixtures import _create
-from tests.scientific_read_fixtures import curated_measurement
+from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
 
 def _preview_cli(monkeypatch, db, workspace, manifest, retained):
@@ -90,13 +89,13 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
     assert first is not None
     assert first.created == 1
     old_run_id = db.scalars(select(Run.id).where(Run.workspace_id == workspace.id)).one()
-    normalized_id = db.scalar(
-        select(MeasurementNormalized.id)
-        .join(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
-        .where(DataSource.run_id == old_run_id, MeasurementNormalized.acquisition_id.is_not(None))
+    channel_id = db.scalar(
+        select(MeasurementChannel.id)
+        .join(DataSource, DataSource.id == MeasurementChannel.data_source_id)
+        .where(DataSource.run_id == old_run_id)
         .limit(1)
     )
-    assert normalized_id is not None
+    assert channel_id is not None
     old_uploads = db.scalars(
         select(UploadedFile)
         .join(DataSource, DataSource.uploaded_file_id == UploadedFile.id)
@@ -128,7 +127,6 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
     )
     ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
     reading = curated_measurement(hand_run, ph, time_hours=0, value=6.75, quality="good")
-    reading.file_id = hand_file.id
     shared_source = DataSource(
         workspace_id=workspace.id,
         run_id=hand_run.id,
@@ -136,9 +134,11 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
         source_type="csv_upload",
         source_name=shared.filename,
     )
-    db.add_all([hand_source, shared_source, reading])
+    db.add_all([hand_source, shared_source])
+    db.flush()
+    (hand_channel,) = establish_scientific_read_fixture(db, readings=[reading])
     db.commit()
-    hand_id, hand_reading_id, hand_source_id = hand_run.id, reading.id, hand_source.id
+    hand_id, hand_channel_id, hand_source_id = hand_run.id, hand_channel.id, hand_source.id
     shared_source_id, shared_file_id = shared_source.id, shared.id
 
     _preview_cli(monkeypatch, db, workspace, regenerated, retained)
@@ -148,7 +148,7 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
 
     assert "validated company_history_preview" in capsys.readouterr().out
     assert db.get(Run, old_run_id) is not None
-    assert db.get(MeasurementNormalized, normalized_id) is not None
+    assert db.get(MeasurementChannel, channel_id) is not None
     assert db.scalars(select(CorpusLoad.corpus_fingerprint)).one() == first.corpus_fingerprint
 
     def refuse_pinned_paths(*args, **kwargs):
@@ -174,18 +174,22 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
     assert [run.name for run in runs] == ["Hand uploaded", "Regenerated preview"]
     assert runs[0].id == hand_id
     assert db.get(Run, old_run_id) is None
-    assert db.get(MeasurementNormalized, normalized_id) is None
-    assert not db.scalars(select(Measurement.id).where(Measurement.run_id == old_run_id)).first()
+    assert db.get(MeasurementChannel, channel_id) is None
+    assert not db.scalars(
+        select(MeasurementChannel.id).where(MeasurementChannel.run_id == old_run_id)
+    ).first()
     assert not db.scalars(select(DataSource.id).where(DataSource.run_id == old_run_id)).first()
     assert not db.scalars(select(UploadedFile.id).where(UploadedFile.id.in_(old_upload_ids))).all()
-    kept = db.get_one(Measurement, hand_reading_id)
-    assert (kept.run_id, kept.value_numeric) == (hand_id, 6.75)
-    assert db.get_one(DataSource, hand_source_id).uploaded_file_id == kept.file_id
+    kept = db.get_one(MeasurementChannel, hand_channel_id)
+    assert (kept.run_id, kept.value) == (hand_id, [6.75])
+    assert db.get_one(DataSource, hand_source_id).uploaded_file_id == hand_file.id
     assert hand_path.read_text() == "Time (h),pH\n0,6.75\n"
     assert db.get_one(DataSource, shared_source_id).uploaded_file_id == shared_file_id
     assert shared_path.read_bytes() == shared_bytes
     new_run_id = runs[1].id
-    assert db.scalars(select(Measurement.id).where(Measurement.run_id == new_run_id)).first()
+    assert db.scalars(
+        select(MeasurementChannel.id).where(MeasurementChannel.run_id == new_run_id)
+    ).first()
     ledger = db.scalars(select(CorpusLoad).where(CorpusLoad.workspace_id == workspace.id)).one()
     assert ledger.corpus_fingerprint != first.corpus_fingerprint
     assert (

@@ -106,16 +106,15 @@ administrators requires signed copies outside the database.
 
 ```mermaid
 flowchart LR
-  file[time-series file] --> raw[raw] --> norm[normalized]
-  norm -->|valid metric + unit| cur[curated]
-  cur --> chunks[measurement_channels]
+  file[time-series file] --> mem["parse, normalize, validate (in memory)"]
+  mem -->|valid metric + unit| chunks[measurement_channels]
   chunks --> reads["plots, exports, and scientific responses"]
 ```
 
-- Time-series ingestion writes `measurements_raw`, `measurements_normalized`, per-row
-  curated `measurements`, and chunked curated `measurement_channels` rows (~100,000 points
-  per chunk). Readings with unresolved or incompatible units stay in normalization as
-  `suspect` and produce no curated rows.
+- Time-series ingestion parses, normalizes, and validates readings in memory, then writes
+  chunked curated `measurement_channels` rows (~100,000 points per chunk) directly while
+  retaining the original uploaded source file. Readings with unresolved or incompatible
+  units produce no curated channel rows and are reported in ingestion diagnostics.
 - **Why PostgreSQL channel rows:** channel rows stay inside PostgreSQL rather than
   external Parquet files so transactions, backups, and workspace foreign keys cover them.
   Reads select channel chunks by run and time window rather than cross-run time ranges

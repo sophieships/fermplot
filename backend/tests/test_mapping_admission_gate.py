@@ -1,19 +1,20 @@
 """Admission of a measurement requires an exact metric match or a confirmed mapping."""
 
+from uuid import UUID
+
 import pytest
-from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementType
+from app.models.domain import MeasurementChannel, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.workers.ingestion import IngestionWorker
-from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
+from tests.channel_eligibility_fixtures import channel_point_reasons
 from tests.unit_resolution_support import (
+    channel_rows,
     create_run,
     ingest,
     keyed,
     mapping_for,
-    normalized_rows,
     prepare_ingest_env,
     run_data_admission,
 )
@@ -30,19 +31,9 @@ def auth(requires_postgres, monkeypatch, tmp_path):
 
 def _reasons(run_id):
     with SessionLocal() as db:
-        reason = measurement_ineligibility_reason(
-            Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db)
+        return list(
+            channel_point_reasons(db, UUID(str(run_id)), unit_evidence_fingerprints(db)).values()
         )
-        return db.scalars(
-            select(reason)
-            .select_from(Measurement)
-            .outerjoin(
-                MeasurementNormalized,
-                MeasurementNormalized.id == Measurement.normalized_measurement_id,
-            )
-            .where(Measurement.run_id == run_id)
-            .order_by(Measurement.id)
-        ).all()
 
 
 def _reprocess(client, auth, data_source_id):
@@ -60,9 +51,8 @@ def test_an_exact_match_is_admitted_without_confirmation(auth, client):
 
     mapping = mapping_for(run_id, "Glucose (mg/L)")
     assert (mapping.resolution_method, mapping.is_confirmed) == ("exact", False)
-    evidence = normalized_rows(run_id, "Glucose (mg/L)")[0].norm_metadata[
-        "scientific_unit_evidence"
-    ]
+    evidence = channel_rows(run_id, "Glucose (mg/L)")[0].unit_evidence
+    assert evidence is not None
     assert (evidence["mapping_resolution_method"], evidence["mapping_confirmed"]) == (
         "exact",
         False,
@@ -106,16 +96,12 @@ def test_evidence_without_a_resolution_method_proves_no_exact_match(
     run_id = create_run("evidence-before-resolution-method")
     ingest(client, auth, "old.csv", "Time (h),Glucose (mg/L)\n0,1000\n", run_id)
     with SessionLocal() as db:
-        normalized = db.get_one(
-            MeasurementNormalized, normalized_rows(run_id, "Glucose (mg/L)")[0].id
-        )
-        evidence = dict(normalized.norm_metadata["scientific_unit_evidence"])
+        channel = db.get_one(MeasurementChannel, channel_rows(run_id, "Glucose (mg/L)")[0].id)
+        assert channel.unit_evidence is not None
+        evidence = dict(channel.unit_evidence)
         del evidence["mapping_resolution_method"]
         evidence["mapping_confirmed"] = confirmed
-        normalized.norm_metadata = {
-            **normalized.norm_metadata,
-            "scientific_unit_evidence": evidence,
-        }
+        channel.unit_evidence = evidence
         db.commit()
 
     assert _reasons(run_id) == [expected]

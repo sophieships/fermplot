@@ -20,7 +20,7 @@ from app.api.endpoints.runs import get_run
 from app.core import performance
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
-from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, Run
 from app.models.run_gas import RunGasSource
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.data_revision import parse_data_revision_wire
@@ -1149,7 +1149,7 @@ class TestRunEndpointsWithMocks:
         with pytest.raises(RuntimeError, match="retained selector failed"):
             read(request=request, actor=self.actor, db=mock_db)
 
-        assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
+        assert all(MeasurementChannel not in call.args for call in mock_db.query.call_args_list)
 
     @pytest.mark.parametrize("component", [None, "acquisition-v0", "acquisition-v1"])
     def test_scientific_reads_reject_unaddressed_series_representation(

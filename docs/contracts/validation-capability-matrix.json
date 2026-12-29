@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "responsibility_statement": "fermPlot provides documented technical capabilities and automated per-release verification evidence. This software is not certified as compliant with 21 CFR Part 11, PIC/S PI 041-1, or any other regulatory framework. The deploying organization owns installation, configuration, procedural controls, computerized system validation, and regulatory compliance for its intended use.",
+  "regulatory_references": {
+    "cfr_21_part_11": "21 CFR Part 11 (Electronic Records; Electronic Signatures)",
+    "pics_pi_041_1": "PIC/S PI 041-1 (Good Practices for Data Management and Integrity in Regulated GMP/GDP Environments)"
+  },
+  "capabilities": [
+    {
+      "id": "AUD-01",
+      "domain": "Audit Trail",
+      "capability": "Atomic command-coupled audit logging via scoped and global command runners.",
+      "scope_boundary": "No-op commands emit no entry; direct DB writes bypass runners.",
+      "code_evidence": ["backend/app/api/command_routes.py", "backend/app/services/global_commands.py", "backend/app/services/audit.py"],
+      "contract_evidence": ["docs/architecture.md", "scripts/check_session_commits.py"],
+      "test_evidence": ["backend/tests/test_audit.py", "backend/tests/test_command_audit_rows.py"],
+      "cfr_21_part_11": ["11.10(e) — Computer-generated, time-stamped audit trails"],
+      "pics_pi_041_1": ["Section 9.3 — Audit trail generation"]
+    },
+    {
+      "id": "AUD-02",
+      "domain": "Audit Trail",
+      "capability": "Append-only runtime DB privileges on audit_logs (INSERT/SELECT only).",
+      "scope_boundary": "No in-DB hash chain; DBA tamper evidence requires external operator copies.",
+      "code_evidence": ["backend/app/db/app_role.py", "backend/app/services/audit.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_app_role_repair.py", "backend/tests/test_workspace_app_role.py"],
+      "cfr_21_part_11": ["11.10(e) — Record changes do not obscure prior entries"],
+      "pics_pi_041_1": ["Section 9.3 — Protection of audit trails"]
+    },
+    {
+      "id": "AUD-03",
+      "domain": "Audit Trail",
+      "capability": "Actor, request-context, state-snapshot, and confined system-identity attribution.",
+      "scope_boundary": "System identity is DB-restricted to automated response refreshes only.",
+      "code_evidence": ["backend/app/services/audit_context.py", "backend/app/services/audit_snapshots.py", "backend/app/core/system_identity.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_audit_attribution.py", "backend/tests/test_audit_snapshots.py", "backend/tests/test_system_identity.py"],
+      "cfr_21_part_11": ["11.10(e) — Operator attribution", "11.10(g) — Authority checks"],
+      "pics_pi_041_1": ["Section 5.3 — ALCOA+ Attributable and Contemporaneous"]
+    },
+    {
+      "id": "AUD-04",
+      "domain": "Audit Trail",
+      "capability": "Workspace- and platform-scoped audit trail query and CSV/NDJSON export.",
+      "scope_boundary": "Review schedules and retention sign-off are operator procedures.",
+      "code_evidence": ["backend/app/api/endpoints/audit.py", "backend/app/services/export_audit.py"],
+      "contract_evidence": ["docs/contracts/workspace-route-permissions.json", "docs/contracts/fixtures/golden/openapi.json"],
+      "test_evidence": ["backend/tests/test_workspace_audit_logs.py", "backend/tests/test_audit.py"],
+      "cfr_21_part_11": ["11.10(b) — Accurate copies", "11.10(e) — Audit trail review"],
+      "pics_pi_041_1": ["Section 9.3 — Routine review and retrieval of audit trails"]
+    },
+    {
+      "id": "AUD-05",
+      "domain": "Audit Trail",
+      "capability": "Database-clock UTC timestamps enforced by static clock lint rules.",
+      "scope_boundary": "Host NTP sync and time-source qualification are operator-managed.",
+      "code_evidence": ["backend/app/core/clock.py"],
+      "contract_evidence": ["backend/ruff-clock.toml"],
+      "test_evidence": ["backend/tests/test_admission_database_clock.py", "backend/tests/test_attempt_database_clock.py", "backend/tests/test_database_timezone.py"],
+      "cfr_21_part_11": ["11.10(e) — Independent date and time stamps"],
+      "pics_pi_041_1": ["Section 9.2 — Time-stamp controls"]
+    },
+    {
+      "id": "INT-01",
+      "domain": "Data Integrity",
+      "capability": "Idempotent command receipts with canonical request digests and 409 conflict refusal.",
+      "scope_boundary": "Applies to workspace mutations routed through run_scoped_command.",
+      "code_evidence": ["backend/app/api/command_routes.py", "backend/app/core/digests.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_command_routes.py", "backend/tests/test_command_responses.py", "backend/tests/test_digests.py"],
+      "cfr_21_part_11": ["11.10(f) — Operational checks for sequencing"],
+      "pics_pi_041_1": ["Section 9.2 — Preventing duplicate or inconsistent writes"]
+    },
+    {
+      "id": "INT-02",
+      "domain": "Data Integrity",
+      "capability": "Raw, normalized, and curated measurement lineage with read-time point overrides.",
+      "scope_boundary": "Tables retain the current generation after atomic reprocessing.",
+      "code_evidence": ["backend/app/services/ingestion_pipeline.py", "backend/app/services/curation_target_identity.py"],
+      "contract_evidence": ["docs/architecture.md", "docs/contracts/run-data-field-ownership.json"],
+      "test_evidence": ["backend/tests/test_curation_api.py", "backend/tests/test_curation_reprocess.py"],
+      "cfr_21_part_11": ["11.10(c) — Record protection", "11.10(e) — Original observation preservation"],
+      "pics_pi_041_1": ["Section 5.3 — ALCOA+ Original, Accurate, Complete"]
+    },
+    {
+      "id": "INT-03",
+      "domain": "Data Integrity",
+      "capability": "Deterministic (created_at, id) curation replay with cell-lock, orphan, and reversal guards.",
+      "scope_boundary": "Orphaned curations record non-applied outcomes rather than silently dropping.",
+      "code_evidence": ["backend/app/services/curation_replay.py", "backend/app/services/curation_replay_outcomes.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_curation_cell_lock.py", "backend/tests/test_curation_orphan_replay.py", "backend/tests/test_curation_single_reversal.py"],
+      "cfr_21_part_11": ["11.10(e) — Traceable modifications without overwriting originals"],
+      "pics_pi_041_1": ["Section 9.2 — Controlled reprocessing and change tracking"]
+    },
+    {
+      "id": "INT-04",
+      "domain": "Data Integrity",
+      "capability": "Five core lifecycle state machines enforced by PostgreSQL triggers.",
+      "scope_boundary": "Covers runs, uploads, ingestion jobs, experiments, and worker jobs.",
+      "code_evidence": ["backend/app/core/run_status.py", "backend/app/core/ingestion_status.py", "backend/app/core/experiment_status.py", "backend/app/core/job_status.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_terminal_state_guards.py"],
+      "cfr_21_part_11": ["11.10(f) — Operational checks enforcing event sequencing"],
+      "pics_pi_041_1": ["Section 9.2 — System-enforced lifecycle controls"]
+    },
+    {
+      "id": "INT-05",
+      "domain": "Data Integrity",
+      "capability": "Monotonic data_revision repeatable-read snapshots, single-head migrations, and DATA_GENERATION guard.",
+      "scope_boundary": "DATA_GENERATION bumps require operator upgrade review per ops docs.",
+      "code_evidence": ["backend/app/services/series_queries.py", "backend/app/core/data_generation.py", "backend/app/db/database.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_schema_baseline.py", "backend/tests/test_schema_drift.py", "backend/tests/test_stored_digests.py"],
+      "cfr_21_part_11": ["11.10(a) — Consistent performance", "11.10(c) — Coherent retrieval"],
+      "pics_pi_041_1": ["Section 9.1 — Lifecycle management and change control"]
+    },
+    {
+      "id": "EXP-01",
+      "domain": "Exports & Reporting",
+      "capability": "Run data bundle export with source provenance and CSV formula neutralization.",
+      "scope_boundary": "Downstream external spreadsheet or script analysis is outside fermPlot.",
+      "code_evidence": ["backend/app/services/run_export.py", "backend/app/services/csv_safety.py"],
+      "contract_evidence": ["docs/run-bundle-pandas.md", "docs/contracts/fixtures/golden/openapi.json"],
+      "test_evidence": ["backend/tests/test_run_export.py", "backend/tests/test_run_export_csv.py", "backend/tests/test_run_bundle_pandas.py"],
+      "cfr_21_part_11": ["11.10(b) — Accurate and complete copies of records"],
+      "pics_pi_041_1": ["Section 9.5 — Export of complete data and metadata"]
+    },
+    {
+      "id": "EXP-02",
+      "domain": "Exports & Reporting",
+      "capability": "Experiment and study-planning structured exports verified against golden fixtures.",
+      "scope_boundary": "Reflects workspace revision at export time and records an export audit row.",
+      "code_evidence": ["backend/app/services/experiment_export.py", "backend/app/api/endpoints/experiment_export.py"],
+      "contract_evidence": ["docs/contracts/fixtures/golden/openapi.json"],
+      "test_evidence": ["backend/tests/test_golden_exports.py", "backend/tests/test_study_planning_export.py"],
+      "cfr_21_part_11": ["11.10(b) — Accurate human-readable and electronic copies"],
+      "pics_pi_041_1": ["Section 9.5 — Reproducible archival extraction"]
+    },
+    {
+      "id": "EXP-03",
+      "domain": "Exports & Reporting",
+      "capability": "Immutable board report publications pinning reviewed materializations and digests.",
+      "scope_boundary": "Not a 21 CFR Part 11 Subpart C regulated electronic signature.",
+      "code_evidence": ["backend/app/services/report_publication.py", "backend/app/services/artifact_input_pins.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_report_publication_api.py", "backend/tests/test_report_publication_manifest.py"],
+      "cfr_21_part_11": ["11.10(b) — Complete analytical copies", "11.10(c) — Finalized record protection"],
+      "pics_pi_041_1": ["Section 5.3 — ALCOA+ Enduring and Complete reporting"]
+    },
+    {
+      "id": "EXP-04",
+      "domain": "Exports & Reporting",
+      "capability": "Operator PostgreSQL backup, restore rehearsal, and backup heartbeat scripts.",
+      "scope_boundary": "Retention, encryption keys, scheduling, and DR drills belong to the operator.",
+      "code_evidence": ["scripts/ops/pg-backup-to-s3.sh", "scripts/ops/pg-restore-rehearsal.sh"],
+      "contract_evidence": ["docs/ops/deploy-production.md"],
+      "test_evidence": ["backend/tests/test_pg_backup_heartbeat.py"],
+      "cfr_21_part_11": ["11.10(c) — Protection for retrieval throughout retention"],
+      "pics_pi_041_1": ["Section 9.4 — Backup, recovery, and restore verification"]
+    },
+    {
+      "id": "SCI-01",
+      "domain": "Scientific & Statistical Reproducibility",
+      "capability": "Versioned scalar bioprocess evaluators with exact-rational sums and explicit refusals.",
+      "scope_boundary": "Intervals cover fit scatter only; exclusions are listed in docs/scientific-methods.md.",
+      "code_evidence": ["backend/app/services/scientific_methods.py", "backend/app/services/retained_execution.py", "backend/app/core/analysis_choices.py"],
+      "contract_evidence": ["docs/scientific-methods.md"],
+      "test_evidence": ["backend/tests/test_scientific_methods.py", "backend/tests/test_scientific_regression.py"],
+      "cfr_21_part_11": ["11.10(a) — Validation for accuracy and consistent performance"],
+      "pics_pi_041_1": ["Section 9.1 — Qualification of analytical calculation software"]
+    },
+    {
+      "id": "SCI-02",
+      "domain": "Scientific & Statistical Reproducibility",
+      "capability": "Reactor material balances, elemental/mass closures, and offline arithmetic receipts.",
+      "scope_boundary": "Excludes stripped volatiles, CO exchange, continuous effluent, and error propagation.",
+      "code_evidence": ["backend/app/services/balance/closure_receipt.py", "backend/app/services/balance/evaluator/closure.py", "backend/app/services/balance/kernel/elements.py"],
+      "contract_evidence": ["docs/scientific-methods.md"],
+      "test_evidence": ["backend/tests/test_closure_receipt.py", "backend/tests/test_published_closure_arithmetic.py", "backend/tests/test_scientific_balance.py"],
+      "cfr_21_part_11": ["11.10(a) — Verification of quantitative calculation accuracy"],
+      "pics_pi_041_1": ["Section 9.1 — Verification against published baselines"]
+    },
+    {
+      "id": "SCI-03",
+      "domain": "Scientific & Statistical Reproducibility",
+      "capability": "Lean 4 proofs and offline replay for balance closure, joint positivity, and design deletion.",
+      "scope_boundary": "Verifies decision certificates; does not validate laboratory raw inputs.",
+      "code_evidence": ["verification/support/Closure.lean", "verification/support/Joint.lean", "verification/support/Deletion.lean", "verification/support/replay_closure.py"],
+      "contract_evidence": ["docs/scientific-methods.md", "docs/statistical-methods.md"],
+      "test_evidence": ["backend/tests/test_reactor_stoichiometric_closure.py", "backend/tests/test_study_effects_deletion_sensitivity.py"],
+      "cfr_21_part_11": ["11.10(a) — Verification of critical decision logic"],
+      "pics_pi_041_1": ["Section 9.1 — Independent verification of decision boundaries"]
+    },
+    {
+      "id": "SCI-04",
+      "domain": "Scientific & Statistical Reproducibility",
+      "capability": "Experiment Effects OLS, Type II ANOVA, and covariance bounds vs. NIST StRD datasets.",
+      "scope_boundary": "Rank-deficient, saturated, or ill-conditioned designs withhold estimates.",
+      "code_evidence": ["backend/app/services/effects/fit/ols.py", "backend/app/services/effects/fit/ols_certify.py", "backend/app/services/effects/fit/term_tests.py"],
+      "contract_evidence": ["docs/statistical-methods.md"],
+      "test_evidence": ["backend/tests/test_study_effects_nist.py", "backend/tests/test_ols_certify.py", "backend/tests/test_study_effects_reference.py"],
+      "cfr_21_part_11": ["11.10(a) — Validation against statistical reference standards"],
+      "pics_pi_041_1": ["Section 9.1 — Qualification of statistical analysis engines"]
+    },
+    {
+      "id": "SCI-05",
+      "domain": "Scientific & Statistical Reproducibility",
+      "capability": "Unit-conversion evidence fingerprints, version-bump drift gates, and release evidence packs.",
+      "scope_boundary": "Build-time evidence packs do not replace site-specific IQ/OQ/PQ qualification.",
+      "code_evidence": ["backend/app/services/unit_conversion.py", "scripts/check_scientific_versions.py", "scripts/build_release_evidence.py"],
+      "contract_evidence": ["docs/scientific-methods.md", "docs/contracts/validation-capability-matrix.json"],
+      "test_evidence": ["backend/tests/test_unit_conversion.py", "backend/tests/test_unit_evidence_fingerprints.py", "backend/tests/test_release_evidence.py"],
+      "cfr_21_part_11": ["11.10(a) — Discernment of altered calculations and release control"],
+      "pics_pi_041_1": ["Section 9.1 — Controlled software release verification"]
+    },
+    {
+      "id": "SEC-01",
+      "domain": "Access Control & Security",
+      "capability": "Argon2 authentication, bounded sessions, and live credential-revocation fencing.",
+      "scope_boundary": "Account provisioning, password rotation, and MFA/SSO are operator-configured.",
+      "code_evidence": ["backend/app/auth/authentication.py", "backend/app/core/auth_config.py", "backend/app/api/endpoints/auth.py"],
+      "contract_evidence": ["docs/contracts/workspace-route-permissions.json"],
+      "test_evidence": ["backend/tests/test_auth_api.py", "backend/tests/test_auth_credential_fence.py", "backend/tests/test_credential_revocation_guards.py"],
+      "cfr_21_part_11": ["11.10(d) — Authorized access", "11.300 — Password controls"],
+      "pics_pi_041_1": ["Section 9.2 — Individual user accounts and revocation"]
+    },
+    {
+      "id": "SEC-02",
+      "domain": "Access Control & Security",
+      "capability": "Role-based workspace and platform authorization checked against route contracts.",
+      "scope_boundary": "Role assignments and periodic access reviews belong to administrators.",
+      "code_evidence": ["backend/app/auth/authorization.py", "backend/app/auth/capabilities.py"],
+      "contract_evidence": ["docs/contracts/workspace-route-permissions.json", "docs/contracts/fixtures/golden/openapi.json"],
+      "test_evidence": ["backend/tests/test_workspace_route_contract.py", "backend/tests/test_workspace_authorization.py", "backend/tests/test_workspace_read_scoping.py"],
+      "cfr_21_part_11": ["11.10(d) — Authorized access", "11.10(g) — Authority checks"],
+      "pics_pi_041_1": ["Section 9.2 — Role-based least-privilege segregation"]
+    },
+    {
+      "id": "SEC-03",
+      "domain": "Access Control & Security",
+      "capability": "Workspace isolation via X-Workspace-ID, generic 404s, and PostgreSQL composite FKs.",
+      "scope_boundary": "No PostgreSQL RLS; untrusted organizations require separate deployments.",
+      "code_evidence": ["backend/app/auth/authorization.py", "backend/app/api/command_routes.py"],
+      "contract_evidence": ["docs/architecture.md"],
+      "test_evidence": ["backend/tests/test_workspace_invariants.py", "backend/tests/test_workspace_hidden_ids.py", "backend/tests/test_workspace_final_enforcement.py"],
+      "cfr_21_part_11": ["11.10(d) — Segregation of authorized access boundaries"],
+      "pics_pi_041_1": ["Section 9.2 — Logical segregation of team records"]
+    },
+    {
+      "id": "SEC-04",
+      "domain": "Access Control & Security",
+      "capability": "Workspace-scoped API tokens bounded by the holder's live role floor with immediate revocation.",
+      "scope_boundary": "Token distribution and rotation schedules are managed by users and admins.",
+      "code_evidence": ["backend/app/auth/delegated_credentials.py", "backend/app/auth/delegated_policy.py", "backend/app/api/endpoints/api_tokens.py"],
+      "contract_evidence": ["docs/contracts/workspace-route-permissions.json"],
+      "test_evidence": ["backend/tests/test_api_token_authority_loss.py", "backend/tests/test_api_token_holder_floor.py", "backend/tests/test_api_token_revocation.py"],
+      "cfr_21_part_11": ["11.10(g) — Programmatic authority checks", "11.300(c) — Immediate revocation"],
+      "pics_pi_041_1": ["Section 9.2 — Programmatic credential governance"]
+    },
+    {
+      "id": "SEC-05",
+      "domain": "Access Control & Security",
+      "capability": "Trusted-origin middleware, SHA-pinned CI actions, dependency audits, and lockfile SBOMs.",
+      "scope_boundary": "Single latest-release security line per SECURITY.md; no older-release backports.",
+      "code_evidence": ["backend/app/middleware/trusted_origin.py", ".github/workflows/release-evidence.yml", ".github/workflows/dependency-audit.yml"],
+      "contract_evidence": ["SECURITY.md"],
+      "test_evidence": ["backend/tests/test_trusted_origin_middleware.py", "backend/tests/test_github_action_pins.py", "backend/tests/test_release_evidence.py"],
+      "cfr_21_part_11": ["11.10(a) — Controlled build and dependency traceability"],
+      "pics_pi_041_1": ["Section 9.1 — Software configuration and security maintenance"]
+    }
+  ]
+}

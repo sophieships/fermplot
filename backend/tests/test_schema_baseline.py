@@ -127,7 +127,7 @@ def test_metric_alternative_names_and_titer_roles_round_trip(guarded_database):
             """)
             )
 
-        upgraded = _alembic(target, "upgrade", "head")
+        upgraded = _alembic(target, "upgrade", "metric_titer_defaults_20261209")
         assert upgraded.returncode == 0, upgraded.stderr
         with engine.begin() as connection:
             assert connection.execute(metrics).all() == [
@@ -275,6 +275,136 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
         assert negative_error.value.orig.sqlstate == "23514"
         assert (
             negative_error.value.orig.diag.constraint_name == "chk_runs_data_revision_nonnegative"
+        )
+
+        with engine.connect() as connection:
+            legacy_tables = (
+                connection.execute(
+                    text(
+                        """
+                    SELECT tablename FROM pg_tables
+                    WHERE schemaname = 'public'
+                      AND tablename IN ('measurements_raw', 'measurements_normalized', 'measurements')
+                    """
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert legacy_tables == []
+            assay_measurement_col = (
+                connection.execute(
+                    text(
+                        """
+                    SELECT column_name FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'assay_results'
+                      AND column_name = 'measurement_id'
+                    """
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert assay_measurement_col == []
+            kept_functions = set(
+                connection.execute(
+                    text(
+                        """
+                        SELECT proname FROM pg_proc
+                        WHERE pronamespace = 'public'::regnamespace
+                          AND proname IN (
+                              'fermplot_keep_lineage_identity',
+                              'fermplot_validation_flags_are_valid',
+                              'fermplot_check_curated_acquisition',
+                              'fermplot_check_curated_measurement_lineage',
+                              'fermplot_check_normalized_acquisition',
+                              'fermplot_check_normalized_measurement_lineage',
+                              'fermplot_keep_normalized_mapping_identity',
+                              'fermplot_check_raw_acquisition',
+                              'fermplot_check_raw_measurement_lineage'
+                          )
+                        """
+                    )
+                ).scalars()
+            )
+            assert kept_functions == {
+                "fermplot_keep_lineage_identity",
+                "fermplot_validation_flags_are_valid",
+            }
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_drop_measurement_row_tables_refuses_downgrade(guarded_database):
+    target = prepared_target(
+        guarded_database, "drop_rows_downgrade", "drop_measurement_rows_20261228"
+    )
+    downgraded = _alembic(target, "downgrade", "-1")
+    assert downgraded.returncode != 0
+    assert "Dropped measurement row tables cannot be reconstructed" in downgraded.stderr
+
+
+@pytest.mark.integration
+def test_drop_measurement_row_tables_refuses_unresolved_assay_measurement_id(guarded_database):
+    target = prepared_target(
+        guarded_database, "drop_rows_assay_guard", "audit_export_action_20261228"
+    )
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            workspace_id = connection.execute(
+                text("SELECT id FROM workspaces ORDER BY slug LIMIT 1")
+            ).scalar_one()
+            metric_id = connection.execute(
+                text("SELECT id FROM measurement_types ORDER BY code LIMIT 1")
+            ).scalar_one()
+            run_id = connection.execute(
+                text(
+                    "INSERT INTO runs (workspace_id, name) VALUES (:ws, 'Unresolved assay run') "
+                    "RETURNING id"
+                ),
+                {"ws": workspace_id},
+            ).scalar_one()
+            sample_id = connection.execute(
+                text(
+                    "INSERT INTO samples (run_id, sample_code, sample_time_hours) "
+                    "VALUES (:run_id, 'S1', 1.0) RETURNING id"
+                ),
+                {"run_id": run_id},
+            ).scalar_one()
+            measurement_id = connection.execute(
+                text(
+                    "INSERT INTO measurements "
+                    "(workspace_id, run_id, measurement_type_id, time_hours, value_numeric) "
+                    "VALUES (:ws, :run_id, :metric_id, 1.0, 10.0) "
+                    "RETURNING id"
+                ),
+                {
+                    "ws": workspace_id,
+                    "run_id": run_id,
+                    "metric_id": metric_id,
+                },
+            ).scalar_one()
+            connection.execute(
+                text(
+                    "INSERT INTO assay_results "
+                    "(run_id, sample_id, measurement_type_id, measurement_id, value_numeric) "
+                    "VALUES (:run_id, :sample_id, :metric_id, :measurement_id, 10.0)"
+                ),
+                {
+                    "run_id": run_id,
+                    "sample_id": sample_id,
+                    "metric_id": metric_id,
+                    "measurement_id": measurement_id,
+                },
+            )
+
+        refused = _alembic(target, "upgrade", "drop_measurement_rows_20261228")
+        assert refused.returncode != 0
+        assert "assay_results row with measurement_id lacks a timeseries source_cell origin" in (
+            refused.stderr
         )
     finally:
         engine.dispose()
