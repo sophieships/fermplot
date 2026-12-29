@@ -2,15 +2,14 @@
 
 import errno
 import json
-import os
 import stat
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,6 +23,7 @@ from app.db import retained_reconcile as reconcile_cli
 from app.db import retained_storage as cli
 from app.models.domain import (
     RetainedStorageCapacity,
+    ScientificStorageBudget,
     ScientificStorageReservation,
     UploadCleanupFailure,
     UploadedFile,
@@ -347,11 +347,6 @@ def _chunk_tree(tmp_path):
     (tree / ("ab" + "c" * 62)).write_bytes(b"ledgered")
     (tree / ".pending-x").write_bytes(b"pending bytes")
     (tree / "link").symlink_to(tree / ".pending-x")
-    db = MagicMock()
-    db.execute.return_value.scalars.return_value = [
-        f".scientific-inputs/{WORKSPACE}/ab/ab{'c' * 62}"
-    ]
-    return db
 
 
 @pytest.mark.integration
@@ -369,7 +364,9 @@ def test_unledgered_chunk_bytes_counts_only_files_no_blob_claims_in_bounded_batc
 
 
 def test_chunk_tree_walk_refuses_a_passed_deadline_and_an_oversized_tree(tmp_path, monkeypatch):
-    db = _chunk_tree(tmp_path)
+    _chunk_tree(tmp_path)
+    # Both limits stop the walk before it reads the ledger, so no database is bound.
+    db = Session()
 
     with pytest.raises(RetainedStorageError, match="measurement_deadline"):
         unledgered_chunk_bytes(db, tmp_path, deadline=monotonic() - 1)
@@ -378,44 +375,67 @@ def test_chunk_tree_walk_refuses_a_passed_deadline_and_an_oversized_tree(tmp_pat
         unledgered_chunk_bytes(db, tmp_path, deadline=FAR)
 
 
-def test_measurement_refuses_more_configured_budgets_than_it_can_report(tmp_path, monkeypatch):
+@pytest.mark.integration
+@pytest.mark.core
+def test_measurement_refuses_more_configured_budgets_than_it_can_report(
+    retained_graph, monkeypatch
+):
+    db, rows = retained_graph
+    workspaces = [Workspace(id=uuid4(), slug=str(uuid4()), name="Other budget") for _ in range(2)]
+    db.add_all(workspaces)
+    db.flush()
+    db.add_all(
+        ScientificStorageBudget(
+            workspace_id=workspace.id,
+            retained_limit_bytes=1,
+            accounted_bytes=0,
+            reserved_bytes=0,
+            measurement_digest=DIGEST,
+        )
+        for workspace in workspaces
+    )
+    db.flush()
+    measure = partial(
+        operations.measure,
+        db,
+        workspace_id=rows["workspace"].id,
+        storage_root=rows["root"],
+        deadline=FAR,
+    )
+
+    monkeypatch.setattr(operations, "MAX_OTHER_BUDGETS", 2)
+    assert measure().budget_count == 3
     monkeypatch.setattr(operations, "MAX_OTHER_BUDGETS", 1)
-    db = MagicMock()
-    db.execute.return_value.scalar_one.return_value = 3
-
     with pytest.raises(RetainedStorageError, match="budget_count_too_large"):
-        operations.measure(db, workspace_id=WORKSPACE, storage_root=tmp_path, deadline=FAR)
+        measure()
 
 
-def test_measurement_directory_is_private_and_never_overwritten(tmp_path, monkeypatch):
-    measurement = _measurement(tmp_path)
-    monkeypatch.setattr(
-        cli, "measure", lambda db, *, workspace_id, storage_root, deadline: measurement
-    )
+@pytest.mark.integration
+@pytest.mark.core
+def test_measurement_directory_is_private_and_never_overwritten(guarded_database, tmp_path):
+    root = tmp_path / "retained"
+    root.mkdir()
     output = tmp_path / "evidence" / "measurement-1"
+    late = tmp_path / "evidence" / "late"
+    engine = create_engine(guarded_database.database_url)
+    with Session(engine) as db:
+        write = partial(cli.write_measurement, db, workspace_id=WORKSPACE, storage_root=root)
+        report = write(output=output, deadline=FAR)
+        with pytest.raises(ValueError, match="already exists"):
+            write(output=output, deadline=FAR)
+        with pytest.raises(RetainedStorageError, match="measurement_deadline"):
+            write(output=late, deadline=monotonic() - 1)
+    engine.dispose()
 
-    report = cli.write_measurement(
-        MagicMock(), workspace_id=WORKSPACE, storage_root=tmp_path, output=output, deadline=FAR
+    measured = RetainedStorageMeasurement.model_validate_json(
+        (output / "measurement.json").read_text()
     )
-
-    assert report["measurement_digest"] == document_digest(measurement)
+    assert report["measurement_digest"] == document_digest(measured)
     assert stat.S_IMODE((output / "measurement.json").stat().st_mode) == 0o600
     assert stat.S_IMODE((output / "plan-template.json").stat().st_mode) == 0o600
     template = json.loads((output / "plan-template.json").read_text())
     assert template["expected_capacity"] is None
-    with pytest.raises(ValueError, match="already exists"):
-        cli.write_measurement(
-            MagicMock(), workspace_id=WORKSPACE, storage_root=tmp_path, output=output, deadline=FAR
-        )
-    with pytest.raises(RetainedStorageError, match="measurement_deadline"):
-        cli.write_measurement(
-            MagicMock(),
-            workspace_id=WORKSPACE,
-            storage_root=tmp_path,
-            output=tmp_path / "evidence" / "late",
-            deadline=monotonic() - 1,
-        )
-    assert not (tmp_path / "evidence" / "late").exists()
+    assert not late.exists()
 
 
 @pytest.mark.parametrize(
@@ -503,19 +523,16 @@ def test_cli_apply_rejects_a_plan_for_another_workspace(monkeypatch, tmp_path, c
 
 def test_apply_refuses_a_mismatched_digest_before_touching_the_database(tmp_path):
     plan = _plan(tmp_path)
-    db = MagicMock()
 
     with pytest.raises(ValueError, match="digest does not match"):
         operations.apply_plan(
-            db,
+            Session(),
             plan,
             storage_root=tmp_path,
             expected_digest=DIGEST,
             actor="operator",
             reason="synthetic",
         )
-    db.execute.assert_not_called()
-    assert os.path.isdir(tmp_path)
 
 
 @pytest.fixture

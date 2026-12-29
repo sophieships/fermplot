@@ -4,39 +4,37 @@ import builtins
 import hashlib
 import io
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar, cast
-from unittest.mock import MagicMock
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import AssayResult, DataSource, IngestionJob, Run, Sample
-from app.services import assay_samples, ingestion_pipeline
-from app.services.audit_context import AuditContext
+from app.models.domain import (
+    AssayResult,
+    DataSource,
+    IngestionJob,
+    Run,
+    Sample,
+    UploadedFile,
+)
 from app.services.ingestion_pipeline import (
     AssayRowResolutionError,
     CodedIngestionInputError,
     IngestionPipeline,
 )
 from app.services.initiating_authority import host_operator
-from app.services.scientific_eligibility import UnitFingerprints
-from app.services.unit_resolution import UnitResolver
+from app.services.upload_storage import resolve_upload_path
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 from tests.unit_resolution_support import (
     create_run,
     ingest_session,
     keyed,
+    prepare_ingest_env,
 )
-
-
-class _AnyMetricFingerprints(UnitFingerprints):
-    def __missing__(self, _metric_id: str) -> str:
-        return "0" * 64
 
 
 class _RecordingAssayPipeline:
@@ -100,280 +98,163 @@ def test_worker_routes_a_queued_assay_generation_to_run_assay(guarded_database):
     assert (call["file_path"], call["run_id"]) == ("/tmp/assay.csv", run_id)
 
 
+def _post_assay_upload(client, auth, filename, csv_content, run_id, *, timezone_name="UTC"):
+    files = {"file": (filename, io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
+    return client.post(
+        "/api/upload",
+        data={"timezone": timezone_name, "run_id": run_id, "file_kind": "assay"},
+        files=files,
+        headers=keyed({"Authorization": auth}),
+    )
+
+
 @pytest.fixture
-def pipeline():
-    db = MagicMock()
-    samples = MagicMock()
-    samples.options.return_value.filter.return_value.one_or_none.return_value = None
-    assays = MagicMock()
-    assays.filter.return_value = []
-    db.query.side_effect = {Sample: samples, AssayResult: assays}.__getitem__
-    return IngestionPipeline(db)
+def staged_assay(requires_postgres, client, monkeypatch, tmp_path):
+    """Return a function that uploads an assay CSV into a new run without ingesting it."""
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+
+    def stage(content: str, *, timezone_name="UTC", origin=None) -> SimpleNamespace:
+        run_id = create_run("assay generation")
+        with SessionLocal() as db:
+            run = db.get_one(Run, run_id)
+            run.origin_ts_utc = origin
+            run.origin_kind = None if origin is None else "derived"
+            db.commit()
+        response = _post_assay_upload(
+            client, auth, "assay.csv", content, run_id, timezone_name=timezone_name
+        )
+        assert response.status_code == 202, response.text
+        payload = response.json()
+        with SessionLocal() as db:
+            source = db.get_one(DataSource, payload["data_source_id"])
+            stored = db.get_one(UploadedFile, source.uploaded_file_id).file_path
+        assert stored is not None
+        return SimpleNamespace(
+            run_id=run_id,
+            job_id=payload["job_id"],
+            source_id=payload["data_source_id"],
+            path=resolve_upload_path(stored),
+        )
+
+    return stage
 
 
-def _fake_creators(monkeypatch):
-    created_samples: list = []
-    created_results: list = []
-
-    def fake_create_sample(db, *, run_id, sample_code, **kwargs):
-        created_samples.append((sample_code, kwargs))
-        return SimpleNamespace(id=uuid4(), run_id=run_id, sample_code=sample_code)
-
-    def fake_create_assay_result(db, *, sample, metric, unit, **kwargs):
-        created_results.append((sample.sample_code, metric.code, unit.symbol, kwargs))
-        return SimpleNamespace(id=uuid4())
-
-    monkeypatch.setattr(
-        ingestion_pipeline,
-        "unit_evidence_fingerprints",
-        lambda _db: _AnyMetricFingerprints(),
-    )
-    monkeypatch.setattr(assay_samples, "create_sample", fake_create_sample)
-    monkeypatch.setattr(ingestion_pipeline, "create_assay_result", fake_create_assay_result)
-    monkeypatch.setattr(
-        ingestion_pipeline,
-        "ensure_source_segment",
-        lambda *_args, **_kwargs: SimpleNamespace(id=uuid4(), acquisition_id=uuid4()),
-    )
-    return created_samples, created_results
+def _ingest() -> None:
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
 
-def test_step_assay_ingest_groups_samples_and_creates_results(monkeypatch, write_csv, pipeline):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit,method,preparation,"
-        "dilution_factor,deviation_note\n"
-        "S-1,8,glucose,4.2,g/L,HPLC,filtered,5,late draw\n"
-        "S-1,8,lactate,1.1,g/L,,,,\n"
-        "S-2,24,glucose,3.0,g/L,,,,\n"
-    )
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    glucose = SimpleNamespace(
-        id=uuid4(), code="glucose", current_version=2, default_unit_id=unit.id
-    )
-    lactate = SimpleNamespace(
-        id=uuid4(), code="lactate", current_version=1, default_unit_id=unit.id
-    )
-
-    monkeypatch.setattr(
-        pipeline,
-        "_resolve_assay_lookups",
-        lambda rows: ({"glucose": glucose, "lactate": lactate}, UnitResolver([unit])),
-    )
-    created_samples, created_results = _fake_creators(monkeypatch)
-
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-    pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
-
-    assert [code for code, _ in created_samples] == ["S-1", "S-2"]
-    assert len(created_results) == 3
-    assert job.step_details["assay_ingest"]["samples_created"] == 2
-    assert job.step_details["assay_ingest"]["assay_results_created"] == 3
-
-    first_kwargs = created_results[0][3]
-    assert first_kwargs["value_numeric"] == 4.2
-    assert first_kwargs["method"] == "HPLC"
-    assert first_kwargs["preparation"] == "filtered"
-    assert first_kwargs["dilution_factor"] == 5.0
-    assert first_kwargs["result_metadata"] == {
-        "deviation_note": "late draw",
-        "source_row_number": 2,
-        "source_field": "value",
-    }
+def _error_detail(job_id: str) -> dict:
+    with SessionLocal() as db:
+        detail = db.get_one(IngestionJob, job_id).error_detail
+    assert detail is not None
+    return detail
 
 
-def test_step_assay_ingest_coalesces_compatible_sample_metadata(monkeypatch, write_csv, pipeline):
-    path = write_csv(
+def _assay_step(job_id: str) -> dict:
+    with SessionLocal() as db:
+        steps = db.get_one(IngestionJob, job_id).step_details
+    assert steps is not None
+    return steps["assay_ingest"]
+
+
+def _only_sample(run_id: str) -> Sample:
+    with SessionLocal() as db:
+        return db.query(Sample).filter(Sample.run_id == run_id).one()
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_assay_ingest_coalesces_compatible_sample_metadata(staged_assay):
+    staged = staged_assay(
         "sample_code,sample_name,sample_time_hours,sample_timestamp,phase_label,"
         "analyte,value,unit\n"
         "S-1,,8,,,glucose,4.2,g/L\n"
-        "S-1,Enriched,,2025-01-01T02:00:00-06:00,Production,lactate,1.1,g/L\n"
-        "S-1,Enriched,8,2025-01-01T08:00:00Z,Production,ethanol,0.2,g/L\n"
-    )
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    metrics = {
-        code: SimpleNamespace(id=uuid4(), code=code, current_version=1, default_unit_id=unit.id)
-        for code in ("glucose", "lactate", "ethanol")
-    }
-    pipeline._db.execute.return_value.one.return_value = SimpleNamespace(
-        origin_ts_utc=None, origin_kind=None
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "_resolve_assay_lookups",
-        lambda rows: (metrics, UnitResolver([unit])),
-    )
-    created_samples, created_results = _fake_creators(monkeypatch)
-
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-    pipeline._step_assay_ingest(
-        job,
-        path,
-        str(uuid4()),
-        "America/Chicago",
-        str(uuid4()),
-        ctx,
+        "S-1,Enriched,,2025-01-01T02:00:00-06:00,Production,lactate_conc,1.1,g/L\n"
+        "S-1,Enriched,8,2025-01-01T08:00:00Z,Production,glutamine_conc,0.2,g/L\n",
+        timezone_name="America/Chicago",
     )
 
-    assert len(created_samples) == 1
-    assert len(created_results) == 3
-    _, kwargs = created_samples[0]
-    assert kwargs["sample_name"] == "Enriched"
-    assert kwargs["sample_time_hours"] == 8.0
-    assert kwargs["sample_ts_utc"] == datetime(2025, 1, 1, 8, tzinfo=timezone.utc)
-    assert kwargs["sample_ts_raw"] == "2025-01-01T02:00:00-06:00"
-    assert kwargs["timezone"] is None
-    assert kwargs["phase_label"] == "Production"
+    _ingest()
+
+    sample = _only_sample(staged.run_id)
+    assert (sample.sample_name, sample.phase_label) == ("Enriched", "Production")
+    assert sample.sample_time_hours == 8.0
+    assert sample.sample_ts_utc == datetime(2025, 1, 1, 8, tzinfo=timezone.utc)
+    assert sample.sample_ts_raw == "2025-01-01T02:00:00-06:00"
+    assert sample.timezone is None
+    with SessionLocal() as db:
+        results = db.query(AssayResult).filter(AssayResult.run_id == staged.run_id).all()
+    assert [result.sample_id for result in results] == [sample.id] * 3
 
 
-def test_step_assay_ingest_passes_timestamp_anchor_to_sample(monkeypatch, write_csv, pipeline):
-    path = write_csv(
+@pytest.mark.integration
+@pytest.mark.core
+def test_assay_ingest_places_a_timestamp_on_a_derived_run_origin(staged_assay):
+    staged = staged_assay(
         "sample_code,sample_timestamp,analyte,value,unit\n"
-        "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
+        "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n",
+        timezone_name="America/Chicago",
+        origin=datetime(2025, 1, 1, tzinfo=timezone.utc),
     )
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    glucose = SimpleNamespace(
-        id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
+
+    _ingest()
+
+    sample = _only_sample(staged.run_id)
+    assert sample.sample_ts_utc == datetime(2025, 1, 1, 8, tzinfo=timezone.utc)
+    assert sample.sample_ts_raw == "2025-01-01T08:00:00Z"
+    assert sample.sample_time_hours == 8.0
+    assert sample.timezone is None
+    assert (sample.time_source, sample.source_type) == ("export", "csv_upload")
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_assay_ingest_hours_anchor_omits_timezone(staged_assay):
+    staged = staged_assay(
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n",
+        timezone_name="America/Chicago",
     )
-    pipeline._db.execute.return_value.one.return_value = SimpleNamespace(
-        origin_ts_utc=datetime(2025, 1, 1, tzinfo=timezone.utc), origin_kind="derived"
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "_resolve_assay_lookups",
-        lambda rows: ({"glucose": glucose}, UnitResolver([unit])),
-    )
-    created_samples, _ = _fake_creators(monkeypatch)
 
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-    pipeline._step_assay_ingest(job, path, str(uuid4()), "America/Chicago", str(uuid4()), ctx)
+    _ingest()
 
-    assert len(created_samples) == 1
-    _, kwargs = created_samples[0]
-    assert kwargs["sample_ts_utc"] is not None
-    assert kwargs["sample_ts_raw"] == "2025-01-01T08:00:00Z"
-    assert kwargs["sample_time_hours"] == 8.0
-    assert kwargs["timezone"] is None
-    assert kwargs["time_source"] == "export"
-    assert kwargs["source_type"] == "csv_upload"
+    sample = _only_sample(staged.run_id)
+    assert (sample.sample_time_hours, sample.sample_ts_utc, sample.timezone) == (8.0, None, None)
 
 
-def test_step_assay_ingest_hours_anchor_omits_timezone(monkeypatch, write_csv, pipeline):
-    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n")
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    glucose = SimpleNamespace(
-        id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "_resolve_assay_lookups",
-        lambda rows: ({"glucose": glucose}, UnitResolver([unit])),
-    )
-    created_samples, _ = _fake_creators(monkeypatch)
+@pytest.mark.integration
+@pytest.mark.core
+def test_assay_ingest_invalid_csv_fails_the_generation(staged_assay):
+    staged = staged_assay("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
 
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-    pipeline._step_assay_ingest(job, path, str(uuid4()), "America/Chicago", str(uuid4()), ctx)
+    with pytest.raises(CodedIngestionInputError, match="Assay CSV parse failed"):
+        _ingest()
 
-    _, kwargs = created_samples[0]
-    assert kwargs["sample_time_hours"] == 8.0
-    assert kwargs["sample_ts_utc"] is None
-    assert kwargs["timezone"] is None
+    assert _error_detail(staged.job_id)["code"] == "assay_csv_invalid"
 
 
-def test_step_assay_ingest_unknown_analyte_fails_job(monkeypatch, write_csv, pipeline):
-    path = write_csv("sample_code,sample_time_hours,analyte,value,unit\nS-1,8,mystery,4.2,g/L\n")
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    monkeypatch.setattr(pipeline, "_resolve_assay_lookups", lambda rows: ({}, UnitResolver([unit])))
-    _fake_creators(monkeypatch)
-
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-
-    with pytest.raises(AssayRowResolutionError, match="unknown analyte"):
-        pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
-
-    assert job.error_detail["code"] == "unknown_analyte"
-    assert job.error_detail["analyte"] == "mystery"
-
-
-def test_step_assay_ingest_unknown_unit_fails_job(monkeypatch, write_csv, pipeline):
-    path = write_csv(
-        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,furlongs\n"
-    )
-    glucose = SimpleNamespace(id=uuid4(), code="glucose", current_version=1, default_unit_id=None)
-    monkeypatch.setattr(
-        pipeline, "_resolve_assay_lookups", lambda rows: ({"glucose": glucose}, UnitResolver([]))
-    )
-    _fake_creators(monkeypatch)
-
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-
-    with pytest.raises(AssayRowResolutionError, match="unknown unit"):
-        pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
-
-    assert job.error_detail["code"] == "unknown_unit"
-    assert job.error_detail["unit"] == "furlongs"
-
-
-def test_step_assay_ingest_invalid_csv_fails_job(monkeypatch, write_csv, pipeline):
-    path = write_csv("sample_code,sample_time_hours,value,unit\nS-1,8,4.2,g/L\n")
-    _fake_creators(monkeypatch)
-
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-
-    with pytest.raises(ValueError, match="Assay CSV parse failed"):
-        pipeline._step_assay_ingest(job, path, str(uuid4()), "UTC", str(uuid4()), ctx)
-
-    assert job.error_detail["code"] == "assay_csv_invalid"
-
-
-def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, write_csv, pipeline):
+@pytest.mark.integration
+@pytest.mark.core
+def test_assay_ingest_opens_and_parses_retained_source_once(staged_assay, monkeypatch):
     """Summary metadata is derived from the first parse, not a second read (#665)."""
     content = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
-    path = write_csv(content)
-    expected_checksum = hashlib.sha256(content.encode()).hexdigest()
-    unit = SimpleNamespace(id=uuid4(), symbol="g/L")
-    glucose = SimpleNamespace(
-        id=uuid4(), code="glucose", current_version=1, default_unit_id=unit.id
-    )
-    monkeypatch.setattr(
-        pipeline,
-        "_resolve_assay_lookups",
-        lambda rows: ({"glucose": glucose}, UnitResolver([unit])),
-    )
-    _fake_creators(monkeypatch)
-
+    staged = staged_assay(content)
     real_open = builtins.open
-    open_calls = 0
+    opened = []
 
-    def counting_open(*args, **kwargs):
-        nonlocal open_calls
-        open_calls += 1
-        return real_open(*args, **kwargs)
+    def recording_open(file, *args, **kwargs):
+        opened.append(str(file))
+        return real_open(file, *args, **kwargs)
 
-    monkeypatch.setattr(builtins, "open", counting_open)
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
+    with monkeypatch.context() as patch:
+        patch.setattr(builtins, "open", recording_open)
+        _ingest()
 
-    pipeline._step_assay_ingest(
-        job,
-        path,
-        str(uuid4()),
-        "UTC",
-        str(uuid4()),
-        ctx,
-        expected_checksum=expected_checksum,
-    )
-
-    assert open_calls == 1
-    assert job.step_details["assay_ingest"]["rows_parsed"] == 1
-    assert job.step_details["assay_ingest"]["source_checksum"] == expected_checksum
-    assert job.step_details["assay_ingest"]["original_columns"] == [
+    assert opened.count(str(staged.path)) == 1
+    summary = _assay_step(staged.job_id)
+    assert summary["rows_parsed"] == 1
+    assert summary["source_checksum"] == hashlib.sha256(content.encode()).hexdigest()
+    assert summary["original_columns"] == [
         "sample_code",
         "sample_time_hours",
         "analyte",
@@ -382,53 +263,31 @@ def test_step_assay_ingest_opens_and_parses_retained_source_once(monkeypatch, wr
     ]
 
 
-def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, write_csv, pipeline):
+@pytest.mark.integration
+@pytest.mark.core
+def test_replaced_assay_source_fails_with_stable_checksum_code(staged_assay):
     """A replacement between intake and parse is coded before row validation (#665)."""
     original = "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n"
-    path = write_csv(original)
-    expected_checksum = hashlib.sha256(original.encode()).hexdigest()
-    Path(path).write_text(
-        "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,9.9,g/L\n",
-        encoding="utf-8",
-    )
-    _fake_creators(monkeypatch)
-    job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
-    ctx = AuditContext(actor_name="worker", source="worker")
-    source_id = str(uuid4())
+    replacement = original.replace("4.2", "9.9")
+    staged = staged_assay(original)
+    staged.path.write_text(replacement, encoding="utf-8")
 
     with pytest.raises(CodedIngestionInputError) as caught:
-        pipeline._step_assay_ingest(
-            job,
-            path,
-            str(uuid4()),
-            "UTC",
-            source_id,
-            ctx,
-            expected_checksum=expected_checksum,
-        )
+        _ingest()
 
     assert caught.value.code == "source_checksum_mismatch"
-    assert job.error_detail["code"] == "source_checksum_mismatch"
-    assert job.error_detail["data_source_id"] == source_id
-    assert job.error_detail["expected_checksum"] == expected_checksum
-    assert job.error_detail["actual_checksum"] != expected_checksum
-
-
-def _post_assay_upload(client, auth, filename, csv_content, run_id):
-    files = {"file": (filename, io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
-    return client.post(
-        "/api/upload",
-        data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
-        files=files,
-        headers=keyed({"Authorization": auth}),
-    )
+    detail = _error_detail(staged.job_id)
+    assert detail["code"] == "source_checksum_mismatch"
+    assert detail["data_source_id"] == staged.source_id
+    assert detail["expected_checksum"] == hashlib.sha256(original.encode()).hexdigest()
+    assert detail["actual_checksum"] == hashlib.sha256(replacement.encode()).hexdigest()
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_upload_creates_linked_samples_and_results(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    from app.db.database import SessionLocal
     from app.models.domain import AuditLog, MeasurementType, Unit
 
     auth = ingest_session()
@@ -494,7 +353,9 @@ def test_assay_upload_creates_linked_samples_and_results(
     assert glucose_s1["preparation"] == "filtered supernatant"
     assert glucose_s1["dilution_factor"] == 5.0
     assert glucose_s1["quality"] == "good"
-    assert (glucose_s1["metadata"] or {}).get("deviation_note") == "late draw"
+    metadata = glucose_s1["metadata"]
+    assert metadata["deviation_note"] == "late draw"
+    assert (metadata["source_row_number"], metadata["source_field"]) == (2, "value")
 
     do_s1 = next(r for r in s1_results if r["metric_code"] == "do")
     assert do_s1["value_numeric"] == 80.0
@@ -525,18 +386,13 @@ def test_assay_upload_creates_linked_samples_and_results(
         "samples_created": 2,
         "assay_results_created": 3,
     }
+    step = _assay_step(payload["job_id"])
+    assert (step["samples_created"], step["assay_results_created"]) == (2, 3)
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monkeypatch, tmp_path):
-    from app.db.database import SessionLocal
-    from app.models.domain import (
-        AssayResult,
-        IngestionJob,
-        Sample,
-        UploadedFile,
-    )
-
     auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
@@ -579,6 +435,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
         assert db.get_one(Run, run_id).data_revision == 0
         assert "unknown analyte" in (job.error_message or "")
         assert job.error_detail["code"] == "unknown_analyte"
+        assert _error_detail(payload["job_id"])["analyte"] == "not_a_real_metric"
         assert job.error_detail["step"] == "assay_ingest"
         uploaded_file = db.get(UploadedFile, data_source.uploaded_file_id)
         assert uploaded_file is not None
@@ -586,12 +443,12 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
 
 
 @pytest.mark.integration
+@pytest.mark.core
 def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """#661."""
-    from app.db.database import SessionLocal
-    from app.models.domain import AssayResult, Unit, UnitAlias, UploadedFile
+    from app.models.domain import Unit, UnitAlias
 
     auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
@@ -612,6 +469,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth}).json()
     assert detail["status"] == "dead_letter"
     assert detail["error_code"] == "unknown_unit"
+    assert _error_detail(job_id)["unit"] == "gramsPerLitre"
     assert detail["current_step"] == "assay_ingest"
     with SessionLocal() as db:
         data_source = db.query(DataSource).filter(DataSource.run_id == run_id).one()
@@ -642,8 +500,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
 def test_timestamp_only_csv_projects_new_and_reconciled_samples(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    from app.db.database import SessionLocal
-    from app.models.domain import AuditLog, Sample
+    from app.models.domain import AuditLog
 
     auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
@@ -695,9 +552,6 @@ def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothin
     requires_postgres, client, monkeypatch, tmp_path, request
 ):
     from sqlalchemy.exc import DBAPIError
-
-    from app.db.database import SessionLocal
-    from app.models.domain import AssayResult, Sample
 
     auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))

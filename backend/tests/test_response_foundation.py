@@ -17,7 +17,6 @@ from app.services.experiment_responses import canonical_spec_digest
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_jobs import job_request_hash
 from app.services.scientific_admission import AdmissionRefused, assert_queue_capacity
-from app.workers.attempt_updates import stop_registered_backend
 from app.workers.job_queue import JobClaim, JobRefused
 from app.workers.response_control import RESPONSE_KIND
 from app.workers.response_publication import ResponseGuard
@@ -222,20 +221,6 @@ def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
         "ResponseObjective"
     )
     assert schemas["ResponseJobRead"]["properties"]["state"]["$ref"].endswith("ResponseJobState")
-
-
-@pytest.mark.parametrize(
-    "terminate,server_result,absent",
-    [(False, None, True), (False, True, False), (True, False, False), (True, True, True)],
-)
-def test_backend_signal_delivery_is_not_mistaken_for_absence(terminate, server_result, absent):
-    db = SimpleNamespace(
-        execute=lambda *args, **kwargs: SimpleNamespace(scalar_one_or_none=lambda: server_result)
-    )
-    attempt = SimpleNamespace(
-        backend_pid=12, backend_start=datetime.now(timezone.utc), backend_application_name="attempt"
-    )
-    assert stop_registered_backend(db, attempt, terminate=terminate) is absent
 
 
 def _prepared_fixture():

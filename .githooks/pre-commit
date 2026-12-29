@@ -41,27 +41,18 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
             rc=$?
             if [ "$rc" -eq 0 ]; then
                 (
+                    # The export holds only staged files, so Ruff reads it whole. Git names no
+                    # paths here: with GIT_DIR set, as in a linked worktree's hooks, it takes
+                    # the current directory for the repository root.
                     cd "$ruff_snapshot/backend" || exit 1
                     lint_rc=0
-                    git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
-                        --diff-filter=ACMR --relative -z -- \
-                        'app/*.py' 'tests/*.py' 'scripts/*.py' 'alembic/*.py' \
-                        | xargs -0 "$ruff_bin" check -q --force-exclude --config pyproject.toml \
-                            --config 'lint.isort.known-first-party=["app","tests","scripts"]' -- \
+                    "$ruff_bin" check -q --config pyproject.toml \
+                        --config 'lint.isort.known-first-party=["app","tests","scripts"]' . \
                         || lint_rc=1
-                    if git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
-                        --diff-filter=ACMR --relative -z -- 'app/*.py' \
-                        | LC_ALL=C tr '\0' '\n' | grep -q .; then
-                        git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
-                            --diff-filter=ACMR --relative -z -- 'app/*.py' \
-                            | xargs -0 "$ruff_bin" check -q --force-exclude --config ruff-clock.toml -- \
-                            || lint_rc=1
+                    if [ -d app ]; then
+                        "$ruff_bin" check -q --config ruff-clock.toml app || lint_rc=1
                     fi
-                    git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
-                        --diff-filter=ACMR --relative -z -- \
-                        'app/*.py' 'tests/*.py' 'scripts/*.py' 'alembic/*.py' \
-                        | xargs -0 "$ruff_bin" check -q --force-exclude --config ruff-engines.toml -- \
-                        || lint_rc=1
+                    "$ruff_bin" check -q --config ruff-engines.toml . || lint_rc=1
                     exit "$lint_rc"
                 ) || rc=1
             fi

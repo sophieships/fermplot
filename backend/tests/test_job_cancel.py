@@ -1,92 +1,77 @@
 """Cancellation preconditions and no-op behavior on the shared job command."""
 
-from datetime import UTC, datetime
-from functools import partial
-from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.kernel.refusals import Refusal
-from app.models.domain import Job, TargetType
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandContext, CommandRequest
-from app.services.jobs import cancel_job
+from app.models.domain import AuditLog, Job
+from tests.response_fixtures import claim_response, publish_next_response, release_claim
+from tests.response_fixtures import responses as responses
+from tests.response_fixtures import retained_study as retained_study
+
+pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 
-@pytest.mark.parametrize(
-    ("state", "revision", "status"),
-    [
-        ("succeeded", None, 428),
-        ("succeeded", 1, 412),
-        ("succeeded", 2, 200),
-        ("failed", 2, 200),
-        ("cancelled", 2, 200),
-        ("running", 2, 200),
-    ],
-)
-def test_cancel_checks_the_revision_before_leaving_the_job_unchanged(
-    state, revision, status, principal_factory
-):
-    actor = principal_factory("scientist")
-    stamp = datetime(2026, 12, 8, tzinfo=UTC)
-    job_id = uuid4()
-    expected_etag = f'"response_job:{job_id}:2"'
-    cancel_requested_at = stamp if state in {"running", "cancelled"} else None
-    finished_at = None if state == "running" else stamp
-    job = Job(
-        id=job_id,
-        workspace_id=actor.active_workspace.id,
-        state=state,
-        control_revision=2,
-        cancel_requested_at=cancel_requested_at,
-        finished_at=finished_at,
-    )
-    db = Mock(spec=Session)
-    db.execute.return_value.scalar_one_or_none.return_value = job
-    context = CommandContext(
-        receipt_id=uuid4(),
-        workspace_id=actor.active_workspace.id,
-        actor=actor,
-        audit=AuditContext.test(actor),
-        request=CommandRequest(
-            operation="response_job.cancel",
-            idempotency_key=None,
-            path={"job_id": str(job_id)},
-            body={},
-            precondition=None if revision is None else f'"response_job:{job_id}:{revision}"',
-        ),
-    )
-    cancel = partial(
-        cancel_job,
-        db,
-        context,
-        job_id,
-        target_type=TargetType.RESPONSE_JOB,
-        revision=lambda row: row.control_revision,
-    )
+def _cancel(study, etag: str | None):
+    headers = {"Idempotency-Key": str(uuid4())}
+    if etag is not None:
+        headers["If-Match"] = etag
+    return study.client.post(f"/api/response-jobs/{study.job_id}/cancel", headers=headers)
 
-    if status == 200:
-        result = cancel()
-        assert (result.status_code, result.result_id, result.record_revision) == (200, job_id, 2)
-    else:
-        with pytest.raises(Refusal) as refused:
-            cancel()
-        assert refused.value.status == status
-        if revision is None:
-            assert refused.value.detail == {"code": "precondition_required"}
-        else:
-            assert refused.value.detail == {
-                "code": "precondition_failed",
-                "current_record_revision": "2",
-                "etag": expected_etag,
-            }
 
-    assert (job.state, job.control_revision, job.cancel_requested_at, job.finished_at) == (
-        state,
-        2,
-        cancel_requested_at,
-        finished_at,
-    )
-    db.flush.assert_not_called()
+def _etag(study) -> str:
+    return study.client.get(f"/api/response-jobs/{study.job_id}").json()["etag"]
+
+
+def _reach(study, state: str) -> None:
+    if state == "succeeded":
+        publish_next_response(study)
+        return
+    claim = claim_response(study.engine)
+    if state == "failed":
+        assert release_claim(study.engine, claim, "internal_error") == "failed"
+        return
+    assert _cancel(study, _etag(study)).status_code == 200
+    if state == "cancelled":
+        assert release_claim(study.engine, claim, "cancelled") == "cancelled"
+
+
+def _snapshot(study) -> tuple:
+    with Session(study.engine) as db:
+        job = db.get_one(Job, study.job_id)
+        audits = db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.target_id == str(study.job_id))
+        )
+        return job.state, job.control_revision, job.cancel_requested_at, job.finished_at, audits
+
+
+@pytest.mark.parametrize("state", ["succeeded", "failed", "cancelled", "running"])
+def test_cancel_checks_the_revision_before_leaving_the_job_unchanged(retained_study, state):
+    study = retained_study
+    queued_etag = _etag(study)
+    _reach(study, state)
+    before = _snapshot(study)
+    assert before[0] == state
+    current_etag = _etag(study)
+    assert current_etag != queued_etag
+
+    missing = _cancel(study, None)
+    stale = _cancel(study, queued_etag)
+    unchanged = _cancel(study, current_etag)
+
+    assert missing.status_code == 428
+    assert missing.json()["detail"]["code"] == "precondition_required"
+    assert stale.status_code == 412
+    assert stale.json()["detail"] == {
+        "code": "precondition_failed",
+        "current_record_revision": str(before[1]),
+        "etag": current_etag,
+    }
+    assert unchanged.status_code == 200, unchanged.text
+    result = unchanged.json()["result"]
+    assert (result["id"], result["control_revision"]) == (str(study.job_id), str(before[1]))
+    assert _snapshot(study) == before
