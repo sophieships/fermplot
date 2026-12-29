@@ -214,7 +214,9 @@ def run_scoped_command(
     A null capability is for the operations no capability switches off
     (``UNGATED_OPERATIONS`` in the runner).
     """
-    reason, note = resolve_command_change_reason(command.body, change_reason, change_reason_note)
+    reason, note = resolve_command_change_reason(
+        getattr(command, "body", None) or {}, change_reason, change_reason_note
+    )
     return _execute_command(
         db,
         capability=capability,
