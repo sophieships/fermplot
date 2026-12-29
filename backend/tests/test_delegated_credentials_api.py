@@ -205,7 +205,7 @@ ALLOWED_REQUESTS = {
         "put",
         f"/api/experiments/{ABSENT}/analysis-plan",
         404,
-        lambda: {"document": {"schema_version": 1}},
+        lambda: {"document": {"schema_version": 1}, "change_reason": "protocol_update"},
         keyed=True,
     ),
     "PUT /api/experiments/{experiment_id}/factors": Probe(

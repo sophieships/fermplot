@@ -65,6 +65,7 @@ from app.services.scientific_catalog import (
     run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
 )
+from app.services.superseded_snapshots import iter_verified_superseded_snapshot_bytes
 from app.services.workspace_export_catalog import build_workspace_meta
 from app.services.workspace_export_experiments import build_experiment_record
 from app.services.workspace_export_outputs import (
@@ -74,7 +75,11 @@ from app.services.workspace_export_outputs import (
     iter_workspace_reports,
     preflight_output_bytes,
 )
-from app.services.workspace_export_runs import build_run_declarations, build_run_retained_results
+from app.services.workspace_export_runs import (
+    build_run_declarations,
+    build_run_retained_results,
+    run_superseded_snapshot_jobs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +204,36 @@ def _workspace_audit_rows(
         yield {field: payload[field] for field in AUDIT_EXPORT_FIELDS}
 
 
-def prepare_workspace_bundle(db: Session, actor: Principal) -> PreparedWorkspaceBundle:
+def _write_superseded_snapshot(
+    archive: _TrackedBudgetedArchive,
+    buffer: _ChunkedBuffer,
+    member_path: str,
+    *,
+    storage_key: str,
+    expected_sha256: str,
+    expected_bytes: int | None,
+    expected_workspace_id: UUID,
+    expected_job_id: UUID,
+) -> Iterator[bytes]:
+    with archive.open(member_path, "w", force_zip64=True) as stream:
+        for chunk in iter_verified_superseded_snapshot_bytes(
+            storage_key,
+            expected_sha256=expected_sha256,
+            expected_bytes=expected_bytes,
+            expected_workspace_id=expected_workspace_id,
+            expected_job_id=expected_job_id,
+        ):
+            stream.write(chunk)
+            yield from _drain(buffer)
+    yield from _drain(buffer)
+
+
+def prepare_workspace_bundle(
+    db: Session,
+    actor: Principal,
+    *,
+    include_superseded_snapshots: bool = False,
+) -> PreparedWorkspaceBundle:
     """Write a bounded Workspace Bundle v1 ZIP to a temp file inside the read snapshot."""
     workspace_ref = active_workspace(actor)
     workspace = db.get(Workspace, workspace_ref.id)
@@ -211,7 +245,13 @@ def prepare_workspace_bundle(db: Session, actor: Principal) -> PreparedWorkspace
     path = Path(stored.name)
     try:
         with stored:
-            for chunk in iter_workspace_bundle(db, actor, workspace, counts_out=counts_out):
+            for chunk in iter_workspace_bundle(
+                db,
+                actor,
+                workspace,
+                counts_out=counts_out,
+                include_superseded_snapshots=include_superseded_snapshots,
+            ):
                 stored.write(chunk)
     except BaseException:
         path.unlink(missing_ok=True)
@@ -225,6 +265,7 @@ def iter_workspace_bundle(
     workspace: Workspace,
     *,
     counts_out: list[WorkspaceBundleCounts] | None = None,
+    include_superseded_snapshots: bool = False,
 ) -> Iterator[bytes]:
     """Stream Workspace Bundle v1 ZIP chunks inside the caller's scientific read snapshot."""
     buffer = _ChunkedBuffer(
@@ -233,7 +274,14 @@ def iter_workspace_bundle(
     )
     buffer.check()
     try:
-        yield from _iter_workspace_members(db, actor, workspace, buffer, counts_out=counts_out)
+        yield from _iter_workspace_members(
+            db,
+            actor,
+            workspace,
+            buffer,
+            counts_out=counts_out,
+            include_superseded_snapshots=include_superseded_snapshots,
+        )
     except Exception:
         logger.exception(
             "Workspace export bundle preparation failed",
@@ -249,6 +297,7 @@ def _iter_workspace_members(
     buffer: _ChunkedBuffer,
     *,
     counts_out: list[WorkspaceBundleCounts] | None = None,
+    include_superseded_snapshots: bool = False,
 ) -> Iterator[bytes]:
     catalog_fp = scientific_catalog_fingerprint(db)
     run_catalog_fp = run_data_catalog_fingerprint(db)
@@ -320,10 +369,31 @@ def _iter_workspace_members(
             yield from _write_model_json(
                 archive, buffer, f"{prefix}/declarations.json", declarations
             )
-            retained = build_run_retained_results(db, run)
+            retained = build_run_retained_results(
+                db,
+                run,
+                include_superseded_snapshots=include_superseded_snapshots,
+            )
             yield from _write_model_json(
                 archive, buffer, f"{prefix}/retained_results.json", retained
             )
+            if include_superseded_snapshots:
+                for snap_job in run_superseded_snapshot_jobs(db, run):
+                    if (
+                        snap_job.superseded_snapshot_storage_key is None
+                        or snap_job.superseded_snapshot_sha256 is None
+                    ):
+                        continue
+                    yield from _write_superseded_snapshot(
+                        archive,
+                        buffer,
+                        f"{prefix}/superseded/{snap_job.id}.jsonl.gz",
+                        storage_key=snap_job.superseded_snapshot_storage_key,
+                        expected_sha256=snap_job.superseded_snapshot_sha256,
+                        expected_bytes=snap_job.superseded_snapshot_bytes,
+                        expected_workspace_id=workspace.id,
+                        expected_job_id=snap_job.id,
+                    )
             sources = resolve_sources(db, run, member_prefix=f"{prefix}/sources/")
             for source in sources.included:
                 yield from _write_source(archive, buffer, source)

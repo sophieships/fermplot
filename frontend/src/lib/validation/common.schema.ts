@@ -23,6 +23,15 @@ export const RunDataRevisionSchema = z.object({
 export const DatetimeSchema = z.string().datetime({ offset: true });
 
 export const QualitySchema = z.enum(['good', 'suspect', 'bad']);
+export const ChangeReasonSchema = z.enum([
+  'correction',
+  'recalibration',
+  'data_curation',
+  'protocol_update',
+  'cleanup',
+  'other',
+]);
+export const ChangeReasonNoteSchema = z.string().trim().min(1).max(500);
 
 export type Quality = z.infer<typeof QualitySchema>;
 export type DataRevision = z.infer<typeof DataRevisionSchema>;

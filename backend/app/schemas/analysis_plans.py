@@ -9,6 +9,7 @@ from pydantic import Field, JsonValue, field_validator
 from app.core.listing import OffsetPage
 from app.core.study_levels import FactorCoding, FactorStratum
 from app.core.study_limits import PLANNING_LIMITS
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteNumber, JsonInteger, ResponseModel
 
@@ -136,14 +137,18 @@ class AnalysisPlanV1(ClosedStrict):
         return sorted(value, key=lambda item: item.factor_id)
 
 
-class AnalysisPlanRevise(ClosedStrict):
-    """Replace the authored document and optionally adopt the current conventions."""
+class AnalysisPlanRevisionInput(ClosedStrict):
+    """Internal analysis plan revision fields shared by API and design-carry paths."""
 
     document: AnalysisPlanV1
     convention_version: JsonInteger | None = None
     correction: bool = False
     correction_evidence: str | None = None
     reason: str | None = None
+
+
+class AnalysisPlanRevise(AnalysisPlanRevisionInput, ChangeReasonPayload):
+    """Replace the authored document and optionally adopt the current conventions."""
 
 
 class AnalysisPlanFieldChange(ResponseModel):

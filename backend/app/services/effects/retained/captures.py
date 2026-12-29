@@ -20,7 +20,7 @@ from app.kernel.refusals import Refusal
 from app.kernel.wire import versioned_etag
 from app.models.domain import Experiment, ExperimentResponseDefinition, Run
 from app.models.effects_captures import ExperimentEffectsCapture
-from app.schemas.analysis_plans import AnalysisPlanRevise, EffectsCapacityRefusal
+from app.schemas.analysis_plans import AnalysisPlanRevisionInput, EffectsCapacityRefusal
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import (
@@ -257,7 +257,7 @@ def prepare_revision_effects(
     bind: Engine | Connection,
     actor: Principal,
     experiment_id: UUID,
-    body: AnalysisPlanRevise | Mapping[str, Any],
+    body: AnalysisPlanRevisionInput | Mapping[str, Any],
     precondition: str | None,
     *,
     admit: Callable[[], None],
@@ -269,7 +269,7 @@ def prepare_revision_effects(
         try:
             assert_delegated_draft(experiment, actor)
             assert_experiment_editable(experiment, precondition)
-            if isinstance(body, AnalysisPlanRevise):
+            if isinstance(body, AnalysisPlanRevisionInput):
                 update = read_analysis_plan_update(snapshot, experiment, body)
                 scope = update.scope if update else None
             else:
@@ -284,7 +284,7 @@ def prepare_revision_effects(
             experiment,
             scope,
             admit,
-            design_change=not isinstance(body, AnalysisPlanRevise),
+            design_change=not isinstance(body, AnalysisPlanRevisionInput),
         )
     return batches.fit() if batches.inputs else None
 

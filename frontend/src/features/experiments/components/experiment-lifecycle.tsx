@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -17,6 +18,11 @@ import { Label } from '@/components/ui/label';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
+import {
+  type ChangeReason,
+  toChangeReasonPayload,
+  validateChangeReason,
+} from '@/lib/change-reason';
 import { textareaClass } from '@/lib/textarea-class';
 import {
   CompletionAcknowledgmentDetailSchema,
@@ -58,6 +64,10 @@ function TransitionDialog({
   const [acknowledged, setAcknowledged] = useState(false);
   const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[] | null>(null);
   const [restoreAs, setRestoreAs] = useState('');
+  const [changeReason, setChangeReason] = useState<ChangeReason | null>(null);
+  const [changeReasonNote, setChangeReasonNote] = useState('');
+  const [changeReasonError, setChangeReasonError] = useState<string | null>(null);
+  const needsChangeReason = action === 'archive' || action === 'restore' || action === 'reopen';
   const command = useExperimentAction<ExperimentTransition>({
     allowed,
     write: (body, key, revisions, signal) =>
@@ -83,6 +93,22 @@ function TransitionDialog({
       command.localError('Acknowledge the incomplete response evidence listed above.');
       return;
     }
+    if (needsChangeReason) {
+      const reasonIssue = validateChangeReason(
+        { change_reason: changeReason, change_reason_note: changeReasonNote },
+        { required: true }
+      );
+      if (reasonIssue) {
+        setChangeReasonError(reasonIssue);
+        return;
+      }
+    }
+    const changeReasonPayload = needsChangeReason
+      ? toChangeReasonPayload({
+          change_reason: changeReason,
+          change_reason_note: changeReasonNote,
+        })
+      : {};
     const body =
       action === 'start'
         ? { action }
@@ -97,8 +123,9 @@ function TransitionDialog({
                 action,
                 reason,
                 ...(!archivedFrom && restoreAs ? { restore_as: restoreAs } : {}),
+                ...changeReasonPayload,
               }
-            : { action, reason };
+            : { action, reason, ...changeReasonPayload };
     const parsed = ExperimentTransitionSchema.safeParse(body);
     if (!parsed.success) {
       command.localError(parsed.error.issues[0].message);
@@ -225,6 +252,24 @@ function TransitionDialog({
                     onChange={(event) => setReason(event.target.value)}
                   />
                 </div>
+              )}
+              {needsChangeReason && (
+                <ChangeReasonField
+                  required
+                  reason={changeReason}
+                  note={changeReasonNote}
+                  error={changeReasonError}
+                  disabled={command.busy || Boolean(command.pending)}
+                  idPrefix="study-transition-change-reason"
+                  onReasonChange={(next) => {
+                    setChangeReason(next);
+                    setChangeReasonError(null);
+                  }}
+                  onNoteChange={(next) => {
+                    setChangeReasonNote(next);
+                    setChangeReasonError(null);
+                  }}
+                />
               )}
             </fieldset>
             <ExperimentActionFeedback

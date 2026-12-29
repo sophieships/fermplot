@@ -150,7 +150,10 @@ def test_every_tool_emits_exactly_the_requests_its_route_table_declares():
                 }
             ]
         },
-        "edit_study_responses": {"responses": [{"id": str(uuid4()), "label": "Titer"}]},
+        "edit_study_responses": {
+            "responses": [{"id": str(uuid4()), "label": "Titer"}],
+            "change_reason": "protocol_update",
+        },
     }
     api, recorder, settings = _api(
         ok,  # get_capabilities

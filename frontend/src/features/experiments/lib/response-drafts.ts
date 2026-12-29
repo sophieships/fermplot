@@ -4,6 +4,7 @@ import type {
   ScientificSpecV2Input,
 } from '@/lib/api/endpoints/balance-methods';
 import type { ResponseBatch, ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { type ChangeReasonValue, toChangeReasonPayload } from '@/lib/change-reason';
 import { compareDecimal } from '@/lib/compare-decimal';
 import {
   type AnalysisScale,
@@ -175,6 +176,32 @@ function checkEventAuthoring(
     errors.push('Replace event bindings that have no recorded kind.');
 }
 
+export function hasExistingResponseMutation(
+  drafts: readonly ResponseDraft[],
+  metrics: readonly MetricChoice[] = [],
+  balanceMethods: readonly BalanceMethodOption[] = [],
+  closureCatalog?: ClosureCatalog
+): boolean {
+  return drafts.some((draft) => {
+    if (!draft.original) return false;
+    if (draft.retire) return true;
+    const previous = draft.original;
+    if (
+      draft.label.trim() !== previous.label.trim() ||
+      Number(draft.position) !== previous.position ||
+      draft.objective !== previous.objective ||
+      draft.isPrimary !== previous.is_primary ||
+      (draft.targetValue.trim() || null) !== (previous.target_value?.trim() ?? null) ||
+      (draft.rangeLow.trim() || null) !== (previous.range_low?.trim() ?? null) ||
+      (draft.rangeHigh.trim() || null) !== (previous.range_high?.trim() ?? null)
+    ) {
+      return true;
+    }
+    const specErrors: string[] = [];
+    return Boolean(changedSpec(draft, metrics, balanceMethods, closureCatalog, specErrors));
+  });
+}
+
 /**
  * The atomic batch: changed definition fields only, explicit null to clear a target or range,
  * and a spec only when its effective content differs so a context-only edit keeps the version.
@@ -184,7 +211,8 @@ export function prepareResponses(
   untouchedActive: readonly ResponseDefinition[],
   metrics: readonly MetricChoice[] = [],
   balanceMethods: readonly BalanceMethodOption[] = [],
-  closureCatalog?: ClosureCatalog
+  closureCatalog?: ClosureCatalog,
+  changeReason?: ChangeReasonValue
 ): PreparedBatch<ResponseBatch> {
   const rows: Record<string, unknown>[] = [];
   const labels: string[] = [];
@@ -273,13 +301,17 @@ export function prepareResponses(
     );
   if (errors.length) return { ok: false, errors };
   if (!rows.length) return { ok: true, body: null, labels };
-  const parsed = ResponseBatchSchema.safeParse({ responses: rows });
+  const reasonPayload = changeReason ? toChangeReasonPayload(changeReason) : {};
+  const parsed = ResponseBatchSchema.safeParse({ responses: rows, ...reasonPayload });
   if (!parsed.success)
     return {
       ok: false,
       errors: parsed.error.issues.slice(0, 100).map((issue) => {
-        const index = typeof issue.path[1] === 'number' ? issue.path[1] : null;
-        return `${index === null ? 'Batch' : (labels[index] ?? `Row ${index + 1}`)}: ${issue.message}`;
+        const index =
+          issue.path[0] === 'responses' && typeof issue.path[1] === 'number' ? issue.path[1] : null;
+        return index === null
+          ? issue.message
+          : `${labels[index] ?? `Row ${index + 1}`}: ${issue.message}`;
       }),
     };
   return { ok: true, body: parsed.data, labels };

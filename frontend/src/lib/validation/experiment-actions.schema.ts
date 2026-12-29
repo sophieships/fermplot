@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { CountSchema, UuidSchema } from './common.schema';
+import {
+  ChangeReasonNoteSchema,
+  ChangeReasonSchema,
+  CountSchema,
+  UuidSchema,
+} from './common.schema';
 import {
   ConditionDecimalSchema,
   PlannedUnitSchema,
@@ -10,26 +15,43 @@ import { ExperimentTypeSchema, RevisionSchema } from './experiments.schema';
 import { PreparedStudySchema } from './prepared-study.schema';
 
 const ReasonSchema = z.string().trim().min(1, 'Enter a reason.').max(2000);
-export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('start') }).strict(),
-  z
-    .object({
-      action: z.literal('complete'),
-      conclusion: z.string().trim().min(1, 'Enter a conclusion.').max(20000),
-      acknowledge_incomplete: z.literal(true).optional(),
-      reason: ReasonSchema.optional(),
-    })
-    .strict(),
-  z.object({ action: z.literal('reopen'), reason: ReasonSchema }).strict(),
-  z.object({ action: z.literal('archive'), reason: ReasonSchema }).strict(),
-  z
-    .object({
-      action: z.literal('restore'),
-      reason: ReasonSchema,
-      restore_as: z.enum(['planned', 'active']).optional(),
-    })
-    .strict(),
-]);
+const ChangeReasonFields = {
+  change_reason: ChangeReasonSchema,
+  change_reason_note: ChangeReasonNoteSchema.optional(),
+};
+export const ExperimentTransitionSchema = z
+  .discriminatedUnion('action', [
+    z.object({ action: z.literal('start') }).strict(),
+    z
+      .object({
+        action: z.literal('complete'),
+        conclusion: z.string().trim().min(1, 'Enter a conclusion.').max(20000),
+        acknowledge_incomplete: z.literal(true).optional(),
+        reason: ReasonSchema.optional(),
+      })
+      .strict(),
+    z.object({ action: z.literal('reopen'), reason: ReasonSchema, ...ChangeReasonFields }).strict(),
+    z
+      .object({ action: z.literal('archive'), reason: ReasonSchema, ...ChangeReasonFields })
+      .strict(),
+    z
+      .object({
+        action: z.literal('restore'),
+        reason: ReasonSchema,
+        restore_as: z.enum(['planned', 'active']).optional(),
+        ...ChangeReasonFields,
+      })
+      .strict(),
+  ])
+  .superRefine((value, context) => {
+    if ('change_reason' in value && value.change_reason === 'other' && !value.change_reason_note) {
+      context.addIssue({
+        code: 'custom',
+        path: ['change_reason_note'],
+        message: 'Enter a note when selecting Other.',
+      });
+    }
+  });
 export const ReferenceRunAddSchema = z
   .object({
     run_id: UuidSchema,

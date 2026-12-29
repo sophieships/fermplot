@@ -51,7 +51,10 @@ it('recovers an artifact refresh through contention and rate limiting', async ()
 it('recovers an analysis plan revision through contention and rate limiting', async () => {
   const { result } = renderHook(() => useReviseAnalysisPlan(id), { wrapper: testQueryWrapper() });
   await expectRecovery(() =>
-    result.current.revise({ document: { schema_version: 1 } }, snapshot.etag)
+    result.current.revise(
+      { document: { schema_version: 1 }, change_reason: 'protocol_update' },
+      snapshot.etag
+    )
   );
 });
 

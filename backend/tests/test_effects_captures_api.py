@@ -80,7 +80,10 @@ def _assert_payload(actual, live):
 
 def _model_revision_request(study):
     path = study.root + "/analysis-plan"
-    body = {"document": {"schema_version": 1, "effects_model": "main_effects"}}
+    body = {
+        "document": {"schema_version": 1, "effects_model": "main_effects"},
+        "change_reason": "protocol_update",
+    }
     headers = {
         "Idempotency-Key": str(uuid4()),
         "If-Match": _etag(study.client, study.experiment_id),

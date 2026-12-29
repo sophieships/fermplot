@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
@@ -6,28 +7,23 @@ import { useBalanceMethods } from '@/hooks/use-balance-methods';
 import { useClosureSpecies } from '@/hooks/use-closure-species';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
-import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import {
   experimentResponsesAPI,
   type ResponseBatch,
-  type ResponseDefinition,
   type ResponsePage,
 } from '@/lib/api/endpoints/experiment-responses';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { countLabel } from '@/lib/count-label';
-import { METHOD_LABELS } from '@/lib/response-method-labels';
-import type { EventSelector } from '@/lib/validation/experiment-responses.schema';
+import { type ChangeReason, validateChangeReason } from '@/lib/change-reason';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignCatalog } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
-import { type ClosureCatalog, closureEntryMetricIds } from '../lib/closure-drafts';
+import { closureEntryMetricIds } from '../lib/closure-drafts';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
-  OBJECTIVE_LABELS,
+  hasExistingResponseMutation,
   prepareResponses,
   RESPONSE_CAPACITY,
   RESPONSE_PAGE_SIZE,
@@ -35,161 +31,15 @@ import {
   responseDraft,
 } from '../lib/response-drafts';
 import { supportsResponseEditing } from '../lib/response-editability';
-import type { MetricChoice } from '../lib/response-spec-drafts';
 import {
   DesignCommandFeedback,
   DesignPageNav,
   DesignSaveActions,
   DesignUnavailable,
 } from './design-controls';
-import { ResponseDefinitionDetails } from './response-definition-details';
 import { ResponseEditor } from './response-editor';
+import { ResponseTable } from './response-table';
 import { ResponseTemplateButtons } from './response-template-buttons';
-
-function eventSummary(event: EventSelector): string {
-  if (event.policy === 'unique_event_kind:v1') return `event ${event.event_kind}`;
-  if (event.policy === 'explicit_per_run:v1')
-    return `event bound in ${countLabel(event.bindings.length, 'run')}`;
-  return 'unknown event selector';
-}
-
-function windowSummary(spec: ResponseDefinition['active_spec']['spec']): string {
-  const window = spec.selection.window;
-  switch (window.kind) {
-    case 'all':
-      return 'every observation';
-    case 'interval':
-      return `${window.start_hours}–${window.end_hours} h`;
-    case 'phase':
-      if (window.phase.policy === 'unique_phase_type:v1') return `phase ${window.phase.phase_type}`;
-      if (window.phase.policy === 'explicit_per_run:v1')
-        return `phase bound in ${countLabel(window.phase.bindings.length, 'run')}`;
-      return 'unknown phase selector';
-    case 'event':
-      return eventSummary(window.event);
-    case 'event_span':
-      return `${eventSummary(window.start)} to ${eventSummary(window.end)}`;
-    default:
-      return 'unknown window';
-  }
-}
-
-function objectiveSummary(row: ResponseDefinition): string {
-  if (!Object.hasOwn(OBJECTIVE_LABELS, row.objective)) return 'Unknown objective';
-  const label = OBJECTIVE_LABELS[row.objective];
-  if (row.objective === 'target') return `${label} ${row.target_value}`;
-  if (row.objective === 'within_range') return `${label} ${row.range_low} to ${row.range_high}`;
-  return label;
-}
-
-function ResponseTable({
-  experimentId,
-  responses,
-  metrics,
-  units,
-  balanceMethods,
-  closureCatalog,
-  onEdit,
-}: {
-  experimentId: string;
-  responses: readonly ResponseDefinition[];
-  metrics: readonly MetricChoice[];
-  units: readonly DesignCatalogUnit[];
-  balanceMethods: readonly BalanceMethodOption[];
-  closureCatalog: ClosureCatalog;
-  onEdit?: (response: ResponseDefinition) => void;
-}) {
-  const metricName = (id: string) => {
-    const metric = metrics.find((row) => row.id === id);
-    return metric
-      ? `${metric.display_name}${metric.is_active === false ? ' (inactive)' : ''}`
-      : 'Metric unavailable';
-  };
-  const unitLabel = (version: ResponseDefinition['active_spec']) =>
-    'inputs' in version
-      ? (version.output_basis ?? version.output_unit_symbol)
-      : version.output_dimensionless
-        ? 'dimensionless'
-        : (units.find((unit) => unit.id === version.output_unit_id)?.symbol ?? 'unit unavailable');
-  return (
-    <div
-      className="overflow-x-auto rounded-md border bg-card"
-      role="region"
-      aria-label="Response definitions"
-      tabIndex={0}
-    >
-      <table className="w-full min-w-[720px] text-left text-sm">
-        <caption className="sr-only">Response definitions with their active calculation</caption>
-        <thead className="text-muted-foreground border-b text-xs">
-          <tr>
-            {[
-              'Order',
-              'Response',
-              'Objective',
-              'Calculation',
-              'State',
-              ...(onEdit ? ['Actions'] : []),
-            ].map((label) => (
-              <th key={label} scope="col" className="px-3 py-2 font-medium">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {responses.map((row) => (
-            <tr key={row.id}>
-              <td className="px-3 py-3 font-mono tabular-nums">{row.position}</td>
-              <th scope="row" className="max-w-64 px-3 py-3 font-medium break-words">
-                {row.label}
-                {row.is_primary && (
-                  <span className="ml-2 rounded border px-1.5 text-xs font-normal">Primary</span>
-                )}
-              </th>
-              <td className="px-3 py-3">{objectiveSummary(row)}</td>
-              <td className="max-w-80 px-3 py-3 break-words">
-                {Object.hasOwn(METHOD_LABELS, row.active_spec.method)
-                  ? METHOD_LABELS[row.active_spec.method]
-                  : 'Unknown method'}{' '}
-                of{' '}
-                {'inputs' in row.active_spec
-                  ? row.active_spec.inputs.map((input) => metricName(input.metric_id)).join(', ')
-                  : metricName(row.active_spec.metric_id)}
-                , {windowSummary(row.active_spec.spec)}, in {unitLabel(row.active_spec)}
-                <span className="text-muted-foreground ml-2 text-xs">
-                  Version {row.active_spec.version}
-                </span>
-                <ResponseDefinitionDetails
-                  experimentId={experimentId}
-                  response={row}
-                  units={units}
-                  metricName={metricName}
-                  closureCatalog={closureCatalog}
-                />
-              </td>
-              <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>
-              {onEdit && (
-                <td className="px-3 py-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      Boolean(row.retired_at) || !supportsResponseEditing(row, balanceMethods)
-                    }
-                    aria-label={`Edit response ${row.label}`}
-                    onClick={() => onEdit(row)}
-                  >
-                    Edit
-                  </Button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function ResponsesPanel({
   experiment,
@@ -244,11 +94,19 @@ function ResponsesPanel({
     entryRoles: balances.data?.entry_roles ?? [],
   };
   const [editing, setEditing] = useState(false);
+  const [editingExisting, setEditingExisting] = useState(false);
   const [draftEtag, setDraftEtag] = useState('');
-  const onDenied = useCallback(() => {
+  const [changeReason, setChangeReason] = useState<ChangeReason | null>(null);
+  const [changeReasonNote, setChangeReasonNote] = useState('');
+  const [changeReasonError, setChangeReasonError] = useState<string | null>(null);
+  function onDenied() {
     setDrafts(null);
     setEditing(false);
-  }, []);
+    setEditingExisting(false);
+    setChangeReason(null);
+    setChangeReasonNote('');
+    setChangeReasonError(null);
+  }
   const command = useStudyCommand<ResponsePage, ResponseBatch>({
     experimentId: experiment.id,
     subject: 'responses',
@@ -276,41 +134,71 @@ function ResponsesPanel({
   const canAdd = activeCount !== undefined && activeCount < RESPONSE_CAPACITY && catalogReady;
   const editableRows = activeRows.filter((row) => supportsResponseEditing(row, balanceMethods));
   const locked = editing || Boolean(command.pending);
-  function begin(rows: ResponseDraft[]) {
+  const mutatesExisting =
+    drafts !== null &&
+    hasExistingResponseMutation(drafts, metricChoices, balanceMethods, closureCatalog);
+  const showChangeReason = editingExisting || mutatesExisting;
+  function begin(rows: ResponseDraft[], existing: boolean) {
     if (!snapshot) return;
     command.reset();
     setDraftEtag(snapshot.etag);
     setDrafts(rows);
+    setEditingExisting(existing);
+    setChangeReason(null);
+    setChangeReasonNote('');
+    setChangeReasonError(null);
     setEditing(true);
   }
   async function save() {
     if (readOnlyReason || !drafts) return;
+    if (command.pending) {
+      const fresh = await command.submit(command.pending.body, draftEtag, []);
+      if (fresh) {
+        setEditing(false);
+        setEditingExisting(false);
+        setDrafts(null);
+        void query.refetch();
+        void activeQuery.refetch();
+      }
+      return;
+    }
     const untouched = activeRows.filter(
       (row) => !drafts.some((draft) => draft.original?.id === row.id)
     );
+    const reasonValue = { change_reason: changeReason, change_reason_note: changeReasonNote };
+    const reasonRequired = hasExistingResponseMutation(
+      drafts,
+      metricChoices,
+      balanceMethods,
+      closureCatalog
+    );
+    const reasonIssue = validateChangeReason(reasonValue, { required: reasonRequired });
+    if (reasonIssue) {
+      setChangeReasonError(reasonIssue);
+      return;
+    }
     const prepared = prepareResponses(
       drafts,
       untouched,
       metricChoices,
       balanceMethods,
-      closureCatalog
+      closureCatalog,
+      reasonValue
     );
     if (!prepared.ok) {
       command.localErrors(prepared.errors);
       return;
     }
-    if (!prepared.body && !command.pending) {
+    if (!prepared.body) {
       setEditing(false);
+      setEditingExisting(false);
       setDrafts(null);
       return;
     }
-    const fresh = await command.submit(
-      command.pending?.body ?? prepared.body!,
-      draftEtag,
-      prepared.labels
-    );
+    const fresh = await command.submit(prepared.body, draftEtag, prepared.labels);
     if (fresh) {
       setEditing(false);
+      setEditingExisting(false);
       setDrafts(null);
       void query.refetch();
       void activeQuery.refetch();
@@ -319,7 +207,10 @@ function ResponsesPanel({
   function close() {
     command.close();
     setEditing(false);
-    if (!command.pending) setDrafts(null);
+    if (!command.pending) {
+      setEditingExisting(false);
+      setDrafts(null);
+    }
   }
   if (denied) {
     return (
@@ -384,7 +275,12 @@ function ResponsesPanel({
                     variant="outline"
                     size="sm"
                     disabled={!editableRows.length || !catalogReady}
-                    onClick={() => begin(editableRows.map((row) => responseDraft(row)))}
+                    onClick={() =>
+                      begin(
+                        editableRows.map((row) => responseDraft(row)),
+                        true
+                      )
+                    }
                   >
                     Edit all active
                   </Button>
@@ -394,7 +290,7 @@ function ResponsesPanel({
                       disabled={!canAdd}
                       position={(activeRows.at(-1)?.position ?? 0) + 1}
                       onAdd={(draft) =>
-                        begin([...editableRows.map((row) => responseDraft(row)), draft])
+                        begin([...editableRows.map((row) => responseDraft(row)), draft], false)
                       }
                     />
                   )}
@@ -402,10 +298,13 @@ function ResponsesPanel({
                     size="sm"
                     disabled={!canAdd}
                     onClick={() =>
-                      begin([
-                        ...editableRows.map((row) => responseDraft(row)),
-                        responseDraft(undefined, (activeRows.at(-1)?.position ?? 0) + 1),
-                      ])
+                      begin(
+                        [
+                          ...editableRows.map((row) => responseDraft(row)),
+                          responseDraft(undefined, (activeRows.at(-1)?.position ?? 0) + 1),
+                        ],
+                        false
+                      )
                     }
                   >
                     Add response
@@ -427,7 +326,7 @@ function ResponsesPanel({
                     ? undefined
                     : (row) => {
                         if (supportsResponseEditing(row, balanceMethods))
-                          begin([responseDraft(row)]);
+                          begin([responseDraft(row)], true);
                       }
                 }
               />
@@ -486,6 +385,24 @@ function ResponsesPanel({
                 closureCatalog={closureCatalog}
                 roleDiagnostics={command.roleDiagnostics}
               />
+              {showChangeReason && (
+                <ChangeReasonField
+                  required={mutatesExisting}
+                  reason={changeReason}
+                  note={changeReasonNote}
+                  error={changeReasonError}
+                  disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
+                  idPrefix="response-edit-change-reason"
+                  onReasonChange={(next) => {
+                    setChangeReason(next);
+                    setChangeReasonError(null);
+                  }}
+                  onNoteChange={(next) => {
+                    setChangeReasonNote(next);
+                    setChangeReasonError(null);
+                  }}
+                />
+              )}
               <DesignCommandFeedback command={command} subject="responses">
                 {command.latest && (
                   <ResponseTable

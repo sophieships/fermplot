@@ -169,6 +169,7 @@ def test_the_case_builder_detects_the_response_batch_regression(tmp_path, git_re
     previous = deepcopy(fixed)
     batch = previous["components"]["schemas"]["ResponseBatch"]
     del batch["maxProperties"]
+    batch["properties"] = {"responses": batch["properties"]["responses"]}
     batch["additionalProperties"] = False
     golden.write_text(json.dumps(fixed if legacy else previous))
     git_repo("add", str(golden))

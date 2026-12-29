@@ -221,7 +221,10 @@ def test_a_stale_revision_is_refused_with_its_repair_and_the_key_is_released():
     }
     api, recorder, settings = _api(httpx.Response(412, json=stale), _receipt("4"))
     server = build_server(api, settings)
-    batch = {"responses": [{"id": str(uuid4()), "label": "Final titer"}]}
+    batch = {
+        "responses": [{"id": str(uuid4()), "label": "Final titer"}],
+        "change_reason": "correction",
+    }
 
     refused = _refusal(anyio.run(_call, server, *_edit("edit_study_responses", batch)))
     retried = anyio.run(_call, server, *_edit("edit_study_responses", batch, revision="3"))

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { UuidSchema } from './common.schema';
+import { ChangeReasonNoteSchema, ChangeReasonSchema, UuidSchema } from './common.schema';
 import { ConditionDecimalSchema } from './experiment-design.schema';
 
 /**
@@ -248,8 +248,34 @@ export function responseBatchSchema<TBalanceSpec extends { schema_version: 2 }>(
         .array(z.union([RetirementSchema, ResponseUpsertSchema]))
         .min(1)
         .max(12),
+      change_reason: ChangeReasonSchema.optional(),
+      change_reason_note: ChangeReasonNoteSchema.optional(),
     })
-    .strict();
+    .strict()
+    .superRefine((value, context) => {
+      const mutatesExisting = value.responses.some((item) => 'id' in item && item.id !== undefined);
+      if (mutatesExisting && !value.change_reason) {
+        context.addIssue({
+          code: 'custom',
+          path: ['change_reason'],
+          message: 'Select a change reason.',
+        });
+      }
+      if (!value.change_reason && value.change_reason_note) {
+        context.addIssue({
+          code: 'custom',
+          path: ['change_reason_note'],
+          message: 'Select a change reason before adding a note.',
+        });
+      }
+      if (value.change_reason === 'other' && !value.change_reason_note) {
+        context.addIssue({
+          code: 'custom',
+          path: ['change_reason_note'],
+          message: 'Enter a note when selecting Other.',
+        });
+      }
+    });
 }
 
 export type MethodName = z.infer<typeof MethodNameSchema>;

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from app.portable.fermplot.workspace_bundle_models import (
 from app.schemas.auth import Principal
 from app.services.export_audit import record_export_audit
 from app.services.run_export import BundleTooLarge, SourceChecksumMismatch
+from app.services.superseded_snapshots import SupersededSnapshotError
 from app.services.workspace_export import (
     WORKSPACE_BUNDLE_PREPARATION_SECONDS,
     PreparedWorkspaceBundle,
@@ -42,6 +43,9 @@ WORKSPACE_EXPORT_UNAVAILABLE_MESSAGE = (
 SOURCE_CHECKSUM_MISMATCH_MESSAGE = (
     "A retained source file failed SHA-256 verification during workspace export."
 )
+SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE = (
+    "A superseded generation snapshot is missing or failed SHA-256 verification."
+)
 
 
 @router.get(
@@ -57,6 +61,7 @@ SOURCE_CHECKSUM_MISMATCH_MESSAGE = (
             503,
             "The workspace export could not be prepared",
             coded_refusal("source_checksum_mismatch", message=TEXT),
+            coded_refusal("superseded_snapshot_checksum_mismatch", message=TEXT),
             coded_refusal("scientific_read_unavailable", message=TEXT),
         ),
     },
@@ -65,6 +70,10 @@ SOURCE_CHECKSUM_MISMATCH_MESSAGE = (
 @limiter.limit(DATA_LIMIT)
 def export_workspace_bundle(
     request: Request,
+    include_superseded_snapshots: bool = Query(
+        False,
+        description="Include verified superseded generation .jsonl.gz snapshots in the archive.",
+    ),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ) -> FileResponse:
@@ -79,7 +88,11 @@ def export_workspace_bundle(
             operation="workspace_export",
             timeout_ms=WORKSPACE_BUNDLE_PREPARATION_SECONDS * 1000,
         ) as snapshot:
-            prepared = prepare_workspace_bundle(snapshot, actor)
+            prepared = (
+                prepare_workspace_bundle(snapshot, actor, include_superseded_snapshots=True)
+                if include_superseded_snapshots
+                else prepare_workspace_bundle(snapshot, actor)
+            )
         record_export_audit(
             bind,
             request=request,
@@ -91,6 +104,7 @@ def export_workspace_bundle(
                 "bundle_format": WORKSPACE_BUNDLE_FORMAT,
                 "bundle_format_version": WORKSPACE_BUNDLE_FORMAT_VERSION,
                 "run_bundle_format_version": RUN_BUNDLE_FORMAT_VERSION,
+                "include_superseded_snapshots": include_superseded_snapshots,
                 "counts": prepared.counts.model_dump(mode="json"),
                 "filename": prepared.filename,
             },
@@ -111,6 +125,15 @@ def export_workspace_bundle(
             RefusalKind.UNAVAILABLE,
             "source_checksum_mismatch",
             message=SOURCE_CHECKSUM_MISMATCH_MESSAGE,
+            headers=NO_STORE,
+        ) from exc
+    except SupersededSnapshotError as exc:
+        if prepared is not None:
+            prepared.path.unlink(missing_ok=True)
+        raise Refusal(
+            RefusalKind.UNAVAILABLE,
+            "superseded_snapshot_checksum_mismatch",
+            message=SUPERSEDED_SNAPSHOT_MISMATCH_MESSAGE,
             headers=NO_STORE,
         ) from exc
     except ScientificReadUnavailable as exc:

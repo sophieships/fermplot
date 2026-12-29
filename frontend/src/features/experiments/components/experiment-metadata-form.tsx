@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ChangeReasonField } from '@/components/change-reason-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +10,7 @@ import { type ExperimentUpdate, experimentsAPI } from '@/lib/api/endpoints/exper
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
+import { type ChangeReason, validateChangeReason } from '@/lib/change-reason';
 import { humanizeCode } from '@/lib/status';
 import {
   type ExperimentCreate,
@@ -73,7 +75,9 @@ export type EditorRecovery = {
   baseline?: ExperimentDetail;
   ownerLabel: string;
   predecessorLabel: string;
-  pending: { body: ExperimentUpdate; key: string; revision?: string } | null;
+  changeReason: ChangeReason | null;
+  changeReasonNote: string;
+  pending: { body: ExperimentCreate | ExperimentUpdate; key: string; revision?: string } | null;
   committedId: string | null;
 };
 
@@ -101,6 +105,13 @@ export function ExperimentMetadataForm({
   const [predecessorLabel, setPredecessorLabel] = useState(
     recovery.current?.predecessorLabel ?? experiment?.predecessor?.name ?? ''
   );
+  const [changeReason, setChangeReason] = useState<ChangeReason | null>(
+    recovery.current?.changeReason ?? null
+  );
+  const [changeReasonNote, setChangeReasonNote] = useState(
+    recovery.current?.changeReasonNote ?? ''
+  );
+  const [changeReasonError, setChangeReasonError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [terminal, setTerminal] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +129,8 @@ export function ExperimentMetadataForm({
       baseline,
       ownerLabel,
       predecessorLabel,
+      changeReason,
+      changeReasonNote,
       pending,
       committedId: committedId.current,
     };
@@ -151,7 +164,23 @@ export function ExperimentMetadataForm({
         );
         return;
       }
-      const body = parsed.data;
+      let body: ExperimentCreate | ExperimentUpdate = parsed.data as ExperimentCreate;
+      if (experiment) {
+        const reasonIssue = validateChangeReason(
+          { change_reason: changeReason, change_reason_note: changeReasonNote },
+          { required: true }
+        );
+        if (reasonIssue || changeReason === null) {
+          setChangeReasonError(reasonIssue ?? 'Select a change reason.');
+          return;
+        }
+        const trimmedNote = changeReasonNote.trim();
+        body = {
+          ...parsed.data,
+          change_reason: changeReason,
+          ...(trimmedNote ? { change_reason_note: trimmedNote } : {}),
+        };
+      }
       command = {
         body,
         key: newIdempotencyKey(),
@@ -169,7 +198,7 @@ export function ExperimentMetadataForm({
         : experiment
           ? await experimentsAPI.update(
               experiment.id,
-              command.body,
+              command.body as ExperimentUpdate,
               command.key,
               command.revision!,
               { signal: request.signal }
@@ -379,6 +408,24 @@ export function ExperimentMetadataForm({
             }}
           />
         </div>
+        {experiment && (
+          <ChangeReasonField
+            required
+            reason={changeReason}
+            note={changeReasonNote}
+            error={changeReasonError}
+            disabled={busy || Boolean(pending) || terminal}
+            idPrefix="experiment-edit-change-reason"
+            onReasonChange={(next) => {
+              setChangeReason(next);
+              setChangeReasonError(null);
+            }}
+            onNoteChange={(next) => {
+              setChangeReasonNote(next);
+              setChangeReasonError(null);
+            }}
+          />
+        )}
       </fieldset>
       {error && (
         <p

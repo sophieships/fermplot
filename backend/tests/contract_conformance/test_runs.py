@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
-from app.models.domain import Run, Species
+from app.models.domain import DataSource, IngestionJob, MeasurementChannel, Run, Species
+from app.services.superseded_snapshots import write_channel_snapshot_file
 from tests.contract_conformance._harness import (
     assert_nul_refused,
     authorized_headers,
@@ -121,6 +122,7 @@ PINS = sorted(
                     "/api/runs/{run_id}/do-calibration",
                     {"temperature_c": 37, "pressure_atm": 1},
                 ),
+                (109, "GET", "/api/runs/{run_id}/superseded-snapshots/{job_id}", None),
             )
         ],
         {
@@ -176,6 +178,47 @@ def _seed_addition(client, run_id, solution_id, headers):
     return created.json()["result"]["id"]
 
 
+def _seed_superseded_snapshot(study):
+    with Session(study.engine) as db:
+        source = (
+            db.query(DataSource)
+            .filter(
+                DataSource.workspace_id == DEVELOPMENT_SANDBOX_ID,
+                DataSource.run_id == study.run_ids[0],
+            )
+            .first()
+        )
+        assert source is not None
+        channels = (
+            db.query(MeasurementChannel)
+            .filter(MeasurementChannel.data_source_id == source.id)
+            .all()
+        )
+        job_id = uuid4()
+        meta, _ = write_channel_snapshot_file(
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            job_id=job_id,
+            channels=channels,
+            parser_version=source.parser_version,
+        )
+        db.add(
+            IngestionJob(
+                id=job_id,
+                data_source_id=source.id,
+                status="superseded",
+                superseded_snapshot_storage_key=meta.storage_key,
+                superseded_snapshot_sha256=meta.sha256,
+                superseded_snapshot_bytes=meta.byte_size,
+                superseded_snapshot_row_count=meta.row_count,
+                superseded_snapshot_format=meta.format,
+                superseded_snapshot_parser_version=meta.parser_version,
+                superseded_snapshot_source_profile_revision=meta.source_profile_revision,
+            )
+        )
+        db.commit()
+    return str(job_id)
+
+
 def _run_identifiers(path, study, ids, client, headers):
     if "{event_id}" not in path:
         return ids(study)
@@ -190,7 +233,9 @@ def _run_identifiers(path, study, ids, client, headers):
 
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
-def test_runs(operation, series_study, authed_client, ids, principal_factory):
+def test_runs(
+    operation, series_study, authed_client, ids, principal_factory, monkeypatch, tmp_path
+):
     actor = principal_factory(
         "admin",
         id=WORKSPACE_ADMIN_USER_ID,
@@ -216,6 +261,9 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         if "{addition_id}" in operation.path:
             addition_id = _seed_addition(client, series_study.run_ids[0], solution_id, headers)
             identifiers.update(ids(series_study, solution_id=solution_id, addition_id=addition_id))
+    if "{job_id}" in operation.path:
+        monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+        identifiers.update(ids(series_study, job_id=_seed_superseded_snapshot(series_study)))
 
     acquisition_ids = set()
     if operation.path == "/api/runs/{run_id}/acquisitions":
@@ -412,6 +460,8 @@ def test_pin_runs(pin, series_study, authed_client, ids, principal_factory):
         parameters["solution_id"] = str(uuid4())
     if "{addition_id}" in pin["path"]:
         parameters["addition_id"] = str(uuid4())
+    if "{job_id}" in pin["path"]:
+        parameters["job_id"] = str(uuid4())
     if pin["path"] == CALIBRATION:
         parameters["metric_id"] = str(uuid4())
     kwargs = {"path_parameters": parameters, "headers": headers, "query": dict(pin["query"])}
