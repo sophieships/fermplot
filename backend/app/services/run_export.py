@@ -611,7 +611,9 @@ def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[_Serie
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
     for code in dict.fromkeys(code for code, _ in _channel_metrics(db, run)):
-        channels = fetch_stored_channels(db, workspace_id, run_ids=[run.id], metric_codes=[code])
+        channels = fetch_stored_channels(
+            db, workspace_id, run_ids=[run.id], metric_codes=[code], include_source_value=False
+        )
         span = ph_span(code, run.ph_calibration_buffers)
         yield from _metric_rows(channels, unit_fingerprints, catalog, view, span)
 

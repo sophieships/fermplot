@@ -129,7 +129,12 @@ def list_flagged_points(
         statement = statement.where(func.array_position(channel.row_index, row_index).is_not(None))
     candidates = db.scalars(statement).all()
     channels = fetch_stored_channels(
-        db, run.workspace_id, run_ids=[run.id], channel_ids=candidates, include_quality_actions=True
+        db,
+        run.workspace_id,
+        run_ids=[run.id],
+        channel_ids=candidates,
+        include_quality_actions=True,
+        include_source_value=False,
     )
     flagged_positions = []
     flagged_times = []

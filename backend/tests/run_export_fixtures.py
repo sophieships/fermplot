@@ -152,7 +152,7 @@ class FakeExportDB(FakeLookupDB):
 def use_channel_doubles(monkeypatch, fetched: list[str] | None = None) -> None:
     """Serve a ``FakeExportDB``'s ``channels`` to the export, recording each metric fetched."""
 
-    def fetch(db, workspace_id, *, run_ids, metric_codes):
+    def fetch(db, workspace_id, *, run_ids, metric_codes, **_kwargs):
         if fetched is not None:
             fetched.extend(metric_codes)
         return [

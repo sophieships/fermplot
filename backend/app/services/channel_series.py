@@ -234,6 +234,7 @@ def read_channel_series(
         acquisition_ids=acquisition_ids,
         start_hours=start_hours,
         end_hours=end_hours,
+        include_source_value=False,
     )
     unit_fingerprints = unit_evidence_fingerprints(db)
     windows = None if phase_type is None else phase_windows(db, run_ids, phase_type)

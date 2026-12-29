@@ -119,6 +119,7 @@ def get_normalized_data(
         metric_codes=metric_codes,
         start_hours=start_hours,
         end_hours=end_hours,
+        include_source_value=False,
     )
     automatic = {
         channel_id: (automatic_quality, flag_detail)
