@@ -28,6 +28,7 @@ from .workspace_bundle_models import (
     WorkspaceMeta,
     bundle_json_schemas,
 )
+from .workspace_bundle_outputs import verify_output_members
 
 _STREAM_CHUNK_BYTES = 64 * 1024
 
@@ -180,6 +181,7 @@ def _verify_bundle_contents(
     archive: zipfile.ZipFile,
     manifest: WorkspaceBundleManifest,
     member_names: set[str],
+    manifest_map: dict[str, WorkspaceBundleMember],
     *,
     max_bytes: int,
     errors: list[str],
@@ -231,6 +233,8 @@ def _verify_bundle_contents(
         if not name.startswith("experiments/"):
             continue
         parts = name.split("/")
+        if len(parts) == 3 and parts[2] == "effects_captures.json":
+            continue
         if len(parts) != 3 or parts[2] != "experiment.json":
             errors.append(f"unexpected experiment member path: {name}")
             continue
@@ -265,6 +269,8 @@ def _verify_bundle_contents(
         runs_members.setdefault(run_dir_id, set()).add(rel)
         if len(parts) == 4 and parts[2] == "sources":
             source_count += 1
+        elif parts[2] == "superseded" and (len(parts) != 4 or not parts[3].endswith(".jsonl.gz")):
+            errors.append(f"unexpected superseded snapshot member path: {name}")
 
     if len(runs_members) != manifest.counts.runs:
         errors.append("run count does not match manifest.counts.runs")
@@ -324,11 +330,37 @@ def _verify_bundle_contents(
                 else:
                     if str(retained.run_id) != run_dir_id:
                         errors.append(f"{ret_member}: run_id mismatch")
+                    for entry in retained.reprocessing_lineage:
+                        snapshot = entry.get("snapshot") if isinstance(entry, dict) else None
+                        if not isinstance(snapshot, dict):
+                            continue
+                        bundled = snapshot.get("bundled_member")
+                        if not isinstance(bundled, str):
+                            continue
+                        if not bundled.startswith(f"{prefix}/superseded/"):
+                            errors.append(f"{ret_member}: invalid bundled_member {bundled!r}")
+                            continue
+                        member_entry = manifest_map.get(bundled)
+                        if member_entry is None:
+                            errors.append(f"{ret_member}: missing bundled snapshot {bundled}")
+                            continue
+                        if snapshot.get("sha256") != member_entry.sha256:
+                            errors.append(f"{ret_member}: snapshot sha256 mismatch for {bundled}")
+                        if snapshot.get("bytes") != member_entry.bytes:
+                            errors.append(f"{ret_member}: snapshot size mismatch for {bundled}")
         verify_run_csvs(archive, prefix, rel_members, errors)
 
     for omitted in manifest.omitted_sources:
         if str(omitted.run_id) not in runs_members:
             errors.append(f"omitted source references unknown run_id {omitted.run_id}")
+
+    verify_output_members(
+        manifest,
+        member_names,
+        experiment_ids,
+        read_member=lambda member: _read_bounded_bytes(archive, member, max_bytes=max_bytes),
+        errors=errors,
+    )
 
 
 def verify_workspace_bundle(
@@ -437,6 +469,7 @@ def verify_workspace_bundle(
             archive,
             manifest,
             set(actual_members),
+            manifest_map,
             max_bytes=max_bytes,
             errors=errors,
         )

@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import ValidationError
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.digests import UTF8_COMPACT, canonical_bytes
+from app.core.ingestion_status import IngestionJobStatus
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
+    DataSource,
+    IngestionJob,
     Run,
     RunCalibration,
     RunGasSource,
@@ -198,7 +202,84 @@ def _closure_receipt(
     )
 
 
-def build_run_retained_results(db: Session, run: Run) -> RunRetainedResultsRecord:
+def run_superseded_snapshot_jobs(db: Session, run: Run) -> list[IngestionJob]:
+    """Return ingestion jobs for ``run`` that carry a persisted superseded snapshot."""
+    return (
+        db.query(IngestionJob)
+        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .filter(
+            DataSource.workspace_id == run.workspace_id,
+            DataSource.run_id == run.id,
+            IngestionJob.superseded_snapshot_storage_key.is_not(None),
+        )
+        .order_by(IngestionJob.created_at, IngestionJob.id)
+        .all()
+    )
+
+
+def _reprocessing_lineage(
+    db: Session,
+    run: Run,
+    *,
+    include_superseded_snapshots: bool,
+) -> list[dict[str, Any]]:
+    jobs = (
+        db.query(IngestionJob)
+        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .filter(
+            DataSource.workspace_id == run.workspace_id,
+            DataSource.run_id == run.id,
+            or_(
+                IngestionJob.status == IngestionJobStatus.SUPERSEDED,
+                IngestionJob.superseded_snapshot_storage_key.is_not(None),
+            ),
+        )
+        .order_by(IngestionJob.created_at, IngestionJob.id)
+        .all()
+    )
+    entries: list[dict[str, Any]] = []
+    for job in jobs:
+        has_snapshot = job.superseded_snapshot_storage_key is not None
+        entries.append(
+            {
+                "job_id": str(job.id),
+                "data_source_id": str(job.data_source_id),
+                "status": job.status,
+                "actor": job.actor,
+                "release": job.release,
+                "created_at": job.created_at.isoformat(),
+                "started_at": job.started_at.isoformat() if job.started_at is not None else None,
+                "completed_at": (
+                    job.completed_at.isoformat() if job.completed_at is not None else None
+                ),
+                "snapshot": (
+                    {
+                        "format": job.superseded_snapshot_format,
+                        "sha256": job.superseded_snapshot_sha256,
+                        "bytes": job.superseded_snapshot_bytes,
+                        "row_count": job.superseded_snapshot_row_count,
+                        "parser_version": job.superseded_snapshot_parser_version,
+                        "source_profile_revision": job.superseded_snapshot_source_profile_revision,
+                        "bundled_member": (
+                            f"runs/{run.id}/superseded/{job.id}.jsonl.gz"
+                            if include_superseded_snapshots
+                            else None
+                        ),
+                    }
+                    if has_snapshot
+                    else None
+                ),
+            }
+        )
+    return entries
+
+
+def build_run_retained_results(
+    db: Session,
+    run: Run,
+    *,
+    include_superseded_snapshots: bool = False,
+) -> RunRetainedResultsRecord:
     """Build ``runs/<run_id>/retained_results.json`` with analysis runs and closure receipts."""
     rows = (
         db.query(AnalysisRun, ScientificInputManifest)
@@ -278,4 +359,9 @@ def build_run_retained_results(db: Session, run: Run) -> RunRetainedResultsRecor
         run_id=run.id,
         analysis_runs=exported_runs,
         closure_receipts=closure_receipts,
+        reprocessing_lineage=_reprocessing_lineage(
+            db,
+            run,
+            include_superseded_snapshots=include_superseded_snapshots,
+        ),
     )

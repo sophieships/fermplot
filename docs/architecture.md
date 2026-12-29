@@ -128,8 +128,14 @@ flowchart LR
   older generations (which would force every reader to filter by generation) or
   event-sourcing bulk loads (which would slow reads and bypass direct DB constraints).
   Reprocessing atomically commits a new generation, replays eligible curations in
-  `(created_at, id)` order, deletes the prior generation, and marks prior terminal jobs
-  `superseded`.
+  `(created_at, id)` order, writes an immutable `channel_jsonl_gz_v1` columnar snapshot
+  of the superseded `measurement_channels` under
+  `UPLOAD_STORAGE_DIR/superseded_generations/<workspace_id>/<job_id>.jsonl.gz` (recording
+  its SHA-256 and metadata on `ingestion_jobs` and cleaning up on transaction rollback),
+  deletes the prior generation, and marks prior terminal jobs `superseded`.
+  `GET /api/workspace-export` carries the lightweight lineage ledger by default
+  (`include_superseded_snapshots=true` bundles verified snapshots), and workspace admins
+  download individual snapshots at `GET /api/runs/{run_id}/superseded-snapshots/{job_id}`.
 - **Point overrides:** scientist point curations write `measurement_point_overrides`
   addressed by source cell `(data_source_id, column_name, row_index)` and apply at read
   time without mutating channel rows, preserving ingestion provenance across reprocessing.

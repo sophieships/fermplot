@@ -124,6 +124,7 @@ from app.services.scientific_eligibility import (
     record_normalization_unit_evidence,
     retained_profile_revisions,
 )
+from app.services.superseded_snapshots import capture_superseded_generation_snapshots
 from app.services.unit_conversion import (
     ColumnConversion,
     ConversionOverflowError,
@@ -1991,6 +1992,12 @@ class IngestionPipeline:
         """Supersede older source generations; call only after the new generation is complete."""
         if data_source.source_kind == "assay":
             replace_assay_generation(self._db, data_source, job.id, ctx)
+        else:
+            capture_superseded_generation_snapshots(
+                self._db,
+                data_source=data_source,
+                replacing_job_id=job.id,
+            )
         self._db.query(MeasurementChannel).filter(
             MeasurementChannel.data_source_id == data_source.id,
             MeasurementChannel.ingestion_job_id != job.id,
