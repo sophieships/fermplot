@@ -3,9 +3,10 @@
 from time import monotonic
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.engines import create_utc_engine
 from app.models.domain import MeasurementType
 from tests.balance_response_fixtures import _assays, _cells, _compute, _define, balance_spec
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
@@ -158,7 +159,7 @@ def test_scientific_regression(guarded_database, tmp_path, monkeypatch, request,
             stage = "collection"
             actual, inputs, metadata = collect_balance_case(balance_lab, case)
         else:
-            engine = create_engine(guarded_database.database_url)
+            engine = create_utc_engine(guarded_database.database_url)
             fixture = fixture_setup(engine, tmp_path / "sources", case, monkeypatch)
             stage = "collection"
             actual, inputs, metadata, publications = collect_case(fixture, case)
@@ -218,7 +219,7 @@ def test_real_quality_decision_drift_reaches_detector(
         return flags
 
     def collect(root):
-        engine = create_engine(guarded_database.database_url)
+        engine = create_utc_engine(guarded_database.database_url)
         try:
             return collect_case(fixture_setup(engine, root, case, monkeypatch), case)
         finally:

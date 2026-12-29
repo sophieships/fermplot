@@ -9,9 +9,10 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, delete, select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
+from app.db.engines import create_utc_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
@@ -285,7 +286,7 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
     frame = "source_relative" if param == "source_relative" else "absolute_utc"
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    engine = create_engine(guarded_database.database_url)
+    engine = create_utc_engine(guarded_database.database_url)
     actor = Principal(
         id=DEVELOPER_USER_ID,
         display_name="Synthetic retained computation tester",
