@@ -26,8 +26,8 @@ tests.
   back to original design coordinates. Experiment Effects fits centered responses (`y - origin`,
   with `math.fsum` for order-independent replicate means) using IEEE 754 binary64
   column-scaled QR (`numpy.linalg.qr` and triangular solve), warns above `κ = 100` naming the
-  collinear factors, and refuses above `κ = 10^6` (`collinear_design`) so plain binary64 QR
-  keeps coefficient, standard-error, and leverage errors within `10^-9`.
+  collinear factors, and refuses above `κ = 10^6` (`collinear_design`) as a numerical
+  safeguard verified against NIST StRD linear-model reference datasets.
 - **Zero-variance floor and decision boundaries:** in every error stratum (overall residual,
   pure error, split-plot whole-plot residual, and leave-one-out deleted outlier residual),
   residual SD `≤ 10^-9 × spread` is reported as no measurable residual variation; point

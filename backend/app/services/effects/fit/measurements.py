@@ -28,7 +28,9 @@ def unit_mean(group: Sequence[float], *, log_scale: bool) -> float:
     values = (
         [math.log(value) for value in group] if log_scale else [float(value) for value in group]
     )
-    return values[0] if len(values) == 1 else math.fsum(values) / len(values)
+    if len(values) == 1 or len(set(values)) == 1:
+        return values[0]
+    return math.fsum(values) / len(values)
 
 
 def reported_mean(units: Sequence[Sequence[float]], *, log_scale: bool) -> float:

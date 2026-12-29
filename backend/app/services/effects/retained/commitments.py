@@ -104,7 +104,9 @@ def predict_effects(
     if not predictor.has_execution_block(block):
         return read.model_copy(update={"confirmation_reason": "execution_block_required"})
     point, fit = read.prediction, response.fit
-    assert point is not None and point.prediction is not None and point.runs == 1
+    assert point is not None and point.runs == 1
+    if point.prediction is None:
+        return read.model_copy(update={"confirmation_reason": "no_measurable_residual_variation"})
     assert isinstance(fit, EffectsFit) and plan is not None
     values = _planned_values(inputs, fit, point)
     if isinstance(values, str):

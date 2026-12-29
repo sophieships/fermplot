@@ -181,8 +181,13 @@ class StudyEffectsDesign:
                 [levels for _, levels in projected],
                 [u.unit_id for u in self.units],
             )
-            if self.model == "full_quadratic" and (
-                isinstance(matrix, Refusal) or not self.design.codes
+            collinear = (
+                isinstance(matrix, Refusal) and matrix.reason is RefusalReason.COLLINEAR_DESIGN
+            )
+            if (
+                self.model == "full_quadratic"
+                and not collinear
+                and (isinstance(matrix, Refusal) or not self.design.codes)
             ):
                 self.matrix = Refusal(RefusalReason.SPLIT_PLOT_QUADRATIC_NOT_ESTIMABLE)
 

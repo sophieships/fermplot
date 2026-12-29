@@ -14549,7 +14549,8 @@
               "execution_block_required",
               "factor_units_differ",
               "unsupported_precision",
-              "undeclared_level"
+              "undeclared_level",
+              "no_measurable_residual_variation"
             ],
             "title": "Confirmation Reason",
             "type": "string"

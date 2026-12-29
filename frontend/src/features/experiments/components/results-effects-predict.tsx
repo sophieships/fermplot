@@ -62,6 +62,7 @@ const confirmationUnavailable: Record<
   factor_units_differ: 'Current factor units differ from the fitted design.',
   unsupported_precision: 'Use at most 38 digits and 18 decimal places per factor value.',
   undeclared_level: 'A factor level is no longer declared.',
+  no_measurable_residual_variation: 'No measurable residual variation for a confirmation interval.',
 };
 
 function PredictionResult({

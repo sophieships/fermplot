@@ -13,6 +13,7 @@ from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.measurements import response_origin
 from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.tolerances import SUPPORT_TOLERANCE
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +151,7 @@ class SplitPlotOLS(EffectsOLS):
         between = self.layout.between(design, fixed)
         average = design.row(between)
         row = design.row(fixed)
-        if fixed == between:
+        if fixed == between or float(np.linalg.norm(row - average)) <= SUPPORT_TOLERANCE:
             w = (
                 None
                 if self.whole.zero_variance

@@ -27,7 +27,11 @@ PredictionUnavailable = (
     | Literal["exploratory_screening", "split_plot_prediction"]
 )
 ConfirmationUnavailable = Literal[
-    "execution_block_required", "factor_units_differ", "unsupported_precision", "undeclared_level"
+    "execution_block_required",
+    "factor_units_differ",
+    "unsupported_precision",
+    "undeclared_level",
+    "no_measurable_residual_variation",
 ]
 
 
