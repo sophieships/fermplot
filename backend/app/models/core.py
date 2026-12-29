@@ -1385,6 +1385,31 @@ class IngestionJob(Base):
             "status NOT IN ('completed', 'failed', 'dead_letter') OR completed_at IS NOT NULL",
             name="chk_ingestion_jobs_terminal_completed_at",
         ),
+        CheckConstraint(
+            "superseded_snapshot_format IS NULL "
+            "OR superseded_snapshot_format = 'channel_jsonl_gz_v1'",
+            name="chk_ingestion_jobs_superseded_snapshot_format",
+        ),
+        CheckConstraint(
+            "superseded_snapshot_sha256 IS NULL OR superseded_snapshot_sha256 ~ '^[0-9a-f]{64}$'",
+            name="chk_ingestion_jobs_superseded_snapshot_sha256",
+        ),
+        CheckConstraint(
+            "superseded_snapshot_bytes IS NULL OR superseded_snapshot_bytes >= 0",
+            name="chk_ingestion_jobs_superseded_snapshot_bytes",
+        ),
+        CheckConstraint(
+            "superseded_snapshot_row_count IS NULL OR superseded_snapshot_row_count >= 0",
+            name="chk_ingestion_jobs_superseded_snapshot_row_count",
+        ),
+        CheckConstraint(
+            "(superseded_snapshot_storage_key IS NULL) = (superseded_snapshot_sha256 IS NULL) "
+            "AND (superseded_snapshot_storage_key IS NULL) = (superseded_snapshot_bytes IS NULL) "
+            "AND (superseded_snapshot_storage_key IS NULL) "
+            "= (superseded_snapshot_row_count IS NULL) "
+            "AND (superseded_snapshot_storage_key IS NULL) = (superseded_snapshot_format IS NULL)",
+            name="chk_ingestion_jobs_superseded_snapshot_atomic",
+        ),
         UniqueConstraint("id", "data_source_id", name="uq_ingestion_jobs_id_source"),
         Index("idx_ingestion_jobs_ds", "data_source_id"),
         Index("idx_ingestion_jobs_status", "status"),
@@ -1417,6 +1442,17 @@ class IngestionJob(Base):
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
     release: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    superseded_snapshot_storage_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    superseded_snapshot_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    superseded_snapshot_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    superseded_snapshot_row_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    superseded_snapshot_format: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    superseded_snapshot_parser_version: Mapped[str | None] = mapped_column(
+        String(128), nullable=True
+    )
+    superseded_snapshot_source_profile_revision: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
