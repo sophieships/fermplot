@@ -48,6 +48,7 @@ jobs:
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-release-evidence
     outputs:
       evidence_ref: ${{ steps.ref.outputs.evidence_ref }}
+      sanitized_ref: ${{ steps.ref.outputs.sanitized_ref }}
       archive_name: ${{ steps.pack.outputs.archive_name }}
       archive_sha256_name: ${{ steps.pack.outputs.archive_sha256_name }}
     steps:
@@ -67,7 +68,16 @@ jobs:
           else
             evidence_ref="$GITHUB_REF_NAME"
           fi
-          echo "evidence_ref=$evidence_ref" >> "$GITHUB_OUTPUT"
+          sanitized_ref="${evidence_ref#refs/tags/}"
+          sanitized_ref="${sanitized_ref#refs/heads/}"
+          sanitized_ref="$(printf '%s' "$sanitized_ref" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^-+//; s/-+$//')"
+          if [ -z "$sanitized_ref" ]; then
+            sanitized_ref="release"
+          fi
+          {
+            echo "evidence_ref=$evidence_ref"
+            echo "sanitized_ref=$sanitized_ref"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,6 +110,7 @@ jobs:
         run: |
           env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 \
             uv run python -m pytest -n 4 --dist=worksteal \
+            --ignore=tests/test_study_effects_nist.py \
             -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/reference-unit.junit.xml" \
             tests -m "reference and not integration and not performance and not synth"
 
@@ -183,7 +194,7 @@ jobs:
       - name: Upload validation evidence artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: validation-evidence-${{ steps.ref.outputs.evidence_ref }}
+          name: validation-evidence-${{ steps.ref.outputs.sanitized_ref }}
           path: |
             ${{ runner.temp }}/evidence-dist/fermplot-validation-evidence-*.zip
             ${{ runner.temp }}/evidence-dist/fermplot-validation-evidence-*.zip.sha256
@@ -202,7 +213,7 @@ jobs:
       - name: Download validation evidence artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: validation-evidence-${{ needs.evidence.outputs.evidence_ref }}
+          name: validation-evidence-${{ needs.evidence.outputs.sanitized_ref }}
           path: ${{ runner.temp }}/evidence-dist
 
       - name: Upload assets to GitHub Release

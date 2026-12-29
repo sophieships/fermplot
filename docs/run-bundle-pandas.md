@@ -7,7 +7,8 @@ channel of the run. Each frame keeps its unit and the source digest when availab
 
 Open the run and select **Export bundle…**, then **Download**. Keep every component
 selected. Any member of the workspace can download the bundle. The route is
-`GET /api/runs/{run_id}/export`. Agent credentials cannot call it.
+`GET /api/runs/{run_id}/export`. Delegated credentials can call it only when a workspace
+admin explicitly grants `export:read`.
 
 The file name is the run name and the start of the run ID, for example
 `fed-batch-7-1a2b3c4d.zip`.
@@ -21,6 +22,7 @@ The file name is the run name and the start of the run ID, for example
 | `curation_actions.json` | The curation actions that touched the run |
 | `series.csv` | One row for each series segment, with display name, source column and descriptor |
 | `timeseries.csv` | One row for each reading, after curation |
+| `samples.csv` | One row for each physical sample, including withdrawal samples without assays |
 | `assays.csv` | One row for each assay result |
 | `events.csv` | The run events |
 | `phases.csv` | The process phases |

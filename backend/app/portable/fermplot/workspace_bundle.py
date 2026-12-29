@@ -7,6 +7,7 @@ import json
 import stat
 import sys
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -320,7 +321,7 @@ def verify_workspace_bundle(
                 digest, size = _hash_member(archive, info, remaining_bytes=max_bytes - actual_total)
                 actual_total += size
                 actual_members[info.filename] = (digest, size)
-        except (ValueError, zipfile.BadZipFile, RuntimeError) as exc:
+        except (ValueError, zipfile.BadZipFile, RuntimeError, zlib.error, EOFError) as exc:
             return WorkspaceBundleReport(
                 ok=False,
                 member_count=len(infos),

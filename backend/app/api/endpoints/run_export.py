@@ -17,7 +17,7 @@ from app.auth import (
     require_workspace_viewer,
     scope_workspace_query,
 )
-from app.core.rate_limit import DATA_LIMIT, EXPORT_LIMIT, limiter
+from app.core.rate_limit import EXPORT_LIMIT, limiter
 from app.db.database import ScientificReadUnavailable, get_db, scientific_read_session
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.roles import role_at_least
@@ -148,7 +148,7 @@ def export_run_bundle(
     },
     dependencies=[Depends(require_workspace_admin), Depends(demo_preparation)],
 )
-@limiter.limit(DATA_LIMIT)
+@limiter.limit(EXPORT_LIMIT)
 def download_superseded_snapshot(
     request: Request,
     run_id: str,

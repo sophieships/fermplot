@@ -26,6 +26,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     EVENTS_HEADER,
     MANIFEST_MEMBER,
     PHASES_HEADER,
+    SAMPLES_HEADER,
     SERIES_HEADER,
     TIMESERIES_HEADER,
     WORKSPACE_MEMBER,
@@ -50,6 +51,7 @@ from app.portable.fermplot.workspace_bundle_models import (
     RunDeclarationsRecord,
     RunRetainedResultsRecord,
     WorkspaceBundleCounts,
+    WorkspaceBundleIncludedSource,
     WorkspaceBundleManifest,
     WorkspaceBundleMember,
     WorkspaceBundleWorkspaceRef,
@@ -202,6 +204,7 @@ def _write_valid_bundle(
         if timeseries_bytes is not None
         else _csv_bytes(TIMESERIES_HEADER, _default_timeseries_rows())
     )
+    files[f"{run_prefix}/samples.csv"] = _csv_bytes(SAMPLES_HEADER, [])
     files[f"{run_prefix}/assays.csv"] = _csv_bytes(ASSAYS_HEADER, [])
     files[f"{run_prefix}/events.csv"] = _csv_bytes(EVENTS_HEADER, [])
     files[f"{run_prefix}/phases.csv"] = _csv_bytes(PHASES_HEADER, [])
@@ -933,6 +936,7 @@ def _write_complete_outputs_bundle(
     files[f"{run_prefix}/curation_actions.json"] = b"[]\n"
     files[f"{run_prefix}/series.csv"] = _csv_bytes(SERIES_HEADER, [])
     files[f"{run_prefix}/timeseries.csv"] = _csv_bytes(TIMESERIES_HEADER, [])
+    files[f"{run_prefix}/samples.csv"] = _csv_bytes(SAMPLES_HEADER, [])
     files[f"{run_prefix}/assays.csv"] = _csv_bytes(ASSAYS_HEADER, [])
     files[f"{run_prefix}/events.csv"] = _csv_bytes(EVENTS_HEADER, [])
     files[f"{run_prefix}/phases.csv"] = _csv_bytes(PHASES_HEADER, [])
@@ -1077,3 +1081,184 @@ def test_complete_outputs_verifier_rejects_corrupt_members(tmp_path, case, expec
     )
     assert report.ok is False
     assert any(expected_error in err for err in report.errors), report.errors
+
+
+def test_verifier_reports_corrupt_compressed_member_without_crashing(tmp_path):
+    archive_path = _write_complete_outputs_bundle(tmp_path / "corrupt-deflate.zip")
+    with zipfile.ZipFile(archive_path, "r") as archive:
+        target_info = next(
+            info
+            for info in archive.infolist()
+            if info.filename != MANIFEST_MEMBER and info.compress_size > 16
+        )
+        header_offset = target_info.header_offset
+        compress_size = target_info.compress_size
+
+    raw = bytearray(archive_path.read_bytes())
+    # Local file header is 30 bytes + filename + extra field; flip bytes inside the deflate stream.
+    fname_len = int.from_bytes(raw[header_offset + 26 : header_offset + 28], "little")
+    extra_len = int.from_bytes(raw[header_offset + 28 : header_offset + 30], "little")
+    data_start = header_offset + 30 + fname_len + extra_len
+    for idx in range(data_start, data_start + min(compress_size, 8)):
+        raw[idx] ^= 0xFF
+    corrupt_path = tmp_path / "corrupt-deflate-broken.zip"
+    corrupt_path.write_bytes(bytes(raw))
+
+    report = verify_workspace_bundle(corrupt_path)
+    assert report.ok is False
+    assert report.errors
+
+
+def test_verifier_validates_samples_count_and_included_source_lineage(tmp_path):
+    source_bytes = b"time_h,glucose\n0,1.0\n"
+    source_sha = sha256_hex(source_bytes)
+    run_id_box: list[str] = []
+
+    def add_sample_and_source(files: dict[str, bytes], ctx: dict[str, Any]) -> None:
+        run_prefix = next(
+            path.removesuffix("/run.json")
+            for path in files
+            if path.startswith("runs/") and path.endswith("/run.json")
+        )
+        run_id_box.append(run_prefix.split("/")[1])
+        files[f"{run_prefix}/samples.csv"] = _csv_bytes(
+            SAMPLES_HEADER,
+            [
+                (
+                    str(uuid4()),
+                    "S-001",
+                    "",
+                    "12.0",
+                    "",
+                    "",
+                    "",
+                    "manual",
+                    "manual",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "25.0",
+                    "analytical_sample",
+                    "{}",
+                    "",
+                    "[]",
+                    NOW.isoformat(),
+                )
+            ],
+        )
+        files[f"{run_prefix}/sources/input.csv"] = source_bytes
+
+    base_zip = _write_complete_outputs_bundle(
+        tmp_path / "base-lineage.zip", mutate_files=add_sample_and_source
+    )
+    # _write_complete_outputs_bundle leaves counts.samples=0 and counts.sources=0, so the
+    # verifier must flag both the sample count mismatch and unlisted source member.
+    mismatch_report = verify_workspace_bundle(base_zip)
+    assert mismatch_report.ok is False
+    assert any("sample count does not match" in err for err in mismatch_report.errors)
+    assert any("source member count does not match" in err for err in mismatch_report.errors)
+    assert any("missing from manifest.included_sources" in err for err in mismatch_report.errors)
+
+    # Rewrite manifest with matching counts and included_sources lineage -> passes.
+    run_id = run_id_box[0]
+    member_path = f"runs/{run_id}/sources/input.csv"
+    valid_zip = tmp_path / "valid-lineage.zip"
+    with zipfile.ZipFile(base_zip, "r") as src, zipfile.ZipFile(valid_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        manifest_doc["counts"]["samples"] = 1
+        manifest_doc["counts"]["sources"] = 1
+        manifest_doc["included_sources"] = [
+            WorkspaceBundleIncludedSource(
+                run_id=run_id,
+                data_source_id=uuid4(),
+                member=member_path,
+                filename="input.csv",
+                source_type="csv_upload",
+                checksum_sha256=source_sha,
+                integrity="verified_sha256",
+            ).model_dump(mode="json")
+        ]
+        for info in src.infolist():
+            if info.filename == MANIFEST_MEMBER:
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+
+    ok_report = verify_workspace_bundle(valid_zip)
+    assert ok_report.ok is True, ok_report.errors
+
+    # Corrupt checksum_sha256 in included_sources -> verifier rejects.
+    bad_sha_zip = tmp_path / "bad-source-sha.zip"
+    with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(bad_sha_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        manifest_doc["included_sources"][0]["checksum_sha256"] = "0" * 64
+        for info in src.infolist():
+            if info.filename == MANIFEST_MEMBER:
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+
+    bad_report = verify_workspace_bundle(bad_sha_zip)
+    assert bad_report.ok is False
+    assert any("included source checksum_sha256 mismatch" in err for err in bad_report.errors)
+
+    # Contradictory integrity/checksum combinations -> verifier rejects both.
+    for integrity, checksum in (("verified_sha256", None), ("unverified_source", source_sha)):
+        contradiction_zip = tmp_path / f"contradiction-{integrity}.zip"
+        with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(contradiction_zip, "w") as dst:
+            manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+            manifest_doc["included_sources"][0]["integrity"] = integrity
+            manifest_doc["included_sources"][0]["checksum_sha256"] = checksum
+            for info in src.infolist():
+                if info.filename == MANIFEST_MEMBER:
+                    continue
+                dst.writestr(info, src.read(info.filename))
+            dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+        contradiction_report = verify_workspace_bundle(contradiction_zip)
+        assert contradiction_report.ok is False
+        assert any("integrity/checksum mismatch" in err for err in contradiction_report.errors), (
+            contradiction_report.errors
+        )
+
+    # Duplicate data_source_id across two source members -> verifier rejects.
+    dup_source_zip = tmp_path / "dup-data-source.zip"
+    second_member = f"runs/{run_id}/sources/input-2.csv"
+    with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(dup_source_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        first_inc = dict(manifest_doc["included_sources"][0])
+        second_inc = {**first_inc, "member": second_member, "filename": "input-2.csv"}
+        manifest_doc["included_sources"].append(second_inc)
+        manifest_doc["counts"]["sources"] = 2
+        manifest_doc["members"].append(
+            {"path": second_member, "sha256": source_sha, "bytes": len(source_bytes)}
+        )
+        for info in src.infolist():
+            if info.filename == MANIFEST_MEMBER:
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(second_member, source_bytes)
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+    dup_report = verify_workspace_bundle(dup_source_zip)
+    assert dup_report.ok is False
+    assert any("duplicate data_source_id" in err for err in dup_report.errors), dup_report.errors
+
+    # Truncated samples.csv row -> verifier rejects instead of counting it.
+    short_sample_zip = tmp_path / "short-sample-row.zip"
+    bad_samples_bytes = _csv_bytes(SAMPLES_HEADER, [("only-one-cell",)])
+    with zipfile.ZipFile(valid_zip, "r") as src, zipfile.ZipFile(short_sample_zip, "w") as dst:
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        samples_path = f"runs/{run_id}/samples.csv"
+        for member in manifest_doc["members"]:
+            if member["path"] == samples_path:
+                member["sha256"] = sha256_hex(bad_samples_bytes)
+                member["bytes"] = len(bad_samples_bytes)
+        for info in src.infolist():
+            if info.filename in (MANIFEST_MEMBER, samples_path):
+                continue
+            dst.writestr(info, src.read(info.filename))
+        dst.writestr(samples_path, bad_samples_bytes)
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+    short_report = verify_workspace_bundle(short_sample_zip)
+    assert short_report.ok is False
+    assert any("expected 19 columns" in err for err in short_report.errors), short_report.errors

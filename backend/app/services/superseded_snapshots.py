@@ -191,8 +191,24 @@ def _is_same_or_descendant(
     return False
 
 
-def _ensure_rollback_listeners(db: Session) -> list[tuple[SessionTransaction | None, Path]]:
-    pending: list[tuple[SessionTransaction | None, Path]] = db.info.setdefault(
+def _file_identity(path: Path) -> tuple[int, int]:
+    stat = os.stat(path)
+    return (stat.st_dev, stat.st_ino)
+
+
+def _unlink_if_same_file(path: Path, expected_identity: tuple[int, int]) -> None:
+    try:
+        current = _file_identity(path)
+    except FileNotFoundError:
+        return
+    if current == expected_identity:
+        path.unlink(missing_ok=True)
+
+
+def _ensure_rollback_listeners(
+    db: Session,
+) -> list[tuple[SessionTransaction | None, Path, tuple[int, int]]]:
+    pending: list[tuple[SessionTransaction | None, Path, tuple[int, int]]] = db.info.setdefault(
         _PENDING_SNAPSHOTS_KEY, []
     )
     if db.info.get(_LISTENERS_INSTALLED_KEY):
@@ -202,15 +218,15 @@ def _ensure_rollback_listeners(db: Session) -> list[tuple[SessionTransaction | N
         session: Session,
         previous_transaction: SessionTransaction,
     ) -> None:
-        tracked: list[tuple[SessionTransaction | None, Path]] = session.info.get(
+        tracked: list[tuple[SessionTransaction | None, Path, tuple[int, int]]] = session.info.get(
             _PENDING_SNAPSHOTS_KEY, []
         )
-        kept: list[tuple[SessionTransaction | None, Path]] = []
-        for entry_tx, path in tracked:
+        kept: list[tuple[SessionTransaction | None, Path, tuple[int, int]]] = []
+        for entry_tx, path, identity in tracked:
             if entry_tx is None or _is_same_or_descendant(entry_tx, previous_transaction):
-                path.unlink(missing_ok=True)
+                _unlink_if_same_file(path, identity)
             else:
-                kept.append((entry_tx, path))
+                kept.append((entry_tx, path, identity))
         tracked[:] = kept
 
     def _on_commit(session: Session) -> None:
@@ -218,7 +234,7 @@ def _ensure_rollback_listeners(db: Session) -> list[tuple[SessionTransaction | N
         # outermost transaction commits so an outer rollback still cleans up files.
         if session.get_nested_transaction() is not None:
             return
-        tracked: list[tuple[SessionTransaction | None, Path]] = session.info.get(
+        tracked: list[tuple[SessionTransaction | None, Path, tuple[int, int]]] = session.info.get(
             _PENDING_SNAPSHOTS_KEY, []
         )
         tracked.clear()
@@ -231,11 +247,11 @@ def _ensure_rollback_listeners(db: Session) -> list[tuple[SessionTransaction | N
         # having committed (e.g. implicit session closure or deferred commit error).
         if transaction.parent is not None:
             return
-        tracked: list[tuple[SessionTransaction | None, Path]] = session.info.get(
+        tracked: list[tuple[SessionTransaction | None, Path, tuple[int, int]]] = session.info.get(
             _PENDING_SNAPSHOTS_KEY, []
         )
-        for _entry_tx, path in tracked:
-            path.unlink(missing_ok=True)
+        for _entry_tx, path, identity in tracked:
+            _unlink_if_same_file(path, identity)
         tracked.clear()
 
     event.listen(db, "after_soft_rollback", _on_soft_rollback)
@@ -245,10 +261,14 @@ def _ensure_rollback_listeners(db: Session) -> list[tuple[SessionTransaction | N
     return pending
 
 
-def _register_rollback_cleanup(db: Session, path: Path) -> None:
+def _register_rollback_cleanup(
+    db: Session,
+    path: Path,
+    identity: tuple[int, int] | None = None,
+) -> None:
     pending = _ensure_rollback_listeners(db)
     current_tx = db.get_nested_transaction() or db.get_transaction()
-    pending.append((current_tx, path))
+    pending.append((current_tx, path, _file_identity(path) if identity is None else identity))
 
 
 def write_channel_snapshot_file(
@@ -384,7 +404,7 @@ def capture_superseded_generation_snapshots(
             source_profile_revision=_resolve_profile_revision_number(db, prior_job, data_source),
             storage_root=storage_root,
         )
-        _register_rollback_cleanup(db, target_path)
+        _register_rollback_cleanup(db, target_path, _file_identity(target_path))
         prior_job.superseded_snapshot_storage_key = metadata.storage_key
         prior_job.superseded_snapshot_sha256 = metadata.sha256
         prior_job.superseded_snapshot_bytes = metadata.byte_size

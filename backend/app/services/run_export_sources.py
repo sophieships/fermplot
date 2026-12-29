@@ -43,6 +43,7 @@ class Source:
     member: str
     filename: str
     data_source_id: str
+    source_type: str
     read_under: dict[str, Any]
     path: Path
     checksum: str | None
@@ -120,6 +121,7 @@ def resolve_sources(
                 member=f"{member_prefix}{_unique_member(used, uploaded.filename)}",
                 filename=uploaded.filename,
                 data_source_id=str(data_source.id),
+                source_type=data_source.source_type,
                 read_under=read_under,
                 path=path,
                 checksum=data_source.checksum if data_source.checksum != "" else None,

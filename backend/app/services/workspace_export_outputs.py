@@ -122,134 +122,122 @@ def _materialization_record(
     )
 
 
-def build_workspace_effects_captures(
+def build_experiment_effects_captures(
     db: Session,
     workspace_id: UUID,
-) -> dict[UUID, ExperimentEffectsCapturesRecord]:
-    """Build ``experiments/<experiment_id>/effects_captures.json`` records for a workspace."""
-    captures_by_exp: dict[UUID, list[ExperimentEffectsCapture]] = defaultdict(list)
-    for row in (
+    experiment_id: UUID,
+) -> ExperimentEffectsCapturesRecord | None:
+    """Build ``experiments/<experiment_id>/effects_captures.json`` for one experiment."""
+    captures = (
         db.query(ExperimentEffectsCapture)
-        .filter(ExperimentEffectsCapture.workspace_id == workspace_id)
-        .order_by(
-            ExperimentEffectsCapture.experiment_id,
-            ExperimentEffectsCapture.created_at,
-            ExperimentEffectsCapture.id,
+        .filter(
+            ExperimentEffectsCapture.workspace_id == workspace_id,
+            ExperimentEffectsCapture.experiment_id == experiment_id,
         )
+        .order_by(ExperimentEffectsCapture.created_at, ExperimentEffectsCapture.id)
         .all()
-    ):
-        captures_by_exp[row.experiment_id].append(row)
-
-    comp_pins: dict[UUID, list[ExperimentCompletionEffectsPin]] = defaultdict(list)
-    for pin in (
+    )
+    comp_pins = (
         db.query(ExperimentCompletionEffectsPin)
-        .filter(ExperimentCompletionEffectsPin.workspace_id == workspace_id)
+        .filter(
+            ExperimentCompletionEffectsPin.workspace_id == workspace_id,
+            ExperimentCompletionEffectsPin.experiment_id == experiment_id,
+        )
         .order_by(
-            ExperimentCompletionEffectsPin.experiment_id,
             ExperimentCompletionEffectsPin.snapshot_id,
             ExperimentCompletionEffectsPin.response_id,
         )
         .all()
-    ):
-        comp_pins[pin.experiment_id].append(pin)
-
-    plan_pins: dict[UUID, list[ExperimentAnalysisPlanEffectsPin]] = defaultdict(list)
-    for pin in (
+    )
+    plan_pins = (
         db.query(ExperimentAnalysisPlanEffectsPin)
-        .filter(ExperimentAnalysisPlanEffectsPin.workspace_id == workspace_id)
+        .filter(
+            ExperimentAnalysisPlanEffectsPin.workspace_id == workspace_id,
+            ExperimentAnalysisPlanEffectsPin.experiment_id == experiment_id,
+        )
         .order_by(
-            ExperimentAnalysisPlanEffectsPin.experiment_id,
             ExperimentAnalysisPlanEffectsPin.plan_revision_id,
             ExperimentAnalysisPlanEffectsPin.response_id,
         )
         .all()
-    ):
-        plan_pins[pin.experiment_id].append(pin)
-
-    confs_by_exp: dict[UUID, list[tuple[ExperimentConfirmation, ExperimentChange]]] = defaultdict(
-        list
     )
-    for conf, change in (
+    confs = (
         db.query(ExperimentConfirmation, ExperimentChange)
         .join(
             ExperimentChange,
             (ExperimentChange.id == ExperimentConfirmation.change_id)
             & (ExperimentChange.workspace_id == workspace_id),
         )
-        .filter(ExperimentConfirmation.workspace_id == workspace_id)
+        .filter(
+            ExperimentConfirmation.workspace_id == workspace_id,
+            ExperimentConfirmation.experiment_id == experiment_id,
+        )
         .order_by(
-            ExperimentConfirmation.experiment_id,
             ExperimentChange.record_revision,
             ExperimentConfirmation.unit_id,
         )
         .all()
-    ):
-        confs_by_exp[conf.experiment_id].append((conf, change))
+    )
+    if not (captures or comp_pins or plan_pins or confs):
+        return None
 
     replay_manifests: dict[UUID, set[UUID]] = defaultdict(set)
-    for capture_id, manifest_id in (
-        db.query(ArtifactDependency.capture_id, ArtifactDependency.manifest_id)
-        .filter(
-            ArtifactDependency.workspace_id == workspace_id,
-            ArtifactDependency.edge_kind == ArtifactEdgeKind.EFFECTS_CAPTURE.value,
-            ArtifactDependency.capture_id.is_not(None),
-        )
-        .all()
-    ):
-        if capture_id is not None:
-            replay_manifests[capture_id].add(manifest_id)
+    capture_ids = [capture.id for capture in captures]
+    if capture_ids:
+        for capture_id, manifest_id in (
+            db.query(ArtifactDependency.capture_id, ArtifactDependency.manifest_id)
+            .filter(
+                ArtifactDependency.workspace_id == workspace_id,
+                ArtifactDependency.edge_kind == ArtifactEdgeKind.EFFECTS_CAPTURE.value,
+                ArtifactDependency.capture_id.in_(capture_ids),
+            )
+            .all()
+        ):
+            if capture_id is not None:
+                replay_manifests[capture_id].add(manifest_id)
 
-    exp_ids = sorted(
-        set(captures_by_exp) | set(comp_pins) | set(plan_pins) | set(confs_by_exp),
-        key=str,
+    return ExperimentEffectsCapturesRecord(
+        experiment_id=experiment_id,
+        workspace_id=workspace_id,
+        captures=[
+            EffectsCaptureRecord(
+                id=c.id,
+                response_id=c.response_id,
+                plan_revision_id=c.plan_revision_id,
+                model_version=c.model_version,
+                cause=c.cause,
+                payload_digest=c.payload_digest,
+                inputs_digest=c.inputs_digest,
+                payload=json.loads(c.payload),
+                replay_manifest_ids=sorted(replay_manifests.get(c.id, ()), key=str),
+                created_at=c.created_at,
+            )
+            for c in captures
+        ],
+        completion_pins=[
+            CompletionEffectsPinRecord.model_validate(p, from_attributes=True) for p in comp_pins
+        ],
+        plan_revision_pins=[
+            PlanRevisionEffectsPinRecord.model_validate(p, from_attributes=True) for p in plan_pins
+        ],
+        confirmations=[
+            ExperimentConfirmationRecord(
+                unit_id=conf.unit_id,
+                plan_revision_id=conf.plan_revision_id,
+                change_id=conf.change_id,
+                response_id=conf.response_id,
+                spec_version_id=conf.spec_version_id,
+                record_revision=change.record_revision,
+                committed_at=change.created_at,
+                payload=json.loads(conf.payload),
+            )
+            for conf, change in confs
+        ],
     )
-    return {
-        exp_id: ExperimentEffectsCapturesRecord(
-            experiment_id=exp_id,
-            workspace_id=workspace_id,
-            captures=[
-                EffectsCaptureRecord(
-                    id=c.id,
-                    response_id=c.response_id,
-                    plan_revision_id=c.plan_revision_id,
-                    model_version=c.model_version,
-                    cause=c.cause,
-                    payload_digest=c.payload_digest,
-                    inputs_digest=c.inputs_digest,
-                    payload=json.loads(c.payload),
-                    replay_manifest_ids=sorted(replay_manifests.get(c.id, ()), key=str),
-                    created_at=c.created_at,
-                )
-                for c in captures_by_exp.get(exp_id, ())
-            ],
-            completion_pins=[
-                CompletionEffectsPinRecord.model_validate(p, from_attributes=True)
-                for p in comp_pins.get(exp_id, ())
-            ],
-            plan_revision_pins=[
-                PlanRevisionEffectsPinRecord.model_validate(p, from_attributes=True)
-                for p in plan_pins.get(exp_id, ())
-            ],
-            confirmations=[
-                ExperimentConfirmationRecord(
-                    unit_id=conf.unit_id,
-                    plan_revision_id=conf.plan_revision_id,
-                    change_id=conf.change_id,
-                    response_id=conf.response_id,
-                    spec_version_id=conf.spec_version_id,
-                    record_revision=change.record_revision,
-                    committed_at=change.created_at,
-                    payload=json.loads(conf.payload),
-                )
-                for conf, change in confs_by_exp.get(exp_id, ())
-            ],
-        )
-        for exp_id in exp_ids
-    }
 
 
-def preflight_output_bytes(db: Session, workspace_id: UUID) -> int:
-    """Sum stored materialization and report manifest bytes before loading payloads."""
+def preflight_output_bytes(db: Session, workspace_id: UUID) -> tuple[int, int]:
+    """Return ``(artifact_and_report_bytes, effects_capture_bytes)`` before loading payloads."""
     artifact_bytes = (
         db.query(func.coalesce(func.sum(ArtifactMaterialization.payload_bytes), 0))
         .filter(ArtifactMaterialization.workspace_id == workspace_id)
@@ -260,7 +248,20 @@ def preflight_output_bytes(db: Session, workspace_id: UUID) -> int:
         .filter(ReportPublication.workspace_id == workspace_id)
         .scalar()
     )
-    return int(artifact_bytes or 0) + int(report_bytes or 0)
+    capture_bytes = (
+        db.query(func.coalesce(func.sum(func.octet_length(ExperimentEffectsCapture.payload)), 0))
+        .filter(ExperimentEffectsCapture.workspace_id == workspace_id)
+        .scalar()
+    )
+    confirmation_bytes = (
+        db.query(func.coalesce(func.sum(func.octet_length(ExperimentConfirmation.payload)), 0))
+        .filter(ExperimentConfirmation.workspace_id == workspace_id)
+        .scalar()
+    )
+    return (
+        int(artifact_bytes or 0) + int(report_bytes or 0),
+        int(capture_bytes or 0) + int(confirmation_bytes or 0),
+    )
 
 
 def iter_workspace_artifacts(db: Session, workspace_id: UUID) -> Iterator[ArtifactBundleRecord]:

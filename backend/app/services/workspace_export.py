@@ -29,10 +29,12 @@ from app.portable.fermplot.workspace_bundle_models import (
     MANIFEST_MEMBER,
     PHASES_HEADER,
     RUN_BUNDLE_FORMAT_VERSION,
+    SAMPLES_HEADER,
     WORKSPACE_BUNDLE_FORMAT_VERSION,
     WORKSPACE_BUNDLE_MAX_BYTES,
     WORKSPACE_MEMBER,
     WorkspaceBundleCounts,
+    WorkspaceBundleIncludedSource,
     WorkspaceBundleManifest,
     WorkspaceBundleMember,
     WorkspaceBundleOmittedSource,
@@ -55,6 +57,7 @@ from app.services.run_export import (
     _keyset_rows,
     _open_text,
     _phase_rows,
+    _sample_rows,
     _write_csv,
     _write_json_array,
     _write_json_lines,
@@ -70,8 +73,8 @@ from app.services.superseded_snapshots import iter_verified_superseded_snapshot_
 from app.services.workspace_export_catalog import build_workspace_meta
 from app.services.workspace_export_experiments import build_experiment_record
 from app.services.workspace_export_outputs import (
+    build_experiment_effects_captures,
     build_workspace_boards,
-    build_workspace_effects_captures,
     iter_workspace_artifacts,
     iter_workspace_reports,
     preflight_output_bytes,
@@ -315,6 +318,10 @@ def _iter_workspace_members(
     include_superseded_snapshots: bool = False,
     include_audit: bool = True,
 ) -> Iterator[bytes]:
+    artifact_report_bytes, effects_bytes = preflight_output_bytes(db, workspace.id)
+    if artifact_report_bytes + effects_bytes > buffer.max_bytes:
+        raise BundleTooLarge()
+
     catalog_fp = scientific_catalog_fingerprint(db)
     run_catalog_fp = run_data_catalog_fingerprint(db)
     schemas = bundle_json_schemas()
@@ -332,11 +339,12 @@ def _iter_workspace_members(
         .all()
     )
 
+    included_sources: list[WorkspaceBundleIncludedSource] = []
     omitted_sources: list[WorkspaceBundleOmittedSource] = []
     source_count = 0
+    sample_counter = [0]
     effects_capture_count = 0
     audit_counter = [0]
-    effects_by_experiment = build_workspace_effects_captures(db, workspace.id)
 
     with _TrackedBudgetedArchive(buffer) as archive:
         for schema_path, schema_doc in schemas.items():
@@ -349,7 +357,7 @@ def _iter_workspace_members(
             yield from _write_model_json(
                 archive, buffer, f"experiments/{experiment.id}/experiment.json", record
             )
-            effects_record = effects_by_experiment.get(experiment.id)
+            effects_record = build_experiment_effects_captures(db, workspace.id, experiment.id)
             if effects_record is not None:
                 effects_capture_count += len(effects_record.captures)
                 yield from _write_model_json(
@@ -371,6 +379,13 @@ def _iter_workspace_members(
             )
             yield from _write_timeseries(
                 archive, buffer, db, actor, run, member_prefix=f"{prefix}/"
+            )
+            yield from _write_csv(
+                archive,
+                buffer,
+                f"{prefix}/samples.csv",
+                SAMPLES_HEADER,
+                _sample_rows(db, run, counter=sample_counter),
             )
             yield from _write_csv(
                 archive, buffer, f"{prefix}/assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
@@ -413,6 +428,23 @@ def _iter_workspace_members(
             sources = resolve_sources(db, run, member_prefix=f"{prefix}/sources/")
             for source in sources.included:
                 yield from _write_source(archive, buffer, source)
+                included_sources.append(
+                    WorkspaceBundleIncludedSource(
+                        run_id=run.id,
+                        data_source_id=UUID(source.data_source_id),
+                        member=source.member,
+                        filename=source.filename,
+                        source_type=source.source_type,
+                        checksum_sha256=source.checksum,
+                        integrity=(
+                            "verified_sha256"
+                            if source.checksum is not None
+                            else "unverified_source"
+                        ),
+                        sheet=source.read_under.get("sheet"),
+                        source_profile=source.read_under.get("source_profile"),
+                    )
+                )
                 source_count += 1
             for omitted in sources.omitted:
                 omitted_sources.append(
@@ -427,7 +459,7 @@ def _iter_workspace_members(
                     )
                 )
 
-        if preflight_output_bytes(db, workspace.id) > buffer.max_bytes:
+        if buffer.member_bytes + artifact_report_bytes > buffer.max_bytes:
             raise BundleTooLarge()
 
         artifact_count = 0
@@ -464,6 +496,7 @@ def _iter_workspace_members(
             experiments=len(experiments),
             runs=len(runs),
             vessels=len(workspace_meta.vessels),
+            samples=sample_counter[0],
             sources=source_count,
             omitted_sources=len(omitted_sources),
             audit_events=audit_counter[0],
@@ -482,6 +515,7 @@ def _iter_workspace_members(
             counts=counts,
             schemas=list(schemas),
             members=archive.members,
+            included_sources=included_sources,
             omitted_sources=omitted_sources,
         )
         yield from _write_model_json(archive, buffer, MANIFEST_MEMBER, manifest)
