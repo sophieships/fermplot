@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferredReply, refusal } from '@/__tests__/fetch-stub';
+import { deferredBody, refusal } from '@/__tests__/fetch-stub';
 import { ids } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardIds,
@@ -34,10 +34,10 @@ beforeEach(() => {
   api = stubBoardApi();
   stubPickers(api);
   api.on('post', PREVIEW, templatePreview());
-  api.on(
-    'post',
-    INSTANTIATE,
-    boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
+  api.on('post', INSTANTIATE, ({ pathParams }) =>
+    pathParams.key === 'run-comparison:v2'
+      ? boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
+      : refusal(404, { code: 'not_found' })
   );
 });
 
@@ -319,6 +319,7 @@ describe('binding, preview and instantiation', () => {
     await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
     expect(router.history.length).toBe(2);
     expect(creations()).toMatchObject([{ key: expect.stringMatching(/^ui-/) }]);
+    expect(api.lastRequest('post', INSTANTIATE).pathParams).toEqual({ key: 'run-comparison:v2' });
   });
 
   it('repairs a refused binding, previews it, then instantiates the board it drew', async () => {
@@ -378,13 +379,17 @@ describe('a template preview follows the binding it was prepared from', () => {
   });
 
   it('drops a preview that answers after a slot was edited', async () => {
-    const answer = deferredReply<ReturnType<typeof templatePreview>>();
-    api.on('post', PREVIEW, answer.promise);
+    const answer = deferredBody<ReturnType<typeof templatePreview>>();
+    api.on('post', PREVIEW, answer.response);
     await previewCompleteBinding();
     expect(screen.getByRole('button', { name: 'Preparing preview…' })).toBeDisabled();
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
-    answer.resolve(templatePreview());
+    expect(previews()[0].signal?.aborted).toBe(true);
+    await act(async () => {
+      answer.resolve(templatePreview());
+      await new Promise((settled) => setTimeout(settled));
+    });
 
     expect(await screen.findByRole('button', { name: 'Preview' })).toBeEnabled();
     expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();

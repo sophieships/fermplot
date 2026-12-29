@@ -79,17 +79,29 @@ describe('ExperimentsOverview', () => {
     );
   });
 
-  it('lists a planned experiment behind ten newer archived ones when none is active', async () => {
+  it('lists planned and completed experiments behind ten newer archived ones when none is active', async () => {
     serve([
       ...Array.from({ length: 10 }, (_, index) =>
         experiment(`archived-${index}`, { status: 'archived' })
       ),
+      experiment('completed-1', { status: 'completed' }),
       experiment('planned-1'),
     ]);
     await renderApp(<ExperimentsOverview />);
 
-    expect(await names()).toEqual(['planned-1']);
+    expect(await names()).toEqual(['completed-1', 'planned-1']);
     expect(screen.queryByText(/\d active$/)).toBeNull();
+    expect(api.requestsTo('get', '/api/experiments').map(({ query }) => [...query])).toEqual([
+      [
+        ['status', 'active'],
+        ['limit', '5'],
+      ],
+      [
+        ['status', 'planned'],
+        ['status', 'completed'],
+        ['limit', '5'],
+      ],
+    ]);
   });
 
   it('puts active experiments first and stops at five', async () => {
@@ -192,9 +204,10 @@ describe('NeedsAttention', () => {
 
     expect(await screen.findByText('No failed ingestions or flagged runs')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Flagged runs/ })).toBeNull();
-    expect(api.lastRequest('get', '/api/ingestions').query.getAll('status')).toEqual([
-      'failed',
-      'dead_letter',
+    expect([...api.lastRequest('get', '/api/ingestions').query]).toEqual([
+      ['status', 'failed'],
+      ['status', 'dead_letter'],
+      ['limit', '5'],
     ]);
     // There are no run ids to ask the point counts for.
     expect(api.requestsTo('get', '/api/runs/summary')).toEqual([]);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, vi } from 'vitest';
-import { type ApiFetchStub, inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import { ids, versionedDetail, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { sessionStore } from '@/__tests__/session-storage';
@@ -9,6 +9,7 @@ import type { ArtifactDetail, ArtifactRequestRead } from '@/lib/api/endpoints/ar
 import ArtifactDetailView from '../artifact-detail-view';
 import {
   ARTIFACT,
+  forArtifact,
   REQUESTS,
   requestPage,
   stubPickers,
@@ -37,11 +38,11 @@ export function serveArtifact(
   first: Partial<ArtifactDetail> = {},
   ...later: Partial<ArtifactDetail>[]
 ) {
-  api.on('get', ARTIFACT, inTurn(artifactReply(first), ...later.map(artifactReply)));
+  api.on('get', ARTIFACT, forArtifact(artifactReply(first), ...later.map(artifactReply)));
 }
 
 export function serveJobs(...jobs: ArtifactRequestRead[]) {
-  api.on('get', REQUESTS, requestPage(...jobs));
+  api.on('get', REQUESTS, forArtifact(requestPage(...jobs)));
 }
 
 beforeEach(() => {
@@ -51,7 +52,7 @@ beforeEach(() => {
   api.on(
     'get',
     VERSIONS,
-    versionPage([versionRead(), versionRead({ id: ids.manifest, version_number: 1 })])
+    forArtifact(versionPage([versionRead(), versionRead({ id: ids.manifest, version_number: 1 })]))
   );
   stubPickers(api);
   serveArtifact();

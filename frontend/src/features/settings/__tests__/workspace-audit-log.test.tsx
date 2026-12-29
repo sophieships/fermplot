@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderApp } from '@/__tests__/test-app';
 import type { TestUser } from '@/__tests__/test-auth';
 import type { AuditLogEntry } from '@/lib/api/endpoints/workspace-audit-logs';
@@ -265,6 +265,21 @@ describe('WorkspaceAuditLogView', () => {
     });
     expect(saved[0].name).toBe('workspace_audit_logs.csv');
     expect(await saved[0].blob.text()).toBe(csv);
+  });
+
+  it('cancels an export still running when the view closes', async () => {
+    api.on('get', LOGS, ({ query }) =>
+      query.get('format') === 'csv' ? deferredReply<never>().promise : page([updateEntry])
+    );
+    const { unmount } = await openView();
+    await screen.findByRole('row', { name: /alice@lab\.org/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(lastQuery()).toEqual({ format: 'csv' }));
+    const { signal } = api.lastRequest('get', LOGS);
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
   });
 
   it('surfaces CSV export failures cleanly', async () => {

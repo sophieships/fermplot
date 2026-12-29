@@ -17,7 +17,7 @@ import type { Theme } from '@/components/theme-provider';
 import type { ArtifactChoiceEvidence, ArtifactDetail } from '@/lib/api/endpoints/artifacts';
 import { KpiPayloadSchema, ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
 import ArtifactDetailView from '../artifact-detail-view';
-import { ARTIFACT, REQUESTS, requestPage, versioned } from './artifact-api-stub';
+import { ARTIFACT, forArtifact, REQUESTS, requestPage, versioned } from './artifact-api-stub';
 
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
@@ -28,11 +28,11 @@ let api: ApiFetchStub;
 beforeEach(() => {
   api = stubApiFetch();
   api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
-  api.on('get', REQUESTS, requestPage());
+  api.on('get', REQUESTS, forArtifact(requestPage()));
 });
 
 function render(saved: Partial<ArtifactDetail>, initialTheme?: Theme) {
-  api.on('get', ARTIFACT, versioned(versionedDetail(saved)));
+  api.on('get', ARTIFACT, forArtifact(versioned(versionedDetail(saved))));
   return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
     auth: { role: 'viewer' },
     initialTheme,

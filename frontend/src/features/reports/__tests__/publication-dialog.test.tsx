@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { inTurn, refusal } from '@/__tests__/fetch-stub';
+import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { artifactDependency, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -197,6 +197,19 @@ describe('publication dialog', () => {
     const older = api.lastRequest('get', VERSIONS);
     expect(older.pathParams.artifact_id).toBe(boardIds.narrativeArtifact);
     expect(older.query.get('cursor')).toBe('older-page');
+  });
+
+  it('cancels the narrative version search when the dialog is dismissed', async () => {
+    const older = deferredReply<never>().promise;
+    api.on('get', VERSIONS, inTurn(versionPage([versionRead()], 'older-page'), older));
+    await renderDialog();
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(api.requestsTo('get', VERSIONS)).toHaveLength(2));
+    const { signal } = api.lastRequest('get', VERSIONS);
+    expect(signal?.aborted).toBe(false);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(signal?.aborted).toBe(true));
   });
 
   it('withholds the confirmation and says why when the narrative version cannot be found', async () => {

@@ -1,4 +1,10 @@
-import type { ApiFetchStub, RecordedRequest } from '@/__tests__/fetch-stub';
+import {
+  type ApiFetchStub,
+  inTurn,
+  type RecordedRequest,
+  type Reply,
+  refusal,
+} from '@/__tests__/fetch-stub';
 import { ids } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
@@ -25,6 +31,15 @@ export const unavailable = () => new Response(null, { status: 503 });
 /** Answers a read with the revision its next command must name in `If-Match`. */
 export function versioned({ data, etag }: { data: unknown; etag: string }): Response {
   return jsonResponse(data, { headers: { ETag: etag } });
+}
+
+/** Gives each reply in turn to reads naming the fixture artifact; no other artifact exists. */
+export function forArtifact<T>(...replies: [Reply<T>, ...Reply<T>[]]) {
+  const reply = inTurn(...replies);
+  return (request: RecordedRequest) => {
+    const named = request.pathParams.artifact_id ?? request.query.get('artifact_id');
+    return named === ids.artifact ? reply(request) : refusal(404, { code: 'not_found' });
+  };
 }
 
 /** What a command sent: its target, body, idempotency key and revision precondition. */

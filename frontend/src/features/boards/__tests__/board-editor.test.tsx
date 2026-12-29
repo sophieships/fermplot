@@ -588,7 +588,9 @@ describe('board commands', () => {
     await user.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(api.saves()).toHaveLength(2));
     expect(api.saves()[1]).toMatchObject({
+      path: `/api/boards/${boardIds.board}`,
       body: { title: 'Strain review revised again' },
+      key: expect.stringMatching(/^ui-/),
       etag: `"board:${boardIds.board}:5"`,
     });
     const load = await screen.findByRole('button', { name: 'Review the current board' });

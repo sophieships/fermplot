@@ -17,6 +17,7 @@ import {
   ARCHIVE,
   ARTIFACT,
   CANCEL_REQUEST,
+  forArtifact,
   pending,
   REFRESH,
   REQUESTS,
@@ -181,7 +182,7 @@ describe('artifact evidence', () => {
   });
 
   it('shows a failed artifact read and loads the artifact on retry', async () => {
-    api.on('get', ARTIFACT, inTurn(unavailable(), artifactReply()));
+    api.on('get', ARTIFACT, forArtifact(unavailable(), artifactReply()));
     await render();
     expect(
       await screen.findByText('The server is unavailable. Try again shortly.')
@@ -195,7 +196,7 @@ describe('artifact evidence', () => {
     api.on(
       'get',
       VERSIONS,
-      inTurn(unavailable(), versionPage([versionRead({ version_number: 1 })]))
+      forArtifact(unavailable(), versionPage([versionRead({ version_number: 1 })]))
     );
     const user = userEvent.setup();
     await render();
@@ -403,7 +404,7 @@ describe('artifact history and preparation', () => {
     api.on(
       'get',
       REQUESTS,
-      inTurn(
+      forArtifact(
         requestPage(requestRead()),
         requestPage(
           requestRead({

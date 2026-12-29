@@ -185,6 +185,7 @@ it('proposes and approves a new revision before listing the sources pinned to th
   const approved = api.lastRequest('post', routes.approve);
   expect(approved.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: NEXT_REVISION_ID });
   expect(approved.body).toEqual({ preview_digest: PREVIEW_DIGEST, source_file_id: STAGED_ID });
+  expect(key(approved)).toBeTruthy();
   const [listed] = api.requestsTo('get', routes.pinned);
   expect(listed.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: REVISION_ID });
   expect(Object.fromEntries(listed.query)).toEqual({ limit: '100', offset: '0' });

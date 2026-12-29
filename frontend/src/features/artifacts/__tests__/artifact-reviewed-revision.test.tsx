@@ -17,7 +17,15 @@ import { renderApp } from '@/__tests__/test-app';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import type { ArtifactSpec } from '@/lib/validation/artifacts.schema';
 import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
-import { ARTIFACT, ARTIFACTS, METRIC_ID, REFRESH, sent, VERSIONS } from './artifact-api-stub';
+import {
+  ARTIFACT,
+  ARTIFACTS,
+  forArtifact,
+  METRIC_ID,
+  REFRESH,
+  sent,
+  VERSIONS,
+} from './artifact-api-stub';
 import { api, artifactReply, render, serveArtifact, serveJobs } from './artifact-detail-view-setup';
 
 const savedVersions = () =>
@@ -311,7 +319,7 @@ describe('committing against a reviewed revision', () => {
     api.on(
       'get',
       ARTIFACT,
-      inTurn(
+      forArtifact(
         refusal(503, 'Transient read'),
         artifactReply({ artifact: artifactRead({ record_revision: 6 }) })
       )

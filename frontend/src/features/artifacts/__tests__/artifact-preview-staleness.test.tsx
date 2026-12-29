@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
-import { type ApiFetchStub, deferredReply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { type ApiFetchStub, deferredBody, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { createReceipt, previewRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { ArtifactEditor } from '../components/artifact-authoring';
@@ -50,14 +50,18 @@ describe('an artifact preview follows the definition it was prepared from', () =
   });
 
   it('drops a preview that answers after the definition was edited', async () => {
-    const answer = deferredReply<ReturnType<typeof previewRead>>();
-    api.on('post', PREVIEW, answer.promise);
+    const answer = deferredBody<ReturnType<typeof previewRead>>();
+    api.on('post', PREVIEW, answer.response);
     const user = userEvent.setup();
     await previewTitledRun(user);
     expect(screen.getByRole('button', { name: 'Preparing preview…' })).toBeDisabled();
 
     await user.type(screen.getByLabelText('Title'), ' run 2');
-    answer.resolve(previewRead(artifactFixture('timeseries-v1')));
+    expect(api.lastRequest('post', PREVIEW).signal?.aborted).toBe(true);
+    await act(async () => {
+      answer.resolve(previewRead(artifactFixture('timeseries-v1')));
+      await new Promise((settled) => setTimeout(settled));
+    });
 
     expect(await screen.findByRole('button', { name: 'Preview' })).toBeEnabled();
     expect(screen.queryByTestId('chart')).not.toBeInTheDocument();

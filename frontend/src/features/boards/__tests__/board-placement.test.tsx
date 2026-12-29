@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deferredReply, inTurn } from '@/__tests__/fetch-stub';
+import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { artifactRead, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -54,6 +54,14 @@ function narrativeDetail(citedMaterializationId: string) {
     },
     etag: `"artifact:${boardIds.narrativeArtifact}:1"`,
   };
+}
+
+function serveNarrative(reply: Response | Promise<Response>) {
+  api.on('get', ARTIFACT, ({ pathParams }) =>
+    pathParams.artifact_id === boardIds.narrativeArtifact
+      ? reply
+      : refusal(404, { code: 'not_found' })
+  );
 }
 
 function narrativeCreated(): ArtifactReceipt {
@@ -153,7 +161,7 @@ describe('placing a saved artifact', () => {
   });
 
   it('carries a narrative’s frozen pins when every cited artifact is on the board', async () => {
-    api.on('get', ARTIFACT, versioned(narrativeDetail(boardIds.chart)));
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
     await openEditor();
 
     const row = screen.getByText('Interpretation').closest('li') as HTMLElement;
@@ -172,7 +180,7 @@ describe('placing a saved artifact', () => {
     const save = deferredReply<BoardReceipt>();
     const read = deferredReply<never>();
     api.on('put', BOARD, inTurn(save.promise, boardReceipt()));
-    api.on('get', ARTIFACT, read.promise);
+    serveNarrative(read.promise);
     api.serveBoard(boardDetail([chartItem({ origin: 'template' })]));
     await openView();
     await user.click(await screen.findByRole('button', { name: 'Detach from template' }));
@@ -197,9 +205,7 @@ describe('placing a saved artifact', () => {
   });
 
   it('refuses a narrative whose cited artifact is absent, and places nothing', async () => {
-    api.on(
-      'get',
-      ARTIFACT,
+    serveNarrative(
       versioned({
         ...narrativeDetail(boardIds.chart),
         data: {
@@ -270,7 +276,7 @@ describe('the artifact picker', () => {
 describe('writing text in place on the board', () => {
   it('reads the Markdown into narrative blocks, cites at the cursor and places the saved pins', async () => {
     api.on('post', ARTIFACTS, narrativeCreated());
-    api.on('get', ARTIFACT, versioned(narrativeDetail(boardIds.chart)));
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
 
     const { cell, text } = await openTextCell();
     await userEvent.type(
@@ -333,7 +339,7 @@ describe('writing text in place on the board', () => {
   it('keeps board edits made while the text saves, and holds the text still', async () => {
     const save = deferredReply<ArtifactReceipt>();
     api.on('post', ARTIFACTS, save.promise);
-    api.on('get', ARTIFACT, versioned(narrativeDetail(boardIds.chart)));
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
     const { cell, text } = await openTextCell();
     await userEvent.type(text, 'Treated ran higher.');
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
@@ -353,7 +359,7 @@ describe('writing text in place on the board', () => {
   it('places the already saved text on retry rather than writing it twice', async () => {
     const save = deferredReply<ArtifactReceipt>();
     api.on('post', ARTIFACTS, save.promise);
-    api.on('get', ARTIFACT, versioned(narrativeDetail(boardIds.chart)));
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
     const { cell, text } = await openTextCell();
     await userEvent.type(text, 'Ran higher.');
     await chooseOption(

@@ -1,10 +1,5 @@
-import type { Mock } from 'vitest';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
-import type {
-  SourceProfile,
-  SourceProfileReceipt,
-  SourceProfileRevision,
-} from '@/lib/api/endpoints/source-profiles';
+import type { SourceProfile, SourceProfileReceipt } from '@/lib/api/endpoints/source-profiles';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
 export const PROFILE_ID = '44444444-4444-4444-8444-444444444444';
@@ -99,28 +94,4 @@ export function profileMatch(
           }
         : null,
   };
-}
-
-type ProfilesDouble = Record<'create' | 'get' | 'propose' | 'approve' | 'revision', Mock>;
-
-/** Answers each source-profile command as committed on the fixture profile. */
-export function answerProfileCommands(api: ProfilesDouble, layout: LayoutFields = {}) {
-  api.create.mockResolvedValue(
-    profileReceipt('source_profiles.create', 'source_profile', PROFILE_ID)
-  );
-  api.get.mockResolvedValue(sourceProfile());
-  api.propose.mockResolvedValue(
-    profileReceipt('source_profiles.propose_revision', 'source_profile_revision', NEXT_REVISION_ID)
-  );
-  api.approve.mockResolvedValue(
-    profileReceipt('source_profiles.approve_revision', 'source_profile_revision', REVISION_ID)
-  );
-  api.revision.mockResolvedValue({
-    ...sourceProfile().revisions[0],
-    profile_id: PROFILE_ID,
-    layout,
-    channels: {},
-    sample_order: null,
-    example_source_file_id: null,
-  } satisfies SourceProfileRevision);
 }

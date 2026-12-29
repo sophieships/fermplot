@@ -142,7 +142,9 @@ it('replays the first revision decision on its displayed digest after checking a
   await userEvent.click(screen.getByRole('button', { name: 'Approve revision 1' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Retry decision' }));
   await screen.findByText('Revision 1 approved.');
-  const [lost, replayed] = api.requestsTo('post', routes.approve);
+  const approvals = api.requestsTo('post', routes.approve);
+  expect(approvals).toHaveLength(2);
+  const [lost, replayed] = approvals;
   for (const { pathParams, body } of [lost, replayed]) {
     expect(pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: REVISION_ID });
     expect(body).toEqual({ source_file_id: STAGED_ID, preview_digest: 'c'.repeat(64) });
@@ -227,6 +229,7 @@ it('requires the same example bytes after expiry and refreshes a changed digest'
   const approved = api.lastRequest('post', routes.approve);
   expect(approved.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: REVISION_ID });
   expect(approved.body).toEqual({ source_file_id: STAGED_ID, preview_digest: '9'.repeat(64) });
+  expect(key(approved)).toBeTruthy();
 });
 
 it('keeps review controls off a viewer’s direct link', async () => {
@@ -295,4 +298,5 @@ it('shows unread blocks and extra vessels on a second export before approving th
   const approved = api.lastRequest('post', routes.approve);
   expect(approved.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: NEXT_REVISION_ID });
   expect(approved.body).toEqual({ source_file_id: STAGED_ID, preview_digest: 'c'.repeat(64) });
+  expect(key(approved)).toBeTruthy();
 });
