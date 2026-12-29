@@ -1,21 +1,34 @@
-import { act, screen, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { type ApiFetchStub, deferredReply } from '@/__tests__/fetch-stub';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
-import type { PreparedCell } from '@/lib/api/endpoints/study-results';
+import type { PreparedCell, StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 import { cell, ids, recomputeReceipt, run, study } from './study-results-fixtures';
 import { MATRIX, openStudyResults, serveStudyResults } from './study-results-harness';
 
 const EFFECTS = '/api/experiments/{experiment_id}/effects';
 const REFRESH = '/api/experiments/{experiment_id}/responses/refresh';
 
-afterEach(() => vi.useRealTimers());
+const [fitted, second, third, withheld] = effectsPayload.responses;
+const { response_id, label } = fitted;
+const before: StudyEffectsRead = {
+  ...effectsPayload,
+  responses: [{ ...withheld, response_id, label }, second, third, withheld],
+};
 
-it('replaces a withheld fit in the open Effects tab when the refresh jobs finish', async () => {
+let api: ApiFetchStub;
+let status: NonNullable<PreparedCell['refresh']>['status'];
+
+const poll = () => act(() => vi.advanceTimersByTimeAsync(FAST_POLL_MS));
+const terms = () => screen.findByRole('region', { name: `Terms for ${label}` });
+const withheldFit = () => screen.queryByRole('heading', { name: 'Fit withheld' });
+
+beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  type RefreshStatus = NonNullable<PreparedCell['refresh']>['status'];
-  let status: RefreshStatus = 'needed';
-  const matrix = () =>
+  status = 'needed';
+  api = serveStudyResults();
+  api.on('get', MATRIX, () =>
     study({
       rows: [
         run({
@@ -27,30 +40,62 @@ it('replaces a withheld fit in the open Effects tab when the refresh jobs finish
           ],
         }),
       ],
-    });
-  const [fitted, , , withheld] = structuredClone(effectsPayload).responses;
-  const { response_id, label } = fitted;
-  const api = serveStudyResults();
-  api.on('get', MATRIX, matrix);
-  api.on('get', EFFECTS, () => ({
-    ...effectsPayload,
-    responses: [status === 'current' ? fitted : { ...withheld, response_id, label }],
-  }));
+    })
+  );
   api.on('post', REFRESH, () => {
     status = 'queued';
     return { ...recomputeReceipt(), operation: 'experiment.responses.refresh' as const };
   });
+});
 
+afterEach(() => vi.useRealTimers());
+
+it('replaces a withheld fit in the open Effects tab when the refresh jobs finish', async () => {
+  api.on('get', EFFECTS, () => (status === 'current' ? effectsPayload : before));
   await openStudyResults('Effects');
-  const effects = await screen.findByRole('region', { name: `Effects of ${label}` });
-  expect(within(effects).getByRole('heading', { name: 'Fit withheld' })).toBeVisible();
-  await act(() => vi.advanceTimersByTimeAsync(FAST_POLL_MS));
+  await screen.findByRole('region', { name: `Effects of ${label}` });
+  await poll();
   expect(api.requestsTo('post', REFRESH)).toHaveLength(1);
-  expect(within(effects).getByRole('heading', { name: 'Fit withheld' })).toBeVisible();
+  expect(withheldFit()).toBeVisible();
 
   status = 'current';
-  await act(() => vi.advanceTimersByTimeAsync(FAST_POLL_MS));
+  await poll();
 
-  expect(await screen.findByRole('region', { name: `Terms for ${label}` })).toBeVisible();
-  expect(screen.queryByRole('heading', { name: 'Fit withheld' })).not.toBeInTheDocument();
+  expect(await terms()).toBeVisible();
+  expect(withheldFit()).not.toBeInTheDocument();
+});
+
+it('discards a first Effects read that answers after the refresh jobs finish', async () => {
+  const first = deferredReply<StudyEffectsRead>();
+  api.on('get', EFFECTS, () => first.promise);
+  await openStudyResults('Effects');
+  await waitFor(() => expect(api.requestsTo('get', EFFECTS)).toHaveLength(1));
+  await poll();
+
+  api.on('get', EFFECTS, effectsPayload);
+  status = 'current';
+  await poll();
+  await act(async () => first.resolve(before));
+
+  expect(await terms()).toBeVisible();
+  expect(api.requestsTo('get', EFFECTS)).toHaveLength(2);
+  expect(withheldFit()).not.toBeInTheDocument();
+});
+
+it('keeps the selected response while Effects reloads', async () => {
+  api.on('get', EFFECTS, effectsPayload);
+  const { user } = await openStudyResults('Effects');
+  await user.click(await screen.findByRole('radio', { name: withheld.label }));
+  await poll();
+  const reads = api.requestsTo('get', EFFECTS).length;
+  const reload = deferredReply<StudyEffectsRead>();
+  api.on('get', EFFECTS, () => reload.promise);
+
+  status = 'current';
+  await poll();
+  await waitFor(() => expect(api.requestsTo('get', EFFECTS)).toHaveLength(reads + 1));
+  await act(async () => reload.resolve(effectsPayload));
+
+  const selected = await screen.findByRole('region', { name: `Effects of ${withheld.label}` });
+  expect(within(selected).getByRole('heading', { name: 'Fit withheld' })).toBeVisible();
 });

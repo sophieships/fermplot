@@ -122,9 +122,10 @@ export function useResponseRefresh(
       void client.invalidateQueries({
         queryKey: ['experiment', scopeKey, experiment.id, 'summary'],
       });
-      void client.invalidateQueries({
-        queryKey: ['experiment', scopeKey, experiment.id, 'effects'],
-      });
+      // Invalidation alone joins a first read still in flight, whose answer predates the refresh.
+      // `resetQueries` would also drop the selected response and any open dialog.
+      const effects = { queryKey: ['experiment', scopeKey, experiment.id, 'effects'] };
+      void client.cancelQueries(effects).then(() => client.invalidateQueries(effects));
     }
   }, [study, client, scopeKey, experiment.id]);
 
