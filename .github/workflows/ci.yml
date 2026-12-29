@@ -740,31 +740,23 @@ jobs:
       # exist, as `make metrics-ratchet` notes.
       - name: Install the analysis tools
         run: |
-          (cd backend && uv sync --locked --no-dev --group lint)
-          (cd frontend && bun install --frozen-lockfile && bun run generate:api-types)
+          (cd backend && uv sync --locked --no-dev --group lint) &
+          backend=$!
+          frontend=0
+          (cd frontend && bun install --frozen-lockfile && bun run generate:api-types) || frontend=$?
+          wait "$backend"
+          exit "$frontend"
 
       # The action can run repo-gates without credentials for its private repository.
       - name: Fail if an architecture metric regressed
         uses: sophieships/repo-gates/metrics@acb8a0163e3dcedbe71497e406925723456eab2b
 
-      - name: Import contracts
-        run: make lint-imports
-
-      - name: Session commits outside the runners
-        run: make lint-session-commits
-
-      - name: Reject new fake database doubles
-        if: needs.detect-changes.outputs.mode == 'full'
-        run: make lint-fake-db-doubles
-
-      - name: HTTPException raises outside the allowlist
-        run: make lint-http-exceptions
-
-      - name: Plain-string 422 refusals
-        run: make lint-string-refusals
-
-      - name: Constant assertions in backend tests
-        run: make lint-review-rules
+      - name: Import contracts and source rules
+        run: >-
+          make --keep-going --jobs="$(nproc)" --output-sync=target
+          lint-review-rules lint-imports lint-http-exceptions lint-session-commits
+          lint-string-refusals
+          ${{ needs.detect-changes.outputs.mode == 'full' && 'lint-fake-db-doubles' || '' }}
 
       - name: Scientific versions
         if: github.event_name == 'pull_request'
