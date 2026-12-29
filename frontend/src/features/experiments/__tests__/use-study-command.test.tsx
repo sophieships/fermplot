@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseSaveReceipt as receipt, responseDefinition } from '@/__tests__/fixtures/response';
 import { createTestQueryClient } from '@/__tests__/query-client';
@@ -11,17 +11,8 @@ import type {
   ResponseBatch,
   ResponsePage,
 } from '@/lib/api/endpoints/experiment-responses';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { ids } from './study-results-fixtures';
-
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({ experimentsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiments')
-    >
-);
 
 const id = ids.experiment;
 const save = vi.fn<typeof experimentResponsesAPI.save>();
@@ -33,7 +24,11 @@ const readLatest = async () => ({
 beforeEach(() => {
   save.mockReset();
   save.mockResolvedValue(receipt);
-  vi.mocked(experimentsAPI.get).mockResolvedValue(experimentFixture({ id, record_revision: '1' }));
+  stubApiFetch().on(
+    'get',
+    '/api/experiments/{experiment_id}',
+    experimentFixture({ id, record_revision: '1' })
+  );
 });
 
 function setupCommand() {

@@ -1,24 +1,15 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { renderAt } from '@/__tests__/memory-router';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
-import { EffectsView } from '../components/results-effects';
-
-vi.mock('@/hooks/use-analysis-choices', () => ({
-  useAnalysisChoices: () => ({ data: undefined }),
-}));
+import { renderEffects } from './study-results-harness';
 
 function fittedResponse(index = 0) {
   const effects = structuredClone(effectsPayload);
   const fit = effects.responses[index].fit;
   if (!fit) throw new Error('Expected a fitted response');
   return { effects, fit };
-}
-
-async function renderEffects(effects = effectsPayload) {
-  await renderAt('/', <EffectsView effects={effects} />);
 }
 
 describe('Effects fit checks', () => {
@@ -147,7 +138,7 @@ describe('Effects fit checks', () => {
   });
 
   it('shows unavailable fit checks with their reasons on the log scale', async () => {
-    await renderEffects();
+    await renderEffects(effectsPayload);
     await userEvent.click(screen.getByRole('radio', { name: 'Titer (log)' }));
     const panel = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
 
@@ -346,7 +337,7 @@ it('shows when a censored response withholds the fit', async () => {
 
 it('shows one selected response and its status while filtering or navigating by keyboard', async () => {
   const user = userEvent.setup();
-  await renderEffects();
+  await renderEffects(effectsPayload);
   const roster = within(screen.getByRole('radiogroup', { name: 'Selected response' }));
   expect(screen.getByRole('heading', { name: 'Responses · 2 of 4 fitted' })).toBeVisible();
   const first = roster.getByRole('radio', { name: 'Titer' });

@@ -1,21 +1,11 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
-import { jsonResponse } from '@/__tests__/json-response';
-import { renderAt } from '@/__tests__/memory-router';
-import { testQueryWrapper } from '@/__tests__/query-client';
+import { expect, it } from 'vitest';
 import type { components } from '@/lib/api/generated/openapi';
 import { BalancePreviewFacts } from '../components/balance-preview-facts';
-import { ExperimentResponses } from '../components/experiment-responses';
-import { balanceOptions, glucose, storedBalance } from './balance-response-fixtures';
-import { balanceResult, experiment, ids } from './study-results-fixtures';
+import { glucose, storedBalance } from './balance-response-fixtures';
+import { openResponses } from './response-editor-harness';
+import { balanceResult, ids } from './study-results-fixtures';
 
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
-}));
-
-const responses = `/api/experiments/${experiment.id}/responses`;
-const runs = `/api/experiments/${experiment.id}/response-input-runs`;
 const previewButton = () => screen.getByRole('button', { name: 'Preview on this run' });
 const resultPanel = () => screen.findByRole('region', { name: 'Preview result' });
 const roleField = (name: string) => within(screen.getByRole('group', { name }));
@@ -33,42 +23,11 @@ function valueResult(overrides: Partial<Result> = {}): Result {
   });
 }
 
-async function openEditor(result: Result) {
-  const post = vi.fn<(body: unknown) => void>();
-  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-    const { pathname } = new URL(input);
-    if (pathname === '/api/balance-methods') return jsonResponse(balanceOptions);
-    if (pathname === '/api/units') return jsonResponse([]);
-    if (pathname === '/api/metric-types/selected')
-      return jsonResponse({ catalogue_epoch: '1', metrics: [glucose] });
-    if (pathname === responses)
-      return jsonResponse(
-        { responses: [storedBalance], total: 1, limit: 20, offset: 0 },
-        { headers: { etag: `"experiment:${experiment.id}:7"` } }
-      );
-    if (pathname === runs)
-      return jsonResponse({
-        runs: [{ id: ids.run, name: 'Fermenter A', status: 'completed', membership: 'home' }],
-        total: 1,
-        offset: 0,
-        limit: 50,
-      });
-    if (pathname === `${responses}/preview` && init?.method === 'POST') {
-      post(JSON.parse(String(init.body)));
-      return jsonResponse({
-        kind: 'balance_response_preview',
-        committed: false,
-        snapshot: { run_id: ids.run },
-        sources: [],
-        result,
-      });
-    }
-    throw new Error(`Unexpected request to ${pathname}`);
-  });
-  const user = userEvent.setup();
-  await renderAt('/', <ExperimentResponses experiment={experiment} active />, {
-    auth: { role: 'scientist' },
-    wrapper: testQueryWrapper(),
+async function openEditor(previewed: Result) {
+  const { user, previews } = await openResponses({
+    responses: [storedBalance],
+    metrics: [glucose],
+    previewed,
   });
   const edit = await screen.findByRole('button', { name: 'Edit response Glucose formed' });
   await waitFor(() => expect(edit).toBeEnabled());
@@ -76,10 +35,8 @@ async function openEditor(result: Result) {
   const preview = within(screen.getByRole('region', { name: 'Preview on a run' }));
   const run = await preview.findByRole('option', { name: /Fermenter A/ });
   await user.selectOptions(preview.getByLabelText('Run'), run);
-  return { user, post, preview };
+  return { user, previews, preview };
 }
-
-afterEach(() => vi.unstubAllGlobals());
 
 it('shows the observation times beside reported IVCD', () => {
   render(
@@ -109,7 +66,7 @@ it('shows the observation times beside reported IVCD', () => {
 });
 
 it('posts the balance draft and shows its value, method unit, span and repeat disagreements', async () => {
-  const { user, post } = await openEditor(
+  const { user, previews } = await openEditor(
     valueResult({
       withdrawal_source: 'not_supplied',
       repeat_disagreements: {
@@ -134,26 +91,28 @@ it('posts the balance draft and shows its value, method unit, span and repeat di
   );
   expect(panel).toHaveTextContent('1.5 h to 12 h');
   expect(panel).toHaveTextContent('Concentration1 repeat disagreement');
-  expect(post).toHaveBeenCalledWith({
-    run_id: ids.run,
-    spec: {
-      schema_version: 2,
-      inputs: {
-        concentration: {
-          metric_id: ids.metric,
-          source_kind: 'assay_results',
-          acquisition_selection: { policy: 'unique_eligible_acquisition:v1' },
-          assay_method: null,
+  expect(previews()).toEqual([
+    {
+      run_id: ids.run,
+      spec: {
+        schema_version: 2,
+        inputs: {
+          concentration: {
+            metric_id: ids.metric,
+            source_kind: 'assay_results',
+            acquisition_selection: { policy: 'unique_eligible_acquisition:v1' },
+            assay_method: null,
+          },
         },
+        selection: {
+          window: { kind: 'all' },
+          quality: ['good'],
+          missing_policy: 'no_result_with_reason',
+        },
+        calculation: { method: 'net_formation:v1', parameters: { max_bracket_gap_hours: 2 } },
       },
-      selection: {
-        window: { kind: 'all' },
-        quality: ['good'],
-        missing_policy: 'no_result_with_reason',
-      },
-      calculation: { method: 'net_formation:v1', parameters: { max_bracket_gap_hours: 2 } },
     },
-  });
+  ]);
 });
 
 it('shows a missing outcome and its reason under the concentration field', async () => {
@@ -205,14 +164,14 @@ it.each([null, 'not_propagated_through_balance'] as const)(
 );
 
 it('shows a local spec error and sends no preview request', async () => {
-  const { user, post, preview } = await openEditor(valueResult());
+  const { user, previews, preview } = await openEditor(valueResult());
   await user.clear(screen.getByLabelText('Maximum bracket gap (hours)'));
   expect(preview.getByRole('alert')).toHaveTextContent(
     'Maximum bracket gap: enter a finite number of hours.'
   );
   expect(previewButton()).toBeDisabled();
   await user.click(previewButton());
-  expect(post).not.toHaveBeenCalled();
+  expect(previews()).toEqual([]);
 });
 
 it('shows an invalid role outcome under Delivered', async () => {

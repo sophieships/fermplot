@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { makeQueryClient } from '@/lib/query-client';
 import { DesignAnalysisPlanPanel } from '../components/design-analysis-plan-panel';
@@ -13,8 +13,6 @@ import {
   setupRequests,
 } from './analysis-plan-fixtures';
 import { factor } from './experiment-design-fixtures';
-
-afterEach(() => vi.unstubAllGlobals());
 
 it('shows the suggested quadratic and numeric coding and lets the scientist replace both', async () => {
   const factorId = 'dddddddd-1111-4222-8333-444444444444';
@@ -66,7 +64,7 @@ it('shows the suggested quadratic and numeric coding and lets the scientist repl
   await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document,
     change_reason: 'protocol_update',
   });
@@ -84,7 +82,7 @@ it('shows the suggested quadratic and numeric coding and lets the scientist repl
   await user.click(reopened.getByRole('radio', { name: 'Cleanup' }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+  expect(writes()[1].body).toEqual({
     document: { schema_version: 1 },
     change_reason: 'cleanup',
   });
@@ -139,7 +137,7 @@ it('adds a ratio target to the selected response and removes it in the next revi
   await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: {
       schema_version: 1,
       equivalence_targets: [
@@ -162,7 +160,7 @@ it('adds a ratio target to the selected response and removes it in the next revi
   await user.click(reopened.getByRole('radio', { name: 'Cleanup' }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+  expect(writes()[1].body).toEqual({
     document: { schema_version: 1 },
     change_reason: 'cleanup',
   });
@@ -222,7 +220,7 @@ it('sets a one-sided response limit and removes it in the next revision', async 
     await screen.findByText('Response limits: Not set → Titer (Upper 5.25 g/L)')
   ).toBeVisible();
   expect(screen.getByText('Titer · Upper 5.25 g/L')).toBeVisible();
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1, response_limits: [{ response_id: 'titer', upper: 5.25 }] },
     change_reason: 'protocol_update',
   });
@@ -232,7 +230,7 @@ it('sets a one-sided response limit and removes it in the next revision', async 
   await user.click(screen.getByRole('radio', { name: 'Cleanup' }));
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+  expect(writes()[1].body).toEqual({
     document: { schema_version: 1 },
     change_reason: 'cleanup',
   });
@@ -284,7 +282,7 @@ it('labels retired responses in both editors and lets their declarations be remo
   await user.click(dialog.getByRole('radio', { name: 'Cleanup' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { schema_version: 1 },
     change_reason: 'cleanup',
   });
@@ -327,7 +325,7 @@ it('authors factor strata and reads the labels stored on planned units', async (
   await user.click(dialog.getByRole('radio', { name: 'Protocol update' }));
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: {
       schema_version: 1,
       factor_strata: [{ factor_id: factor.id, stratum: 'whole_plot' }],
@@ -393,7 +391,7 @@ it('saves one pair with a subset and keeps the selection through an unrelated ed
   expect(
     screen.getByText('Selected interaction: No selected pair → Dose × Temperature')
   ).toBeVisible();
-  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+  expect(writes()[0].body).toEqual({
     document: { ...document, model_factor_ids: [factor.id, dose] },
     reason: 'Check dose by temperature',
     change_reason: 'protocol_update',
@@ -406,7 +404,7 @@ it('saves one pair with a subset and keeps the selection through an unrelated ed
   await user.click(reopened.getByRole('radio', { name: 'Correction' }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(JSON.parse(String(writes()[1]?.body))).toEqual({
+  expect(writes()[1].body).toEqual({
     document: { ...document, primary_question: 'best_condition' },
     change_reason: 'correction',
   });

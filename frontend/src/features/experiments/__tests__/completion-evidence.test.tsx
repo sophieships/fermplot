@@ -1,39 +1,21 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import type {
   CompletionScalarPin,
   CompletionSnapshotDetail,
 } from '@/lib/api/endpoints/experiment-actions';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { APIError } from '@/lib/api/errors';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
+import { ExperimentActivity } from '../components/experiment-activity';
 import { ExperimentCompletions } from '../components/experiment-completions';
+import { recordDownloads } from './api-fixtures';
 import { ids, run, study } from './study-results-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/experiment-actions',
-  () =>
-    ({
-      experimentActionsAPI: {
-        snapshots: vi.fn(),
-        snapshot: vi.fn(),
-        export: vi.fn(),
-        exportCsv: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
-);
-vi.mock(
-  '@/lib/api/endpoints/study-results',
-  () =>
-    ({
-      studyResultsAPI: { exportMatrix: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
-);
-
+const SNAPSHOT = '/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}';
+const EXPORT = '/api/experiments/{experiment_id}/export';
 const snapshotId = ids.experiment;
 
 const context: CompletionSnapshotDetail['context'] = {
@@ -116,9 +98,12 @@ async function open() {
   return user;
 }
 
+let api: ApiFetchStub;
+const serve = (read: CompletionSnapshotDetail) => api.on('get', SNAPSHOT, () => jsonResponse(read));
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(experimentActionsAPI.snapshots).mockResolvedValue({
+  api = stubApiFetch();
+  api.on('get', '/api/experiments/{experiment_id}/completion-snapshots', {
     snapshots: [
       {
         id: snapshotId,
@@ -139,12 +124,12 @@ beforeEach(() => {
     limit: 20,
     offset: 0,
   });
-  vi.mocked(experimentActionsAPI.snapshot).mockResolvedValue(prepared());
+  serve(prepared());
 });
 
 describe('Frozen completion evidence', () => {
   it('states that responses were unavailable instead of showing an empty matrix', async () => {
-    vi.mocked(experimentActionsAPI.snapshot).mockResolvedValue(unavailable);
+    serve(unavailable);
     await open();
     expect(
       await screen.findByText(/This milestone froze no response matrix and no scalar evidence/)
@@ -170,22 +155,21 @@ describe('Frozen completion evidence', () => {
   });
 
   it('names the pinned execution identities and pages them at the server page size', async () => {
-    vi.mocked(experimentActionsAPI.snapshot).mockResolvedValue(prepared([pin()], 60));
+    serve(prepared([pin()], 60));
     const user = await open();
     const pins = await screen.findByRole('table', {
       name: 'Scalar executions pinned at completion',
     });
     expect(within(pins).getByRole('row', { name: /Run A/ })).toHaveTextContent(ids.analysisRun);
     expect(within(pins).getByRole('row', { name: /Run A/ })).toHaveTextContent('Peak titer');
-    expect(vi.mocked(experimentActionsAPI.snapshot).mock.calls[0][2]).toBe(0);
+    const pinOffset = () => api.lastRequest('get', SNAPSHOT).query.get('pin_offset');
+    expect(pinOffset()).toBe('0');
     await user.click(screen.getByRole('button', { name: 'Next pins' }));
-    await waitFor(() =>
-      expect(vi.mocked(experimentActionsAPI.snapshot).mock.calls.at(-1)![2]).toBe(50)
-    );
+    await waitFor(() => expect(pinOffset()).toBe('50'));
   });
 
   it('says nothing was pinned when the frozen matrix published no execution', async () => {
-    vi.mocked(experimentActionsAPI.snapshot).mockResolvedValue(prepared([]));
+    serve(prepared([]));
     await open();
     expect(
       await screen.findByText('No response result had a published execution to pin at completion.')
@@ -194,27 +178,25 @@ describe('Frozen completion evidence', () => {
   });
 
   it('exports this milestone rather than the current matrix', async () => {
-    vi.mocked(studyResultsAPI.exportMatrix).mockResolvedValue({
-      blob: new Blob(['run,value\n'], { type: 'text/csv' }),
-      filename: 'completion.csv',
-    });
+    const { names } = recordDownloads();
+    api.on('get', EXPORT, () => new Response('{}'));
     const user = await open();
     await user.selectOptions(await screen.findByLabelText('Frozen matrix export format'), 'json');
     await user.click(
       screen.getByRole('button', { name: 'Export the matrix frozen at completion' })
     );
     await screen.findByText('Downloaded the matrix frozen at completion.');
-    expect(vi.mocked(studyResultsAPI.exportMatrix).mock.calls[0][1]).toEqual({
+    expect(names).toHaveLength(1);
+    expect(Object.fromEntries(api.lastRequest('get', EXPORT).query)).toEqual({
+      representation: 'matrix',
       completion_snapshot_id: snapshotId,
       format: 'json',
     });
   });
 
   it('reads a version 1 export refusal verbatim as an expected outcome', async () => {
-    vi.mocked(experimentActionsAPI.snapshot).mockResolvedValue(unavailable);
-    vi.mocked(studyResultsAPI.exportMatrix).mockRejectedValue(
-      new APIError(409, 'Conflict', { detail: { code: 'completion_responses_unavailable' } })
-    );
+    serve(unavailable);
+    api.on('get', EXPORT, refusal(409, { code: 'completion_responses_unavailable' }));
     const user = await open();
     expect(await screen.findByText(/so this export is refused/)).toBeInTheDocument();
     await user.click(
@@ -226,4 +208,85 @@ describe('Frozen completion evidence', () => {
       )
     ).toBeInTheDocument();
   });
+});
+
+it('labels recorded design and assignment fields in words', async () => {
+  stubApiFetch().on('get', '/api/experiments/{experiment_id}/activity', {
+    changes: [
+      {
+        id: '11111111-2222-4333-8444-555555555555',
+        sequence: '1',
+        operation: 'experiment.units.edit',
+        actor: 'Ana',
+        actor_principal_id: null,
+        reason: null,
+        request_id: null,
+        receipt_id: null,
+        delegated_credential_name: null,
+        record_revision: '1',
+        context_revision: '1',
+        changed_fields: ['units', 'bindings'],
+        before: {
+          units: { 'unit-key': { name: 'Unit 1', ph_setpoint: 6.8, unit_id: 'old-unit' } },
+          bindings: {},
+        },
+        after: {
+          units: { 'unit-key': { name: 'Unit 1', ph_setpoint: 7.1, unit_id: 'new-unit' } },
+          bindings: { 'run-1': { experiment_id: 'experiment-1' } },
+        },
+        digest: 'd'.repeat(64),
+        created_at: '2026-08-03T09:00:00Z',
+      },
+    ],
+    total: 1,
+    limit: 20,
+    offset: 0,
+  });
+  await renderWithProviders(<ExperimentActivity experimentId="experiment-1" />);
+
+  expect(await screen.findByText(/^pH setpoint:/)).toBeInTheDocument();
+  expect(screen.getByText(/^Unit ID: old-unit/)).toBeInTheDocument();
+  expect(screen.getByText(/^Experiment ID: Not set/)).toBeInTheDocument();
+});
+
+it('marks the change a delegated credential made with its name', async () => {
+  const change = {
+    sequence: '1',
+    actor: 'Ana',
+    actor_principal_id: null,
+    reason: null,
+    request_id: null,
+    receipt_id: null,
+    record_revision: '1',
+    context_revision: '1',
+    changed_fields: ['name'],
+    before: { name: 'Feed screen' },
+    after: { name: 'Reviewed screen' },
+    digest: 'd'.repeat(64),
+    created_at: '2026-08-03T09:00:00Z',
+  };
+  stubApiFetch().on('get', '/api/experiments/{experiment_id}/activity', {
+    changes: [
+      {
+        ...change,
+        id: '11111111-2222-4333-8444-555555555551',
+        operation: 'experiment.update',
+        delegated_credential_name: null,
+      },
+      {
+        ...change,
+        id: '11111111-2222-4333-8444-555555555552',
+        operation: 'experiment.create',
+        delegated_credential_name: 'planning agent',
+      },
+    ],
+    total: 2,
+    limit: 20,
+    offset: 0,
+  });
+  await renderWithProviders(<ExperimentActivity experimentId="experiment-1" />);
+
+  const [reviewed, drafted] = await screen.findAllByRole('listitem');
+  expect(within(drafted).getByText('Agent credential: planning agent')).toBeInTheDocument();
+  expect(within(reviewed).queryByText(/Agent credential/)).not.toBeInTheDocument();
 });

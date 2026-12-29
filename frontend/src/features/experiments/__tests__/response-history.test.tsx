@@ -1,32 +1,40 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import { responseAuthoring } from '@/__tests__/fixtures/response';
+import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { ResponseHistory } from '../components/response-history';
 import { ReviewRuns } from '../components/review-runs';
 import { balanceResult, historyEntry, ids } from './study-results-fixtures';
 
-vi.mock('@/lib/api/endpoints/analysis-choices', () => ({
-  analysisChoicesAPI: { list: vi.fn() },
-}));
-vi.mock(
-  '@/lib/api/endpoints/experiment-responses',
-  () =>
-    ({
-      experimentResponsesAPI: { history: vi.fn(), diff: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
-);
+const HISTORY = '/api/experiments/{experiment_id}/responses/{response_id}/history';
+const DIFF = '/api/experiments/{experiment_id}/responses/{response_id}/diff';
+const scope = { experiment_id: ids.experiment, response_id: ids.response, run_id: ids.run };
+let api: ApiFetchStub;
+
+/** The [before, after] executions of each comparison the page asked for. */
+const comparisons = () =>
+  api
+    .requestsTo('get', DIFF)
+    .map(({ query }) => [query.get('from_execution_id'), query.get('to_execution_id')]);
+
+beforeEach(() => {
+  api = stubApiFetch();
+  api.on('get', '/api/analysis-choices', () =>
+    jsonResponse({
+      choices: {},
+      facts: {},
+      labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
+    })
+  );
+});
 
 async function renderHistory(entry: ResponseHistoryEntry) {
-  vi.mocked(experimentResponsesAPI.history).mockResolvedValue({
-    experiment_id: ids.experiment,
-    response_id: ids.response,
-    run_id: ids.run,
+  api.on('get', HISTORY, {
+    ...scope,
     entries: [entry],
     total: 1,
     limit: 20,
@@ -51,10 +59,6 @@ async function executionLabelFor(overrides: Partial<ReturnType<typeof historyEnt
   return (await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' })).textContent;
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
 async function openReviewedHistory(replacements: number, originalId: string | null = null) {
   const user = userEvent.setup();
   const entries = Array.from({ length: replacements }, (_, i) =>
@@ -66,15 +70,17 @@ async function openReviewedHistory(replacements: number, originalId: string | nu
     entries.push(historyEntry({ analysis_run_id: 'intermediate' }));
     entries.push(historyEntry({ analysis_run_id: 'original' }));
   }
-  const scope = { experiment_id: ids.experiment, response_id: ids.response, run_id: ids.run };
-  vi.mocked(experimentResponsesAPI.history).mockImplementation(async (_, __, ___, offset) => ({
-    ...scope,
-    entries: entries.slice(offset, offset + 20),
-    total: entries.length,
-    limit: 20,
-    offset,
-  }));
-  vi.mocked(experimentResponsesAPI.diff).mockResolvedValue({
+  api.on('get', HISTORY, ({ query }) => {
+    const offset = Number(query.get('offset') ?? 0);
+    return {
+      ...scope,
+      entries: entries.slice(offset, offset + 20),
+      total: entries.length,
+      limit: 20,
+      offset,
+    };
+  });
+  api.on('get', DIFF, {
     ...scope,
     before: reviewed,
     after: entries[0],
@@ -134,16 +140,13 @@ it('compares the original with the reviewed execution even after a later rerun',
   expect(before).toHaveValue('original');
   expect(before).toHaveDisplayValue(/Original/);
   expect(screen.getByLabelText('After execution')).toHaveDisplayValue(/Reviewed/);
-  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls[0].slice(3, 5)).toEqual([
-    'original',
-    ids.analysisRun,
-  ]);
+  expect(comparisons()[0]).toEqual(['original', ids.analysisRun]);
 });
 
 it('pins the reviewed execution until history returns the original on another page', async () => {
   const { user } = await openReviewedHistory(18, 'original');
   await screen.findByText('Original execution original is not on this page.');
-  expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  expect(comparisons()).toEqual([]);
   await user.click(screen.getByRole('button', { name: 'Older executions' }));
   expect(await screen.findByLabelText('Before execution')).toHaveValue('original');
   expect(screen.getByLabelText('After execution')).toHaveValue(ids.analysisRun);
@@ -152,13 +155,11 @@ it('pins the reviewed execution until history returns the original on another pa
 it('lets the reviewer choose a known execution when the draft ID is outside this run', async () => {
   const { user } = await openReviewedHistory(0, 'foreign');
   await screen.findByText('Original execution foreign is unavailable for this run.');
-  expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  expect(comparisons()).toEqual([]);
   const before = screen.getByLabelText('Before execution');
   expect(before).toHaveValue('');
   await user.selectOptions(before, 'intermediate');
-  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls.map((call) => call.slice(3, 5))).toEqual(
-    [['intermediate', ids.analysisRun]]
-  );
+  await waitFor(() => expect(comparisons()).toEqual([['intermediate', ids.analysisRun]]));
 });
 
 it('compares the reviewed execution with the latest of two equal-valued replacements', async () => {
@@ -166,10 +167,7 @@ it('compares the reviewed execution with the latest of two equal-valued replacem
   const before = await screen.findByLabelText('Before execution');
   expect(before).toHaveValue(ids.analysisRun);
   expect(before).toHaveDisplayValue(/Reviewed/);
-  expect(vi.mocked(experimentResponsesAPI.diff).mock.calls[0].slice(3, 5)).toEqual([
-    ids.analysisRun,
-    'replacement-0',
-  ]);
+  expect(comparisons()[0]).toEqual([ids.analysisRun, 'replacement-0']);
   expect(screen.getByLabelText('After execution')).toHaveValue('replacement-0');
   expect(screen.getByText(`Execution ${ids.analysisRun}`).closest('li')).toHaveTextContent(
     'Reviewed'
@@ -179,7 +177,7 @@ it('compares the reviewed execution with the latest of two equal-valued replacem
 it('waits for the reviewed execution on an older page before comparing', async () => {
   const { user, entries } = await openReviewedHistory(40);
   await screen.findByText('1–20 of 41');
-  expect(experimentResponsesAPI.diff).not.toHaveBeenCalled();
+  expect(comparisons()).toEqual([]);
   expect(screen.getByText(/Reviewed execution .* is not on this page/)).toHaveTextContent(
     ids.analysisRun
   );
@@ -348,7 +346,7 @@ it('reads choice labels from the register and shows the retained author and leve
       non_default: true,
     },
   ];
-  vi.mocked(analysisChoicesAPI.list).mockResolvedValue({
+  api.on('get', '/api/analysis-choices', {
     choices: {
       response_window: {
         label: 'Response time window',

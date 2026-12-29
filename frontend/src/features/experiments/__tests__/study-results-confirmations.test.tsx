@@ -1,28 +1,33 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
+import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { jsonResponse } from '@/__tests__/json-response';
-import { renderWithProviders } from '@/__tests__/test-utils';
 import type { Confirmation } from '@/lib/api/endpoints/experiment-confirmations';
 import type { EffectsPrediction } from '@/lib/api/endpoints/study-results';
 import StudyEffectsPanel from '../components/study-effects-panel';
+import {
+  command,
+  connectionLost,
+  refreshCapabilities,
+  renderStudy,
+  serveCapabilities,
+  studyEtag,
+  versioned,
+} from './api-fixtures';
 import { experiment, ids } from './study-results-fixtures';
-
-const access = vi.hoisted(() => ({ role: 'scientist', canWrite: true }));
-const signedInAs = () => ({ role: access.role });
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: (name: string) => name === 'experiments.design.write' && access.canWrite,
-    retains: () => false,
-  }),
-}));
 
 const [response] = effectsPayload.responses;
 const { Temperature, IPTG } = effectsPayload.factor_ids;
-const etag = `"experiment:${experiment.id}:7"`;
-const path = `/api/experiments/${experiment.id}/effects`;
+const etag = studyEtag('7');
+const CONFIRMATIONS = '/api/experiments/{experiment_id}/effects/confirmations';
+let api: ApiFetchStub;
+const writes = () => api.requestsTo('post', CONFIRMATIONS).map(command);
+const lock = () => serveCapabilities(api, () => false);
+const unlock = () =>
+  serveCapabilities(api, (operation) => operation === 'experiments.design.write');
 const setting = '30.000000000000000001';
 const result = {
   response_id: response.response_id,
@@ -112,13 +117,11 @@ function serve({
   effects = structuredClone(effectsPayload),
   prediction = result,
   tag = etag,
-  posts = vi.fn<() => Response>(),
   saved = [entry('8')],
 }: {
   effects?: typeof effectsPayload;
   prediction?: EffectsPrediction;
   tag?: string;
-  posts?: () => Response;
   saved?: Confirmation[];
 } = {}) {
   const fit = effects.responses[0]?.fit;
@@ -137,69 +140,50 @@ function serve({
   effects.responses.forEach((row) => {
     row.choices = [];
   });
-  const writes: RequestInit[] = [];
-  const versioned = (data: unknown) => jsonResponse(data, { headers: { etag } });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input, init) => {
-      const url = new URL(String(input), window.location.origin);
-      if (url.pathname === path) return versioned(effects);
-      if (url.pathname === path + '/prediction')
-        return jsonResponse(prediction, { headers: { etag: tag } });
-      if (url.pathname === path + '/confirmations') {
-        if (init?.method === 'POST') {
-          writes.push(init);
-          return posts();
-        }
-        const offset = Number(url.searchParams.get('offset'));
-        const limit = Number(url.searchParams.get('limit'));
-        return versioned({
-          offset,
-          limit,
-          total: saved.length,
-          confirmations: saved.slice(offset, offset + limit),
-        });
-      }
-      if (url.pathname === `/api/experiments/${experiment.id}/design-units`) {
-        return versioned({
-          units: url.searchParams.getAll('unit_ids').map((id, index) => ({
-            id,
-            position: 25 + index,
-            label: 'Trial A',
-          })),
-        });
-      }
-      throw new Error('Unexpected request ' + url.pathname);
-    })
+  api = stubApiFetch();
+  unlock();
+  api.on('get', '/api/experiments/{experiment_id}/effects', () => versioned(effects, '7'));
+  api.on('get', '/api/experiments/{experiment_id}/effects/prediction', () =>
+    jsonResponse(prediction, { headers: { etag: tag } })
   );
-  return writes;
+  api.on('get', CONFIRMATIONS, ({ query }) => {
+    const offset = Number(query.get('offset'));
+    const limit = Number(query.get('limit'));
+    return versioned(
+      { offset, limit, total: saved.length, confirmations: saved.slice(offset, offset + limit) },
+      '7'
+    );
+  });
+  api.on('get', '/api/experiments/{experiment_id}/design-units', ({ query }) =>
+    versioned(
+      {
+        units: query
+          .getAll('unit_ids')
+          .map((id, index) => ({ id, position: 25 + index, label: 'Trial A' })),
+      },
+      '7'
+    )
+  );
 }
 
-beforeEach(() => {
-  access.role = 'scientist';
-  access.canWrite = true;
-});
-afterEach(() => vi.unstubAllGlobals());
-
-async function predict(editable = true) {
+async function predict(editable = true, role: 'scientist' | 'viewer' = 'scientist') {
   const user = userEvent.setup();
-  const { rerender } = await renderWithProviders(
-    <StudyEffectsPanel experiment={{ ...experiment, editable }} />,
-    { auth: signedInAs }
-  );
+  const view = await renderStudy(<StudyEffectsPanel experiment={{ ...experiment, editable }} />, {
+    auth: { role },
+  });
   const form = within(await screen.findByRole('region', { name: 'Predict at a setting' }));
   await user.selectOptions(form.getByLabelText('Block'), 'B1');
   await user.click(form.getByRole('button', { name: 'Predict' }));
   await form.findByText('Hidden extrapolation.');
-  return { user, rerender };
+  return { user, ...view };
 }
 
 async function review() {
-  const { user, rerender } = await predict();
+  const { user, ...view } = await predict();
   await user.click(screen.getByRole('button', { name: 'Review confirmation run' }));
   await user.type(screen.getByLabelText('Unit position'), '25');
   await user.type(screen.getByLabelText('Unit label (optional)'), 'Trial A');
-  return { user, rerender };
+  return { user, ...view };
 }
 
 const averaged: EffectsPrediction = {
@@ -226,7 +210,7 @@ it('keeps the saved unit beside the verdict and leaves older units unknown', asy
     ],
   });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />);
   await user.click(await screen.findByRole('button', { name: 'Saved predictions' }));
   const dialog = within(await screen.findByRole('dialog'));
   expect(
@@ -241,15 +225,15 @@ it('keeps the saved unit beside the verdict and leaves older units unknown', asy
 
 it('reviews a single named block and retries the exact locked setting after a lost reply', async () => {
   const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);
-  const posts = vi
-    .fn<() => Response>()
-    .mockImplementationOnce(() => {
-      throw new TypeError('Disconnected');
-    })
-    .mockImplementationOnce(() =>
+  serve({ tag: `W/"experiment:${experiment.id}:8"`, saved: [entry('9')] });
+  api.on(
+    'post',
+    CONFIRMATIONS,
+    inTurn(
+      connectionLost,
       jsonResponse({ ...receipt, result: { ...receipt.result, record_revision: '9' } })
-    );
-  const writes = serve({ posts, tag: `W/"experiment:${experiment.id}:8"`, saved: [entry('9')] });
+    )
+  );
   const { user } = await review();
   const dialog = screen.getByRole('dialog');
   expect(dialog).toHaveTextContent('30.000000000000000001 °C');
@@ -258,7 +242,7 @@ it('reviews a single named block and retries the exact locked setting after a lo
   expect(dialog).toHaveTextContent('95% prediction interval for one run · 5.1 to 8.6 g/L');
   expect(dialog).toHaveTextContent('Model · Two-factor interactions v8 · Plan revision 2');
   expect(dialog).toHaveTextContent('Hidden extrapolation.');
-  expect(writes).toHaveLength(0);
+  expect(writes()).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   await screen.findByText(/result could not be confirmed/);
   expect(screen.getByLabelText('Unit position')).toBeDisabled();
@@ -267,9 +251,9 @@ it('reviews a single named block and retries the exact locked setting after a lo
   await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
   expect(await screen.findByText('Awaiting result')).toBeVisible();
   expect(screen.getByText('No run assigned')).toBeVisible();
-  expect(writes).toHaveLength(2);
-  const [first, second] = writes;
-  expect(JSON.parse(String(first.body))).toEqual({
+  expect(writes()).toHaveLength(2);
+  const [first, second] = writes();
+  expect(first.body).toEqual({
     response_id: response.response_id,
     setting: [`${Temperature}:30.000000000000000001`, `${IPTG}:0.1`],
     block: 'B1',
@@ -277,45 +261,36 @@ it('reviews a single named block and retries the exact locked setting after a lo
     position: 25,
     label: 'Trial A',
   });
-  const headers = new Headers(first.headers);
-  expect(headers.get('If-Match')).toBe(`"experiment:${experiment.id}:8"`);
-  expect(headers.get('Idempotency-Key')).toBeTruthy();
-  expect(new Headers(second.headers).get('Idempotency-Key')).toBe(headers.get('Idempotency-Key'));
-  expect(second.body).toBe(first.body);
+  expect(first.revision).toBe(studyEtag('8'));
+  expect(first.key).toBeTruthy();
+  expect(second).toEqual(first);
 });
 
 it('keeps the same retry key across temporary loss of write access and closing history', async () => {
   const receipt = commandReceipt('experiment.confirmation.commit', 'experiment', experiment.id);
-  const posts = vi
-    .fn<() => Response>()
-    .mockImplementationOnce(() => jsonResponse({}, { status: 502 }))
-    .mockImplementationOnce(() => jsonResponse(receipt));
-  const writes = serve({ posts });
-  const { user, rerender } = await review();
+  serve();
+  api.on('post', CONFIRMATIONS, inTurn(jsonResponse({}, { status: 502 }), jsonResponse(receipt)));
+  const { user, queryClient } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   await screen.findByRole('button', { name: 'Retry saved request' });
-  access.canWrite = false;
-  rerender(<StudyEffectsPanel experiment={experiment} />);
+  lock();
+  await refreshCapabilities(queryClient);
   await screen.findByText('Awaiting result');
   await user.keyboard('{Escape}');
-  expect(writes).toHaveLength(1);
-  access.canWrite = true;
-  rerender(<StudyEffectsPanel experiment={experiment} />);
+  expect(writes()).toHaveLength(1);
+  unlock();
+  await refreshCapabilities(queryClient);
   await user.click(screen.getByRole('button', { name: 'Recover confirmation run' }));
   await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
-  await waitFor(() => expect(writes).toHaveLength(2));
-  expect(writes[1].body).toBe(writes[0].body);
-  const keys = writes.map((request) => new Headers(request.headers).get('Idempotency-Key'));
-  expect(keys[0]).toBeTruthy();
-  expect(keys[1]).toBe(keys[0]);
+  await waitFor(() => expect(writes()).toHaveLength(2));
+  const [first, second] = writes();
+  expect(first.key).toBeTruthy();
+  expect(second).toEqual(first);
 });
 
 it('opens history without another write if the save reply was lost before edits closed', async () => {
-  const writes = serve({
-    posts: () => {
-      throw new TypeError('Disconnected');
-    },
-  });
+  serve();
+  api.on('post', CONFIRMATIONS, connectionLost);
   const { user, rerender } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   await screen.findByRole('button', { name: 'Retry saved request' });
@@ -325,11 +300,11 @@ it('opens history without another write if the save reply was lost before edits 
   await user.keyboard('{Escape}');
   await user.click(await screen.findByRole('button', { name: 'Saved predictions' }));
   expect(await screen.findByText('Awaiting result')).toBeVisible();
-  expect(writes).toHaveLength(1);
+  expect(writes()).toHaveLength(1);
 });
 
 it('returns focus after canceling and drops the offer when a factor changes', async () => {
-  const writes = serve();
+  serve();
   const { user } = await review();
   await user.keyboard('{Escape}');
   await waitFor(() =>
@@ -337,19 +312,18 @@ it('returns focus after canceling and drops the offer when a factor changes', as
   );
   await user.selectOptions(screen.getByLabelText('IPTG'), '0.5');
   expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
-  expect(writes).toHaveLength(0);
+  expect(writes()).toHaveLength(0);
 });
 
 it.each(['viewer', 'no capability', 'read only', 'no review', 'missing tag'])(
   'does not offer a write with %s',
   async (reason) => {
-    access.role = reason === 'viewer' ? 'viewer' : 'scientist';
-    access.canWrite = reason !== 'no capability';
     serve({
       prediction: reason === 'no review' ? { ...result, confirmation: null } : result,
       tag: reason === 'missing tag' ? '' : etag,
     });
-    await predict(reason !== 'read only');
+    if (reason === 'no capability') lock();
+    await predict(reason !== 'read only', reason === 'viewer' ? 'viewer' : 'scientist');
     expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
   }
 );
@@ -383,16 +357,18 @@ it.each([
   [409, 'confirmation_unavailable'],
   [409, 'idempotency_key_mismatch'],
 ] as const)('discards the review after %s %s', async (status, code) => {
-  const writes = serve({ posts: () => jsonResponse({ detail: { code } }, { status }) });
+  serve();
+  api.on('post', CONFIRMATIONS, refusal(status, { code }));
   const { user } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   await user.click(await screen.findByRole('button', { name: 'Close and predict again' }));
   expect(screen.queryByRole('button', { name: 'Review confirmation run' })).toBeNull();
-  expect(writes).toHaveLength(1);
+  expect(writes()).toHaveLength(1);
 });
 
 it('withdraws the review and saved checks after access loss', async () => {
-  serve({ posts: () => jsonResponse({ detail: { code: 'not_found' } }, { status: 404 }) });
+  serve();
+  api.on('post', CONFIRMATIONS, refusal(404, { code: 'not_found' }));
   const { user } = await review();
   await user.click(screen.getByRole('button', { name: 'Create validation unit' }));
   expect(await screen.findByText(/check your current workspace access/)).toBeVisible();
@@ -418,7 +394,7 @@ it('keeps original predictions separate for the same setting when the current mo
     ],
   });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />);
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText(/Experiment revision 8/));
   const dialog = within(screen.getByRole('dialog'));
@@ -476,7 +452,7 @@ it.each([
       ],
     });
     const user = userEvent.setup();
-    await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
+    await renderStudy(<StudyEffectsPanel experiment={experiment} />);
     await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(
@@ -532,7 +508,7 @@ it('prints a saved estimate and observation in order with every bound beside the
       }),
     ],
   });
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />);
   await userEvent.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await userEvent.click(
     await screen.findByText('Current observation 10.00018 g/L · Inside original interval')
@@ -561,7 +537,7 @@ it('refreshes the current result and verdict while keeping the original predicti
   ];
   serve({ saved });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />);
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   await user.click(await screen.findByText('Current observation 7 g/L · Inside original interval'));
   const dialog = within(screen.getByRole('dialog'));
@@ -606,7 +582,6 @@ it('refreshes the current result and verdict while keeping the original predicti
 });
 
 it('pages through the saved checks as a viewer without an active response', async () => {
-  access.role = 'viewer';
   const effects = structuredClone(effectsPayload);
   effects.responses = [];
   serve({
@@ -623,7 +598,7 @@ it('pages through the saved checks as a viewer without an active response', asyn
     ],
   });
   const user = userEvent.setup();
-  await renderWithProviders(<StudyEffectsPanel experiment={experiment} />, { auth: signedInAs });
+  await renderStudy(<StudyEffectsPanel experiment={experiment} />, { auth: { role: 'viewer' } });
   await screen.findByText('No active response.');
   await user.click(screen.getByRole('button', { name: 'Saved predictions' }));
   expect(

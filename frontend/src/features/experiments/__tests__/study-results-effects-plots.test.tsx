@@ -4,17 +4,12 @@ import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { renderAt } from '@/__tests__/memory-router';
 import type { EffectsScreeningFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
 import { UNSTYLED_CHART_THEME as theme } from '@/lib/chart-theme';
 import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
-import { EffectsView } from '../components/results-effects';
 import { ScreeningResults } from '../components/results-effects-screening';
 import { type EffectsPlot, halfNormalPlot, interactionPlots } from '../lib/effects-plot-option';
-
-vi.mock('@/hooks/use-analysis-choices', () => ({
-  useAnalysisChoices: () => ({ data: undefined }),
-}));
+import { renderEffects } from './study-results-harness';
 
 vi.mock('@/components/charts/echart', () => ({
   EChart: ({ option }: { option: echarts.EChartsCoreOption }) => {
@@ -85,7 +80,7 @@ it('renders the retained exploratory fit with both plot margins and a marked eff
   const retained = EffectsEvidenceSchema.parse(response);
 
   const responses = [{ ...response, fit: retained.fit }, effectsPayload.responses[1]];
-  await renderAt('/', <EffectsView effects={{ responses }} />);
+  await renderEffects({ responses });
 
   expect(screen.getByText('Exploratory screening')).toBeVisible();
   expect(
@@ -118,7 +113,7 @@ it('draws every fitted unit on each factor axis, offsets ties, and marks the cen
   fit.design_points[3].center = true;
   fit.units[1].response = 4.1;
 
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
 
   for (const factor of ['Temperature', 'IPTG']) {
     const svg = await chart(`Raw responses by ${factor}`);
@@ -148,7 +143,7 @@ it('keeps all setting axes but only fitted cell labels in a retained subset', as
   });
   const retained = EffectsEvidenceSchema.parse(response);
   const responses = [{ ...response, fit: retained.fit }];
-  await renderAt('/', <EffectsView effects={{ responses }} />);
+  await renderEffects({ responses });
 
   expect(await chart('Raw responses by Lot')).toHaveTextContent('Alpha Beta');
   expect(await chart('Raw responses by IPTG')).toHaveTextContent('0.1 0.5');
@@ -175,7 +170,7 @@ it('draws a line per second-factor level with intervals and a hollow predicted p
   fit.interaction_means = [{ factors: ['Temperature', 'IPTG'], cells: fit.cells }];
   fit.cells = [];
 
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
 
   const interaction = await panel('Titer').findByRole('region', {
     name: 'Temperature × IPTG interaction',
@@ -190,7 +185,7 @@ it('draws a line per second-factor level with intervals and a hollow predicted p
 });
 
 it('draws one marginal mean with an interval per level of each factor', async () => {
-  await renderAt('/', <EffectsView effects={plottedResponses()} />);
+  await renderEffects(plottedResponses());
 
   for (const factor of ['Temperature', 'IPTG']) {
     const svg = await chart(`Main effect of ${factor}`);
@@ -217,7 +212,7 @@ it('shows a fitted dose curve and response surface from the retained prediction 
     estimates: [3, 5, 4, null, 6, 3],
   };
 
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
 
   const curve = await chart('Fitted dose curve');
   expect(curve).toHaveTextContent('Temperature (°C)');
@@ -235,7 +230,7 @@ it('marks isolated supported endpoints without drawing across an unsupported gap
     axes: [[30, 34, 37]],
     estimates: [3, null, 4],
   };
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   const curve = await chart('Fitted dose curve');
   expect(curve.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
   for (const line of curve.querySelectorAll('path[stroke="blue"]')) {
@@ -264,7 +259,7 @@ it('gives closely spaced settings and responses different axis labels', async ()
     axes: [grid(1013.05, 1013.45), grid(0, 1)],
     estimates: Array.from({ length: 625 }, (_, index) => 3 + index / 625),
   };
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
 
   const labels = (element: Element) =>
     Array.from(element.querySelectorAll('text'), (text) => text.textContent ?? '');
@@ -292,7 +287,7 @@ it('tells 25 settings within two parts in 10¹¹ apart and lists the plotted num
     axes: [settings, [0.1, 0.5]],
     estimates: Array.from({ length: 50 }, (_, index) => 10.0001 + index * 1e-6),
   };
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
 
   await chart('Fitted dose curve');
   await userEvent.click(panel('Titer').getByText('Plot data · Titer (g/L)'));
@@ -334,7 +329,7 @@ it('lists every setting of a grid that repeats coordinates', async () => {
     axes: [settings, settings.slice(0, 2)],
     estimates: Array.from({ length: 50 }, (_, index) => index),
   };
-  await renderAt('/', <EffectsView effects={effects} />);
+  await renderEffects(effects);
   await chart('Fitted response surface');
   await userEvent.click(panel('Titer').getByText(/^Plot data/));
   const table = within(panel('Titer').getByRole('table', { name: /^Heatmap of fitted Titer/ }));
@@ -472,7 +467,7 @@ it('prints log screening effects as their logs decided against both margins', as
 });
 
 it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {
-  await renderAt('/', <EffectsView effects={effectsPayload} />);
+  await renderEffects(effectsPayload);
 
   expect(screen.queryByRole('img')).toBeNull();
   await userEvent.click(panel('Titer').getByText('Plots'));

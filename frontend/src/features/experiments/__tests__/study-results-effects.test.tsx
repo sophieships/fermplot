@@ -1,73 +1,22 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub } from '@/__tests__/fetch-stub';
 import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import type { EffectsFit, StudyEffectsRead } from '@/lib/api/endpoints/study-results';
-import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { StudyResults } from '../components/study-results';
-import { experiment, ids, study } from './study-results-fixtures';
+import { ids } from './study-results-fixtures';
+import { openStudyResults, serveStudyResults } from './study-results-harness';
 
-vi.mock(
-  '@/lib/api/endpoints/study-results',
-  () =>
-    ({
-      studyResultsAPI: {
-        matrix: vi.fn(),
-        summary: vi.fn(),
-        effects: vi.fn(),
-        exportMatrix: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
-);
-vi.mock(
-  '@/lib/api/endpoints/analysis-choices',
-  () =>
-    ({
-      analysisChoicesAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis-choices')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-responses',
-  () =>
-    ({
-      experimentResponsesAPI: { list: vi.fn(), jobs: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-actions',
-  () =>
-    ({
-      experimentActionsAPI: { references: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-design',
-  () =>
-    ({
-      experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
-);
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: () => false,
-    retains: (capability: string) => capability === 'response_jobs.read',
-    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
-  }),
-}));
+const EFFECTS = '/api/experiments/{experiment_id}/effects';
+let api: ApiFetchStub;
 
 const read = () => structuredClone(effectsPayload);
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
-  vi.mocked(studyResultsAPI.effects).mockResolvedValue(read());
-  vi.mocked(analysisChoicesAPI.list).mockResolvedValue({
+  api = serveStudyResults();
+  api.on('get', EFFECTS, read());
+  api.on('get', '/api/analysis-choices', {
     choices: {
       effects_test_level_and_power: {
         label: 'Effects test level and power',
@@ -100,24 +49,11 @@ beforeEach(() => {
     labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
     response_authoring: responseAuthoring,
   });
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: { responses: [], total: 0, limit: 20, offset: 0 },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
-  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
-    data: { references: [], total: 0, limit: 20, offset: 0 },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
 });
 
 async function openEffects(effects?: StudyEffectsRead) {
-  if (effects) vi.mocked(studyResultsAPI.effects).mockResolvedValue(effects);
-  const user = userEvent.setup();
-  await renderWithProviders(<StudyResults experiment={experiment} active />, {
-    auth: { role: 'viewer' },
-  });
-  await screen.findByRole('row', { name: /Run A/ });
-  await user.click(screen.getByRole('tab', { name: 'Effects' }));
+  if (effects) api.on('get', EFFECTS, effects);
+  await openStudyResults('Effects', 'viewer');
   return screen.findByRole('region', { name: 'Effects of Titer' });
 }
 
@@ -145,7 +81,7 @@ describe('Study effects', () => {
     const logPanel = await selectResponse('Titer (log)');
     await user.click(within(logPanel).getByText('Choices'));
     expect(within(logPanel).getByText('Convention v1')).toBeVisible();
-    expect(analysisChoicesAPI.list).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', '/api/analysis-choices')).toHaveLength(1);
   });
 
   it('shows a refusal when the response has no analysis plan revision', async () => {
@@ -193,7 +129,7 @@ describe('Study effects', () => {
       'Effects',
       'Jobs',
     ]);
-    expect(studyResultsAPI.effects).toHaveBeenCalledWith(ids.experiment, expect.anything());
+    expect(api.lastRequest('get', EFFECTS).pathParams).toEqual({ experiment_id: ids.experiment });
   });
 
   it('reads a fitted response as terms, effects and residual without significance words', async () => {
