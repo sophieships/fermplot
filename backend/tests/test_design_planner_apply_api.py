@@ -334,7 +334,7 @@ def test_blank_validation_slot_and_frozen_prediction_survive_two_adoptions(study
         "/design-units",
         {"units": [{"position": 9, "sample_role": "treatment", "design_role": "validation"}]},
     )
-    refresh_effects_values(study, [10, 2, 2, 10, 10, 2, 2, 10])
+    refresh_effects_values(study, [10.1, 2.1, 1.9, 9.9, 9.9, 1.9, 2.1, 10.1])
     _, command, headers = _review(study, Dose="2", Feed="2")
     check = _commit(study, command, headers)
     request = _planner_request(client, experiment, capacity=20)

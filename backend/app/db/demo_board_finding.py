@@ -147,7 +147,7 @@ def _top_two_interval(
     top, second = best.pop(), other.pop()
     transform = log if log_scale else float
     for effect in fit["effects"]:
-        if effect["factor"] is None:
+        if effect["factor"] is None or effect["low"] is None or effect["high"] is None:
             continue
         pair = (effect["level"], effect["reference"])
         if pair == (top, second):

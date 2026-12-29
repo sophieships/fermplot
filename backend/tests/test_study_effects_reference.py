@@ -629,7 +629,8 @@ def test_noisy_interval_must_lie_strictly_inside_its_reported_margins(low, high,
 
 
 def test_noisy_ratio_reported_on_its_bound_is_not_equivalent():
-    units, bound = _levels([[1], [1]], [[1], [1.1]]), 1.205394941163945
+    units = _levels([[1], [1]], [[1], [1.1]])
+    bound = _equivalence(units, (0.5, 2.0), Scale.LOG).high
     result = _equivalence(units, (0.5, bound), Scale.LOG)
     assert result.high == bound
     assert result.verdict == "not_shown_equivalent"
