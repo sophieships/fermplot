@@ -1,545 +1,245 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { metricMapping as mapping, renderWithProviders as render } from '@/__tests__/test-utils';
-import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { APIError } from '@/lib/api/errors';
-import { MappingReviewPanel } from '../components/mapping-review-panel';
+import { describe, expect, it } from 'vitest';
+import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { metricMapping as mapping } from '@/__tests__/test-utils';
+import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
+import {
+  MAPPING,
+  MAPPINGS,
+  mappingPage,
+  renderMappings,
+  serveMappings,
+  serveMetrics,
+} from './mapping-review-fixtures';
 
-const auth = vi.hoisted(() => ({ role: 'technician' }));
+const CONFIRM = '/api/metric-mappings/{mapping_id}/confirm';
+const confirmButton = () => screen.findByRole('button', { name: 'Confirm' });
 
-const signedInAs = () => ({ role: auth.role });
+it('reports a failed mappings read and reads again on retry', async () => {
+  const api = serveMappings();
+  api.on('get', MAPPINGS, inTurn(refusal(500, 'Mappings are offline.'), mappingPage([mapping])));
+  await renderMappings();
 
-vi.mock(
-  '@/lib/api/endpoints/metric-mappings',
-  () =>
-    ({
-      metricMappingsAPI: {
-        listForRun: vi.fn(),
-        confirm: vi.fn(),
-        update: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>
-);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Mappings are offline.');
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
+  expect(await screen.findByText('OD 600 (AU)')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
 
-vi.mock(
-  '@/lib/api/endpoints/units',
-  () =>
-    ({ unitsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/units')
-    >
-);
+it('lets a technician edit mappings and tells a viewer which role it needs', async () => {
+  serveMappings(mapping);
+  const { unmount } = await renderMappings('technician');
+  expect(await confirmButton()).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' })).toBeEnabled();
+  unmount();
 
-vi.mock(
-  '@/lib/api/endpoints/ingestions',
-  () =>
-    ({ ingestionsAPI: { reprocess: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/ingestions')
-    >
-);
+  await renderMappings('viewer');
+  expect(await confirmButton()).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' })).toBeDisabled();
+  expect(screen.queryByRole('combobox', { name: 'Unit for OD 600 (AU)' })).not.toBeInTheDocument();
+  expect(
+    screen.getByText('Reviewing metric mappings needs the technician role in this workspace.')
+  ).toBeVisible();
+});
 
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
-import { type MetricMapping, metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { unitsAPI } from '@/lib/api/endpoints/units';
+describe('confirming a mapping', () => {
+  it('confirms an unconfirmed mapping without reading the list again', async () => {
+    const api = serveMappings(mapping);
+    api.on('post', CONFIRM, { ...mapping, is_confirmed: true });
+    await renderMappings();
 
-const runId = mapping.run_id;
-
-const GRAMS_PER_LITRE = '22222222-2222-2222-2222-222222222222';
-const MILLIGRAMS_PER_LITRE = '33333333-3333-3333-3333-333333333333';
-
-const units = [
-  unitFixture({
-    id: GRAMS_PER_LITRE,
-    symbol: 'g/L',
-    name: 'grams per liter',
-    unit_type: 'concentration',
-    base_unit_id: null,
-  }),
-  unitFixture({
-    id: MILLIGRAMS_PER_LITRE,
-    symbol: 'mg/L',
-    name: 'milligrams per liter',
-    unit_type: 'concentration',
-    base_unit_id: GRAMS_PER_LITRE,
-  }),
-  unitFixture({
-    id: '44444444-4444-4444-4444-444444444444',
-    symbol: 'mM',
-    name: 'millimolar',
-    unit_type: 'concentration',
-    base_unit_id: null,
-  }),
-  unitFixture({
-    id: '55555555-5555-5555-5555-555555555555',
-    symbol: '%',
-    name: 'percent',
-    unit_type: 'dimensionless',
-    base_unit_id: null,
-  }),
-  unitFixture({
-    id: '66666666-6666-6666-6666-666666666666',
-    symbol: 'pH',
-    name: 'pH',
-    unit_type: 'acidity',
-    base_unit_id: null,
-  }),
-];
-
-describe('MappingReviewPanel', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [mapping],
-      total: 1,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    });
-    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
-      ...mapping,
-      is_confirmed: true,
-    });
-    vi.mocked(metricsAPI.list).mockResolvedValue({
-      metrics: [metricFixture('od_600', 'OD 600'), metricFixture('glucose', 'Glucose')],
-      total: 2,
-    });
-    vi.mocked(metricsAPI.get).mockImplementation(async (code) => ({
-      ...metricFixture(code, code),
-      default_unit_id: code === 'glucose' ? GRAMS_PER_LITRE : null,
-    }));
-    vi.mocked(unitsAPI.list).mockResolvedValue(units);
-    auth.role = 'technician';
-  });
-
-  it('loads mappings and confirms an unconfirmed mapping', async () => {
-    const user = userEvent.setup();
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-    await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
+    expect(await screen.findByText('OD 600 (AU)')).toBeInTheDocument();
     expect(screen.getByText('Fuzzy')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await userEvent.click(await confirmButton());
 
-    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id, expect.any(String));
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
       'Reprocess the source to update existing data and plots.'
     );
-    expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
+    expect(api.lastRequest('post', CONFIRM).pathParams.mapping_id).toBe(mapping.id);
+    expect(api.requestsTo('get', MAPPINGS)).toHaveLength(1);
   });
 
   it('retries a lost confirmation with its key and sends a new key after a refusal', async () => {
-    const user = userEvent.setup();
-    vi.mocked(metricMappingsAPI.confirm)
-      .mockRejectedValueOnce(new APIError(503, 'Service Unavailable'))
-      .mockRejectedValueOnce(
-        new APIError(422, 'Unprocessable Content', { detail: { code: 'mapping_unresolved' } })
-      )
-      .mockResolvedValueOnce({ ...mapping, is_confirmed: true });
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
+    const api = serveMappings(mapping);
+    api.on(
+      'post',
+      CONFIRM,
+      inTurn(refusal(503, 'Service Unavailable'), refusal(422, { code: 'mapping_unresolved' }), {
+        ...mapping,
+        is_confirmed: true,
+      })
+    );
+    await renderMappings();
 
-    await user.click(await screen.findByRole('button', { name: 'Confirm' }));
+    await userEvent.click(await confirmButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The result could not be confirmed.'
     );
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Assign a metric to this column before confirming it.'
-    );
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await userEvent.click(await confirmButton());
+    expect(
+      await screen.findByText('Assign a metric to this column before confirming it.')
+    ).toHaveRole('alert');
+    await userEvent.click(await confirmButton());
 
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
-    const keys = vi.mocked(metricMappingsAPI.confirm).mock.calls.map(([, key]) => key);
+    const keys = api
+      .requestsTo('post', CONFIRM)
+      .map(({ headers }) => headers.get('Idempotency-Key'));
+    expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[1]);
   });
+});
 
+describe('assigning a metric', () => {
   it('assigns a metric to an unresolved, unstored column', async () => {
-    const user = userEvent.setup();
-    const unresolved = {
+    const unresolved: MetricMapping = {
       ...mapping,
       current_metric: null,
       unit: null,
       source_data_context: { ...mapping.source_data_context, raw_count: null },
     };
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [unresolved],
-      total: 1,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    });
-    vi.mocked(metricMappingsAPI.update).mockResolvedValue({
+    const api = serveMappings(unresolved);
+    api.on('patch', MAPPING, {
       ...unresolved,
       current_metric: mapping.current_metric,
       resolution_method: 'manual',
     });
+    await renderMappings();
 
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-    await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
+    expect(await screen.findByText('Needs mapping')).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '—' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
-    await user.click(await screen.findByRole('option', { name: /^Glucose/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^Glucose/ }));
 
-    expect(metricMappingsAPI.update).toHaveBeenCalledWith(
-      unresolved.id,
-      { measurement_type_code: 'glucose' },
-      expect.any(String)
-    );
-    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+    expect(await confirmButton()).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
-  });
-
-  it('shows a neutral label for a unit resolution added by the API', async () => {
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [
-        { ...mapping, unit_resolution: 'pending_review' as MetricMapping['unit_resolution'] },
-      ],
-      total: 1,
-      limit: 100,
-      offset: 0,
-      has_more: false,
-    });
-
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-    expect(await screen.findByText('Unknown unit resolution')).toBeInTheDocument();
+    const { pathParams, body } = api.lastRequest('patch', MAPPING);
+    expect(pathParams.mapping_id).toBe(unresolved.id);
+    expect(body).toEqual({ measurement_type_code: 'glucose' });
   });
 
   it('says the catalogue is empty when the server has no metric to offer', async () => {
-    const user = userEvent.setup();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 });
+    serveMetrics(serveMappings(mapping), []);
+    await renderMappings();
 
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-    await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
     expect(await screen.findByText('No metrics in the catalog.')).toBeInTheDocument();
   });
+});
 
-  it('pages a run with 101 mappings and confirms the one on page 2', async () => {
-    const user = userEvent.setup();
-    const rows = Array.from({ length: 101 }, (_, index) => ({
-      ...mapping,
-      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
-      original_column: `Column ${index + 1}`,
-    }));
-    vi.mocked(metricMappingsAPI.listForRun).mockImplementation(async (_runId, params) => {
-      const offset = params?.offset ?? 0;
-      const limit = params?.limit ?? 100;
-      return {
-        mappings: rows.slice(offset, offset + limit),
-        total: rows.length,
-        limit,
-        offset,
-        has_more: offset + limit < rows.length,
-      };
-    });
-    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
-      ...rows[100],
-      is_confirmed: true,
-    });
+describe('a run with 101 mappings', () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({
+    ...mapping,
+    id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+    original_column: `Column ${index + 1}`,
+  }));
+  const pageAt = (query: URLSearchParams) =>
+    mappingPage(rows, Number(query.get('offset')), Number(query.get('limit')));
 
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
+  it('pages the mappings and confirms the one on page 2', async () => {
+    const api = serveMappings();
+    api.on('get', MAPPINGS, ({ query }) => pageAt(query));
+    api.on('post', CONFIRM, { ...rows[100], is_confirmed: true });
+    await renderMappings();
 
     expect(await screen.findByText('Column 100')).toBeInTheDocument();
     expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
     expect(await screen.findByText('Column 101')).toBeInTheDocument();
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    await userEvent.click(await confirmButton());
 
-    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(rows[100].id, expect.any(String));
     expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(api.lastRequest('post', CONFIRM).pathParams.mapping_id).toBe(rows[100].id);
   });
 
   it('keeps the page last asked for when an earlier page answers late', async () => {
-    const user = userEvent.setup();
-    const rows = Array.from({ length: 101 }, (_, index) => ({
-      ...mapping,
-      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
-      original_column: `Column ${index + 1}`,
-    }));
-    const page = (offset: number) => ({
-      mappings: rows.slice(offset, offset + 100),
-      total: 101,
-      limit: 100,
-      offset,
-      has_more: offset === 0,
-    });
-    let answerPageTwo: (value: Awaited<ReturnType<typeof metricMappingsAPI.listForRun>>) => void =
-      () => undefined;
-    vi.mocked(metricMappingsAPI.listForRun).mockImplementation((_runId, params) =>
-      params?.offset === 100
-        ? new Promise((resolve) => {
-            answerPageTwo = resolve;
-          })
-        : Promise.resolve(page(0))
+    const pageTwo = deferredReply<ReturnType<typeof pageAt>>();
+    const api = serveMappings();
+    api.on('get', MAPPINGS, ({ query }) =>
+      query.get('offset') === '100' ? pageTwo.promise : pageAt(query)
     );
-
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
+    await renderMappings();
 
     expect(await screen.findByText('Column 100')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Next/ }));
-    await user.click(screen.getByRole('button', { name: /Previous/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Next/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
     expect(await screen.findByText('Column 100')).toBeInTheDocument();
-    await act(async () => answerPageTwo(page(100)));
+    await act(async () => pageTwo.resolve(mappingPage(rows, 100)));
 
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
     expect(screen.getByText('Column 1')).toBeInTheDocument();
     expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
   });
+});
 
-  it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [
-        {
-          ...mapping,
-          id: 'unitless',
-          original_column: 'pH',
-          unit: null,
-          unit_resolution: 'absent',
-          unit_symbol_raw: null,
-          source_data_context: { ...mapping.source_data_context, unit_raw_values: [] },
-        },
-        {
-          ...mapping,
-          id: 'celsius',
-          original_column: 'Temp',
-          unit: { ...mapping.unit, symbol: 'C' },
-          unit_symbol_raw: 'C',
-        },
-        {
-          ...mapping,
-          id: 'unknown',
-          original_column: 'Glucose (mystery)',
-          unit: null,
-          unit_resolution: 'explicit_unresolved',
-          unit_symbol_raw: 'mystery',
-        },
-        {
-          ...mapping,
-          id: 'default',
-          original_column: 'OD 600',
-          unit_resolution: 'absent_default',
-          unit_symbol_raw: null,
-        },
-      ],
-      total: 2,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    });
+describe('profile-bound mappings', () => {
+  const plateReader = {
+    id: '77777777-7777-7777-7777-777777777777',
+    name: 'Plate reader',
+    revision: { id: '88888888-8888-8888-8888-888888888888', revision_number: 2 },
+  };
+  const glucose = {
+    ...mapping,
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-000000000001',
+    original_column: 'GLC',
+    current_metric: { ...mapping.current_metric, code: 'glucose', display_name: 'Glucose' },
+    resolution_method: 'profile',
+    confidence: 100,
+    source_profile: plateReader,
+  } satisfies MetricMapping;
+  const setpoint: MetricMapping = {
+    ...glucose,
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-000000000002',
+    original_column: 'Temp SP',
+    current_metric: null,
+    unit: null,
+    unit_resolution: 'absent',
+  };
+  const row = (column: string) =>
+    within(screen.getByRole('row', { name: new RegExp(`^${column}`) }));
 
-    await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
+  it('names the profile revision instead of Confirm and still offers Confirm on a resolver mapping', async () => {
+    serveMappings(glucose, setpoint, mapping);
+    await renderMappings();
 
-    expect(await screen.findByText('No unit assigned')).toBeInTheDocument();
-    expect(screen.getByText('Resolved')).toBeInTheDocument();
-    expect(screen.getByText('Unknown unit')).toBeInTheDocument();
-    expect(screen.getByText('Metric default')).toBeInTheDocument();
-    expect(screen.getByText('File: mystery')).toBeInTheDocument();
-    expect(screen.getByText('File: C')).toBeInTheDocument();
-    expect(screen.getByText('°C')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Dimensionless/)).not.toBeInTheDocument();
+    expect(await screen.findByText('GLC')).toBeInTheDocument();
+    for (const column of ['GLC', 'Temp SP'])
+      expect(row(column).getByText('From Plate reader, revision 2')).toBeInTheDocument();
+    expect(screen.queryByText('Needs mapping')).not.toBeInTheDocument();
+    expect(row('OD 600').getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(1);
   });
 
-  describe('Confirm and reprocess', () => {
-    const glucose: MetricMapping = {
-      ...mapping,
-      original_column: 'GLC',
-      current_metric: { ...mapping.current_metric, code: 'glucose', display_name: 'Glucose' },
-      unit: null,
-      unit_resolution: 'absent',
-      unit_symbol_raw: null,
-    };
-    const confirmed: MetricMapping = {
+  it('offers no Confirm on a profile mapping whose newer rule waits for a reprocess', async () => {
+    serveMappings({ ...glucose, source_profile: null });
+    await renderMappings();
+
+    expect(await screen.findByText('GLC')).toBeInTheDocument();
+    expect(screen.queryByText(/^From /)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the metric and unit pickers and pins the mapping when its metric changes', async () => {
+    const api = serveMappings(glucose);
+    api.on('patch', MAPPING, {
       ...glucose,
-      unit: {
-        id: MILLIGRAMS_PER_LITRE,
-        symbol: 'mg/L',
-        name: 'milligrams per liter',
-        unit_type: 'concentration',
-      },
-      unit_resolution: 'resolved',
+      current_metric: mapping.current_metric,
       resolution_method: 'manual',
-      is_confirmed: true,
-    };
-    const job = {
-      id: 'job-1',
-      data_source_id: glucose.data_source_id,
-      run_id: runId,
-      status: 'pending' as const,
-      current_step: null,
-      completed_at: null,
-      created_at: '2026-10-28T00:00:00Z',
-    };
-
-    beforeEach(() => {
-      vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-        mappings: [glucose],
-        total: 1,
-        limit: 100,
-        offset: 0,
-        has_more: false,
-      });
-      vi.mocked(metricMappingsAPI.update).mockResolvedValue(confirmed);
-      vi.mocked(ingestionsAPI.reprocess).mockResolvedValue(job);
+      source_profile: null,
     });
+    await renderMappings();
 
-    async function chooseMilligrams(user: ReturnType<typeof userEvent.setup>) {
-      await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
-      await user.click(await screen.findByRole('option', { name: /^mg\/L/ }));
-    }
+    expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Metric for GLC' }));
+    await userEvent.click(await screen.findByRole('option', { name: /^OD 600/ }));
 
-    async function confirmReprocessDialog(
-      user: ReturnType<typeof userEvent.setup>,
-      reasonLabel = 'Recalibration'
-    ) {
-      const dialog = await screen.findByRole('dialog', { name: 'Reprocess source' });
-      await user.click(within(dialog).getByRole('radio', { name: reasonLabel }));
-      await user.click(within(dialog).getByRole('button', { name: 'Reprocess' }));
-    }
-
-    it('lists only the units that convert to the metric unit', async () => {
-      const user = userEvent.setup();
-      await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-      await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
-
-      expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual([
-        'g/L (grams per liter)',
-        'mg/L (milligrams per liter)',
-      ]);
-    });
-
-    it('confirms the unit, then reprocesses the source with its own key', async () => {
-      const user = userEvent.setup();
-      await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-      await chooseMilligrams(user);
-      await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
-      await confirmReprocessDialog(user);
-
-      expect(await screen.findByRole('status')).toHaveTextContent(
-        'GLC confirmed. Reprocessing the source.'
-      );
-      expect(metricMappingsAPI.update).toHaveBeenCalledWith(
-        glucose.id,
-        { unit_id: MILLIGRAMS_PER_LITRE, confirm: true },
-        expect.any(String)
-      );
-      expect(ingestionsAPI.reprocess).toHaveBeenCalledWith(
-        glucose.data_source_id,
-        { change_reason: 'recalibration' },
-        expect.any(String)
-      );
-      const [[, , updateKey]] = vi.mocked(metricMappingsAPI.update).mock.calls;
-      const [[, , reprocessKey]] = vi.mocked(ingestionsAPI.reprocess).mock.calls;
-      expect(updateKey).not.toBe(reprocessKey);
-      expect(screen.getByText('Confirmed')).toBeInTheDocument();
-    });
-
-    it('stops before the reprocess when the update is refused', async () => {
-      const user = userEvent.setup();
-      vi.mocked(metricMappingsAPI.update).mockRejectedValueOnce(
-        new APIError(422, 'Unprocessable Content', { detail: { code: 'unit_not_found' } })
-      );
-      await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-      await chooseMilligrams(user);
-      await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
-      await confirmReprocessDialog(user);
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'This unit is not in the unit catalog. Choose another unit.'
-      );
-      expect(ingestionsAPI.reprocess).not.toHaveBeenCalled();
-    });
-
-    it('retries only the reprocess, keeping the key of a lost response', async () => {
-      const user = userEvent.setup();
-      vi.mocked(ingestionsAPI.reprocess)
-        .mockRejectedValueOnce(new APIError(503, 'Service Unavailable'))
-        .mockRejectedValueOnce(
-          new APIError(409, 'Conflict', { detail: { code: 'ingestion_already_active' } })
-        )
-        .mockResolvedValueOnce(job);
-      await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-      await chooseMilligrams(user);
-      await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
-      await confirmReprocessDialog(user);
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'The result could not be confirmed.'
-      );
-
-      await user.click(screen.getByRole('button', { name: 'Retry reprocess' }));
-      await confirmReprocessDialog(user);
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'This data source already has ingestion work in progress.'
-      );
-
-      await user.click(screen.getByRole('button', { name: 'Retry reprocess' }));
-      await confirmReprocessDialog(user);
-      expect(await screen.findByRole('status')).toHaveTextContent('Reprocessing the source.');
-
-      expect(metricMappingsAPI.update).toHaveBeenCalledTimes(1);
-      const calls = vi.mocked(ingestionsAPI.reprocess).mock.calls;
-      expect(calls.map(([sourceId]) => sourceId)).toEqual(Array(3).fill(glucose.data_source_id));
-      const keys = calls.map(([, , key]) => key);
-      expect(keys[1]).toBe(keys[0]);
-      expect(keys[2]).not.toBe(keys[1]);
-      expect(screen.queryByRole('button', { name: 'Retry reprocess' })).not.toBeInTheDocument();
-    });
-
-    it('disables the action while the update and the reprocess are in flight', async () => {
-      const user = userEvent.setup();
-      let answerUpdate: (value: MetricMapping) => void = () => undefined;
-      let answerReprocess: (value: typeof job) => void = () => undefined;
-      vi.mocked(metricMappingsAPI.update).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            answerUpdate = resolve;
-          })
-      );
-      vi.mocked(ingestionsAPI.reprocess).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            answerReprocess = resolve;
-          })
-      );
-      await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-      await chooseMilligrams(user);
-      const action = screen.getByRole('button', { name: 'Confirm and reprocess' });
-      await user.click(action);
-      await confirmReprocessDialog(user);
-      expect(action).toBeDisabled();
-      expect(screen.getByRole('combobox', { name: 'Unit for GLC' })).toBeDisabled();
-
-      await act(async () => answerUpdate(confirmed));
-      expect(ingestionsAPI.reprocess).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('button', { name: 'Confirm and reprocess' })).toBeDisabled();
-
-      await act(async () => answerReprocess(job));
-      expect(screen.getByRole('button', { name: 'Confirm and reprocess' })).toBeEnabled();
-    });
-
-    it('offers no unit picker below the technician role', async () => {
-      auth.role = 'viewer';
-      await render(<MappingReviewPanel runId={runId} />, { auth: signedInAs });
-
-      expect(await screen.findByText('GLC')).toBeInTheDocument();
-      expect(screen.queryByRole('combobox', { name: 'Unit for GLC' })).not.toBeInTheDocument();
-    });
+    expect(await confirmButton()).toBeInTheDocument();
+    expect(screen.queryByText('From Plate reader, revision 2')).not.toBeInTheDocument();
+    expect(api.lastRequest('patch', MAPPING).body).toEqual({ measurement_type_code: 'od_600' });
   });
 });

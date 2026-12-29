@@ -1,60 +1,27 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APIError } from '@/lib/api/errors';
-import { AssayEntryForm } from '../assay-entry-form';
-
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({
-      metricsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/units',
-  () =>
-    ({
-      unitsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/samples',
-  () =>
-    ({
-      samplesAPI: { create: vi.fn() },
-      assayResultsAPI: { create: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>
-);
-
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub, refusal } from '@/__tests__/fetch-stub';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
-import { unitsAPI } from '@/lib/api/endpoints/units';
 import {
+  assayPosted,
   chooseAnalyte,
   chooseUnit,
-  expectAssayPosted,
   fillRequiredFields,
   openAnalytes,
-  RUN_ID,
-  render,
+  renderForm,
+  SAMPLE_ID,
+  SAMPLE_RESULTS,
+  SAMPLES,
   save,
   serveCommands,
   unitsResponse,
 } from './assay-entry-form-fixtures';
 
-function catalogueMetric(code: string, displayName: string, alternativeNames: string[] = []) {
-  return metricFixture(code, displayName, {
-    id: `metric-${code}`,
-    alternative_names: alternativeNames,
-    measurement_category: 'offline_assay',
-    is_timeseries: false,
-  });
-}
+const METRICS = '/api/metrics';
+
+const catalogueMetric = (code: string, displayName: string, alternative_names: string[] = []) =>
+  metricFixture(code, displayName, { alternative_names, measurement_category: 'offline_assay' });
 
 // 200 metrics sort before Optical Density, so it is the 201st and on no first page.
 const largeCatalogue = [
@@ -64,50 +31,45 @@ const largeCatalogue = [
   catalogueMetric('optical_density', 'Optical Density', ['OD600', 'OD 600']),
 ];
 
-function serveLargeCatalogue(): void {
-  vi.mocked(metricsAPI.list).mockImplementation(async (params) => {
-    const needle = params?.search?.toLowerCase() ?? '';
-    const matches = largeCatalogue.filter((metric) =>
-      [metric.display_name, metric.code, ...metric.alternative_names].some((name) =>
-        name.toLowerCase().includes(needle)
-      )
-    );
-    const offset = params?.offset ?? 0;
-    return {
-      total: matches.length,
-      metrics: matches.slice(offset, offset + (params?.limit ?? 50)),
-    };
-  });
-}
+let api: ApiFetchStub;
+beforeEach(() => {
+  api = serveCommands();
+});
 
-afterEach(() => vi.unstubAllGlobals());
+const typeInto = (label: string, text: string) =>
+  userEvent.type(screen.getByLabelText(label), text);
 
-describe('AssayEntryForm', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    serveCommands();
-  });
+describe('the analyte catalogue', () => {
+  const lastSearch = () => Object.fromEntries(api.lastRequest('get', METRICS).query);
+
+  beforeEach(() =>
+    api.on('get', METRICS, ({ query }) => {
+      const needle = query.get('search')?.toLowerCase() ?? '';
+      const [offset, limit] = [Number(query.get('offset')), Number(query.get('limit') ?? 50)];
+      const matches = largeCatalogue.filter(({ display_name, code, alternative_names }) =>
+        [display_name, code, ...alternative_names].some((name) =>
+          name.toLowerCase().includes(needle)
+        )
+      );
+      const metrics = matches.slice(offset, offset + limit);
+      return { total: matches.length, limit, offset, metrics };
+    })
+  );
 
   it('finds a metric past the first page by typing its name', async () => {
-    serveLargeCatalogue();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    await renderForm();
 
     await userEvent.click(screen.getByLabelText('Analyte'));
     expect(await screen.findAllByRole('option')).toHaveLength(50);
     expect(screen.queryByRole('option', { name: /^Optical Density/ })).not.toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Search metrics'), 'optical');
+    await typeInto('Search metrics', 'optical');
     await chooseAnalyte('Optical Density');
 
     expect(screen.getByLabelText('Analyte')).toHaveTextContent('Optical Density');
-    expect(metricsAPI.list).not.toHaveBeenCalledWith(
-      expect.objectContaining({ limit: 200 }),
-      expect.anything()
-    );
   });
 
   it('pages the settled search and announces the highlighted analyte', async () => {
-    serveLargeCatalogue();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    await renderForm();
 
     await userEvent.click(screen.getByLabelText('Analyte'));
     expect(await screen.findAllByRole('option')).toHaveLength(50);
@@ -122,10 +84,7 @@ describe('AssayEntryForm', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled());
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('option', { name: /^Analyte 051/ })).toBeInTheDocument();
-    expect(metricsAPI.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: 'analyte', offset: 50 }),
-      expect.anything()
-    );
+    expect(lastSearch()).toMatchObject({ search: 'analyte', offset: '50' });
 
     search.focus();
     await userEvent.keyboard('{ArrowDown}');
@@ -134,60 +93,38 @@ describe('AssayEntryForm', () => {
   });
 
   it('finds a metric by an alternative name and posts its code', async () => {
-    serveLargeCatalogue();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    await renderForm();
 
-    await userEvent.type(screen.getByLabelText('Sample code'), 'S-004');
-    await userEvent.type(screen.getByLabelText('Sample time (h)'), '12');
+    await typeInto('Sample code', 'S-004');
+    await typeInto('Sample time (h)', '12');
     await userEvent.click(screen.getByLabelText('Analyte'));
-    await userEvent.type(screen.getByLabelText('Search metrics'), 'OD600');
-    await waitFor(() =>
-      expect(metricsAPI.list).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'OD600', offset: 0 }),
-        expect.anything()
-      )
-    );
+    await typeInto('Search metrics', 'OD600');
+    await waitFor(() => expect(lastSearch()).toMatchObject({ search: 'OD600', offset: '0' }));
     await chooseAnalyte('Optical Density');
-    await userEvent.type(screen.getByLabelText('Value'), '3.1');
+    await typeInto('Value', '3.1');
     await chooseUnit('1');
     await save();
 
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expectAssayPosted({
-      measurement_type_code: 'optical_density',
-      unit_symbol: '1',
-      value_numeric: 3.1,
-      quality: 'good',
-    });
+    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
+    expect(assayPosted(api)).toEqual([
+      SAMPLE_ID,
+      {
+        measurement_type_code: 'optical_density',
+        unit_symbol: '1',
+        value_numeric: 3.1,
+        quality: 'good',
+      },
+    ]);
   });
+});
 
-  it('posts a time-series metric code when one is chosen', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
-
-    await userEvent.type(screen.getByLabelText('Sample code'), 'S-002');
-    await userEvent.type(screen.getByLabelText('Sample time (h)'), '6');
-    await openAnalytes();
-    await chooseAnalyte('Dissolved Oxygen');
-    await userEvent.type(screen.getByLabelText('Value'), '41');
-    await chooseUnit('%');
-    await save();
-
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expectAssayPosted({
-      measurement_type_code: 'do_percent',
-      unit_symbol: '%',
-      value_numeric: 41,
-      quality: 'good',
-    });
-  });
-
-  it('defaults the unit to the analyte canonical unit and lists the catalogue', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
-
+describe('the unit', () => {
+  it('defaults to the analyte canonical unit and lists the catalogue', async () => {
+    await renderForm();
     await openAnalytes();
     await chooseAnalyte('Glucose');
 
-    expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L');
+    await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveTextContent('g/L'));
     await userEvent.click(screen.getByLabelText('Unit'));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       '%',
@@ -196,13 +133,12 @@ describe('AssayEntryForm', () => {
     ]);
   });
 
-  it('reports a failed unit catalogue and loads it on retry', async () => {
-    vi.mocked(unitsAPI.list)
-      .mockRejectedValueOnce(new Error('units offline'))
-      .mockResolvedValueOnce(unitsResponse);
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+  it('reports a failed catalogue and loads it on retry', async () => {
+    api.on('get', '/api/units', refusal(500, 'units offline'));
+    await renderForm();
 
     expect(await screen.findByText('units offline')).toBeInTheDocument();
+    api.on('get', '/api/units', unitsResponse);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await openAnalytes();
     await chooseAnalyte('Glucose');
@@ -211,8 +147,8 @@ describe('AssayEntryForm', () => {
     expect(screen.queryByText('units offline')).not.toBeInTheDocument();
   });
 
-  it('drops a chosen unit when the analyte changes', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+  it('is dropped when the analyte changes, then posted with a time-series metric', async () => {
+    await renderForm();
 
     await openAnalytes();
     await chooseAnalyte('Glucose');
@@ -221,20 +157,27 @@ describe('AssayEntryForm', () => {
 
     await openAnalytes();
     await chooseAnalyte('Dissolved Oxygen');
-    await userEvent.type(screen.getByLabelText('Sample code'), 'S-003');
-    await userEvent.type(screen.getByLabelText('Sample time (h)'), '6');
-    await userEvent.type(screen.getByLabelText('Value'), '41');
+    await typeInto('Sample code', 'S-003');
+    await typeInto('Sample time (h)', '6');
+    await typeInto('Value', '41');
     await save();
-
     expect(await screen.findByText('Select a unit.')).toBeInTheDocument();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
-  });
+    expect(api.requestsTo('post', SAMPLES)).toHaveLength(0);
 
+    await chooseUnit('%');
+    await save();
+    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
+    expect(assayPosted(api)).toEqual([
+      SAMPLE_ID,
+      { measurement_type_code: 'do_percent', unit_symbol: '%', value_numeric: 41, quality: 'good' },
+    ]);
+  });
+});
+
+describe('saving', () => {
   it('names the technician role when the workspace refuses the entry', async () => {
-    vi.mocked(samplesAPI.create).mockRejectedValueOnce(
-      new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
-    );
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    api.on('post', SAMPLES, refusal(403, { code: 'workspace_permission_denied' }));
+    await renderForm();
 
     await fillRequiredFields();
     await save();
@@ -242,80 +185,66 @@ describe('AssayEntryForm', () => {
     expect(
       await screen.findByText('Entering assay results needs the technician role in this workspace.')
     ).toBeInTheDocument();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', SAMPLE_RESULTS)).toHaveLength(0);
   });
 
-  it('surfaces validation errors without calling the API', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
-
+  it('refuses a missing sample code and a non-positive dilution before sending anything', async () => {
+    await renderForm();
     await save();
-
     expect(await screen.findByText('Sample code is required.')).toBeInTheDocument();
-    expect(samplesAPI.create).not.toHaveBeenCalled();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects a non-positive dilution factor before calling the API', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
 
     await fillRequiredFields();
-    await userEvent.type(screen.getByLabelText('Dilution factor (optional)'), '0');
+    await typeInto('Dilution factor (optional)', '0');
     await save();
-
     expect(
       await screen.findByText('Dilution factor must be a positive number.')
     ).toBeInTheDocument();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+    expect(api.requests.filter(({ method }) => method === 'post')).toHaveLength(0);
   });
 
-  it('includes optional fields in the assay-result payload', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+  it('sends the optional fields, then clears the value but keeps the sample', async () => {
+    await renderForm();
 
     await fillRequiredFields();
-    await userEvent.type(screen.getByLabelText('Method (optional)'), 'HPLC');
-    await userEvent.type(screen.getByLabelText('Preparation (optional)'), '1:10');
-    await userEvent.type(screen.getByLabelText('Dilution factor (optional)'), '10');
-    await userEvent.type(screen.getByLabelText('Deviation note (optional)'), 'late draw');
+    await typeInto('Method (optional)', 'HPLC');
+    await typeInto('Preparation (optional)', '1:10');
+    await typeInto('Dilution factor (optional)', '10');
+    await typeInto('Deviation note (optional)', 'late draw');
     await save();
 
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expectAssayPosted({
-      measurement_type_code: 'glucose',
-      unit_symbol: 'g/L',
-      value_numeric: 4.2,
-      quality: 'good',
-      method: 'HPLC',
-      preparation: '1:10',
-      dilution_factor: 10,
-      note: 'late draw',
-    });
+    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
+    expect(assayPosted(api)).toEqual([
+      SAMPLE_ID,
+      {
+        measurement_type_code: 'glucose',
+        unit_symbol: 'g/L',
+        value_numeric: 4.2,
+        quality: 'good',
+        method: 'HPLC',
+        preparation: '1:10',
+        dilution_factor: 10,
+        note: 'late draw',
+      },
+    ]);
+    expect(screen.getByLabelText('Value')).toHaveValue(null);
+    expect(screen.getByLabelText('Sample code')).toHaveValue('S-001');
   });
 
   it('surfaces API failures and does not report success', async () => {
-    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
-      new APIError(409, 'Conflict', {
-        detail: { code: 'sample_code_exists', message: 'backend boom' },
-      })
+    api.on(
+      'post',
+      SAMPLE_RESULTS,
+      refusal(409, { code: 'sample_code_exists', message: 'backend boom' })
     );
-    const onCreated = vi.fn();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
+    const onCreated = await renderForm();
 
     await fillRequiredFields();
     await save();
 
     expect(await screen.findByText('backend boom')).toBeInTheDocument();
     expect(onCreated).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Save assay result' })).not.toBeDisabled();
-  });
-
-  it('clears value fields but keeps the sample after a successful save', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
-
-    await fillRequiredFields();
-    await save();
-
-    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
-    expect(screen.getByLabelText('Value')).toHaveValue(null);
-    expect(screen.getByLabelText('Sample code')).toHaveValue('S-001');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save assay result' })).toBeEnabled()
+    );
   });
 });

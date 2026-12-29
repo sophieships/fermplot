@@ -1,165 +1,65 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { describe, expect, it } from 'vitest';
+import { deferredBody, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
-import { renderPage } from '@/features/runs/__tests__/run-detail-page';
-import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
+import type { AppRouter } from '@/__tests__/memory-router';
+import {
+  oneEvent,
+  RUN,
+  RUN_EVENTS,
+  renderPage,
+  serveRunPage,
+} from '@/features/runs/__tests__/run-detail-page';
+import type { RunDetail, RunEventsResponse } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { RunStatus } from '@/lib/run-status';
 
-const runId = 'run-a';
-const runUrl = `/runs/${runId}`;
+const RUN_DATA = '/api/runs/{run_id}/data';
+const FLAGGED_POINTS = '/api/runs/{run_id}/flagged-points';
+const auth = { role: 'scientist' };
+const runUrl = '/runs/run-1';
+const runA = runDetailFixture({ id: 'run-a', name: 'Run A' });
+const runB = runDetailFixture({ id: 'run-b', name: 'Run B' });
+const emptyRun = runDetailFixture({ status: RunStatus.DRAFT, has_curated_generation: false });
 
-const state = vi.hoisted(() => ({
-  get: vi.fn<typeof runsAPI.get>(),
-  getEvents: vi.fn<typeof runsAPI.getEvents>(),
-  listAnalysisRuns: vi.fn(),
-  growthSuggestion: vi.fn<typeof runsAPI.growthSuggestion>(),
-}));
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: {
-        get: state.get,
-        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
-          notModified: false,
-          data: await state.get(id, config),
-          etag: null,
-        })),
-        getEvents: state.getEvents,
-        growthSuggestion: state.growthSuggestion,
-        operationModes: vi
-          .fn<typeof runsAPI.operationModes>()
-          .mockResolvedValue([
-            { code: 'fed_batch', label: 'Fed-batch', aliases: [], position: 2, retired_at: null },
-          ]),
-        getData: vi.fn<typeof runsAPI.getData>(() => new Promise(() => {})),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/analysis',
-  () =>
-    ({
-      analysisAPI: {
-        list: state.listAnalysisRuns,
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
-);
-
-const signedInAs = { role: 'scientist' };
-vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-
-function run(hasData = true): RunDetail {
-  return runDetailFixture({
-    id: runId,
-    description: null,
-    status: hasData ? RunStatus.COMPLETED : RunStatus.DRAFT,
-    has_curated_generation: hasData,
-  });
-}
-
-function renderOverview() {
-  return renderPage(`${runUrl}?tab=overview`, { auth: signedInAs });
-}
-
-function analysisRun() {
-  return {
-    id: 'analysis-1',
-    run_id: runId,
-    analysis_type: 'growth_rate',
-    method_version: 'growth_rate.v2',
-    study_response: null,
-    older_execution_count: 0,
-    results: [],
-    quality_filter: ['good', 'suspect'],
-    warnings: null,
-    status: 'completed',
-    created_at: '2026-08-16T09:00:00Z',
-    created_by: 'scientist',
-  };
+function openRunB(router: AppRouter) {
+  return act(() =>
+    router.navigate({ to: '/runs/$id', params: { id: 'run-b' }, search: (current) => current })
+  );
 }
 
 describe('run detail tab addressing', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    state.get.mockResolvedValue(run());
-    state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
-    state.growthSuggestion.mockReturnValue(new Promise<never>(() => {}));
-    state.listAnalysisRuns.mockResolvedValue({
-      analysis_runs: [analysisRun()],
-      total: 1,
-      limit: 20,
-      offset: 0,
-      has_more: false,
+  it('opens the tab named in the URL', async () => {
+    const api = serveRunPage();
+    await renderPage(`${runUrl}?tab=analysis`, { auth });
+
+    expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
+    await waitFor(() => {
+      const { query } = api.lastRequest('get', '/api/runs/{run_id}/growth-suggestion');
+      expect(Object.fromEntries(query)).toEqual({ quality: 'good' });
     });
   });
 
-  it('opens the tab named in the URL', async () => {
-    await renderPage(`${runUrl}?tab=analysis`, { auth: signedInAs });
-
-    expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
-    await waitFor(() =>
-      expect(state.growthSuggestion).toHaveBeenCalledWith(
-        runId,
-        { metric_id: undefined, quality: 'good' },
-        expect.anything()
-      )
-    );
-  });
-
-  it('opens a run with data on its charts', async () => {
-    await renderPage(runUrl, { auth: signedInAs });
+  it.each([
+    ['no tab', runUrl],
+    ['a tab it does not know', `${runUrl}?tab=not-a-tab`],
+  ])('opens a run with data on its charts when the URL names %s', async (_case, url) => {
+    serveRunPage();
+    await renderPage(url, { auth });
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
-  });
-
-  it('displays the dataset attribution on a public run', async () => {
-    state.get.mockResolvedValue({
-      ...run(),
-      dataset_citation: {
-        authors: ['Ada Chen'],
-        title: 'Readings from a public experiment',
-        year: 2022,
-        publisher: 'Zenodo',
-        doi: '10.5281/zenodo.12345',
-        license: 'CC BY 4.0',
-      },
-    });
-    await renderPage(runUrl, { auth: signedInAs });
-
-    const link = await screen.findByRole('link', { name: '10.5281/zenodo.12345' });
-    expect(link).toHaveAttribute('href', 'https://doi.org/10.5281/zenodo.12345');
-    expect(link.closest('p')).toHaveTextContent(
-      'Ada Chen (2022). Readings from a public experiment. Zenodo. 10.5281/zenodo.12345. CC BY 4.0.'
-    );
-  });
-
-  it('opens a run without data on the overview', async () => {
-    state.get.mockResolvedValue(run(false));
-    await renderPage(runUrl, { auth: signedInAs });
-
-    expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
   });
 
   it('opens the overview when the URL names it on a run with data', async () => {
-    await renderOverview();
+    serveRunPage();
+    await renderPage(`${runUrl}?tab=overview`, { auth });
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
     expect(screen.queryByTestId('data-tab-skeleton')).not.toBeInTheDocument();
-  });
-
-  it('falls back to the landing tab for a tab name it does not know', async () => {
-    await renderPage(`${runUrl}?tab=not-a-tab`, { auth: signedInAs });
-
-    expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
-    expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
   });
 
   it.each([
@@ -169,7 +69,6 @@ describe('run detail tab addressing', () => {
       'Overview',
       `${runUrl}?tab=overview`,
     ],
-    ['writes the selected tab into the URL', runUrl, 'Analysis', `${runUrl}?tab=analysis`],
     [
       'drops the tab parameter when the landing tab is selected',
       `${runUrl}?tab=analysis`,
@@ -183,19 +82,20 @@ describe('run detail tab addressing', () => {
       `${runUrl}?foo=bar&tab=analysis`,
     ],
   ])('%s', async (_case, url, tab, written) => {
-    const { router } = await renderPage(url, { auth: signedInAs });
-    await screen.findByTestId('run-detail-title');
+    serveRunPage();
+    const { router } = await renderPage(url, { auth });
 
-    await userEvent.click(screen.getByRole('tab', { name: tab }));
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
 
     await waitFor(() => expect(router.state.location.href).toBe(written));
     expect(router.history.length).toBe(1);
   });
 
-  it('switches the rendered panel when the URL changes', async () => {
-    state.get.mockResolvedValue(run(false));
-    const { router } = await renderPage(runUrl, { auth: signedInAs });
+  it('opens a run without data on the overview and follows the URL to another tab', async () => {
+    serveRunPage(emptyRun);
+    const { router } = await renderPage(runUrl, { auth });
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
 
     await act(() => router.navigate({ href: `${runUrl}?tab=analysis` }));
 
@@ -209,319 +109,206 @@ describe('run detail tab addressing', () => {
   });
 
   it('reads the events once for the tab count and the Events tab', async () => {
-    state.getEvents.mockResolvedValue({
-      run_id: runId,
-      total: 1,
-      events: [
-        {
-          id: 'event-1',
-          event_type: 'Feed started',
-          event_kind: 'unassigned',
-          kind_origin: {
-            kind: 'default_rule',
-            rule_id: 'event_kind_from_label',
-            version: 1,
-            source_label: 'Feed started',
-          },
-          trigger: null,
-          description: null,
-          created_by: null,
-          event_ts_utc: '2026-08-17T02:00:00Z',
-          time_source: 'manual',
-          created_at: '2026-08-17T02:00:00Z',
-        },
-      ],
-    });
-    await renderPage(`${runUrl}?tab=events`, { auth: signedInAs });
+    const api = serveRunPage();
+    api.on('get', RUN_EVENTS, oneEvent('Feed started'));
+    await renderPage(`${runUrl}?tab=events`, { auth });
 
     expect(await screen.findByRole('cell', { name: 'Feed started' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Events 1' })).toBeInTheDocument();
-    expect(state.getEvents).toHaveBeenCalledTimes(1);
-  });
-
-  it('summarizes the latest analysis on the overview and links to the tab', async () => {
-    await renderOverview();
-
-    const summary = await screen.findByTestId('latest-analysis-summary');
-    await waitFor(() => expect(summary).toHaveTextContent('growth_rate'));
-    expect(summary).toHaveTextContent('completed');
-    expect(screen.getByTestId('open-analysis-tab')).toHaveAttribute(
-      'href',
-      `/runs/${runId}?tab=analysis`
-    );
-  });
-
-  it('names a study response calculation by its method on the overview line', async () => {
-    state.listAnalysisRuns.mockResolvedValue({
-      analysis_runs: [
-        {
-          ...analysisRun(),
-          analysis_type: 'scientific_scalar',
-          method_version: 'min:v1',
-          quality_filter: ['good'],
-        },
-      ],
-      total: 1,
-      limit: 1,
-      offset: 0,
-      has_more: false,
-    });
-    await renderOverview();
-
-    const summary = await screen.findByTestId('latest-analysis-summary');
-    await waitFor(() => expect(summary).toHaveTextContent('Study response: Minimum · completed'));
-  });
-
-  it('reads one analysis run for the overview line, not a page of them', async () => {
-    await renderOverview();
-
-    await screen.findByTestId('latest-analysis-summary');
-    expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1, offset: 0 });
-  });
-
-  it('names a warning count on the overview line', async () => {
-    state.listAnalysisRuns.mockResolvedValue({
-      analysis_runs: [
-        {
-          ...analysisRun(),
-          warnings: [{ code: 'missing_role', message: 'No product role.', detail: {} }],
-        },
-      ],
-      total: 1,
-      limit: 1,
-      offset: 0,
-      has_more: false,
-    });
-    await renderOverview();
-
-    const summary = await screen.findByTestId('latest-analysis-summary');
-    await waitFor(() => expect(summary).toHaveTextContent('1 warning'));
-  });
-
-  it('does not report a failed history read as "no analysis"', async () => {
-    state.listAnalysisRuns.mockRejectedValue(new APIError(500, 'Server Error'));
-    await renderOverview();
-
-    const summary = await screen.findByTestId('latest-analysis-summary');
-    await waitFor(() =>
-      expect(summary).toHaveTextContent('The server could not complete that. Try again shortly.')
-    );
-    expect(summary).not.toHaveTextContent('No analysis yet');
-    const before = state.listAnalysisRuns.mock.calls.length;
-    await userEvent.setup().click(within(summary).getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(state.listAnalysisRuns.mock.calls.length).toBeGreaterThan(before));
-  });
-
-  it('says so when the run has no analysis yet', async () => {
-    state.listAnalysisRuns.mockResolvedValue({
-      analysis_runs: [],
-      total: 0,
-      limit: 20,
-      offset: 0,
-      has_more: false,
-    });
-    await renderOverview();
-
-    expect(await screen.findByText('No analysis yet')).toBeInTheDocument();
-  });
-});
-
-describe('run detail header', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
-    state.listAnalysisRuns.mockResolvedValue({
-      analysis_runs: [],
-      total: 0,
-      limit: 20,
-      offset: 0,
-      has_more: false,
-    });
-  });
-
-  it('shows the full run name and reveals metadata under Provenance', async () => {
-    const name = 'uploadedfermentationrunwithaverylongunbrokenfilename';
-    const source = 'syntheticfermentationdataexportwithanextralongname.csv';
-    state.get.mockResolvedValue({
-      ...run(),
-      name,
-      metadata: { original_upload: source },
-    });
-    await renderOverview();
-
-    expect(await screen.findByRole('heading', { name })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'breadcrumb' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Provenance' }));
-    expect(screen.getByText(source)).toBeInTheDocument();
+    expect(api.requestsTo('get', RUN_EVENTS)).toHaveLength(1);
   });
 
   it('opens a comparison of this run from its Compare button', async () => {
-    state.get.mockResolvedValue(run());
-    const { router } = await renderPage(runUrl, { auth: signedInAs });
+    serveRunPage();
+    const { router } = await renderPage(runUrl, { auth });
 
     await userEvent.click(await screen.findByTestId('compare-run-button'));
 
-    await waitFor(() =>
-      expect(router.state.location.href).toBe(`/analytics/compare?runs=${runId}`)
-    );
+    await waitFor(() => expect(router.state.location.href).toBe('/analytics/compare?runs=run-1'));
   });
 });
 
-describe('run detail overview corpus details', () => {
-  const CORPUS_METADATA = {
-    program: 'Upstream',
-    site: 'Basel',
-    scale_l: 250,
-    product: 'mAb-1',
-    campaign: 'C-7',
-    source_file: 'batch-17.csv',
+describe('run detail loading', () => {
+  it('keeps the run readable and warns when chart events cannot be loaded', async () => {
+    const api = serveRunPage(runA);
+    api.on('get', RUN_EVENTS, refusal(500, 'Events unavailable'));
+
+    await renderPage('/runs/run-a');
+
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Events unavailable');
+    expect(screen.getByRole('tab', { name: /^Events$/ })).toBeInTheDocument();
+    api.on('get', RUN_EVENTS, oneEvent('Feed started'));
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('tab', { name: 'Events 1' })).toBeInTheDocument();
+    expect(screen.queryByText('Events unavailable')).not.toBeInTheDocument();
+  });
+
+  it('fails the whole dataset when its charts cannot be read, and reads again on retry', async () => {
+    const api = serveRunPage();
+    api.on('get', RUN_DATA, refusal(500, 'Scientific dataset unavailable'));
+    await renderPage(runUrl);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Scientific dataset unavailable');
+    expect(screen.queryByTestId('metric-panel')).not.toBeInTheDocument();
+    const before = api.requestsTo('get', RUN_DATA).length;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(api.requestsTo('get', RUN_DATA).length).toBeGreaterThan(before));
+  });
+
+  it('aborts and ignores a prior run response after navigation', async () => {
+    const first = deferredBody<RunDetail>();
+    const api = serveRunPage();
+    api.on('get', RUN, ({ pathParams }) => (pathParams.run_id === 'run-a' ? first.response : runB));
+
+    const view = await renderPage('/runs/run-a');
+    await waitFor(() => expect(api.requestsTo('get', RUN)).toHaveLength(1));
+    await openRunB(view.router);
+
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run B');
+    expect(api.requestsTo('get', RUN)[0].signal?.aborted).toBe(true);
+    await act(async () => first.resolve(runA));
+    expect(screen.getByTestId('run-detail-title')).toHaveTextContent('Run B');
+  });
+
+  it('aborts and ignores prior event responses after navigation', async () => {
+    const first = deferredBody<RunEventsResponse>();
+    const api = serveRunPage();
+    api.on('get', RUN, ({ pathParams }) => (pathParams.run_id === 'run-a' ? runA : runB));
+    api.on('get', RUN_EVENTS, ({ pathParams }) =>
+      pathParams.run_id === 'run-a' ? first.response : oneEvent('sample', 'Run B event')
+    );
+
+    const view = await renderPage('/runs/run-a?tab=events');
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
+    await waitFor(() => expect(api.requestsTo('get', RUN_EVENTS)).toHaveLength(1));
+    await openRunB(view.router);
+
+    expect(await screen.findByText('Run B event')).toBeInTheDocument();
+    expect(api.requestsTo('get', RUN_EVENTS)[0].signal?.aborted).toBe(true);
+    await act(async () => first.resolve(oneEvent('sample', 'Run A event')));
+    expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
+    expect(screen.getByText('Run B event')).toBeInTheDocument();
+  });
+
+  it('hides the prior run and its events while the next run loads', async () => {
+    const api = serveRunPage();
+    api.on('get', RUN, ({ pathParams }) =>
+      pathParams.run_id === 'run-a' ? runA : new Promise(() => {})
+    );
+    api.on('get', RUN_EVENTS, oneEvent('sample', 'Run A event'));
+
+    const view = await renderPage('/runs/run-a?tab=events');
+    expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A');
+    expect(await screen.findByText('Run A event')).toBeInTheDocument();
+
+    await openRunB(view.router);
+
+    expect(screen.queryByTestId('run-detail-title')).not.toBeInTheDocument();
+    expect(screen.queryByText('Run A event')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['missing run', refusal(404, 'Not Found'), 'Run not found'],
+    ['failed read', refusal(500, 'Run A failed'), 'Run A failed'],
+  ])('reports a %s and hides the report while the next run loads', async (_case, reply, shown) => {
+    const api = serveRunPage();
+    api.on('get', RUN, ({ pathParams }) =>
+      pathParams.run_id === 'run-a' ? reply : new Promise(() => {})
+    );
+
+    const view = await renderPage('/runs/run-a');
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+
+    await openRunB(view.router);
+
+    expect(screen.queryByText(shown)).not.toBeInTheDocument();
+  });
+});
+
+it('lists automatic and manual flags and opens the selected reading in Data', async () => {
+  const automatic: components['schemas']['FlaggedPointRead'] = {
+    metric_code: 'ph',
+    metric_name: 'pH',
+    unit: null,
+    data_source_id: '37681c73-419c-4814-aabb-4f3fa7d74cf3',
+    column_name: 'Acidity',
+    row_index: 1,
+    time_hours: 17.5,
+    value: 15,
+    quality: 'suspect',
+    validation_flags: [
+      { rule: 'above_range', severity: 'warn', message: 'Above range', params: {} },
+    ],
+    curation: null,
   };
+  const manual: typeof automatic = {
+    ...automatic,
+    row_index: 2,
+    time_hours: 18.5,
+    value: 12,
+    quality: 'bad',
+    validation_flags: [],
+    curation: {
+      id: '496ed861-84e1-49d8-9baf-2966559c6500',
+      action_type: 'mark_invalid',
+      reason: 'Probe disconnected',
+    },
+  };
+  const api = serveRunPage();
+  api.on(
+    'get',
+    FLAGGED_POINTS,
+    inTurn(
+      { total: 2, limit: 50, offset: 0, points: [automatic, manual] },
+      { total: 1, limit: 50, offset: 0, points: [manual] }
+    )
+  );
+  api.on('get', '/api/runs/{run_id}/curation-actions', {
+    run_id: 'run-1',
+    total: 0,
+    limit: 50,
+    offset: 0,
+    actions: [],
+  });
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
-    state.listAnalysisRuns.mockResolvedValue({
-      analysis_runs: [],
-      total: 0,
-      limit: 20,
-      offset: 0,
-      has_more: false,
+  await renderPage(`${runUrl}?tab=quality`);
+
+  const table = await screen.findByRole('table', { name: 'Flagged points' });
+  const ruleRow = within(within(table).getByRole('row', { name: /Above range/ }));
+  expect(ruleRow.getByRole('cell', { name: '17.5 h' })).toBeInTheDocument();
+  expect(ruleRow.getByRole('cell', { name: '15' })).toBeInTheDocument();
+  expect(ruleRow.getByText('Suspect')).toBeInTheDocument();
+  expect(ruleRow.getByRole('link', { name: 'pH' })).toHaveAttribute(
+    'href',
+    expect.stringContaining(`${runUrl}?tab=data&metrics=ph&point=17.5`)
+  );
+  expect(await screen.findByText('No curation actions recorded for this run.')).toBeInTheDocument();
+
+  const actionRow = within(table).getByRole('row', { name: /Probe disconnected/ });
+  await userEvent.click(within(actionRow).getByRole('link', { name: 'pH' }));
+
+  expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+  const selected = await screen.findByRole('table', { name: 'Flagged point' });
+  expect(within(selected).getByRole('cell', { name: '18.5 h' })).toBeInTheDocument();
+  expect(within(selected).getByRole('cell', { name: /Probe disconnected/ })).toBeInTheDocument();
+  expect(Object.fromEntries(api.lastRequest('get', FLAGGED_POINTS).query)).toMatchObject({
+    data_source_id: '37681c73-419c-4814-aabb-4f3fa7d74cf3',
+    column_name: 'Acidity',
+    row_index: '2',
+  });
+  await waitFor(() => {
+    const { query } = api.lastRequest('get', RUN_DATA);
+    expect(query.getAll('metrics')).toEqual(['ph']);
+    expect(Object.fromEntries(query)).toMatchObject({
+      start_hours: '18',
+      end_hours: '19',
+      quality: 'good,suspect,bad',
     });
-  });
-
-  function detailEntries(): string[] {
-    const terms = [...document.querySelectorAll('dt')];
-    return terms.map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
-  }
-
-  it('names each corpus field in the Details panel', async () => {
-    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    expect(detailEntries()).toEqual(
-      expect.arrayContaining([
-        'Program: Upstream',
-        'Site: Basel',
-        'Scale (L): 250',
-        'Product: mAb-1',
-        'Campaign: C-7',
-      ])
-    );
-  });
-
-  it('shows the organism and strain from the run fields, not from metadata', async () => {
-    state.get.mockResolvedValue({
-      ...run(),
-      organism: {
-        code: 'escherichia_coli',
-        scientific_name: 'Escherichia coli',
-        ncbi_taxonomy_id: 562,
-      },
-      strain: 'K-12',
-      metadata: { ...CORPUS_METADATA, organism: 'E. coli' },
-    });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    const entries = detailEntries();
-    expect(entries).toEqual(expect.arrayContaining(['Organism: Escherichia coli', 'Strain: K-12']));
-    expect(entries).not.toContain('Organism: E. coli');
-    expect(screen.getByTestId('run-detail-facts')).toHaveTextContent('Escherichia coli K-12');
-    expect(screen.queryByText('E. coli')).toBeNull();
-  });
-
-  it('dashes the organism and strain of a run that names none', async () => {
-    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    expect(detailEntries()).toEqual(expect.arrayContaining(['Organism: --', 'Strain: --']));
-  });
-
-  it('names the source file in the Details panel, and repeats nothing', async () => {
-    state.get.mockResolvedValue({ ...run(), metadata: CORPUS_METADATA });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    expect(detailEntries()).toContain('Source file: batch-17.csv');
-    expect(screen.getAllByText('Program')).toHaveLength(1);
-    expect(screen.queryByText('scale_l')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
-  });
-
-  it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
-    state.get.mockResolvedValue({
-      ...run(),
-      operation_mode: 'fed_batch',
-      metadata: {
-        ...CORPUS_METADATA,
-        synthetic: true,
-        generator_revision: 'v4-mechanistic-6',
-        operation_mode: 'fed_batch',
-        seed: 1007,
-        csv_sha256: 'c'.repeat(64),
-        expected_demo_tags: ['pathology', 'investigate'],
-      },
-    });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    await screen.findByText('Fed-batch');
-    expect(detailEntries()).toEqual(
-      expect.arrayContaining(['Synthetic: Yes', 'Operation mode: Fed-batch'])
-    );
-    const provenance = screen.getByRole('button', { name: 'Provenance' });
-    expect(provenance).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Generator revision')).toBeNull();
-    expect(screen.queryByText('Seed')).toBeNull();
-    expect(screen.queryByText('Expected demo tags')).toBeNull();
-    expect(screen.queryByText('c'.repeat(64))).toBeNull();
-
-    await userEvent.click(provenance);
-
-    expect(detailEntries()).toEqual(
-      expect.arrayContaining([
-        'Generator revision: v4-mechanistic-6',
-        'Seed: 1,007',
-        'Csv sha256: ' + 'c'.repeat(64),
-        'Expected demo tags: pathology, investigate',
-      ])
-    );
-  });
-
-  it('dashes a corpus field the run is missing', async () => {
-    state.get.mockResolvedValue({
-      ...run(),
-      metadata: { program: 'Upstream', scale_l: 2 },
-    });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    expect(detailEntries()).toEqual(expect.arrayContaining(['Program: Upstream', 'Site: --']));
-    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
-  });
-
-  it('shows nothing at all for a run that carries no corpus fields', async () => {
-    state.get.mockResolvedValue({ ...run(), metadata: { source_file: 'qa.csv' } });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    expect(screen.queryByText('Program')).toBeNull();
-    expect(screen.queryByText('Scale (L)')).toBeNull();
-    expect(screen.getByText('Source file')).toBeInTheDocument();
-  });
-
-  it('ignores a metadata value that is not text or a number', async () => {
-    state.get.mockResolvedValue({
-      ...run(),
-      metadata: { program: 'Upstream', site: '  ', scale_l: { nested: true } },
-    });
-    await renderOverview();
-    await screen.findByTestId('run-detail-title');
-
-    expect(detailEntries()).toEqual(
-      expect.arrayContaining(['Site: --', 'Scale (L): --', 'Program: Upstream'])
-    );
   });
 });

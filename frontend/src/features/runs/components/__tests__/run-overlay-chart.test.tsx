@@ -8,20 +8,20 @@ import {
   fixtureOrigin,
   fixtureRunReadFields,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { PlotLayout } from '@/lib/validation/plot-layout.schema';
 
-// The real chart mounts ECharts on a canvas happy-dom cannot paint.
-vi.mock('@/components/charts/run-time-series-chart', () => ({
-  RunTimeSeriesChart: ({ data, layout }: { data: RunDataResponse; layout: PlotLayout }) => (
-    <div
-      data-testid="run-time-series-chart"
-      data-variables={data.variables.map((variable) => variable.variable_name).join(',')}
-      data-hidden={layout.hidden.join(',')}
-      data-axes={layout.axes
-        .map((axis) => `${axis.unit ?? ''}:${axis.variables.join('+')}`)
-        .join(' | ')}
-    />
-  ),
+interface PlottedOption {
+  yAxis: { name?: string; type?: string }[];
+  series: { name: string; yAxisIndex?: number }[];
+}
+
+const plot = vi.hoisted(() => ({ option: null as PlottedOption | null }));
+
+// happy-dom cannot paint the canvas ECharts mounts, so the drawn option stands in for it.
+vi.mock('@/components/charts/echart', () => ({
+  EChart: ({ option }: { option: PlottedOption }) => {
+    plot.option = option;
+    return <div data-testid="run-time-series-chart" />;
+  },
 }));
 
 import { RunOverlayChart } from '../run-overlay-chart';
@@ -97,6 +97,10 @@ async function chart() {
   return await screen.findByTestId('run-time-series-chart');
 }
 
+const axisNames = () => plot.option?.yAxis.map((axis) => axis.name);
+const plottedSeries = () =>
+  plot.option?.series.map((series) => `${series.name} on ${series.yAxisIndex}`);
+
 describe('RunOverlayChart colour order', () => {
   it('keeps the chip order the chart colours by, whatever the units do', async () => {
     renderOverlay([
@@ -105,9 +109,9 @@ describe('RunOverlayChart colour order', () => {
       variable('dry_cell_weight', null),
     ]);
 
-    const rendered = await chart();
-    expect(rendered).toHaveAttribute('data-variables', 'od_600,titer,dry_cell_weight');
-    expect(rendered).toHaveAttribute('data-axes', ':od_600+dry_cell_weight | g/L:titer');
+    await chart();
+    expect(axisNames()).toEqual(['OD_600, DRY_CELL_WEIGHT', 'TITER (g/L)']);
+    expect(plottedSeries()).toEqual(['OD_600 on 0', 'TITER (g/L) on 1', 'DRY_CELL_WEIGHT on 0']);
   });
 
   it('uses two unit axes and names the series available in Panels', async () => {
@@ -118,10 +122,13 @@ describe('RunOverlayChart colour order', () => {
       variable('feed_rate', 'g/L'),
     ]);
 
-    const rendered = await chart();
-    expect(rendered).toHaveAttribute('data-variables', 'titer,viability,temperature,feed_rate');
-    expect(rendered).toHaveAttribute('data-axes', 'g/L:titer+feed_rate | %:viability');
-    expect(rendered).toHaveAttribute('data-hidden', 'temperature');
+    await chart();
+    expect(axisNames()).toEqual(['g/L', 'VIABILITY (%)']);
+    expect(plottedSeries()).toEqual([
+      'TITER (g/L) on 0',
+      'VIABILITY (%) on 1',
+      'FEED_RATE (g/L) on 0',
+    ]);
     expect(screen.getByText('TEMPERATURE remain in Panels view.')).toBeVisible();
   });
 
@@ -167,6 +174,7 @@ describe('RunOverlayChart y axis scale (#803)', () => {
     const titer = within(screen.getByRole('radiogroup', { name: TITER_AXIS }));
     expect(shared.getByRole('radio', { name: 'Log' })).toHaveAttribute('aria-checked', 'true');
     expect(titer.getByRole('radio', { name: 'Linear' })).toHaveAttribute('aria-checked', 'true');
+    expect(plot.option?.yAxis.map((axis) => axis.type)).toEqual(['log', 'value']);
   });
 
   it('writes every metric on the axis it names, and no other', async () => {
@@ -197,6 +205,7 @@ describe('RunOverlayChart y axis scale (#803)', () => {
       'title',
       'Log applies to every metric on this axis: OD_600, DRY_CELL_WEIGHT'
     );
+    expect(plot.option?.yAxis.map((axis) => axis.type)).toEqual(['value', 'value']);
   });
 
   it('has no scale control when the page passes no handler', async () => {

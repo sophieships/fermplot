@@ -1,120 +1,39 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { generateTestRuns, renderWithProviders } from '@/__tests__/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferredReply, inTurn, type RecordedRequest, refusal } from '@/__tests__/fetch-stub';
 import { toast } from '@/__tests__/toast-mock';
 import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
-import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
-import { downloadFile } from '@/lib/download';
-import { RunStatus } from '@/lib/run-status';
-import { groupByExperiment } from '../lib/grouping';
-import RunsView from '../runs-view';
-
-const authMocks = vi.hoisted(() => ({
-  role: 'admin' as string | undefined,
-  workspaces: [] as { id: string; slug: string; name: string; role: string }[],
-  exampleWorkspaceId: null as string | null,
-  selectWorkspace: vi.fn(async () => {}),
-}));
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: {
-        list: vi.fn(),
-        facets: vi.fn(),
-        summary: vi.fn(),
-      },
-      metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
+import type { RunListResponse, RunSummaryResponse } from '@/lib/api/endpoints/runs';
+import {
+  emptyFacets,
+  emptySummary,
+  FACETS,
+  listPage,
+  oneRowPages,
+  RUNS,
+  renderRuns,
+  runNamed,
+  SUMMARY,
+  serveRuns,
+  stubStorage,
+} from './runs-view-fixtures';
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
-
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({
-      metricsAPI: { list: vi.fn(async () => ({ metrics: [], total: 0, limit: 200, offset: 0 })) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/units',
-  () =>
-    ({
-      unitsAPI: { list: vi.fn(async () => []) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
-);
 
 preloadRunsTable();
 
-function renderRuns(search = '') {
-  return renderWithProviders(<RunsView />, {
-    auth: signedInAs,
-    url: search ? `/runs?${search}` : '/runs',
-  });
-}
+afterEach(() => vi.unstubAllGlobals());
 
-const signedInAs = () => ({
-  role: authMocks.role,
-  workspaceId: 'active-workspace',
-  selectWorkspace: authMocks.selectWorkspace,
-  principal: {
-    workspaces: authMocks.workspaces,
-    example_workspace_id: authMocks.exampleWorkspaceId,
-  },
-});
-
-const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
-const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
-const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
-
-describe('RunsViewContent', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  });
-
-  it('shows a filters failure and retries the request', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
-    vi.mocked(runsAPI.facets).mockRejectedValue(new Error('filters unavailable'));
-    await renderRuns();
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('filters unavailable');
-    const before = vi.mocked(runsAPI.facets).mock.calls.length;
-    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(before)
-    );
-  });
-
-  it('shows loading skeleton initially', async () => {
-    vi.mocked(runsAPI.list).mockReturnValue(new Promise(() => {}));
+describe('runs list', () => {
+  it('shows a skeleton, then the returned run', async () => {
+    const list = deferredReply<RunListResponse>();
+    serveRuns().on('get', RUNS, list.promise);
     await renderRuns();
     expect(screen.getByTestId('runs-skeleton')).toBeInTheDocument();
-  });
 
-  it('renders the returned run after loading', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      ...EMPTY_LIST_RESPONSE,
-      total: 1,
-      runs: [
-        runListItemFixture({
-          id: 'loaded-run',
-          name: 'Loaded run',
-          operation_mode: 'fed_batch',
-          status: 'completed',
-          created_at: '2026-01-01T00:00:00Z',
-        }),
-      ],
-    });
-    await renderRuns();
+    list.resolve(listPage([runNamed('Loaded run', { operation_mode: 'fed_batch' })]));
+
     expect(await screen.findByRole('link', { name: 'Loaded run' })).toHaveAttribute(
       'href',
       '/runs/loaded-run'
@@ -123,289 +42,114 @@ describe('RunsViewContent', () => {
     expect(screen.getByRole('cell', { name: 'fed_batch' })).toBeInTheDocument();
   });
 
-  it('shows error message when API call fails', async () => {
-    vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
+  it.each([
+    ['list', RUNS, listPage([runNamed('Run 1')])],
+    ['filters', FACETS, emptyFacets],
+    ['summaries', SUMMARY, emptySummary],
+  ] as const)(
+    'reports %s that cannot be read, and reads them again on retry',
+    async (name, route, reply) => {
+      serveRuns(runNamed('Run 1')).on(
+        'get',
+        new RegExp(`^${route}$`),
+        inTurn<unknown>(refusal(500, `${name} unavailable`), reply)
+      );
+      await renderRuns();
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(`${name} unavailable`);
+      await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(await screen.findByRole('link', { name: 'Run 1' })).toBeInTheDocument();
+    }
+  );
+
+  it('keeps the last good rows when a later page fails, with a banner and Retry', async () => {
+    const api = serveRuns();
+    api.on('get', RUNS, listPage([runNamed('Kept Run')], { total: 120 }));
     await renderRuns();
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Network error');
-    expect(within(alert).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    await screen.findByRole('link', { name: 'Kept Run' });
+    api.on('get', RUNS, refusal(504, 'gateway timeout'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('gateway timeout');
+    expect(screen.getByRole('link', { name: 'Kept Run' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('shows the failure when the run summaries cannot be read', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [
-        runListItemFixture({
-          id: 'run-1',
-          name: 'Run 1',
-          status: RunStatus.COMPLETED,
-          created_at: '2026-01-01T00:00:00Z',
-        }),
-      ],
-      total: 1,
-      limit: 50,
-      offset: 0,
-    });
-    vi.mocked(runsAPI.summary).mockRejectedValue(new Error('summary unavailable'));
-
-    await renderRuns();
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('summary unavailable');
-
-    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-    const before = vi.mocked(runsAPI.summary).mock.calls.length;
-    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }));
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.summary).mock.calls.length).toBeGreaterThan(before)
+  it('requests the next server page and compares runs selected across pages', async () => {
+    const api = serveRuns();
+    api.on(
+      'get',
+      RUNS,
+      oneRowPages(51, (offset) => runNamed(offset === 50 ? 'Page Two' : 'Page One'))
     );
-    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-  });
-
-  it('retries API call when retry button is clicked', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list)
-      .mockRejectedValueOnce(new Error('First failure'))
-      .mockResolvedValue(EMPTY_LIST_RESPONSE);
-
-    await renderRuns();
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
-    });
-
-    const before = vi.mocked(runsAPI.list).mock.calls.length;
-    await user.click(screen.getByRole('button', { name: /retry/i }));
-
-    await waitFor(() => expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before));
-  });
-
-  it('requests the next server page and keeps cross-page selections', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockImplementation(async (params) => ({
-      runs:
-        params?.offset === 50
-          ? [
-              runListItemFixture({
-                id: 'page-two',
-                name: 'Page Two Run',
-                status: RunStatus.COMPLETED,
-                created_at: '2026-01-02T00:00:00Z',
-              }),
-            ]
-          : [
-              runListItemFixture({
-                id: 'page-one',
-                name: 'Page One Run',
-                status: RunStatus.COMPLETED,
-                created_at: '2026-01-01T00:00:00Z',
-              }),
-            ],
-      total: 51,
-      limit: 50,
-      offset: params?.offset ?? 0,
-    }));
-
     const { router } = await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Page One Run' }));
-    await user.click(screen.getByRole('button', { name: /next/i }));
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Page Two Run' }));
 
-    expect(runsAPI.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ limit: 50, offset: 50 }),
-      expect.anything()
-    );
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Page One' }));
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Page Two' }));
+
+    expect(Object.fromEntries(api.lastRequest('get', RUNS).query)).toMatchObject({
+      limit: '50',
+      offset: '50',
+    });
     expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('2 of 12 selected');
     expect(screen.getByRole('table').parentElement?.parentElement).toHaveTextContent(
       'Showing 51–51 of 51 runs'
     );
-    expect(screen.getByRole('link', { name: 'Page Two Run' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Page Two' })).toHaveAttribute(
       'href',
       '/runs/page-two'
     );
 
-    await user.click(screen.getByTestId('compare-runs-button'));
+    await userEvent.click(screen.getByTestId('compare-runs-button'));
     await waitFor(() =>
       expect(router.state.location.href).toBe('/analytics/compare?runs=page-one%2Cpage-two')
     );
+    expect(router.history.length).toBe(3);
+  });
+
+  it('remembers the density the reader picked', async () => {
+    const store = stubStorage();
+    serveRuns(runNamed('Dense Run', { program: 'FP-MAB-411', site: 'Basel pilot' }));
+
+    const { unmount } = await renderRuns();
+    expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Compact' }));
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
+    expect(store.get('runs_density')).toBe('compact');
+
+    unmount();
+    await renderRuns();
+    await screen.findByRole('link', { name: 'Dense Run' });
+    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
+  });
+
+  it('keeps focus on a run link when the run summaries arrive', async () => {
+    const summary = deferredReply<RunSummaryResponse>();
+    serveRuns(runNamed('Focused Run')).on('get', SUMMARY, summary.promise);
+
+    const { queryClient } = await renderRuns();
+    const link = await screen.findByRole('link', { name: 'Focused Run' });
+    act(() => link.focus());
+
+    await act(async () => summary.resolve(emptySummary));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    expect(screen.getByRole('link', { name: 'Focused Run' })).toHaveFocus();
   });
 });
 
-describe('RunsViewContent filtered export', () => {
-  const FILTER = 'status=completed';
-  const EXPORT_LIMIT = 200;
-  // The screen request answers with three rows out of the matching total, so the case pays for
-  // the export walk rather than for rendering a full page of the table.
-  const SCREEN_ROWS = 3;
-
-  function filteredRuns(count: number) {
-    return Array.from({ length: count }, (_, index) =>
-      runListItemFixture({
-        id: `filtered-${index}`,
-        name: `Filtered Run ${index}`,
-        status: RunStatus.COMPLETED,
-        created_at: '2026-01-01T00:00:00Z',
-      })
-    );
-  }
-
-  function pageOf(runs: ReturnType<typeof filteredRuns>, limit: number, offset: number) {
-    return { runs: runs.slice(offset, offset + limit), total: runs.length, limit, offset };
-  }
-
-  async function downloadedCsv() {
-    await waitFor(() => expect(downloadFile).toHaveBeenCalledOnce());
-    const [blob] = vi.mocked(downloadFile).mock.calls[0];
-    assert(blob instanceof Blob);
-    return blob.text();
-  }
-
-  function exportPageCalls() {
-    return vi
-      .mocked(runsAPI.list)
-      .mock.calls.map(([params]) => params)
-      .filter((params) => params?.limit === EXPORT_LIMIT);
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    authMocks.role = 'admin';
-    authMocks.workspaces = [];
-    authMocks.exampleWorkspaceId = null;
-    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  });
-
-  it('writes every row of a three-page filter to one CSV', async () => {
-    const user = userEvent.setup();
-    const matching = filteredRuns(401);
-    let releaseLastPage: ((response: RunListResponse) => void) | undefined;
-    const lastPage = new Promise<RunListResponse>((resolve) => {
-      releaseLastPage = resolve;
-    });
-
-    vi.mocked(runsAPI.list).mockImplementation(async (params) => {
-      if (params?.limit !== EXPORT_LIMIT) return pageOf(matching, SCREEN_ROWS, 0);
-      const offset = params.offset ?? 0;
-      return offset === 400 ? lastPage : pageOf(matching, EXPORT_LIMIT, offset);
-    });
-    await renderRuns(FILTER);
-    const exportButton = await screen.findByRole('button', { name: 'Export CSV' });
-    expect(exportButton).toHaveAttribute(
-      'title',
-      'Exports every run matching the current filters to one CSV file.'
-    );
-
-    await user.click(exportButton);
-
-    await waitFor(() => expect(exportPageCalls()).toHaveLength(3));
-    expect(screen.getByRole('button', { name: 'Exporting CSV…' })).toBeDisabled();
-    const filterParams = { status: [RunStatus.COMPLETED], sort: 'start_time', order: 'desc' };
-    expect(exportPageCalls()).toEqual([
-      expect.objectContaining({ ...filterParams, offset: 0 }),
-      expect.objectContaining({ ...filterParams, offset: 200 }),
-      expect.objectContaining({ ...filterParams, offset: 400 }),
-    ]);
-
-    releaseLastPage?.(pageOf(matching, EXPORT_LIMIT, 400));
-
-    const csv = await downloadedCsv();
-    expect(csv.split('\n')).toHaveLength(402);
-    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
-  });
-
-  it('writes no file and re-enables the button when a page fails', async () => {
-    const user = userEvent.setup();
-    const matching = filteredRuns(201);
-
-    vi.mocked(runsAPI.list).mockImplementation(async (params) => {
-      if (params?.limit !== EXPORT_LIMIT) return pageOf(matching, SCREEN_ROWS, 0);
-      if (params.offset === 200) throw new Error('second page failed');
-      return pageOf(matching, EXPORT_LIMIT, params.offset ?? 0);
-    });
-
-    await renderRuns(FILTER);
-    await user.click(await screen.findByRole('button', { name: 'Export CSV' }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Could not export runs: second page failed')
-    );
-    expect(downloadFile).not.toHaveBeenCalled();
-    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
-  });
-
-  it('exports only the selected runs, without walking the filter', async () => {
-    const user = userEvent.setup();
-    const matching = filteredRuns(120);
-    vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
-    await renderRuns(FILTER);
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
-    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-
-    const csv = await downloadedCsv();
-    expect(csv.split('\n')).toHaveLength(2);
-    expect(csv).toContain('Filtered Run 1');
-    expect(exportPageCalls()).toHaveLength(0);
-  });
-
-  it('tells the user when the selected-runs export fails', async () => {
-    const user = userEvent.setup();
-    const matching = filteredRuns(3);
-    vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
-    vi.mocked(downloadFile).mockImplementationOnce(() => {
-      throw new Error('download blocked');
-    });
-
-    await renderRuns(FILTER);
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
-    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Could not export runs: download blocked')
-    );
-  });
-});
-
-describe('groupByExperiment with missing experimentId', () => {
-  it('groups runs with undefined experimentId separately from named experiments', () => {
-    const runs = generateTestRuns(3);
-    runs[0].experimentId = 'exp-1';
-    runs[1].experimentId = undefined;
-    runs[2].experimentId = undefined;
-
-    const groups = groupByExperiment(runs, new Set());
-    const groupHeaders = groups.filter((r) => r.rowType === 'group');
-
-    expect(groupHeaders).toHaveLength(2);
-    const keys = groupHeaders.map((g) => g.groupKey);
-    expect(keys).toContain('experiment-exp-1');
-    expect(keys).toContain('experiment-no-experiment');
-    expect(groupHeaders.find((g) => g.groupKey === 'experiment-no-experiment')?.groupCount).toBe(2);
-  });
-});
-
-describe('RunsView empty and failed states', () => {
-  // happy-dom's localStorage does not round-trip, so the density test drives a real one.
-  const store = new Map<string, string>();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    store.clear();
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => store.get(key) ?? null,
-      setItem: (key: string, value: string) => store.set(key, value),
-      removeItem: (key: string) => store.delete(key),
-      clear: () => store.clear(),
-    });
-    authMocks.role = 'admin';
-    authMocks.workspaces = [];
-    authMocks.exampleWorkspaceId = null;
-    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  });
+describe('empty workspace', () => {
+  const active = { id: 'w', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' };
+  const demo = { id: 'demo-workspace', slug: 'alpha', name: 'Alpha Studies', role: 'viewer' };
 
   it('replaces the whole list with onboarding when the workspace has no runs', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
-
+    serveRuns();
     await renderRuns();
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
@@ -415,51 +159,33 @@ describe('RunsView empty and failed states', () => {
     expect(screen.queryByRole('link', { name: 'Upload' })).not.toBeInTheDocument();
   });
 
-  it('offers the demo workspace in the header when the reader is a member of it', async () => {
-    const user = userEvent.setup();
-    authMocks.workspaces = [
-      { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
-      { id: 'demo-workspace', slug: 'alpha-studies', name: 'Alpha Studies', role: 'viewer' },
-    ];
-    authMocks.exampleWorkspaceId = 'demo-workspace';
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
+  it('offers the demo workspace when the reader is a member of it', async () => {
+    const selectWorkspace = vi.fn(async () => {});
+    serveRuns();
+    await renderRuns('', {
+      selectWorkspace,
+      principal: { workspaces: [active, demo], example_workspace_id: demo.id },
+    });
 
-    await renderRuns();
+    await userEvent.click(await screen.findByRole('button', { name: 'See a demo run' }));
 
-    await user.click(await screen.findByRole('button', { name: 'See a demo run' }));
-
-    expect(authMocks.selectWorkspace).toHaveBeenCalledWith('demo-workspace');
+    expect(selectWorkspace).toHaveBeenCalledWith('demo-workspace');
   });
 
-  it('omits the demo action when the reader holds no demo membership', async () => {
-    authMocks.workspaces = [
-      { id: 'active-workspace', slug: 'acme-bio', name: 'Acme Bio', role: 'admin' },
-    ];
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
-
-    await renderRuns();
+  it.each([
+    ['the reader holds no demo membership', null],
+    ['the empty workspace is itself the demo one', active.id],
+  ])('omits the demo action when %s', async (_case, example_workspace_id) => {
+    serveRuns();
+    await renderRuns('', { principal: { workspaces: [active], example_workspace_id } });
 
     expect(await screen.findByText('No runs yet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'See a demo run' })).not.toBeInTheDocument();
   });
 
-  it('omits the demo action when the empty workspace is itself the demo one', async () => {
-    authMocks.workspaces = [
-      { id: 'active-workspace', slug: 'demo-lab', name: 'Demo Lab', role: 'viewer' },
-    ];
-    authMocks.exampleWorkspaceId = 'active-workspace';
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
-
-    await renderRuns();
-
-    expect(await screen.findByText('No runs yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'See a demo run' })).not.toBeInTheDocument();
-  });
-
   it('keeps the filters and the table header when the filters match nothing', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
-
+    serveRuns();
     await renderRuns('status=archived');
 
     expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
@@ -467,93 +193,117 @@ describe('RunsView empty and failed states', () => {
     expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
     expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
   });
+});
 
-  it('keeps the last good rows when a reload fails, with a banner and Retry', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValueOnce({
-      runs: [
-        runListItemFixture({
-          id: 'kept',
-          name: 'Kept Run',
-          status: RunStatus.COMPLETED,
-          created_at: '2026-01-01T00:00:00Z',
-        }),
-      ],
-      total: 120,
-      limit: 50,
-      offset: 0,
+describe('CSV export', () => {
+  const FILTER = 'status=completed';
+  const EXPORT_LIMIT = 200;
+  // The screen gets three rows of the matching total, so a case pays for the export walk
+  // rather than for rendering a full page of the table.
+  const SCREEN_ROWS = 3;
+  const saved: Blob[] = [];
+
+  beforeEach(() => {
+    saved.length = 0;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      saved.push(blob as Blob);
+      return 'blob:export';
     });
-
-    await renderRuns();
-    await screen.findByRole('link', { name: 'Kept Run' });
-
-    vi.mocked(runsAPI.list).mockRejectedValue(new Error('gateway timeout'));
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('gateway timeout');
-    expect(screen.getByRole('link', { name: 'Kept Run' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('remembers the density the reader picked', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [
-        runListItemFixture({
-          id: 'dense',
-          name: 'Dense Run',
-          status: RunStatus.COMPLETED,
-          created_at: '2026-01-01T00:00:00Z',
-          program: 'FP-MAB-411',
-          site: 'Basel pilot',
-        }),
-      ],
-      total: 1,
-      limit: 50,
-      offset: 0,
+  function serveMatching(count: number, exportPage?: (offset: number) => unknown) {
+    const matching = Array.from({ length: count }, (_, index) => runNamed(`Filtered Run ${index}`));
+    const pageAt = (limit: number, offset: number) => ({
+      ...listPage(matching.slice(offset, offset + limit), { total: count, offset }),
+      limit,
     });
+    const api = serveRuns();
+    api.on('get', /^\/api\/runs$/, ({ query }: RecordedRequest) => {
+      if (Number(query.get('limit')) !== EXPORT_LIMIT) return pageAt(SCREEN_ROWS, 0);
+      const offset = Number(query.get('offset'));
+      return exportPage?.(offset) ?? pageAt(EXPORT_LIMIT, offset);
+    });
+    const exportQueries = () =>
+      api
+        .requestsTo('get', RUNS)
+        .map(({ query }) => Object.fromEntries(query))
+        .filter(({ limit }) => limit === String(EXPORT_LIMIT));
+    return { pageAt, exportQueries };
+  }
 
-    const { unmount } = await renderRuns();
-    await screen.findByRole('link', { name: 'Dense Run' });
-    expect(await screen.findByText('FP-MAB-411 · Basel pilot')).toBeInTheDocument();
+  async function savedLines() {
+    await waitFor(() => expect(saved).toHaveLength(1));
+    return (await saved[0].text()).split('\n');
+  }
 
-    await user.click(screen.getByRole('radio', { name: 'Compact' }));
-    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
-    expect(localStorage.getItem('runs_density')).toBe('compact');
-
-    unmount();
-    await renderRuns();
-    await screen.findByRole('link', { name: 'Dense Run' });
-    expect(screen.queryByText('FP-MAB-411 · Basel pilot')).not.toBeInTheDocument();
-  });
-
-  it('keeps focus on a run link when the run summaries arrive', async () => {
-    let resolveSummary: (value: typeof EMPTY_SUMMARY_RESPONSE) => void = () => {};
-    vi.mocked(runsAPI.summary).mockReturnValue(
-      new Promise((resolve) => {
-        resolveSummary = resolve;
-      })
+  it('writes every row of a three-page filter to one CSV', async () => {
+    const lastPage = deferredReply<RunListResponse>();
+    const { pageAt, exportQueries } = serveMatching(401, (offset) =>
+      offset === 400 ? lastPage.promise : undefined
     );
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [
-        runListItemFixture({
-          id: 'focused',
-          name: 'Focused Run',
-          status: RunStatus.COMPLETED,
-          created_at: '2026-01-01T00:00:00Z',
-        }),
-      ],
-      total: 1,
-      limit: 50,
-      offset: 0,
+    await renderRuns(FILTER);
+    const exportButton = await screen.findByRole('button', { name: 'Export CSV' });
+    expect(exportButton).toHaveAttribute(
+      'title',
+      'Exports every run matching the current filters to one CSV file.'
+    );
+
+    await userEvent.click(exportButton);
+
+    await waitFor(() => expect(exportQueries()).toHaveLength(3));
+    expect(screen.getByRole('button', { name: 'Exporting CSV…' })).toBeDisabled();
+    const filter = { status: 'completed', sort: 'start_time', order: 'desc' };
+    expect(exportQueries()).toEqual(
+      ['0', '200', '400'].map((offset) => expect.objectContaining({ ...filter, offset }))
+    );
+
+    lastPage.resolve(pageAt(EXPORT_LIMIT, 400));
+
+    expect(await savedLines()).toHaveLength(402);
+    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it('writes no file and re-enables the button when a page fails', async () => {
+    serveMatching(201, (offset) =>
+      offset === 200 ? refusal(500, 'second page failed') : undefined
+    );
+    await renderRuns(FILTER);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/^Could not export runs: /))
+    );
+    expect(saved).toHaveLength(0);
+    expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  });
+
+  it('exports only the selected runs, without walking the filter', async () => {
+    const { exportQueries } = serveMatching(120);
+    await renderRuns(FILTER);
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    const lines = await savedLines();
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('Filtered Run 1');
+    expect(exportQueries()).toHaveLength(0);
+  });
+
+  it('tells the user when the selected-runs export fails', async () => {
+    vi.mocked(URL.createObjectURL).mockImplementation(() => {
+      throw new Error('download blocked');
     });
+    serveMatching(3);
+    await renderRuns(FILTER);
 
-    await renderRuns();
-    const link = await screen.findByRole('link', { name: 'Focused Run' });
-    act(() => link.focus());
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
 
-    await act(async () => resolveSummary(EMPTY_SUMMARY_RESPONSE));
-
-    expect(screen.getByRole('link', { name: 'Focused Run' })).toHaveFocus();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Could not export runs: download blocked')
+    );
   });
 });

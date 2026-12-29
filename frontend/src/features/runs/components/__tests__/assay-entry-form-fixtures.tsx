@@ -1,15 +1,20 @@
-import { render as renderElement, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
-import { expect, vi } from 'vitest';
+import { type ComponentProps } from 'react';
+import { vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { testQueryWrapper } from '@/__tests__/query-client';
-import type { TestAuth } from '@/__tests__/test-auth';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
-import { unitsAPI } from '@/lib/api/endpoints/units';
+import type { AssayResultRead, SampleRead } from '@/lib/api/endpoints/samples';
+import { AssayEntryForm } from '../assay-entry-form';
+import { AssaysTab } from '../assays-tab';
 
+export const SAMPLES = '/api/runs/{run_id}/samples';
+export const RESULTS = '/api/runs/{run_id}/assay-results';
+export const SAMPLE_RESULTS = '/api/samples/{sample_id}/assay-results';
+export const RESULT_CORRECTIONS = '/api/assay-results/{result_id}/corrections';
 export const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 export const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
@@ -39,12 +44,51 @@ export const unitsResponse = [
   }),
 ];
 
-export function render(element: ReactElement, auth?: TestAuth) {
-  return renderElement(element, { wrapper: testQueryWrapper(undefined, auth) });
+export async function renderForm(
+  props: Partial<ComponentProps<typeof AssayEntryForm>> = {},
+  role: TestUser['role'] = 'technician'
+) {
+  const onCreated = vi.fn();
+  await renderApp(
+    <AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} {...props} />,
+    { auth: { role } }
+  );
+  return onCreated;
 }
+
+export async function renderAssays(role: TestUser['role'] = 'technician') {
+  const onAssaysChanged = vi.fn();
+  const view = await renderApp(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />, {
+    auth: { role },
+  });
+  return { ...view, onAssaysChanged };
+}
+
+interface PageOptions {
+  total?: number;
+  /** Where the next page starts. Without it this page is the last. */
+  next?: string;
+}
+const page = (count: number, { total = count, next }: PageOptions) => ({
+  total,
+  limit: 500,
+  offset: 0,
+  has_more: next !== undefined,
+  next_cursor: next ?? null,
+});
+export const samplePage = (samples: SampleRead[], options: PageOptions = {}) => ({
+  ...page(samples.length, options),
+  samples,
+});
+export const resultPage = (results: AssayResultRead[], options: PageOptions = {}) => ({
+  ...page(results.length, options),
+  assay_results: results,
+});
 
 const metricsResponse = {
   total: 3,
+  limit: 50,
+  offset: 0,
   metrics: [
     metricFixture('glucose', 'Glucose', {
       id: 'm1',
@@ -102,23 +146,28 @@ export async function save(): Promise<void> {
   await userEvent.click(screen.getByRole('button', { name: 'Save assay result' }));
 }
 
-export function expectAssayPosted(body: unknown): void {
-  expect(assayResultsAPI.create).toHaveBeenCalledWith(SAMPLE_ID, body, expect.any(String));
+/** The sample and body of the last assay result sent. */
+export function assayPosted(api: ApiFetchStub) {
+  const { pathParams, body } = api.lastRequest('post', SAMPLE_RESULTS);
+  return [pathParams.sample_id, body];
 }
 
-/** Serves the catalogue and answers both commands with receipts. */
-export function serveCommands(): void {
-  vi.mocked(metricsAPI.list).mockResolvedValue(metricsResponse);
-  vi.mocked(unitsAPI.list).mockResolvedValue(unitsResponse);
-  vi.mocked(samplesAPI.create).mockResolvedValue(
-    commandReceipt('sample.create', 'sample', SAMPLE_ID, '8')
+export const assayReceipt = (revision: string) =>
+  commandReceipt(
+    'assay_result.create',
+    'assay_result',
+    'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    revision
   );
-  vi.mocked(assayResultsAPI.create).mockResolvedValue(
-    commandReceipt(
-      'assay_result.create',
-      'assay_result',
-      'ffffffff-ffff-ffff-ffff-ffffffffffff',
-      '9'
-    )
-  );
+
+/** Serves an empty run and the catalogue, and answers both commands with receipts. */
+export function serveCommands(): ApiFetchStub {
+  const api = stubApiFetch();
+  api.on('get', '/api/metrics', metricsResponse);
+  api.on('get', '/api/units', unitsResponse);
+  api.on('get', SAMPLES, samplePage([]));
+  api.on('get', RESULTS, resultPage([]));
+  api.on('post', SAMPLES, commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'));
+  api.on('post', SAMPLE_RESULTS, assayReceipt('9'));
+  return api;
 }

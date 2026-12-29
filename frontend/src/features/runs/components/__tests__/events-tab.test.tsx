@@ -1,25 +1,16 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { APIError } from '@/lib/api/errors';
+import { describe, expect, it } from 'vitest';
+import { commandReceipt } from '@/__tests__/command-receipt';
+import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
+import { RUN_EVENTS } from '@/features/runs/__tests__/run-detail-page';
+import type { RunEventsResponse } from '@/lib/api/endpoints/runs';
 import { EventsTab } from '../events-tab';
 
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { getEvents: vi.fn(), eventKinds: vi.fn(), updateEvent: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
+const EVENT = '/api/runs/{run_id}/events/{event_id}';
 
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { TestAuthProvider } from '@/__tests__/test-app';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-
-function eventsFor(runId: string, eventType: string) {
+function eventsFor(runId: string, eventType: string): RunEventsResponse {
   return {
     run_id: runId,
     total: 1,
@@ -29,7 +20,7 @@ function eventsFor(runId: string, eventType: string) {
         event_type: eventType,
         event_kind: 'feed_start',
         kind_origin: {
-          kind: 'default_rule' as const,
+          kind: 'default_rule',
           rule_id: 'event_kind_from_label',
           version: 1,
           source_label: eventType,
@@ -45,50 +36,34 @@ function eventsFor(runId: string, eventType: string) {
   };
 }
 
-function renderTab(ui: ReactNode) {
-  const client = createTestQueryClient();
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>
-      <TestAuthProvider>{children}</TestAuthProvider>
-    </QueryClientProvider>
+const kind = (code: string, label: string, position: number) => ({
+  code,
+  label,
+  position,
+  aliases: [],
+  retired_at: null,
+});
+
+function serve() {
+  const api = stubApiFetch();
+  api.on('get', '/api/event-kinds', [
+    kind('feed_start', 'Batch end or feed start', 1),
+    kind('transfer', 'Transfer', 2),
+    kind('induction', 'Induction or production start', 3),
+    kind('temperature_shift', 'Temperature shift', 4),
+  ]);
+  api.on('get', RUN_EVENTS, ({ pathParams }) =>
+    pathParams.run_id === 'run-a'
+      ? eventsFor('run-a', 'Feed started')
+      : eventsFor('run-b', 'Harvest')
   );
-  return render(ui, { wrapper });
+  return api;
 }
 
 describe('EventsTab', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(runsAPI.eventKinds).mockResolvedValue([
-      {
-        code: 'feed_start',
-        label: 'Batch end or feed start',
-        position: 1,
-        aliases: [],
-        retired_at: null,
-      },
-      { code: 'transfer', label: 'Transfer', position: 2, aliases: [], retired_at: null },
-      {
-        code: 'induction',
-        label: 'Induction or production start',
-        position: 3,
-        aliases: [],
-        retired_at: null,
-      },
-      {
-        code: 'temperature_shift',
-        label: 'Temperature shift',
-        position: 4,
-        aliases: [],
-        retired_at: null,
-      },
-    ]);
-    vi.mocked(runsAPI.getEvents).mockImplementation(async (runId: string) =>
-      runId === 'run-a' ? eventsFor('run-a', 'Feed started') : eventsFor('run-b', 'Harvest')
-    );
-  });
-
   it("shows the newly selected run's events after a run switch", async () => {
-    const view = renderTab(<EventsTab runId="run-a" dataRevision="1" />);
+    serve();
+    const view = await renderApp(<EventsTab runId="run-a" dataRevision="1" />);
     expect(await screen.findByText('Feed started')).toBeInTheDocument();
 
     view.rerender(<EventsTab runId="run-b" dataRevision="4" />);
@@ -98,42 +73,39 @@ describe('EventsTab', () => {
   });
 
   it('shows the kind beside the source label and saves a transfer trigger', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.updateEvent).mockResolvedValue({
-      receipt_id: 'receipt',
-      operation: 'run.event.update',
-      idempotency_key: 'test-key',
-      status_code: 200,
-      committed_at: '2026-08-17T00:00:00Z',
-      result: { kind: 'run_event', id: 'run-a-event', data_revision: '2' },
-    });
-    renderTab(<EventsTab runId="run-a" dataRevision="1" canEdit />);
+    const api = serve();
+    api.on('patch', EVENT, commandReceipt('run.event.update', 'run_event', 'run-a-event', '2'));
+    await renderApp(<EventsTab runId="run-a" dataRevision="1" canEdit />);
     const row = await screen.findByRole('row', { name: /Feed started Batch end or feed start/ });
-    await user.click(within(row).getByRole('button', { name: 'Edit kind' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Edit kind' }));
     const kind = screen.getByLabelText('Kind');
     expect(screen.queryByLabelText('Trigger')).not.toBeInTheDocument();
-    await user.selectOptions(kind, 'induction');
+    await userEvent.selectOptions(kind, 'induction');
     expect(screen.getByLabelText('Trigger')).toBeInTheDocument();
-    await user.selectOptions(kind, 'temperature_shift');
+    await userEvent.selectOptions(kind, 'temperature_shift');
     expect(screen.queryByLabelText('Trigger')).not.toBeInTheDocument();
-    await user.selectOptions(kind, 'transfer');
-    await user.selectOptions(screen.getByLabelText('Trigger'), 'time');
-    await user.click(screen.getByRole('radio', { name: 'Correction' }));
-    await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(runsAPI.updateEvent).toHaveBeenCalledWith(
-      'run-a',
-      'run-a-event',
-      { event_kind: 'transfer', trigger: { kind: 'time' }, change_reason: 'correction' },
-      '1',
-      expect.any(String)
-    );
+    await userEvent.selectOptions(kind, 'transfer');
+    await userEvent.selectOptions(screen.getByLabelText('Trigger'), 'time');
+    await userEvent.click(screen.getByRole('radio', { name: 'Correction' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const { pathParams, body, headers } = api.lastRequest('patch', EVENT);
+    expect(pathParams).toEqual({ run_id: 'run-a', event_id: 'run-a-event' });
+    expect(body).toEqual({
+      event_kind: 'transfer',
+      trigger: { kind: 'time' },
+      change_reason: 'correction',
+    });
+    expect(headers.get('If-Match')).toBe('"run:run-a:1"');
+    expect(headers.get('Idempotency-Key')).toBeTruthy();
   });
 
   it('retries a failed read and then lists the events', async () => {
-    vi.mocked(runsAPI.getEvents).mockRejectedValueOnce(
-      new APIError(503, 'Service Unavailable', { detail: 'Events are unavailable' })
+    serve().on(
+      'get',
+      RUN_EVENTS,
+      inTurn(refusal(503, 'Events are unavailable'), eventsFor('run-a', 'Feed started'))
     );
-    renderTab(<EventsTab runId="run-a" dataRevision="1" />);
+    await renderApp(<EventsTab runId="run-a" dataRevision="1" />);
 
     expect(await screen.findByText('Events are unavailable')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -143,8 +115,8 @@ describe('EventsTab', () => {
   });
 
   it('says so when the run has no events', async () => {
-    vi.mocked(runsAPI.getEvents).mockResolvedValue({ run_id: 'run-a', total: 0, events: [] });
-    renderTab(<EventsTab runId="run-a" dataRevision="1" />);
+    serve().on('get', RUN_EVENTS, { run_id: 'run-a', total: 0, events: [] });
+    await renderApp(<EventsTab runId="run-a" dataRevision="1" />);
 
     expect(await screen.findByText('No events recorded for this run.')).toBeInTheDocument();
   });
