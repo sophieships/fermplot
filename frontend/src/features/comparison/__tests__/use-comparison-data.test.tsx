@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type ApiFetchStub,
+  deferredBody,
   deferredReply,
   inTurn,
   refusal,
@@ -119,6 +120,17 @@ function serveRevisions(revisionOf: (runId: string) => string) {
       .getAll('ids')
       .map((id) => runListItemFixture({ id, data_revision: revisionOf(id) }));
     return { runs, total: runs.length, limit: Number(query.get('limit')), offset: 0 };
+  });
+}
+
+async function deliverLate(
+  late: ReturnType<typeof deferredBody<RunComparisonResponse>>,
+  body: RunComparisonResponse
+) {
+  await act(async () => {
+    late.resolve(body);
+    // The body crosses the stream and the client's decoding before the hook sees it.
+    await new Promise((resolve) => setTimeout(resolve, 20));
   });
 }
 
@@ -257,6 +269,21 @@ describe('changing the selection', () => {
       true,
       false,
     ]);
+    expect(result.current.error).toBeNull();
+  });
+
+  // Both answers read the same revisions, so only the order of the requests tells them apart.
+  it('ignores a success that arrives late for the previous cohort', async () => {
+    const older = deferredBody<RunComparisonResponse>();
+    api.on('post', COMPARE, inTurn(older.response, response({ fingerprint: 'c'.repeat(64) })));
+    const { result, rerender } = compare();
+    await waitFor(() => expect(compared()).toHaveLength(1));
+
+    rerender({ runIds: [RUN_A, RUN_B] });
+    await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('c'.repeat(64)));
+    await deliverLate(older, response({ fingerprint: 'd'.repeat(64) }));
+
+    expect(result.current.comparison?.fingerprint).toBe('c'.repeat(64));
     expect(result.current.error).toBeNull();
   });
 
@@ -432,9 +459,9 @@ describe('input revisions', () => {
     vi.stubGlobal('BroadcastChannel', RevisionChannel);
     let latestRevision = '0';
     serveRevisions(() => latestRevision);
-    const older = deferredReply<RunComparisonResponse>();
+    const older = deferredBody<RunComparisonResponse>();
     const newer = deferredReply<RunComparisonResponse>();
-    api.on('post', COMPARE, inTurn(revisionResponse('0'), older.promise, newer.promise));
+    api.on('post', COMPARE, inTurn(revisionResponse('0'), older.response, newer.promise));
     const { result } = compare();
     await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('0'.repeat(64)));
 
@@ -453,7 +480,7 @@ describe('input revisions', () => {
 
     await act(async () => newer.resolve(revisionResponse('2')));
     await waitFor(() => expect(result.current.comparison?.fingerprint).toBe('2'.repeat(64)));
-    await act(async () => older.resolve(revisionResponse('1')));
+    await deliverLate(older, revisionResponse('1'));
     expect(result.current.comparison?.fingerprint).toBe('2'.repeat(64));
     expect(result.current.error).toBeNull();
   });

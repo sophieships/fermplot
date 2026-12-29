@@ -1,6 +1,6 @@
 import type { ClientPathsWithMethod } from 'openapi-fetch';
 import type { SuccessResponse } from 'openapi-typescript-helpers';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import type { paths } from '@/lib/api/generated/openapi';
 import { jsonResponse } from './json-response';
 
@@ -58,6 +58,22 @@ function pathMatcher(pattern: string | RegExp): StubbedRoute['match'] {
 /** An answer the test settles by hand, for loading states and out-of-order responses. */
 export function deferredReply<T>() {
   return Promise.withResolvers<T | Response>();
+}
+
+/**
+ * A response whose headers have arrived and whose JSON body the test settles by hand. An abort
+ * no longer stops it, so it delivers a success the caller has already given up on.
+ */
+export function deferredBody<T>() {
+  const { promise, resolve } = Promise.withResolvers<T>();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode(JSON.stringify(await promise)));
+      controller.close();
+    },
+  });
+  const response = new Response(stream, { headers: { 'Content-Type': 'application/json' } });
+  return { response, resolve };
 }
 
 /** Gives each reply once, in order, then repeats the last. */
@@ -141,6 +157,8 @@ export function createApiFetchStub() {
       const pathParams = route.method === method ? route.match(url.pathname) : null;
       if (!pathParams) continue;
       request.pathParams = pathParams;
+      // An aborted request never reaches the server, so it must not use up a reply.
+      if (request.signal?.aborted) throw request.signal.reason;
       const answer = await Promise.race([route.reply(request), rejectOnAbort(request.signal)]);
       if (answer instanceof Response) return answer.clone();
       return answer === undefined || answer === null
@@ -155,9 +173,11 @@ export function createApiFetchStub() {
 
 export type ApiFetchStub = ReturnType<typeof createApiFetchStub>;
 
-/** Installs a fresh stub on `global.fetch`; call it in `beforeEach`. */
+/** Installs a fresh stub on `global.fetch` until the running test finishes. */
 export function stubApiFetch(): ApiFetchStub {
   const stub = createApiFetchStub();
-  vi.mocked(global.fetch).mockImplementation(stub.fetch);
+  // `mockReset` clears the calls and restores the setup file's rejection of unexpected requests.
+  const mock = vi.mocked(global.fetch).mockReset().mockImplementation(stub.fetch);
+  onTestFinished(() => void mock.mockReset());
   return stub;
 }

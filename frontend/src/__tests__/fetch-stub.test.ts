@@ -1,5 +1,12 @@
-import { expect, it } from 'vitest';
-import { createApiFetchStub, deferredReply, inTurn, refusal } from './fetch-stub';
+import { describe, expect, it } from 'vitest';
+import {
+  createApiFetchStub,
+  deferredBody,
+  deferredReply,
+  inTurn,
+  refusal,
+  stubApiFetch,
+} from './fetch-stub';
 
 const URL_ROOT = 'http://localhost/api';
 
@@ -69,4 +76,37 @@ it('rejects an aborted request while its reply is still pending', async () => {
   await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
   reply.resolve([1]);
   expect(await (await kept).json()).toEqual([1]);
+});
+
+it('rejects an already aborted request without using up a reply', async () => {
+  const api = createApiFetchStub();
+  api.on('get', /units/, inTurn(new Response('first'), new Response('second')));
+  await expect(
+    api.fetch(`${URL_ROOT}/units`, { signal: AbortSignal.abort() })
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(await (await api.fetch(`${URL_ROOT}/units`)).text()).toBe('first');
+});
+
+it('delivers a deferred body even after its request is aborted', async () => {
+  const api = createApiFetchStub();
+  const late = deferredBody<number[]>();
+  api.on('get', /units/, late.response);
+  const controller = new AbortController();
+  const response = await api.fetch(`${URL_ROOT}/units`, { signal: controller.signal });
+  const body = response.json();
+  controller.abort();
+  late.resolve([1]);
+  expect(await body).toEqual([1]);
+});
+
+describe('stubApiFetch', () => {
+  it('answers global fetch while its test runs', async () => {
+    stubApiFetch().on('get', /units/, new Response('stubbed'));
+    expect(await (await fetch(`${URL_ROOT}/units`)).text()).toBe('stubbed');
+  });
+
+  it('leaves neither its replies nor its calls to the next test', async () => {
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(fetch(`${URL_ROOT}/units`)).rejects.toThrow('Unexpected fetch');
+  });
 });
