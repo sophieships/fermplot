@@ -1,9 +1,8 @@
 """Regression tests for bioprocess data endpoints."""
 
-from unittest.mock import MagicMock
-
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from app.api.endpoints.data import get_normalized_data
 from app.kernel.refusals import Refusal
@@ -13,15 +12,13 @@ NON_FINITE = [float("inf"), float("-inf"), float("nan")]
 
 
 def test_get_normalized_data_rejects_invalid_quality_filter(http_request, principal_factory):
-    db = MagicMock()
-
     with pytest.raises(Refusal) as exc:
         get_normalized_data(
             request=http_request(path="/api/data/normalized?run_id=run-1&quality=questionable"),
             run_id="3f2e1d0c-9b8a-4765-a432-10fedcba9876",
             quality="questionable",
             actor=principal_factory("viewer"),
-            db=db,
+            db=Session(),
         )
 
     assert exc.value.status == 422

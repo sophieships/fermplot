@@ -3043,12 +3043,6 @@
         "startColumn": 16,
         "endColumn": 32,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 35,
-        "lineCount": 1
       }
     ],
     "tests/test_downsample.py": [

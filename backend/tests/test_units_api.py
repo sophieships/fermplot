@@ -1,81 +1,43 @@
 """Tests for unit management endpoints."""
 
-from datetime import datetime, timezone
 from fractions import Fraction
-from unittest.mock import MagicMock
-from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from app.api.endpoints import units
+from app.db.database import SessionLocal
 from app.models.domain import Unit
 from app.schemas.units import UnitUpdate
 
 
-def _make_unit(symbol: str, **overrides) -> Unit:
-    unit = Unit(
-        id=overrides.get("id", uuid4()),
-        symbol=symbol,
-        name=overrides.get("name", symbol),
-        unit_type=overrides.get("unit_type", "temperature"),
-        base_unit_id=overrides.get("base_unit_id"),
-        created_at=overrides.get("created_at", datetime.now(timezone.utc)),
-        updated_at=overrides.get("updated_at", datetime.now(timezone.utc)),
-    )
-    unit.set_conversion_factor(overrides.get("conversion_factor"))
-    unit.set_conversion_offset(overrides.get("conversion_offset"))
-    unit.base_unit = overrides.get("base_unit")
-    return unit
+@pytest.mark.integration
+def test_units_are_read_with_exact_conversions_and_their_base_chain(
+    requires_postgres, api_client, principal_factory
+):
+    with SessionLocal() as db:
+        celsius = Unit(symbol="°C", name="Celsius", unit_type="temperature")
+        db.add(celsius)
+        db.flush()
+        fahrenheit = Unit(
+            symbol="°F", name="Fahrenheit", unit_type="temperature", base_unit_id=celsius.id
+        )
+        fahrenheit.set_conversion_factor(Fraction(5, 9))
+        fahrenheit.set_conversion_offset(Fraction(-160, 9))
+        db.add(fahrenheit)
+        db.commit()
+    client = api_client(principal=principal_factory("viewer"))
 
+    listed = client.get("/api/units").json()
+    by_symbol = {unit["symbol"]: unit for unit in listed}
+    detail = client.get(f"/api/units/{by_symbol['°F']['id']}").json()
 
-def _celsius_and_fahrenheit() -> tuple[Unit, Unit]:
-    celsius = _make_unit("°C", name="Celsius")
-    fahrenheit = _make_unit(
-        "°F",
-        name="Fahrenheit",
-        conversion_factor=Fraction(5, 9),
-        conversion_offset=Fraction(-160, 9),
-        base_unit_id=celsius.id,
-        base_unit=celsius,
-    )
-    return celsius, fahrenheit
-
-
-def test_list_units_returns_conversion_metadata(http_request, principal_factory):
-    celsius, fahrenheit = _celsius_and_fahrenheit()
-
-    db = MagicMock()
-    db.query.return_value.order_by.return_value.all.return_value = [celsius, fahrenheit]
-
-    response = units.list_units(
-        request=http_request(),
-        actor=principal_factory(),
-        db=db,
-    )
-
-    assert [item.symbol for item in response] == ["°C", "°F"]
-    assert response[1].conversion_factor == 5 / 9
-    assert response[1].conversion_offset == -160 / 9
-    assert response[1].conversion_factor_exact == "5/9"
-    assert response[1].conversion_offset_exact == "-160/9"
-
-
-def test_get_unit_returns_base_unit_chain(http_request, principal_factory):
-    _, fahrenheit = _celsius_and_fahrenheit()
-
-    db = MagicMock()
-    db.get.return_value = fahrenheit
-
-    response = units.get_unit(
-        request=http_request(path=f"/api/units/{fahrenheit.id}"),
-        unit_id=fahrenheit.id,
-        actor=principal_factory(),
-        db=db,
-    )
-
-    assert response.symbol == "°F"
-    assert [item.symbol for item in response.base_unit_chain] == ["°C"]
+    assert [unit["symbol"] for unit in detail["base_unit_chain"]] == ["°C"]
+    for unit in (by_symbol["°F"], detail):
+        assert (unit["conversion_factor"], unit["conversion_offset"]) == (5 / 9, -160 / 9)
+        assert (unit["conversion_factor_exact"], unit["conversion_offset_exact"]) == (
+            "5/9",
+            "-160/9",
+        )
 
 
 def test_unit_update_rejects_empty_payload():

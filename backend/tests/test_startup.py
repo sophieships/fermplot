@@ -30,15 +30,15 @@ def test_application_startup_refuses_disabled_auth_in_production(monkeypatch: py
     ("auth_mode", "env"),
     [("jwt", "production"), ("disabled", "development")],
 )
-def test_application_starts_and_reports_healthy_with_a_valid_auth_mode(
+def test_application_starts_with_a_valid_auth_mode(
     monkeypatch: pytest.MonkeyPatch, api_client, auth_mode: str, env: str
 ):
     monkeypatch.setenv("AUTH_MODE", auth_mode)
     monkeypatch.setenv("ENV", env)
 
-    client = api_client(db=MagicMock())
+    client = api_client()
 
-    assert client.get("/health").status_code == 200
+    assert client.get("/").status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -85,9 +85,9 @@ def test_application_starts_with_non_strict_audit_in_development(
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUDIT_STRICT", "false")
 
-    client = api_client(db=MagicMock())
+    client = api_client()
 
-    assert client.get("/health").status_code == 200
+    assert client.get("/").status_code == 200
 
 
 @pytest.mark.parametrize("env", ["production", None])

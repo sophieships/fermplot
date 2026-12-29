@@ -8,11 +8,10 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.corpus.workspace_lock import workspace_corpus_lock
@@ -99,13 +98,12 @@ def test_reset_waits_for_active_workspace_corpus_lock(requires_postgres):
         engine.dispose()
 
 
+@pytest.mark.integration
 def test_reset_holds_volume_exclusion_while_it_checks_evidence_before_any_delete(
-    tmp_path, monkeypatch
+    guarded_database, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(retained_storage, "LOCK_WAIT_SECONDS", 0.015)
     storage_root = tmp_path / "retained"
-    db = MagicMock()
-    workspace = SimpleNamespace(id=uuid4(), slug="pinned")
 
     def refuse(db, *, workspace_id):
         with pytest.raises(RetainedStorageError, match="busy"):
@@ -114,13 +112,25 @@ def test_reset_holds_volume_exclusion_while_it_checks_evidence_before_any_delete
         raise RetainedStorageError("retained_evidence_pinned")
 
     monkeypatch.setattr("scripts.synth_data.demo_reset.assert_no_retained_evidence", refuse)
-    with pytest.raises(RetainedStorageError, match="evidence_pinned"):
-        reset_workspace(
-            db, workspace=workspace, confirmation="RESET pinned", storage_root=storage_root
-        )
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            workspace = Workspace(id=uuid4(), slug="pinned", name="Pinned")
+            db.add(workspace)
+            db.flush()
+            run = Run(workspace_id=workspace.id, name="Kept run", status="completed")
+            db.add(run)
+            db.commit()
+            with pytest.raises(RetainedStorageError, match="evidence_pinned"):
+                reset_workspace(
+                    db, workspace=workspace, confirmation="RESET pinned", storage_root=storage_root
+                )
+            assert db.scalars(select(Run.id).where(Run.workspace_id == workspace.id)).all() == [
+                run.id
+            ]
+    finally:
+        engine.dispose()
 
-    db.execute.assert_not_called()
-    db.commit.assert_not_called()
     with retained_file_exclusion(storage_root):
         pass
 

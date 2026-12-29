@@ -1,26 +1,19 @@
 """Tests for the health check endpoint."""
 
-from unittest.mock import MagicMock
+import pytest
+from sqlalchemy.orm import Session
 
-from sqlalchemy.exc import SQLAlchemyError
 
-
-def test_health_check_verifies_database_connectivity(client, api_client):
-    mock_db = MagicMock()
-    api_client(db=mock_db, client=client)
-
+@pytest.mark.integration
+def test_health_check_verifies_database_connectivity(requires_postgres, client):
     response = client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "healthy", "database": "connected"}
-    mock_db.execute.assert_called_once()
-    assert str(mock_db.execute.call_args.args[0]) == "SELECT 1"
 
 
 def test_health_check_reports_database_failure(client, api_client):
-    mock_db = MagicMock()
-    mock_db.execute.side_effect = SQLAlchemyError("database unavailable")
-    api_client(db=mock_db, client=client)
+    api_client(db=Session(), client=client)
 
     response = client.get("/health")
 

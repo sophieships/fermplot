@@ -2,7 +2,6 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
-from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
@@ -81,14 +80,7 @@ def test_value_rejects_invalid_internal_revisions(invalid):
 
 
 def test_empty_input_returns_without_touching_the_session():
-    db = Mock(spec=Session)
-
-    assert bump_run_data_revisions(db, workspace_id=uuid4(), run_ids=[]) == ()
-    db.execute.assert_not_called()
-    db.flush.assert_not_called()
-    db.commit.assert_not_called()
-    db.rollback.assert_not_called()
-    db.begin_nested.assert_not_called()
+    assert bump_run_data_revisions(Session(), workspace_id=uuid4(), run_ids=[]) == ()
 
 
 @pytest.mark.integration

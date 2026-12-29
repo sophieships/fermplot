@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -235,7 +234,7 @@ def test_company_scientist_cannot_reach_global_admin_surfaces(
     payload: dict | None,
     api_client,
 ):
-    client = api_client(principal=_principal("scientist"), db=MagicMock())
+    client = api_client(principal=_principal("scientist"))
     response = client.request(method, path, json=payload)
 
     assert response.status_code == 403
