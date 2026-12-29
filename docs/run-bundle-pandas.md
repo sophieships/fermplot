@@ -110,7 +110,7 @@ A channel is one column of one source file. Join `timeseries.csv` to `series.csv
 `series_key` to attach each reading's `data_source_id` and `column_name`.
 
 ```python
-series = pd.read_csv(bundle.open("series.csv"))
+series = pd.read_csv(bundle.open("series.csv"), dtype=str, keep_default_na=False)
 points = pd.read_csv(bundle.open("timeseries.csv")).merge(
     series[["series_key", "data_source_id", "column_name"]],
     on="series_key",

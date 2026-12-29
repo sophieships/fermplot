@@ -7,6 +7,7 @@ import zipfile
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import numpy as np
@@ -178,11 +179,15 @@ def test_reader_rejects_v3_and_corrupt_series_tables(tmp_path, principal_factory
 def test_reader_rejects_missing_component_and_oversized_bundle(tmp_path, principal_factory):
     run = export_run()
     db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
-    chunks, _ = _bundle(principal_factory, db, run, {"timeseries"})
+    chunks, _ = _bundle(principal_factory, db, run, {"timeseries", "events"})
     path = _write_archive(tmp_path, chunks)
 
     with pytest.raises(ValueError, match="Include assays"):
         list(bundle.readings(path, "assays"))
+
+    bad_component: Any = "events"
+    with pytest.raises(ValueError, match="Select 'timeseries' or 'assays'"):
+        list(bundle.readings(path, bad_component))
 
     big_path = tmp_path / "oversized.zip"
     with zipfile.ZipFile(big_path, "w", compression=zipfile.ZIP_DEFLATED) as dst:
@@ -201,9 +206,18 @@ def test_pandas_guide_reads_v4_bundle_and_empty_bundle(tmp_path, principal_facto
     glucose = _channel([0.0, 1.0], [1.5, 2.5], code="glucose", display="Glucose (g/L)")
     glucose.channel.column_name = "Glucose (g/L)"
     glucose.unit = "g/L"
+    zero_padded = _channel([0.0], [3.0], code="od600", display="OD 01")
+    zero_padded.channel.column_name = "01"
+    zero_padded.channel.data_source_id = glucose.channel.data_source_id
+    unpadded = _channel([0.0], [4.0], code="od600", display="OD 1")
+    unpadded.channel.column_name = "1"
+    unpadded.channel.data_source_id = glucose.channel.data_source_id
+    na_col = _channel([0.0], [5.0], code="od600", display="NA Sensor")
+    na_col.channel.column_name = "NA"
+    na_col.channel.data_source_id = glucose.channel.data_source_id
     db = FakeExportDB(
-        channels=[glucose],
-        metric_versions=[("glucose", 1)],
+        channels=[glucose, zero_padded, unpadded, na_col],
+        metric_versions=[("glucose", 1), ("od600", 1)],
         assays=[],
         data_source_uploads=[],
     )
@@ -214,6 +228,9 @@ def test_pandas_guide_reads_v4_bundle_and_empty_bundle(tmp_path, principal_facto
     frame = result["frames"][(f"omitted/{source_id}", "Glucose (g/L)")]
     assert frame["value"].tolist() == [1.5, 2.5]
     assert frame.attrs["unit"] == "g/L"
+    assert result["frames"][(f"omitted/{source_id}", "01")]["value"].tolist() == [3.0]
+    assert result["frames"][(f"omitted/{source_id}", "1")]["value"].tolist() == [4.0]
+    assert result["frames"][(f"omitted/{source_id}", "NA")]["value"].tolist() == [5.0]
     assert result["bundle"].fp is None
 
     empty_db = FakeExportDB(channels=[], metric_versions=[], assays=[], data_source_uploads=[])

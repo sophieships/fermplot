@@ -71,14 +71,25 @@ def test_multi_segment_series_key_deduplicates_chunks_and_splits_distinct_segmen
     assert json.loads(by_key["s1"]["series_descriptor"])["unit_symbol"] == "AU"
 
 
-def test_timeseries_fast_path_matches_safe_csv_writer_byte_for_byte(principal_factory):
-    channel = _channel(
-        [-float("inf"), -1.5, 0.0, float("inf")],
-        [float("-inf"), -2.5, float("nan"), 4.25],
-        code="=metric,one",
-    )
-    channel.unit = '+g/"L"'
-    db = FakeExportDB(channels=[channel], metric_versions=[("=metric,one", 1)])
+@pytest.mark.parametrize("split_channels", [False, True])
+def test_timeseries_fast_path_matches_safe_csv_writer_byte_for_byte(
+    principal_factory, split_channels
+):
+    times = [-float("inf"), -1.5, -0.0, 0.0, float("inf")]
+    values = [float("-inf"), -2.5, -0.0, float("nan"), 4.25]
+    if split_channels:
+        first = _channel(times[:2], values[:2], code="=metric,one")
+        second = _channel(times[2:], values[2:], code="=metric,one")
+        second.channel.acquisition_id = first.channel.acquisition_id
+        second.channel.data_source_id = first.channel.data_source_id
+        second.channel.column_name = first.channel.column_name
+        second.row_index = np.array([2, 3, 4], dtype=np.int32)
+        channels = [first, second]
+    else:
+        channels = [_channel(times, values, code="=metric,one")]
+    for ch in channels:
+        ch.unit = '+g/"L"'
+    db = FakeExportDB(channels=channels, metric_versions=[("=metric,one", 1)])
 
     _, archive = _bundle(principal_factory, db, export_run(), {"timeseries"})
     actual = archive.read("timeseries.csv").decode()
@@ -86,9 +97,7 @@ def test_timeseries_fast_path_matches_safe_csv_writer_byte_for_byte(principal_fa
     expected = io.StringIO(newline="")
     writer = SafeCsvWriter(expected)
     writer.writerow(run_export_timeseries.TIMESERIES_HEADER)
-    for row_index, (time_hours, value) in enumerate(
-        zip(channel.time_hours.tolist(), channel.value.tolist(), strict=True)
-    ):
+    for row_index, (time_hours, value) in enumerate(zip(times, values, strict=True)):
         writer.writerow(
             ("s1", "=metric,one", '+g/"L"', time_hours, value, "good", row_index, None, None)
         )

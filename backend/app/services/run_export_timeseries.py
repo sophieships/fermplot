@@ -178,7 +178,6 @@ def _metric_batches(
     if not any(sizes):
         return
     owner = np.repeat(np.arange(len(channels), dtype=np.intp), sizes)
-    position = np.concatenate([np.arange(size, dtype=np.intp) for size in sizes])
     acquisitions = sorted({stored.channel.acquisition_id for stored in channels})
     sources = sorted({str(stored.channel.data_source_id) for stored in channels})
     columns = sorted({stored.channel.column_name for stored in channels})
@@ -193,61 +192,55 @@ def _metric_batches(
         ],
         dtype=np.intp,
     )[owner]
-    order = np.lexsort(
-        (
-            rank[:, 2],
-            np.concatenate([stored.row_index for stored in channels]),
-            rank[:, 1],
-            np.concatenate([stored.time_hours for stored in channels]),
-            rank[:, 0],
-        )
+    all_times = np.concatenate([stored.time_hours for stored in channels])
+    all_rows = np.concatenate([stored.row_index for stored in channels])
+    order = np.lexsort((rank[:, 2], all_rows, rank[:, 1], all_times, rank[:, 0]))
+    all_values = np.concatenate([stored.value for stored in channels])
+    all_qualities = np.concatenate([stored.quality for stored in channels])
+    all_reasons = np.concatenate([point_reasons(stored, unit_fingerprints) for stored in channels])
+    all_unavailable = (
+        np.concatenate([stored.unavailable for stored in channels]) if span is not None else None
     )
-    reasons = [point_reasons(stored, unit_fingerprints).tolist() for stored in channels]
     metadata = [_channel_series_metadata(stored, catalog, view) for stored in channels]
     prefixes: list[str | None] = [None] * len(channels)
-    times_lists = [stored.time_hours.tolist() for stored in channels]
-    values_lists = [stored.value.tolist() for stored in channels]
-    qualities_lists = [stored.quality.tolist() for stored in channels]
-    rows_lists = [stored.row_index.tolist() for stored in channels]
-    unavailable_lists = (
-        [stored.unavailable.tolist() for stored in channels] if span is not None else None
-    )
     quality_codes = CHANNEL_QUALITY_CODES
 
-    ordered_owners = owner[order].tolist()
-    ordered_places = position[order].tolist()
-    batch: list[str] = []
-    for index, place in zip(ordered_owners, ordered_places, strict=True):
-        prefix = prefixes[index]
-        if prefix is None:
-            identity, entry = metadata[index]
-            prefix = register_series(identity, entry)
-            prefixes[index] = prefix
-        reason = reasons[index][place]
-        t_str = _format_float(times_lists[index][place])
-        if reason is None:
-            raw_value = values_lists[index][place]
-            v_str = _format_float(raw_value)
-            note = (
-                outside_calibrated_span(raw_value, span)
-                if span is not None
-                and unavailable_lists is not None
-                and not unavailable_lists[index][place]
-                else None
+    total = order.size
+    for start in range(0, total, ROW_BATCH):
+        idx = order[start : min(start + ROW_BATCH, total)]
+        owners = owner[idx].tolist()
+        t_list = all_times[idx].tolist()
+        v_list = all_values[idx].tolist()
+        q_list = all_qualities[idx].tolist()
+        r_list = all_rows[idx].tolist()
+        reason_list = all_reasons[idx].tolist()
+        unavail_list = all_unavailable[idx].tolist() if all_unavailable is not None else None
+        batch: list[str] = []
+        for pos, (ch_index, t, v, q, ridx, reason) in enumerate(
+            zip(owners, t_list, v_list, q_list, r_list, reason_list, strict=True)
+        ):
+            prefix = prefixes[ch_index]
+            if prefix is None:
+                identity, entry = metadata[ch_index]
+                prefix = register_series(identity, entry)
+                prefixes[ch_index] = prefix
+            t_str = _format_float(t)
+            if reason is None:
+                v_str = _format_float(v)
+                note = (
+                    outside_calibrated_span(v, span)
+                    if span is not None and unavail_list is not None and not unavail_list[pos]
+                    else None
+                )
+                note_str = _csv_fields(f"[{note.model_dump_json()}]") if note is not None else ""
+                r_str = ""
+            else:
+                v_str = ""
+                note_str = ""
+                r_str = _format_reason(reason, reason_csv)
+            batch.append(
+                f"{prefix},{t_str},{v_str},{quality_codes[q]},{ridx},{r_str},{note_str}\r\n"
             )
-            note_str = _csv_fields(f"[{note.model_dump_json()}]") if note is not None else ""
-            r_str = ""
-        else:
-            v_str = ""
-            note_str = ""
-            r_str = _format_reason(reason, reason_csv)
-        qual = quality_codes[qualities_lists[index][place]]
-        ridx = rows_lists[index][place]
-        batch.append(f"{prefix},{t_str},{v_str},{qual},{ridx},{r_str},{note_str}\r\n")
-        if len(batch) >= ROW_BATCH:
-            yield "".join(batch)
-            batch.clear()
-    if batch:
         yield "".join(batch)
 
 

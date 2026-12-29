@@ -57,7 +57,7 @@ without shifting. See [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md) for upl
 - **Runs, assays, and off-gas:** overlay offline assays and derived OUR/CER/RQ series on
   online channels, compare runs aligned to inoculation/induction/start/clock time, suggest
   exponential growth windows, curate readings reversibly on top of immutable raw/normalized
-  layers, and export provenance-rich v3 ZIP bundles.
+  layers, and export provenance-rich ZIP bundles.
 - **Material balances:** unsteady-state species balances and carbon, nitrogen, electron,
   and total-mass closures accounting for volume, feeds, samples, and gas exchange
   ([`docs/scientific-methods.md`](docs/scientific-methods.md)).

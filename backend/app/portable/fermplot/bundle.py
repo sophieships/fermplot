@@ -23,6 +23,8 @@ _ASSAY_COLUMNS = (
 
 
 def _load_manifest(bundle: ZipFile, component: Literal["timeseries", "assays"]) -> dict[str, Any]:
+    if component not in ("timeseries", "assays"):
+        raise ValueError("Select 'timeseries' or 'assays'")
     if sum(item.file_size for item in bundle.infolist()) > _MAX_UNCOMPRESSED_BYTES:
         raise ValueError("Run bundle exceeds 64 MiB")
     manifest = json.loads(bundle.read("manifest.json"))
