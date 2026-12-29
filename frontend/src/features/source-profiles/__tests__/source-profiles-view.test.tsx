@@ -1,8 +1,9 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderWithProviders } from '@/__tests__/test-utils';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
 import {
   PROFILE_ID,
   profileReceipt,
@@ -10,18 +11,18 @@ import {
   sourceProfile,
 } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
 import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
-import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
-import { APIError } from '@/lib/api/errors';
 import SourceProfileView from '../source-profile-view';
 import SourceProfilesView from '../source-profiles-view';
+import { key, routes } from './profile-api-stub';
 
-const auth = vi.hoisted(() => ({ role: 'technician' }));
+type Role = 'technician' | 'viewer';
 
-vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
-  sourceProfilesAPI: { list: vi.fn(), get: vi.fn(), retire: vi.fn() },
-}));
-const signedInAs = () => ({ role: auth.role });
+let api: ReturnType<typeof stubApiFetch>;
+
+const openList = () => renderApp(<SourceProfilesView />, { auth: { role: 'technician' } });
+const openProfile = (role: Role = 'technician') =>
+  renderApp(<SourceProfileView profileId={PROFILE_ID} />, { auth: { role } });
+const retires = () => api.requestsTo('post', '/api/source-profiles/{profile_id}/retire');
 
 const RETIRED_ID = '88888888-8888-4888-8888-888888888888';
 const MOMENT = '2026-11-15T10:00:00Z';
@@ -37,6 +38,13 @@ function summary(id: string, name: string, retiredAt: string | null = null) {
     latest_approved_revision_id: null,
   };
 }
+
+function page(items: ReturnType<typeof summary>[], next_cursor: string | null = null) {
+  return { schema_version: 1 as const, items, next_cursor };
+}
+
+const FIRST_PAGE = page([summary(PROFILE_ID, 'Bioreactor export')], 'next');
+const LAST_PAGE = page([summary(RETIRED_ID, 'Old HPLC', MOMENT)]);
 
 function withRevisions(): SourceProfile {
   return {
@@ -73,25 +81,14 @@ function withRevisions(): SourceProfile {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  auth.role = 'technician';
+  api = stubApiFetch();
 });
 
 describe('source profiles list', () => {
   it('lists every profile, marks the retired one and pages on', async () => {
-    vi.mocked(sourceProfilesAPI.list)
-      .mockResolvedValueOnce({
-        schema_version: 1,
-        items: [summary(PROFILE_ID, 'Bioreactor export')],
-        next_cursor: 'next',
-      })
-      .mockResolvedValueOnce({
-        schema_version: 1,
-        items: [summary(RETIRED_ID, 'Old HPLC', MOMENT)],
-        next_cursor: null,
-      });
+    api.on('get', '/api/source-profiles', inTurn(FIRST_PAGE, LAST_PAGE));
 
-    await renderWithProviders(<SourceProfilesView />, { auth: signedInAs });
+    await openList();
 
     const link = await screen.findByRole('link', { name: 'Bioreactor export' });
     expect(link).toHaveAttribute('href', `/data-library/source-profiles/${PROFILE_ID}`);
@@ -99,23 +96,21 @@ describe('source profiles list', () => {
 
     const retired = (await screen.findByRole('link', { name: 'Old HPLC' })).closest('tr');
     expect(within(retired as HTMLElement).getByText('Retired')).toBeInTheDocument();
-    expect(sourceProfilesAPI.list).toHaveBeenLastCalledWith(
-      { limit: 25, cursor: 'next' },
-      expect.anything()
-    );
+    expect(Object.fromEntries(api.lastRequest('get', '/api/source-profiles').query)).toEqual({
+      limit: '25',
+      cursor: 'next',
+    });
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
   it('shows why the list failed and loads it again on retry', async () => {
-    vi.mocked(sourceProfilesAPI.list)
-      .mockRejectedValueOnce(new Error('Profile list unavailable'))
-      .mockResolvedValueOnce({
-        schema_version: 1,
-        items: [summary(PROFILE_ID, 'Bioreactor export')],
-        next_cursor: null,
-      });
+    api.on(
+      'get',
+      '/api/source-profiles',
+      inTurn(refusal(500, 'Profile list unavailable'), FIRST_PAGE)
+    );
 
-    await renderWithProviders(<SourceProfilesView />, { auth: signedInAs });
+    await openList();
 
     expect(await screen.findByText('Profile list unavailable')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -123,40 +118,29 @@ describe('source profiles list', () => {
   });
 
   it('keeps the loaded profiles when the next page fails and fetches that page on retry', async () => {
-    vi.mocked(sourceProfilesAPI.list)
-      .mockResolvedValueOnce({
-        schema_version: 1,
-        items: [summary(PROFILE_ID, 'Bioreactor export')],
-        next_cursor: 'next',
-      })
-      .mockRejectedValueOnce(new Error('Next page unavailable'))
-      .mockResolvedValueOnce({
-        schema_version: 1,
-        items: [summary(RETIRED_ID, 'Old HPLC', MOMENT)],
-        next_cursor: null,
-      });
+    api.on(
+      'get',
+      '/api/source-profiles',
+      inTurn(FIRST_PAGE, refusal(500, 'Next page unavailable'), LAST_PAGE)
+    );
 
-    await renderWithProviders(<SourceProfilesView />, { auth: signedInAs });
+    await openList();
     await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
 
     expect(await screen.findByText('Next page unavailable')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Bioreactor export' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('link', { name: 'Old HPLC' })).toBeInTheDocument();
-    expect(sourceProfilesAPI.list).toHaveBeenLastCalledWith(
-      { limit: 25, cursor: 'next' },
-      expect.anything()
-    );
+    expect(Object.fromEntries(api.lastRequest('get', '/api/source-profiles').query)).toEqual({
+      limit: '25',
+      cursor: 'next',
+    });
   });
 
   it('says when the workspace has no profile', async () => {
-    vi.mocked(sourceProfilesAPI.list).mockResolvedValue({
-      schema_version: 1,
-      items: [],
-      next_cursor: null,
-    });
+    api.on('get', '/api/source-profiles', page([]));
 
-    await renderWithProviders(<SourceProfilesView />, { auth: signedInAs });
+    await openList();
 
     expect(await screen.findByText('No source profiles.')).toBeInTheDocument();
   });
@@ -164,9 +148,9 @@ describe('source profiles list', () => {
 
 describe('source profile detail', () => {
   it('shows each revision with its state and the sources read under it', async () => {
-    vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
+    api.on('get', routes.profile, withRevisions());
 
-    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+    await openProfile();
 
     expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
     const [, second, first] = screen.getAllByRole('row');
@@ -198,21 +182,18 @@ describe('source profile detail', () => {
   });
 
   it('shows why the profile failed to load and loads it again on retry', async () => {
-    vi.mocked(sourceProfilesAPI.get)
-      .mockRejectedValueOnce(new Error('Profile unavailable'))
-      .mockResolvedValue(withRevisions());
+    api.on('get', routes.profile, inTurn(refusal(500, 'Profile unavailable'), withRevisions()));
 
-    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+    await openProfile();
 
     expect(await screen.findByText('Profile unavailable')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
   });
 
-  it.each(['technician', 'viewer'])(
+  it.each<Role>(['technician', 'viewer'])(
     'shows stale approved revisions and limits repair for a %s',
     async (role) => {
-      auth.role = role;
       const profile = withRevisions();
       const approved = profile.revisions[1];
       const stale = {
@@ -227,7 +208,7 @@ describe('source profile detail', () => {
         revision_number: 3,
         pinned_source_count: 1,
       };
-      vi.mocked(sourceProfilesAPI.get).mockResolvedValue({
+      api.on('get', routes.profile, {
         ...profile,
         revisions: [
           {
@@ -243,7 +224,7 @@ describe('source profile detail', () => {
         ],
       });
 
-      await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+      await openProfile(role);
       await screen.findByRole('heading', { name: 'Bioreactor export' });
       const [, proposed, fresh, used, unused, latest] = screen.getAllByRole('row');
       for (const row of [proposed, fresh]) expect(row).not.toHaveTextContent('Rules out of date');
@@ -261,10 +242,8 @@ describe('source profile detail', () => {
   );
 
   it('closes retirement confirmation when the profile gains a revision', async () => {
-    vi.mocked(sourceProfilesAPI.get)
-      .mockResolvedValueOnce(sourceProfile())
-      .mockResolvedValue(withRevisions());
-    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+    api.on('get', routes.profile, inTurn(sourceProfile(), withRevisions()));
+    await openProfile();
     const trigger = await screen.findByRole('button', { name: 'Retire' });
     await userEvent.click(trigger);
     expect(screen.getByRole('alertdialog')).toBeVisible();
@@ -272,37 +251,45 @@ describe('source profile detail', () => {
     await act(async () => focusManager.onFocus());
     await screen.findByText('Approved');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(sourceProfilesAPI.retire).not.toHaveBeenCalled();
+    expect(retires()).toEqual([]);
     await userEvent.click(trigger);
     expect(screen.getByRole('button', { name: 'Retire profile' })).toBeEnabled();
   });
 
   it('retires the profile after confirmation with an idempotency key', async () => {
-    vi.mocked(sourceProfilesAPI.get)
-      .mockResolvedValueOnce(withRevisions())
-      .mockResolvedValue({ ...withRevisions(), retired_at: MOMENT });
-    vi.mocked(sourceProfilesAPI.retire).mockResolvedValue(
+    api.on(
+      'get',
+      routes.profile,
+      inTurn(withRevisions(), { ...withRevisions(), retired_at: MOMENT })
+    );
+    api.on(
+      'post',
+      '/api/source-profiles/{profile_id}/retire',
       profileReceipt('source_profiles.retire', 'source_profile', PROFILE_ID)
     );
 
-    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+    await openProfile();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
-    expect(sourceProfilesAPI.retire).not.toHaveBeenCalled();
+    expect(retires()).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
 
-    expect(sourceProfilesAPI.retire).toHaveBeenCalledWith(PROFILE_ID, expect.any(String));
     expect(await screen.findByText('Retired')).toBeInTheDocument();
+    expect(retires()).toHaveLength(1);
+    expect(retires()[0].pathParams).toEqual({ profile_id: PROFILE_ID });
+    expect(key(retires()[0])).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
   });
 
   it('says why a retire was refused', async () => {
-    vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
-    vi.mocked(sourceProfilesAPI.retire).mockRejectedValue(
-      new APIError(409, 'Conflict', { detail: { code: 'source_profile_retired' } })
+    api.on('get', routes.profile, withRevisions());
+    api.on(
+      'post',
+      '/api/source-profiles/{profile_id}/retire',
+      refusal(409, { code: 'source_profile_retired' })
     );
 
-    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+    await openProfile();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
     await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
@@ -311,10 +298,9 @@ describe('source profile detail', () => {
   });
 
   it('offers a viewer no retire or batch control', async () => {
-    auth.role = 'viewer';
-    vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
+    api.on('get', routes.profile, withRevisions());
 
-    await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+    await openProfile('viewer');
 
     await screen.findByRole('heading', { name: 'Bioreactor export' });
     expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
@@ -325,9 +311,9 @@ describe('source profile detail', () => {
 it('shows an unrecognized revision state without offering batch ingestion', async () => {
   const profile = sourceProfile();
   Reflect.set(profile.revisions[0], 'state', 'superseded');
-  vi.mocked(sourceProfilesAPI.get).mockResolvedValue(profile);
+  api.on('get', routes.profile, profile);
 
-  await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />, { auth: signedInAs });
+  await openProfile();
 
   expect(await screen.findByText('Unknown revision state')).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Batch ingest' })).toBeNull();
