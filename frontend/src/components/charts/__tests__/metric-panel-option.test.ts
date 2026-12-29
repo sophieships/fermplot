@@ -753,7 +753,7 @@ describe('event kinds', () => {
         })
       )
     );
-    const strong = [...svg.matchAll(/<text[^>]*font-weight: 600;[^>]*>([^<]+)</g)].map(
+    const strong = [...svg.matchAll(/<text[^>]*font-weight:600;[^>]*>([^<]+)</g)].map(
       (match) => match[1]
     );
 

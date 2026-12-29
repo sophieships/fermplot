@@ -2,10 +2,8 @@ import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { vi } from 'vitest';
 
-// Mocked: happy-dom cannot paint a canvas. The panel import is only for its echarts.use().
-vi.mock('echarts-for-react/lib/core', () => ({
-  default: () => <div data-testid="metric-panel-chart" />,
-}));
+// The panel import is only for its echarts.use().
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
 
 import '../../metric-panel-chart';
 import { eventLabelWidthPx } from '../../event-label-placement';
@@ -16,9 +14,9 @@ import {
 } from '../../metric-panel-option';
 import { PANEL_CHART_HEIGHT_PX } from '../../panel-style';
 import { TEST_CHART_THEME } from './chart-theme';
+import { chartSvg } from './rendered-svg';
 
-// SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
-// assertions only hold while vitest gives this file its own module registry.
+// echarts.use() is process-wide, so these assertions only hold while vitest gives this file its own module registry.
 echarts.use([SVGRenderer]);
 
 export function metricPanelInput(overrides: Partial<MetricPanelInput> = {}): MetricPanelInput {
@@ -53,21 +51,21 @@ export function renderMetricPanelSvg(
   width = PANEL_WIDTH,
   zoom?: [number, number]
 ): string {
-  const container = document.createElement('div');
-  const chart = echarts.init(container, undefined, {
+  const chart = echarts.init(null, undefined, {
     renderer: 'svg',
+    ssr: true,
     width,
     height: PANEL_CHART_HEIGHT_PX,
   });
   try {
-    chart.setOption(option);
+    chart.setOption({ ...option, animation: false });
     if (zoom) {
       chart.dispatchAction(
         { type: 'dataZoom', startValue: zoom[0], endValue: zoom[1] },
         { flush: true }
       );
     }
-    return container.innerHTML;
+    return chartSvg(chart);
   } finally {
     chart.dispose();
   }

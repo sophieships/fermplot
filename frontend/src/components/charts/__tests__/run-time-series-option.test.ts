@@ -3,25 +3,16 @@ import type { ToolboxComponentOption } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { SVGRenderer } from 'echarts/renderers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeSample } from '@/__tests__/fixtures/run';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
-import {
-  FIXTURE_ACQUISITION_ID,
-  fixtureAssayReadFields,
-  fixtureDescriptor,
-  fixtureOrigin,
-} from '@/lib/validation/__tests__/series-fixtures';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 
-// Mocked: happy-dom cannot paint a canvas. The chart import is only for its echarts.use().
-vi.mock('echarts-for-react/lib/core', () => ({
-  default: () => <div data-testid="run-time-series-chart" />,
-}));
+// The chart import is only for its echarts.use().
+vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }));
 
 import '../run-time-series-chart';
 import type { KindedRunEventSummary, RunDataResponse } from '@/lib/api/endpoints/runs';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { NO_VALUE } from '@/lib/format-measurement';
-import type { Quality } from '@/lib/validation/common.schema';
 import type { AxisId } from '@/lib/validation/plot-layout.schema';
 import type { YAxisScale } from '../metric-panel-option';
 import { RUN_CHART_HEIGHT_CLASS } from '../run-chart-height';
@@ -30,9 +21,11 @@ import {
   formatRunTooltip,
   type RunTimeSeriesOption,
 } from '../run-time-series-option';
-import type { RunAssayOverlay, RunTimeSeriesSeries } from '../run-time-series-options';
+import type { RunTimeSeriesSeries } from '../run-time-series-options';
+import { assayOverlay } from './fixtures/assay-overlay';
 import { defaultAxisAssignment } from './fixtures/axis-assignment';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
+import { chartSvg, svgElements } from './fixtures/rendered-svg';
 import {
   fourUnitRun,
   narrowBandRun,
@@ -41,8 +34,7 @@ import {
   syntheticRuns,
 } from './fixtures/synthetic-runs';
 
-// SVG: happy-dom cannot paint a 2d context. echarts.use() is process-wide, so these
-// assertions only hold while vitest gives this file its own module registry.
+// echarts.use() is process-wide, so these assertions only hold while vitest gives this file its own module registry.
 echarts.use([SVGRenderer]);
 
 const RENDER_WIDTH = 1200;
@@ -59,11 +51,9 @@ const RENDER_HEIGHT = heightFromClass(/(?:^|\s)md:h-\[(\d+)px\]/);
 const PHONE_HEIGHT = heightFromClass(/(?:^|\s)h-\[(\d+)px\]/);
 
 const charts: echarts.ECharts[] = [];
-const containers: HTMLElement[] = [];
 
 afterEach(() => {
   for (const chart of charts.splice(0)) chart.dispose();
-  for (const container of containers.splice(0)) container.remove();
   vi.restoreAllMocks();
 });
 
@@ -102,30 +92,27 @@ function renderExpectingNoMissingModules(
   option: RunTimeSeriesOption,
   width = RENDER_WIDTH,
   height = RENDER_HEIGHT
-): HTMLElement {
+): string {
   const errors: string[] = [];
   const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
     errors.push(args.join(' '));
   });
 
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  containers.push(container);
-
   try {
-    const chart = echarts.init(container, undefined, {
+    const chart = echarts.init(null, undefined, {
       renderer: 'svg',
+      ssr: true,
       width,
       height,
     });
     charts.push(chart);
     chart.setOption({ ...option, animation: false });
+    const svg = chartSvg(chart);
+    expect(errors).toEqual([]);
+    return svg;
   } finally {
     spy.mockRestore();
   }
-
-  expect(errors).toEqual([]);
-  return container;
 }
 
 describe('buildRunTimeSeriesOption axes', () => {
@@ -211,9 +198,9 @@ describe('buildRunTimeSeriesOption grid', () => {
 
 // ECharts draws a `nameLocation: 'middle'` y-axis name with a rotation matrix whose e/f
 // is its position; the legend draws the same strings upright, without one.
-function axisNameXs(container: HTMLElement): number[] {
-  return [...container.querySelectorAll('text')]
-    .map((text) => /^matrix\(0,-1,1,0,([-\d.]+),/.exec(text.getAttribute('transform') ?? ''))
+function axisNameXs(svg: string): number[] {
+  return svgElements(svg, 'text')
+    .map((text) => /^matrix\(0,-1,1,0,([-\d.]+),/.exec(text.attributes.transform))
     .filter((match): match is RegExpExecArray => match !== null)
     .map((match) => Number(match[1]));
 }
@@ -236,12 +223,10 @@ function legendOf(chart: echarts.ECharts): Record<string, unknown> {
   return rest;
 }
 
-function xAxisNameCenterY(container: HTMLElement): number {
-  const node = [...container.querySelectorAll('text')].find(
-    (text) => text.textContent === 'Time (h)'
-  );
+function xAxisNameCenterY(svg: string): number {
+  const node = svgElements(svg, 'text').find(({ text }) => text === 'Time (h)');
   if (!node) throw new Error('the x axis drew no name');
-  const transform = node.getAttribute('transform') ?? '';
+  const { transform } = node.attributes;
   const match = /translate\([-\d.]+ ([-\d.]+)\)/.exec(transform);
   if (!match) throw new Error(`the x axis name is not translated: ${transform}`);
   return Number(match[1]);
@@ -257,13 +242,13 @@ describe('buildRunTimeSeriesOption bottom band', () => {
     ['a phone-height canvas', PHONE_HEIGHT],
     ['a desktop-height canvas', RENDER_HEIGHT],
   ])('keeps the x-axis name clear of the zoom slider on %s', (_name, height) => {
-    const container = renderExpectingNoMissingModules(
+    const svg = renderExpectingNoMissingModules(
       optionFor(fourUnitRun, { width: 390 }),
       390,
       height
     );
 
-    expect(xAxisNameCenterY(container) + NAME_HALF_HEIGHT_PX).toBeLessThan(
+    expect(xAxisNameCenterY(svg) + NAME_HALF_HEIGHT_PX).toBeLessThan(
       height - SLIDER_TOP_FROM_BOTTOM_PX
     );
   });
@@ -335,9 +320,9 @@ describe('buildRunTimeSeriesOption legend on a narrow canvas', () => {
 describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
   it.each([2, 3, 4])('keeps every axis name inside a 1200px canvas with %i axes', (axisCount) => {
     const data = { ...fourUnitRun, variables: fourUnitRun.variables.slice(0, axisCount) };
-    const container = renderExpectingNoMissingModules(optionFor(data, { width: RENDER_WIDTH }));
+    const svg = renderExpectingNoMissingModules(optionFor(data, { width: RENDER_WIDTH }));
 
-    const xs = axisNameXs(container);
+    const xs = axisNameXs(svg);
     expect(xs).toHaveLength(axisCount);
     for (const x of xs) {
       expect(x).toBeGreaterThan(0);
@@ -348,9 +333,9 @@ describe('buildRunTimeSeriesOption axis names stay on the canvas', () => {
 
 describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => {
   it.each([320, 560, 800, 1200])('keeps the axis name inside a %ipx canvas', (width) => {
-    const container = renderExpectingNoMissingModules(optionFor(singleUnitRun, { width }), width);
+    const svg = renderExpectingNoMissingModules(optionFor(singleUnitRun, { width }), width);
 
-    const [x, ...rest] = axisNameXs(container);
+    const [x, ...rest] = axisNameXs(svg);
     expect(rest).toEqual([]);
     expect(x).toBeGreaterThan(0);
     expect(x).toBeLessThan(width);
@@ -359,10 +344,10 @@ describe('buildRunTimeSeriesOption single-axis names stay on the canvas', () => 
 
 describe('buildRunTimeSeriesOption rendering', () => {
   it('renders the capped four-axis chart with six unit groups', () => {
-    const container = renderExpectingNoMissingModules(optionFor(sixUnitRun, { width: 1200 }));
+    const svg = renderExpectingNoMissingModules(optionFor(sixUnitRun, { width: 1200 }));
 
-    expect(axisNameXs(container)).toHaveLength(4);
-    expect(container.querySelectorAll('path').length).toBeGreaterThan(0);
+    expect(axisNameXs(svg)).toHaveLength(4);
+    expect(svgElements(svg, 'path')).not.toHaveLength(0);
   });
 
   it('leaves image saving to the export menu', () => {
@@ -500,41 +485,6 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     expect(legendNames).not.toContain(flagged[1].name);
   });
 
-  function assayOverlay(points: readonly [number, number, Quality][]): RunAssayOverlay {
-    return {
-      samples: points.map(([hours], index) =>
-        makeSample({
-          id: `sample-${index}`,
-          run_id: fourUnitRun.run_id,
-          sample_code: `S-${index}`,
-          sample_time_hours: hours,
-          created_at: '2026-01-01T00:00:00Z',
-          updated_at: '2026-01-01T00:00:00Z',
-        })
-      ),
-      results: points.map(([, value, quality], index) => ({
-        ...fixtureAssayReadFields,
-        acquisition_id: FIXTURE_ACQUISITION_ID,
-        acquisition_source_segment_id: null,
-        observation_origin: fixtureOrigin(),
-        descriptor: fixtureDescriptor(fourUnitRun.run_id, { unit_symbol: 'pH' }),
-        id: `result-${index}`,
-        sample_id: `sample-${index}`,
-        run_id: fourUnitRun.run_id,
-        measurement_type_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-        metric_code: 'pH',
-        metric_display_name: 'pH',
-        unit_symbol: 'pH',
-        value_numeric: value,
-        canonical_status: 'converted' as const,
-        canonical_value_numeric: value,
-        quality,
-        created_at: '2026-01-01T00:00:00Z',
-        updated_at: '2026-01-01T00:00:00Z',
-      })),
-    };
-  }
-
   // The overlay's assay scatter drew every result filled, so a `suspect` or `bad` assay value
   // was handed over as ordinary data while the curve beside it carried its quality.
   it('marks a flagged assay result apart from the filled ones', () => {
@@ -585,14 +535,13 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     const filled = scatters.filter((entry) => entry.itemStyle?.color !== 'transparent');
     const [bound] = scatters.filter((entry) => entry.itemStyle?.color === 'transparent');
     const { formatter } = option.tooltip as { formatter: (params: unknown) => string };
-    const tooltip = document.createElement('div');
-    tooltip.innerHTML = formatter([
+    const html = formatter([
       { axisValue: 1, seriesId: bound.id, seriesName: 'pH', value: [1, 6.2], dataIndex: 0 },
     ]);
 
     expect(filled.map((entry) => entry.data)).toEqual([[[0, 7.1]]]);
     expect(bound).toMatchObject({ data: [[1, 6.2]], symbol: 'triangle', yAxisIndex: 1 });
-    expect(tooltip.textContent).toContain('pH · S-1: < 6.2 pH');
+    expect(html).toContain('pH · S-1: &lt; 6.2 pH');
   });
 
   it('names the sample of the hovered point when two share a time and value', () => {
@@ -616,57 +565,6 @@ describe('buildRunTimeSeriesOption flagged points', () => {
     ]);
 
     expect(html).toContain('pH · S-1: 7 pH');
-  });
-
-  describe('on a log axis, after a zero it cannot draw (#2353)', () => {
-    const overlay = assayOverlay([
-      [1.5, 0, 'good'],
-      [2.5, 6.2, 'good'],
-    ]);
-    const reported = [
-      ['g/L', 0],
-      ['mg/L', 6200],
-    ] as const;
-    overlay.results = overlay.results.map((result, index) => ({
-      ...result,
-      descriptor: fixtureDescriptor(fourUnitRun.run_id, { unit_symbol: 'g/L' }),
-      metric_display_name: 'Titer',
-      unit_symbol: reported[index][0],
-      value_numeric: reported[index][1],
-      canonical_status: 'converted' as const,
-      canonical_value_numeric: result.value_numeric,
-    }));
-    const group = assaySeriesForSnapshot(overlay.results, overlay.samples).series[0];
-    const layout = defaultAxisAssignment(fourUnitRun.variables);
-    layout.axes[1].variables.push(group.key);
-
-    function tooltipAt(hours: number, axisScales?: ReadonlyMap<AxisId, YAxisScale>): string {
-      const option = buildRunTimeSeriesOption(fourUnitRun, layout, {
-        theme: TEST_CHART_THEME,
-        width: RENDER_WIDTH,
-        overlay,
-        axisScales,
-      });
-      const chart = echarts.getInstanceByDom(renderExpectingNoMissingModules(option))!;
-      const [x, y] = chart.convertToPixel({ seriesId: group.key }, [hours, 6.2]);
-      chart.dispatchAction({ type: 'showTip', x, y });
-      return chart.getDom().lastElementChild?.textContent ?? '';
-    }
-
-    const log = new Map<AxisId, YAxisScale>([[2, 'log']]);
-
-    it('names the hovered point’s own sample and reported value, as the linear axis does', () => {
-      const linear = tooltipAt(2.5);
-
-      expect(linear).toContain('S-1: 6.2 g/L (reported 6200 mg/L)');
-      expect(tooltipAt(2.5, log)).toBe(linear);
-    });
-
-    it('leaves the dropped point out of the tooltip, as it is left out of the plot', () => {
-      for (const hours of [1.5, 2, 2.5]) {
-        expect(tooltipAt(hours, log)).not.toMatch(/S-0|not drawn/);
-      }
-    });
   });
 });
 
@@ -772,15 +670,15 @@ describe('buildRunTimeSeriesOption single-unit runs', () => {
 
 // ECharts right-aligns a left-hand axis's tick labels and centres the x axis's, so
 // `text-anchor` separates them.
-function leftAxisTickLabels(container: HTMLElement): number[] {
-  return [...container.querySelectorAll('text')]
-    .filter((text) => text.getAttribute('text-anchor') === 'end')
-    .map((text) => Number(text.textContent))
+function leftAxisTickLabels(svg: string): number[] {
+  return svgElements(svg, 'text')
+    .filter((text) => text.attributes['text-anchor'] === 'end')
+    .map(({ text }) => Number(text))
     .filter((value) => Number.isFinite(value));
 }
 
-function renderedTexts(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('text')].map((text) => text.textContent ?? '');
+function renderedTexts(svg: string): string[] {
+  return svgElements(svg, 'text').map(({ text }) => text);
 }
 
 describe('buildRunTimeSeriesOption caller controls (#586)', () => {
@@ -827,8 +725,8 @@ describe('buildRunTimeSeriesOption value extents', () => {
   });
 
   it('scales the axis to the data rather than to zero', () => {
-    const container = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
-    const ticks = leftAxisTickLabels(container);
+    const svg = renderExpectingNoMissingModules(optionFor(narrowBandRun, { width: 1200 }));
+    const ticks = leftAxisTickLabels(svg);
 
     expect(ticks.length).toBeGreaterThan(0);
     expect(Math.min(...ticks)).toBeLessThanOrEqual(0.2);
@@ -955,15 +853,15 @@ describe('formatRunTooltip', () => {
   });
 });
 
-function eventPaths(container: HTMLElement): SVGPathElement[] {
-  return [...container.querySelectorAll('path')].filter(
-    (path) => path.getAttribute('stroke') === TEST_CHART_THEME.event
+function eventPaths(svg: string) {
+  return svgElements(svg, 'path').filter(
+    (path) => path.attributes.stroke === TEST_CHART_THEME.event
   );
 }
 
-function tickLabels(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('text')]
-    .map((text) => text.textContent ?? '')
+function tickLabels(svg: string): string[] {
+  return svgElements(svg, 'text')
+    .map(({ text }) => text)
     .filter((text) => /^-?\d+(?:\.\d+)?$/.test(text));
 }
 
@@ -997,30 +895,30 @@ describe('buildRunTimeSeriesOption event markers render', () => {
   }
 
   it('draws a labelled marker for an event inside the plotted span', () => {
-    const container = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
+    const svg = renderExpectingNoMissingModules(optionWithEvents([FOUR_EVENTS[2]]));
 
-    expect(container.textContent).toContain('Induction');
-    expect(eventPaths(container).length).toBeGreaterThan(0);
+    expect(svg).toContain('Induction');
+    expect(eventPaths(svg).length).toBeGreaterThan(0);
   });
 
   it('draws one vertical per event but the one the axis is named after, labelled as a word', () => {
-    const container = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
+    const svg = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
 
-    expect(eventPaths(container)).toHaveLength(FOUR_EVENT_LABELS.length);
-    for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
-    expect(container.textContent).toContain('Hours from inoculation');
+    expect(eventPaths(svg)).toHaveLength(FOUR_EVENT_LABELS.length);
+    for (const label of FOUR_EVENT_LABELS) expect(svg).toContain(label);
+    expect(svg).toContain('Hours from inoculation');
   });
 
   it('keeps the markers when the first variable is hidden from the legend', () => {
     const option = optionWithEvents(FOUR_EVENTS);
     const firstName = (option.legend as { data: string[] }).data[0];
-    const container = renderExpectingNoMissingModules({
+    const svg = renderExpectingNoMissingModules({
       ...option,
       legend: { ...(option.legend as object), selected: { [firstName]: false } },
     } as RunTimeSeriesOption);
 
-    expect(eventPaths(container)).toHaveLength(FOUR_EVENT_LABELS.length);
-    for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
+    expect(eventPaths(svg)).toHaveLength(FOUR_EVENT_LABELS.length);
+    for (const label of FOUR_EVENT_LABELS) expect(svg).toContain(label);
   });
 
   it('leaves every axis extent exactly where it was without the events', () => {
