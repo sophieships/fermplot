@@ -311,20 +311,19 @@ def _verify_bundle_contents(
                     if str(decl.run_id) != run_dir_id:
                         errors.append(f"{prefix}/declarations.json: run_id mismatch")
         if "retained_results.json" in rel_members:
-            ret_doc = _verify_json_object(
-                archive, f"{prefix}/retained_results.json", max_bytes=max_bytes, errors=errors
-            )
-            if ret_doc is not None:
+            ret_member = f"{prefix}/retained_results.json"
+            try:
+                ret_bytes = _read_bounded_bytes(archive, ret_member, max_bytes=max_bytes)
+            except (ValueError, KeyError) as exc:
+                errors.append(f"{ret_member}: unreadable ({exc})")
+            else:
                 try:
-                    retained = RunRetainedResultsRecord.model_validate(ret_doc)
+                    retained = RunRetainedResultsRecord.model_validate_json(ret_bytes)
                 except ValidationError as exc:
-                    errors.append(
-                        f"{prefix}/retained_results.json: schema validation failed "
-                        f"({exc.error_count()})"
-                    )
+                    errors.append(f"{ret_member}: schema validation failed ({exc.error_count()})")
                 else:
                     if str(retained.run_id) != run_dir_id:
-                        errors.append(f"{prefix}/retained_results.json: run_id mismatch")
+                        errors.append(f"{ret_member}: run_id mismatch")
         verify_run_csvs(archive, prefix, rel_members, errors)
 
     for omitted in manifest.omitted_sources:

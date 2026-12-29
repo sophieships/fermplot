@@ -33,6 +33,13 @@ from app.models.domain import (
     Sample,
     Unit,
 )
+from app.portable.fermplot.workspace_bundle_models import (
+    ASSAYS_HEADER,
+    EVENTS_HEADER,
+    MANIFEST_MEMBER,
+    PHASES_HEADER,
+    RUN_BUNDLE_FORMAT_VERSION,
+)
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
@@ -57,7 +64,7 @@ from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_FORMAT_VERSION = 4
+BUNDLE_FORMAT_VERSION = RUN_BUNDLE_FORMAT_VERSION
 BUNDLE_MAX_BYTES = 64 * 1024 * 1024
 BUNDLE_PREPARATION_SECONDS = 10
 
@@ -73,7 +80,6 @@ COMPONENT_MEMBERS: dict[str, tuple[str, ...]] = {
 }
 BUNDLE_COMPONENTS: tuple[str, ...] = tuple(COMPONENT_MEMBERS)
 DEFAULT_COMPONENTS = ",".join(BUNDLE_COMPONENTS)
-MANIFEST_MEMBER = "manifest.json"
 
 CHUNK_SIZE = 64 * 1024
 ROW_BATCH = 1000
@@ -83,55 +89,6 @@ AUDIT_REQUIRES_ADMIN = "requires an active workspace admin membership"
 AUDIT_SCOPE = (
     "workspace audit rows naming this run as target or subject; "
     "this is not the workspace's whole history"
-)
-
-ASSAYS_HEADER = (
-    "sample_code",
-    "sample_time_hours",
-    "sample_ts_utc",
-    "metric_code",
-    "metric_display_name",
-    "unit",
-    "value",
-    "quality",
-    "method",
-    "dilution_factor",
-    "acquisition_id",
-    "series_id",
-    "series_descriptor",
-    "observation_origin",
-    "ineligibility_reason",
-    "reported_unit",
-    "reported_value",
-    "censoring",
-    "sample_volume_ml",
-    "withdrawal_kind",
-    "kind_origin",
-)
-EVENTS_HEADER = (
-    "id",
-    "event_type",
-    "event_ts_utc",
-    "event_ts_raw",
-    "time_source",
-    "timezone",
-    "description",
-    "created_at",
-    "created_by",
-    "event_kind",
-    "kind_origin",
-    "trigger",
-)
-PHASES_HEADER = (
-    "id",
-    "phase_type",
-    "start_event_id",
-    "end_event_id",
-    "start_ts_utc",
-    "end_ts_utc",
-    "start_time_hours",
-    "end_time_hours",
-    "description",
 )
 
 CURATION_ACTION_FIELDS = (
@@ -160,9 +117,16 @@ class _ChunkedBuffer(io.RawIOBase):
     drained to the caller and corrupt the archive.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_bytes: int | None = None,
+        preparation_seconds: float | None = None,
+    ) -> None:
         self._buffer = bytearray()
-        self.deadline = monotonic() + BUNDLE_PREPARATION_SECONDS
+        self.max_bytes = BUNDLE_MAX_BYTES if max_bytes is None else max_bytes
+        seconds = BUNDLE_PREPARATION_SECONDS if preparation_seconds is None else preparation_seconds
+        self.deadline = monotonic() + seconds
         self.compressed_bytes = 0
         self.member_bytes = 0
 
@@ -173,13 +137,13 @@ class _ChunkedBuffer(io.RawIOBase):
     def consume_member(self, size: int) -> None:
         self.check()
         self.member_bytes += size
-        if self.member_bytes > BUNDLE_MAX_BYTES:
+        if self.member_bytes > self.max_bytes:
             raise BundleTooLarge()
 
     def write(self, data: Any) -> int:
         self.check()
         self.compressed_bytes += len(data)
-        if self.compressed_bytes > BUNDLE_MAX_BYTES:
+        if self.compressed_bytes > self.max_bytes:
             raise BundleTooLarge()
         self._buffer += data
         return len(data)
@@ -547,17 +511,19 @@ def _write_timeseries(
     db: Session,
     actor: Principal,
     run: Run,
+    *,
+    member_prefix: str = "",
 ) -> Iterator[bytes]:
     series_rows: list[tuple[Any, ...]] = []
     # Write timeseries.csv before series.csv so channels stream one metric at a time without
     # a second DB pass; every ZIP reader resolves members by name from the central directory.
-    with _open_text(archive, "timeseries.csv") as stream:
+    with _open_text(archive, f"{member_prefix}timeseries.csv") as stream:
         SafeCsvWriter(stream).writerow(TIMESERIES_HEADER)
         for batch in iter_timeseries_batches(db, actor, run, series_rows):
             stream.write(batch)
             yield from _drain(buffer)
     yield from _drain(buffer)
-    yield from _write_csv(archive, buffer, "series.csv", SERIES_HEADER, series_rows)
+    yield from _write_csv(archive, buffer, f"{member_prefix}series.csv", SERIES_HEADER, series_rows)
 
 
 type _KeysetColumn = ColumnElement[object] | InstrumentedAttribute[object]

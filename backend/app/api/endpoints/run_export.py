@@ -1,13 +1,11 @@
 """Endpoint for bounded run export bundle downloads."""
 
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
-from starlette.types import Receive, Scope, Send
 
 from app.api.admission import demo_preparation
+from app.api.bundle_response import PreparedBundleResponse as _PreparedBundleResponse
 from app.auth import active_workspace, parse_id_or_not_found, require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import ScientificReadUnavailable, get_db, scientific_read_session
@@ -29,24 +27,6 @@ from app.services.run_export import (
 )
 
 router = APIRouter()
-
-
-class _PreparedBundleResponse(FileResponse):
-    """Release a private artifact even when delivery is cancelled before the first byte."""
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        scope = {
-            **scope,
-            "extensions": {
-                key: value
-                for key, value in scope.get("extensions", {}).items()
-                if key != "http.response.pathsend"
-            },
-        }
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            Path(self.path).unlink(missing_ok=True)  # noqa: ASYNC240 - one local unlink
 
 
 @router.get(

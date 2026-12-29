@@ -89,6 +89,7 @@ from app.api.endpoints import (
     upload,
     users,
     vessels,
+    workspace_export,
 )
 from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import (
@@ -343,6 +344,7 @@ app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(catalogue_status.router, prefix="/api", tags=["catalogue"])
 app.include_router(audit.router, prefix="/api", tags=["audit"])
+app.include_router(workspace_export.router, prefix="/api", tags=["workspace-export"])
 app.include_router(curation.router, prefix="/api", tags=["curation"])
 app.include_router(data.router, prefix="/api", tags=["data"])
 app.include_router(experiment_moves.router, prefix="/api", tags=["experiments"])
