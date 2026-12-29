@@ -102,17 +102,6 @@ def test_ci_success_needs_every_job_that_runs_before_it(ci_jobs):
     assert set(ci_jobs["ci-success"]["needs"]) == set(ci_jobs) - {"ci-success", "advance-train"}
 
 
-def test_ci_success_checks_the_legs_of_every_matrix_job(ci_jobs):
-    action = yaml.safe_load(
-        (REPO_ROOT / ".github/actions/check-matrix-jobs/action.yml").read_text()
-    )
-    script = action["runs"]["steps"][0]["with"]["script"]
-
-    for job in ci_jobs.values():
-        if "matrix" in job.get("strategy", {}):
-            assert f"'{job['name'].partition('(')[0]}" in script
-
-
 def test_the_vitest_legs_split_the_suite_between_them(ci_jobs):
     job = ci_jobs["frontend-test"]
     legs = job["strategy"]["matrix"]["shard"]

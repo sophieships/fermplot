@@ -345,7 +345,9 @@ def test_storage_changes_run_full_integration_and_check_doc_style(_cli, changes)
     result = _cli("--gate", "--dry-run", paths=paths)
 
     assert result.returncode == 0
-    assert {"ci-integration", "ci-doc-style", "lint-fake-db-doubles"} <= set(result.stderr.split())
+    targets = set(result.stderr.split())
+    assert {"ci-integration", "ci-doc-style", "lint-fake-db-doubles", "test-tooling"} <= targets
+    assert "test-tooling-tree" not in targets
     for lanes in ("integration", "rest", "backend"):
         filtered = _cli("--gate", "--dry-run", "--lanes", lanes, paths=paths)
         assert filtered.returncode == 0
@@ -400,6 +402,43 @@ def test_a_selection_within_the_cap_runs_with_the_core_set():
     assert len(selected) == 30
     assert {"ci-backend-unit", "test-integration"} <= set(lanes)
     assert notes == []
+
+
+LAYOUT_SKELETON_TESTS = {
+    "backend/tests/test_layout_skeleton.py",
+    "backend/tests/test_layout_skeleton_non_ascii.py",
+    "backend/tests/test_layout_skeleton_times.py",
+    "backend/tests/test_layout_skeleton_workbook.py",
+    "backend/tests/test_layout_skeleton_workbook_times.py",
+}
+
+
+def test_tooling_tests_do_not_push_a_scripts_diffs_product_tests_over_the_cap():
+    paths = [
+        "scripts/backend_import_graph.py",
+        "scripts/ops/deploy.sh",
+        "scripts/layout_skeleton/skeleton_times.py",
+        "scripts/check_session_commits.py",
+    ]
+    assert len(test_changed.script_tests(paths)) > test_changed.BACKEND_SELECTION_CAP
+
+    lanes, selected, _, notes = test_changed.gate_plan(paths, {}, {})
+
+    assert LAYOUT_SKELETON_TESTS <= set(selected)
+    assert {"test-unit", "test-tooling"} <= set(lanes)
+    assert notes == []
+
+
+def test_a_scripts_diff_over_the_cap_runs_every_product_unit_test(monkeypatch):
+    monkeypatch.setattr(test_changed, "BACKEND_SELECTION_CAP", 2)
+
+    lanes, selected, _, notes = test_changed.gate_plan(
+        ["scripts/layout_skeleton/skeleton_times.py"], {}, {}
+    )
+
+    assert "ci-backend-unit" in lanes
+    assert selected == []
+    assert any("exceed the cap" in note for note in notes)
 
 
 @pytest.mark.parametrize("module", ["database", "engines"])

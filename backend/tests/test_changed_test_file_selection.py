@@ -178,7 +178,7 @@ def test_lane_filters_partition_the_bounded_gate_and_preserve_selection(
 @pytest.mark.parametrize(
     ("other_paths", "graph", "note"),
     [
-        (["backend/app/core/units.py"], OVER_THE_CAP_GRAPH, "33 backend test files exceed the cap"),
+        (["backend/app/core/units.py"], OVER_THE_CAP_GRAPH, "32 backend test files exceed the cap"),
         (
             ["backend/tests/conftest.py", "backend/tests/test_removed_by_this_diff.py"],
             CONFTEST_GRAPH,
