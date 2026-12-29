@@ -102,6 +102,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # The API does not report the merge commit a run tested, so this step's name records it.
+      - name: Observe base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}
+        if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/observe-draft-run
+
       # scripts/ci_probe_files.py says what a probe runs.
       - name: Read the merge train probe's test files
         id: probe
@@ -382,9 +388,6 @@ jobs:
 
       - *relax-postgres-durability
 
-      - name: Run Alembic migrations
-        run: uv run python -m app.db.test_database run -- uv run alembic upgrade head
-
       - name: Start scientific comparison report
         run: uv run python -m tests.scientific_regression.report prepare
 
@@ -505,7 +508,8 @@ jobs:
         id: unit-tests
         background: true
         env:
-          VITEST_MAX_WORKERS: "2"
+          # Three workers plus lint and tsc fit the runner's 4 CPUs and 16 GB.
+          VITEST_MAX_WORKERS: "3"
         run: >-
           bun run test:run --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
 
@@ -775,13 +779,14 @@ jobs:
           exit 1
 
       - name: Fail if change detection returned an incomplete plan
-        if: needs.detect-changes.outputs.active != 'true' || (needs.detect-changes.outputs.mode != 'fast' && needs.detect-changes.outputs.mode != 'full')
         env:
           ACTIVE: ${{ needs.detect-changes.outputs.active }}
           MODE: ${{ needs.detect-changes.outputs.mode }}
         run: |
-          echo "::error::Invalid gate selection (active='$ACTIVE', mode='$MODE')."
-          exit 1
+          case "$ACTIVE:$MODE" in
+            true:fast|true:full) ;;
+            *) echo "::error::Invalid gate selection (active='$ACTIVE', mode='$MODE')."; exit 1 ;;
+          esac
 
       - name: Fail if any job failed or was cancelled
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
@@ -797,9 +802,11 @@ jobs:
           UNITS: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend.result }}
           DATABASE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-integration.result }}
           SCALE: ${{ needs.detect-changes.outputs.full_backend }}:${{ needs.backend-scale.result }}
+          GATE: ${{ needs.detect-changes.outputs.mode == 'fast' }}:${{ needs.pr-gate.result }}
+          GATE_DATABASE: ${{ needs.detect-changes.outputs.mode == 'fast' }}:${{ needs.pr-gate-integration.result }}
           METRICS: ${{ needs.detect-changes.outputs.probe != 'true' }}:${{ needs.metrics-ratchet.result }}
         run: |
-          for job in PROOF FRONTEND UNITS DATABASE SCALE METRICS; do
+          for job in PROOF FRONTEND UNITS DATABASE SCALE GATE GATE_DATABASE METRICS; do
             case "${!job}" in
               true:success|false:skipped) ;;
               *) echo "::error::$job selected:result is '${!job}'."; exit 1 ;;

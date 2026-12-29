@@ -30,8 +30,10 @@ GATE_DEFINITION = (
     "scripts/check_changed_api.py",
     "scripts/test_changed.py",
     "scripts/backend_import_graph.py",
+    "scripts/frontend_import_graph.py",
     "scripts/test_sets.py",
     "scripts/ci_gate.py",
+    "scripts/ci_sensitive.py",
 )
 RELEASE_SCRIPTS = {
     "scripts/ops/alpha-deploy.sh",
@@ -181,25 +183,6 @@ PROPOSER_INPUTS = {
     "backend/tests/layout_profile_fixtures.py",
     "backend/tests/workbook_fixtures.py",
 }
-
-# A release can invalidate stored data without changing the SQL schema.
-SENSITIVE: dict[str, tuple[str, ...]] = {
-    "migrations": ("backend/alembic/",),
-    "data generation": ("backend/app/core/data_generation.py",),
-}
-
-
-def sensitive_reasons(paths: list[str]) -> list[str]:
-    """Return why a diff must run its full lanes before merge, or an empty list."""
-    return sorted(
-        {
-            f"{reason}: {path}"
-            for path in paths
-            for reason, prefixes in SENSITIVE.items()
-            if path.startswith(prefixes)
-        }
-    )
-
 
 @dataclass
 class LaneSelection:
@@ -432,6 +415,21 @@ def _operation_contracts(document: dict) -> dict:
     return contracts
 
 
+def _git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], text=True)
+
+
+def diff_sides(path: str, base_ref: str, *, github: bool) -> tuple[str | None, str]:
+    """Return a path's text at the merge base, None when absent there, and at the head.
+
+    The head is the pull request's head commit with ``github``, else the worktree.
+    """
+    start, end = _pull_request_refs() if github else (base_ref, "HEAD")
+    base = _git("merge-base", start, end).strip()
+    before = _git("show", f"{base}:{path}") if _git("ls-tree", base, "--", path) else None
+    return before, _git("show", f"{end}:{path}") if github else Path(path).read_text()
+
+
 def changed_openapi_operations(
     base_ref: str, *, github: bool
 ) -> tuple[dict, list[tuple[str, str]]]:
@@ -444,19 +442,9 @@ def changed_openapi_operations(
     if GOLDEN_OPENAPI not in paths:
         return {}, []
 
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], text=True)
-
-    start, end = _pull_request_refs() if github else (base_ref, "HEAD")
-    base = git("merge-base", start, end).strip()
-    before = (
-        json.loads(git("show", f"{base}:{GOLDEN_OPENAPI}"))
-        if git("ls-tree", base, "--", GOLDEN_OPENAPI)
-        else {"paths": {}}
-    )
-    after = json.loads(
-        git("show", f"{end}:{GOLDEN_OPENAPI}") if github else Path(GOLDEN_OPENAPI).read_text()
-    )
+    base, head = diff_sides(GOLDEN_OPENAPI, base_ref, github=github)
+    before = {"paths": {}} if base is None else json.loads(base)
+    after = json.loads(head)
     old = _operation_contracts(before)
     changed = sorted(
         key for key, contract in _operation_contracts(after).items() if old.get(key) != contract

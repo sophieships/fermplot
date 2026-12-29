@@ -6,10 +6,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import shlex
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -23,12 +23,14 @@ from ci_changed import (  # noqa: E402
     PROPOSER_INPUTS,
     SCIENTIFIC_SPECIFICATIONS,
     classify_paths,
+    diff_sides,
     github_paths,
     is_action_manifest,
     is_inert,
-    sensitive_reasons,
     worktree_changed_files,
 )
+from ci_sensitive import DiffSides, sensitive_reasons  # noqa: E402
+from frontend_import_graph import frontend_graph  # noqa: E402
 from test_sets import (  # noqa: E402
     analysis_scoring_tests,
     conformance_tests,
@@ -39,7 +41,6 @@ from test_sets import (  # noqa: E402
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FRONTEND = REPO_ROOT / "frontend"
 SYNTH_TESTS = "backend/tests/test_synth_"
 SYNTH_INPUTS = ("backend/scripts/synth_data/", SYNTH_TESTS)
 BACKEND_SELECTION_CAP = 30
@@ -67,13 +68,25 @@ GATE_TEST_FILES = (
     *OPENAPI_GATE_TESTS,
     "backend/tests/test_ci_changed.py",
     "backend/tests/test_ci_gate.py",
+    "backend/tests/test_ci_sensitive.py",
     "backend/tests/test_core_selection.py",
     "backend/tests/test_github_action_pins.py",
     "backend/tests/test_golden_fixture_selection.py",
     "backend/tests/test_script_test_selection.py",
 )
 GOLDEN = "docs/contracts/fixtures/golden/"
-FRONTEND_SETUP = "frontend/src/features/runs/__tests__/setup.ts"
+# Vitest loads these before every test, so no test imports them.
+FRONTEND_GLOBAL_INPUTS = {
+    "frontend/src/__tests__/setup.dom.ts",
+    "frontend/src/__tests__/setup.node.ts",
+}
+# A session or engine setting changes how every read ends, and an over-cap selection drops
+# the tests that show it.
+DATABASE_SESSION_INPUTS = {"backend/app/db/database.py", "backend/app/db/engines.py"}
+DATABASE_SESSION_TESTS = (
+    "backend/tests/test_database_timezone.py",
+    "backend/tests/test_run_data_snapshot_race.py",
+)
 
 
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
@@ -116,54 +129,6 @@ def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[
     return sorted(selected), fail_open
 
 
-_IMPORT_RE = re.compile(
-    r"""(?:^|\n)\s*(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|"""
-    r"""(?:vi\.mock|vi\.doMock|require)\(\s*['"]([^'"]+)['"]|"""
-    r"""import\(\s*['"]([^'"]+)['"]|"""
-    r"""(?:^|\n)\s*import\s*['"]([^'"]+)['"]""",
-)
-ROUTER = FRONTEND / "src" / "router.tsx"
-_TS_SUFFIXES = (".ts", ".tsx", "/index.ts", "/index.tsx", ".js", ".jsx")
-
-
-def resolve_frontend_import(source: Path, specifier: str) -> Path | None:
-    """Resolve a relative or ``@/`` import to a file under ``frontend/src``."""
-    if specifier.startswith("@/"):
-        base = FRONTEND / "src" / specifier[2:]
-    elif specifier.startswith("."):
-        base = (source.parent / specifier).resolve()
-    else:
-        return None
-    for candidate in (base, *(Path(str(base) + suffix) for suffix in _TS_SUFFIXES)):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def frontend_graph() -> dict[str, set[str]]:
-    """Map every ``frontend/src`` module (repo-relative) to the src modules it imports."""
-    graph: dict[str, set[str]] = {}
-    for path in (FRONTEND / "src").rglob("*"):
-        if path.suffix not in FRONTEND_SOURCE_SUFFIXES or not path.is_file():
-            continue
-        try:
-            text = path.read_text()
-        except OSError:
-            continue
-        edges: set[str] = set()
-        for match in _IMPORT_RE.finditer(text):
-            # A page loads only when a router renders it. View tests import the app's router
-            # for its location state and render no page, so its lazy pages are no edge of theirs.
-            if path == ROUTER and match.group(3) is not None:
-                continue
-            specifier = next(group for group in match.groups() if group is not None)
-            target = resolve_frontend_import(path, specifier)
-            if target is not None:
-                edges.add(str(target.relative_to(REPO_ROOT)))
-        graph[str(path.relative_to(REPO_ROOT))] = edges
-    return graph
-
-
 def is_frontend_test(path: str) -> bool:
     return path.endswith((".test.ts", ".test.tsx"))
 
@@ -192,7 +157,7 @@ def select_frontend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple
     selected: set[str] = set()
     tests = {test for test in graph if is_frontend_test(test)}
     for raw in paths:
-        if raw == FRONTEND_SETUP or not raw.startswith("frontend/src/"):
+        if raw in FRONTEND_GLOBAL_INPUTS or not raw.startswith("frontend/src/"):
             return [], True
         if is_frontend_test(raw):
             if raw not in graph:
@@ -309,6 +274,8 @@ def gate_plan(
     if GOLDEN_OPENAPI in paths:
         gate_tests.update(OPENAPI_GATE_TESTS)
         gate_tests.add("backend/tests/contract_conformance/test_registry.py")
+    if DATABASE_SESSION_INPUTS.intersection(paths):
+        gate_tests.update(DATABASE_SESSION_TESTS)
     selected = sorted({
         *selected,
         *fixture_reader_tests([*contracts, *backend_paths]),
@@ -349,10 +316,11 @@ def gate(
     sensitive_runs_full_lanes: bool = True,
     lane_filter: str = "all",
     diff_args: str | None = None,
+    sides: DiffSides | None = None,
 ) -> int:
     """Run the bounded gate, or the full lanes for a sensitive diff when asked to."""
     label = "ci-pr" if sensitive_runs_full_lanes else "test-changed"
-    reasons = sensitive_reasons(paths) if sensitive_runs_full_lanes else []
+    reasons = sensitive_reasons(paths, sides) if sensitive_runs_full_lanes else []
     env = dict(os.environ)
     if diff_args is not None:
         env["CI_PR_DIFF"] = diff_args
@@ -444,8 +412,13 @@ def main(argv: list[str] | None = None) -> int:
         paths = github_paths()
     else:
         paths = worktree_changed_files(args.base_ref, REPO_ROOT)
+    sides = (
+        None
+        if args.paths_from_stdin
+        else partial(diff_sides, base_ref=args.base_ref, github=args.github)
+    )
     if args.mode:
-        reasons = ["diff unresolvable"] if paths is None else sensitive_reasons(paths)
+        reasons = ["diff unresolvable"] if paths is None else sensitive_reasons(paths, sides)
         for reason in reasons:
             print(f"full lanes: {reason}", file=sys.stderr)
         print("mode=full" if reasons else "mode=fast")
@@ -467,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     return gate(
         paths, args.dry_run, sensitive_runs_full_lanes=args.gate, lane_filter=args.lanes,
         diff_args="--github" if args.github else shlex.join(["--base-ref", args.base_ref]),
+        sides=sides,
     )
 
 
