@@ -1255,6 +1255,32 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
         assert db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() == 0
 
 
+@pytest.mark.core
+@pytest.mark.integration
+def test_an_upload_with_no_known_column_names_each_unmatched_column(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    content = "Time (h),Zzyzx Flux (zz),Qwxyl\n0,1.0,5\n2,2.0,6\n"
+
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path, content=content)
+
+    with SessionLocal() as db:
+        job = db.get_one(IngestionJob, UUID(payload["job_id"]))
+        uploaded = db.get_one(UploadedFile, UUID(payload["file_id"]))
+        assert job.error_detail and uploaded.upload_metadata
+        assert (job.status, job.error_detail["code"]) == (
+            "dead_letter",
+            "no_columns_matched_metric_catalog",
+        )
+        assert job.error_message == (
+            "No CSV columns matched the metric catalog; 0 of 4 rows normalized."
+            " Unmatched columns: Qwxyl, Zzyzx Flux (zz)"
+        )
+        assert uploaded.status == "failed"
+        assert uploaded.upload_metadata["ingestion_error"] == job.error_message
+        assert uploaded.upload_metadata["ingestion_error_code"] == job.error_detail["code"]
+
+
 @pytest.mark.integration
 def test_reversal_names_the_identity_value_it_rejects(
     requires_postgres,

@@ -764,6 +764,7 @@ def _failure_audit(db, job):
     ).all()
 
 
+@pytest.mark.core
 @pytest.mark.integration
 @pytest.mark.parametrize("outcome", ["completed", "failed"])
 def test_a_finished_job_is_audited_in_its_worker_snapshot_workspace(stored_source, outcome):
@@ -789,6 +790,7 @@ def test_a_finished_job_is_audited_in_its_worker_snapshot_workspace(stored_sourc
     )
 
 
+@pytest.mark.core
 @pytest.mark.integration
 @pytest.mark.parametrize("strict", ["true", "false"])
 def test_a_lost_failure_audit_stops_the_job_only_in_strict_mode(
@@ -815,6 +817,7 @@ def test_a_lost_failure_audit_stops_the_job_only_in_strict_mode(
     db.rollback()
 
 
+@pytest.mark.core
 @pytest.mark.integration
 def test_a_failure_that_cannot_be_stored_is_raised_before_it_is_audited(stored_source):
     db, source, job = stored_source

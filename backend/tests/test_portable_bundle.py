@@ -82,6 +82,7 @@ def test_readings_joins_series_metadata_without_per_row_json_loads(
     assert series_table["s2"]["series_descriptor"]["unit_symbol"] == "pH"
 
 
+@pytest.mark.core
 @pytest.mark.integration
 def test_readings_reads_assays_from_v4_bundle(tmp_path, export_run):
     sample = export_run.sample(sample_time_hours=12.0, sample_ts_utc=NOW, volume_ml=10)

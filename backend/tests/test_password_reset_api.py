@@ -149,6 +149,7 @@ def test_forgot_password_refuses_a_malformed_body(api_client, mail, payload: dic
     mail.assert_not_called()
 
 
+@pytest.mark.core
 def test_forgot_password_refuses_a_cross_origin_browser_request(api_client, mail):
     response = api_client().post(FORGOT, json={"email": "ada@example.com"}, headers=UNTRUSTED)
 
@@ -167,6 +168,7 @@ def test_get_password_reset_previews_the_account(requires_postgres, api_client):
     assert response.json() == {"email": "ada@example.com", "display_name": "Ada Lovelace"}
 
 
+@pytest.mark.core
 @pytest.mark.integration
 def test_reset_password_refuses_a_cross_origin_browser_request(requires_postgres, api_client):
     user_id = _account()

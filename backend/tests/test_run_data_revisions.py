@@ -79,8 +79,44 @@ def test_value_rejects_invalid_internal_revisions(invalid):
         RunDataRevision(run_id=uuid4(), data_revision=invalid)
 
 
-def test_empty_input_returns_without_touching_the_session():
-    assert bump_run_data_revisions(Session(), workspace_id=uuid4(), run_ids=[]) == ()
+@pytest.mark.integration
+def test_empty_input_leaves_the_open_transaction_and_pending_state_alone(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    try:
+        workspace_id, [run_id] = _seed_runs(engine, [2])
+        statements: list[str] = []
+
+        def capture_statement(
+            connection,
+            cursor,
+            statement: str,
+            parameters,
+            context,
+            executemany: bool,
+        ) -> None:
+            statements.append(statement)
+
+        with Session(engine) as db:
+            db.execute(text("UPDATE runs SET data_revision = 9 WHERE id = :id"), {"id": run_id})
+            workspace = db.get_one(Workspace, workspace_id)
+            workspace.name = "Unflushed rename"
+            transaction = db.get_transaction()
+            event.listen(engine, "before_cursor_execute", capture_statement)
+            try:
+                revisions = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[])
+            finally:
+                event.remove(engine, "before_cursor_execute", capture_statement)
+
+            assert (revisions, statements) == ((), [])
+            assert db.get_transaction() is transaction
+            assert not db.in_nested_transaction()
+            assert workspace in db.dirty
+            uncommitted = text("SELECT data_revision FROM runs WHERE id = :id")
+            with db.no_autoflush:
+                assert db.scalar(uncommitted, {"id": run_id}) == 9
+            assert _stored_revisions(engine, [run_id]) == {run_id: 2}
+    finally:
+        engine.dispose()
 
 
 @pytest.mark.integration
