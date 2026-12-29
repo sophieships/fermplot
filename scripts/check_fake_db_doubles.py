@@ -23,6 +23,7 @@ SHARED_DOUBLES = {f"{PACKAGE}/{name}.py" for name in DOUBLE_MODULES}
 MOCKS = {"AsyncMock", "MagicMock", "Mock", "NonCallableMagicMock", "SimpleNamespace"}
 DATABASE_NAME = re.compile(r"(?:\w*_)?db")
 SESSION_NAME = re.compile(r"(?:\w*_)?(?:db|database|session)")
+SESSION_CLASSES = {"AsyncSession", "Session"}
 SESSION_KEYWORDS = {"db", "scientific_db"}
 SESSION_CALLS = {"execute", "query", "scalar", "scalars"}
 # A patched path naming one of these replaces mail, object storage, a clock or a process.
@@ -59,6 +60,19 @@ def _is_mock(node: ast.expr | None) -> bool:
     return isinstance(node, ast.Call) and _tail(node.func) in MOCKS
 
 
+def _arguments(call: ast.Call, names: set[str]) -> list[ast.expr]:
+    """Return the first positional argument and the keyword arguments that ``names`` holds."""
+    return [*call.args[:1], *(item.value for item in call.keywords if item.arg in names)]
+
+
+def _specifies_session(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and _is_mock(node)
+        and any(_tail(spec) in SESSION_CLASSES for spec in _arguments(node, {"spec", "spec_set"}))
+    )
+
+
 def _marks_integration(nodes: list[ast.expr]) -> bool:
     return any("mark.integration" in ast.unparse(node) for node in nodes)
 
@@ -72,13 +86,13 @@ def _assignment(node: ast.AST) -> tuple[list[ast.expr], ast.expr | None]:
 
 
 def _patches_application(node: ast.AST) -> bool:
-    if not (isinstance(node, ast.Call) and _tail(node.func) == "patch" and node.args):
+    if not (isinstance(node, ast.Call) and _tail(node.func) == "patch"):
         return False
-    target = node.args[0]
-    if not (isinstance(target, ast.Constant) and isinstance(target.value, str)):
-        return False
-    path = target.value.split(".")
-    return path[0] == "app" and not BOUNDARIES & set(path)
+    for target in _arguments(node, {"target"}):
+        if isinstance(target, ast.Constant) and isinstance(target.value, str):
+            path = target.value.split(".")
+            return path[0] == "app" and not BOUNDARIES & set(path)
+    return False
 
 
 def _unit_patches(node: ast.AST) -> bool:
@@ -113,7 +127,8 @@ def _mocks_session(tree: ast.Module) -> bool:
     ):
         return True
     return any(
-        (
+        _specifies_session(node)
+        or (
             isinstance(node, ast.keyword)
             and node.arg in SESSION_KEYWORDS
             and (_is_mock(node.value) or _tail(node.value) in mocked)
