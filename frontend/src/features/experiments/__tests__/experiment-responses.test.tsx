@@ -266,10 +266,12 @@ describe('Responses section', () => {
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer revised');
     expect(screen.queryByText(/prediction checks/)).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     expect(save.mock.calls[0][1]).toEqual({
       responses: [{ id: 'eeeeeeee-1111-4222-8333-444444444444', label: 'Peak titer revised' }],
+      change_reason: 'correction',
     });
   });
 
@@ -376,12 +378,14 @@ describe('Responses section', () => {
     const user = await editPeakTiter();
     await user.selectOptions(screen.getByLabelText('Objective'), 'descriptive');
     expect(screen.queryByText(/prediction checks/)).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     expect(save).toHaveBeenCalledTimes(1);
     const [, body, key, etag] = save.mock.calls[0];
     expect(body).toEqual({
       responses: [{ id: definition.id, objective: 'descriptive', target_value: null }],
+      change_reason: 'protocol_update',
     });
     expect(key).toMatch(/^ui-/);
     expect(etag).toBe(`"experiment:${id}:1"`);
@@ -414,6 +418,7 @@ describe('Responses section', () => {
     expect(screen.getByText(/prediction checks/)).toHaveTextContent(
       /comparisons become unavailable/
     );
+    await user.click(screen.getByRole('radio', { name: 'Data curation' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText('Response changes saved.');
     const [, body] = save.mock.calls[0];
@@ -427,6 +432,7 @@ describe('Responses section', () => {
           },
         },
       ],
+      change_reason: 'data_curation',
     });
   });
 
@@ -435,6 +441,7 @@ describe('Responses section', () => {
     const user = await editPeakTiter();
     await user.clear(screen.getByLabelText('Label'));
     await user.type(screen.getByLabelText('Label'), 'Peak titer (72 h)');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await screen.findByText(/This experiment changed/);
     expect(screen.getByLabelText('Label')).toHaveValue('Peak titer (72 h)');
@@ -457,6 +464,7 @@ describe('Responses section', () => {
     save.mockRejectedValueOnce(new NetworkError('Lost response'));
     const user = await editPeakTiter();
     await user.selectOptions(screen.getByLabelText('Objective'), 'minimize');
+    await user.click(screen.getByRole('radio', { name: 'Protocol update' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Close and recover later' }));
     await user.click(screen.getByRole('button', { name: 'Recover saved response batch' }));
@@ -511,8 +519,35 @@ describe('Responses section', () => {
     save.mockRejectedValueOnce(new APIError(404, 'Not found'));
     const user = await editPeakTiter();
     await user.selectOptions(screen.getByLabelText('Objective'), 'minimize');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.queryByLabelText('Objective')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Recover saved response batch' })).toBeNull();
+  });
+
+  it('requires a change reason (and note for Other) when editing or retiring an existing response', async () => {
+    const user = await editPeakTiter();
+    await user.click(screen.getByLabelText('Retire this response'));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Select a change reason.')).toBeVisible();
+    expect(save).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'Other' }));
+    const note = screen.getByLabelText('Note (required)');
+    expect(note).toBeRequired();
+    await user.type(note, '   ');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Enter a note when selecting Other.')).toBeVisible();
+    expect(save).not.toHaveBeenCalled();
+
+    await user.clear(note);
+    await user.type(note, 'Replaced by HPLC assay');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Response changes saved.');
+    expect(save.mock.calls[0][1]).toEqual({
+      responses: [{ id: definition.id, retire: true }],
+      change_reason: 'other',
+      change_reason_note: 'Replaced by HPLC assay',
+    });
   });
 });

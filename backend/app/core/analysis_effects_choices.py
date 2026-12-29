@@ -75,8 +75,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         " Limits remove only failing levels from the ranking. Levels with an unknown limit"
         " verdict remain eligible and are marked unknown."
         " All other cases use Tukey–Kramer for all pairs."
-        " When the residual standard deviation is zero, pointwise intervals replace Dunnett"
-        " and Tukey–Kramer intervals.",
+        " When an error stratum has no measurable residual variation, point estimates are"
+        " retained while hypothesis tests and intervals for that stratum are withheld.",
         "tests/test_study_effects_comparisons.py::test_adjusted_intervals_match_independent_unequal_group_references",
         facts=("control_levels",),
         schema_paths=(
@@ -93,8 +93,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         3,
         "Use a 1 − 2α interval at the pinned test level for two one-sided tests."
         " Both reported endpoints must lie strictly inside the margins. Round ratios"
-        " after exponentiation. With zero standard error, a bound at or between the"
-        " represented and recorded changes precludes equivalence.",
+        " after exponentiation. Equivalence is withheld when the error stratum has no"
+        " measurable residual variation.",
         "tests/test_study_effects_reference.py::test_equivalence_matches_the_reference",
         schema_paths=("EffectsFit.equivalence.result.interval_level",),
     ),

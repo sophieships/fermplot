@@ -42,7 +42,7 @@ class OptionalChangeReasonPayload(BaseModel):
 
     change_reason: Annotated[
         ChangeReason | None, NotAChoice("Records the audit change reason for a mutation.")
-    ] = None
+    ] = Field(default=None, strict=False)
     change_reason_note: Annotated[
         str | None, NotAChoice("Records the optional audit change-reason note.")
     ] = Field(default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH)
@@ -63,7 +63,7 @@ class ChangeReasonPayload(BaseModel):
 
     change_reason: Annotated[
         ChangeReason, NotAChoice("Records the audit change reason for a mutation.")
-    ]
+    ] = Field(strict=False)
     change_reason_note: Annotated[
         str | None, NotAChoice("Records the optional audit change-reason note.")
     ] = Field(default=None, min_length=1, max_length=CHANGE_REASON_NOTE_MAX_LENGTH)

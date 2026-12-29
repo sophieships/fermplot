@@ -85,9 +85,10 @@ def _select(index: int) -> tuple[Setting, Forecast] | None:
     best = grid["pointwise"]["center"]
     setting = tuple(Decimal(best["natural"][name]) for name in FACTORS)
     prediction = fit.predictor.predict(best["coded"])
-    return setting, Forecast(
-        prediction["estimate"], prediction["one_sided"], prediction["prediction"]
-    )
+    one_sided, interval = prediction["one_sided"], prediction["prediction"]
+    if one_sided is None or interval is None:
+        raise ValueError(f"Missing prediction interval at start {index}")
+    return setting, Forecast(prediction["estimate"], one_sided, interval)
 
 
 @dataclass(frozen=True)

@@ -82,8 +82,26 @@ class StudyEffectsDesign:
             if not self.uses_subset
             else [(unit.block, tuple(unit.levels[name] for name in modeled)) for unit in self.units]
         )
-        full = EffectsDesign(projected, modeled, numeric_factors, factorial_levels=basis)
-        self.full_design = full
+
+        def make_design(
+            *,
+            full_factors: bool = False,
+            interactions: bool = True,
+            quadratic: bool = False,
+            pair: Collection[str] = (),
+        ) -> EffectsDesign:
+            return EffectsDesign(
+                self.planned if full_factors else projected,
+                names if full_factors else modeled,
+                numeric_factors,
+                interactions=interactions,
+                quadratic=quadratic,
+                factorial_levels=basis,
+                model_factors=modeled if full_factors else (),
+                interaction_factors=pair,
+            )
+
+        self.full_design = full = make_design()
         cells = [full.values(block, levels) for block, levels in projected]
         matrix = model_matrix(full, cells)
         self.screening = isinstance(matrix, Refusal)
@@ -92,51 +110,39 @@ class StudyEffectsDesign:
             if not split and (self.screening or self.shape.definitive_screening)
             else "two_factor_interactions"
         )
-        quadratic = None
-        quadratic_matrix = matrix
+        quadratic, quadratic_matrix = None, matrix
         if model == "full_quadratic" or (
             not split and model is None and numeric_factors and self.shape.response_surface
         ):
-            quadratic = EffectsDesign(
-                projected, modeled, numeric_factors, quadratic=True, factorial_levels=basis
-            )
+            quadratic = make_design(quadratic=True)
             quadratic_matrix = model_matrix(quadratic, cells)
             if not isinstance(quadratic_matrix, Refusal):
                 self.suggestion = "full_quadratic"
-
-        # Original settings determine repeated points, support and confirmations,
-        # even when only a subset contributes columns to the selected model.
-        def settings_for(choice: EffectsModel) -> EffectsDesign:
-            return EffectsDesign(
-                self.planned,
-                names,
-                numeric_factors,
-                factorial_levels=basis,
-                model_factors=modeled,
-                interaction_factors=interaction_factors,
-                interactions=choice != "main_effects",
-                quadratic=choice == "full_quadratic",
-            )
-
         self.model = self.suggestion if model is None else model
-        settings = settings_for(self.model) if self.uses_subset else None
+        settings = (
+            make_design(
+                full_factors=True,
+                interactions=self.model != "main_effects",
+                quadratic=self.model == "full_quadratic",
+                pair=interaction_factors,
+            )
+            if self.uses_subset
+            else None
+        )
         if settings is not None and model is None and not split and self.model != "main_effects":
             candidate = quadratic_matrix if self.model == "full_quadratic" else matrix
             assert not isinstance(candidate, Refusal)
             points = [settings.values(*point) for point in self.planned]
             if confounded_mains(settings, candidate, omitted_mains(settings, points)):
                 self.suggestion = self.model = "main_effects"
-                settings = settings_for(self.model)
+                settings = make_design(
+                    full_factors=True, interactions=False, pair=interaction_factors
+                )
         self.default_quadratic = model is None and self.model == "full_quadratic"
         self.design = full
         if self.model == "main_effects" or interaction_factors:
-            self.design = EffectsDesign(
-                projected,
-                modeled,
-                numeric_factors,
-                interactions=self.model != "main_effects",
-                interaction_factors=interaction_factors,
-                factorial_levels=basis,
+            self.design = make_design(
+                interactions=self.model != "main_effects", pair=interaction_factors
             )
             matrix = model_matrix(self.design, cells)
         elif self.model == "full_quadratic":
@@ -146,7 +152,12 @@ class StudyEffectsDesign:
         self.settings_design = settings if settings is not None else self.design
         self.interaction_refusal: Refusal | None = None
         self.deferred_interaction_refusal: Refusal | None = None
-        if not split and model == "two_factor_interactions" and isinstance(matrix, Refusal):
+        if (
+            not split
+            and model == "two_factor_interactions"
+            and isinstance(matrix, Refusal)
+            and matrix.reason is not RefusalReason.COLLINEAR_DESIGN
+        ):
             refusal = interaction_refusal(self.design, cells)
             if (
                 matrix.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
@@ -166,23 +177,29 @@ class StudyEffectsDesign:
             self.split_plot = SplitPlot.validate(
                 self.design,
                 factor_strata or {},
-                [unit.whole_plot_label for unit in self.units],
+                [u.whole_plot_label for u in self.units],
                 [levels for _, levels in projected],
-                [unit.unit_id for unit in self.units],
+                [u.unit_id for u in self.units],
             )
-            if self.model == "full_quadratic" and (
-                isinstance(matrix, Refusal) or not self.design.codes
+            collinear = (
+                isinstance(matrix, Refusal) and matrix.reason is RefusalReason.COLLINEAR_DESIGN
+            )
+            if (
+                self.model == "full_quadratic"
+                and not collinear
+                and (isinstance(matrix, Refusal) or not self.design.codes)
             ):
                 self.matrix = Refusal(RefusalReason.SPLIT_PLOT_QUADRATIC_NOT_ESTIMABLE)
 
     @property
     def estimability_refused(self) -> bool:
         """Whether the selected model cannot be estimated on the planned points."""
-        return isinstance(self.matrix, Refusal) and self.matrix.reason in (
+        return isinstance(self.matrix, Refusal) and self.matrix.reason in {
             RefusalReason.EMPTY_CELL,
             RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM,
             RefusalReason.RANK_DEFICIENT,
-        )
+            RefusalReason.COLLINEAR_DESIGN,
+        }
 
     def aliases(
         self, cells: list[tuple[Level, ...]], matrix: np.ndarray | None
@@ -205,23 +222,21 @@ def effects_coding_defaults(
     model: EffectsModel | None,
 ) -> tuple[EffectsDesignShape, frozenset[str]]:
     """Identify the planned quantitative layout and choose default factor codings."""
-    units = [unit for unit in units if all(name in unit.levels for name in names)]
-    points = [tuple(unit.levels[name] for name in names) for unit in units]
+    units = [u for u in units if all(name in u.levels for name in names)]
+    points = [tuple(u.levels[name] for name in names) for u in units]
     shape = effects_design_shape(names, points, numeric)
     if shape.response_surface or shape.definitive_screening:
         return shape, frozenset(numeric)
-    non_center = [point for unit, point in zip(units, points, strict=True) if not unit.center]
+    non_center = [p for u, p in zip(units, points, strict=True) if not u.center]
     grid = [set(levels) for levels in zip(*non_center, strict=True)]
-
-    def categorical_refused() -> bool:
-        admitted = [
-            unit
-            for unit, point in zip(units, points, strict=True)
-            if not unit.center
-            or all(level in allowed for level, allowed in zip(point, grid, strict=True))
-        ]
-        return StudyEffectsDesign(admitted, names, model).estimability_refused
-
+    admitted = [
+        u
+        for u, p in zip(units, points, strict=True)
+        if not u.center or all(level in allowed for level, allowed in zip(p, grid, strict=True))
+    ]
     return shape, numeric_coding_from_design(
-        names, non_center, numeric, categorical_refused=categorical_refused
+        names,
+        non_center,
+        numeric,
+        categorical_refused=lambda: StudyEffectsDesign(admitted, names, model).estimability_refused,
     )

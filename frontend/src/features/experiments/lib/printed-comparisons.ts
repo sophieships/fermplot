@@ -148,6 +148,7 @@ export function effectDecisions(
   { estimate, low, high, resolution_threshold, resolved, best_call }: Effect,
   scale: Scale
 ): PrintedComparison[] {
+  if (low === null || high === null || resolved === null) return [];
   const noChange = scale === 'log' ? 1 : 0;
   return [
     ...marginDecision(estimate, resolution_threshold, resolved, scale),
@@ -165,6 +166,9 @@ export function effectDecisions(
 /** An effect, its interval, and the sizes that count as detected and as detectable. */
 export function effectComparisons(effect: Effect, scale: Scale): PrintedComparison[] {
   const { estimate, low, high, resolution_threshold, detectable_effect, resolved } = effect;
+  if (low === null || high === null || resolved === null) {
+    return scale === 'log' ? limitComparisons([estimate], NO_CHANGE) : [];
+  }
   const thresholds = [resolution_threshold, detectable_effect];
   const sizes = marginDecision(estimate, resolution_threshold, resolved, scale).every(isStored)
     ? [[estimate, ...thresholds]]

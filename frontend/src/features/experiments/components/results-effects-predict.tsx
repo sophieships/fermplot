@@ -62,6 +62,7 @@ const confirmationUnavailable: Record<
   factor_units_differ: 'Current factor units differ from the fitted design.',
   unsupported_precision: 'Use at most 38 digits and 18 decimal places per factor value.',
   undeclared_level: 'A factor level is no longer declared.',
+  no_measurable_residual_variation: 'No measurable residual variation for a confirmation interval.',
 };
 
 function PredictionResult({
@@ -110,7 +111,9 @@ function PredictionResult({
           <div className="grid gap-x-4 gap-y-1 text-pretty sm:grid-cols-2">
             <p>
               {confidence} confidence interval for the mean ·{' '}
-              {boundsText(prediction.confidence, unit, format)}
+              {prediction.confidence
+                ? boundsText(prediction.confidence, unit, format)
+                : 'Withheld · no measurable residual variation'}
             </p>
             {prediction.prediction && (
               <p>
@@ -125,7 +128,12 @@ function PredictionResult({
           {confirmationReason ? (
             <p>Confirmation unavailable · {confirmationUnavailable[confirmationReason]}</p>
           ) : (
-            prediction.prediction === null && <p>Choose a block to predict {target}.</p>
+            prediction.prediction === null &&
+            (prediction.confidence === null ? (
+              <p>Prediction interval withheld · no measurable residual variation.</p>
+            ) : (
+              <p>Choose a block to predict {target}.</p>
+            ))
           )}
         </>
       )}

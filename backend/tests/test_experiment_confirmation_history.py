@@ -11,7 +11,15 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.scientific_regression.edge_fixtures import create_reporting_limit_assays
 from tests.test_analysis_plan_limits_api import _response_id, _save
 from tests.test_effects_artifact_api import _invalidate
-from tests.test_experiment_confirmations import _bind, _commit, _draft, _history, _publish, _review
+from tests.test_experiment_confirmations import (
+    _bind,
+    _commit,
+    _draft,
+    _history,
+    _publish,
+    _review,
+    _seed_noisy,
+)
 from tests.test_study_effects_censoring_api import _prepare_response
 
 pytestmark = pytest.mark.integration
@@ -70,7 +78,7 @@ def test_original_limits_include_endpoints_in_reporting_units(
     study, scalar_fixture, bounds, value, meets
 ):
     _declare_limit(study, **bounds)
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     item = _commit(study, body, headers)
     run = _draft(study)
@@ -87,7 +95,7 @@ def test_retired_response_closes_the_check_and_preserves_the_prediction(
 ):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _declare_limit(study, lower=3)
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     original, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
     study.write("PUT", "/responses", {"responses": [{"id": body["response_id"], "retire": True}]})
@@ -158,7 +166,7 @@ def test_a_closed_confirmation_refuses_a_destination_upload_before_queuing(
     study, monkeypatch, tmp_path
 ):
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
     run = _draft(study)
@@ -171,7 +179,7 @@ def test_a_closed_confirmation_refuses_a_destination_upload_before_queuing(
 
 
 def test_planned_units_expose_the_binding_state_without_paging_history(study):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     _, body, headers = _review(study, Dose="6")
     unit_id = _commit(study, body, headers)["unit_id"]
 
@@ -191,7 +199,7 @@ def test_planned_units_expose_the_binding_state_without_paging_history(study):
 
 @pytest.mark.parametrize("study", ["mixed"], indirect=True)
 def test_removed_label_prevents_committing_the_old_prediction(study):
-    study.refresh(study.run_ids)
+    _seed_noisy(study)
     original, _, _ = _review(study, Dose="6", Feed="low:light")
     feed = original["confirmation"]["factor_values"][1]
     study.write(

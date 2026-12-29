@@ -124,12 +124,16 @@ export function EffectsTable({
                 </td>
                 <td className={FIGURE}>{value(effect.estimate)}</td>
                 <td className={FIGURE}>
-                  {value(effect.low)} to {value(effect.high)}
+                  {effect.low === null || effect.high === null
+                    ? '—'
+                    : `${value(effect.low)} to ${value(effect.high)}`}
                 </td>
                 <td className="px-3 py-2">
-                  {effect.best_call
-                    ? BEST_CALL_LABELS[effect.best_call]
-                    : detection(effect.resolved)}
+                  {effect.resolved === null
+                    ? 'Withheld'
+                    : effect.best_call
+                      ? BEST_CALL_LABELS[effect.best_call]
+                      : detection(effect.resolved)}
                   {decisionNote(format, effectDecisions(effect, fit.scale))}
                 </td>
                 {fit.equivalence.length > 0 && (

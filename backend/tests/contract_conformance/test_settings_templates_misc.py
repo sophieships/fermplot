@@ -40,6 +40,7 @@ OPERATIONS = [
         "GET /api/analysis-conventions/{version}",
         "GET /api/audit-logs",
         "GET /api/workspace-audit-logs",
+        "GET /api/workspace-export",
         "GET /api/docs/schema",
         "GET /api/docs/schema/tables",
         "GET /api/settings/timezone/default",

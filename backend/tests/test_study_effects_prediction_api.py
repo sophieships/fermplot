@@ -184,7 +184,7 @@ def test_prediction_read_is_private_and_checks_the_named_setting(
     assert prediction["coded"] == {"Dose": 0, "Feed": "low:light"}
     assert prediction["estimate"] == pytest.approx(3.0)
     for bounds in ("confidence", "prediction", "one_sided"):
-        assert prediction[bounds] == pytest.approx([3.0, 3.0])
+        assert prediction[bounds] is None
     assert prediction["support"]["leverage"] == pytest.approx(0.5)
     for code, query in (
         ("setting_incomplete", {"setting": [dose]}),

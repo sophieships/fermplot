@@ -305,7 +305,12 @@ UNBALANCED = {
 def test_noiseless_design_recovers_every_planted_effect(counts):
     result = _fit(_planted_units(counts))
 
-    assert result.residual_sd == pytest.approx(0.0, abs=EXACT)
+    assert result.residual_sd == 0.0
+    assert "no_measurable_residual_variation" in result.warnings
+    assert all(
+        term.f_statistic is None and term.p_value is None and term.resolved is None
+        for term in result.terms
+    )
     planted = {
         (None, "2"): BLOCK_TWO,
         ("A", "a2"): ALPHA["a2"] + fmean(ALPHA_BETA.get(("a2", b), 0.0) for b in BETA),
@@ -314,13 +319,20 @@ def test_noiseless_design_recovers_every_planted_effect(counts):
     }
     assert len(result.effects) == 5
     (extra,) = [e for e in result.effects if (e.level, e.reference) == ("b3", "b2")]
-    _assert_interval(extra, planted[("B", "b3")] - planted[("B", "b2")], 0.0)
+    assert extra.estimate == pytest.approx(
+        planted[("B", "b3")] - planted[("B", "b2")], rel=1e-9, abs=EXACT
+    )
+    assert extra.low is None and extra.high is None and extra.resolved is None
     for key, value in planted.items():
-        _assert_interval(_effect(result, *key), value, 0.0)
+        found = _effect(result, *key)
+        assert found.estimate == pytest.approx(value, rel=1e-9, abs=EXACT)
+        assert found.low is None and found.high is None and found.resolved is None
     for a in ALPHA:
         for b in BETA:
             mean = fmean(_planted(a, b, block) for block in ("1", "2"))
-            _assert_interval(_cell(result, a, b), mean, 0.0)
+            found = _cell(result, a, b)
+            assert found.estimate == pytest.approx(mean, rel=1e-9, abs=EXACT)
+            assert found.low is None and found.high is None
 
 
 GAMMA, ALPHA_GAMMA, BETA_GAMMA, ALPHA_BETA_22 = 3.0, -2.0, 0.5, 1.5

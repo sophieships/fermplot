@@ -175,9 +175,14 @@ def _unassign_command(client, experiment_id, run_id, *, reason="Wrong execution"
 def _transition(client, experiment_id, body, *, key=None, etag=None):
     if etag is None:
         etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    payload = (
+        {**body, "change_reason": "cleanup"}
+        if body.get("action") in {"archive", "restore", "reopen"} and "change_reason" not in body
+        else body
+    )
     return client.post(
         f"/api/experiments/{experiment_id}/transitions",
-        json=body,
+        json=payload,
         headers={"Idempotency-Key": key or str(uuid4()), "If-Match": etag},
     )
 

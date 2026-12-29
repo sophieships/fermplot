@@ -36,7 +36,10 @@ def _certified_row(header, label):
 
 def _assert_certified(actual, certified, minimum_lre):
     expected = float(certified)
-    if expected == 0 or math.isinf(expected):
+    if math.isinf(expected):
+        assert actual is None
+        return
+    if expected == 0:
         assert actual == expected
         return
     relative_error = abs((actual - expected) / expected)

@@ -84,7 +84,7 @@ def test_filtered_read_enforces_own_and_other_limits_even_without_constrained_se
     limits = [{"response_id": peak, "lower": 4.1}, {"response_id": other, "upper": 5.8}]
     plan = {"schema_version": 1, "effects_model": "full_quadratic", "response_limits": limits}
     study.write("PUT", "/analysis-plan", {"document": plan})
-    refresh_effects_values(study, [4, 6, 5, 4])
+    refresh_effects_values(study, [3.999, 6, 5, 4.001])
 
     def read():
         return study.client.get(study.root + "/effects", params={"response_ids": peak}).json()

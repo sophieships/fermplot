@@ -183,6 +183,13 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         }
     elif key.endswith("/duplicate"):
         body = {"name": "Conformance", "owner_membership_id": str(uuid4())}
+    elif key.startswith("PATCH"):
+        body = {
+            "name": "Conformance",
+            "experiment_type": "other",
+            "owner_membership_id": str(uuid4()),
+            "change_reason": "correction",
+        }
     else:
         body = {
             "name": "Conformance",

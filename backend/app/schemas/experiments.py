@@ -8,6 +8,7 @@ from pydantic import MISSING, BaseModel, BeforeValidator, ConfigDict, Field, mod
 
 from app.core.experiment_status import ExperimentStatus
 from app.core.listing import OffsetPage
+from app.schemas.audit import ChangeReasonPayload
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead
 from app.schemas.common import ResponseModel, Revision
 
@@ -42,7 +43,7 @@ class ExperimentCreate(BaseModel):
     predecessor_id: UUID | None = None
 
 
-class ExperimentPatch(BaseModel):
+class ExperimentPatch(ChangeReasonPayload):
     """Explicit metadata edits; null clears only nullable fields."""
 
     model_config = ConfigDict(extra="forbid")
@@ -57,7 +58,7 @@ class ExperimentPatch(BaseModel):
     @model_validator(mode="after")
     def validate_supplied_fields(self) -> "ExperimentPatch":
         """Reject empty edits and explicit null for required fields."""
-        if not self.model_fields_set:
+        if not (self.model_fields_set - {"change_reason", "change_reason_note"}):
             raise ValueError("At least one field is required")
         return self
 

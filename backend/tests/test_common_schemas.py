@@ -108,7 +108,11 @@ def test_body_instants_require_an_offset_and_normalize_to_utc(model, body, field
         ),
         (RunUpdate, {"description": None, "change_reason": "correction"}, ("name", "status")),
         (ProcessPhaseUpdate, {"description": None, "change_reason": "correction"}, ("phase_type",)),
-        (ExperimentPatch, {"description": None}, ("name", "experiment_type")),
+        (
+            ExperimentPatch,
+            {"description": None, "change_reason": "cleanup"},
+            ("name", "experiment_type"),
+        ),
         (FactorUpsert, {"id": IDENTITY}, ("name", "kind", "position", "dimensionless")),
         (
             UnitUpsert,

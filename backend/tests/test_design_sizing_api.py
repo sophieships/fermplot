@@ -64,7 +64,10 @@ def test_hidden_factors_split_plots_and_prior_commitments_cannot_be_sized(planni
         {"factor_id": axis["factor_id"], "stratum": stratum}
         for axis, stratum in zip(body["factors"], ("whole_plot", "sub_plot"), strict=True)
     ]
-    plan = {"document": {"schema_version": 1, "factor_strata": strata}}
+    plan = {
+        "document": {"schema_version": 1, "factor_strata": strata},
+        "change_reason": "protocol_update",
+    }
     assert _design_edit(client, experiment, "analysis-plan", plan).status_code == 200
     response = client.post(path, json=body)
     assert response.status_code == 422

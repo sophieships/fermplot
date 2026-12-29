@@ -25,7 +25,6 @@ from app.schemas.study_effects_screening import (
 from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.contrasts import Effect, LevelMean
 from app.services.effects.fit.design import StudyUnit
-from app.services.effects.fit.level_sensitivity import LevelSensitivity
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.measurements import UnitMeans
 from app.services.effects.fit.outliers import OutlierTest, OutlierUnavailableReason
@@ -90,11 +89,11 @@ def response_units(
     if not groups:
         return [], left_out, None
     means = UnitMeans(groups, log_scale=scale is Scale.LOG)
-    used = [
-        (unit, value, len(group))
-        for unit, value, group in zip(kept, means.reported, groups, strict=True)
-    ]
-    return used, left_out, means
+    return (
+        [(u, v, len(g)) for u, v, g in zip(kept, means.reported, groups, strict=True)],
+        left_out,
+        means,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +117,6 @@ class StudyEffects:
     residual_df: int
     residual_sum_of_squares: float
     terms: tuple[TermTest, ...]
-    level_sensitivity: LevelSensitivity
     omitted_interactions: tuple[EffectsOmittedInteraction, ...]
     omitted_main_effects: tuple[EffectsOmittedMainEffect, ...]
     omitted_squares: tuple[EffectsOmittedSquare, ...]
@@ -135,5 +133,6 @@ class StudyEffects:
     fit_checks: EffectsFitChecks
     canonical_analysis: EffectsCanonicalAnalysis | None
     warnings: list[FitWarning]
-    predictor: EffectsPredictor | None = field(repr=False, compare=False)
+    collinear_factors: tuple[str, ...] = ()
+    predictor: EffectsPredictor | None = field(default=None, repr=False, compare=False)
     whole_plot_error: EffectsWholePlotError | None = None

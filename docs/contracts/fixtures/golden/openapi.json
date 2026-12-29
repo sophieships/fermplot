@@ -1416,6 +1416,22 @@
         "additionalProperties": false,
         "description": "Replace the authored document and optionally adopt the current conventions.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "convention_version": {
             "anyOf": [
               {
@@ -1459,6 +1475,7 @@
           }
         },
         "required": [
+          "change_reason",
           "document"
         ],
         "title": "AnalysisPlanRevise",
@@ -12235,50 +12252,71 @@
             "title": "Block"
           },
           "confidence": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Confidence",
-            "type": "array"
+            "title": "Confidence"
           },
           "estimate": {
             "title": "Estimate",
             "type": "number"
           },
           "one_sided": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "One Sided",
-            "type": "array"
+            "title": "One Sided"
           },
           "prediction": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Prediction",
-            "type": "array"
+            "title": "Prediction"
           },
           "runs": {
             "const": 1,
@@ -12515,8 +12553,15 @@
             "type": "number"
           },
           "high": {
-            "title": "High",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
           },
           "levels": {
             "items": {
@@ -12526,8 +12571,15 @@
             "type": "array"
           },
           "low": {
-            "title": "Low",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
           },
           "run": {
             "title": "Run",
@@ -13022,8 +13074,15 @@
             "title": "Factor"
           },
           "high": {
-            "title": "High",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
           },
           "level": {
             "anyOf": [
@@ -13037,8 +13096,15 @@
             "title": "Level"
           },
           "low": {
-            "title": "Low",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
           },
           "priority": {
             "anyOf": [
@@ -13078,8 +13144,15 @@
             "title": "Resolution Threshold"
           },
           "resolved": {
-            "title": "Resolved",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
           },
           "standard_error": {
             "anyOf": [
@@ -13397,6 +13470,13 @@
             "title": "Cells",
             "type": "array"
           },
+          "collinear_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Collinear Factors",
+            "type": "array"
+          },
           "comparison_family": {
             "enum": [
               "by_factor",
@@ -13488,17 +13568,6 @@
             "title": "Left Out",
             "type": "array"
           },
-          "level_sensitivity_checked": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Level Sensitivity Checked"
-          },
           "margins": {
             "items": {
               "$ref": "#/components/schemas/EffectsMargin"
@@ -13581,17 +13650,6 @@
             "title": "Residual Df",
             "type": "integer"
           },
-          "residual_level_sensitive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Residual Level Sensitive"
-          },
           "residual_sd": {
             "title": "Residual Sd",
             "type": "number"
@@ -13652,7 +13710,9 @@
               "enum": [
                 "lack_of_fit_resolved",
                 "curvature_resolved",
-                "blocks_differ"
+                "blocks_differ",
+                "collinear_design",
+                "no_measurable_residual_variation"
               ],
               "type": "string"
             },
@@ -13932,8 +13992,15 @@
             "title": "Factor"
           },
           "high": {
-            "title": "High",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
           },
           "level": {
             "anyOf": [
@@ -13947,8 +14014,15 @@
             "title": "Level"
           },
           "low": {
-            "title": "Low",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
           }
         },
         "required": [
@@ -14023,18 +14097,25 @@
             "type": "object"
           },
           "confidence": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
+            "anyOf": [
               {
-                "type": "number"
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
               },
               {
-                "type": "number"
+                "type": "null"
               }
             ],
-            "title": "Confidence",
-            "type": "array"
+            "title": "Confidence"
           },
           "estimate": {
             "title": "Estimate",
@@ -14442,17 +14523,6 @@
             "title": "Kind",
             "type": "string"
           },
-          "level_sensitive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Level Sensitive"
-          },
           "p_value": {
             "title": "P Value",
             "type": "number"
@@ -14611,7 +14681,8 @@
               "execution_block_required",
               "factor_units_differ",
               "unsupported_precision",
-              "undeclared_level"
+              "undeclared_level",
+              "no_measurable_residual_variation"
             ],
             "title": "Confirmation Reason",
             "type": "string"
@@ -14664,6 +14735,7 @@
                   "empty_cell",
                   "no_residual_degrees_of_freedom",
                   "rank_deficient",
+                  "collinear_design",
                   "omitted_factor_confounded",
                   "interaction_not_estimable",
                   "comparison_family_too_large",
@@ -14847,6 +14919,7 @@
               "empty_cell",
               "no_residual_degrees_of_freedom",
               "rank_deficient",
+              "collinear_design",
               "omitted_factor_confounded",
               "interaction_not_estimable",
               "comparison_family_too_large",
@@ -15353,7 +15426,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the error sum of squares is exactly zero.",
+            "description": "Null when the error stratum has no measurable residual variation.",
             "title": "F Statistic"
           },
           "factors": {
@@ -15363,22 +15436,31 @@
             "title": "Factors",
             "type": "array"
           },
-          "level_sensitive": {
-            "default": false,
-            "title": "Level Sensitive",
-            "type": "boolean"
-          },
           "numerator_df": {
             "title": "Numerator Df",
             "type": "integer"
           },
           "p_value": {
-            "title": "P Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P Value"
           },
           "resolved": {
-            "title": "Resolved",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
           },
           "sum_of_squares": {
             "title": "Sum Of Squares",
@@ -17492,6 +17574,22 @@
         "additionalProperties": false,
         "description": "Explicit metadata edits; null clears only nullable fields.",
         "properties": {
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "description": {
             "anyOf": [
               {
@@ -17570,6 +17668,9 @@
             "title": "Program"
           }
         },
+        "required": [
+          "change_reason"
+        ],
         "title": "ExperimentPatch",
         "type": "object"
       },
@@ -30393,6 +30494,22 @@
             "title": "Action",
             "type": "string"
           },
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -30401,6 +30518,7 @@
           }
         },
         "required": [
+          "change_reason",
           "action",
           "reason"
         ],
@@ -31521,8 +31639,31 @@
       },
       "ResponseBatch": {
         "description": "Atomic batch of response upserts and retirements.",
-        "maxProperties": 1,
+        "maxProperties": 3,
         "properties": {
+          "change_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "responses": {
             "items": {
               "anyOf": [
@@ -34088,6 +34229,22 @@
             "title": "Action",
             "type": "string"
           },
+          "change_reason": {
+            "$ref": "#/components/schemas/ChangeReason"
+          },
+          "change_reason_note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Reason Note"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -34111,6 +34268,7 @@
           }
         },
         "required": [
+          "change_reason",
           "action",
           "reason"
         ],
@@ -117470,6 +117628,219 @@
         "summary": "Get Workspace Audit Logs",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/api/workspace-export": {
+      "get": {
+        "description": "Prepare a bounded workspace export ZIP in one snapshot, then record an audit event.",
+        "operationId": "export_workspace_bundle_api_workspace_export_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "No such workspace or object, or the caller cannot see it"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The request names no workspace, or conflicts with its state"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "workspace_export_too_large",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The workspace export exceeded its byte budget"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "invalid_dev_persona",
+                                      "invalid_workspace_id"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidDevPersona"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvalidWorkspaceId"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_checksum_mismatch",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "scientific_read_unavailable",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The workspace export could not be prepared"
+          }
+        },
+        "summary": "Export Workspace Bundle",
+        "tags": [
+          "workspace-export"
         ]
       }
     },

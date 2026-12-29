@@ -1,79 +1,75 @@
 """Check the fitted Effects model against pure error at repeated design points."""
 
+import math
 from collections.abc import Callable
-from fractions import Fraction
 
 import numpy as np
 from scipy import special
 
-from app.schemas.study_effects import EffectsFitCheck, EffectsFitChecks, FitCheckReason, FitWarning
+from app.schemas.study_effects import EffectsFitCheck, EffectsFitChecks, FitWarning
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.ols import EffectsOLS
-from app.services.effects.fit.refinement import UnrepresentableSum
-from app.services.effects.fit.replicate_cycles import replicate_differences, spanning_forest
-
-NESTING_ROUNDING = Fraction(1, 10**12)
+from app.services.effects.fit.tolerances import PROJECTION_ZERO_TOLERANCE, ZERO_VARIANCE_RATIO
 
 
 def _pure_error(
     fit: EffectsOLS, points: np.ndarray, blocks: np.ndarray
-) -> tuple[EffectsFitCheck, Fraction]:
-    """Return the check and its sum of squares before rounding to binary64."""
+) -> tuple[EffectsFitCheck, float]:
+    """Compute pure error from repeated design points after removing additive blocks."""
     _, settings, counts = np.unique(points, axis=0, return_inverse=True, return_counts=True)
     if len(counts) == len(points):
-        reason: FitCheckReason | None = "no_repeated_design_points"
-        return EffectsFitCheck(sum_of_squares=0.0, df=0, reason=reason), Fraction(0)
+        return EffectsFitCheck(sum_of_squares=0.0, df=0, reason="no_repeated_design_points"), 0.0
 
-    members = np.column_stack([1 - blocks.sum(axis=1), blocks])
-    width = members.shape[1]
-    ends = list(zip(members.argmax(axis=1).tolist(), (settings + width).tolist(), strict=True))
-    roots, forest = spanning_forest(ends, width)
-    df = len(points) - len(forest)
-    if not df:
-        return EffectsFitCheck(sum_of_squares=0.0, df=0, reason="no_pure_error_df"), Fraction(0)
+    group_count = len(counts)
+    y_means = np.array(
+        [math.fsum(fit.y[settings == g].tolist()) / int(counts[g]) for g in range(group_count)]
+    )
+    y_within = fit.y - y_means[settings]
 
-    means = fit.means
-    assert means is not None
-    pure = Fraction(0)
-    sums, scale = replicate_differences(means, ends, forest)
-    if scale:
-        # Eliminate the setting means before the factorization. Its last diagonal
-        # entry is the norm left after also removing the blocks.
-        columns = np.column_stack(
-            [np.delete(members, roots, axis=1), [float(total / scale) for total in sums]]
+    if blocks.shape[1]:
+        block_totals = np.zeros((group_count, blocks.shape[1]))
+        np.add.at(block_totals, settings, blocks)
+        u, singular, _ = np.linalg.svd(
+            blocks - (block_totals / counts[:, None])[settings], full_matrices=False
         )
-        totals = np.zeros((len(counts), columns.shape[1]))
-        np.add.at(totals, settings, columns)
-        within = columns - (totals / counts[:, None])[settings]
-        pure = (Fraction(float(np.linalg.qr(within, mode="r")[-1, -1])) * scale) ** 2
+        rank = int(
+            np.count_nonzero(
+                singular > float(singular.max(initial=0.0)) * PROJECTION_ZERO_TOLERANCE
+            )
+        )
+        df = len(points) - group_count - rank
+        if not df:
+            return EffectsFitCheck(sum_of_squares=0.0, df=0, reason="no_pure_error_df"), 0.0
+        basis = u[:, :rank]
+        pure_resid = y_within - basis @ (basis.T @ y_within) if rank else y_within
+    else:
+        df, pure_resid = len(points) - group_count, y_within
 
-    # The fitted model is part of this one. A pure error clearly above the residual
-    # means that the residual is wrong, so keep it visible.
-    rss = Fraction(fit.residual_total)
-    if abs(pure - rss) <= rss * NESTING_ROUNDING:
-        pure = rss
-    if pure and not float(pure):
-        raise UnrepresentableSum
-    reason = None if pure else "zero_pure_error"
-    return EffectsFitCheck(sum_of_squares=float(pure), df=df, reason=reason), pure
+    pure_norm = float(np.linalg.norm(pure_resid))
+    if pure_norm / math.sqrt(df) <= ZERO_VARIANCE_RATIO * fit.spread:
+        return EffectsFitCheck(sum_of_squares=0.0, df=df, reason="zero_pure_error"), 0.0
+    pure_ss = pure_norm * pure_norm
+    if not math.isfinite(pure_ss) or pure_ss == 0.0:
+        raise OverflowError("Pure error sum of squares exceeds the reporting range")
+    if fit.rss and abs(pure_ss - fit.rss) <= fit.rss * PROJECTION_ZERO_TOLERANCE:
+        pure_ss = fit.rss
+    return EffectsFitCheck(sum_of_squares=pure_ss, df=df, reason=None), pure_ss
 
 
-def _test(ss: Fraction, df: int, pure_error: EffectsFitCheck, pure: Fraction) -> EffectsFitCheck:
+def _test(ss: float, df: int, pure_error: EffectsFitCheck, pure: float) -> EffectsFitCheck:
     if df == 0:
-        return EffectsFitCheck(sum_of_squares=float(ss), df=df, reason="no_lack_of_fit_df")
+        return EffectsFitCheck(sum_of_squares=ss, df=df, reason="no_lack_of_fit_df")
     if pure_error.reason is not None:
-        return EffectsFitCheck(sum_of_squares=float(ss), df=df, reason=pure_error.reason)
+        return EffectsFitCheck(sum_of_squares=ss, df=df, reason=pure_error.reason)
     if ss < 0:
         return EffectsFitCheck(df=df)
     assert pure_error.df is not None
-    try:
-        statistic = float(ss * pure_error.df / (pure * df))
-    except OverflowError:
+    statistic = (ss * pure_error.df) / (pure * df)
+    if not math.isfinite(statistic):
         statistic = None
-    # The error share stays between zero and one when F is beyond the binary64 range.
-    share = float(pure / (pure + ss))
+    share = pure / (pure + ss)
     return EffectsFitCheck(
-        sum_of_squares=float(ss),
+        sum_of_squares=ss,
         df=df,
         f_statistic=statistic,
         p_value=float(special.betainc(pure_error.df / 2, df / 2, share)),
@@ -82,7 +78,7 @@ def _test(ss: Fraction, df: int, pure_error: EffectsFitCheck, pure: Fraction) ->
 
 def _curvature(
     fit: EffectsOLS,
-    pure_error: tuple[EffectsFitCheck, Fraction],
+    pure_error: tuple[EffectsFitCheck, float],
     points: np.ndarray,
     blocks: np.ndarray,
     design: EffectsDesign,
@@ -111,15 +107,15 @@ def _curvature(
         return EffectsFitCheck(reason="curvature_not_estimable")
 
     contrast = indicator - basis @ beta
-    norm = np.linalg.norm(contrast)
+    norm = float(np.linalg.norm(contrast))
     columns = two_factor_matrix()
     if (np.abs(contrast @ columns) > 1e-9 * norm * np.linalg.norm(columns, axis=0)).any():
         return EffectsFitCheck(reason="curvature_not_estimable")
     check, pure = pure_error
-    if pure > fit.residual_total:
+    if pure > fit.rss:
         return EffectsFitCheck(df=1)
     ss = fit.sum_of_squares(contrast * ((contrast @ fit.residuals) / norm**2), fit.residuals)
-    return _test(Fraction(ss), 1, check, pure)
+    return _test(ss, 1, check, pure)
 
 
 def study_fit_checks(
@@ -137,9 +133,12 @@ def study_fit_checks(
     pure_error, pure = _pure_error(fit, points, blocks)
     assert pure_error.df is not None
     df = fit.df - pure_error.df
-    lack_of_fit = _test(
-        Fraction(fit.residual_total) - pure if df else Fraction(0), df, pure_error, pure
-    )
+    lof_ss = 0.0
+    if df:
+        lof_ss = fit.rss - pure
+        if 0 < lof_ss <= PROJECTION_ZERO_TOLERANCE * fit.rss:
+            lof_ss = 0.0
+    lack_of_fit = _test(lof_ss, df, pure_error, pure)
     curvature = (
         _curvature(fit, (pure_error, pure), points, blocks, design, two_factor_matrix)
         if design.codes and all_numeric_coded

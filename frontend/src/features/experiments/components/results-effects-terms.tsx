@@ -36,11 +36,6 @@ export function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
             <tr key={JSON.stringify(term.factors)}>
               <th scope="row" className="px-3 py-2 text-left font-medium">
                 {termLabel(term.factors)}
-                {term.level_sensitive && (
-                  <span className="block text-xs text-warning">
-                    Direction or detection depends on rounding the entered levels.
-                  </span>
-                )}
               </th>
               {split && (
                 <td className="px-3 py-2">
@@ -53,8 +48,12 @@ export function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
               <td className={FIGURE}>
                 {term.numerator_df}, {term.denominator_df}
               </td>
-              <td className={FIGURE}>{formatPValue(term.p_value, fit.test_level)}</td>
-              <td className="px-3 py-2">{term.resolved ? 'Detected' : 'Not detected'}</td>
+              <td className={FIGURE}>
+                {term.p_value === null ? '—' : formatPValue(term.p_value, fit.test_level)}
+              </td>
+              <td className="px-3 py-2">
+                {term.resolved === null ? 'Withheld' : term.resolved ? 'Detected' : 'Not detected'}
+              </td>
             </tr>
           ))}
         </tbody>

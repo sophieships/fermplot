@@ -52,8 +52,8 @@ const OUTLIER_UNAVAILABLE_TEXT: Record<
   string
 > = {
   insufficient_residual_df: 'fewer than two residual degrees of freedom',
-  zero_residual_sum_of_squares: 'the residual sum of squares is zero',
-  exact_fit_without_one_unit: 'the other runs fit the model exactly',
+  zero_residual_sum_of_squares: 'no measurable residual variation',
+  exact_fit_without_one_unit: 'no measurable residual variation without one unit',
   no_defined_residuals: 'no unit has a defined standardized residual',
   split_plot: 'the fit uses whole plots',
 };
@@ -114,7 +114,9 @@ function CellMeansTable({ fit, label, unit }: { fit: EffectsFit; label: string; 
                 ))}
                 <td className="px-3 py-2 font-mono tabular-nums">{format(cell.estimate, unit)}</td>
                 <td className="px-3 py-2 font-mono tabular-nums">
-                  {format(cell.low, unit)} to {format(cell.high, unit)}
+                  {cell.low === null || cell.high === null
+                    ? '—'
+                    : `${format(cell.low, unit)} to ${format(cell.high, unit)}`}
                 </td>
                 <td className="px-3 py-2">
                   {cell.units}
@@ -139,14 +141,6 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
         {countLabel(fit.units.length, fit.whole_plot_error ? 'unit' : 'independent value')} from{' '}
         {countLabel(runCount, 'run')} used
       </li>
-      {fit.residual_level_sensitive && (
-        <li className="text-warning">Residual variance falls to zero at the entered levels.</li>
-      )}
-      {fit.level_sensitivity_checked === false && (
-        <li className="text-warning">
-          Some term tests or comparisons could not be checked for level rounding.
-        </li>
-      )}
       {fit.whole_plot_error && (
         <li>
           Whole-plot error sum of squares{' '}
@@ -158,20 +152,6 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
         <li>Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}</li>
       )}
       <li>{outlierText(fit.outlier_test)}</li>
-      {fit.outlier_test.kind === 'tested' &&
-        fit.level_sensitivity_checked != null &&
-        fit.outlier_test.level_sensitive == null && (
-          <li className="text-warning">
-            Could not check whether level rounding affects the outlier test for{' '}
-            {fit.outlier_test.unit_name}.
-          </li>
-        )}
-      {fit.outlier_test.kind === 'tested' && fit.outlier_test.level_sensitive && (
-        <li className="text-warning">
-          Without {fit.outlier_test.unit_name}, residual variance falls to zero at the entered
-          levels.
-        </li>
-      )}
     </ul>
   );
 }

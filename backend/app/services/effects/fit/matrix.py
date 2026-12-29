@@ -7,8 +7,10 @@ from itertools import product
 
 import numpy as np
 
+from app.services.design_conditioning import ColumnNormalizedSVD, column_normalized_svd
 from app.services.effects.fit.design import EffectsDesign, Level
 from app.services.effects.fit.ols import unsupported_term
+from app.services.effects.fit.tolerances import CONDITION_REFUSAL_LIMIT, CONDITION_WARNING_LIMIT
 
 
 class RefusalReason(StrEnum):
@@ -21,6 +23,7 @@ class RefusalReason(StrEnum):
     EMPTY_CELL = "empty_cell"
     NO_RESIDUAL_DEGREES_OF_FREEDOM = "no_residual_degrees_of_freedom"
     RANK_DEFICIENT = "rank_deficient"
+    COLLINEAR_DESIGN = "collinear_design"
     OMITTED_FACTOR_CONFOUNDED = "omitted_factor_confounded"
     INTERACTION_NOT_ESTIMABLE = "interaction_not_estimable"
     COMPARISON_FAMILY_TOO_LARGE = "comparison_family_too_large"
@@ -48,6 +51,44 @@ class Refusal:
     levels: tuple[Level, ...] = ()
 
 
+def collinear_factors(
+    design: EffectsDesign, svd: ColumnNormalizedSVD, limit: float
+) -> tuple[str, ...]:
+    """Name the factors participating in normalized singular directions above ``limit``."""
+    if not svd.ill_conditioned(limit):
+        return ()
+    involved = {
+        col
+        for k in range(svd.rank)
+        if svd.singular[0] > limit * svd.singular[k]
+        for col in range(1, len(svd.vt[k]))
+        if abs(svd.vt[k][col]) > 0.1
+    }
+    return tuple(
+        dict.fromkeys(
+            name
+            for index, term in enumerate(design.terms)
+            if any(col in involved for col in design.columns(index))
+            for name in design.names(term)
+        )
+    )
+
+
+def conditioning_warning_factors(design: EffectsDesign, x: np.ndarray) -> tuple[str, ...]:
+    """Return collinear factor names when the normalized condition number exceeds 100."""
+    return collinear_factors(design, column_normalized_svd(x), CONDITION_WARNING_LIMIT)
+
+
+def _conditioning_refusal(design: EffectsDesign, x: np.ndarray) -> Refusal | None:
+    svd = column_normalized_svd(x)
+    if svd.ill_conditioned(CONDITION_REFUSAL_LIMIT):
+        return Refusal(
+            RefusalReason.COLLINEAR_DESIGN,
+            factors=collinear_factors(design, svd, CONDITION_REFUSAL_LIMIT),
+        )
+    return None
+
+
 def _design_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Refusal | None:
     for index in range(design.offset, len(design.variables)):
         if len(design.variables[index]) < 2:
@@ -63,17 +104,16 @@ def _design_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Re
 
 
 def model_matrix(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> np.ndarray | Refusal:
-    """Return an estimable matrix with residual degrees of freedom or its refusal."""
+    """Return a well-conditioned estimable matrix with residual df, or its refusal."""
     refusal = _design_refusal(design, cells)
     if refusal is not None:
         return refusal
     if len(cells) <= design.ends[-1]:
         return Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
     x = design_matrix(design, cells)
-    index = unsupported_term(x, design.ends)
-    if index is not None:
+    if (index := unsupported_term(x, design.ends)) is not None:
         return Refusal(RefusalReason.RANK_DEFICIENT, factors=design.names(design.terms[index]))
-    return x
+    return _conditioning_refusal(design, x) or x
 
 
 def design_matrix(
@@ -94,8 +134,8 @@ def interaction_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -
             RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=design.names(design.terms[first])
         )
     x = design_matrix(design, cells, through=through)
-    index = unsupported_term(x, design.ends)
-    assert index is not None
+    if (index := unsupported_term(x, design.ends)) is None:
+        return _conditioning_refusal(design, x)
     reason = (
         RefusalReason.RANK_DEFICIENT if index < first else RefusalReason.INTERACTION_NOT_ESTIMABLE
     )

@@ -1,11 +1,10 @@
 """Predict settings and check support and response limits for an Effects fit."""
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
-from fractions import Fraction
-from functools import cached_property, partial
+from decimal import Decimal, localcontext
+from functools import cached_property
 from itertools import product
 from typing import Literal, NotRequired, TypedDict
 
@@ -15,28 +14,10 @@ from scipy.stats import t
 from app.schemas.study_effects import EffectsNumericCoding
 from app.schemas.study_effects_candidates import EffectsFittedGrid, RunsPerUnit
 from app.services.effects.fit.design import EffectsDesign, Level, coded_value
-from app.services.effects.fit.margins import variable_margin
 from app.services.effects.fit.ols import EffectsOLS
-from app.services.effects.fit.ols_certify import QuadraticSupport
-from app.services.effects.fit.ols_prediction import PredictionPrecision, reported_prediction
-from app.services.effects.fit.recorded import RepresentedFit
+from app.services.effects.fit.tolerances import PROJECTION_ZERO_TOLERANCE, SUPPORT_TOLERANCE
 
-__all__ = [
-    "BlockSpread",
-    "EffectsPredictor",
-    "FittedRegion",
-    "LimitVerdict",
-    "SettingEvaluation",
-    "SettingPrediction",
-    "SettingSupport",
-    "block_spread",
-    "fitted_grid",
-    "limit_verdict",
-    "predict_setting",
-    "unit_size_range",
-]
-
-TOLERANCE = 1e-9
+TOLERANCE = SUPPORT_TOLERANCE
 Bounds = tuple[float, float]
 
 
@@ -59,15 +40,15 @@ class SettingMean(TypedDict):
     """A fitted mean and its confidence interval on the response scale."""
 
     estimate: float
-    confidence: Bounds
+    confidence: Bounds | None
     support: SettingSupport
 
 
 class SettingPrediction(SettingMean):
     """A pointwise prediction and its bounds on the response scale."""
 
-    prediction: Bounds
-    one_sided: Bounds
+    prediction: Bounds | None
+    one_sided: Bounds | None
     runs: int
     block: str | None
 
@@ -76,7 +57,7 @@ class LimitVerdict(TypedDict):
     """The limit call and the response-scale bounds used to make it."""
 
     verdict: Literal["pass", "fail", "unknown"]
-    bounds: Bounds
+    bounds: Bounds | None
 
 
 class BlockSpread(TypedDict):
@@ -89,53 +70,39 @@ class BlockSpread(TypedDict):
 
 @dataclass(frozen=True)
 class SettingEvaluation:
-    """The point estimate, standard error, and support before back-transformation.
-
-    A fit without residual variance supplies ``exact`` for its represented mean. It
-    returns nothing at an untested setting of a system too large to solve.
-    """
+    """The point estimate, standard error, and support before back-transformation."""
 
     fit: EffectsOLS
     centered: float
     error: float
     support: SettingSupport
-    exact: Callable[[], float | None] | None = None
-    refined: Fraction | None = None
 
     @property
     def estimate(self) -> float:
-        return self.fit.origin + self.centered if self.refined is None else float(self.refined)
-
-    @cached_property
-    def point(self) -> float | None:
-        """Return the rounded fitted value when the residual variance is zero."""
-        return None if self.exact is None else self.exact()
+        return self.fit.origin + self.centered
 
     @property
     def reported(self) -> float:
         """Return the estimate on the response scale."""
-        if self.point is not None:
-            return self.point
-        return reported_prediction(self.fit, self.centered, self.refined)
+        return self.fit.back(self.estimate)
 
     def mean(self) -> SettingMean:
-        estimate = self.reported
         return SettingMean(
-            estimate=estimate,
+            estimate=self.reported,
             confidence=self.bounds(self.fit.critical * self.error),
             support=self.support,
         )
 
-    def bounds(self, width: float) -> Bounds:
+    def bounds(self, width: float) -> Bounds | None:
         """Back-transform the endpoints of a symmetric analysis-scale interval."""
-        if self.point is not None:
-            return self.point, self.point
+        if self.fit.zero_variance:
+            return None
         return (
-            reported_prediction(self.fit, self.centered, self.refined, -width),
-            reported_prediction(self.fit, self.centered, self.refined, width),
+            self.fit.back(self.fit.origin + (self.centered - width)),
+            self.fit.back(self.fit.origin + (self.centered + width)),
         )
 
-    def prediction_bounds(self, runs: int) -> Bounds:
+    def prediction_bounds(self, runs: int) -> Bounds | None:
         """Return the two-sided prediction bounds for a mean of independent units."""
         return self.bounds(self.prediction_half_width(self.fit.critical, runs))
 
@@ -152,11 +119,6 @@ class EffectsPredictor:
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
     runs_per_unit: RunsPerUnit | None = None
-
-    @property
-    def exact(self) -> RepresentedFit | None:
-        """Return the solution behind every mean of a fit without residual variance."""
-        return self.fit.exact
 
     def physical_bounds(self, axis: int) -> tuple[Decimal, Decimal]:
         """Range of contributed decimal levels before rounding to coded binary64."""
@@ -201,15 +163,11 @@ class EffectsPredictor:
     def one_sided_critical(self) -> float:
         return float(t.isf(self.fit.test_level, self.fit.df))
 
-    @cached_property
-    def precision(self) -> PredictionPrecision:
-        return PredictionPrecision(self.design, self.fit)
-
     def evaluate(
         self, setting: Mapping[str, str | float], *, block: str | None = None
     ) -> SettingEvaluation:
         """Evaluate the prediction row before forming response-scale bounds."""
-        design, fit, exact = self.design, self.fit, self.fit.errorless
+        design, fit = self.design, self.fit
         if block is not None and block not in self.fitted_blocks:
             raise ValueError(f"Unknown block {block!r}")
         if setting.keys() != set(design.factors):
@@ -221,29 +179,19 @@ class EffectsPredictor:
                 fixed[i] = design.codes[i][level] if i in design.codes else level
             elif (
                 i in design.codes
-                and isinstance(level, (int, float))
+                and isinstance(level, int | float)
                 and not isinstance(level, bool)
                 and math.isfinite(level)
             ):
                 fixed[i] = level
             else:
                 raise ValueError(f"Invalid setting {level!r} for factor {name!r}")
-
         point = tuple(fixed.values())
         if design.blocked and block is not None:
             fixed[0] = block
         row = design.row(fixed)
-        leverage = self.region.leverage(row)
-        support = self.region.support(point, leverage, block=block)
-        centered, refined = self.precision.center(fixed, row)
-        return SettingEvaluation(
-            fit,
-            centered,
-            fit.standard_error(row),
-            support,
-            exact=None if exact is None else partial(exact.reported_marginal, design, fixed),
-            refined=refined,
-        )
+        support = self.region.support(point, self.region.leverage(row), block=block)
+        return SettingEvaluation(fit, fit.centered_estimate(row), fit.standard_error(row), support)
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
@@ -274,15 +222,8 @@ class FittedRegion:
         self.numeric = tuple(i - design.offset for i in design.codes)
         self.categorical = tuple(i - design.offset for i in design.categorical)
         self.fit = fit
-        self.quadratic = (
-            QuadraticSupport(fit.boundary)
-            if any(len(t) == 2 and t[0] == t[1] for t in design.terms)
-            else None
-        )
-        self.max_leverage = float(self.quadratic.maximum if self.quadratic else fit.leverage.max())
-        self.leverage_limit = (
-            self.quadratic.limit if self.quadratic else self.max_leverage * (1 + TOLERANCE)
-        )
+        self.max_leverage = float(fit.leverage.max())
+        self.leverage_limit = self.max_leverage * (1 + TOLERANCE)
         self.points: dict[tuple[str, ...], set[tuple[float, ...]]] = {}
         self.block_points: dict[tuple[Level, tuple[str, ...]], set[tuple[float, ...]]] = {}
         for block, levels in fitted_settings:
@@ -294,9 +235,7 @@ class FittedRegion:
         points = (point for group in self.points.values() for point in group)
         self.bounds = tuple((min(axis), max(axis)) for axis in zip(*points, strict=True))
 
-    def leverage(self, row: np.ndarray) -> Fraction | float:
-        if self.quadratic is not None:
-            return self.quadratic.leverage(row)
+    def leverage(self, row: np.ndarray) -> float:
         return self.fit.prediction_leverage(row)
 
     def _outside_axes(self, numeric: Sequence[float]) -> list[int]:
@@ -306,12 +245,12 @@ class FittedRegion:
             if not low <= value <= high
         ]
 
-    def contains(self, numeric: Sequence[float], leverage: float | Fraction) -> bool:
+    def contains(self, numeric: Sequence[float], leverage: float) -> bool:
         """Check the box and leverage constraint within a fitted categorical combination."""
         return leverage <= self.leverage_limit and not self._outside_axes(numeric)
 
     def support(
-        self, point: tuple[str | float, ...], leverage: float | Fraction, *, block: Level = None
+        self, point: tuple[str | float, ...], leverage: float, *, block: Level = None
     ) -> SettingSupport:
         """Classify a coded setting against the fitted response's support."""
         numeric = tuple(float(point[i]) for i in self.numeric)
@@ -322,60 +261,39 @@ class FittedRegion:
             outside.extend(self.categorical)
         maximum = self.max_leverage
         if outside:
-            factors = tuple(self.design.factors[i] for i in sorted(outside))
             return SettingSupport(
                 status="outside_range",
-                leverage=float(leverage),
+                leverage=leverage,
                 max_leverage=maximum,
-                factors=factors,
+                factors=tuple(self.design.factors[i] for i in sorted(outside)),
             )
         if leverage > self.leverage_limit:
             return SettingSupport(
-                status="hidden_extrapolation", leverage=float(leverage), max_leverage=maximum
+                status="hidden_extrapolation", leverage=leverage, max_leverage=maximum
             )
         if self.design.blocked and block is not None:
             matching = self.block_points.get((block, category), ())
         if any(
-            all(
-                abs(value - other) <= TOLERANCE
-                for value, other in zip(numeric, tested, strict=True)
-            )
+            all(abs(v - o) <= TOLERANCE for v, o in zip(numeric, tested, strict=True))
             for tested in matching
         ):
-            return SettingSupport(status="tested", leverage=float(leverage), max_leverage=maximum)
+            return SettingSupport(status="tested", leverage=leverage, max_leverage=maximum)
         return SettingSupport(
             status="untested",
-            leverage=float(leverage),
+            leverage=leverage,
             max_leverage=maximum,
             message="Within tested ranges. Combination untested.",
         )
-
-
-def predict_setting(
-    design: EffectsDesign,
-    fit: EffectsOLS,
-    fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
-    setting: Mapping[str, str | float],
-    *,
-    block: str | None = None,
-    runs: int = 1,
-) -> SettingPrediction:
-    """Predict from planned level names or numeric codes, averaging blocks by default.
-
-    Supply only the (block, levels) pairs that contributed to the response fit.
-    """
-    return EffectsPredictor(design, fit, fitted_settings).predict(setting, block=block, runs=runs)
 
 
 def block_spread(design: EffectsDesign, fit: EffectsOLS) -> BlockSpread | None:
     """Return a warning when the largest block margin difference exceeds the residual SD."""
     if not design.blocked:
         return None
-    # A large common factor effect can round distinct block margins to the same value.
-    margin = variable_margin(design, fit, fit, 0)
-    changes = [0.0, *(margin.contrast(i, 0)[0] for i in range(1, len(margin.rows)))]
+    rows = [design.row({0: level}) for level in design.variables[0]]
+    changes = [0.0, *(fit.centered_estimate(row - rows[0]) for row in rows[1:])]
     spread = max(changes) - min(changes)
-    if spread <= fit.sd:
+    if spread <= fit.sd or (fit.zero_variance and spread <= PROJECTION_ZERO_TOLERANCE * fit.spread):
         return None
     multiple = spread / fit.sd if fit.sd else math.inf
     if fit.log_scale:
@@ -388,51 +306,43 @@ def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
     design, fit = predictor.design, predictor.fit
     if design.categorical or len(design.codes) not in (1, 2):
         return None
-    region, exact = predictor.region, fit.errorless
+    region = predictor.region
     axes, grid = [], []
     for i, (name, levels) in enumerate(zip(design.factors, design.codes.values(), strict=True)):
         coding = design.coding[name]
         assert isinstance(coding, EffectsNumericCoding)
         start, end = predictor.physical_bounds(i)
-        low, high = Fraction(start), Fraction(end)
-        try:
-            axis = [float(low + (high - low) * step / 24) for step in range(25)]
-        except OverflowError:
+        with localcontext(prec=50):
+            axis = [float(start + (end - start) * step / 24) for step in range(25)]
+        if not all(map(math.isfinite, axis)) or len(set(axis)) < 2:
             return None
-        if len(set(axis)) < 2:
-            return None
-        # Preserve extra planned digits only when the displayed value identifies one level.
         planned: dict[float, float | None] = {}
         for level, code in levels.items():
             x = float(level)
             planned[x] = code if x not in planned and start <= Decimal(level) <= end else None
-        codes: list[float | None] = []
-        for x in axis:
-            match = planned.get(x)
-            if match is not None:
-                codes.append(match)
-            else:
-                natural = Decimal(str(x))
-                codes.append(coded_value(coding, natural) if start <= natural <= end else None)
+        codes = [
+            match
+            if (match := planned.get(x)) is not None
+            else (
+                coded_value(coding, natural)
+                if start <= (natural := Decimal(str(x))) <= end
+                else None
+            )
+            for x in axis
+        ]
         axes.append(axis)
         grid.append(codes)
-    estimates = []
+    estimates: list[float | None] = []
     for coordinates in product(*reversed(grid)):
         point = tuple(x for x in reversed(coordinates) if x is not None)
-        if len(point) != len(coordinates):
-            estimates.append(None)
-            continue
-        fixed = dict(zip(design.codes, point, strict=True))
-        row = design.row(fixed)
         value = None
-        if region.contains(point, region.leverage(row)):
-            try:
-                if exact is not None:
-                    value = exact.reported_marginal(design, fixed)
-                if value is None:
-                    value = reported_prediction(fit, *predictor.precision.center(fixed, row))
-            except OverflowError:
-                pass
+        if len(point) == len(coordinates):
+            row = design.row(dict(zip(design.codes, point, strict=True)))
+            if region.contains(point, region.leverage(row)):
+                try:
+                    value = fit.back(fit.origin + fit.centered_estimate(row))
+                except OverflowError:
+                    pass
         estimates.append(value if value is not None and math.isfinite(value) else None)
     return EffectsFittedGrid(factors=list(design.factors), axes=axes, estimates=estimates)
 
@@ -451,11 +361,12 @@ def limit_verdict(
         bounds = prediction["prediction"]
     else:
         bounds = prediction["one_sided"]
+    if bounds is None:
+        return LimitVerdict(verdict="unknown", bounds=None)
     low, high = bounds
-    lower_limit = -math.inf if lower is None else lower
-    upper_limit = math.inf if upper is None else upper
-    if high <= lower_limit or low >= upper_limit:
-        return LimitVerdict(verdict="fail", bounds=bounds)
-    if lower_limit < low and high < upper_limit:
-        return LimitVerdict(verdict="pass", bounds=bounds)
-    return LimitVerdict(verdict="unknown", bounds=bounds)
+    lo = -math.inf if lower is None else lower
+    hi = math.inf if upper is None else upper
+    verdict: Literal["pass", "fail", "unknown"] = (
+        "fail" if high <= lo or low >= hi else "pass" if lo < low and high < hi else "unknown"
+    )
+    return LimitVerdict(verdict=verdict, bounds=bounds)

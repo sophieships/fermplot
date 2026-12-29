@@ -5646,6 +5646,19 @@
             "title": "BalanceSelection",
             "type": "object"
           },
+          "ChangeReason": {
+            "description": "Closed change-reason vocabulary recorded on mutating audit rows.",
+            "enum": [
+              "correction",
+              "recalibration",
+              "data_curation",
+              "protocol_update",
+              "cleanup",
+              "other"
+            ],
+            "title": "ChangeReason",
+            "type": "string"
+          },
           "ClosureCalculation": {
             "additionalProperties": false,
             "description": "``closure:v1``: of one element, what stayed and left over what went in.",
@@ -6449,8 +6462,33 @@
           },
           "ResponseBatch": {
             "description": "Atomic batch of response upserts and retirements.",
-            "maxProperties": 1,
+            "maxProperties": 3,
             "properties": {
+              "change_reason": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ChangeReason"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "change_reason_note": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Change Reason Note"
+              },
               "responses": {
                 "items": {
                   "anyOf": [

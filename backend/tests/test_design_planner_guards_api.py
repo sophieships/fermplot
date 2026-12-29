@@ -152,7 +152,10 @@ def test_split_plot_declaration_excludes_an_independent_design(planning):
         {"factor_id": axis["factor_id"], "stratum": stratum}
         for axis, stratum in zip(body["factors"], ("whole_plot", "sub_plot"), strict=True)
     ]
-    plan = {"document": {"schema_version": 1, "factor_strata": strata}}
+    plan = {
+        "document": {"schema_version": 1, "factor_strata": strata},
+        "change_reason": "protocol_update",
+    }
     result = _design_edit(client, experiment, "analysis-plan", plan)
     assert result.status_code == 200, result.text
     response = client.post(f"/api/experiments/{experiment}/design-proposals/preview", json=body)
@@ -179,7 +182,10 @@ def test_mixed_preview_distinguishes_numeric_coding_and_effects_tests(planning):
     x = body["factors"][0]["factor_id"]
     label = body["categorical"]["factor_id"]
     codings = [{"factor_id": uid, "coding": "categories"} for uid in (x, label)]
-    plan = {"document": {"schema_version": 1, "factor_codings": codings}}
+    plan = {
+        "document": {"schema_version": 1, "factor_codings": codings},
+        "change_reason": "protocol_update",
+    }
     saved = _design_edit(client, experiment, "analysis-plan", plan)
     assert saved.status_code == 200, saved.text
     slopes = client.post(path, json=body)

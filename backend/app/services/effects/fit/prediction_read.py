@@ -49,13 +49,12 @@ def setting_values(entries: Sequence[str]) -> dict[UUID, str]:
 
 
 def _numeric(value: str, name: str, coding: EffectsNumericCoding) -> tuple[Decimal, float]:
+    natural = Decimal(0)
     try:
         natural = Decimal(value)
         coded = coded_value(coding, natural) if natural.is_finite() else math.nan
-    except DecimalException as exc:
-        raise Refusal(
-            RefusalKind.INVALID, "invalid_numeric_setting", message=_NUMERIC_INVALID, factor=name
-        ) from exc
+    except DecimalException:
+        coded = math.nan
     if not math.isfinite(coded):
         raise Refusal(
             RefusalKind.INVALID, "invalid_numeric_setting", message=_NUMERIC_INVALID, factor=name
@@ -126,25 +125,23 @@ def named_prediction(
             )
     try:
         with np.errstate(over="raise", invalid="raise"):
-            if design.blocked and block is None:
-                execution = None
-                result = predictor.evaluate(coded).mean()
-            else:
-                execution = predictor.predict(coded, block=block)
-                result = execution
+            execution = (
+                None if design.blocked and block is None else predictor.predict(coded, block=block)
+            )
+            result = predictor.evaluate(coded).mean() if execution is None else execution
         interval = execution["prediction"] if execution else None
         one_sided = execution["one_sided"] if execution else None
         support = result["support"]
         predictor.check_physical_range(support, [natural])
-        numbers = (
+        nums = (
             result["estimate"],
-            *result["confidence"],
+            *(result["confidence"] or ()),
             *(interval or ()),
             *(one_sided or ()),
             support["leverage"],
             support["max_leverage"],
         )
-        if not all(map(math.isfinite, numbers)):
+        if not all(map(math.isfinite, nums)):
             raise FloatingPointError("Nonfinite named prediction")
     except (FloatingPointError, OverflowError) as exc:
         raise Refusal(

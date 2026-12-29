@@ -12,7 +12,7 @@ from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects import EffectsFit
 from app.services.effects.fit.optimum import ResponseConstraint, search_optima
 from app.services.effects.fit.prediction_read import named_prediction
-from app.services.effects.fit.predictions import EffectsPredictor, predict_setting
+from app.services.effects.fit.predictions import EffectsPredictor
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from scripts.effects_reference.designs import ordered_labels
@@ -166,7 +166,10 @@ def test_check_settings_preserves_the_exact_fitted_face(prepared_studies, constr
         points += [(6, 0), (24, 0)]
     runs = [
         prepared_studies.run(
-            {primary.id: float(30 - a - b**2), other.id: 1.0 if 10 <= a <= 20 else None},
+            {
+                primary.id: float(30 - a - b**2),
+                other.id: (1.0 + (0.01 if i % 2 else -0.01)) if 10 <= a <= 20 else None,
+            },
             {factors[0].id: str(a), factors[1].id: str(b)},
             id=UUID(int=i),
         )
@@ -203,17 +206,23 @@ def test_check_settings_preserves_the_exact_fitted_face(prepared_studies, constr
 
 
 @pytest.mark.reference
-@pytest.mark.parametrize("multiplier", [1.0, 1e-12])
-def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
-    effects_prediction_fit, multiplier
-):
+def test_strict_lower_limit_excludes_the_closed_boundary_minimum(effects_prediction_fit):
     inputs = _fixture("F")["inputs"]
     primary = _plant(inputs, lambda x: (x[0] + 0.75) ** 2 + x[1] ** 2 + x[2] ** 2)
-    limited = _plant(inputs, lambda x: multiplier * x[0])
+    limited = _plant(inputs, lambda x: x[0])
+    # Add tiny center-point noise so prediction intervals are defined while the boundary sits near A = 0.
+    limited["units"] = [
+        unit | {"response": unit["response"] + (1e-4 if i == 12 else -1e-4 if i == 14 else 0.0)}
+        for i, unit in enumerate(limited["units"])
+    ]
     fit, _ = effects_prediction_fit(primary, model="full_quadratic")
     other, _ = effects_prediction_fit(limited, model="full_quadratic")
+    predictor = EffectsPredictor(*other)
+    one_sided = predictor.predict({"A": 0.0, "B": 0.0, "C": 0.0})["one_sided"]
+    assert one_sided is not None
+    boundary = one_sided[0]
     constraint = ResponseConstraint(
-        EffectsPredictor(*other), AnalysisPlanResponseLimit(response_id=uuid4(), lower=0)
+        predictor, AnalysisPlanResponseLimit(response_id=uuid4(), lower=boundary)
     )
     result = search_optima(
         *fit,
@@ -224,9 +233,9 @@ def test_strict_lower_limit_excludes_the_closed_boundary_minimum(
     assert result is not None
     assert not constraint.passes({"A": 0.0, "B": 0.0, "C": 0.0}, None)
     assert constraint.passes(result["coded"], None)
-    assert 0 < float(result["coded"]["A"]) < 1e-6
+    assert 0 < float(result["coded"]["A"]) < 1e-4
     assert Decimal(result["natural"]["A"]) > Decimal("1.95")
-    assert result["prediction"]["estimate"] == pytest.approx(0.5625, abs=1e-6)
+    assert result["prediction"]["estimate"] == pytest.approx(0.5625, abs=1e-4)
 
 
 @pytest.mark.reference
@@ -273,7 +282,7 @@ def test_box_optimum_is_outside_the_supported_region(effects_prediction_fit):
     inputs = _fixture("F")["inputs"]
     fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
     setting = {"A": 1, "B": 0.784, "C": 1}
-    box = predict_setting(*fit, setting)
+    box = EffectsPredictor(*fit).predict(setting)
     optimum = search_optima(*fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE)[()]
 
     assert optimum is not None

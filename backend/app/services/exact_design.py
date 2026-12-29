@@ -2,14 +2,6 @@
 
 import numpy as np
 
-# Larger integer systems take seconds.
-GRAM_BITS = 150_000
-
-
-def gram_bits(rows: np.ndarray, units: int) -> int:
-    """Bound the total bit length of the Gram matrix of integer rows repeated over some units."""
-    return rows.shape[1] ** 2 * (2 * int(abs(rows).max()).bit_length() + units.bit_length())
-
 
 def integer_rows(matrix: np.ndarray) -> tuple[np.ndarray, int]:
     """Express finite binary64 entries exactly with a common power-of-two denominator."""
@@ -17,12 +9,6 @@ def integer_rows(matrix: np.ndarray) -> tuple[np.ndarray, int]:
     scale = max(d for _, d in ratios)
     integers = np.array([n * (scale // d) for n, d in ratios], dtype=object)
     return integers.reshape(matrix.shape), scale
-
-
-def integer_columns(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Keep the denominators of continuous factors out of indicator columns."""
-    columns, scales = zip(*(integer_rows(column) for column in matrix.T), strict=True)
-    return np.column_stack(columns), np.array(scales, dtype=object)
 
 
 def solve_gram(information: np.ndarray, right: np.ndarray) -> tuple[np.ndarray, int] | None:

@@ -166,7 +166,8 @@ def measure(case: Trial):
     response, predictor = read()
     outcomes = {
         "withheld": response.withheld == "censored_response",
-        "refused": response.refusal is not None and response.refusal.reason == "rank_deficient",
+        "refused": response.refusal is not None
+        and response.refusal.reason in ("rank_deficient", "collinear_design"),
         "unknown": None,
         "type_i": None,
         "confidence": None,
@@ -177,7 +178,6 @@ def measure(case: Trial):
         "lack_of_fit": None,
         "curvature": None,
         "outlier": None,
-        "level_sensitive": None,
         "warning": None,
         "quiet_confidence": None,
         "quiet_prediction": None,
@@ -218,8 +218,7 @@ def measure(case: Trial):
         raise ValueError(f"Missing offset prediction: {offset.reason}")
     record["offset_support"] = offset.prediction.support.status
     outlier = fit.outlier_test.kind == "tested" and fit.outlier_test.flagged
-    sensitive = bool(fit.residual_level_sensitive or any(t.level_sensitive for t in fit.terms))
-    warned = bool(fit.warnings) or outlier or sensitive
+    warned = bool(fit.warnings) or outlier
     covered = _covers(forecast["confidence"], case.target)
     outcomes.update(
         unknown=verdict.verdict == "unknown",
@@ -234,7 +233,6 @@ def measure(case: Trial):
         if fit.fit_checks.curvature.p_value is not None
         else None,
         outlier=outlier,
-        level_sensitive=sensitive,
         warning=warned,
         quiet_confidence=None if warned else covered,
         quiet_prediction=None if warned else group.inside,

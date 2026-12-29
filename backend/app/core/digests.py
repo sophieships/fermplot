@@ -15,8 +15,11 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from collections.abc import Buffer
 
 _COMPACT = (",", ":")
 _SPACED = (", ", ": ")
@@ -218,7 +221,7 @@ class Sha256Stream:
     def __init__(self) -> None:
         self._hash = hashlib.sha256()
 
-    def update(self, chunk: bytes) -> None:
+    def update(self, chunk: Buffer) -> None:
         """Feed the next chunk."""
         self._hash.update(chunk)
 

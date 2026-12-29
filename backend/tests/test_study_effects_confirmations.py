@@ -1,5 +1,6 @@
 """Live confirmation groups judge resolved results from consistently declared preparations."""
 
+import math
 from dataclasses import replace
 from decimal import Decimal
 from itertools import permutations
@@ -152,12 +153,19 @@ def test_one_log_observation_retains_the_recorded_value(live):
 
 
 def test_identical_log_observations_stay_outside_the_inclusive_interval(live):
+    (probe,) = live.read(
+        live.run(1.0, replicate_kind="grouped", replicate_group="P"),
+        scale=Scale.LOG,
+    ).fit.confirmations
+    assert probe.prediction is not None and probe.prediction.interval is not None
+    outside = math.nextafter(probe.prediction.interval[1], math.inf)
+
     def repeated():
-        return live.run(17.21751145381745, replicate_kind="grouped", replicate_group="P")
+        return live.run(outside, replicate_kind="grouped", replicate_group="P")
 
     (group,) = live.read(repeated(), repeated(), scale=Scale.LOG).fit.confirmations
 
-    assert group.mean == 17.21751145381745
+    assert group.mean == outside
     assert group.mean > group.prediction.interval[1]
     assert group.inside is False
 

@@ -12,7 +12,7 @@ from app.auth import active_workspace, assert_live_workspace_authority
 from app.db.database import scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Experiment, ExperimentResponseDefinition, FactorDefinition
-from app.schemas.analysis_plans import AnalysisPlanRevise, AnalysisPlanV1
+from app.schemas.analysis_plans import AnalysisPlanRevisionInput, AnalysisPlanV1
 from app.schemas.auth import Principal
 from app.schemas.design_adoption import PlannerApply, PlannerSelection, SizingApply
 from app.schemas.design_planner import PlannerDesign, PlannerPreview, PlannerRequest, PlannerRun
@@ -224,7 +224,7 @@ def apply_design(
     current = current_analysis_plan(db, experiment)
     assert current is not None
     plan = _analysis_plan(analysis_plan_document(current), request)
-    body = AnalysisPlanRevise(document=plan, reason=command.reason)
+    body = AnalysisPlanRevisionInput(document=plan, reason=command.reason)
     change_id = uuid4()
     units, assignments = _stage_sheet(
         db, context, experiment, change_id, request, selection.proposal.runs, inputs.next_position

@@ -118,6 +118,7 @@ describe('Experiment metadata authoring', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     await user.type(screen.getByLabelText(/Name/), ' revised');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(
@@ -175,6 +176,7 @@ describe('Experiment metadata authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     await user.clear(screen.getByLabelText(/Name/));
     await user.type(screen.getByLabelText(/Name/), 'My draft');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
     expect(await screen.findByText('Remote title')).toBeInTheDocument();
@@ -196,7 +198,11 @@ describe('Experiment metadata authoring', () => {
     await waitFor(() => expect(experimentsAPI.update).toHaveBeenCalledTimes(2));
     const calls = vi.mocked(experimentsAPI.update).mock.calls;
     expect(calls[0][3]).toBe('1');
-    expect(calls[1][1]).toEqual({ name: 'My draft', description: 'Added during review' });
+    expect(calls[1][1]).toEqual({
+      name: 'My draft',
+      description: 'Added during review',
+      change_reason: 'correction',
+    });
     expect(calls[1][3]).toBe('2');
     expect(calls[0][2]).not.toBe(calls[1][2]);
   });
@@ -221,6 +227,7 @@ describe('Experiment metadata authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     const name = screen.getByLabelText(/Name/);
     await user.type(name, ' revised');
+    await user.click(screen.getByRole('radio', { name: 'Cleanup' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
     await user.clear(name);
@@ -232,6 +239,7 @@ describe('Experiment metadata authoring', () => {
     expect(vi.mocked(experimentsAPI.update).mock.calls[1][1]).toEqual({
       owner_membership_id: null,
       program: null,
+      change_reason: 'cleanup',
     });
   });
 
@@ -255,6 +263,7 @@ describe('Experiment metadata authoring', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit metadata' }));
     await user.type(screen.getByLabelText(/Name/), ' revised');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
 
@@ -281,6 +290,7 @@ describe('Experiment metadata authoring', () => {
       const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
       await user.type(screen.getByLabelText(/Name/), ' revised');
+      await user.click(screen.getByRole('radio', { name: 'Correction' }));
       await user.click(screen.getByRole('button', { name: 'Save changes' }));
       await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
 
@@ -327,10 +337,14 @@ describe('Experiment metadata authoring', () => {
     );
     await user.clear(screen.getByLabelText(/Name/));
     await user.type(screen.getByLabelText(/Name/), 'Renamed study');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(experimentsAPI.update).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(experimentsAPI.update).mock.calls[0][1]).toEqual({ name: 'Renamed study' });
+    expect(vi.mocked(experimentsAPI.update).mock.calls[0][1]).toEqual({
+      name: 'Renamed study',
+      change_reason: 'correction',
+    });
   });
 
   it('clears private drafts when the workspace scope changes', async () => {
@@ -366,11 +380,54 @@ describe('Experiment metadata authoring', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     await user.type(screen.getByLabelText(/Name/), ' private draft');
+    await user.click(screen.getByRole('radio', { name: 'Correction' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     await user.click(await screen.findByRole('button', { name: 'Load latest version' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
     expect(screen.getByLabelText(/Name/)).toHaveValue('Feed study');
+  });
+
+  it('does not require a change reason on initial creation', async () => {
+    await renderWithProviders(<ExperimentAuthoring />, { url: '/experiments' });
+    const createUser = await fillCreate();
+    expect(screen.queryByRole('radiogroup', { name: /Change reason/ })).not.toBeInTheDocument();
+    await createUser.click(screen.getByRole('button', { name: 'Create planned experiment' }));
+    await waitFor(() => expect(experimentsAPI.create).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(experimentsAPI.create).mock.calls[0][0]).not.toHaveProperty('change_reason');
+  });
+
+  it('requires a change reason (and note for Other) when editing an existing experiment', async () => {
+    vi.mocked(experimentsAPI.update).mockResolvedValueOnce({
+      ...receipt,
+      operation: 'experiment.update',
+      status_code: 200,
+    });
+    await renderWithProviders(<ExperimentAuthoring experiment={experiment} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    await user.type(screen.getByLabelText(/Name/), ' updated');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Select a change reason.')).toBeVisible();
+    expect(experimentsAPI.update).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'Other' }));
+    const note = screen.getByLabelText('Note (required)');
+    expect(note).toBeRequired();
+    await user.type(note, '   ');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Enter a note when selecting Other.')).toBeVisible();
+    expect(experimentsAPI.update).not.toHaveBeenCalled();
+
+    await user.clear(note);
+    await user.type(note, 'Aligned with protocol title');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(experimentsAPI.update).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(experimentsAPI.update).mock.calls[0][1]).toEqual({
+      name: 'Feed study updated',
+      change_reason: 'other',
+      change_reason_note: 'Aligned with protocol title',
+    });
   });
 });
 
