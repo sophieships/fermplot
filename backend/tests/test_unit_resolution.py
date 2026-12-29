@@ -1,7 +1,4 @@
 from fractions import Fraction
-from types import SimpleNamespace
-from typing import cast
-from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,14 +7,8 @@ from app.core.composition import FormulaKind, read_formula
 from app.core.csv_processor import CSVProcessor
 from app.core.gas_references import excluded_quantity_kinds
 from app.core.record_producers import UNIT_RAW_LIMIT
-from app.kernel.refusals import Refusal
-from app.models.domain import MeasurementType, Run, Sample, Unit, UnitResolutionState
-from app.schemas.samples import AssayResultCreateRequest
-from app.services import sample_commands
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandContext
+from app.models.domain import MeasurementType, Unit, UnitResolutionState
 from app.services.gas_flow_check import ProposedBinding, check_channel_binding
-from app.services.scientific_eligibility import UnitFingerprints
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import (
     AssayUnitIncompatibleError,
@@ -336,63 +327,6 @@ class TestAssayCanonicalValue:
         metric = MeasurementType(id=uuid4(), code="od_600", name="OD")
 
         assert assay_canonical_value(metric, None, catalog["RPM"], 1.0) is None
-
-
-class TestAssayGasUnits:
-    @pytest.fixture
-    def gas_units(self):
-        root = _unit("mol/h")
-        return root, _unit("SL/min 20°C 1 atm", base=root, factor=Fraction(5, 2))
-
-    @pytest.mark.parametrize("selector", ["unit_id", "unit_symbol"])
-    def test_manual_assay_refuses_an_invalid_gas_unit(self, gas_units, monkeypatch, selector):
-        root, invalid = gas_units
-        metric = MeasurementType(
-            id=uuid4(), code="airflow", name="Air flow", default_unit_id=root.id
-        )
-        run = Run(id=uuid4(), workspace_id=uuid4())
-        sample = Sample(id=uuid4(), run_id=run.id)
-        db = MagicMock()
-        db.scalar.return_value = None
-        db.query.return_value.filter.return_value.first.return_value = metric
-        monkeypatch.setattr(sample_commands, "visible_sample", lambda *_: sample)
-        monkeypatch.setattr(sample_commands, "locked_run", lambda *_: run)
-        monkeypatch.setattr(
-            sample_commands, "load_unit_resolver", lambda _: UnitResolver(gas_units)
-        )
-        monkeypatch.setattr(
-            sample_commands,
-            "unit_evidence_fingerprints",
-            lambda _: UnitFingerprints({str(metric.id): "0" * 64}),
-        )
-        monkeypatch.setattr(
-            sample_commands,
-            "bump_run_data_revisions",
-            lambda *_, **__: [SimpleNamespace(data_revision=2)],
-        )
-        context = cast(
-            CommandContext,
-            SimpleNamespace(workspace_id=run.workspace_id, audit=AuditContext.test()),
-        )
-        payload = (
-            AssayResultCreateRequest(
-                measurement_type_code="airflow", value_numeric=1.0, unit_id=invalid.id
-            )
-            if selector == "unit_id"
-            else AssayResultCreateRequest(
-                measurement_type_code="airflow", value_numeric=1.0, unit_symbol="SL/min 20°C 1 atm"
-            )
-        )
-
-        with pytest.raises(Refusal) as excinfo:
-            sample_commands.create_assay_result(db, context, sample.id, payload)
-
-        assert excinfo.value.status == 422
-        detail = excinfo.value.detail
-        assert isinstance(detail, dict)
-        assert detail["code"] == "unknown_unit"
-        assert detail["accepted_units"] == ["mol/h"]
-        db.add.assert_not_called()
 
 
 FORMULAS = {

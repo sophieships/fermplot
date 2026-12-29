@@ -1,53 +1,56 @@
-"""Tests for the sign-up request flow: public form, admin review, invites."""
+"""The sign-up request flow: the public form, the admin review list, and invite links."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import func, select
 
 from app.core.tokens import issue_access_token, issue_invite_token
-from app.models.domain import (
-    AccessRequest,
-    User,
-    Workspace,
-)
+from app.db.database import SessionLocal
+from app.models.domain import AccessRequest, User, Workspace, WorkspaceMembership
 from app.services.access_requests import (
     AccessRequestNotPendingError,
     InvalidInviteError,
     approve_access_request,
     issue_invite,
     resolve_invite,
-    submit_access_request,
 )
-from tests.identity_doubles import FakeIdentityDB, make_user, synthetic_principal
+from tests.factories.access_requests import (
+    APPROVE,
+    DECLINE,
+    commit_access_request,
+    commit_workspace,
+    decision_state,
+)
+from tests.factories.access_requests import admin as admin
+from tests.factories.access_requests import admin_client as admin_client
+from tests.factories.access_requests import mail as mail
+from tests.factories.users import commit_user
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
+LIST = "/api/access-requests"
 PASSWORD = "a-perfectly-good-password"
-SENT = "app.core.mail.send_email"
 NO_PASSWORD_FINGERPRINT = "e3b0c44298fc1c14"
 
 
-def _request(
-    email: str = "ada@example.com",
-    status: str = "pending",
-    organization: str | None = "Analytical Engines",
-    created_at: datetime | None = None,
-) -> AccessRequest:
-    return AccessRequest(
-        id=uuid4(),
-        email=email,
-        display_name="Ada Lovelace",
-        organization=organization,
-        reason="Evaluating for our lab",
-        status=status,
-        created_at=created_at or datetime.now(UTC),
-    )
+def _dated_request(created_at: datetime, **options) -> UUID:
+    request_id = commit_access_request(**options)
+    with SessionLocal() as db:
+        db.get_one(AccessRequest, request_id).created_at = created_at
+        db.commit()
+    return request_id
 
 
-def _workspace(slug: str, name: str | None = None) -> Workspace:
-    return Workspace(id=uuid4(), slug=slug, name=name or slug.title(), status="active")
+def _invite(user_id: UUID) -> str:
+    with SessionLocal() as db:
+        return issue_invite(db.get_one(User, user_id)).token
+
+
+def _resolve(token: str) -> UUID:
+    with SessionLocal() as db:
+        return resolve_invite(db, token).id
 
 
 @pytest.mark.parametrize(
@@ -59,67 +62,69 @@ def _workspace(slug: str, name: str | None = None) -> Workspace:
         {"email": "ada@example.com"},
     ],
 )
-def test_request_access_refuses_a_malformed_body(api_client, payload: dict):
-    db = FakeIdentityDB()
-    client = api_client(db=db)
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post("/api/auth/request-access", json=payload)
+def test_request_access_refuses_a_malformed_body(api_client, mail, payload: dict):
+    response = api_client().post("/api/auth/request-access", json=payload)
 
     assert response.status_code == 422
-    assert db.tables[AccessRequest] == []
-    send.assert_not_called()
+    mail.assert_not_called()
 
 
-def test_request_access_strips_blank_optional_fields_to_null():
-    db = FakeIdentityDB()
-
-    row = submit_access_request(
-        db,
-        email="ada@example.com",
-        display_name="Ada",
-        organization=None,
-        reason=None,
+@pytest.mark.integration
+def test_request_access_stores_blank_optional_fields_as_null(requires_postgres, api_client, mail):
+    response = api_client().post(
+        "/api/auth/request-access",
+        json={
+            "email": "ada@example.com",
+            "display_name": "Ada",
+            "organization": "  ",
+            "reason": "",
+        },
     )
 
-    assert row is not None
-    assert row.organization is None
-    assert row.reason is None
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        row = db.scalars(select(AccessRequest)).one()
+        assert (row.email, row.organization, row.reason) == ("ada@example.com", None, None)
 
 
-def test_review_routes_require_a_platform_admin(api_client):
-    db = FakeIdentityDB(access_requests=[_request()])
-    client = api_client(db=db, principal=synthetic_principal([]))
-    request_id = db.tables[AccessRequest][0].id
+@pytest.mark.core
+@pytest.mark.integration
+def test_review_routes_require_a_platform_admin(requires_postgres, api_client, principal_factory):
+    request_id = commit_access_request()
+    before = decision_state(request_id)
+    client = api_client(principal=principal_factory(principal_type="user", platform_roles=[]))
 
-    assert client.get("/api/access-requests").status_code == 403
-    assert client.post(f"/api/access-requests/{request_id}/approve").status_code == 403
-    assert client.post(f"/api/access-requests/{request_id}/decline").status_code == 403
+    responses = [
+        client.get(LIST),
+        client.post(APPROVE.format(request_id), json={}),
+        client.post(DECLINE.format(request_id)),
+    ]
+
+    for response in responses:
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == {"code": "platform_admin_required"}
+        assert "ada@example.com" not in response.text
+    assert decision_state(request_id) == before
 
 
-def test_list_defaults_to_pending_newest_first(api_client):
-    older = _request(email="old@example.com", created_at=datetime(2026, 8, 1, tzinfo=UTC))
-    newer = _request(email="new@example.com", created_at=datetime(2026, 8, 2, tzinfo=UTC))
-    declined = _request(email="no@example.com", status="declined")
-    db = FakeIdentityDB(access_requests=[older, declined, newer])
-    client = api_client(db=db, principal=synthetic_principal(["admin"]))
+@pytest.mark.integration
+def test_list_defaults_to_pending_newest_first(admin_client):
+    _dated_request(datetime(2026, 8, 1, tzinfo=UTC), email="old@example.com")
+    commit_access_request(email="no@example.com", status="declined")
+    _dated_request(datetime(2026, 8, 2, tzinfo=UTC), email="new@example.com")
 
-    response = client.get("/api/access-requests")
+    response = admin_client.get(LIST)
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["total"] == 2
-    assert [entry["email"] for entry in body["requests"]] == [
-        "new@example.com",
-        "old@example.com",
-    ]
+    assert [entry["email"] for entry in body["requests"]] == ["new@example.com", "old@example.com"]
     entry = body["requests"][0]
-    assert entry["status"] == "pending"
-    assert entry["organization"] == "Analytical Engines"
-    assert entry["decided_at"] is None
-    assert entry["user_id"] is None
+    assert (entry["status"], entry["organization"]) == ("pending", "Analytical Engines")
+    assert (entry["decided_at"], entry["user_id"]) == (None, None)
 
 
+@pytest.mark.integration
 @pytest.mark.parametrize(
     ("status_filter", "expected"),
     [
@@ -127,177 +132,162 @@ def test_list_defaults_to_pending_newest_first(api_client):
         ("all", ["no@example.com", "ada@example.com"]),
     ],
 )
-def test_list_honours_the_status_filter(api_client, status_filter: str, expected: list):
-    db = FakeIdentityDB(
-        access_requests=[
-            _request(created_at=datetime(2026, 8, 1, tzinfo=UTC)),
-            _request(
-                email="no@example.com",
-                status="declined",
-                created_at=datetime(2026, 8, 2, tzinfo=UTC),
-            ),
-        ]
-    )
-    client = api_client(db=db, principal=synthetic_principal(["admin"]))
+def test_list_honours_the_status_filter(admin_client, status_filter: str, expected: list):
+    _dated_request(datetime(2026, 8, 1, tzinfo=UTC))
+    _dated_request(datetime(2026, 8, 2, tzinfo=UTC), email="no@example.com", status="declined")
 
-    response = client.get("/api/access-requests", params={"status": status_filter})
+    response = admin_client.get(LIST, params={"status": status_filter})
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert [entry["email"] for entry in response.json()["requests"]] == expected
 
 
-def test_list_refuses_an_unknown_status(api_client):
-    client = api_client(db=FakeIdentityDB(), principal=synthetic_principal(["admin"]))
+def test_list_refuses_an_unknown_status(api_client, principal_factory):
+    actor = principal_factory(principal_type="user", platform_roles=["admin"])
 
-    assert client.get("/api/access-requests", params={"status": "bogus"}).status_code == 422
+    response = api_client(principal=actor).get(LIST, params={"status": "bogus"})
 
-
-def test_approve_without_an_organization_names_the_workspace_after_the_person():
-    db = FakeIdentityDB()
-    pending = _request(organization=None)
-    db.tables[AccessRequest].append(pending)
-
-    result = approve_access_request(
-        db,
-        pending,
-        decided_by=uuid4(),
-        platform_admin=False,
-        grant_demo_workspace=True,
-        workspace_name=None,
-    )
-
-    assert result.workspace.name == "Ada Lovelace's Lab"
-    assert result.workspace.slug == "ada-lovelace-s-lab"
-    assert result.demo_workspace is None
+    assert response.status_code == 422
 
 
-def test_approve_deduplicates_the_workspace_slug():
-    db = FakeIdentityDB(
-        workspaces=[_workspace("analytical-engines"), _workspace("analytical-engines-2")]
-    )
-    pending = _request()
-    db.tables[AccessRequest].append(pending)
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("display_name", "organization", "taken", "name", "slug"),
+    [
+        pytest.param(
+            "Ada Lovelace",
+            None,
+            [],
+            "Ada Lovelace's Lab",
+            "ada-lovelace-s-lab",
+            id="named-after-the-person",
+        ),
+        pytest.param(
+            "Ada Lovelace",
+            "Analytical Engines",
+            ["analytical-engines", "analytical-engines-2"],
+            "Analytical Engines",
+            "analytical-engines-3",
+            id="taken-slug",
+        ),
+        pytest.param(
+            "A" * 255, None, [], "A" * 249 + "'s Lab", "a" * 80, id="name-truncated-to-the-column"
+        ),
+    ],
+)
+def test_approval_names_the_workspace(
+    admin_client, mail, display_name, organization, taken, name, slug
+):
+    for existing in taken:
+        commit_workspace(existing, existing.title())
+    request_id = commit_access_request(organization=organization)
+    with SessionLocal() as db:
+        db.get_one(AccessRequest, request_id).display_name = display_name
+        db.commit()
 
-    result = approve_access_request(
-        db,
-        pending,
-        decided_by=uuid4(),
-        platform_admin=False,
-        grant_demo_workspace=False,
-        workspace_name=None,
-    )
+    response = admin_client.post(APPROVE.format(request_id), json={"grant_demo_workspace": True})
 
-    assert result.workspace.slug == "analytical-engines-3"
-
-
-def test_approve_truncates_a_fallback_workspace_name_to_the_column():
-    db = FakeIdentityDB()
-    pending = _request(organization=None)
-    pending.display_name = "A" * 255
-    db.tables[AccessRequest].append(pending)
-
-    result = approve_access_request(
-        db,
-        pending,
-        decided_by=uuid4(),
-        platform_admin=False,
-        grant_demo_workspace=False,
-        workspace_name=None,
-    )
-
-    assert len(result.workspace.name) == 255
-    assert result.workspace.name.endswith("'s Lab")
-    assert len(result.workspace.slug) <= 80
-
-
-def test_concurrent_decisions_cannot_both_win():
-    db = FakeIdentityDB()
-    seen = _request()
-    db.tables[AccessRequest].append(seen)
-    other = _request(status="approved")
-    other.id = seen.id
-    db.tables[AccessRequest][0] = other
-
-    with pytest.raises(AccessRequestNotPendingError, match="concurrently"):
-        approve_access_request(
-            db,
-            seen,
-            decided_by=uuid4(),
-            platform_admin=False,
-            grant_demo_workspace=False,
-            workspace_name=None,
-        )
-    assert db.tables[User] == []
-    assert seen.status == "pending"
+    assert response.status_code == 200, response.text
+    with SessionLocal() as db:
+        owned = db.scalars(
+            select(Workspace)
+            .join(WorkspaceMembership, WorkspaceMembership.workspace_id == Workspace.id)
+            .join(User, User.id == WorkspaceMembership.user_id)
+            .where(User.email == "ada@example.com")
+        ).one()
+        assert (owned.name, owned.slug) == (name, slug)
 
 
-def test_invite_round_trip_resolves_the_account():
-    user = make_user()
-    db = FakeIdentityDB(users=[user])
+@pytest.mark.core
+@pytest.mark.integration
+def test_concurrent_decisions_cannot_both_win(admin, admin_client):
+    request_id = commit_access_request()
+    with SessionLocal() as stale:
+        seen = stale.get_one(AccessRequest, request_id)
+        assert seen.status == "pending"
+        assert admin_client.post(DECLINE.format(request_id)).status_code == 200
+        accounts = stale.scalar(select(func.count()).select_from(User))
 
-    invite = issue_invite(user)
+        with pytest.raises(AccessRequestNotPendingError, match="concurrently"):
+            approve_access_request(
+                stale,
+                seen,
+                decided_by=admin.id,
+                platform_admin=False,
+                grant_demo_workspace=False,
+                workspace_name=None,
+            )
+        assert stale.scalar(select(func.count()).select_from(User)) == accounts
+        stale.rollback()
+    with SessionLocal() as db:
+        assert db.get_one(AccessRequest, request_id).status == "declined"
 
-    assert resolve_invite(db, invite.token) is user
+
+@pytest.mark.integration
+def test_invite_round_trip_resolves_the_account(requires_postgres):
+    user_id = commit_user()
+    with SessionLocal() as db:
+        invite = issue_invite(db.get_one(User, user_id))
+
+    assert _resolve(invite.token) == user_id
     assert invite.expires_at - datetime.now(UTC) > timedelta(days=6)
 
 
-def test_invite_is_refused_for_an_inactive_or_unknown_account():
-    user = make_user()
-    invite = issue_invite(user)
+@pytest.mark.core
+@pytest.mark.integration
+@pytest.mark.parametrize("state", ["unknown", "inactive", "expired", "access-token"])
+def test_an_unusable_invite_is_refused_without_naming_the_account(
+    requires_postgres, api_client, state
+):
+    user_id = commit_user()
+    token = _invite(user_id)
+    if state == "unknown":
+        token = issue_invite_token(
+            uuid4(), password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0
+        )
+    elif state == "inactive":
+        with SessionLocal() as db:
+            db.get_one(User, user_id).is_active = False
+            db.commit()
+    elif state == "expired":
+        token = issue_invite_token(
+            user_id,
+            password_fingerprint=NO_PASSWORD_FINGERPRINT,
+            link_generation=0,
+            ttl=timedelta(seconds=-1),
+        )
+    else:
+        token = issue_access_token(user_id)
 
     with pytest.raises(InvalidInviteError):
-        resolve_invite(FakeIdentityDB(), invite.token)
-    user.is_active = False
-    with pytest.raises(InvalidInviteError):
-        resolve_invite(FakeIdentityDB(users=[user]), invite.token)
-
-
-def test_invite_is_refused_when_not_an_invite():
-    user = make_user()
-    with pytest.raises(InvalidInviteError):
-        resolve_invite(FakeIdentityDB(users=[user]), issue_access_token(user.id))
-
-
-def test_get_invite_previews_the_account(api_client):
-    user = make_user()
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db)
-    invite = issue_invite(user)
-
-    response = client.get("/api/auth/invite", params={"token": invite.token})
-
-    assert response.status_code == 200
-    assert response.json() == {"email": "ada@example.com", "display_name": "Ada Lovelace"}
-
-
-def test_get_invite_refuses_a_bad_token(api_client):
-    user = make_user()
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db)
-    expired = issue_invite_token(
-        user.id,
-        password_fingerprint=NO_PASSWORD_FINGERPRINT,
-        link_generation=0,
-        ttl=timedelta(seconds=-1),
-    )
-
-    response = client.get("/api/auth/invite", params={"token": expired})
+        _resolve(token)
+    response = api_client().get("/api/auth/invite", params={"token": token})
 
     assert response.status_code == 400
-    assert response.json()["detail"] == {"code": "invalid_invite"}
+    assert response.json() == {"detail": {"code": "invalid_invite"}}
+
+
+@pytest.mark.integration
+def test_get_invite_previews_the_account(requires_postgres, api_client):
+    token = _invite(commit_user())
+
+    response = api_client().get("/api/auth/invite", params={"token": token})
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"email": "ada@example.com", "display_name": "Ada Lovelace"}
 
 
 def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    user = make_user()
-    client = api_client(db=FakeIdentityDB(users=[user]))
-    invite = issue_invite(user)
-
-    assert client.get("/api/auth/invite", params={"token": invite.token}).status_code == 503
-    assert (
-        client.post(
-            "/api/auth/accept-invite", json={"token": invite.token, "password": PASSWORD}
-        ).status_code
-        == 503
+    client = api_client()
+    token = issue_invite_token(
+        uuid4(), password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0
     )
+
+    responses = [
+        client.get("/api/auth/invite", params={"token": token}),
+        client.post("/api/auth/accept-invite", json={"token": token, "password": PASSWORD}),
+    ]
+
+    assert [response.status_code for response in responses] == [503, 503]

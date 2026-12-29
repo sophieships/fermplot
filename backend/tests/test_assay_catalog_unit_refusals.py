@@ -100,3 +100,32 @@ def test_manual_assay_refuses_a_rejected_canonical_unit(gas_reference_api_key, a
     assert detail["accepted_units"] == []
     with SessionLocal() as db:
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
+
+
+@pytest.mark.integration
+def test_manual_assay_refuses_a_rejected_reported_unit(gas_reference_api_key, api_client):
+    adopt_default_units({"airflow_lpm": "mol/h"})
+    client = api_client(lifespan=False, raise_server_exceptions=False)
+    run_id = create_run("manual-assay-invalid-reported-unit")
+    headers = {"Authorization": gas_reference_api_key}
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 8},
+        headers=keyed(headers),
+    )
+    with SessionLocal() as db:
+        rejected = db.query(Unit).filter_by(symbol="SL/min 20°C 1 atm").one()
+
+    for selector in ({"unit_id": str(rejected.id)}, {"unit_symbol": rejected.symbol}):
+        refused = client.post(
+            f"/api/samples/{sample.json()['result']['id']}/assay-results",
+            json={"measurement_type_code": "airflow_lpm", "value_numeric": 1, **selector},
+            headers=keyed(headers),
+        )
+
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"]["code"] == "unknown_unit"
+        accepted = refused.json()["detail"]["accepted_units"]
+        assert "mol/h" in accepted and rejected.symbol not in accepted
+    with SessionLocal() as db:
+        assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0

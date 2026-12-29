@@ -1,240 +1,193 @@
-"""Tests for the first-administrator bootstrap command."""
+"""The first-administrator bootstrap command, against the migrated schema."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, select
 
 from app.core.passwords import verify_password
-from app.db.bootstrap_admin import (
-    BootstrapAdminError,
-    bootstrap_admin,
+from app.db.bootstrap_admin import BootstrapAdminError, BootstrapResult, bootstrap_admin
+from app.db.database import SessionLocal
+from app.models.domain import Role, User, UserRole, Workspace, WorkspaceMembership
+from tests.factories.access_requests import commit_workspace
+from tests.factories.credentials import store_hash, stored_hash
+from tests.factories.users import (
+    OPERATOR_EMAIL,
+    OPERATOR_PASSWORD,
+    commit_user,
+    identity_state,
+    memberships,
+    signed_in,
+    user_audit_rows,
 )
-from app.main import app
-from app.models.domain import (
-    User,
-    UserRole,
-    Workspace,
-    WorkspaceMembership,
-)
-from tests.identity_doubles import ADMIN_ROLE_ID, FakeIdentityDB
+from tests.factories.users import login_mode as login_mode
 
-ADMIN_EMAIL = "operator@example.com"
-ADMIN_PASSWORD = "first-administrator-password"
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("requires_postgres")]
 
 
-def _password():
-    return ADMIN_PASSWORD
-
-
-def _refusing_password():
+def _refusing_password() -> str:
     raise AssertionError("The password provider must not be called on an existing account")
 
 
-def test_bootstrap_creates_workspace_user_role_and_membership():
-    db = FakeIdentityDB()
+def _bootstrap(
+    password_provider=lambda: OPERATOR_PASSWORD, *, email: str = OPERATOR_EMAIL, **options
+) -> BootstrapResult:
+    with SessionLocal() as db:
+        return bootstrap_admin(db, email=email, password_provider=password_provider, **options)
 
-    result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
+
+def _platform_roles(user_id: UUID) -> list[str]:
+    with SessionLocal() as db:
+        return list(
+            db.scalars(
+                select(Role.name)
+                .join(UserRole, UserRole.role_id == Role.id)
+                .where(UserRole.user_id == user_id)
+            )
+        )
+
+
+def _refused(match: str, password_provider=lambda: OPERATOR_PASSWORD, **options) -> None:
+    before = identity_state()
+    with pytest.raises(BootstrapAdminError, match=match):
+        _bootstrap(password_provider, **options)
+    assert identity_state() == before
+
+
+@pytest.mark.core
+def test_bootstrap_creates_workspace_user_role_and_membership():
+    result = _bootstrap()
 
     assert result.created_user is True
-    user = db.tables[User][0]
-    assert user.email == ADMIN_EMAIL
-    assert verify_password(ADMIN_PASSWORD, user.password_hash)
-    assert user.is_active is True
-
-    workspace = db.tables[Workspace][0]
-    assert workspace.slug == "default"
-    assert workspace.status == "active"
-
-    assert [grant.role_id for grant in db.tables[UserRole]] == [ADMIN_ROLE_ID]
-    membership = db.tables[WorkspaceMembership][0]
-    assert membership.user_id == user.id
-    assert membership.workspace_id == workspace.id
-    assert membership.role_id == ADMIN_ROLE_ID
-    assert membership.is_active is True
-    assert db.committed == 1
+    with SessionLocal() as db:
+        user = db.get_one(User, result.user_id)
+        assert (user.email, user.is_active) == (OPERATOR_EMAIL, True)
+        assert verify_password(OPERATOR_PASSWORD, user.password_hash)
+        workspace = db.get_one(Workspace, result.workspace_id)
+        assert (workspace.slug, workspace.status) == ("default", "active")
+    assert _platform_roles(result.user_id) == ["admin"]
+    assert memberships(result.user_id) == {result.workspace_id: ("admin", True)}
 
 
 def test_bootstrap_normalizes_the_administrator_address():
-    db = FakeIdentityDB()
+    result = _bootstrap(email="  Operator@Example.COM ")
 
-    result = bootstrap_admin(db, email="  Operator@Example.COM ", password_provider=_password)
-
-    assert result.email == ADMIN_EMAIL
-    assert db.tables[User][0].email == ADMIN_EMAIL
+    assert result.email == OPERATOR_EMAIL
+    with SessionLocal() as db:
+        assert db.get_one(User, result.user_id).email == OPERATOR_EMAIL
 
 
 def test_bootstrap_rejects_a_value_that_is_not_an_address():
-    db = FakeIdentityDB()
-
-    with pytest.raises(BootstrapAdminError, match="Not an email address"):
-        bootstrap_admin(db, email="not-an-address", password_provider=_password)
-
-    assert db.tables[User] == []
-    assert db.committed == 0
+    _refused("Not an email address", email="not-an-address")
 
 
-def test_a_second_run_is_a_no_op():
-    db = FakeIdentityDB()
-    bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
+def test_a_second_run_writes_nothing_and_never_resets_the_password():
+    _bootstrap()
+    before = identity_state()
 
-    repeat = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
+    repeat = _bootstrap(_refusing_password)
 
-    assert repeat.changes == ()
-    assert repeat.created_user is False
-    assert len(db.tables[User]) == 1
-    assert len(db.tables[Workspace]) == 1
-    assert len(db.tables[UserRole]) == 1
-    assert len(db.tables[WorkspaceMembership]) == 1
+    assert (repeat.changes, repeat.created_user) == ((), False)
+    assert identity_state() == before
 
 
-def test_a_second_run_never_resets_the_password():
-    db = FakeIdentityDB()
-    bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
-    original_hash = db.tables[User][0].password_hash
-
-    bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
-
-    assert db.tables[User][0].password_hash == original_hash
-
-
+@pytest.mark.core
 def test_bootstrap_refuses_when_other_accounts_exist():
-    db = FakeIdentityDB(
-        users=[User(id=uuid4(), email="someone@example.com", display_name="Someone")]
-    )
+    commit_user("someone@example.com")
 
-    with pytest.raises(BootstrapAdminError, match="already has user accounts"):
-        bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
-
-    assert len(db.tables[User]) == 1
-    assert db.committed == 0
+    _refused("already has user accounts")
 
 
 def test_force_add_creates_an_administrator_alongside_existing_accounts():
-    db = FakeIdentityDB(
-        users=[User(id=uuid4(), email="someone@example.com", display_name="Someone")]
-    )
+    other = commit_user("someone@example.com")
 
-    result = bootstrap_admin(
-        db,
-        email=ADMIN_EMAIL,
-        password_provider=_password,
-        force_add=True,
-    )
+    result = _bootstrap(force_add=True)
 
     assert result.created_user is True
-    assert len(db.tables[User]) == 2
+    assert result.user_id != other
+    assert _platform_roles(result.user_id) == ["admin"]
+    assert _platform_roles(other) == []
 
 
 def test_bootstrap_adopts_an_existing_workspace():
-    workspace = Workspace(id=uuid4(), slug="default", name="Already Here", status="active")
-    db = FakeIdentityDB(workspaces=[workspace])
+    workspace_id = commit_workspace("default", "Already Here")
 
-    result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
+    result = _bootstrap()
 
-    assert len(db.tables[Workspace]) == 1
-    assert db.tables[Workspace][0].name == "Already Here"
-    assert result.workspace_id == workspace.id
+    assert result.workspace_id == workspace_id
+    with SessionLocal() as db:
+        assert db.get_one(Workspace, workspace_id).name == "Already Here"
 
 
 def test_bootstrap_reactivates_a_revoked_membership():
-    db = FakeIdentityDB()
-    bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
-    membership = db.tables[WorkspaceMembership][0]
-    membership.is_active = False
+    first = _bootstrap()
+    with SessionLocal() as db:
+        db.scalars(
+            select(WorkspaceMembership).where(WorkspaceMembership.user_id == first.user_id)
+        ).one().is_active = False
+        db.commit()
 
-    result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
+    result = _bootstrap(_refusing_password)
 
-    assert membership.is_active is True
-    assert "workspace admin membership" in result.changes
+    assert result.changes == ("workspace admin membership",)
+    assert memberships(first.user_id) == {first.workspace_id: ("admin", True)}
 
 
-def test_bootstrap_refuses_an_unmigrated_database():
-    db = FakeIdentityDB(roles=[])
+def test_bootstrap_refuses_a_database_without_the_role_vocabulary():
+    with SessionLocal() as db:
+        db.execute(delete(Role).where(Role.name == "admin"))
+        db.commit()
 
-    with pytest.raises(BootstrapAdminError, match="schema baseline"):
-        bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
+    _refused("schema baseline")
 
 
 def test_bootstrap_refuses_a_password_below_the_policy_floor():
-    db = FakeIdentityDB()
-
-    with pytest.raises(BootstrapAdminError, match="at least"):
-        bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=lambda: "short")
-
-    assert db.tables[User] == []
+    _refused("at least", lambda: "short")
 
 
-@pytest.mark.integration
-def test_bootstrapped_admin_can_sign_in_and_sees_one_workspace(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    # development, not production: the TestClient speaks plain HTTP and would never return a
-    # Secure cookie. AUTH_MODE stays jwt, so this is the real session path.
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("JWT_SECRET", "bootstrap-integration-secret-of-length")
-    engine = create_engine(guarded_database.migration_database_url)
-    try:
-        with Session(engine) as db:
-            result = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_password)
-            repeat = bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
-        assert result.created_user is True
-        assert repeat.changes == ()
-    finally:
-        engine.dispose()
+def test_bootstrapped_admin_can_sign_in_and_sees_one_workspace(login_mode):
+    result = _bootstrap()
 
-    with TestClient(app) as client:
-        signed_in = client.post(
-            "/api/auth/login",
-            json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD},
-        )
-        assert signed_in.status_code == 200, signed_in.text
-        assert signed_in.json()["platform_roles"] == ["admin"]
-        assert [entry["role"] for entry in signed_in.json()["workspaces"]] == ["admin"]
-
+    with signed_in(OPERATOR_EMAIL, OPERATOR_PASSWORD) as client:
         principal = client.get("/api/auth/me")
         assert principal.status_code == 200, principal.text
-        assert principal.json()["id"] == str(result.user_id)
-        assert principal.json()["active_workspace"]["slug"] == result.workspace_slug
+        body = principal.json()
+        assert (body["id"], body["platform_roles"]) == (str(result.user_id), ["admin"])
+        assert [entry["role"] for entry in body["workspaces"]] == ["admin"]
+        assert body["active_workspace"]["slug"] == result.workspace_slug
 
         directory = client.get("/api/users")
         assert directory.status_code == 200, directory.text
         assert "password_hash" not in directory.text
 
 
+@pytest.mark.core
 def test_bootstrap_refuses_to_promote_an_existing_account():
-    ordinary = User(id=uuid4(), email=ADMIN_EMAIL, display_name="Ordinary Person")
-    db = FakeIdentityDB(users=[ordinary])
+    commit_user(OPERATOR_EMAIL)
 
-    with pytest.raises(BootstrapAdminError, match="will not promote an existing account"):
-        bootstrap_admin(db, email=ADMIN_EMAIL, password_provider=_refusing_password)
-
-    assert db.tables[UserRole] == []
-    assert db.tables[WorkspaceMembership] == []
-    assert db.committed == 0
+    _refused("will not promote an existing account", _refusing_password)
 
 
 def test_force_add_promotes_an_existing_account_without_touching_its_password():
-    ordinary = User(
-        id=uuid4(),
-        email=ADMIN_EMAIL,
-        display_name="Ordinary Person",
-        password_hash="$argon2id$v=19$m=65536,t=3,p=4$their-own-hash",
-    )
-    db = FakeIdentityDB(users=[ordinary])
+    user_id = commit_user(OPERATOR_EMAIL)
+    their_hash = "$argon2id$v=19$m=65536,t=3,p=4$their-own-hash"
+    store_hash(user_id, their_hash)
 
-    result = bootstrap_admin(
-        db,
-        email=ADMIN_EMAIL,
-        password_provider=_refusing_password,
-        force_add=True,
-    )
+    result = _bootstrap(_refusing_password, force_add=True)
 
-    assert result.created_user is False
-    assert ordinary.password_hash == "$argon2id$v=19$m=65536,t=3,p=4$their-own-hash"
-    assert [grant.role_id for grant in db.tables[UserRole]] == [ADMIN_ROLE_ID]
-    assert db.tables[WorkspaceMembership][0].is_active is True
+    assert (result.created_user, result.user_id) == (False, user_id)
+    assert stored_hash(user_id) == their_hash
+    assert _platform_roles(user_id) == ["admin"]
+    assert memberships(user_id) == {result.workspace_id: ("admin", True)}
+
+
+def test_a_bootstrap_whose_audit_fails_commits_nothing(rejecting_audit):
+    before = identity_state()
+
+    with SessionLocal() as db, pytest.raises(Exception, match="forced audit failure"):
+        bootstrap_admin(
+            db, email=f"{uuid4().hex}@example.com", password_provider=lambda: OPERATOR_PASSWORD
+        )
+
+    assert identity_state() == before
+    assert user_audit_rows() == []

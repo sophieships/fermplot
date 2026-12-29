@@ -4,8 +4,7 @@ import csv
 import io
 import json
 import zipfile
-from datetime import timedelta
-from types import SimpleNamespace
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,10 +18,11 @@ from app.models.domain import (
     CurationAction,
     MeasurementType,
     ProcessPhase,
+    Run,
     RunEvent,
     Sample,
 )
-from app.services import run_export
+from app.services import run_export, run_export_timeseries
 from app.services.run_export import (
     AUDIT_REQUIRES_ADMIN,
     BUNDLE_COMPONENTS,
@@ -32,16 +32,8 @@ from app.services.run_export import (
     iter_run_bundle,
     parse_bundle_components,
 )
-from tests.run_export_fixtures import (
-    NOW,
-    FakeExportDB,
-    _bundle,
-    _channel,
-    _manifest,
-    export_run,
-    use_channel_doubles,
-)
-from tests.run_export_fixtures import stub_run_export_catalog as stub_run_export_catalog
+from tests.run_export_fixtures import NOW, _archive, _manifest
+from tests.run_export_fixtures import export_run as export_run
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import (
     FixtureReading,
@@ -57,117 +49,70 @@ from tests.unit_resolution_support import ingest_auth as ingest_auth
 from tests.unit_resolution_support import keyed, seen_channel
 
 
-def test_default_bundle_carries_every_component(principal_factory):
-    run = export_run()
-    db = FakeExportDB(
-        channels=[_channel([0.0, 1.0])],
-        metric_versions=[("od600", 3)],
-        assays=[
-            (
-                SimpleNamespace(
-                    id=uuid4(),
-                    acquisition_id=None,
-                    observation_origin=None,
-                    canonical_value_numeric=None,
-                    value_numeric=4.2,
-                    censoring=None,
-                    value_text=None,
-                    quality="good",
-                    method="HPLC",
-                    dilution_factor=2.0,
-                ),
-                Sample(
-                    sample_code="S-001",
-                    sample_time_hours=12.0,
-                    sample_ts_utc=NOW,
-                    volume_ml=60,
-                    withdrawal_kind="partial_harvest",
-                    kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
-                ),
-                SimpleNamespace(code="glucose", name="Glucose"),
-                SimpleNamespace(symbol="g/L"),
-                None,
-                None,
-                "acquisition_unresolved",
-            )
-        ],
-        events=[
-            SimpleNamespace(
-                id=uuid4(),
-                event_type="induction",
-                event_kind="induction",
-                kind_origin={
-                    "kind": "default_rule",
-                    "rule_id": "event_kind_from_label",
-                    "version": 1,
-                    "source_label": "induction",
-                },
-                trigger={"kind": "time"},
-                event_ts_utc=NOW,
-                event_ts_raw="2026-08-16 09:00",
-                time_source="manual",
-                timezone="UTC",
-                description="IPTG added",
-                created_at=NOW,
-                created_by="operator",
-            )
-        ],
-        phases=[
-            SimpleNamespace(
-                id=uuid4(),
-                phase_type="feed",
-                start_event_id=None,
-                end_event_id=None,
-                start_ts_utc=NOW,
-                end_ts_utc=None,
-                start_time_hours=12.0,
-                end_time_hours=36.0,
-                description=None,
-            )
-        ],
-        curation_actions=[
-            SimpleNamespace(
-                id=uuid4(),
-                action_type="mark_invalid",
-                status="applied",
-                actor="scientist",
-                reason="sensor drift",
-                note=None,
-                target_identity=None,
-                selection_query=None,
-                before_state={"quality": "good"},
-                after_state={"quality": "bad"},
-                audit_target_metadata={"run_ids": [str(run.id)]},
-                reversed_action_id=None,
-                reversed_by_action_id=None,
-                created_at=NOW,
-                updated_at=NOW,
-            )
-        ],
-        audit_logs=[
-            SimpleNamespace(
-                id=7,
-                event_time=NOW,
-                actor="operator",
-                action="create",
-                target_type="run",
-                target_id=str(run.id),
-                before_json=None,
-                after_json={"run_id": str(run.id)},
-                request_id="req-1",
-                ip_address="127.0.0.1",
-                user_agent="pytest",
-                workspace_id=run.workspace_id,
-                principal_id=UUID("11111111-1111-4111-8111-111111111111"),
-                receipt_id=UUID("22222222-2222-4222-8222-222222222222"),
-                change_reason="correction",
-                change_reason_note=None,
-            )
-        ],
-        data_source_uploads=[],
+def _csv_rows(archive, member):
+    return list(csv.DictReader(io.StringIO(archive.read(member).decode(), newline="")))
+
+
+@pytest.mark.integration
+def test_default_bundle_carries_every_component(export_run):
+    run = export_run.run
+    export_run.channel([0.0, 1.0])
+    export_run.assay(
+        export_run.sample(
+            sample_time_hours=12.0,
+            sample_ts_utc=NOW,
+            volume_ml=60,
+            withdrawal_kind="partial_harvest",
+            kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
+        ),
+        resolved=False,
+        value_numeric=4.2,
+        method="HPLC",
+        dilution_factor=2.0,
+    )
+    export_run.add(
+        RunEvent(
+            run_id=run.id,
+            event_type="induction",
+            trigger={"kind": "time"},
+            event_ts_utc=NOW,
+            event_ts_raw="2026-08-16 09:00",
+            time_source="manual",
+            timezone="UTC",
+            description="IPTG added",
+            created_by="operator",
+        ),
+        ProcessPhase(
+            run_id=run.id,
+            phase_type="feed",
+            start_ts_utc=NOW,
+            start_time_hours=12.0,
+            end_time_hours=36.0,
+        ),
+        CurationAction(
+            workspace_id=run.workspace_id,
+            action_type="mark_invalid",
+            actor="scientist",
+            reason="sensor drift",
+            before_state={"quality": "good"},
+            after_state={"quality": "bad"},
+            audit_target_metadata={"run_ids": [str(run.id)]},
+        ),
+        AuditLog(
+            id=7,
+            actor="operator",
+            action="create",
+            target_type="run",
+            target_id=str(run.id),
+            after_json={"run_id": str(run.id)},
+            workspace_id=run.workspace_id,
+            principal_id=UUID("11111111-1111-4111-8111-111111111111"),
+            receipt_id=UUID("22222222-2222-4222-8222-222222222222"),
+            change_reason="correction",
+        ),
     )
 
-    _, archive = _bundle(principal_factory, db, run, set(BUNDLE_COMPONENTS))
+    _, archive = export_run.bundle(BUNDLE_COMPONENTS)
 
     assert set(archive.namelist()) == {
         "manifest.json",
@@ -189,36 +134,33 @@ def test_default_bundle_carries_every_component(principal_factory):
     assert audit_row["receipt_id"] == "22222222-2222-4222-8222-222222222222"
     assert audit_row["change_reason"] == "correction"
     assert audit_row["change_reason_note"] is None
-    assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
+    assay = _csv_rows(archive, "assays.csv")[0]
     assert assay["sample_code"] == "S-001"
-    assert (assay["sample_volume_ml"], assay["withdrawal_kind"]) == ("60", "partial_harvest")
+    assert (assay["sample_volume_ml"], assay["withdrawal_kind"]) == ("60.0", "partial_harvest")
     assert json.loads(assay["kind_origin"])["actor"] == "Scientist"
     assert assay["value"] == ""
     assert (assay["reported_unit"], assay["reported_value"]) == ("g/L", "4.2")
     assert assay["ineligibility_reason"] == "acquisition_unresolved"
-    event = next(csv.DictReader(io.StringIO(archive.read("events.csv").decode())))
-    assert (event["event_type"], event["event_kind"], event["event_ts_utc"]) == (
-        "induction",
-        "induction",
-        "2026-08-16 09:00:00+00:00",
-    )
+    event = _csv_rows(archive, "events.csv")[0]
+    assert (event["event_type"], event["event_kind"]) == ("induction", "induction")
+    assert datetime.fromisoformat(event["event_ts_utc"]) == NOW
     assert json.loads(event["kind_origin"])["rule_id"] == "event_kind_from_label"
     assert json.loads(event["trigger"]) == {"kind": "time"}
-    assert "feed" in archive.read("phases.csv").decode()
+    assert _csv_rows(archive, "phases.csv")[0]["phase_type"] == "feed"
     manifest = _manifest(archive)
     assert manifest["run"]["id"] == str(run.id)
-    assert manifest["metric_versions"] == [{"metric_code": "od600", "metric_version": 3}]
+    assert manifest["metric_versions"] == [{"metric_code": "od_600", "metric_version": 1}]
     assert manifest["components"]["timeseries"] == {
         "included": True,
         "members": ["series.csv", "timeseries.csv"],
     }
 
 
-def test_include_selects_components_and_manifest_records_omissions(principal_factory):
-    run = export_run()
-    db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
+@pytest.mark.integration
+def test_include_selects_components_and_manifest_records_omissions(export_run):
+    export_run.channel([0.0])
 
-    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
+    _, archive = export_run.bundle({"timeseries"})
 
     assert set(archive.namelist()) == {"manifest.json", "series.csv", "timeseries.csv"}
     components = _manifest(archive)["components"]
@@ -226,14 +168,11 @@ def test_include_selects_components_and_manifest_records_omissions(principal_fac
     assert components["metadata"] == {"included": False, "reason": NOT_REQUESTED}
 
 
-def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory):
-    run = export_run()
-    db = FakeExportDB(
-        channels=[_channel([index * 0.01 for index in range(2500)], range(2500))],
-        metric_versions=[("od600", 1)],
-    )
+@pytest.mark.integration
+def test_timeseries_keeps_every_measurement_at_full_resolution(export_run):
+    export_run.channel([index * 0.01 for index in range(2500)], range(2500))
 
-    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
+    _, archive = export_run.bundle({"timeseries"})
 
     lines = archive.read("timeseries.csv").decode().splitlines()
     assert len(lines) == 2500 + 1
@@ -269,9 +208,8 @@ def _run_event_session(run_id, event_ids):
 
 def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
     monkeypatch.setattr(run_export, "ROW_BATCH", 2)
-    run = export_run()
     event_ids = [UUID(int=index) for index in (5, 1, 4, 2, 3)]
-    engine, db = _run_event_session(run.id, event_ids)
+    engine, db = _run_event_session(UUID(int=9), event_ids)
 
     try:
         with db:
@@ -341,7 +279,7 @@ def test_bundle_rows_are_chronological_across_pages(
             expected.reverse()
         actor = principal_factory("admin", workspace_id=run.workspace_id)
         include = {"metadata" if member == "curation_actions.json" else member.split(".")[0]}
-        _, archive = _bundle(principal_factory, db, run, include, actor)
+        _, archive = _archive(list(iter_run_bundle(db, actor, run, frozenset(include))))
         content = archive.read(member).decode()
         if member.endswith(".csv"):
             rows = list(csv.DictReader(io.StringIO(content)))
@@ -415,7 +353,9 @@ def test_series_members_are_grouped_and_chronological_across_pages(
             )
         db.flush()
         actor = principal_factory("admin", workspace_id=run.workspace_id)
-        _, archive = _bundle(principal_factory, db, run, {"timeseries", "assays"}, actor)
+        _, archive = _archive(
+            list(iter_run_bundle(db, actor, run, frozenset({"timeseries", "assays"})))
+        )
         timeseries = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
         assay_rows = csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))
 
@@ -490,144 +430,121 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch, 
     ]
 
 
-def test_timeseries_withholds_an_unavailable_value_when_the_unit_is_ineligible(principal_factory):
-    db = FakeExportDB(
-        channels=[
-            _channel([0.0], [float("nan")], quality="suspect"),
-            _channel([1.0], [float("nan")], reason="unit_evidence_unreviewed", quality="suspect"),
-        ],
-        metric_versions=[("od600", 1)],
+@pytest.mark.integration
+def test_timeseries_withholds_an_unavailable_value_when_the_unit_is_ineligible(export_run):
+    first = export_run.channel([0.0], [float("nan")], quality="suspect")
+    export_run.channel(
+        [1.0],
+        [float("nan")],
+        reason="unit_evidence_unreviewed",
+        quality="suspect",
+        joins=first,
     )
 
-    _, archive = _bundle(principal_factory, db, export_run(), {"timeseries"})
+    _, archive = export_run.bundle({"timeseries"})
 
-    rows = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
     assert [
         (row["time_hours"], row["value"], row["quality"], row["ineligibility_reason"])
-        for row in rows
+        for row in _csv_rows(archive, "timeseries.csv")
     ] == [
         ("0.0", "nan", "suspect", ""),
         ("1.0", "", "suspect", "unit_evidence_unreviewed"),
     ]
 
 
-def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
-    run = export_run()
-    formula_column = _channel([0.5], [-0.25], display="@SUM(A1)")
-    formula_column.channel.column_name = "+HYPERLINK(1)"
-    db = FakeExportDB(
-        channels=[
-            _channel([-1.5], [-2.5], code="=cmd|' /C calc'!A0"),
-            formula_column,
-        ],
-        metric_versions=[("=cmd|' /C calc'!A0", 1), ("od600", 1)],
-    )
+@pytest.mark.integration
+def test_timeseries_neutralises_formula_cells_without_touching_numbers(export_run):
+    export_run.channel([-1.5], [-2.5], code="=cmd|' /C calc'!A0")
+    export_run.channel([0.5], [-0.25], display="@SUM(A1)", column="+HYPERLINK(1)")
 
-    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
+    _, archive = export_run.bundle({"timeseries"})
 
-    ts_rows = archive.read("timeseries.csv").decode().splitlines()[1:]
-    assert ts_rows[0] == "s1,'=cmd|' /C calc'!A0,AU,-1.5,-2.5,good,0,,"
-    assert ts_rows[1] == "s2,od600,AU,0.5,-0.25,good,0,,"
-    series_rows = list(csv.DictReader(io.StringIO(archive.read("series.csv").decode())))
+    assert archive.read("timeseries.csv").decode().splitlines()[1:] == [
+        "s1,'=cmd|' /C calc'!A0,AU,-1.5,-2.5,good,0,,",
+        "s2,od_600,AU,0.5,-0.25,good,0,,",
+    ]
+    series_rows = _csv_rows(archive, "series.csv")
     assert series_rows[0]["variable_code"] == "'=cmd|' /C calc'!A0"
     assert series_rows[0]["column_name"] == "'=cmd|' /C calc'!A0"
     assert series_rows[1]["variable_display_name"] == "'@SUM(A1)"
     assert series_rows[1]["column_name"] == "'+HYPERLINK(1)"
 
 
-def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, monkeypatch):
+@pytest.mark.integration
+def test_large_run_streams_lazily_within_a_bounded_buffer(export_run, monkeypatch):
     monkeypatch.setattr(run_export, "BUNDLE_PREPARATION_SECONDS", 3600)
     fetched: list[str] = []
-    use_channel_doubles(monkeypatch, fetched)
-    codes = [f"metric_{index:02d}" for index in range(30)]
-    points = 1000
-    total_rows = len(codes) * points
-    times = [index * 0.001 for index in range(points)]
-    run = export_run()
-    db = FakeExportDB(
-        channels=[_channel(times, [time * 1.5 for time in times], code=code) for code in codes],
-        metric_versions=[(code, 1) for code in codes],
-    )
+    fetch = run_export_timeseries.fetch_stored_channels
 
-    stream = iter_run_bundle(db, principal_factory("admin"), run, {"timeseries"})
+    def recording_fetch(*args, metric_codes, **kwargs):
+        fetched.extend(metric_codes)
+        return fetch(*args, metric_codes=metric_codes, **kwargs)
+
+    monkeypatch.setattr(run_export_timeseries, "fetch_stored_channels", recording_fetch)
+    codes = [f"metric_{index:02d}" for index in range(30)]
+    times = [index * 0.001 for index in range(1000)]
+    for code in codes:
+        export_run.channel(times, [time * 1.5 for time in times], code=code)
+
+    stream = export_run.stream({"timeseries"})
     first = next(stream)
     metrics_before_first_chunk = len(fetched)
-    chunks = [first, *stream]
+    chunks, archive = _archive([first, *stream])
 
     assert metrics_before_first_chunk < len(codes) * 0.75
     assert fetched == codes
     assert len(chunks) > 1
     assert max(len(chunk) for chunk in chunks) < CHUNK_SIZE * 2
-    archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
-    assert archive.testzip() is None
-    assert len(archive.read("timeseries.csv").decode().splitlines()) == total_rows + 1
+    lines = archive.read("timeseries.csv").decode().splitlines()
+    assert len(lines) == len(codes) * len(times) + 1
 
 
-def test_archive_members_use_data_descriptors(principal_factory):
-    run = export_run()
-    db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
+@pytest.mark.integration
+def test_archive_members_use_data_descriptors(export_run):
+    export_run.channel([0.0])
 
-    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
+    _, archive = export_run.bundle({"timeseries"})
 
     # 0x08 is set only when zipfile could not seek back to patch the local header.
     assert archive.getinfo("timeseries.csv").flag_bits & 0x08
     assert archive.getinfo("series.csv").flag_bits & 0x08
 
 
-@pytest.mark.parametrize("component", BUNDLE_COMPONENTS)
-def test_manifest_only_claims_members_the_archive_holds(component, principal_factory):
-    run = export_run()
-    db = FakeExportDB(
-        channels=[_channel([0.0])],
-        metric_versions=[("od600", 1)],
-        assays=[],
-        events=[],
-        phases=[],
-        curation_actions=[],
-        audit_logs=[],
-        data_source_uploads=[],
-    )
+@pytest.mark.integration
+def test_manifest_only_claims_members_the_archive_holds(export_run):
+    export_run.channel([0.0])
 
-    _, archive = _bundle(principal_factory, db, run, {component})
+    for component in BUNDLE_COMPONENTS:
+        _, archive = export_run.bundle({component})
 
-    entry = _manifest(archive)["components"][component]
-    claimed = [
-        member["member"] if isinstance(member, dict) else member for member in entry["members"]
-    ]
-    assert entry["included"] is True
-    assert set(archive.namelist()) == {"manifest.json", *claimed}
+        entry = _manifest(archive)["components"][component]
+        claimed = [
+            member["member"] if isinstance(member, dict) else member for member in entry["members"]
+        ]
+        assert entry["included"] is True
+        assert set(archive.namelist()) == {"manifest.json", *claimed}, component
 
 
-@pytest.mark.parametrize(
-    ("role", "expected"),
-    [
-        ("viewer", False),
-        ("technician", False),
-        ("scientist", False),
-        ("admin", True),
-        (None, False),
-    ],
-)
-def test_audit_member_travels_only_for_a_workspace_admin(role, expected, principal_factory):
-    run = export_run()
-    db = FakeExportDB(audit_logs=[])
+@pytest.mark.core
+@pytest.mark.integration
+def test_audit_member_travels_only_for_a_workspace_admin(export_run, principal_factory):
+    withheld = {"included": False, "reason": AUDIT_REQUIRES_ADMIN}
+    for role in ("viewer", "technician", "scientist", None):
+        member = principal_factory(role, workspace_id=export_run.run.workspace_id)
 
-    _, archive = _bundle(principal_factory, db, run, {"audit"}, actor=principal_factory(role))
+        _, archive = export_run.bundle({"audit"}, actor=member)
 
-    assert ("audit.jsonl" in archive.namelist()) is expected
-    if not expected:
-        assert _manifest(archive)["components"]["audit"] == {
-            "included": False,
-            "reason": AUDIT_REQUIRES_ADMIN,
-        }
+        assert archive.namelist() == ["manifest.json"], role
+        assert _manifest(archive)["components"]["audit"] == withheld, role
+
+    _, archive = export_run.bundle({"audit"})
+    assert "audit.jsonl" in archive.namelist()
 
 
-def test_manifest_states_its_format_and_escaping_rule(principal_factory):
+@pytest.mark.integration
+def test_manifest_states_its_format_and_escaping_rule(export_run):
     """#477 parses this header, so its shape is part of the contract."""
-    run = export_run()
-    db = FakeExportDB(channels=[], metric_versions=[])
-
-    _, archive = _bundle(principal_factory, db, run, {"timeseries"})
+    _, archive = export_run.bundle({"timeseries"})
 
     manifest = _manifest(archive)
     assert manifest["bundle_format_version"] == 4
@@ -639,52 +556,22 @@ def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     }
 
 
-def test_legacy_assays_export_without_curated_identity_or_unit(principal_factory):
-    run = export_run()
-    db = FakeExportDB(
-        assays=[
-            (
-                SimpleNamespace(
-                    id=uuid4(),
-                    acquisition_id=None,
-                    observation_origin=None,
-                    canonical_value_numeric=None,
-                    value_numeric=None,
-                    censoring=None,
-                    value_text="trace",
-                    quality="good",
-                    method=None,
-                    dilution_factor=None,
-                ),
-                Sample(
-                    sample_code="S-001",
-                    withdrawal_kind="analytical_sample",
-                    kind_origin={
-                        "kind": "default_rule",
-                        "rule_id": "withdrawal_kind_default",
-                        "version": 1,
-                    },
-                ),
-                SimpleNamespace(code="glucose", name="Glucose"),
-                None,
-                None,
-                None,
-                "acquisition_unresolved",
-            )
-        ],
-    )
+@pytest.mark.integration
+def test_legacy_assays_export_without_curated_identity_or_unit(export_run):
+    export_run.assay(export_run.sample(), unit=None, resolved=False, value_text="trace")
 
-    _, archive = _bundle(principal_factory, db, run, {"assays"})
+    _, archive = export_run.bundle({"assays"})
 
-    assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
+    assay = _csv_rows(archive, "assays.csv")[0]
     assert assay["value"] == "" and assay["reported_value"] == "trace"
+    assert assay["ineligibility_reason"] == "acquisition_unresolved"
 
 
 def test_bundle_filename_slugs_the_run_name():
-    run = export_run(name="Fed-batch #7 / pilot")
+    run = Run(id=uuid4(), name="Fed-batch #7 / pilot")
 
     assert bundle_filename(run) == f"fed-batch-7-pilot-{str(run.id)[:8]}.zip"
-    assert bundle_filename(export_run(name="!!!")).startswith("run-")
+    assert bundle_filename(Run(id=uuid4(), name="!!!")).startswith("run-")
 
 
 @pytest.mark.parametrize("include", ["timeseries,nope", "", "TIMESERIES", "timeseries,,assays"])
@@ -697,41 +584,31 @@ def test_parse_bundle_components_accepts_known_components():
     assert parse_bundle_components(" timeseries , audit ") == {"timeseries", "audit"}
 
 
-def test_run_bundle_exports_samples_without_assay_results(principal_factory):
-    run = export_run()
-    sample_id = uuid4()
-    db = FakeExportDB(
-        samples=[
-            SimpleNamespace(
-                id=sample_id,
-                sample_code="W-012",
-                sample_name="Mid-run withdrawal",
-                sample_time_hours=12.0,
-                sample_ts_utc=NOW,
-                sample_ts_raw="2026-08-16T09:00:00Z",
-                timezone="UTC",
-                time_source="manual",
-                source_type="manual",
-                data_source_id=None,
-                ingestion_job_id=None,
-                run_event_id=None,
-                phase_label="feed",
-                volume_ml=25.0,
-                withdrawal_kind="analytical_sample",
-                kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
-                storage_condition={"temperature_c": -80.0, "origin": "measured"},
-                correction_history=[{"field": "volume_ml", "before": 20.0, "after": 25.0}],
-                created_at=NOW,
-            )
-        ],
-        assays=[],
+@pytest.mark.integration
+def test_run_bundle_exports_samples_without_assay_results(export_run):
+    sample = export_run.sample(
+        sample_code="W-012",
+        sample_name="Mid-run withdrawal",
+        sample_time_hours=12.0,
+        sample_ts_utc=NOW,
+        sample_ts_raw="2026-08-16T09:00:00Z",
+        timezone="UTC",
+        time_source="manual",
+        source_type="manual",
+        phase_label="feed",
+        volume_ml=25.0,
+        withdrawal_kind="analytical_sample",
+        kind_origin={"kind": "person", "actor": "Scientist", "at": NOW.isoformat()},
+        storage_condition={"temperature_c": -80.0, "origin": "measured"},
+        correction_history=[{"field": "volume_ml", "before": 20.0, "after": 25.0}],
+        created_at=NOW,
     )
 
-    _, archive = _bundle(principal_factory, db, run, {"assays"})
+    _, archive = export_run.bundle({"assays"})
 
-    rows = list(csv.DictReader(io.StringIO(archive.read("samples.csv").decode())))
+    rows = _csv_rows(archive, "samples.csv")
     assert len(rows) == 1
-    assert rows[0]["id"] == str(sample_id)
+    assert rows[0]["id"] == str(sample.id)
     assert rows[0]["sample_code"] == "W-012"
     assert rows[0]["volume_ml"] == "25.0"
     assert json.loads(rows[0]["storage_condition"]) == {
@@ -741,4 +618,4 @@ def test_run_bundle_exports_samples_without_assay_results(principal_factory):
     assert json.loads(rows[0]["correction_history"]) == [
         {"after": 25.0, "before": 20.0, "field": "volume_ml"}
     ]
-    assert list(csv.DictReader(io.StringIO(archive.read("assays.csv").decode()))) == []
+    assert _csv_rows(archive, "assays.csv") == []

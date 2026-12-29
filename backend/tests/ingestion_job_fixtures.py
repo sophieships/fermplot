@@ -5,10 +5,12 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
+from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
@@ -17,10 +19,39 @@ from app.models.domain import (
     MeasurementChannel,
     Run,
     UploadedFile,
+    Workspace,
 )
 from app.services.initiating_authority import host_operator
 from app.workers.ingestion import INGESTION_KIND, enqueue_ingestion_job, ingestion_loop
 from app.workers.job_loop import KindLoop
+
+
+@pytest.fixture
+def stored_source(requires_postgres):
+    """Persist a run with one unread source and its running job, on an open session."""
+    with SessionLocal() as db:
+        workspace = Workspace(id=uuid4(), slug="pipeline-lab", name="Pipeline lab")
+        db.add(workspace)
+        db.flush()
+        run = Run(workspace_id=workspace.id, name="Run", status="completed")
+        db.add(run)
+        db.flush()
+        source = DataSource(
+            workspace_id=workspace.id,
+            run_id=run.id,
+            source_kind="timeseries",
+            source_type="csv_upload",
+        )
+        db.add(source)
+        db.flush()
+        job = IngestionJob(
+            data_source_id=source.id,
+            status="running",
+            step_details={"worker": {"workspace_id": str(workspace.id)}},
+        )
+        db.add(job)
+        db.commit()
+        yield db, source, job
 
 
 def ingestion_job_loop(engine, *, lease_seconds: int | None = None, **loop) -> KindLoop:

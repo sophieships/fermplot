@@ -1,6 +1,8 @@
-"""Each registered GET route charges its own budget before entering database work."""
+"""Each registered GET route charges its own budget before entering database work.
 
-from unittest.mock import MagicMock
+The probe hands every route a session with no bind, so a request that passes the limiter
+stops at its first statement and answers 200.
+"""
 
 import pytest
 from fastapi import FastAPI
@@ -8,6 +10,8 @@ from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import Column, Integer, MetaData, Table, create_engine
+from sqlalchemy.exc import UnboundExecutionError
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.api.admission import get_scientific_db
@@ -16,8 +20,6 @@ from app.auth import get_authorization_context, require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.main import app
-from app.models.settings import SystemSetting
-from tests.db_doubles import FakeQuery
 
 RUN_ID = "00000000-0000-4000-8000-000000000001"
 PATHS = [
@@ -40,14 +42,6 @@ PATHS = [
 ]
 
 
-class HandlerReached(Exception):
-    """The route passed its limiter and requested database work."""
-
-
-def _reached(*args, **kwargs):
-    raise HandlerReached
-
-
 @pytest.fixture(scope="module")
 def probe():
     application = FastAPI()
@@ -55,7 +49,7 @@ def probe():
     application.state.limiter = limiter
     application.add_exception_handler(RateLimitExceeded, app.exception_handlers[RateLimitExceeded])
     application.add_exception_handler(
-        HandlerReached, lambda request, error: JSONResponse({"reached": True})
+        UnboundExecutionError, lambda request, error: JSONResponse({"reached": True})
     )
     engine = create_engine(
         "sqlite+pysqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
@@ -74,13 +68,6 @@ def test_get_route_rejects_the_request_after_its_budget(
 ):
     monkeypatch.setattr(docs, "engine", probe.state.docs_engine)
     monkeypatch.setattr(limiter, "enabled", True)
-    database = MagicMock()
-    database.query.side_effect = database.get.side_effect = database.execute.side_effect = _reached
-    if path.startswith("/api/settings"):
-        database.query.side_effect = None
-        database.query.return_value = FakeQuery(
-            [SystemSetting(key="default_timezone", value="UTC")]
-        )
     actor = principal_factory("viewer", platform_roles=["admin"])
     monkeypatch.setattr(
         probe,
@@ -88,8 +75,8 @@ def test_get_route_rejects_the_request_after_its_budget(
         {
             require_auth: lambda: actor,
             get_authorization_context: lambda: actor,
-            get_db: lambda: database,
-            get_scientific_db: lambda: database,
+            get_db: lambda: Session(),
+            get_scientific_db: lambda: Session(),
         },
     )
     with TestClient(probe) as client:
@@ -98,15 +85,6 @@ def test_get_route_rejects_the_request_after_its_budget(
         for _ in range(budget):
             response = client.get(path, headers=headers)
             assert response.status_code == 200, response.text
-            if path.startswith("/api/settings"):
-                expected = {"key": "default_timezone", "value": "UTC", "description": None}
-                assert response.json() == (
-                    {"timezone": "UTC"}
-                    if path.endswith("/timezone/default")
-                    else [expected]
-                    if path == "/api/settings"
-                    else expected
-                )
         refused = client.get(path, headers=headers)
         assert refused.status_code == 429
         assert refused.json() == {

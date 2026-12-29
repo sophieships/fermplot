@@ -1,7 +1,6 @@
 """Run list and facet filters refuse invalid combinations with a coded 422 that says why."""
 
 from time import monotonic
-from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -26,12 +25,9 @@ REFUSALS = [
 @pytest.mark.parametrize("path", ["/api/runs", "/api/runs/facets"])
 @pytest.mark.parametrize(("query", "detail"), REFUSALS)
 def test_run_discovery_refuses_invalid_filters(path, query, detail, api_client, principal_factory):
-    db = MagicMock()
     client = api_client(
         principal=principal_factory(display_name="test"),
         authorization=principal_factory("viewer", display_name="test"),
-        db=db,
-        scientific_db=db,
     )
 
     response = client.get(f"{path}?{query}")
@@ -40,12 +36,10 @@ def test_run_discovery_refuses_invalid_filters(path, query, detail, api_client, 
         422,
         {"detail": {"code": "invalid_run_filter", "message": detail}},
     )
-    db.query.assert_not_called()
 
 
 def test_list_runs_validates_repeated_ids_within_one_second(api_client, principal_factory):
-    db = MagicMock()
-    client = api_client(authorization=principal_factory("viewer"), db=db)
+    client = api_client(authorization=principal_factory("viewer"))
     ids = [str(uuid4()) for _ in range(199)] + ["invalid"]
 
     started = monotonic()
@@ -55,4 +49,3 @@ def test_list_runs_validates_repeated_ids_within_one_second(api_client, principa
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", "ids", 199]
     assert elapsed < 1
-    db.query.assert_not_called()
