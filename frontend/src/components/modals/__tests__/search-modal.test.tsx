@@ -359,8 +359,9 @@ describe('SearchModal command palette', () => {
     expect(screen.getByText('facets down')).toBeInTheDocument();
   });
 
-  it('keeps searching rather than claiming no matches while the request is unsettled', async () => {
-    answerRuns(new Promise<Response>(() => {}));
+  it('keeps searching while requests are unsettled, and cancels each on Escape', async () => {
+    const lists = ['/api/runs', ...RECORD_LISTS] as const;
+    for (const list of lists) api.on('get', list, new Promise<Response>(() => {}));
     const { input } = await renderPalette();
 
     type(input, 'Ferm');
@@ -368,11 +369,13 @@ describe('SearchModal command palette', () => {
     expect(await screen.findByText('Searching…')).toBeInTheDocument();
     expect(screen.queryByText(/No matches/)).not.toBeInTheDocument();
 
-    await waitFor(() => expect(api.requestsTo('get', '/api/runs')).toHaveLength(1));
-    const { signal } = api.lastRequest('get', '/api/runs');
-    expect(signal?.aborted).toBe(false);
+    await waitFor(() => {
+      for (const list of lists) expect(api.requestsTo('get', list), list).toHaveLength(1);
+    });
+    const aborted = () => lists.map((list) => api.lastRequest('get', list).signal?.aborted);
+    expect(aborted()).toEqual(lists.map(() => false));
     fireEvent.keyDown(input, { key: 'Escape' });
-    await waitFor(() => expect(signal?.aborted).toBe(true));
+    await waitFor(() => expect(aborted()).toEqual(lists.map(() => true)));
   });
 
   it('never offers a run from the previous query while the debounce is pending', async () => {

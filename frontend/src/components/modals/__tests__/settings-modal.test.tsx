@@ -69,6 +69,7 @@ describe('SettingsModal', () => {
   });
 
   it('links to the workspace audit log and workspace export only for workspace admins', async () => {
+    answerCapabilities({ agentAccess: false });
     const admin = await renderSettings('admin');
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute(
       'href',
@@ -77,6 +78,7 @@ describe('SettingsModal', () => {
     expect(exportButton()).toBeInTheDocument();
     admin.unmount();
 
+    answerCapabilities({ agentAccess: true });
     for (const role of ['scientist', 'technician', 'viewer']) {
       const rendered = await renderSettings(role);
       expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument();
