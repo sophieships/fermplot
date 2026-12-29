@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.tooling
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "check_fake_db_doubles.py"
@@ -215,6 +215,7 @@ def test_a_mocked_session_or_application_name_is_rejected(tmp_path, source):
         "with patch('app.workers.export.subprocess.run'): pass",
         "with patch('requests.get'): pass",
         "with patch.object(requests, 'get'): pass",
+        "with patch.object(requests.Session, 'request'): pass",
         "from app.services import jobs\nwith patch.object(jobs, 'utc_now'): pass",
         "import app\n@pytest.mark.integration\n@patch.object(app.runs, 'log')\ndef test(log): pass",
         "sentinel = object()",

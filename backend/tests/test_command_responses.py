@@ -260,6 +260,7 @@ def test_experiment_commands_check_references_then_design_before_the_default_han
         replayed, response = run(_create_command())
         assert replayed == created
         assert response.headers["etag"] == f'"experiment:{experiment_id}:1"'
+        assert response.headers["location"] == f"/api/experiments/{experiment_id}"
         assert response.headers["command-replayed"] == "true"
 
         def update(**body):
@@ -279,7 +280,8 @@ def test_experiment_commands_check_references_then_design_before_the_default_han
         assert refusal(update(name="Renamed"), experiment_id, design_refuses=True) == 409
 
         updated, response = run(update(name="Renamed"), experiment_id)
-        assert (updated.result.id, updated.result.record_revision) == (experiment_id, "2")
+        assert updated.result.id == experiment_id
+        assert (updated.result.record_revision, updated.result.context_revision) == ("2", "1")
         assert response.headers["etag"] == f'"experiment:{experiment_id}:2"'
         assert "location" not in response.headers
         db.expire_all()

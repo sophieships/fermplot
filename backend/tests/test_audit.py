@@ -202,6 +202,7 @@ def _temporary_app_role(audit_db: AuditDbHarness):
 
 
 @requires_guarded_postgres
+@pytest.mark.core
 def test_log_event_creates_audit_log_row(audit_db, audit_request):
     with audit_db() as db:
         request = audit_request()

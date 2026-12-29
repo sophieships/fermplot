@@ -1265,13 +1265,13 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
 @pytest.mark.parametrize("owner", ["nobody", "other_experiment", "foreign_workspace"])
 def test_summary_second_factor_visibility_is_scoped_before_preparation(design, owner):
     from fastapi import HTTPException
-    from sqlalchemy import event
     from sqlalchemy.orm import Session
 
     from app.models.domain import Experiment, FactorDefinition
     from app.schemas.prepared_study import PreparedSelection
     from app.schemas.study_summary import SummaryOptions
     from app.services import study_summary
+    from app.services.experiment_refusals import ExperimentRefused
 
     engine, ids = design
     secondary = uuid4()
@@ -1294,26 +1294,26 @@ def test_summary_second_factor_visibility_is_scoped_before_preparation(design, o
             )
             db.commit()
 
-        statements = []
-
-        @event.listens_for(engine, "before_cursor_execute")
-        def record(connection, cursor, statement, *_):
-            statements.append(statement)
-
-        with pytest.raises(HTTPException) as refused:
-            study_summary.read_study_summary(
+        def read(second_factor_id):
+            return study_summary.read_study_summary(
                 db,
                 ids["workspace"],
                 ids["experiment"],
-                PreparedSelection(),
+                PreparedSelection(sort_response_id=uuid4()),
                 SummaryOptions(
-                    factor_id=ids["factor"], condition_kind="planned", second_factor_id=secondary
+                    factor_id=ids["factor"],
+                    condition_kind="planned",
+                    second_factor_id=second_factor_id,
                 ),
             )
-    assert refused.value.status_code == 404
-    # Reading anything but the two factors would mean the cohort was prepared first.
-    assert len(statements) == 2
-    assert all("FROM factor_definitions" in statement for statement in statements)
+
+        # Preparation refuses the unknown sort response, so the 404 shows it never ran.
+        with pytest.raises(ExperimentRefused) as unprepared:
+            read(None)
+        with pytest.raises(HTTPException) as hidden:
+            read(secondary)
+    assert unprepared.value.code == "matrix_sort_response_not_selected"
+    assert hidden.value.status_code == 404
 
 
 def test_summary_refuses_incomplete_pages_and_keeps_large_finite_statistics_finite():
