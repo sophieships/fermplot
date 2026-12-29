@@ -32,7 +32,7 @@ from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
 from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
-from app.models.domain import AuditAction, AuditLog, TargetType
+from app.models.domain import AuditAction, AuditLog, ChangeReason, TargetType
 from app.models.runs import Run
 from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -477,7 +477,7 @@ _VALID_ENTRY_KWARGS = {
 )
 def test_audit_log_entry_rejects_invalid_field(field_name: str, value: object):
     with pytest.raises(ValidationError):
-        AuditLogEntry(**{**_VALID_ENTRY_KWARGS, field_name: value})
+        AuditLogEntry.model_validate({**_VALID_ENTRY_KWARGS, field_name: value})
 
 
 @requires_guarded_postgres
@@ -581,6 +581,7 @@ def _check_constraint_values(database_url: str, constraint: str) -> set[str]:
     [
         pytest.param("audit_logs_action_check", AuditAction, id="action"),
         pytest.param("audit_logs_target_type_check", TargetType, id="target_type"),
+        pytest.param("chk_audit_logs_change_reason", ChangeReason, id="change_reason"),
     ],
 )
 def test_audit_check_constraint_matches_enum_values(guarded_database, constraint, enum_type):
@@ -594,6 +595,7 @@ def test_audit_check_constraint_matches_enum_values(guarded_database, constraint
     [
         pytest.param("action=bogus", id="action"),
         pytest.param("target_type=bogus", id="target_type"),
+        pytest.param("change_reason=bogus", id="change_reason"),
         pytest.param("format=xml", id="format"),
     ],
 )
@@ -1043,7 +1045,9 @@ def _sqlite_audit_engine():
                     workspace_id CHAR(32),
                     idempotency_key VARCHAR(160),
                     principal_id CHAR(32),
-                    receipt_id CHAR(32)
+                    receipt_id CHAR(32),
+                    change_reason VARCHAR(64),
+                    change_reason_note TEXT
                 )
                 """
             )

@@ -160,6 +160,8 @@ def test_default_bundle_carries_every_component(principal_factory):
                 workspace_id=run.workspace_id,
                 principal_id=UUID("11111111-1111-4111-8111-111111111111"),
                 receipt_id=UUID("22222222-2222-4222-8222-222222222222"),
+                change_reason="correction",
+                change_reason_note=None,
             )
         ],
         data_source_uploads=[],
@@ -184,6 +186,8 @@ def test_default_bundle_carries_every_component(principal_factory):
     assert audit_row["id"] == 7
     assert audit_row["principal_id"] == "11111111-1111-4111-8111-111111111111"
     assert audit_row["receipt_id"] == "22222222-2222-4222-8222-222222222222"
+    assert audit_row["change_reason"] == "correction"
+    assert audit_row["change_reason_note"] is None
     assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
     assert assay["sample_code"] == "S-001"
     assert (assay["sample_volume_ml"], assay["withdrawal_kind"]) == ("60", "partial_harvest")

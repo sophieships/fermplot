@@ -41,6 +41,7 @@ from app.core.quality import ValidationFlag, validate_quality_value, validate_va
 from app.core.state_machine import guard_state_column
 from app.core.withdrawal_kinds import WITHDRAWAL_KIND_DEFAULT, WithdrawalKind
 from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
+from app.models.audit_vocabulary import ChangeReason
 from app.models.base import Base
 from app.models.source_profiles import (
     CHANNEL_IGNORE_REASONS,
@@ -879,10 +880,39 @@ class AuditLog(Base):
         principal_id: Authenticated principal the write ran for, or NULL when none did.
         receipt_id: Command receipt committed with the write or whose job wrote it; no
             foreign key because the row is staged before its receipt and outlives it.
+        change_reason: Optional ``ChangeReason`` value explaining why the change happened.
+        change_reason_note: Optional free-text note accompanying ``change_reason`` (required
+            when ``change_reason`` is ``other``).
     """
 
     __tablename__ = "audit_logs"
     __table_args__ = (
+        CheckConstraint(
+            "change_reason IS NULL OR "
+            + vocabulary_check(
+                "change_reason",
+                (
+                    ChangeReason.CORRECTION,
+                    ChangeReason.RECALIBRATION,
+                    ChangeReason.DATA_CURATION,
+                    ChangeReason.PROTOCOL_UPDATE,
+                    ChangeReason.CLEANUP,
+                    ChangeReason.OTHER,
+                ),
+            ),
+            name="chk_audit_logs_change_reason",
+        ),
+        CheckConstraint(
+            "(change_reason_note IS NULL OR ("
+            "change_reason IS NOT NULL "
+            "AND length(btrim(change_reason_note)) > 0 "
+            "AND char_length(change_reason_note) <= 500"
+            ")) AND ("
+            "change_reason IS DISTINCT FROM 'other' "
+            "OR (change_reason_note IS NOT NULL AND length(btrim(change_reason_note)) > 0)"
+            ")",
+            name="chk_audit_logs_change_reason_note",
+        ),
         Index("idx_audit_logs_idempotency_key", "idempotency_key"),
         Index(
             "idx_audit_logs_receipt",
@@ -914,6 +944,8 @@ class AuditLog(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
     principal_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     receipt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    change_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    change_reason_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AuditIdempotencyKey(Base):
