@@ -11,7 +11,7 @@ from uuid import UUID
 from app.core.env import env_bool
 
 if TYPE_CHECKING:
-    from app.models.domain import Job
+    from app.models.domain import ChangeReason, Job
 
 logger = logging.getLogger(__name__)
 
@@ -87,9 +87,18 @@ class AuditContext:
     request_id: str | None = None
     principal_id: UUID | None = None
     receipt_id: UUID | None = None
+    change_reason: ChangeReason | None = None
+    change_reason_note: str | None = None
 
     @classmethod
-    def from_request(cls, request: object, actor: object) -> AuditContext:
+    def from_request(
+        cls,
+        request: object,
+        actor: object,
+        *,
+        change_reason: ChangeReason | None = None,
+        change_reason_note: str | None = None,
+    ) -> AuditContext:
         """Build audit context from an HTTP request-like object and its authenticated actor."""
         return cls(
             actor_name=resolve_audit_actor_name(actor),
@@ -98,6 +107,8 @@ class AuditContext:
             user_agent=_state_value(request, "user_agent", _header_value(request, "user-agent")),
             request_id=_state_value(request, "request_id"),
             principal_id=_principal_id(actor),
+            change_reason=change_reason,
+            change_reason_note=change_reason_note,
         )
 
     @classmethod

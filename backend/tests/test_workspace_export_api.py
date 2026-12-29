@@ -156,7 +156,6 @@ def test_workspace_admin_export_is_isolated_verified_and_audited(
         db.flush()
         primary_run = db.get(Run, UUID(run_id))
         assert primary_run is not None
-        primary_run.experiment_id = primary_exp_id
         primary_run.vessel_id = primary_vessel_id
         db.add(
             AuditLog(
@@ -392,7 +391,6 @@ def test_offline_recomputation_from_exported_workspace_bundle(
         db.flush()
         run = db.get(Run, scalar_fixture.run_id)
         assert run is not None
-        run.experiment_id = exp_id
         run.vessel_id = vessel_id
         db.add(
             RunCalibration(

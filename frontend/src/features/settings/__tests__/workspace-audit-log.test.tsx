@@ -48,6 +48,8 @@ const updateEntry: AuditLogEntry = {
   user_agent: 'fermplot-test',
   before_json: { name: 'Run A', status: 'draft' },
   after_json: { name: 'Run A', status: 'running' },
+  change_reason: 'recalibration',
+  change_reason_note: 'Recalibrated pH probe after drift',
 };
 
 const createEntry: AuditLogEntry = {
@@ -63,6 +65,8 @@ const createEntry: AuditLogEntry = {
   user_agent: null,
   before_json: null,
   after_json: { name: 'Nightly sync' },
+  change_reason: null,
+  change_reason_note: null,
 };
 
 beforeEach(() => {
@@ -93,13 +97,15 @@ describe('WorkspaceAuditLogView', () => {
     }
   );
 
-  it('renders audit rows with time, actor, action, target, and request ID', async () => {
+  it('renders audit rows with time, actor, action, target, change reason, and request ID', async () => {
     await renderWithProviders(<WorkspaceAuditLogView />);
 
     const updateRow = await screen.findByRole('row', { name: /alice@lab\.org/ });
     expect(updateRow).toHaveTextContent('Update');
     expect(updateRow).toHaveTextContent('Run');
     expect(updateRow).toHaveTextContent('aaaaaaaa-1111-4222-8333-444444444444');
+    expect(updateRow).toHaveTextContent('Recalibration');
+    expect(updateRow).toHaveTextContent('Recalibrated pH probe after drift');
     expect(updateRow).toHaveTextContent('req-abc-101');
 
     const createRow = screen.getByRole('row', { name: /bob@lab\.org/ });
@@ -127,6 +133,8 @@ describe('WorkspaceAuditLogView', () => {
     expect(screen.getByText(/"status": "running"/)).toBeInTheDocument();
     expect(screen.getByText('198.51.100.5')).toBeInTheDocument();
     expect(screen.getByText('fermplot-test')).toBeInTheDocument();
+    expect(screen.getByText('Change reason:')).toBeInTheDocument();
+    expect(screen.getByText('Reason note:')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Collapse snapshot for event 101' }));
     expect(screen.queryByText(/"status": "draft"/)).toBeNull();
@@ -136,7 +144,7 @@ describe('WorkspaceAuditLogView', () => {
     expect(screen.getByText(/"name": "Nightly sync"/)).toBeInTheDocument();
   });
 
-  it('applies actor, action, target type, target ID, and date filters and clears them', async () => {
+  it('applies actor, action, target type, target ID, change reason, and date filters and clears them', async () => {
     const user = userEvent.setup();
     await renderWithProviders(<WorkspaceAuditLogView />);
     await screen.findByRole('row', { name: /alice@lab\.org/ });
@@ -145,6 +153,7 @@ describe('WorkspaceAuditLogView', () => {
     await user.selectOptions(screen.getByLabelText('Action'), 'update');
     await user.selectOptions(screen.getByLabelText('Target type'), 'run');
     await user.type(screen.getByLabelText('Target ID'), 'run-77');
+    await user.selectOptions(screen.getByLabelText('Change reason'), 'recalibration');
     await user.type(screen.getByLabelText('From date'), '2026-09-01');
     await user.type(screen.getByLabelText('To date'), '2026-09-30');
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
@@ -156,6 +165,7 @@ describe('WorkspaceAuditLogView', () => {
           action: 'update',
           target_type: 'run',
           target_id: 'run-77',
+          change_reason: 'recalibration',
           from_date: '2026-09-01T00:00:00Z',
           to_date: '2026-09-30T23:59:59.999Z',
           limit: 50,

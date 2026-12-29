@@ -29,6 +29,8 @@ const sampleResponse: AuditLogListResponse = {
       user_agent: 'fermplot-ui',
       before_json: { name: 'Old run' },
       after_json: { name: 'New run' },
+      change_reason: 'correction',
+      change_reason_note: 'Fixed batch name',
     },
   ],
 };
@@ -47,6 +49,7 @@ describe('workspaceAuditLogsAPI', () => {
         action: 'update',
         target_type: 'run',
         target_id: '  ',
+        change_reason: 'correction',
         from_date: '2026-09-01T00:00:00Z',
         to_date: null,
         limit: 25,
@@ -63,6 +66,7 @@ describe('workspaceAuditLogsAPI', () => {
     expect(url.searchParams.get('action')).toBe('update');
     expect(url.searchParams.get('target_type')).toBe('run');
     expect(url.searchParams.has('target_id')).toBe(false);
+    expect(url.searchParams.get('change_reason')).toBe('correction');
     expect(url.searchParams.get('from_date')).toBe('2026-09-01T00:00:00Z');
     expect(url.searchParams.has('to_date')).toBe(false);
     expect(url.searchParams.get('limit')).toBe('25');
@@ -89,6 +93,7 @@ describe('workspaceAuditLogsAPI', () => {
         action: 'delete',
         target_type: 'experiment',
         target_id: 'exp-1',
+        change_reason: 'cleanup',
         from_date: '2026-09-01T00:00:00Z',
         to_date: '2026-09-30T23:59:59.999Z',
       },
@@ -106,6 +111,7 @@ describe('workspaceAuditLogsAPI', () => {
     expect(url.searchParams.get('action')).toBe('delete');
     expect(url.searchParams.get('target_type')).toBe('experiment');
     expect(url.searchParams.get('target_id')).toBe('exp-1');
+    expect(url.searchParams.get('change_reason')).toBe('cleanup');
     expect(url.searchParams.get('from_date')).toBe('2026-09-01T00:00:00Z');
     expect(url.searchParams.get('to_date')).toBe('2026-09-30T23:59:59.999Z');
     expect(new Headers(init?.headers).get('X-Workspace-ID')).toBe(WORKSPACE);

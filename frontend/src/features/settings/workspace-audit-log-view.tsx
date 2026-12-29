@@ -18,14 +18,16 @@ import {
 } from '@/components/ui/table';
 import type {
   AuditAction,
-  AuditLogEntry,
   AuditTargetType,
+  ChangeReason,
   WorkspaceAuditLogParams,
 } from '@/lib/api/endpoints/workspace-audit-logs';
+import { CHANGE_REASONS, formatChangeReason } from '@/lib/change-reason';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { isWorkspaceAdmin } from '@/lib/workspace-admin';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { AuditSnapshotRow } from './audit-log-snapshot-row';
 import {
   auditLogError,
   useAuditLogExport,
@@ -38,7 +40,6 @@ import {
   auditActionTone,
   formatAuditAction,
   formatAuditTargetType,
-  formatJsonSnapshot,
 } from './lib/audit-log-labels';
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
@@ -49,6 +50,7 @@ interface FilterDraft {
   action: AuditAction | '';
   targetType: AuditTargetType | '';
   targetId: string;
+  changeReason: ChangeReason | '';
   fromDate: string;
   toDate: string;
 }
@@ -58,6 +60,7 @@ const EMPTY_FILTERS: FilterDraft = {
   action: '',
   targetType: '',
   targetId: '',
+  changeReason: '',
   fromDate: '',
   toDate: '',
 };
@@ -72,6 +75,7 @@ function toFilterParams(filters: FilterDraft): WorkspaceAuditLogParams {
   if (filters.targetType) params.target_type = filters.targetType;
   const targetId = filters.targetId.trim();
   if (targetId) params.target_id = targetId;
+  if (filters.changeReason) params.change_reason = filters.changeReason;
   if (filters.fromDate) params.from_date = `${filters.fromDate}T00:00:00Z`;
   if (filters.toDate) params.to_date = `${filters.toDate}T23:59:59.999Z`;
   return params;
@@ -83,63 +87,9 @@ function hasAnyFilter(filters: FilterDraft): boolean {
       filters.action ||
       filters.targetType ||
       filters.targetId.trim() ||
+      filters.changeReason ||
       filters.fromDate ||
       filters.toDate
-  );
-}
-
-function SnapshotPanel({
-  label,
-  value,
-}: {
-  label: string;
-  value: Record<string, unknown> | null;
-}): React.ReactElement {
-  const formatted = formatJsonSnapshot(value);
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <div className="text-xs font-medium">{label}</div>
-      {formatted === null ? (
-        <div className="text-muted-foreground bg-muted/40 rounded-md border p-3 font-mono text-xs">
-          None
-        </div>
-      ) : (
-        <pre className="bg-muted/40 max-h-80 overflow-auto rounded-md border p-3 font-mono text-xs whitespace-pre-wrap break-all">
-          {formatted}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-function AuditSnapshotRow({ entry, detailId }: { entry: AuditLogEntry; detailId: string }) {
-  return (
-    <TableRow id={detailId}>
-      <TableCell colSpan={6}>
-        <div className="space-y-3 py-2 whitespace-normal">
-          <div className="grid gap-4 md:grid-cols-2">
-            <SnapshotPanel label="Before" value={entry.before_json} />
-            <SnapshotPanel label="After" value={entry.after_json} />
-          </div>
-          {(entry.ip_address || entry.user_agent) && (
-            <dl className="text-muted-foreground flex flex-wrap gap-x-6 gap-y-1 text-xs">
-              {entry.ip_address && (
-                <div className="flex gap-1.5">
-                  <dt className="font-medium">IP address:</dt>
-                  <dd className="font-mono">{entry.ip_address}</dd>
-                </div>
-              )}
-              {entry.user_agent && (
-                <div className="flex gap-1.5">
-                  <dt className="font-medium">User agent:</dt>
-                  <dd className="break-all">{entry.user_agent}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-        </div>
-      </TableCell>
-    </TableRow>
   );
 }
 
@@ -309,6 +259,28 @@ export function WorkspaceAuditLogView(): React.ReactElement {
               </div>
 
               <div className="space-y-1">
+                <Label htmlFor="audit-change-reason">Change reason</Label>
+                <select
+                  id="audit-change-reason"
+                  className={SELECT_CLASS}
+                  value={draft.changeReason}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      changeReason: event.target.value as ChangeReason | '',
+                    }))
+                  }
+                >
+                  <option value="">All change reasons</option>
+                  {CHANGE_REASONS.map((reason) => (
+                    <option key={reason} value={reason}>
+                      {formatChangeReason(reason)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
                 <Label htmlFor="audit-from-date">From date</Label>
                 <Input
                   id="audit-from-date"
@@ -406,6 +378,7 @@ export function WorkspaceAuditLogView(): React.ReactElement {
                     <TableHead>Actor</TableHead>
                     <TableHead>Action</TableHead>
                     <TableHead>Target</TableHead>
+                    <TableHead>Reason</TableHead>
                     <TableHead>Request ID</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -450,6 +423,29 @@ export function WorkspaceAuditLogView(): React.ReactElement {
                               <span className="text-muted-foreground block font-mono text-xs">
                                 {entry.target_id}
                               </span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            {entry.change_reason ? (
+                              <div className="space-y-0.5">
+                                <Badge
+                                  variant="status"
+                                  tone="neutral"
+                                  title={entry.change_reason_note ?? undefined}
+                                >
+                                  {formatChangeReason(entry.change_reason)}
+                                </Badge>
+                                {entry.change_reason_note && (
+                                  <span
+                                    className="text-muted-foreground block max-w-xs truncate text-xs"
+                                    title={entry.change_reason_note}
+                                  >
+                                    {entry.change_reason_note}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>
                           <TableCell size="sm" className="font-mono">
