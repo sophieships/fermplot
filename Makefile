@@ -250,7 +250,7 @@ FRONTEND_STATIC := lint check typecheck
 ci-frontend-static:
 	$(FRONTEND_INSTALL)
 	cd frontend && bun run generate:api-types
-	@cd frontend && logs=$$(mktemp -d) && trap 'rm -rf "$$logs"' EXIT; \
+	@cd frontend && logs=$$(mktemp -d) || exit 1; trap 'rm -rf "$$logs"' EXIT; \
 	trap 'kill $$pids; exit 130' INT TERM; pids=; failed=; \
 	for name in $(FRONTEND_STATIC); do \
 		bun run $$name >"$$logs/$$name" 2>&1 & pids="$$pids $$!"; \

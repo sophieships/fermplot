@@ -23,12 +23,22 @@ def _resolved(document: dict, item: dict) -> dict:
     return item
 
 
-def _required_fields(document: dict, schema: dict) -> set[str]:
-    schema = _resolved(document, schema)
+def _required_fields(document: dict, schema: dict, seen: frozenset[str] = frozenset()) -> set[str]:
+    """Return the top-level required fields, those of a union's variant prefixed with its name.
+
+    The prefix keeps a field that one variant already requires from hiding the same field
+    newly required by another. A variant added to a union therefore counts as new fields.
+    """
     fields = set(schema.get("required", []))
-    for keyword in ("allOf", "anyOf", "oneOf"):
-        for variant in schema.get(keyword, []):
-            fields |= _required_fields(document, variant)
+    ref = schema.get("$ref")
+    if ref is not None and ref not in seen:
+        fields |= _required_fields(document, resolve_openapi_ref(document, ref), seen | {ref})
+    for part in schema.get("allOf", []):
+        fields |= _required_fields(document, part, seen)
+    for keyword in ("anyOf", "oneOf"):
+        for index, variant in enumerate(schema.get(keyword, [])):
+            name = variant.get("$ref", "").rpartition("/")[2] or variant.get("title", index)
+            fields |= {f"{name}.{field}" for field in _required_fields(document, variant, seen)}
     return fields
 
 
