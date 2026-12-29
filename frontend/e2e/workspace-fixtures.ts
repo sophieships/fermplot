@@ -54,7 +54,7 @@ export async function uploadRuns(slug: string, ...filenames: string[]): Promise<
       headers: { ...headers, 'Idempotency-Key': randomUUID() },
       multipart: { file: { name: `${name}.csv`, mimeType: 'text/csv', buffer } },
     });
-    await expect(uploaded).toBeOK();
+    expect(uploaded.status()).toBe(202);
     const { run_id }: { run_id: string } = await uploaded.json();
     runs.push({ id: run_id, name });
   }
