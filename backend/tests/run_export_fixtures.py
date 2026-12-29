@@ -14,7 +14,7 @@ import pytest
 
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType
 from app.schemas.series import AcquisitionRead
-from app.services import run_export
+from app.services import run_export_timeseries
 from app.services.run_export import iter_run_bundle
 from tests.db_doubles import FakeLookupDB
 
@@ -26,12 +26,16 @@ def stub_run_export_catalog(monkeypatch, request):
     """Keep bundle tests focused on exported component contents."""
     for module in (
         "app.services.run_export",
+        "app.services.run_export_timeseries",
         "app.services.series_queries",
     ):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
     monkeypatch.setattr("app.services.run_detail.run_data_catalog_fingerprint", lambda db: "a" * 64)
     if request.node.get_closest_marker("integration") is None:
         monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
+        monkeypatch.setattr(
+            "app.services.run_export_timeseries.unit_evidence_fingerprints", lambda db: {}
+        )
     if request.node.get_closest_marker("integration") is None:
         use_channel_doubles(monkeypatch)
 
@@ -159,9 +163,9 @@ def use_channel_doubles(monkeypatch, fetched: list[str] | None = None) -> None:
             stored for stored in db.rows.get("channels", []) if stored.metric_code in metric_codes
         ]
 
-    monkeypatch.setattr(run_export, "fetch_stored_channels", fetch)
+    monkeypatch.setattr(run_export_timeseries, "fetch_stored_channels", fetch)
     monkeypatch.setattr(
-        run_export,
+        run_export_timeseries,
         "point_reasons",
         lambda stored, fingerprints: np.full(stored.row_index.size, stored.reason, dtype=object),
     )

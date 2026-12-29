@@ -7,31 +7,25 @@ import re
 import tempfile
 import zipfile
 from collections.abc import Buffer, Iterable, Iterator, Sequence, Sized
-from decimal import Decimal
 from pathlib import Path
 from time import monotonic
 from typing import IO, Any, Literal, overload
 from typing import cast as type_cast
 
-import numpy as np
 from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func, or_, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased
 from sqlalchemy.orm.query import RowReturningQuery
 
-from app.auth import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
-from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import QUALITY_VALUES
 from app.db.database import ScientificReadUnavailable
 from app.kernel.roles import role_at_least
 from app.models.domain import (
-    CHANNEL_QUALITY_CODES,
     Acquisition,
     AssayResult,
     AuditLog,
     CurationAction,
-    MeasurementChannel,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -41,18 +35,20 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.acquisitions import source_cell_origin
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
-from app.services.channel_fetch import StoredChannel, fetch_stored_channels
-from app.services.channel_series import point_reasons
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
     FORMULA_TRIGGERS,
     SafeCsvWriter,
-    safe_cell,
 )
 from app.services.run_detail import run_detail_read
 from app.services.run_export_sources import Source, SourceSelection, resolve_sources
+from app.services.run_export_timeseries import (
+    SERIES_HEADER,
+    TIMESERIES_HEADER,
+    iter_timeseries_batches,
+    metric_versions,
+)
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
@@ -61,14 +57,14 @@ from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
 logger = logging.getLogger(__name__)
 
-BUNDLE_FORMAT_VERSION = 3
+BUNDLE_FORMAT_VERSION = 4
 BUNDLE_MAX_BYTES = 64 * 1024 * 1024
 BUNDLE_PREPARATION_SECONDS = 10
 
 # Dict order sets manifest keys and DEFAULT_COMPONENTS; _iter_members sets ZIP member order.
 COMPONENT_MEMBERS: dict[str, tuple[str, ...]] = {
     "metadata": ("run.json", "curation_actions.json"),
-    "timeseries": ("timeseries.csv",),
+    "timeseries": ("series.csv", "timeseries.csv"),
     "assays": ("assays.csv",),
     "events": ("events.csv",),
     "phases": ("phases.csv",),
@@ -89,20 +85,6 @@ AUDIT_SCOPE = (
     "this is not the workspace's whole history"
 )
 
-TIMESERIES_HEADER = (
-    "time_hours",
-    "variable_code",
-    "variable_display_name",
-    "unit",
-    "value",
-    "quality",
-    "acquisition_id",
-    "series_id",
-    "series_descriptor",
-    "observation_origin",
-    "ineligibility_reason",
-    "reading_notes",
-)
 ASSAYS_HEADER = (
     "sample_code",
     "sample_time_hours",
@@ -375,14 +357,7 @@ def _iter_members(
                 archive, buffer, "curation_actions.json", _curation_actions(db, run)
             )
         if "timeseries" in include:
-            with _open_text(archive, "timeseries.csv") as stream:
-                writer = SafeCsvWriter(stream)
-                writer.writerow(TIMESERIES_HEADER)
-                for prefix, origin, reason, notes in _timeseries_rows(db, actor, run):
-                    stream.write(prefix)
-                    writer.writerow((origin, reason, notes))
-                    yield from _drain(buffer)
-            yield from _drain(buffer)
+            yield from _write_timeseries(archive, buffer, db, actor, run)
         if "assays" in include:
             yield from _write_csv(
                 archive, buffer, "assays.csv", ASSAYS_HEADER, _assay_rows(db, run)
@@ -562,141 +537,27 @@ def _manifest(
             .count()
         )
     if "timeseries" in include:
-        manifest["metric_versions"] = _metric_versions(db, run)
+        manifest["metric_versions"] = metric_versions(db, run)
     return manifest
 
 
-def _channel_metrics(db: Session, run: Run) -> list[tuple[str, int | None]]:
-    return [
-        (code, version)
-        for code, version in db.query(
-            MeasurementType.code, MeasurementChannel.measurement_type_version
-        )
-        .select_from(MeasurementChannel)
-        .join(MeasurementType, MeasurementChannel.measurement_type_id == MeasurementType.id)
-        .filter(MeasurementChannel.run_id == run.id)
-        .distinct()
-        .order_by(MeasurementType.code, MeasurementChannel.measurement_type_version)
-    ]
-
-
-def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
-    return [
-        {"metric_code": code, "metric_version": version}
-        for code, version in sorted(
-            _channel_metrics(db, run), key=lambda row: (str(row[0]), str(row[1]))
-        )
-    ]
-
-
-type _SeriesRow = tuple[str, dict[str, str | int], str | None, str | None]
-
-
-def _csv_fields(*fields: object) -> str:
-    """Quote a fixed group of adjacent fields once, using the export dialect."""
-    stream = io.StringIO(newline="")
-    SafeCsvWriter(stream).writerow(fields)
-    return stream.getvalue().removesuffix("\r\n")
-
-
-def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[_SeriesRow]:
-    """Export full native series with source-cell origins and eligibility reasons.
-
-    Fetch channels one metric at a time to limit memory use.
-    """
-    catalog = scientific_catalog_fingerprint(db)
-    unit_fingerprints = unit_evidence_fingerprints(db)
-    workspace_id = active_workspace(actor).id
-    view = SeriesView(
-        frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
-    )
-    for code in dict.fromkeys(code for code, _ in _channel_metrics(db, run)):
-        channels = fetch_stored_channels(
-            db, workspace_id, run_ids=[run.id], metric_codes=[code], include_source_value=False
-        )
-        span = ph_span(code, run.ph_calibration_buffers)
-        yield from _metric_rows(channels, unit_fingerprints, catalog, view, span)
-
-
-def _metric_rows(
-    channels: list[StoredChannel],
-    unit_fingerprints: dict[str, str],
-    catalog: str,
-    view: SeriesView,
-    span: tuple[Decimal, Decimal] | None,
-) -> Iterator[_SeriesRow]:
-    """Yield one metric's points ordered by acquisition, time, data source, row and column."""
-    if not channels:
-        return
-    sizes = [stored.row_index.size for stored in channels]
-    owner = np.repeat(np.arange(len(channels), dtype=np.intp), sizes)
-    position = np.concatenate([np.arange(size, dtype=np.intp) for size in sizes])
-    acquisitions = sorted({stored.channel.acquisition_id for stored in channels})
-    sources = sorted({str(stored.channel.data_source_id) for stored in channels})
-    columns = sorted({stored.channel.column_name for stored in channels})
-    rank = np.array(
-        [
-            (
-                acquisitions.index(stored.channel.acquisition_id),
-                sources.index(str(stored.channel.data_source_id)),
-                columns.index(stored.channel.column_name),
-            )
-            for stored in channels
-        ],
-        dtype=np.intp,
-    )[owner]
-    order = np.lexsort(
-        (
-            rank[:, 2],
-            np.concatenate([stored.row_index for stored in channels]),
-            rank[:, 1],
-            np.concatenate([stored.time_hours for stored in channels]),
-            rank[:, 0],
-        )
-    )
-    reasons = [point_reasons(stored, unit_fingerprints) for stored in channels]
-    series = [_channel_columns(stored, catalog, view) for stored in channels]
-    for index, place in zip(owner[order].tolist(), position[order].tolist(), strict=True):
-        stored = channels[index]
-        channel = stored.channel
-        reason = reasons[index][place]
-        labels, identity = series[index]
-        value = float(stored.value[place]) if reason is None else None
-        note = (
-            outside_calibrated_span(value, span)
-            if span is not None and value is not None and not stored.unavailable[place]
-            else None
-        )
-        time = safe_cell(float(stored.time_hours[place]))
-        quality = safe_cell(CHANNEL_QUALITY_CODES[int(stored.quality[place])])
-        yield (
-            f"{time},{labels},{safe_cell(value)},{quality},{identity},",
-            source_cell_origin(
-                channel.data_source_id, int(stored.row_index[place]), channel.column_name
-            ),
-            reason,
-            f"[{note.model_dump_json()}]" if note is not None else None,
-        )
-
-
-def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> tuple[str, str]:
-    channel = stored.channel
-    descriptor = SeriesDescriptor(
-        acquisition=AcquisitionRead.model_validate(stored.acquisition),
-        metric_id=channel.measurement_type_id,
-        metric_version=channel.measurement_type_version,
-        unit_id=channel.unit_id,
-        unit_symbol=stored.unit,
-        method=stored.method,
-        basis=stored.basis,
-        catalog_fingerprint=catalog,
-        view=view,
-    )
-    display = channel.variable_display_name or stored.metric_name or stored.metric_code
-    return (
-        _csv_fields(stored.metric_code, display, stored.unit),
-        _csv_fields(channel.acquisition_id, descriptor.series_id(), descriptor.model_dump_json()),
-    )
+def _write_timeseries(
+    archive: zipfile.ZipFile,
+    buffer: _ChunkedBuffer,
+    db: Session,
+    actor: Principal,
+    run: Run,
+) -> Iterator[bytes]:
+    series_rows: list[tuple[Any, ...]] = []
+    # Write timeseries.csv before series.csv so channels stream one metric at a time without
+    # a second DB pass; every ZIP reader resolves members by name from the central directory.
+    with _open_text(archive, "timeseries.csv") as stream:
+        SafeCsvWriter(stream).writerow(TIMESERIES_HEADER)
+        for batch in iter_timeseries_batches(db, actor, run, series_rows):
+            stream.write(batch)
+            yield from _drain(buffer)
+    yield from _drain(buffer)
+    yield from _write_csv(archive, buffer, "series.csv", SERIES_HEADER, series_rows)
 
 
 type _KeysetColumn = ColumnElement[object] | InstrumentedAttribute[object]

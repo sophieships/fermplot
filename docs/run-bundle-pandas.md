@@ -19,6 +19,7 @@ The file name is the run name and the start of the run ID, for example
 | `manifest.json` | The format version, the data revision, the selection, the source digests and the reason for each missing part |
 | `run.json` | The run detail: name, origin time, organism, strain and metadata |
 | `curation_actions.json` | The curation actions that touched the run |
+| `series.csv` | One row for each series segment, with display name, source column and descriptor |
 | `timeseries.csv` | One row for each reading, after curation |
 | `assays.csv` | One row for each assay result |
 | `events.csv` | The run events |
@@ -26,18 +27,26 @@ The file name is the run name and the start of the run ID, for example
 | `sources/<file name>` | The uploaded files, byte for byte |
 | `audit.jsonl` | The audit rows that name the run, for a workspace admin only |
 
-A `timeseries.csv` row has these columns:
+A `series.csv` row holds the constants for one series segment:
 
-- `time_hours`: hours from the run origin;
+- `series_key`: short join key (`s1`, `s2`, ...) referenced by `timeseries.csv`;
 - `variable_code` and `variable_display_name`: the metric;
-- `unit`: the unit symbol of the value;
+- `unit`: the unit symbol of the series;
+- `acquisition_id`, `series_id` and `series_descriptor`: the plot series identity and JSON
+  descriptor;
+- `data_source_id` and `column_name`: the uploaded source and column header.
+
+A `timeseries.csv` row holds one reading:
+
+- `series_key`: joins the reading to `series.csv`;
+- `variable_code` and `unit`: the metric code and unit symbol;
+- `time_hours`: hours from the run origin;
 - `value`: the value in that unit;
 - `quality`: `good`, `suspect` or `bad`;
-- `observation_origin`: JSON that names the source, the source row and the column;
+- `source_row_index`: zero-based row index in the source file (`source_cell` origin);
 - `ineligibility_reason`: why fermPlot withholds the value, or empty;
 - `reading_notes`: JSON advisory notes on an eligible reading, for example a pH reading
-  outside the calibrated span, or empty;
-- `acquisition_id`, `series_id` and `series_descriptor`: the plot series of the reading.
+  outside the calibrated span, or empty.
 
 A blank `value` has an `ineligibility_reason`. For example, an `OD 600` column with no
 unit in its header gives a blank `unit` and the reason `reported_unit_missing`. A `nan`
@@ -61,7 +70,7 @@ import pandas as pd
 bundle_path = "fed-batch-7-1a2b3c4d.zip"
 bundle = zipfile.ZipFile(bundle_path)
 manifest = json.loads(bundle.read("manifest.json"))
-if manifest["bundle_format_version"] != 3:
+if manifest["bundle_format_version"] != 4:
     raise ValueError(f"unknown bundle format {manifest['bundle_format_version']}")
 ```
 
@@ -97,17 +106,17 @@ a delimited file. A source read any other way has `null` for both.
 
 ## Build one frame for each channel
 
-A channel is one column of one source file. The `observation_origin` of each row names
-the source and the column.
+A channel is one column of one source file. Join `timeseries.csv` to `series.csv` on
+`series_key` to attach each reading's `data_source_id` and `column_name`.
 
 ```python
-points = pd.read_csv(bundle.open("timeseries.csv"))
-origin = pd.DataFrame(
-    points["observation_origin"].map(json.loads).tolist(),
-    index=points.index,
-    columns=["data_source_id", "row_index", "column_name"],
+series = pd.read_csv(bundle.open("series.csv"), dtype=str, keep_default_na=False)
+points = pd.read_csv(bundle.open("timeseries.csv")).merge(
+    series[["series_key", "data_source_id", "column_name"]],
+    on="series_key",
+    how="left",
+    validate="many_to_one",
 )
-points = points.join(origin)
 
 frames = {}
 for (source_id, column), channel in points.groupby(
