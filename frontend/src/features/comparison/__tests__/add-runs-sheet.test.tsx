@@ -1,36 +1,18 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { jsonResponse } from '@/__tests__/json-response';
-import { createTestQueryClient } from '@/__tests__/query-client';
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { list: vi.fn(), facets: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({
-      experimentsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
-);
-
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { TestAuthProvider } from '@/__tests__/test-app';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import type { RunListItem } from '@/lib/api/endpoints/runs';
 import type { components } from '@/lib/api/generated/openapi';
 import { AddRunsSheet } from '../components/add-runs-sheet';
 import type { CohortRun } from '../components/cohort-strip';
 
+const RUNS = '/api/runs';
+const EXPERIMENTS = '/api/experiments';
+const TREATMENTS = '/api/experiments/{experiment_id}/treatments';
 const CAP = 3;
 
 const SCALE_UP = 'experiment-scale-up';
@@ -56,7 +38,6 @@ function run(index: number, experimentId: string | null = SCALE_UP): RunListItem
 }
 
 const LIBRARY = [run(1), run(2), run(3, DOE), run(4, DOE)];
-const fetchTreatments = vi.fn<typeof fetch>();
 const methanol: components['schemas']['TreatmentFactorValue'] = {
   factor_id: 'methanol-factor',
   factor_version_id: 'methanol-version',
@@ -73,8 +54,18 @@ function treatmentPage(
   offset = 0,
   total = treatments.length
 ) {
-  return jsonResponse({ treatments, offset, total, limit: 1 });
+  return { treatments, offset, total, limit: 1 };
 }
+
+const runPage = (runs: RunListItem[], total = runs.length, offset = 0) => ({
+  runs,
+  total,
+  limit: 50,
+  offset,
+});
+
+/** The filters of the last run list asked for. */
+const lastQuery = () => Object.fromEntries(api.lastRequest('get', RUNS).query);
 
 function cohortOf(count: number): CohortRun[] {
   return LIBRARY.slice(0, count).map((entry, index) => ({
@@ -88,34 +79,20 @@ function cohortOf(count: number): CohortRun[] {
 }
 
 function renderSheet(cohort: CohortRun[], onApply = vi.fn()) {
-  const client = createTestQueryClient();
   render(
-    <QueryClientProvider client={client}>
-      <TestAuthProvider>
-        <AddRunsSheet
-          open={true}
-          onOpenChange={vi.fn()}
-          cohort={cohort}
-          cap={CAP}
-          onApply={onApply}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
+    <AddRunsSheet open={true} onOpenChange={vi.fn()} cohort={cohort} cap={CAP} onApply={onApply} />,
+    { wrapper: testQueryWrapper() }
   );
   return onApply;
 }
 
+let api: ApiFetchStub;
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.stubGlobal('fetch', fetchTreatments);
-  fetchTreatments.mockImplementation(async () => treatmentPage([]));
-  vi.mocked(runsAPI.list).mockResolvedValue({
-    runs: LIBRARY,
-    total: LIBRARY.length,
-    limit: 50,
-    offset: 0,
-  });
-  vi.mocked(runsAPI.facets).mockResolvedValue({
+  api = stubApiFetch();
+  api.on('get', TREATMENTS, treatmentPage([]));
+  api.on('get', RUNS, runPage(LIBRARY));
+  api.on('get', '/api/runs/facets', {
     total: LIBRARY.length,
     facets: {
       ...emptyRunFacets,
@@ -123,7 +100,7 @@ beforeEach(() => {
       site: { buckets: [{ value: 'Singapore MSAT', count: 4 }], missing_count: 0 },
     },
   });
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
+  api.on('get', EXPERIMENTS, {
     experiments: [
       experimentFixture({ id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 }),
       experimentFixture({ id: DOE, name: 'Feed DOE 08', run_count: 2 }),
@@ -135,9 +112,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+async function openSheet(cohortSize: number) {
+  const onApply = renderSheet(cohortOf(cohortSize));
+  await rows();
+  return onApply;
+}
 
 async function rows() {
   return await screen.findAllByTestId('run-result-row');
@@ -149,10 +131,9 @@ function checkboxFor(name: string) {
 
 describe('factor values', () => {
   it('shows numeric values with units and categorical values for runs across treatment pages', async () => {
-    fetchTreatments.mockImplementation(async (input) => {
-      const url = new URL(String(input));
-      if (!url.pathname.endsWith(`/${SCALE_UP}/treatments`)) return treatmentPage([]);
-      const offset = Number(url.searchParams.get('offset'));
+    api.on('get', TREATMENTS, ({ pathParams, query }) => {
+      if (pathParams.experiment_id !== SCALE_UP) return treatmentPage([]);
+      const offset = Number(query.get('offset'));
       return treatmentPage(
         [
           {
@@ -189,13 +170,10 @@ describe('factor values', () => {
 
   it('shows no factor values for a run outside an experiment', async () => {
     const ungrouped = run(2, null);
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [LIBRARY[0], ungrouped],
-      total: 2,
-      limit: 50,
-      offset: 0,
-    });
-    fetchTreatments.mockImplementation(async () =>
+    api.on('get', RUNS, runPage([LIBRARY[0], ungrouped]));
+    api.on(
+      'get',
+      TREATMENTS,
       treatmentPage([
         {
           id: 'treatment-0',
@@ -217,8 +195,7 @@ describe('factor values', () => {
 
 describe('the cohort cap', () => {
   it('says nothing about a cap below it', async () => {
-    renderSheet(cohortOf(2));
-    await rows();
+    await openSheet(2);
 
     expect(screen.queryByTestId('cohort-cap-line')).not.toBeInTheDocument();
   });
@@ -258,8 +235,7 @@ describe('the cohort cap', () => {
 
   it('unticks a run that is in the draft while the cap is reached', async () => {
     const user = userEvent.setup();
-    renderSheet(cohortOf(CAP));
-    await rows();
+    await openSheet(CAP);
 
     await user.click(checkboxFor('run_1003'));
 
@@ -271,8 +247,7 @@ describe('the cohort cap', () => {
 describe('selecting a whole set of results', () => {
   it('adds the results up to the cap and says how many were left out', async () => {
     const user = userEvent.setup();
-    const onApply = renderSheet(cohortOf(0));
-    await rows();
+    const onApply = await openSheet(0);
 
     await user.click(screen.getByTestId('select-all-runs'));
 
@@ -285,14 +260,8 @@ describe('selecting a whole set of results', () => {
 
   it('says nothing about runs left out when every result fits', async () => {
     const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: LIBRARY.slice(0, 2),
-      total: 2,
-      limit: 50,
-      offset: 0,
-    });
-    renderSheet(cohortOf(0));
-    await rows();
+    api.on('get', RUNS, runPage(LIBRARY.slice(0, 2)));
+    await openSheet(0);
 
     await user.click(screen.getByTestId('select-all-runs'));
 
@@ -302,8 +271,7 @@ describe('selecting a whole set of results', () => {
 
   it('drops the left-out note once the search changes', async () => {
     const user = userEvent.setup();
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
 
     await user.click(screen.getByTestId('select-all-runs'));
     expect(screen.getByTestId('select-all-left-out')).toBeInTheDocument();
@@ -316,8 +284,7 @@ describe('selecting a whole set of results', () => {
   });
 
   it('offers no bulk select once the draft is full', async () => {
-    renderSheet(cohortOf(CAP));
-    await rows();
+    await openSheet(CAP);
 
     expect(screen.queryByTestId('select-all-runs')).not.toBeInTheDocument();
   });
@@ -325,8 +292,7 @@ describe('selecting a whole set of results', () => {
 
 describe('the experiment filter', () => {
   it('groups the results under their experiment names', async () => {
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
 
     await waitFor(() =>
       expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
@@ -338,14 +304,13 @@ describe('the experiment filter', () => {
 
   it('asks the server for one experiment and names it on the filter', async () => {
     const user = userEvent.setup();
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
 
     await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
     await user.click(await screen.findByRole('option', { name: 'Feed DOE 08' }));
 
     await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({
+      expect(lastQuery()).toMatchObject({
         experiment_id: DOE,
       })
     );
@@ -356,7 +321,7 @@ describe('the experiment filter', () => {
 
   it('offers only experiments that have runs', async () => {
     const user = userEvent.setup();
-    vi.mocked(experimentsAPI.list).mockResolvedValue({
+    api.on('get', EXPERIMENTS, {
       experiments: [
         experimentFixture({ id: SCALE_UP, name: 'Scale-up SCL01', run_count: 2 }),
         experimentFixture({ id: DOE, name: 'Feed DOE 08', run_count: 0 }),
@@ -365,8 +330,7 @@ describe('the experiment filter', () => {
       limit: 200,
       offset: 0,
     });
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
 
     await user.click(await screen.findByRole('combobox', { name: 'Experiment' }));
 
@@ -375,14 +339,12 @@ describe('the experiment filter', () => {
   });
 
   it('names a run experiment the experiments list did not return', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [{ ...run(1, 'experiment-2019'), experiment_name: 'Archive 2019' }, run(2)],
-      total: 2,
-      limit: 50,
-      offset: 0,
-    });
-    renderSheet(cohortOf(0));
-    await rows();
+    api.on(
+      'get',
+      RUNS,
+      runPage([{ ...run(1, 'experiment-2019'), experiment_name: 'Archive 2019' }, run(2)])
+    );
+    await openSheet(0);
 
     await waitFor(() =>
       expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
@@ -393,14 +355,8 @@ describe('the experiment filter', () => {
   });
 
   it('groups runs without an experiment last', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [run(1, null), run(2), run(3, null)],
-      total: 3,
-      limit: 50,
-      offset: 0,
-    });
-    renderSheet(cohortOf(0));
-    await rows();
+    api.on('get', RUNS, runPage([run(1, null), run(2), run(3, null)]));
+    await openSheet(0);
 
     await waitFor(() =>
       expect(screen.getAllByTestId('experiment-group').map((group) => group.textContent)).toEqual([
@@ -416,10 +372,8 @@ describe('paging through the results', () => {
   const RUN_51 = { ...run(51), name: 'run_51' };
 
   beforeEach(() => {
-    vi.mocked(runsAPI.list).mockImplementation(async (params) =>
-      (params?.offset ?? 0) === 50
-        ? { runs: [RUN_51], total: 51, limit: 50, offset: 50 }
-        : { runs: PAGE_ONE, total: 51, limit: 50, offset: 0 }
+    api.on('get', RUNS, ({ query }) =>
+      query.get('offset') === '50' ? runPage([RUN_51], 51, 50) : runPage(PAGE_ONE, 51, 0)
     );
   });
 
@@ -433,15 +387,14 @@ describe('paging through the results', () => {
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: 'run_51' })).toBeInTheDocument()
     );
-    expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({ limit: 50, offset: 50 });
+    expect(lastQuery()).toMatchObject({ limit: '50', offset: '50' });
     expect(await rows()).toHaveLength(1);
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
   });
 
   it('keeps a run ticked on the first page after Next and Previous', async () => {
     const user = userEvent.setup();
-    const onApply = renderSheet(cohortOf(0));
-    await rows();
+    const onApply = await openSheet(0);
 
     await user.click(checkboxFor('run_1001'));
     await user.click(screen.getByRole('button', { name: /Next/ }));
@@ -455,8 +408,7 @@ describe('paging through the results', () => {
 
   it('selects only the runs on the page it shows', async () => {
     const user = userEvent.setup();
-    const onApply = renderSheet(cohortOf(0));
-    await rows();
+    const onApply = await openSheet(0);
 
     await user.click(screen.getByRole('button', { name: 'Select page' }));
 
@@ -466,24 +418,22 @@ describe('paging through the results', () => {
   });
 
   it('starts a search on its first page even when Next is pressed before it settles', async () => {
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
 
     fireEvent.change(screen.getByTestId('add-runs-search'), { target: { value: 'run' } });
     fireEvent.click(screen.getByRole('button', { name: /Next/ }));
 
     await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({
+      expect(lastQuery()).toMatchObject({
         search: 'run',
-        offset: 0,
+        offset: '0',
       })
     );
   });
 
   it('starts a changed filter on its first page', async () => {
     const user = userEvent.setup();
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
     await user.click(screen.getByRole('button', { name: /Next/ }));
     await screen.findByRole('checkbox', { name: 'run_51' });
 
@@ -491,9 +441,9 @@ describe('paging through the results', () => {
     await user.click(await screen.findByRole('option', { name: 'Feed DOE 08' }));
 
     await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.at(-1)?.[0]).toMatchObject({
+      expect(lastQuery()).toMatchObject({
         experiment_id: DOE,
-        offset: 0,
+        offset: '0',
       })
     );
   });
@@ -501,10 +451,9 @@ describe('paging through the results', () => {
 
 describe('the run library behind the sheet', () => {
   it('debounces the search rather than asking on every keystroke', async () => {
-    renderSheet(cohortOf(1));
-    await rows();
+    await openSheet(1);
     vi.useFakeTimers();
-    const before = vi.mocked(runsAPI.list).mock.calls.length;
+    const before = api.requestsTo('get', RUNS).length;
 
     const search = screen.getByTestId('add-runs-search');
     for (const typed of ['c', 'cl', 'cle', 'clea', 'clean']) {
@@ -513,35 +462,27 @@ describe('the run library behind the sheet', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(299);
     });
-    expect(runsAPI.list).toHaveBeenCalledTimes(before);
+    expect(api.requestsTo('get', RUNS)).toHaveLength(before);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
-    expect(runsAPI.list).toHaveBeenCalledTimes(before + 1);
-    expect(runsAPI.list).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: 'clean' }),
-      expect.anything()
-    );
+    expect(api.requestsTo('get', RUNS)).toHaveLength(before + 1);
+    expect(lastQuery()).toMatchObject({ search: 'clean' });
   });
 
   it('says so when the library cannot be read, rather than showing an empty list', async () => {
-    vi.mocked(runsAPI.list).mockRejectedValue(new Error('Network error'));
+    api.on('get', RUNS, refusal(503, 'Network error'));
     renderSheet(cohortOf(1));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Network error');
-    const before = vi.mocked(runsAPI.list).mock.calls.length;
+    const before = api.requestsTo('get', RUNS).length;
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(api.requestsTo('get', RUNS).length).toBeGreaterThan(before));
   });
 
   it('says the search matched nothing, rather than drawing nothing', async () => {
-    vi.mocked(runsAPI.list).mockResolvedValue({
-      runs: [],
-      total: 0,
-      limit: 50,
-      offset: 0,
-    });
+    api.on('get', RUNS, runPage([]));
     renderSheet(cohortOf(1));
 
     expect(await screen.findByText('No run matches these filters.')).toBeInTheDocument();
@@ -549,8 +490,7 @@ describe('the run library behind the sheet', () => {
 
   it('names the status filter in words rather than its stored value', async () => {
     const user = userEvent.setup();
-    renderSheet(cohortOf(0));
-    await rows();
+    await openSheet(0);
 
     await user.click(screen.getByRole('combobox', { name: 'Status' }));
     await user.click(await screen.findByRole('option', { name: 'Completed' }));
@@ -560,7 +500,7 @@ describe('the run library behind the sheet', () => {
 
   it('lists two runs of one name as two rows and adds the one ticked', async () => {
     const twins = [1, 2].map((index) => ({ ...run(index), name: 'Tamminen2022_pH4_pair' }));
-    vi.mocked(runsAPI.list).mockResolvedValue({ runs: twins, total: 2, limit: 50, offset: 0 });
+    api.on('get', RUNS, runPage(twins));
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const user = userEvent.setup();
     const onApply = renderSheet(cohortOf(0));

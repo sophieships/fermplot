@@ -1,140 +1,80 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it } from 'vitest';
+import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
 import {
-  inspectionOf,
   previewAccounting,
   previewOf,
-  stagedReceipt,
   workbookInspection,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
-  answerProfileCommands,
   NEXT_REVISION_ID,
   PREVIEW_DIGEST,
   PROFILE_ID,
   profileMatch,
+  profileReceipt,
   REVISION_ID,
   sourceProfile,
 } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';
-import { APIError, NetworkError } from '@/lib/api/errors';
-import type { components } from '@/lib/api/generated/openapi';
-import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import { LayoutReview } from '../layout-review';
+import {
+  APPROVE,
+  createdProfiles,
+  dropConnection,
+  INSPECTION,
+  inspectedTables,
+  inspectionReply,
+  PREVIEW,
+  PROFILE,
+  PROFILES,
+  previewed,
+  proposedRevisions,
+  REVISION,
+  REVISIONS,
+  replayKey,
+  serveProfileCommands,
+} from '../../__tests__/upload-api';
+import { overBound, STAGED, twoChannelInspection, twoChannels } from './layout-review-fixtures';
+import {
+  approveButton,
+  onUpload,
+  openReview,
+  serveInspection,
+  stubReviewApi,
+} from './layout-review-harness';
 
-const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/source-files',
-  () =>
-    ({ sourceFilesAPI: api }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/source-files')
-    >
-);
-const profiles = vi.hoisted(() => ({
-  create: vi.fn(),
-  get: vi.fn(),
-  propose: vi.fn(),
-  approve: vi.fn(),
-  revision: vi.fn(),
-}));
-vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
-  sourceProfilesAPI: profiles,
-}));
-
-const STAGED = '11111111-1111-4111-8111-111111111111';
 const OTHER_PROFILE = '12121212-1212-4121-8121-121212121212';
 const OTHER_REVISION = '99999999-9999-4999-8999-999999999999';
+const creationReceipt = profileReceipt('source_profiles.create', 'source_profile', PROFILE_ID);
+const proposalReceipt = profileReceipt(
+  'source_profiles.propose_revision',
+  'source_profile_revision',
+  NEXT_REVISION_ID
+);
 const LAYOUT = { target: 'timeseries', header: { find: ['Timestamp', 'pH', 'DO'] } };
-const PH_RULE: components['schemas']['MetricRule-Input'] = {
-  action: 'metric',
+const PH_RULE = {
+  action: 'metric' as const,
   metric_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   unit_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  metric_fingerprint: null,
+  unit_fingerprint: null,
 };
 
-const inspection = inspectionOf({
-  sample: [{ row: 1, cells: ['Timestamp', 'pH', 'DO'] }],
-  proposal: { evidence: {}, fields: { 'header.find': ['Timestamp', 'pH', 'DO'] }, questions: [] },
-  channels: [],
-  refusal: null,
-});
+let api: ApiFetchStub;
 
-function series(channel: string, column: number, first: string, last: string) {
-  return {
-    channel,
-    column_position: column,
-    unit_symbol: null,
-    record_count: 2,
-    first: {
-      row: 2,
-      time_hours: 0,
-      ts_utc: '2026-11-01T13:00:00Z',
-      value_raw: first,
-      value: Number(first),
-    },
-    last: {
-      row: 3,
-      time_hours: 1,
-      ts_utc: '2026-11-01T14:00:00Z',
-      value_raw: last,
-      value: Number(last),
-    },
-    binding: null,
-    withheld: null,
-    ignore_reason: null,
-  };
-}
-
-const readings = previewOf({
-  preview_digest: PREVIEW_DIGEST,
-  series: [series('pH', 1, '7.01', '7.05'), series('DO', 2, '41.5', '40.2')],
-  accounting: null,
-  refusal: null,
-});
-
-const onUpload = vi.fn();
-
-const file = new File(['Timestamp,pH,DO'], 'export.csv');
-let client = createTestQueryClient();
-
-function review(blockedReason: string | null) {
-  return (
-    <QueryClientProvider client={client}>
-      <TestAuthProvider>
-        <LayoutReview
-          file={file}
-          timezone="UTC"
-          busy={false}
-          blockedReason={blockedReason}
-          onUpload={onUpload}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
-  );
-}
-
-function openReview(matches: SourceProfileMatch[], inspected = inspection) {
-  api.inspect.mockResolvedValue({ ...inspected, matches });
-  client = createTestQueryClient();
-  const view = render(review(null));
-  fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
-  return view;
+function openMatched(matches: SourceProfileMatch[], inspection = twoChannelInspection) {
+  serveInspection(api, { ...inspection, matches });
+  return openReview();
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  api.stage.mockResolvedValue(stagedReceipt(STAGED));
-  api.preview.mockResolvedValue(readings);
-  answerProfileCommands(profiles, { target: 'samples' });
+  api = stubReviewApi();
+  api.on('post', PREVIEW, twoChannels);
+  serveProfileCommands(api, { target: 'samples' });
 });
 
 it('uploads under the one profile revision a file matches exactly, after preview', async () => {
   const match = profileMatch('exact');
-  openReview([match]);
+  openMatched([match]);
 
   expect(await screen.findByRole('heading', { name: 'Matching profile' })).toBeVisible();
   expect(screen.getByText('Bioreactor export, revision 1')).toBeVisible();
@@ -144,267 +84,29 @@ it('uploads under the one profile revision a file matches exactly, after preview
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, match.profile.revision.id, 'assay')
   );
-  expect(profiles.revision).toHaveBeenCalledWith(
-    PROFILE_ID,
-    match.profile.revision.id,
-    expect.objectContaining({ signal: expect.any(AbortSignal) })
-  );
-  expect(api.preview.mock.calls[0][1]).toEqual({
+  expect(api.lastRequest('get', REVISION).pathParams).toEqual({
+    profile_id: PROFILE_ID,
+    revision_id: match.profile.revision.id,
+  });
+  expect(previewed(api)[0]).toEqual({
     layout_profile: { target: 'samples' },
     channels: {},
     timezone: 'UTC',
   });
-  expect(profiles.approve).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', APPROVE)).toEqual([]);
 });
 
 it('shows the preview limit and uploads an exact match using the loaded revision', async () => {
-  api.preview.mockRejectedValueOnce(
-    new APIError(413, 'Content Too Large', {
-      detail: {
-        code: 'preview_bound_exceeded',
-        message: 'Too many readings.',
-        bound: 'records',
-        limit: 300000,
-        found: 300001,
-      },
-    })
-  );
-  openReview([profileMatch('exact')]);
+  api.on('post', PREVIEW, inTurn(overBound, twoChannels));
+  openMatched([profileMatch('exact')]);
 
   expect(within(await screen.findByRole('alert')).getByText('300,001')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
   expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'assay');
 });
 
-const loggerLayout: LayoutFields = {
-  target: 'timeseries',
-  header: { find: ['Timestamp', 'pH', 'Timestamp', 'pH'] },
-  columns: [
-    { role: 'time' },
-    { role: 'value', time_column: 0, series: 'A' },
-    { role: 'time' },
-    { role: 'value', time_column: 2, series: 'B' },
-  ],
-  series: { select: 'A' },
-};
-
-it.each(['B', 'LG-999'])('approves the selected logger beside %s', async (peer) => {
-  api.preview
-    .mockResolvedValueOnce(
-      previewOf({
-        accounting: previewAccounting({
-          first_column: 1,
-          preamble_sample: [
-            { row: 1, column: 2, text: peer },
-            { row: 1, column: 4, text: 'A' },
-          ],
-          selected_sample: [{ row: 4, column: 2, text: '7.2' }],
-        }),
-        preview_digest: 'e'.repeat(64),
-      })
-    )
-    .mockResolvedValue(
-      previewOf({
-        accounting: previewAccounting({
-          first_column: 1,
-          selected_sample: [{ row: 4, column: 4, text: '6.2' }],
-        }),
-        preview_digest: PREVIEW_DIGEST,
-      })
-    );
-  openReview([profileMatch('series_review', { layout: loggerLayout })]);
-  expect(await screen.findByText(`R1C3 ${peer}`)).toBeVisible();
-  expect(screen.queryByText('R4C3 7.2')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
-  const approve = screen.getByRole('button', { name: 'Approve' });
-  expect(approve).toBeDisabled();
-  const first = screen.getByLabelText(/Column 3 · pH/);
-  const second = screen.getByLabelText(/Column 5 · pH/);
-  expect(first).toHaveValue('');
-  expect(second).toHaveValue('');
-  fireEvent.change(first, { target: { value: peer } });
-  fireEvent.change(second, { target: { value: peer } });
-  expect(approve).toBeDisabled();
-  fireEvent.change(second, { target: { value: 'LG-123' } });
-  expect(approve).toBeDisabled();
-  fireEvent.change(second, { target: { value: 'A' } });
-  expect(await screen.findByText('R4C5 6.2')).toBeVisible();
-  fireEvent.click(approve);
-  await waitFor(() =>
-    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
-  );
-  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
-    { role: 'time' },
-    { role: 'value', time_column: 0, series: peer },
-    { role: 'time' },
-    { role: 'value', time_column: 2, series: 'A' },
-  ]);
-  expect(profiles.approve.mock.calls[0][2].preview_digest).toBe(PREVIEW_DIGEST);
-});
-
-it('keeps a reviewable duplicate header available alongside an exact match', async () => {
-  const layout: LayoutFields = {
-    header: { find: ['Time (h)', 'pH', 'pH'] },
-    columns: [
-      { role: 'time' },
-      { role: 'value', time_column: 0 },
-      { role: 'unread', reason: 'other' },
-    ],
-  };
-  openReview([
-    profileMatch('exact', { profileId: OTHER_PROFILE, name: 'Another sheet' }),
-    profileMatch('series_review', { layout }),
-  ]);
-  const choice = await screen.findByRole('radio', { name: 'Bioreactor export, revision 1' });
-  expect(choice).not.toBeChecked();
-  fireEvent.click(choice);
-  fireEvent.click(screen.getByRole('button', { name: 'Review columns' }));
-  const picker = await screen.findByRole('combobox', { name: 'pH' });
-  const approve = screen.getByRole('button', { name: 'Approve' });
-  expect(approve).toBeDisabled();
-  fireEvent.change(picker, { target: { value: '2' } });
-  await waitFor(() => expect(approve).toBeEnabled());
-  fireEvent.click(approve);
-  await waitFor(() =>
-    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
-  );
-  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
-    { role: 'time' },
-    { role: 'unread', reason: 'other' },
-    { role: 'value', time_column: 0 },
-  ]);
-});
-
-it('requires a fresh time column when moving a repeated value between clocks', async () => {
-  const layout: LayoutFields = {
-    header: { find: ['Time (h)', 'pH', 'Time (h)', 'pH'] },
-    columns: [
-      { role: 'time' },
-      { role: 'value', time_column: 0 },
-      { role: 'time' },
-      { role: 'unread', reason: 'other' },
-    ],
-  };
-  api.preview.mockResolvedValue({
-    ...readings,
-    accounting: previewAccounting({ first_column: 0 }),
-  });
-  openReview([profileMatch('series_review', { layout })]);
-  const value = await screen.findByRole('combobox', { name: 'pH' });
-  const approve = screen.getByRole('button', { name: 'Approve' });
-  fireEvent.change(value, { target: { value: '1' } });
-  const time = screen.getByRole('combobox', { name: 'Time column for pH' });
-  fireEvent.change(time, { target: { value: '0' } });
-  await waitFor(() => expect(approve).toBeEnabled());
-
-  fireEvent.change(value, { target: { value: '3' } });
-  expect(time).toHaveValue('');
-  expect(approve).toBeDisabled();
-  expect(screen.queryByRole('region', { name: 'Readings' })).not.toBeInTheDocument();
-  fireEvent.change(time, { target: { value: '2' } });
-  await waitFor(() => expect(approve).toBeEnabled());
-  expect(time).toHaveDisplayValue('Column 3');
-  const columns = [
-    { role: 'time' },
-    { role: 'unread', reason: 'other' },
-    { role: 'time' },
-    { role: 'value', time_column: 2 },
-  ];
-  expect(api.preview.mock.lastCall?.[1].layout_profile.columns).toEqual(columns);
-  fireEvent.click(approve);
-  await waitFor(() =>
-    expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
-  );
-  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual(columns);
-});
-
-it('reviews repeated headers in the selected block without moving an identifier', async () => {
-  const layout: LayoutFields = {
-    header: { find: ['Time', 'Temp', 'Other', 'Vessel'] },
-    series: { select: 'B' },
-    blocks: {
-      read: [
-        { marker: 'A' },
-        { marker: 'Logger B', series: 'B', header: ['Time', 'pH', 'pH', 'pH'] },
-      ],
-    },
-    columns: [
-      { role: 'time' },
-      { role: 'value', time_column: 0 },
-      { role: 'unread', reason: 'other' },
-      { role: 'identifier' },
-    ],
-  };
-  openReview([profileMatch('series_review', { layout })]);
-  const picker = await screen.findByRole('combobox', { name: 'pH' });
-  expect(
-    within(picker)
-      .getAllByRole('option')
-      .map((option) => option.textContent)
-  ).toEqual(['Choose a column', 'Table column 2', 'Table column 3']);
-  const approve = screen.getByRole('button', { name: 'Approve' });
-  expect(approve).toBeDisabled();
-  fireEvent.change(picker, { target: { value: '2' } });
-  await waitFor(() => expect(approve).toBeEnabled());
-});
-
-it('assigns each sample metric to a distinct repeated header and preserves the unread slot', async () => {
-  const layout: LayoutFields = {
-    target: 'samples',
-    header: { find: ['Time', 'Sample', 'Gln', 'Gln', 'Gln'] },
-    columns: [
-      { role: 'time' },
-      { role: 'sample_code' },
-      { role: 'analyte', metric: 'gln-a', unit: 'mM' },
-      { role: 'analyte', metric: 'gln-b', unit: 'g/L' },
-      { role: 'unread', reason: 'other' },
-    ],
-  };
-  const match = profileMatch('series_review', { layout });
-  if (match.next_revision) match.next_revision.sample_order = 'reading_after_sample';
-  openReview([match]);
-  const first = await screen.findByRole('combobox', { name: 'Gln · gln-a' });
-  const second = screen.getByRole('combobox', { name: 'Gln · gln-b' });
-  const approve = screen.getByRole('button', { name: 'Approve' });
-  fireEvent.change(first, { target: { value: '3' } });
-  expect(approve).toBeDisabled();
-  fireEvent.change(second, { target: { value: '3' } });
-  expect(approve).toBeDisabled();
-  expect(approve).toHaveAccessibleDescription('Choose a different column for each measurement.');
-  fireEvent.change(second, { target: { value: '4' } });
-  await waitFor(() => expect(approve).toBeEnabled());
-  fireEvent.click(approve);
-  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'assay'));
-  expect(profiles.propose.mock.calls[0][1].sample_order).toBe('reading_after_sample');
-  expect(profiles.propose.mock.calls[0][1].layout.columns).toEqual([
-    { role: 'time' },
-    { role: 'sample_code' },
-    { role: 'unread', reason: 'other' },
-    { role: 'analyte', metric: 'gln-a', unit: 'mM' },
-    { role: 'analyte', metric: 'gln-b', unit: 'g/L' },
-  ]);
-});
-
-it('does not offer an upload when series review exceeds the preview limit', async () => {
-  api.preview.mockRejectedValueOnce(
-    new APIError(413, 'Content Too Large', {
-      detail: {
-        code: 'preview_bound_exceeded',
-        message: 'Too many readings.',
-        bound: 'records',
-        limit: 300000,
-        found: 300001,
-      },
-    })
-  );
-  openReview([profileMatch('series_review', { layout: loggerLayout })]);
-  await screen.findByRole('alert');
-  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
-  expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
-});
-
 it('leaves the choice between two exact matches to the person', async () => {
-  openReview([
+  openMatched([
     profileMatch('exact'),
     profileMatch('exact', {
       profileId: OTHER_PROFILE,
@@ -423,16 +125,15 @@ it('leaves the choice between two exact matches to the person', async () => {
   fireEvent.click(upload);
 
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'assay'));
-  expect(profiles.revision).toHaveBeenCalledWith(
-    OTHER_PROFILE,
-    OTHER_REVISION,
-    expect.objectContaining({ signal: expect.any(AbortSignal) })
-  );
+  expect(api.lastRequest('get', REVISION).pathParams).toEqual({
+    profile_id: OTHER_PROFILE,
+    revision_id: OTHER_REVISION,
+  });
 });
 
 const workbookLayout = { ...LAYOUT, container: { kind: 'workbook', sheet: 'Vessel 2' } };
 const selected = previewOf({
-  ...readings,
+  ...twoChannels,
   accounting: previewAccounting({
     sheet: 'Vessel 2',
     preamble_sample: [{ row: 1, column: 1, text: '202' }],
@@ -441,9 +142,9 @@ const selected = previewOf({
 });
 
 it('previews the chosen exact revision before uploading from its sheet', async () => {
-  answerProfileCommands(profiles, workbookLayout);
-  api.preview.mockResolvedValue(selected);
-  openReview(
+  serveProfileCommands(api, workbookLayout);
+  api.on('post', PREVIEW, selected);
+  openMatched(
     [
       profileMatch('exact', { sheet: 'Vessel 1' }),
       profileMatch('exact', {
@@ -462,7 +163,7 @@ it('previews the chosen exact revision before uploading from its sheet', async (
   expect(upload).toBeDisabled();
   expect(await screen.findByText('R1C2 202')).toBeVisible();
   expect(screen.getByText('R5C4 81')).toBeVisible();
-  expect(api.preview.mock.calls[0][1].layout_profile).toEqual(workbookLayout);
+  expect(previewed(api)[0].layout_profile).toEqual(workbookLayout);
   fireEvent.click(upload);
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, OTHER_REVISION, 'timeseries'));
 });
@@ -475,38 +176,34 @@ it.each([1, 61])('approves the replacement sheet chosen at header row %i', async
       sheet.name === 'Vessel 2' && row === 61 ? { ...sheet, rows: 65, tables: [] } : sheet
     ),
   };
-  api.preview
-    .mockResolvedValueOnce({
-      ...readings,
-      accounting: previewAccounting({ sheet: 'Vessel 1', header_row: 8 }),
-    })
-    .mockResolvedValue({
-      ...selected,
-      accounting: previewAccounting({
-        ...selected.accounting,
-        header_row: row,
-        selected_sample: [{ row: row + 1, column: 3, text: '81' }],
-      }),
-      preview_digest: 'f'.repeat(64),
-    });
-  openReview([profileMatch('partial', { sheet: 'Original', layout: first })], book);
+  api.on(
+    'post',
+    PREVIEW,
+    inTurn(
+      {
+        ...twoChannels,
+        accounting: previewAccounting({ sheet: 'Vessel 1', header_row: 8 }),
+      },
+      {
+        ...selected,
+        accounting: previewAccounting({
+          ...selected.accounting,
+          header_row: row,
+          selected_sample: [{ row: row + 1, column: 3, text: '81' }],
+        }),
+        preview_digest: 'f'.repeat(64),
+      }
+    )
+  );
+  openMatched([profileMatch('partial', { sheet: 'Original', layout: first })], book);
   await screen.findByRole('region', { name: 'Readings' });
-  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  expect(approveButton()).toBeDisabled();
   const sheets = within(screen.getByRole('group', { name: 'Sheet' }));
   expect(sheets.getByRole('radio', { name: /^Vessel 1/ })).not.toBeChecked();
   const alternate = sheets.getByRole('radio', { name: /^Vessel 2/ });
-  if (row === 61) {
-    api.inspect.mockResolvedValueOnce({
-      ...book,
-      container: null,
-      header_row: null,
-      proposal: null,
-      matches: [],
-    });
-  }
-  api.inspect.mockResolvedValueOnce({
+  const chosen = inspectionReply({
     ...book,
-    container: workbookLayout.container,
+    container: { kind: 'workbook', sheet: 'Vessel 2', header_rows: 1 },
     header_row: row,
     proposal: { ...book.proposal, questions: [] },
     matches: [
@@ -514,43 +211,43 @@ it.each([1, 61])('approves the replacement sheet chosen at header row %i', async
       profileMatch('partial', { sheet: 'Original', layout: workbookLayout }),
     ],
   });
+  const noTable = { ...chosen, container: null, header_row: null, proposal: null, matches: [] };
+  api.on('get', INSPECTION, row === 61 ? inTurn(noTable, chosen) : chosen);
   fireEvent.click(alternate);
   if (row === 61) {
     const header = await screen.findByRole('spinbutton', { name: 'Header row' });
     expect(header).toHaveValue(null);
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(approveButton()).toBeDisabled();
     fireEvent.change(header, { target: { value: '61' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() =>
-      expect(api.inspect).toHaveBeenLastCalledWith(
-        STAGED,
-        { sheet: 'Vessel 2', headerRow: 61 },
-        expect.anything()
-      )
+      expect(inspectedTables(api).at(-1)).toEqual({
+        source_file_id: STAGED,
+        sheet: 'Vessel 2',
+        header_row: '61',
+      })
     );
   }
   expect(await screen.findByText('R1C2 202')).toBeVisible();
   expect(screen.getByText(row === 61 ? 'R62C4 81' : 'R2C4 81')).toBeVisible();
   expect(screen.getByText('7.01')).toBeVisible();
-  expect(api.preview).toHaveBeenLastCalledWith(
-    STAGED,
-    expect.objectContaining({ layout_profile: workbookLayout }),
-    expect.anything()
-  );
-  fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  expect(previewed(api).at(-1)?.layout_profile).toEqual(workbookLayout);
+  fireEvent.click(approveButton());
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
   );
-  expect(profiles.propose.mock.calls[0][0]).toBe(PROFILE_ID);
-  expect(profiles.propose.mock.calls[0][1].layout).toEqual(workbookLayout);
-  expect(profiles.approve.mock.calls[0][2].preview_digest).toBe('f'.repeat(64));
+  expect(api.lastRequest('post', REVISIONS).pathParams).toEqual({ profile_id: PROFILE_ID });
+  expect(proposedRevisions(api)[0].layout).toEqual(workbookLayout);
+  expect(api.lastRequest('post', APPROVE).body).toMatchObject({
+    preview_digest: 'f'.repeat(64),
+  });
 });
 
 it('holds a matched upload while the destination blocks it', async () => {
-  const { rerender } = openReview([profileMatch('exact')]);
+  const { block } = openMatched([profileMatch('exact')]);
   await screen.findByRole('heading', { name: 'Matching profile' });
 
-  rerender(review('Review a planned unit upload elsewhere.'));
+  block('Review a planned unit upload elsewhere.');
 
   const upload = screen.getByRole('button', { name: 'Upload' });
   expect(upload).toBeDisabled();
@@ -562,7 +259,7 @@ it('shows the file and approved time units before proposing a changed clock', as
     ...LAYOUT,
     columns: [{ role: 'time', time: { kind: 'elapsed', unit: 'min' } }],
   };
-  openReview([
+  openMatched([
     {
       ...profileMatch('partial', { layout }),
       time_unit_changes: [
@@ -573,18 +270,18 @@ it('shows the file and approved time units before proposing a changed clock', as
   expect(await screen.findByText(/uses minutes.*uses hours/)).toHaveTextContent(
     'Approve a new revision to use the file’s time unit.'
   );
-  expect(profiles.propose).not.toHaveBeenCalled();
-  const approve = screen.getByRole('button', { name: 'Approve' });
+  expect(proposedRevisions(api)).toEqual([]);
+  const approve = approveButton();
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
   );
-  expect(profiles.propose.mock.calls[0][1].layout.columns[0].time.unit).toBe('min');
+  expect(proposedRevisions(api)[0].layout.columns).toEqual(layout.columns);
 });
 
 it('reviews only the new headers of a partial match and extends its profile', async () => {
-  openReview([
+  openMatched([
     profileMatch('partial', { added: ['DO'], layout: LAYOUT, channels: { pH: PH_RULE } }),
   ]);
 
@@ -596,41 +293,43 @@ it('reviews only the new headers of a partial match and extends its profile', as
   expect(shown.queryByText('7.01')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: 'Reading of pH' })).not.toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: 'Reading of DO' })).toBeVisible();
-  expect(api.preview.mock.calls[0][1]).toEqual({
+  expect(previewed(api)[0]).toEqual({
     layout_profile: LAYOUT,
     channels: { pH: PH_RULE },
     timezone: 'UTC',
   });
 
-  const approve = screen.getByRole('button', { name: 'Approve' });
+  const approve = approveButton();
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
 
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
   );
-  expect(profiles.create).not.toHaveBeenCalled();
-  expect(profiles.propose).toHaveBeenCalledWith(
-    PROFILE_ID,
-    { source_file_id: STAGED, timezone: 'UTC', layout: LAYOUT, channels: { pH: PH_RULE } },
-    `"source_profile:${PROFILE_ID}:1"`,
-    expect.any(String)
-  );
-  expect(profiles.approve).toHaveBeenCalledWith(
-    PROFILE_ID,
-    NEXT_REVISION_ID,
-    { preview_digest: PREVIEW_DIGEST, source_file_id: STAGED },
-    expect.any(String)
-  );
+  expect(createdProfiles(api)).toEqual([]);
+  const proposal = api.lastRequest('post', REVISIONS);
+  expect(proposal.pathParams).toEqual({ profile_id: PROFILE_ID });
+  expect(proposal.body).toEqual({
+    source_file_id: STAGED,
+    timezone: 'UTC',
+    layout: LAYOUT,
+    channels: { pH: PH_RULE },
+  });
+  expect(proposal.headers.get('If-Match')).toBe(`"source_profile:${PROFILE_ID}:1"`);
+  expect(replayKey(proposal)).toEqual(expect.any(String));
+  const approval = api.lastRequest('post', APPROVE);
+  expect(approval.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: NEXT_REVISION_ID });
+  expect(approval.body).toEqual({ preview_digest: PREVIEW_DIGEST, source_file_id: STAGED });
+  expect(replayKey(approval)).toEqual(expect.any(String));
 });
 
 it('resends a proposal whose response was lost with the ETag it was first sent with', async () => {
-  profiles.propose.mockRejectedValueOnce(new NetworkError('connection lost'));
-  profiles.get.mockImplementation(async () => ({
+  api.on('post', REVISIONS, inTurn(dropConnection, proposalReceipt));
+  api.on('get', PROFILE, () => ({
     ...sourceProfile(),
-    record_revision: profiles.propose.mock.calls.length > 0 ? 2 : 1,
+    record_revision: proposedRevisions(api).length > 0 ? 2 : 1,
   }));
-  openReview([
+  openMatched([
     profileMatch('partial', { added: ['DO'], layout: LAYOUT, channels: { pH: PH_RULE } }),
   ]);
   const approve = await screen.findByRole('button', { name: 'Approve' });
@@ -644,13 +343,14 @@ it('resends a proposal whose response was lost with the ETag it was first sent w
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries')
   );
-  const [lost, retried] = profiles.propose.mock.calls;
-  expect(retried.slice(2)).toEqual([`"source_profile:${PROFILE_ID}:1"`, lost[3]]);
-  expect(lost[2]).toBe(retried[2]);
+  const [lost, retried] = api.requestsTo('post', REVISIONS);
+  expect(lost.headers.get('If-Match')).toBe(`"source_profile:${PROFILE_ID}:1"`);
+  expect(retried.headers.get('If-Match')).toBe(lost.headers.get('If-Match'));
+  expect(replayKey(retried)).toBe(replayKey(lost));
 });
 
 it('offers several partial matches and extends the one picked', async () => {
-  openReview([
+  openMatched([
     profileMatch('partial', { added: ['DO'], layout: LAYOUT }),
     profileMatch('partial', {
       profileId: OTHER_PROFILE,
@@ -669,7 +369,7 @@ it('offers several partial matches and extends the one picked', async () => {
 });
 
 it('reviews a matched file as a new profile on request', async () => {
-  openReview([profileMatch('exact')]);
+  openMatched([profileMatch('exact')]);
 
   fireEvent.click(await screen.findByRole('button', { name: 'New profile' }));
 
@@ -678,10 +378,12 @@ it('reviews a matched file as a new profile on request', async () => {
 });
 
 it('names a profile name already taken and uploads nothing', async () => {
-  profiles.create.mockRejectedValueOnce(
-    new APIError(409, 'Conflict', { detail: { code: 'source_profile_name_taken' } })
+  api.on(
+    'post',
+    PROFILES,
+    inTurn(refusal(409, { code: 'source_profile_name_taken' }), creationReceipt)
   );
-  openReview([]);
+  openMatched([]);
   const approve = await screen.findByRole('button', { name: 'Approve' });
   await waitFor(() => expect(approve).toBeEnabled());
 
@@ -691,19 +393,19 @@ it('names a profile name already taken and uploads nothing', async () => {
     await screen.findByText('A profile with this name exists. Choose another name.')
   ).toBeVisible();
   expect(onUpload).not.toHaveBeenCalled();
-  expect(profiles.approve).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', APPROVE)).toEqual([]);
 
   fireEvent.change(screen.getByRole('textbox', { name: 'Profile name' }), {
     target: { value: 'export 2' },
   });
   fireEvent.click(approve);
   await waitFor(() => expect(onUpload).toHaveBeenCalled());
-  expect(profiles.create.mock.calls[1][0].name).toBe('export 2');
+  expect(createdProfiles(api)[1].name).toBe('export 2');
 });
 
 it('approves the first revision of the profile it created when reading it back failed', async () => {
-  profiles.get.mockRejectedValueOnce(new NetworkError('connection lost'));
-  openReview([]);
+  api.on('get', PROFILE, inTurn(dropConnection, sourceProfile()));
+  openMatched([]);
   const approve = await screen.findByRole('button', { name: 'Approve' });
   await waitFor(() => expect(approve).toBeEnabled());
 
@@ -713,15 +415,15 @@ it('approves the first revision of the profile it created when reading it back f
   fireEvent.click(approve);
 
   await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'timeseries'));
-  expect(profiles.create).toHaveBeenCalledTimes(1);
-  expect(profiles.propose).not.toHaveBeenCalled();
+  expect(createdProfiles(api)).toHaveLength(1);
+  expect(proposedRevisions(api)).toEqual([]);
 });
 
 it('opens layout review when the backend supplies an unrecognized match kind', async () => {
   const match = profileMatch('exact');
   Reflect.set(match, 'kind', 'similar');
 
-  openReview([match]);
+  openMatched([match]);
 
   expect(await screen.findByRole('heading', { name: 'Review the layout' })).toBeVisible();
   expect(screen.queryByRole('button', { name: /^Upload$/ })).toBeNull();

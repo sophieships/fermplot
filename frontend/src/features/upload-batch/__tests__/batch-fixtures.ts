@@ -1,5 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
+import { jsonResponse } from '@/__tests__/json-response';
+import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type {
   BatchFile,
   SourceFileBatch,
@@ -7,7 +9,8 @@ import type {
   StagedSourceFile,
   StagedSourceFilePage,
 } from '@/lib/api/endpoints/source-files';
-import type { SourceProfile, SourceProfileRevision } from '@/lib/api/endpoints/source-profiles';
+import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
+import type { components } from '@/lib/api/generated/openapi';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 
 export const PROFILE = '22222222-2222-4222-8222-222222222222';
@@ -25,6 +28,9 @@ export const RECEIPT: SourceFileBatchReceipt = {
 };
 export const ELAPSED: LayoutFields = {
   columns: [{ role: 'time', time: { kind: 'elapsed', unit: 'h' } }],
+};
+export const CLOCK: LayoutFields = {
+  columns: [{ role: 'time', time: { kind: 'timestamp', format: 'iso8601' } }],
 };
 
 export const fileId = (index: number) =>
@@ -90,7 +96,9 @@ export function batchRead(over: Partial<SourceFileBatch> = {}): SourceFileBatch 
   };
 }
 
-export function approvedRevision(layout: LayoutFields): SourceProfileRevision {
+export function approvedRevision(
+  layout: LayoutFields
+): components['schemas']['SourceProfileRevisionRead'] {
   return {
     id: REVISION,
     profile_id: PROFILE,
@@ -135,3 +143,26 @@ export async function fillTemplate(template: string) {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
 }
+
+export const UNITS = '/api/experiments/{experiment_id}/design-units';
+
+export function plannedUnit(id: string, label: string): PlannedUnit {
+  return {
+    id,
+    label,
+    position: 1,
+    sample_role: 'treatment',
+    design_role: 'factorial',
+    replicate_kind: 'independent',
+    block_label: null,
+    replicate_group: null,
+    placement: null,
+    note: null,
+    current_run_id: null,
+    retired_at: null,
+  };
+}
+
+/** One page of a study's planned units, tagged with the study revision it was read at. */
+export const unitPage = (units: PlannedUnit[], etag: string) =>
+  jsonResponse({ units, total: units.length, limit: 200, offset: 0 }, { headers: { ETag: etag } });

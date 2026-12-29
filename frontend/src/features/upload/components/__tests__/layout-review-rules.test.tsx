@@ -1,63 +1,57 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
-import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import {
-  inspectionOf,
-  previewOf,
-  stagedReceipt,
-} from '@/lib/api/endpoints/__tests__/source-file-fixtures';
-import {
-  answerProfileCommands,
-  PREVIEW_DIGEST,
-} from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import { beforeEach, expect, it } from 'vitest';
+import { type ApiFetchStub, deferredReply } from '@/__tests__/fetch-stub';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { inspectionOf, previewOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { PREVIEW_DIGEST } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
+import type { SourceFilePreview } from '@/lib/api/endpoints/source-files';
 import type { components } from '@/lib/api/generated/openapi';
-import { LayoutReview } from '../layout-review';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { createdProfiles, type LayoutBody, PREVIEW, previewed } from '../../__tests__/upload-api';
+import { useRulePreview } from '../../hooks/use-rule-preview';
+import {
+  CONCENTRATIONS,
+  GLUCOSE,
+  GRAMS,
+  METRIC,
+  MILLIGRAMS,
+  STAGED,
+} from './layout-review-fixtures';
+import {
+  approveButton,
+  onUpload,
+  openReview,
+  serveInspection,
+  stubReviewApi,
+} from './layout-review-harness';
 
-const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/source-files',
-  () =>
-    ({ sourceFilesAPI: api }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/source-files')
-    >
-);
-const profiles = vi.hoisted(() => ({
-  create: vi.fn(),
-  get: vi.fn(),
-  propose: vi.fn(),
-  approve: vi.fn(),
-  revision: vi.fn(),
-}));
-vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
-  sourceProfilesAPI: profiles,
-}));
-const catalogue = vi.hoisted(() => ({ metrics: vi.fn(), metric: vi.fn(), units: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: catalogue.metrics, get: catalogue.metric } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/units',
-  () =>
-    ({ unitsAPI: { list: catalogue.units } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/units')
-    >
-);
-
-const STAGED = '11111111-1111-4111-8111-111111111111';
-const GLUCOSE = { id: '88888888-8888-4888-8888-888888888888', code: 'glucose', name: 'Glucose' };
-const GRAMS = '22222222-2222-4222-8222-222222222222';
-const MILLIGRAMS = '33333333-3333-4333-8333-333333333333';
 const PERCENT = '44444444-4444-4444-8444-444444444444';
+const UNITS = [
+  ...CONCENTRATIONS,
+  unitFixture({
+    id: PERCENT,
+    symbol: '%',
+    name: 'percent',
+    unit_type: 'dimensionless',
+    base_unit_id: null,
+  }),
+];
+const CELSIUS = { id: '22222222-2222-4222-8222-222222222222', symbol: 'C' };
+const TEMPERATURE = {
+  id: '33333333-3333-4333-8333-333333333333',
+  code: 'temperature',
+  name: 'Temperature',
+};
+const CHANNEL = 'Qzx widget';
+
+function sheet(name: string): LayoutFields {
+  return {
+    container: { kind: 'workbook', sheet: name, header_rows: 1 },
+    header: { find: ['Time (h)', CHANNEL] },
+  };
+}
 
 const inspection = inspectionOf({
   sample: [
@@ -98,96 +92,69 @@ function readings(ignored: components['schemas']['SeriesRead']['ignore_reason'] 
   });
 }
 
-const onUpload = vi.fn();
-const approveButton = () => screen.getByRole('button', { name: 'Approve' });
-const lastChannels = () => api.preview.mock.calls.at(-1)?.[1].channels;
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  api.stage.mockResolvedValue(stagedReceipt(STAGED));
-  api.inspect.mockResolvedValue(inspection);
-  api.preview.mockImplementation(
-    (
-      _id: string,
-      body: { channels: Record<string, { reason?: components['schemas']['IgnoreRule']['reason'] }> }
-    ) => Promise.resolve(readings(body.channels.GLC?.reason ?? null))
-  );
-  answerProfileCommands(profiles);
-  catalogue.metrics.mockResolvedValue({ metrics: [], total: 0 });
-  catalogue.metric.mockResolvedValue(
-    metricFixture(GLUCOSE.code, GLUCOSE.name, { id: GLUCOSE.id, default_unit_id: GRAMS })
-  );
-  catalogue.units.mockResolvedValue(UNITS);
-});
-
-const UNITS = [
-  { id: GRAMS, symbol: 'g/L', name: 'grams per liter', unit_type: 'mass', base_unit_id: null },
-  {
-    id: MILLIGRAMS,
-    symbol: 'mg/L',
-    name: 'milligrams per liter',
-    unit_type: 'mass',
-    base_unit_id: GRAMS,
-  },
-  { id: PERCENT, symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
-];
-
-function boundToGrams() {
+function boundToGrams(): SourceFilePreview {
   const shown = readings();
   return {
     ...shown,
     series: [
-      { ...shown.series[0], binding: { metric: GLUCOSE, unit: { id: GRAMS, symbol: 'g/L' } } },
+      {
+        ...shown.series[0],
+        binding: {
+          metric: GLUCOSE,
+          unit: GRAMS,
+          candidates: null,
+          confidence: 1,
+          method: 'exact',
+          unit_resolution: 'resolved',
+        },
+      },
     ],
   };
 }
 
-function renderReview() {
-  const user = userEvent.setup();
-  render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <TestAuthProvider>
-        <LayoutReview
-          file={new File(['Time (h),GLC'], 'glucose.csv')}
-          timezone="UTC"
-          busy={false}
-          blockedReason={null}
-          onUpload={onUpload}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
-  );
-  return user;
-}
+let api: ApiFetchStub;
 
-async function openReview() {
-  const user = renderReview();
-  await user.click(screen.getByRole('button', { name: 'Review layout' }));
+beforeEach(() => {
+  api = stubReviewApi();
+  serveInspection(api, inspection);
+  api.on('post', PREVIEW, ({ body }) => {
+    const rule = (body as LayoutBody).channels.GLC;
+    return readings(rule?.action === 'ignore' ? rule.reason : null);
+  });
+  api.on(
+    'get',
+    METRIC,
+    metricFixture(GLUCOSE.code, GLUCOSE.name, { id: GLUCOSE.id, default_unit_id: GRAMS.id })
+  );
+  api.on('get', '/api/units', UNITS);
+});
+
+async function openGlucose() {
+  openReview('glucose.csv');
   await waitFor(() => expect(approveButton()).toBeEnabled());
-  return user;
+  return userEvent.setup();
 }
 
 it('holds Approve on the unit a preview binds until the unit is shown', async () => {
-  let listUnits: (units: typeof UNITS) => void = () => {};
-  catalogue.units.mockReturnValue(new Promise((resolve) => (listUnits = resolve)));
-  api.preview.mockResolvedValue(boundToGrams());
-  const user = renderReview();
-  await user.click(screen.getByRole('button', { name: 'Review layout' }));
+  const listed = deferredReply<typeof UNITS>();
+  api.on('get', '/api/units', listed.promise);
+  api.on('post', PREVIEW, boundToGrams());
+  openReview('glucose.csv');
 
   await waitFor(() =>
     expect(approveButton()).toHaveAccessibleDescription('Choose a unit for “GLC”.')
   );
   expect(approveButton()).toBeDisabled();
 
-  listUnits(UNITS);
+  listed.resolve(UNITS);
 
   expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toHaveTextContent('g/L');
   await waitFor(() => expect(approveButton()).toBeEnabled());
 });
 
 it('offers every unit for a metric with no canonical unit and approves under the one chosen', async () => {
-  catalogue.metric.mockResolvedValue(metricFixture(GLUCOSE.code, GLUCOSE.name, { id: GLUCOSE.id }));
-  const user = await openReview();
+  api.on('get', METRIC, metricFixture(GLUCOSE.code, GLUCOSE.name, { id: GLUCOSE.id }));
+  const user = await openGlucose();
 
   await user.click(screen.getByRole('button', { name: 'Glucose' }));
 
@@ -201,22 +168,24 @@ it('offers every unit for a metric with no canonical unit and approves under the
   await user.click(screen.getByRole('option', { name: '% (percent)' }));
 
   const rule = { action: 'metric', metric_id: GLUCOSE.id, unit_id: PERCENT };
-  await waitFor(() => expect(lastChannels()).toEqual({ GLC: rule }));
+  await waitFor(() => expect(previewed(api).at(-1)?.channels).toEqual({ GLC: rule }));
   await waitFor(() => expect(approveButton()).toBeEnabled());
   await user.click(approveButton());
 
   await waitFor(() => expect(onUpload).toHaveBeenCalled());
-  expect(profiles.create.mock.calls[0][0].channels).toEqual({ GLC: rule });
+  expect(createdProfiles(api)[0].channels).toEqual({ GLC: rule });
 });
 
 it('ignores a channel for its reason and approves the profile with that rule', async () => {
-  const user = await openReview();
+  const user = await openGlucose();
 
   await user.click(screen.getByRole('combobox', { name: 'Reading of GLC' }));
   await user.click(await screen.findByRole('option', { name: 'Ignore: setpoint' }));
 
   await waitFor(() =>
-    expect(lastChannels()).toEqual({ GLC: { action: 'ignore', reason: 'setpoint' } })
+    expect(previewed(api).at(-1)?.channels).toEqual({
+      GLC: { action: 'ignore', reason: 'setpoint' },
+    })
   );
   const shown = within(screen.getByRole('region', { name: 'Readings' }));
   expect(await shown.findByText('Ignored: Setpoint')).toBeVisible();
@@ -228,14 +197,14 @@ it('ignores a channel for its reason and approves the profile with that rule', a
   await waitFor(() =>
     expect(onUpload).toHaveBeenCalledWith(STAGED, expect.any(String), 'timeseries')
   );
-  expect(profiles.create.mock.calls[0][0].channels).toEqual({
+  expect(createdProfiles(api)[0].channels).toEqual({
     GLC: { action: 'ignore', reason: 'setpoint' },
   });
 });
 
 it('holds Approve on a suggested metric until its unit is chosen, then reads under both', async () => {
-  const user = await openReview();
-  expect(lastChannels()).toEqual({});
+  const user = await openGlucose();
+  expect(previewed(api).at(-1)?.channels).toEqual({});
 
   await user.click(screen.getByRole('button', { name: 'Glucose' }));
 
@@ -243,11 +212,70 @@ it('holds Approve on a suggested metric until its unit is chosen, then reads und
   await user.click(await screen.findByRole('combobox', { name: 'Unit for GLC' }));
   await user.click(await screen.findByRole('option', { name: /^mg\/L/ }));
 
-  const rule = { action: 'metric', metric_id: GLUCOSE.id, unit_id: MILLIGRAMS };
-  await waitFor(() => expect(lastChannels()).toEqual({ GLC: rule }));
+  const rule = { action: 'metric', metric_id: GLUCOSE.id, unit_id: MILLIGRAMS.id };
+  await waitFor(() => expect(previewed(api).at(-1)?.channels).toEqual({ GLC: rule }));
   await waitFor(() => expect(approveButton()).toBeEnabled());
   await user.click(approveButton());
 
   await waitFor(() => expect(onUpload).toHaveBeenCalled());
-  expect(profiles.create.mock.calls[0][0].channels).toEqual({ GLC: rule });
+  expect(createdProfiles(api)[0].channels).toEqual({ GLC: rule });
+});
+
+it('keeps a rule set on one sheet off a same-named column of another', async () => {
+  api.on('get', '/api/units', [
+    unitFixture({
+      ...CELSIUS,
+      name: 'degree Celsius',
+      unit_type: 'temperature',
+      base_unit_id: null,
+    }),
+  ]);
+  api.on(
+    'post',
+    PREVIEW,
+    previewOf({
+      preview_digest: 'a'.repeat(64),
+      series: [
+        {
+          channel: CHANNEL,
+          column_position: 1,
+          unit_symbol: null,
+          record_count: 2,
+          first: { row: 2, time_hours: 0, ts_utc: null, value_raw: '1.2', value: 1.2 },
+          last: { row: 3, time_hours: 1, ts_utc: null, value_raw: '1.6', value: 1.6 },
+          binding: null,
+          withheld: null,
+          ignore_reason: null,
+        },
+      ],
+      accounting: null,
+      refusal: {
+        code: 'no_columns_matched_metric_catalog',
+        message: 'No column matched.',
+        context: {},
+      },
+    })
+  );
+  const { result, rerender } = renderHook(
+    ({ layout }: { layout: LayoutFields }) => useRulePreview(STAGED, layout, 'UTC'),
+    { initialProps: { layout: sheet('Temperature (C)') }, wrapper: testQueryWrapper() }
+  );
+  await waitFor(() => expect(result.current.choices.has(CHANNEL)).toBe(true));
+
+  act(() =>
+    result.current.choose(CHANNEL, { action: 'metric', metric: TEMPERATURE, unitId: CELSIUS.id })
+  );
+  const rule = { action: 'metric', metric_id: TEMPERATURE.id, unit_id: CELSIUS.id };
+  await waitFor(() => expect(previewed(api).at(-1)?.channels).toEqual({ [CHANNEL]: rule }));
+
+  rerender({ layout: sheet('Pressure (bar)') });
+  await waitFor(() => expect(previewed(api).at(-1)?.channels).toEqual({}));
+  expect(result.current.choices.get(CHANNEL)).toEqual({
+    action: 'metric',
+    metric: null,
+    unitId: null,
+  });
+
+  rerender({ layout: sheet('Temperature (C)') });
+  await waitFor(() => expect(previewed(api).at(-1)?.channels).toEqual({ [CHANNEL]: rule }));
 });

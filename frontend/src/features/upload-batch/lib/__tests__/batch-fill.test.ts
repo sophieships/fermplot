@@ -1,62 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { describe, expect, it } from 'vitest';
+import { stubApiFetch } from '@/__tests__/fetch-stub';
+import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
-import type { runsAPI } from '@/lib/api/endpoints/runs';
+import { plannedUnit, UNITS, unitPage } from '../../__tests__/batch-fixtures';
 import { csvPlaces, fillRows, parseCsv } from '../batch-fill';
-
-const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
-const experiments = vi.hoisted(() => ({ list: vi.fn() }));
-const design = vi.hoisted(() => ({ units: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () => ({ runsAPI: runs }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({ experimentsAPI: experiments }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiments')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-design',
-  () =>
-    ({ experimentDesignAPI: design }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiment-design')
-    >
-);
 
 const RUN = runListItemFixture({ id: '44444444-4444-4444-8444-444444444444', name: 'F1' });
 const STUDY = '55555555-5555-4555-8555-555555555555';
 const TAG = `"experiment:${STUDY}:3"`;
-const unit = (id: string, label: string) => ({ id, label, position: 1, retired_at: null });
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  const twins = [
-    { ...RUN, id: STUDY, name: 'F2' },
-    { ...RUN, name: 'F2' },
-  ];
-  runs.list.mockResolvedValue({ runs: [RUN, ...twins], total: 3, limit: 200, offset: 0 });
-  experiments.list.mockResolvedValue({
-    experiments: [
-      { id: STUDY, name: 'Feed screen' },
-      { id: RUN.id, name: 'Feed screen 2' },
-    ],
-    total: 2,
-  });
-  design.units.mockResolvedValue({
-    data: {
-      units: [
-        unit('66666666-6666-4666-8666-666666666661', 'V1'),
-        unit('66666666-6666-4666-8666-666666666662', 'V2'),
-        unit('66666666-6666-4666-8666-666666666663', 'V2'),
-      ],
-      total: 3,
-    },
-    etag: TAG,
-  });
-});
 
 describe('parseCsv', () => {
   it('reads quoted commas, doubled quotes, line breaks and CRLF records', () => {
@@ -87,6 +38,28 @@ describe('fillRows', () => {
 
 describe('csvPlaces', () => {
   it('resolves a run as the template does, and a run in a study to its one planned unit', async () => {
+    const api = stubApiFetch();
+    const twins = [
+      { ...RUN, id: STUDY, name: 'F2' },
+      { ...RUN, name: 'F2' },
+    ];
+    api.on('get', '/api/runs', { runs: [RUN, ...twins], total: 3, limit: 200, offset: 0 });
+    api.on('get', '/api/experiments', {
+      experiments: [
+        experimentFixture({ id: STUDY, name: 'Feed screen' }),
+        experimentFixture({ id: RUN.id, name: 'Feed screen 2' }),
+      ],
+      total: 2,
+      limit: 200,
+      offset: 0,
+    });
+    const units = [
+      plannedUnit('66666666-6666-4666-8666-666666666661', 'V1'),
+      plannedUnit('66666666-6666-4666-8666-666666666662', 'V2'),
+      plannedUnit('66666666-6666-4666-8666-666666666663', 'V2'),
+    ];
+    api.on('get', UNITS, unitPage(units, TAG));
+
     const places = await csvPlaces([
       { file: 'a.csv', run: 'F1', study: null },
       { file: 'b.csv', run: 'F9', study: null },
@@ -112,6 +85,6 @@ describe('csvPlaces', () => {
       'e.csv': { kind: 'none' },
       'f.csv': { kind: 'none' },
     });
-    expect(design.units).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', UNITS)).toHaveLength(1);
   });
 });

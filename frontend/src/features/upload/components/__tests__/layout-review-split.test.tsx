@@ -1,59 +1,26 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import { renderApp } from '@/__tests__/test-app';
 import {
   PLATE,
+  STAGED_ID,
   seriesListing,
+  splitOutcome,
   splitReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
-import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
-import type { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
+import { type SourceFileSplit, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import type { SourceFileSplitBody } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import { unit as unitFixture } from '../../__tests__/destination-fixtures';
+import { serveStudy, unit } from '../../__tests__/destination-fixtures';
+import { READ_SPLIT, replayKey, SERIES, SPLIT, stubUploadApi } from '../../__tests__/upload-api';
 import { LayoutReviewSplit } from '../layout-review-split';
+import { SplitOutcome } from '../layout-review-split-outcome';
 
-const api = vi.hoisted(() => ({
-  get: vi.fn(),
-  series: vi.fn(),
-  split: vi.fn(),
-  readSplit: vi.fn(),
-}));
-const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
-const experiments = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
-const design = vi.hoisted(() => ({ units: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/source-files',
-  () =>
-    ({ sourceFilesAPI: api }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/source-files')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () => ({ runsAPI: runs }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({ experimentsAPI: experiments }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiments')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-design',
-  () =>
-    ({ experimentDesignAPI: design }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiment-design')
-    >
-);
-
-const STAGED = '11111111-1111-4111-8111-111111111111';
 const RUN = '44444444-4444-4444-8444-444444444444';
 const STUDY = '55555555-5555-4555-8555-555555555555';
 const UNIT = '66666666-6666-4666-8666-666666666666';
@@ -68,43 +35,67 @@ const PROFILE: LayoutFields = {
   target: 'timeseries',
 };
 
-function openSplit(labels: string[]) {
-  api.series.mockResolvedValue(seriesListing(labels));
+const RUN_LIST = {
+  runs: [runListItemFixture({ id: RUN, name: 'Batch 7' })],
+  total: 1,
+  limit: 20,
+  offset: 0,
+};
+
+const study = experimentFixture({ id: STUDY, name: 'Feed screen', record_revision: '3' });
+
+let api: ApiFetchStub;
+
+/** Lists `study` with one planned unit; opening it reads `opened`. */
+function serveFeedScreen(opened = study) {
+  serveStudy(api, study, [unit(UNIT, { label: 'Vessel B' })]);
+  api.on('get', '/api/experiments/{experiment_id}', opened);
+}
+
+function openSplit(labels: string[], first?: Response) {
+  const listing = seriesListing(labels);
+  api.on('post', SERIES, first ? inTurn(first, listing) : listing);
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <TestAuthProvider>
-        <LayoutReviewSplit
-          stagedId={STAGED}
-          stem="plate"
-          profile={PROFILE}
-          timezone="UTC"
-          onBack={vi.fn()}
-        />
-      </TestAuthProvider>
-    </QueryClientProvider>
+    <LayoutReviewSplit
+      stagedId={STAGED_ID}
+      stem="plate"
+      profile={PROFILE}
+      timezone="UTC"
+      onBack={vi.fn()}
+    />,
+    { wrapper: testQueryWrapper() }
   );
 }
 
 const destination = (label: string) =>
   screen.getByRole('combobox', { name: `Destination of ${label}` });
 
+function Outcome() {
+  const outcome = useQuery({
+    queryKey: ['source-file-split'],
+    queryFn: () => sourceFilesAPI.readSplit('split-1'),
+  });
+  return <SplitOutcome outcome={outcome} />;
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  api.get.mockResolvedValue({ duplicate: null, ingested_source: null });
-  api.split.mockResolvedValue(splitReceipt);
+  api = stubUploadApi();
+  api.on('post', SPLIT, splitReceipt);
 });
 
 it('sends 96 wells to new runs in one request', async () => {
-  api.readSplit.mockReturnValue(new Promise(() => {}));
+  api.on('get', READ_SPLIT, deferredReply<SourceFileSplit>().promise);
   openSplit(PLATE);
 
   fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
   fireEvent.click(screen.getByRole('button', { name: 'Split into 96 runs' }));
 
-  await waitFor(() => expect(api.readSplit).toHaveBeenCalled());
-  expect(api.split).toHaveBeenCalledTimes(1);
-  const [id, body, key] = api.split.mock.calls[0];
-  expect([id, key]).toEqual([STAGED, expect.any(String)]);
+  await waitFor(() => expect(api.requestsTo('get', READ_SPLIT)).toHaveLength(1));
+  const [split, ...others] = api.requestsTo('post', SPLIT);
+  expect(others).toEqual([]);
+  expect(split.pathParams).toEqual({ source_file_id: STAGED_ID });
+  expect(replayKey(split)).toEqual(expect.any(String));
+  const body = split.body as SourceFileSplitBody;
   expect(body).toMatchObject({ layout_profile: PROFILE, timezone: 'UTC', experiment_etags: {} });
   expect(body.rows).toHaveLength(96);
   expect(body.rows[13]).toEqual({ series: 'B02', new_run_name: 'plate B02' });
@@ -126,12 +117,11 @@ it('refuses two rows naming the same new run before anything is sent', async () 
   const submit = screen.getByRole('button', { name: 'Split into 2 runs' });
   expect(submit).toBeDisabled();
   expect(submit).toHaveAccessibleDescription('Fix the marked rows.');
-  expect(api.split).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', SPLIT)).toEqual([]);
 });
 
 it('shows why the series failed to load and reads them again on retry', async () => {
-  api.series.mockRejectedValueOnce(new Error('Series unavailable'));
-  openSplit(['R1']);
+  openSplit(['R1'], refusal(500, 'Series unavailable'));
 
   expect(await screen.findByText('Series unavailable')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -139,16 +129,8 @@ it('shows why the series failed to load and reads them again on retry', async ()
 });
 
 it('shows why the run list failed and loads it again on retry', async () => {
-  const failure = new Error('Run list unavailable');
-  runs.list
-    .mockRejectedValueOnce(failure)
-    .mockRejectedValueOnce(failure)
-    .mockResolvedValue({
-      runs: [runListItemFixture({ id: RUN, name: 'Batch 7' })],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    });
+  const failure = refusal(500, 'Run list unavailable');
+  api.on('get', '/api/runs', inTurn(failure, failure, RUN_LIST));
   openSplit(['R1']);
   fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
     target: { value: 'run' },
@@ -161,21 +143,21 @@ it('shows why the run list failed and loads it again on retry', async () => {
 });
 
 it('shows the rows the server refuses on those rows until they change', async () => {
-  api.split.mockRejectedValue(
-    new APIError(422, 'Unprocessable Content', {
-      detail: {
-        code: 'source_file_split_invalid',
-        errors: [{ pointer: '/rows/1', code: 'run_name_taken', series: 'R2' }],
-        error_total: 1,
-      },
+  api.on(
+    'post',
+    SPLIT,
+    refusal(422, {
+      code: 'source_file_split_invalid',
+      errors: [{ pointer: '/rows/1', code: 'run_name_taken', series: 'R2' }],
+      error_total: 1,
     })
   );
   openSplit(['R1', 'R2']);
   fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
   fireEvent.click(screen.getByRole('button', { name: 'Split into 2 runs' }));
 
-  const refusal = 'The marked rows were refused. No run was created.';
-  expect(await screen.findByText(refusal)).toBeVisible();
+  const refused = 'The marked rows were refused. No run was created.';
+  expect(await screen.findByText(refused)).toBeVisible();
   expect(destination('R2')).toHaveAccessibleDescription('A run already has this name.');
   expect(destination('R1')).toHaveAccessibleDescription('');
   fireEvent.change(screen.getByRole('textbox', { name: 'New run name of R2' }), {
@@ -186,41 +168,8 @@ it('shows the rows the server refuses on those rows until they change', async ()
 });
 
 it('reads series into a run and a planned unit, and leaves the empty row out', async () => {
-  runs.list.mockResolvedValue({
-    runs: [runListItemFixture({ id: RUN, name: 'Batch 7' })],
-    total: 1,
-    limit: 20,
-    offset: 0,
-  });
-  const study = {
-    id: STUDY,
-    name: 'Feed screen',
-    status: 'planned',
-    editable: true,
-    record_revision: '3',
-    planned_unit_count: 1,
-    bound_unit_count: 0,
-  };
-  const unit = {
-    id: UNIT,
-    label: 'Vessel B',
-    position: 1,
-    sample_role: 'treatment',
-    design_role: 'factorial',
-    replicate_kind: 'independent',
-    block_label: null,
-    replicate_group: null,
-    placement: null,
-    note: null,
-    current_run_id: null,
-    retired_at: null,
-  };
-  experiments.list.mockResolvedValue({ experiments: [study], total: 1, limit: 20, offset: 0 });
-  experiments.get.mockResolvedValue(study);
-  design.units.mockResolvedValue({
-    data: { units: [unit], total: 1, limit: 20, offset: 0 },
-    etag: `"experiment:${STUDY}:3"`,
-  });
+  api.on('get', '/api/runs', RUN_LIST);
+  serveFeedScreen();
   openSplit(['R1', 'R2', 'R3']);
 
   fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
@@ -238,8 +187,8 @@ it('reads series into a run and a planned unit, and leaves the empty row out', a
   fireEvent.click(use);
   fireEvent.click(screen.getByRole('button', { name: 'Split into 2 runs' }));
 
-  await waitFor(() => expect(api.split).toHaveBeenCalledTimes(1));
-  expect(api.split.mock.calls[0][1]).toMatchObject({
+  await waitFor(() => expect(api.requestsTo('post', SPLIT)).toHaveLength(1));
+  expect(api.lastRequest('post', SPLIT).body).toMatchObject({
     rows: [
       { series: 'R1', run_id: RUN },
       { series: 'R2', destination: { experiment_id: STUDY, unit_id: UNIT } },
@@ -251,13 +200,9 @@ it('reads series into a run and a planned unit, and leaves the empty row out', a
 it.each(['__proto__', 'paused'])(
   'keeps Use this unit unavailable when refreshed study state is %s',
   async (status) => {
-    const study = experimentFixture({ id: STUDY, name: 'Feed screen', record_revision: '3' });
-    experiments.list.mockResolvedValue({ experiments: [study], total: 1, limit: 20, offset: 0 });
-    experiments.get.mockResolvedValue({ ...study, status: status as ExperimentDetail['status'] });
-    design.units.mockResolvedValue({
-      data: { units: [unitFixture(UNIT, { label: 'Vessel B' })], total: 1, limit: 20, offset: 0 },
-      etag: `"experiment:${STUDY}:3"`,
-    });
+    const paused = structuredClone(study);
+    Reflect.set(paused, 'status', status);
+    serveFeedScreen(paused);
     openSplit(['R1', 'R2']);
 
     fireEvent.change(await screen.findByRole('combobox', { name: 'Destination of R1' }), {
@@ -271,6 +216,57 @@ it.each(['__proto__', 'paused'])(
     ).toBeVisible();
     expect(dialog.getByText('Unknown', { exact: true })).toBeVisible();
     expect(dialog.getByRole('button', { name: 'Use this unit' })).toBeDisabled();
-    expect(api.split).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', SPLIT)).toEqual([]);
   }
 );
+
+it('shows why the outcome failed to load and reads it again on retry', async () => {
+  api.on(
+    'get',
+    READ_SPLIT,
+    inTurn(refusal(500, 'Split outcome unavailable'), splitOutcome(PLATE, {}))
+  );
+  await renderApp(<Outcome />);
+
+  expect(await screen.findByText('Split outcome unavailable')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('table', { name: 'Series outcomes' })).toBeVisible();
+});
+
+it('shows one file note for a workbook split into several runs', async () => {
+  const outcome: SourceFileSplit = {
+    ...splitOutcome(['A01', 'A02'], {}),
+    filename: 'plate.xlsx',
+    excel_time_rows: [2, 5],
+  };
+  api.on('get', READ_SPLIT, outcome);
+  await renderApp(<Outcome />);
+
+  const note = await screen.findByText(/less than 1 millisecond apart/);
+  expect(note).toHaveTextContent('Rows 2 and 5 in plate.xlsx');
+  expect(note).toHaveTextContent('CSV or ISO-8601 text');
+});
+
+it('shows each of 96 series with its run and outcome, failures grouped by reason', async () => {
+  const failed = {
+    B03: 'layout_cell_invalid',
+    C07: 'layout_cell_invalid',
+    H12: 'layout_no_records',
+  };
+  api.on('get', READ_SPLIT, splitOutcome(PLATE, failed));
+  await renderApp(<Outcome />);
+
+  const failures = within(await screen.findByRole('region', { name: 'Failed series' }));
+  const reasons = failures.getAllByRole('listitem');
+  expect(reasons.map((reason) => reason.textContent)).toEqual([
+    'Layout cell invalid · 2B03, C07',
+    'Layout no records · 1H12',
+  ]);
+  const rows = within(screen.getByRole('table', { name: 'Series outcomes' })).getAllByRole('row');
+  expect(rows).toHaveLength(97);
+  expect(within(rows[15]).getByText('Cell C9 of B03 is not a number')).toBeVisible();
+  expect(within(rows[16]).getByRole('link', { name: 'plate B04' })).toHaveAttribute(
+    'href',
+    expect.stringMatching(/^\/runs\//)
+  );
+});

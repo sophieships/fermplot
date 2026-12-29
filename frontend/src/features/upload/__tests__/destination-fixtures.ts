@@ -1,5 +1,6 @@
-import { act, fireEvent, screen } from '@testing-library/react';
-import type { Mock } from 'vitest';
+import { fireEvent, screen } from '@testing-library/react';
+import type { ApiFetchStub } from '@/__tests__/fetch-stub';
+import { jsonResponse } from '@/__tests__/json-response';
 import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
@@ -7,16 +8,11 @@ import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
 import type { components } from '@/lib/api/generated/openapi';
 import type { DestinationAccess } from '../components/file-upload';
 
-interface StudyMocks {
-  experimentGet: Mock;
-  experimentList: Mock;
-  units: Mock;
-}
-
+export const UNITS = '/api/experiments/{experiment_id}/design-units';
 export const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 export const unitId = 'eeeeeeee-1111-4222-8333-444444444444';
 export const boundUnitId = 'dddddddd-1111-4222-8333-444444444444';
-export const jobId = 'cccccccc-1111-4222-8333-444444444444';
+const jobId = 'cccccccc-1111-4222-8333-444444444444';
 export const runId = 'bbbbbbbb-1111-4222-8333-444444444444';
 
 export function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail {
@@ -119,39 +115,27 @@ export function job(
 export const access: DestinationAccess = { retained: true, verified: true, reason: null };
 
 /** Serves `current` and its `units` through the study endpoints the upload destination reads. */
-export function studyServer(mocks: StudyMocks) {
-  return (current: ExperimentDetail, units: PlannedUnit[]): void => {
-    mocks.experimentGet.mockImplementation(async () => current);
-    mocks.experimentList.mockImplementation(async () => ({
-      experiments: [current],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    }));
-    mocks.units.mockImplementation(async (_id: string, params: { unit_ids?: string[] }) => {
-      const rows = params.unit_ids
-        ? units.filter((row) => params.unit_ids?.includes(row.id))
-        : units;
-      return {
-        data: { units: rows, total: rows.length, limit: 20, offset: 0 },
-        etag: `"experiment:${experimentId}:${current.record_revision}"`,
-      };
-    });
-  };
-}
-
-export async function selectFile(name = 'data.csv'): Promise<void> {
-  const input = document.getElementById('file-browse-input') as HTMLInputElement;
-  fireEvent.change(input, {
-    target: { files: [new File(['a,b\n1,2'], name, { type: 'text/csv', lastModified: 5 })] },
+export function serveStudy(api: ApiFetchStub, current: ExperimentDetail, units: PlannedUnit[]) {
+  api.on('get', '/api/experiments', { experiments: [current], total: 1, limit: 20, offset: 0 });
+  api.on('get', '/api/experiments/{experiment_id}', current);
+  api.on('get', UNITS, ({ query }) => {
+    const ids = query.getAll('unit_ids');
+    const rows = ids.length > 0 ? units.filter((row) => ids.includes(row.id)) : units;
+    return jsonResponse(
+      { units: rows, total: rows.length, limit: 20, offset: 0 },
+      { headers: { ETag: `"experiment:${current.id}:${current.record_revision}"` } }
+    );
   });
-  await act(async () => {});
 }
 
-export async function chooseUnitDestination() {
+export function pickBoundRun() {
   fireEvent.click(
     screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })
   );
+}
+
+export async function chooseUnitDestination() {
+  pickBoundRun();
   fireEvent.click(await screen.findByRole('radio', { name: /Glucose feed screen/ }));
   fireEvent.click(await screen.findByRole('radio', { name: /Reactor A/ }));
   await screen.findByTestId('upload-destination-review');
