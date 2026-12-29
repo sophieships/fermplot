@@ -14,6 +14,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'node',
+          setupFiles: ['./src/__tests__/setup.node.ts'],
           environment: 'node',
           include: ['src/**/*.test.ts', 'eslint-rules/*.test.mjs'],
         },
@@ -22,6 +23,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'dom',
+          setupFiles: ['./src/__tests__/setup.dom.ts'],
           environment: 'happy-dom',
           include: ['src/**/*.test.tsx'],
           // The shared CI runners run DOM tests up to 13x slower than a laptop, which puts the
@@ -38,7 +40,6 @@ export default defineConfig({
     },
     globals: true,
     maxWorkers,
-    setupFiles: ['./src/__tests__/setup.ts'],
   },
   resolve: {
     alias: {

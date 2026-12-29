@@ -245,11 +245,22 @@ ci-compose:
 CI_VITEST_WORKERS ?= 4
 ci-frontend: ci-frontend-static ci-frontend-test ci-frontend-build
 
+FRONTEND_STATIC := lint check typecheck
+# Each check's output prints whole, in this order; Make 3.81 on macOS has no --output-sync.
 ci-frontend-static:
 	$(FRONTEND_INSTALL)
-	cd frontend && bun run lint
-	cd frontend && bun run check
-	cd frontend && bun run typecheck
+	cd frontend && bun run generate:api-types
+	@cd frontend && logs=$$(mktemp -d) && trap 'rm -rf "$$logs"' EXIT; \
+	trap 'kill $$pids; exit 130' INT TERM; pids=; failed=; \
+	for name in $(FRONTEND_STATIC); do \
+		bun run $$name >"$$logs/$$name" 2>&1 & pids="$$pids $$!"; \
+	done; \
+	set -- $$pids; \
+	for name in $(FRONTEND_STATIC); do \
+		wait $$1 || failed="$$failed $$name"; shift; \
+		echo "== frontend $$name"; cat "$$logs/$$name"; \
+	done; \
+	if [ -n "$$failed" ]; then echo "ci-frontend-static failed:$$failed" >&2; exit 1; fi
 
 ci-frontend-test:
 	$(FRONTEND_INSTALL)
