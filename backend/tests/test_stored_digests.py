@@ -2,7 +2,6 @@
 
 import json
 import math
-from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -11,6 +10,8 @@ from uuid import UUID
 
 import pytest
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.digests import canonical_request_hash
@@ -20,9 +21,10 @@ from app.db.corpus.loader import _validate_manifest_identity
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.retained_sources import source_identity
 from app.db.corpus.workspace_lock import workspace_lock_key
+from app.db.engines import create_utc_engine
 from app.db.study_api import Journal
 from app.mcp.journal import command_identity
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType, Species, Unit
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
     RetainedObservation,
@@ -159,34 +161,17 @@ def test_a_corpus_entry_fingerprint_is_unchanged():
     )
 
 
-class _Rows:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def __iter__(self):
-        return iter(self._rows)
-
-    def mappings(self):
-        return self
-
-    def all(self):
-        return self._rows
-
-    def one(self):
-        (row,) = self._rows
-        return row
-
-
-class _Snapshot:
-    """Answers each catalogue read in order with fixed rows."""
-
-    no_autoflush = nullcontext()
-
-    def __init__(self, *results):
-        self._results = list(results)
-
-    def execute(self, statement):
-        return _Rows(self._results.pop(0))
+@pytest.fixture
+def empty_catalogue(guarded_database):
+    """Yield a session that sees no metric, unit or species, so a test sets every row."""
+    engine = create_utc_engine(guarded_database.migration_database_url)
+    try:
+        with Session(engine) as db:
+            for table in ("measurement_types", "species_parts", "species", "units"):
+                db.execute(text(f"DELETE FROM {table}"))
+            yield db
+    finally:
+        engine.dispose()
 
 
 def _observation():
@@ -306,62 +291,69 @@ def test_an_experiment_change_digest_is_unchanged(monkeypatch):
     assert staged["digest"] == ("3b414b92dd30e66fb6e2bfa7f240cb92f4378cdbbe489bfec7c2091bf632104b")
 
 
-def test_the_scientific_catalogue_fingerprint_covers_species_rows():
-    snapshot = _Snapshot(
-        [{"id": 1, "code": "µ", "molar_mass": Decimal("1.20"), "created_at": WHEN}],
-        [{"id": IDENTITY, "symbol": "°C", "factor": -0.0}],
-        [{"code": "acetate", "formula": "C2H3O2", "charge": -1}],
+@pytest.mark.integration
+def test_the_scientific_catalogue_fingerprint_covers_species_rows(empty_catalogue):
+    db = empty_catalogue
+    stamps = {"created_at": WHEN, "updated_at": WHEN}
+    acetate = Species(code="acetate", name="Acetate", charge=-1, formula="C2H3O2", **stamps)
+    acetate.formula_kind = "molecular"
+    db.add_all(
+        [
+            MeasurementType(
+                id=IDENTITY, code="µ", name="Glucose", wavelength=Decimal("1.20"), **stamps
+            ),
+            Unit(id=IDENTITY, symbol="°C", name="Celsius", unit_type="temperature", **stamps),
+            acetate,
+        ]
     )
-    assert scientific_catalog_fingerprint(snapshot) == (
-        "e1635ddc73b4965f227883f473e4e72859a6ac0afa62aba48f65dad22d037d9a"
-    )
+    db.flush()
+    db.expire_all()
+    fingerprint = scientific_catalog_fingerprint(db)
+    assert fingerprint == "2c58a0a71d370a7edcb265e4a242282e87565aa2aa05b5fd95f16288e1e83b52"
+    acetate.charge = 0
+    db.flush()
+    assert scientific_catalog_fingerprint(db) != fingerprint
 
 
-def test_unit_evidence_fingerprints_are_unchanged():
+@pytest.mark.integration
+def test_unit_evidence_fingerprints_are_unchanged(empty_catalogue):
+    db = empty_catalogue
     root = UUID("00000000-0000-4000-8000-000000000001")
     derived = UUID("00000000-0000-4000-8000-000000000002")
-    snapshot = _Snapshot(
-        [
-            {
-                "id": 7,
-                "code": "glucose",
-                "default_unit_id": derived,
-                "data_type": "numeric",
-                "method": None,
-                "basis": "µ",
-                "wavelength": None,
-                "assay_type": None,
-                "quantity_kind": None,
-                "species": None,
-                "reported_as": None,
-            }
-        ],
-        [
-            {
-                "id": root,
-                "symbol": "g/L",
-                "unit_type": "concentration",
-                "conversion_factor_numerator": 1,
-                "conversion_factor_denominator": 1,
-                "conversion_offset_numerator": 0,
-                "conversion_offset_denominator": 1,
-                "base_unit_id": None,
-            },
-            {
-                "id": derived,
-                "symbol": "mg/L",
-                "unit_type": "concentration",
-                "conversion_factor_numerator": 1,
-                "conversion_factor_denominator": 1000,
-                "conversion_offset_numerator": 0,
-                "conversion_offset_denominator": 1,
-                "base_unit_id": root,
-            },
-        ],
-        [(None, 0)],
+    scale = {"conversion_offset_numerator": 0, "conversion_offset_denominator": 1}
+    db.add(
+        Unit(
+            id=root,
+            symbol="g/L",
+            name="Gram per litre",
+            unit_type="concentration",
+            conversion_factor_numerator=1,
+            conversion_factor_denominator=1,
+            **scale,
+        )
     )
-    assert unit_evidence_fingerprints(snapshot) == {
-        "7": "3f95f0469148f79b9bc5a0fd9172a333ed12976123e4f5c0905d18bb826c77b2"
+    db.flush()
+    db.add(
+        Unit(
+            id=derived,
+            symbol="mg/L",
+            name="Milligram per litre",
+            unit_type="concentration",
+            conversion_factor_numerator=1,
+            conversion_factor_denominator=1000,
+            base_unit_id=root,
+            **scale,
+        )
+    )
+    db.flush()
+    db.add(
+        MeasurementType(
+            id=IDENTITY, code="glucose", name="Glucose", default_unit_id=derived, basis="µ"
+        )
+    )
+    db.flush()
+    assert unit_evidence_fingerprints(db) == {
+        str(IDENTITY): "cb7e80bae7427f899726b1da1014d04c9d1ed00f96e42f35933a517d7b376e14"
     }
 
 

@@ -1,21 +1,29 @@
 """Response identities keep the bytes stored jobs, previews and retained results carry."""
 
-import json
 from types import SimpleNamespace
 
 import pytest
 
 from app.schemas.catalogue_readiness import PilotMetricApproval
-from app.schemas.retained_inputs import ScalarSourceEvidence
+from app.schemas.retained_inputs import (
+    RetainedAccounting,
+    RetainedManifestContext,
+    RetainedPlanIdentity,
+    RetainedScalarResult,
+    RetainedUnit,
+    RetainedWindow,
+    ScalarSourceEvidence,
+)
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import SourceCellOrigin
-from app.services import response_history, response_history_science
+from app.services import response_history
 from app.services.response_dependencies import ResponseDependencies
 from app.services.response_input_digests import plan_approval_digest
 from app.services.retained_records import _observation as observation_of
+from app.services.scientific_methods import Outcome
 from app.workers.preview_control import _context_digest as preview_context_digest
 from app.workers.preview_control import _input_digest as preview_input_digest
-from tests.test_stored_digests import IDENTITY, _Document, _observation
+from tests.test_stored_digests import IDENTITY, WHEN, _Document, _observation
 
 pytestmark = pytest.mark.core
 
@@ -99,53 +107,93 @@ def test_a_retained_observation_origin_id_is_unchanged():
     )
 
 
-class _Parsed:
-    """Stands in for a stored retained document; any field it was not given reads None."""
-
-    def __init__(self, **fields):
-        self.__dict__.update(fields)
-
-    def __getattr__(self, name):
-        return None
-
-    def model_dump(self, mode):
-        return {}
-
-
-def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
-    scalar = _Parsed(run_id=IDENTITY, implementation_digest="c" * 64, method="max:v1")
-    context = _Parsed(
+def test_a_response_history_input_evidence_digest_is_unchanged():
+    spec = ScientificSpecV1.model_validate(
+        {
+            "input": {"metric_id": IDENTITY, "source_kind": "measurements"},
+            "calculation": {"method": "max:v1"},
+            "output": {"unit_id": IDENTITY},
+        }
+    )
+    context = RetainedManifestContext(
         workspace_id=IDENTITY,
         run_id=IDENTITY,
-        result=scalar,
-        plan=_Parsed(plan_digest="b" * 64),
-        spec=_Parsed(input=_Parsed()),
-        metric={"name": "µ"},
-    )
-    parsed = {"context": context, "scalar": scalar}
-    for name in ("RetainedManifestContext", "RetainedScalarResult"):
-        monkeypatch.setattr(
-            response_history_science,
-            name,
-            SimpleNamespace(
-                model_validate_json=lambda text: parsed[json.loads(text)],
+        run_revision="7",
+        run_origin_ts_utc=None,
+        run_origin_kind=None,
+        catalogue_fingerprint="d" * 64,
+        catalogue_epoch=3,
+        plan=RetainedPlanIdentity(
+            schema_version=2,
+            plan_digest="b" * 64,
+            catalogue_digest="d" * 64,
+            reviewer="Reviewer",
+            reviewed_at=WHEN,
+            consumed_approval=PilotMetricApproval(
+                metric_id=IDENTITY,
+                canonical_unit_id=IDENTITY,
+                source_unit_ids=[IDENTITY],
+                absent_unit="withhold",
+                rationale="Reviewed method",
             ),
-        )
-    for name in (
-        "ResponseHistoryEntry",
-        "ResponseHistoryDependencies",
-        "ResponseHistoryMetadata",
-    ):
-        monkeypatch.setattr(response_history, name, dict)
-    monkeypatch.setattr(response_history_science, "ResponseHistoryScience", SimpleNamespace)
-    monkeypatch.setattr(response_history_science, "_consumed_units", lambda context: [])
-    row = _Parsed(
-        context="context",
-        scalar_outputs="scalar",
+        ),
+        spec=spec,
+        metric={"name": "µ"},
+        units=(
+            RetainedUnit(
+                id=IDENTITY,
+                symbol="g/L",
+                base_unit_id=None,
+                factor_numerator=1,
+                factor_denominator=1,
+                offset_numerator=0,
+                offset_denominator=1,
+            ),
+        ),
+        acquisition=None,
+        acquisition_reason=None,
+        eligible_acquisition_count=1,
+        output_unit_reason=None,
+        window=RetainedWindow(kind="all"),
+        selected_count=3,
+        resolver_exclusions={},
+        result=RetainedScalarResult(
+            run_id=IDENTITY,
+            method="max:v1",
+            outcome=Outcome.VALUE,
+            accounting=RetainedAccounting(
+                quality_excluded=0,
+                missing_value=0,
+                untimed=0,
+                outside_window=0,
+                non_finite=0,
+                included=3,
+            ),
+            value=3.0,
+            origin_ids=(),
+            evaluator_version=3,
+            implementation_digest="c" * 64,
+        ),
+        runtime_python="3.14",
+        runtime_implementation="cpython",
+        resolver_implementation_digest="e" * 64,
+        reservation_id=IDENTITY,
+    )
+    row = SimpleNamespace(
+        job_id=IDENTITY,
+        spec_version_id=IDENTITY,
+        analysis_run_id=IDENTITY,
+        analysis_result_id=IDENTITY,
+        input_manifest_id=IDENTITY,
+        plan_registration_id=IDENTITY,
+        plan_digest="b" * 64,
         implementation_digest="c" * 64,
         method="max:v1",
-        plan_digest="b" * 64,
-        spec={},
+        created_at=WHEN,
+        release=None,
+        context=context.model_dump(mode="json"),
+        scalar_outputs=context.result.model_dump(mode="json"),
+        spec=spec.model_dump(mode="json"),
         input_chunks=[
             {
                 "kind": "observations",
@@ -155,8 +203,11 @@ def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
             }
         ],
         input_sources=[{"byte_length": 0, "value": -0.0, "huge": 1e20}],
+        ExperimentResponseValueChange=None,
     )
     entry = response_history._entry(row, workspace_id=IDENTITY, run_id=IDENTITY, published={})
-    assert entry["science"].input_evidence.digest == (
+    assert entry.science.scalar == context.result
+    assert entry.science.input_evidence.observation_count == 3
+    assert entry.science.input_evidence.digest == (
         "a2c627cd7a4333de227466bc2d2bf30dcb9df20fdda33ce74fb6470378ab9076"
     )

@@ -1,14 +1,16 @@
 """Command refusals render their envelopes and the shared transport keeps retained receipts."""
 
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.api import command_routes
+from app.api.experiment_commands import experiment_command_response
 from app.api.refusals import refusal_handler
 from app.auth import apply_receipt_headers
 from app.kernel.refusals import (
@@ -17,11 +19,18 @@ from app.kernel.refusals import (
     Refusal,
     RefusalKind,
 )
-from app.models.domain import CommandReceipt
+from app.models.domain import AuditLog, CommandReceipt, Experiment
 from app.schemas.artifacts import ArtifactReceiptRead, ArtifactResultRead
-from app.services.command_receipts import CommandOutcome, IdempotencyKeyMismatchError
+from app.schemas.experiments import ExperimentCreate
+from app.services.command_receipts import (
+    CommandOutcome,
+    CommandRequest,
+    IdempotencyKeyMismatchError,
+)
 from app.services.command_transactions import CommandBusyError, InputsChanged
+from app.services.experiments import create_experiment
 from app.services.scientific_catalog import CatalogueEpochChanged
+from tests.planning_fixtures import planning as planning
 
 
 @pytest.mark.parametrize(
@@ -132,113 +141,148 @@ def test_receipt_headers_allow_current_etag_without_replay_marker():
     assert "location" not in response.headers
 
 
-def test_runner_forwards_transaction_callbacks_and_request_attribution(monkeypatch):
-    request = Request(
-        {"type": "http", "headers": [(b"user-agent", b"probe")], "client": ("192.0.2.1", 1234)}
+def _create_command(**fields):
+    return CommandRequest(
+        operation="experiment.create",
+        idempotency_key="create-01",
+        path={},
+        body=ExperimentCreate(
+            name="pH screen", experiment_type="optimization", **fields
+        ).model_dump(mode="json"),
     )
-    request.state.request_id = "request-123"
-    actor = SimpleNamespace(display_name="Recorded actor")
-    db, command, handler, visibility, outcome = (object() for _ in range(5))
-    captured = {}
 
-    def execute(session, **kwargs):
-        assert session is db
-        captured.update(kwargs)
-        return outcome
 
-    monkeypatch.setattr(command_routes, "_execute_command", execute)
-    assert (
-        command_routes.run_scoped_command(
-            request,
-            db,
-            actor,
-            command,
-            handler=handler,
-            check_visibility=visibility,
-            minimum_role="technician",
-            capability="artifacts",
+def _as_technician(actor):
+    workspace = actor.active_workspace.model_copy(update={"role": "technician"})
+    return actor.model_copy(update={"active_workspace": workspace})
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_runner_applies_its_gates_and_attributes_the_request(planning, http_request, monkeypatch):
+    _, engine, actor = planning
+    request = http_request(
+        headers=[(b"user-agent", b"probe")], client_ip="192.0.2.1", request_id="request-123"
+    )
+    calls = []
+
+    with Session(engine) as db:
+
+        def handler(context):
+            calls.append("handler")
+            return create_experiment(db, context)
+
+        def run(actor):
+            return command_routes.run_scoped_command(
+                request,
+                db,
+                actor,
+                _create_command(),
+                handler=handler,
+                check_visibility=lambda: calls.append("visibility"),
+                minimum_role="scientist",
+                capability="artifacts",
+            )
+
+        with pytest.raises(HTTPException) as forbidden:
+            run(_as_technician(actor))
+        assert (forbidden.value.status_code, calls) == (403, [])
+
+        monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
+        with pytest.raises(HTTPException) as disabled:
+            run(actor)
+        assert disabled.value.detail == {
+            "code": "capability_unavailable",
+            "capability": "artifacts",
+        }
+        assert calls == ["visibility"]
+
+        monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
+        outcome = run(actor)
+        assert calls == ["visibility", "visibility", "handler"]
+
+        audit = db.scalars(select(AuditLog).where(AuditLog.receipt_id == outcome.receipt.id)).one()
+        assert (audit.actor, audit.principal_id) == ("Developer", actor.id)
+        assert (audit.ip_address, audit.user_agent, audit.request_id) == (
+            "192.0.2.1",
+            "probe",
+            "request-123",
         )
-        is outcome
-    )
-    audit = captured.pop("audit")
-    assert captured == {
-        "actor": actor,
-        "request": command,
-        "handler": handler,
-        "check_visibility": visibility,
-        "minimum_role": "technician",
-        "capability": "artifacts",
-    }
-    assert (
-        audit.actor_name,
-        audit.source,
-        audit.ip_address,
-        audit.user_agent,
-        audit.request_id,
-    ) == (
-        "Recorded actor",
-        "http",
-        "192.0.2.1",
-        "probe",
-        "request-123",
-    )
 
 
-@pytest.mark.parametrize("creating", [False, True])
-def test_experiment_visibility_order_and_default_handler(monkeypatch, creating):
-    from app.api import experiment_commands
+@pytest.mark.integration
+@pytest.mark.core
+def test_experiment_commands_check_references_then_design_before_the_default_handler(
+    planning, http_request
+):
+    _, engine, actor = planning
+    design_checks = []
 
-    workspace_id, experiment_id = uuid4(), None if creating else uuid4()
-    receipt = _receipt()
-    receipt.result_kind = "experiment"
-    receipt.result_context_revision = 3
-    events = []
-    command = SimpleNamespace(body={"name": "example"})
-    monkeypatch.setattr(
-        experiment_commands, "active_workspace", lambda actor: SimpleNamespace(id=workspace_id)
-    )
-    monkeypatch.setattr(
-        experiment_commands,
-        "visible_experiment",
-        lambda db, workspace, experiment: events.append("experiment"),
-    )
-    monkeypatch.setattr(
-        experiment_commands,
-        "check_references",
-        lambda db, workspace, body: events.append("references"),
-    )
-    monkeypatch.setattr(
-        experiment_commands, "create_experiment", lambda db, context: events.append("create")
-    )
-    monkeypatch.setattr(
-        experiment_commands,
-        "update_experiment",
-        lambda db, context, experiment: events.append("update"),
-    )
+    with Session(engine) as db:
 
-    def run(*args, **kwargs):
-        assert kwargs["minimum_role"] == "scientist"
-        kwargs["check_visibility"]()
-        kwargs["handler"](object())
-        return CommandOutcome(receipt, replayed=True)
+        def run(command, experiment_id=None, *, actor=actor, design_refuses=False):
+            def design_visibility():
+                design_checks.append(command.operation)
+                if design_refuses:
+                    raise HTTPException(409, detail="design refused")
 
-    monkeypatch.setattr(experiment_commands, "run_scoped_command", run)
-    response = Response()
-    result = experiment_commands.experiment_command_response(
-        object(),
-        response,
-        object(),
-        object(),
-        command,
-        experiment_id,
-        design_visibility=lambda: events.append("design"),
-    )
-    assert events == (
-        ["references", "design", "create"]
-        if creating
-        else ["experiment", "references", "design", "update"]
-    )
-    assert result.result.context_revision == "3"
-    assert response.headers["etag"] == f'"experiment:{receipt.result_id}:7"'
-    assert response.headers["location"] == f"/api/experiments/{receipt.result_id}"
-    assert response.headers["command-replayed"] == "true"
+            response = Response()
+            receipt = experiment_command_response(
+                http_request(),
+                response,
+                db,
+                actor,
+                command,
+                experiment_id,
+                design_visibility=design_visibility,
+            )
+            return receipt, response
+
+        def refusal(*args, **kwargs):
+            with pytest.raises(HTTPException) as refused:
+                run(*args, **kwargs)
+            return refused.value.status_code
+
+        assert refusal(_create_command(), actor=_as_technician(actor)) == 403
+        assert refusal(_create_command(predecessor_id=uuid4()), design_refuses=True) == 404
+        assert design_checks == []
+        assert refusal(_create_command(), design_refuses=True) == 409
+        assert design_checks == ["experiment.create"]
+        assert db.scalar(select(func.count()).select_from(Experiment)) == 0
+
+        created, response = run(_create_command())
+        experiment_id = created.result.id
+        assert (created.result.record_revision, created.result.context_revision) == ("1", "1")
+        assert response.headers["etag"] == f'"experiment:{experiment_id}:1"'
+        assert response.headers["location"] == f"/api/experiments/{experiment_id}"
+        assert "command-replayed" not in response.headers
+
+        replayed, response = run(_create_command())
+        assert replayed == created
+        assert response.headers["etag"] == f'"experiment:{experiment_id}:1"'
+        assert response.headers["location"] == f"/api/experiments/{experiment_id}"
+        assert response.headers["command-replayed"] == "true"
+
+        def update(**body):
+            return CommandRequest(
+                operation="experiment.update",
+                idempotency_key="update-01",
+                path={"experiment_id": str(experiment_id)},
+                body=body,
+                precondition=f'"experiment:{experiment_id}:1"',
+            )
+
+        design_checks.clear()
+        assert refusal(update(name="Renamed"), uuid4(), design_refuses=True) == 404
+        hidden = update(predecessor_id=str(uuid4()))
+        assert refusal(hidden, experiment_id, design_refuses=True) == 404
+        assert design_checks == []
+        assert refusal(update(name="Renamed"), experiment_id, design_refuses=True) == 409
+
+        updated, response = run(update(name="Renamed"), experiment_id)
+        assert updated.result.id == experiment_id
+        assert (updated.result.record_revision, updated.result.context_revision) == ("2", "1")
+        assert response.headers["etag"] == f'"experiment:{experiment_id}:2"'
+        assert "location" not in response.headers
+        db.expire_all()
+        assert db.get_one(Experiment, experiment_id).name == "Renamed"

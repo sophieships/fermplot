@@ -5,23 +5,12 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
 from app.models.domain import AuditAction, AuditLog
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-
-
-class FakeAuditDb:
-    """Collect audit rows staged by log_event."""
-
-    def __init__(self):
-        self.rows: list[AuditLog] = []
-
-    def execute(self, statement) -> None:
-        self.rows.append(AuditLog(**statement.compile().params))
-
-    def flush(self) -> None:
-        return None
 
 
 @pytest.fixture
@@ -67,8 +56,10 @@ def test_system_context_uses_system_actor():
     assert ctx.request_id is None
 
 
+@pytest.mark.integration
+@pytest.mark.core
 def test_worker_audit_row_matches_http_business_payload_except_context_metadata(
-    curation_request, principal_factory
+    curation_request, principal_factory, guarded_database
 ):
     target_id = str(uuid4())
     http_ctx = AuditContext.from_request(
@@ -76,22 +67,24 @@ def test_worker_audit_row_matches_http_business_payload_except_context_metadata(
     )
     worker_ctx = AuditContext.from_worker("same-actor", job_id=uuid4())
 
-    http_db = FakeAuditDb()
-    worker_db = FakeAuditDb()
     payload = {"status": "created", "target": target_id}
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            for ctx in (http_ctx, worker_ctx):
+                log_event(
+                    db,
+                    ctx=ctx,
+                    action=AuditAction.CREATE,
+                    target_type="ingestion_job",
+                    target_id=target_id,
+                    after=payload,
+                )
+            http_row, worker_row = db.scalars(select(AuditLog).order_by(AuditLog.id)).all()
+    finally:
+        engine.dispose()
 
-    for db, ctx in ((http_db, http_ctx), (worker_db, worker_ctx)):
-        log_event(
-            db,
-            ctx=ctx,
-            action=AuditAction.CREATE,
-            target_type="ingestion_job",
-            target_id=target_id,
-            after=payload,
-        )
-
-    http_row = http_db.rows[0]
-    worker_row = worker_db.rows[0]
+    assert (http_row.request_id, worker_row.request_id) == ("req-123", worker_ctx.request_id)
     assert http_ctx.source == "http"
     assert worker_ctx.source == "worker"
     assert http_row.actor == worker_row.actor == "same-actor"

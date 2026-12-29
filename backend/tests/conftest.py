@@ -405,9 +405,11 @@ def _returning(value):
 
 @pytest.fixture
 def validation_client(api_client, principal_factory):
+    from sqlalchemy.orm import Session
+
     actor = principal_factory("viewer")
     return api_client(
-        principal=actor, authorization=actor, db=object(), scientific_db=object(), lifespan=False
+        principal=actor, authorization=actor, db=Session(), scientific_db=Session(), lifespan=False
     )
 
 

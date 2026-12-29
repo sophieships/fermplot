@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -188,38 +188,24 @@ def test_timeseries_keeps_every_measurement_at_full_resolution(export_run):
     )
 
 
-def _run_event_session(run_id, event_ids):
-    engine = create_engine("sqlite://")
-    db = Session(engine)
-    db.execute(
-        text(
-            "CREATE TABLE run_events (id CHAR(32), run_id CHAR(32), event_type VARCHAR(50), "
-            "event_ts_utc TIMESTAMP, event_ts_raw VARCHAR(100), time_source VARCHAR(20), "
-            "timezone VARCHAR(64), description TEXT, metadata TEXT, created_at TIMESTAMP, "
-            "created_by VARCHAR(255), event_kind TEXT, kind_origin TEXT, trigger TEXT)"
-        )
-    )
-    db.execute(
-        text("INSERT INTO run_events (id, run_id, event_type) VALUES (:id, :run_id, 'feed')"),
-        [{"id": event_id.hex, "run_id": run_id.hex} for event_id in event_ids],
-    )
-    return engine, db
-
-
-def test_keyset_pages_carry_every_row_once_in_identity_order(monkeypatch):
+@pytest.mark.integration
+@pytest.mark.core
+def test_keyset_pages_carry_every_row_once_in_identity_order(export_run, monkeypatch):
     monkeypatch.setattr(run_export, "ROW_BATCH", 2)
     event_ids = [UUID(int=index) for index in (5, 1, 4, 2, 3)]
-    engine, db = _run_event_session(UUID(int=9), event_ids)
+    export_run.add(
+        *(
+            RunEvent(id=event_id, run_id=export_run.run.id, event_type="feed")
+            for event_id in event_ids
+        )
+    )
+    db = export_run.db
 
-    try:
-        with db:
-            entities = [row.id for row in run_export._keyset_rows(db.query(RunEvent), RunEvent.id)]
-            tuples = run_export._keyset_rows(db.query(RunEvent, RunEvent.event_type), RunEvent.id)
+    entities = [row.id for row in run_export._keyset_rows(db.query(RunEvent), RunEvent.id)]
+    tuples = run_export._keyset_rows(db.query(RunEvent, RunEvent.event_type), RunEvent.id)
 
-            assert entities == sorted(event_ids)
-            assert [row[0].id for row in tuples] == sorted(event_ids)
-    finally:
-        engine.dispose()
+    assert entities == sorted(event_ids)
+    assert [row[0].id for row in tuples] == sorted(event_ids)
 
 
 @pytest.mark.integration

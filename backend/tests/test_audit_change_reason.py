@@ -5,9 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from contextlib import nullcontext
 from datetime import datetime, timezone
-from typing import cast
 from uuid import uuid4
 
 import psycopg
@@ -16,18 +14,16 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
 from app.api import command_routes
 from app.api.endpoints.audit import get_audit_logs, get_workspace_audit_logs
-from app.models.domain import AuditAction, AuditLog, ChangeReason, CommandReceipt, TargetType
+from app.models.domain import AuditAction, AuditLog, ChangeReason, TargetType, Workspace
 from app.schemas.audit import (
     AuditLogEntry,
     ChangeReasonPayload,
     OptionalChangeReasonPayload,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.services import export_audit
 from app.services.audit import (
     AUDIT_EXPORT_FIELDS,
     audit_log_export_payload,
@@ -37,65 +33,17 @@ from app.services.audit import (
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
     CommandContext,
-    CommandOutcome,
     CommandRequest,
     CommandResult,
 )
 from tests.migration_fixtures import _alembic, prepared_target
 
 
-class _CapturingAuditDb:
-    def __init__(self) -> None:
-        self.rows: list[AuditLog] = []
-
-    def execute(self, statement):
-        params = dict(statement.compile().params)
-        self.rows.append(AuditLog(**params))
-        row_id = len(self.rows)
-
-        class _Result:
-            def scalar_one_or_none(self) -> int:
-                return row_id
-
-        return _Result()
-
-    def flush(self) -> None:
-        return None
-
-
-def _sqlite_audit_engine():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                """
-                CREATE TABLE audit_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    event_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    actor VARCHAR(255) NOT NULL,
-                    action VARCHAR(50) NOT NULL,
-                    target_type VARCHAR(50) NOT NULL,
-                    target_id VARCHAR(64),
-                    before_json JSON,
-                    after_json JSON,
-                    request_id VARCHAR(64),
-                    ip_address VARCHAR(45),
-                    user_agent VARCHAR(255),
-                    workspace_id CHAR(32),
-                    idempotency_key VARCHAR(160),
-                    principal_id CHAR(32),
-                    receipt_id CHAR(32),
-                    change_reason VARCHAR(64),
-                    change_reason_note TEXT
-                )
-                """
-            )
-        )
-    return engine
+@pytest.fixture
+def audit_engine(guarded_database):
+    engine = create_engine(guarded_database.migration_database_url)
+    yield engine
+    engine.dispose()
 
 
 async def _streaming_body(response) -> str:
@@ -208,9 +156,11 @@ def test_optional_change_reason_payload_allows_empty_payload():
     assert model.change_reason_note is None
 
 
-def test_log_event_and_stage_required_audit_persist_change_reason_from_context_and_args():
-    db = _CapturingAuditDb()
-    session = cast(Session, db)
+@pytest.mark.integration
+@pytest.mark.core
+def test_log_event_and_stage_required_audit_persist_change_reason_from_context_and_args(
+    audit_engine,
+):
     ctx = AuditContext(
         actor_name="scientist@lab.org",
         source="http",
@@ -218,31 +168,35 @@ def test_log_event_and_stage_required_audit_persist_change_reason_from_context_a
         change_reason_note="Two-point buffer drift",
     )
 
-    assert log_event(
-        session,
-        ctx=ctx,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RUN_CALIBRATION,
-        target_id="cal-1",
-    )
-    assert db.rows[0].change_reason == "recalibration"
-    assert db.rows[0].change_reason_note == "Two-point buffer drift"
+    with Session(audit_engine) as db:
+        assert log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN_CALIBRATION,
+            target_id="cal-1",
+        )
+        audit_id = stage_required_audit(
+            db,
+            ctx=ctx,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN,
+            target_id="run-1",
+            change_reason=ChangeReason.CLEANUP,
+        )
+        db.commit()
 
-    audit_id = stage_required_audit(
-        session,
-        ctx=ctx,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RUN,
-        target_id="run-1",
-        change_reason=ChangeReason.CLEANUP,
-    )
-    assert audit_id == 2
-    assert db.rows[1].change_reason == "cleanup"
-    assert db.rows[1].change_reason_note is None
+    with Session(audit_engine) as db:
+        from_context, from_args = db.query(AuditLog).order_by(AuditLog.id).all()
+    assert from_context.change_reason == "recalibration"
+    assert from_context.change_reason_note == "Two-point buffer drift"
+    assert from_args.id == audit_id
+    assert from_args.change_reason == "cleanup"
+    assert from_args.change_reason_note is None
 
 
 def test_log_event_rejects_invalid_change_reason_combinations():
-    session = cast(Session, _CapturingAuditDb())
+    session = Session()
     ctx = AuditContext.test("scientist")
 
     with pytest.raises(ValueError, match="change_reason_note cannot be set without change_reason"):
@@ -277,244 +231,195 @@ def test_log_event_rejects_invalid_change_reason_combinations():
         )
 
 
+@pytest.mark.integration
+@pytest.mark.core
 def test_run_scoped_command_plumbs_change_reason_from_kwargs_and_command_body(
-    http_request, monkeypatch: pytest.MonkeyPatch
+    http_request, audit_engine
 ):
     workspace_id = uuid4()
     actor = _workspace_admin(workspace_id)
-    captured_audits: list[AuditLog] = []
-    fake_db = _CapturingAuditDb()
-    session = cast(Session, fake_db)
+    request = http_request("PATCH", "/api/runs/run-1")
 
-    def _fake_execute_command(
-        db,
-        *,
-        actor,
-        audit,
-        minimum_role,
-        capability,
-        request,
-        check_visibility,
-        handler,
-    ):
-        ctx = CommandContext(
-            receipt_id=uuid4(),
-            workspace_id=workspace_id,
-            actor=actor,
-            audit=audit,
-            request=request,
+    with Session(audit_engine) as db:
+        db.add(Workspace(id=workspace_id, slug="reason-ws", name="Reason Workspace"))
+        db.commit()
+
+        def _handler(context: CommandContext) -> CommandResult:
+            log_event(
+                db,
+                ctx=context.audit,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.RUN,
+                target_id="run-1",
+                workspace_id=context.workspace_id,
+            )
+            return CommandResult(
+                status_code=200,
+                result_kind="run",
+                result_id=uuid4(),
+                record_revision=1,
+                context_revision=None,
+            )
+
+        def run(key: str, body: dict[str, object], **reasons) -> None:
+            command_routes.run_scoped_command(
+                request,
+                db,
+                actor,
+                CommandRequest(operation="run.update", idempotency_key=key, path={}, body=body),
+                handler=_handler,
+                check_visibility=lambda: None,
+                minimum_role="scientist",
+                capability=None,
+                **reasons,
+            )
+
+        run(
+            "k1",
+            {},
+            change_reason=ChangeReason.PROTOCOL_UPDATE,
+            change_reason_note="  Updated feed schedule  ",
         )
-        handler(ctx)
-        captured_audits.extend(fake_db.rows)
-        fake_db.rows.clear()
-        return CommandOutcome(receipt=cast(CommandReceipt, None), replayed=False)
+        run("k2", {"change_reason": "other", "change_reason_note": "  Manual sensor swap  "})
+        run("k3", {})
 
-    monkeypatch.setattr(command_routes, "_execute_command", _fake_execute_command)
-
-    def _handler(context: CommandContext) -> CommandResult:
-        log_event(
-            session,
-            ctx=context.audit,
-            action=AuditAction.UPDATE,
-            target_type=TargetType.RUN,
-            target_id="run-1",
-            workspace_id=context.workspace_id,
-        )
-        return CommandResult(
-            status_code=200,
-            result_kind="run",
-            result_id=uuid4(),
-            record_revision=1,
-            context_revision=None,
-        )
-
-    req = http_request("PATCH", "/api/runs/run-1")
-    command_routes.run_scoped_command(
-        req,
-        session,
-        actor,
-        CommandRequest(operation="run.update", idempotency_key="k1", path={}, body={}),
-        handler=_handler,
-        check_visibility=lambda: None,
-        minimum_role="scientist",
-        capability=None,
-        change_reason=ChangeReason.PROTOCOL_UPDATE,
-        change_reason_note="  Updated feed schedule  ",
-    )
-    command_routes.run_scoped_command(
-        req,
-        session,
-        actor,
-        CommandRequest(
-            operation="run.update",
-            idempotency_key="k2",
-            path={},
-            body={
-                "change_reason": "other",
-                "change_reason_note": "  Manual sensor swap  ",
-            },
-        ),
-        handler=_handler,
-        check_visibility=lambda: None,
-        minimum_role="scientist",
-        capability=None,
-    )
-    command_routes.run_scoped_command(
-        req,
-        session,
-        actor,
-        CommandRequest(operation="run.update", idempotency_key="k3", path={}, body={}),
-        handler=_handler,
-        check_visibility=lambda: None,
-        minimum_role="scientist",
-        capability=None,
-    )
-
-    assert [(row.change_reason, row.change_reason_note) for row in captured_audits] == [
+    with Session(audit_engine) as db:
+        rows = db.query(AuditLog).order_by(AuditLog.id).all()
+    assert [(row.change_reason, row.change_reason_note) for row in rows] == [
         ("protocol_update", "Updated feed schedule"),
         ("other", "Manual sensor swap"),
         (None, None),
     ]
 
 
+@pytest.mark.integration
+@pytest.mark.core
 @pytest.mark.asyncio
 async def test_audit_query_filter_and_exports_include_change_reason_columns(
-    http_request, monkeypatch: pytest.MonkeyPatch
+    http_request, audit_engine
 ):
-    def run_without_pg_timeouts(db, handler, *, serializer=None):
-        result = handler(0.0)
-        db.commit()
-        return result
-
-    monkeypatch.setattr(export_audit, "execute_bounded_command", run_without_pg_timeouts)
-    monkeypatch.setattr("app.services.audit.savepoint", lambda _db: nullcontext())
-
-    engine = _sqlite_audit_engine()
     workspace_id = uuid4()
     ws_admin = _workspace_admin(workspace_id)
     platform_admin = _platform_admin()
     event_time = datetime(2026, 9, 12, 10, 0, tzinfo=timezone.utc)
 
-    try:
-        with Session(engine) as db:
-            db.add_all(
-                [
-                    AuditLog(
-                        event_time=event_time,
-                        actor="alice@lab.org",
-                        action=AuditAction.UPDATE.value,
-                        target_type=TargetType.RUN.value,
-                        target_id="run-corrected",
-                        workspace_id=workspace_id,
-                        change_reason=ChangeReason.CORRECTION.value,
-                        change_reason_note="Fixed inoculation timestamp",
-                    ),
-                    AuditLog(
-                        event_time=event_time,
-                        actor="bob@lab.org",
-                        action=AuditAction.UPDATE.value,
-                        target_type=TargetType.RUN.value,
-                        target_id="run-other",
-                        workspace_id=workspace_id,
-                        change_reason=ChangeReason.OTHER.value,
-                        change_reason_note="Replaced dissolved oxygen probe",
-                    ),
-                    AuditLog(
-                        event_time=event_time,
-                        actor="carol@lab.org",
-                        action=AuditAction.CREATE.value,
-                        target_type=TargetType.RUN.value,
-                        target_id="run-legacy",
-                        workspace_id=workspace_id,
-                    ),
-                ]
-            )
-            db.commit()
+    with Session(audit_engine) as db:
+        db.add(Workspace(id=workspace_id, slug="reason-ws", name="Reason Workspace"))
+        db.flush()
+        db.add_all(
+            [
+                AuditLog(
+                    event_time=event_time,
+                    actor="alice@lab.org",
+                    action=AuditAction.UPDATE.value,
+                    target_type=TargetType.RUN.value,
+                    target_id="run-corrected",
+                    workspace_id=workspace_id,
+                    change_reason=ChangeReason.CORRECTION.value,
+                    change_reason_note="Fixed inoculation timestamp",
+                ),
+                AuditLog(
+                    event_time=event_time,
+                    actor="bob@lab.org",
+                    action=AuditAction.UPDATE.value,
+                    target_type=TargetType.RUN.value,
+                    target_id="run-other",
+                    workspace_id=workspace_id,
+                    change_reason=ChangeReason.OTHER.value,
+                    change_reason_note="Replaced dissolved oxygen probe",
+                ),
+                AuditLog(
+                    event_time=event_time,
+                    actor="carol@lab.org",
+                    action=AuditAction.CREATE.value,
+                    target_type=TargetType.RUN.value,
+                    target_id="run-legacy",
+                    workspace_id=workspace_id,
+                ),
+            ]
+        )
+        db.commit()
 
-            filtered = get_workspace_audit_logs(
-                request=http_request("GET", "/api/workspace-audit-logs"),
-                actor_filter=None,
-                action=None,
-                target_type=None,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=50,
-                offset=0,
-                response_format=None,
-                change_reason=ChangeReason.CORRECTION,
-                actor=ws_admin,
-                db=db,
-            )
-            assert filtered.total == 1
-            entry = filtered.logs[0]
-            assert isinstance(entry, AuditLogEntry)
-            assert entry.target_id == "run-corrected"
-            assert entry.change_reason is ChangeReason.CORRECTION
-            assert entry.change_reason_note == "Fixed inoculation timestamp"
+        filtered = get_workspace_audit_logs(
+            request=http_request("GET", "/api/workspace-audit-logs"),
+            actor_filter=None,
+            action=None,
+            target_type=None,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=50,
+            offset=0,
+            response_format=None,
+            change_reason=ChangeReason.CORRECTION,
+            actor=ws_admin,
+            db=db,
+        )
+        assert filtered.total == 1
+        entry = filtered.logs[0]
+        assert isinstance(entry, AuditLogEntry)
+        assert entry.target_id == "run-corrected"
+        assert entry.change_reason is ChangeReason.CORRECTION
+        assert entry.change_reason_note == "Fixed inoculation timestamp"
 
-            csv_response = get_audit_logs(
-                request=http_request("GET", "/api/audit-logs"),
-                actor_filter=None,
-                action=None,
-                target_type=None,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=50,
-                offset=0,
-                response_format="csv",
-                change_reason=ChangeReason.OTHER,
-                actor=platform_admin,
-                db=db,
-            )
-            jsonl_response = get_workspace_audit_logs(
-                request=http_request("GET", "/api/workspace-audit-logs"),
-                actor_filter=None,
-                action=None,
-                target_type=TargetType.RUN,
-                target_id=None,
-                from_date=None,
-                to_date=None,
-                limit=50,
-                offset=0,
-                response_format="jsonl",
-                change_reason=None,
-                actor=ws_admin,
-                db=db,
-            )
+        csv_response = get_audit_logs(
+            request=http_request("GET", "/api/audit-logs"),
+            actor_filter=None,
+            action=None,
+            target_type=None,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=50,
+            offset=0,
+            response_format="csv",
+            change_reason=ChangeReason.OTHER,
+            actor=platform_admin,
+            db=db,
+        )
+        jsonl_response = get_workspace_audit_logs(
+            request=http_request("GET", "/api/workspace-audit-logs"),
+            actor_filter=None,
+            action=None,
+            target_type=TargetType.RUN,
+            target_id=None,
+            from_date=None,
+            to_date=None,
+            limit=50,
+            offset=0,
+            response_format="jsonl",
+            change_reason=None,
+            actor=ws_admin,
+            db=db,
+        )
 
-        csv_body = await _streaming_body(csv_response)
-        reader = csv.DictReader(io.StringIO(csv_body))
-        assert reader.fieldnames == list(AUDIT_EXPORT_FIELDS)
-        csv_rows = list(reader)
-        assert len(csv_rows) == 1
-        assert csv_rows[0]["target_id"] == "run-other"
-        assert csv_rows[0]["change_reason"] == "other"
-        assert csv_rows[0]["change_reason_note"] == "Replaced dissolved oxygen probe"
+    csv_body = await _streaming_body(csv_response)
+    reader = csv.DictReader(io.StringIO(csv_body))
+    assert reader.fieldnames == list(AUDIT_EXPORT_FIELDS)
+    csv_rows = list(reader)
+    assert len(csv_rows) == 1
+    assert csv_rows[0]["target_id"] == "run-other"
+    assert csv_rows[0]["change_reason"] == "other"
+    assert csv_rows[0]["change_reason_note"] == "Replaced dissolved oxygen probe"
 
-        jsonl_rows = [
-            json.loads(line) for line in (await _streaming_body(jsonl_response)).splitlines()
-        ]
-        by_target = {row["target_id"]: row for row in jsonl_rows}
-        assert by_target["run-corrected"]["change_reason"] == "correction"
-        assert by_target["run-corrected"]["change_reason_note"] == "Fixed inoculation timestamp"
-        assert by_target["run-legacy"]["change_reason"] is None
-        assert by_target["run-legacy"]["change_reason_note"] is None
+    jsonl_rows = [json.loads(line) for line in (await _streaming_body(jsonl_response)).splitlines()]
+    by_target = {row["target_id"]: row for row in jsonl_rows}
+    assert by_target["run-corrected"]["change_reason"] == "correction"
+    assert by_target["run-corrected"]["change_reason_note"] == "Fixed inoculation timestamp"
+    assert by_target["run-legacy"]["change_reason"] is None
+    assert by_target["run-legacy"]["change_reason_note"] is None
 
-        with Session(engine) as db:
-            export_row = (
-                db.query(AuditLog)
-                .filter(
-                    AuditLog.action == AuditAction.EXPORT.value,
-                    AuditLog.target_id == "audit_logs",
-                )
-                .one()
+    with Session(audit_engine) as db:
+        export_row = (
+            db.query(AuditLog)
+            .filter(
+                AuditLog.action == AuditAction.EXPORT.value,
+                AuditLog.target_id == "audit_logs",
             )
-            assert export_row.after_json is not None
-            assert export_row.after_json["change_reason"] == "other"
-    finally:
-        engine.dispose()
+            .one()
+        )
+        assert export_row.after_json is not None
+        assert export_row.after_json["change_reason"] == "other"
 
 
 def test_audit_log_export_payload_includes_change_reason_fields():

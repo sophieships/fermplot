@@ -115,7 +115,7 @@ def test_the_split_fingerprints_the_cases_even_when_the_file_assignment_is_uncha
 
 
 def test_the_repository_records_durations_for_core_and_selected_tests(tmp_path):
-    core = "tests/test_command_responses.py"
+    core = "tests/test_audit_context_middleware.py"
     selected = "tests/test_assay_csv.py"
     record, cases, splits = {}, [], []
     for index in (1, 2):
@@ -146,8 +146,8 @@ def test_the_repository_records_durations_for_core_and_selected_tests(tmp_path):
     assert [
         case.get("name")
         for case in cases
-        if case.get("classname") == "tests.test_command_responses"
-    ] == ["test_a_refusal_detail_starts_with_its_own_code_over_a_context_code"]
+        if case.get("classname") == "tests.test_audit_context_middleware"
+    ] == ["test_handler_log_uses_the_response_request_id"]
     assert record[selected]["tests"] == len(cases) - 1
 
 

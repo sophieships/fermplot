@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.tooling
+pytestmark = [pytest.mark.tooling, pytest.mark.tooling_tree]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "check_fake_db_doubles.py"
@@ -43,6 +43,16 @@ def _check(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         "from identity_doubles import matches_criterion",
         "from tests import db_doubles as doubles",
         "from .. import identity_doubles as doubles",
+        "class Read:\n    def scalar(self, statement): ...",
+        "class Rows:\n    async def scalars(self): ...",
+        "class AuditStub:\n    def execute(self, statement): ...\n    def flush(self): ...",
+        "class Failing:\n    def execute(self, statement): ...\n    def begin_nested(self): ...",
+        "class Snapshot:\n    no_autoflush = None\n    def execute(self, statement): ...",
+        "class Stub:\n    execute = add = lambda *_: None",
+        "class Stub:\n    def query(self, model): ...\n    def commit(self): ...",
+        "class Stub:\n    def query(self, model): ...\n    def execute(self, statement): ...",
+        "def test():\n    class Stub:\n        execute = rollback = None",
+        "class Stub:\n    execute = fetchone = flush = None",
     ],
 )
 def test_new_fake_orm_double_is_rejected(tmp_path, source):
@@ -64,6 +74,50 @@ def test_a_shared_double_module_cannot_return(tmp_path, module):
 
     assert result.returncode == 1
     assert f"backend/tests/{module}.py: use PostgreSQL" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Cursor:\n    def execute(self, statement): ...\n    def fetchone(self): ...",
+        "class Cursor:\n    def __enter__(self): ...\n    def execute(self, statement): ...",
+        "class Connection:\n    execute = cursor = commit = rollback = None",
+        "class Repository:\n    def add(self, path): ...\n    def commit(self): ...",
+        "class BrokenRollback(Session):\n    def rollback(self): ...",
+    ],
+)
+def test_driver_doubles_are_accepted(tmp_path, source):
+    _write(tmp_path, SOURCE, source)
+    _write(tmp_path, ALLOWLIST, "")
+
+    result = _check(tmp_path)
+
+    assert (result.returncode, result.stderr) == (0, "")
+
+
+@pytest.mark.parametrize(
+    ("source", "table", "rejected"),
+    [
+        (
+            "engine = create_engine('sqlite://')\ntext('CREATE TABLE {} (id INT)')",
+            "audit_logs",
+            True,
+        ),
+        ("import sqlite3\nDDL = 'create table if not exists \"{}\" (id text)'", "runs", True),
+        ("URL = 'sqlite://'\nDDL = f'CREATE TEMP TABLE {} ({{columns}})'", "run_events", True),
+        ("engine = create_engine('sqlite://')\ntext('CREATE TABLE {} (id INT)')", "probes", False),
+        ("URL = 'sqlite://'\ntext('CREATE TABLE {} (id INT)')", "audit_logs_copy", False),
+        ("engine = create_engine(url)\ntext('CREATE TABLE {} (id uuid)')", "runs", False),
+    ],
+)
+def test_a_sqlite_copy_of_a_production_table_is_rejected(tmp_path, source, table, rejected):
+    _write(tmp_path, SOURCE, source.format(table))
+    _write(tmp_path, ALLOWLIST, "")
+
+    result = _check(tmp_path)
+
+    assert result.returncode == int(rejected)
+    assert (f"{SOURCE}: use PostgreSQL" in result.stderr) == rejected
 
 
 def test_listed_legacy_files_are_accepted(tmp_path):
@@ -119,6 +173,14 @@ def test_new_allowlist_paths_are_rejected_against_the_base(tmp_path):
         "@mock.patch('app.services.runs.log_event')\ndef test(log): pass",
         "with patch(target='app.services.runs.log_event'): pass",
         "@patch(new=stub, target='app.services.runs.log_event')\ndef test(): pass",
+        "from app.services import runs\nwith patch.object(runs, 'log_event'): pass",
+        "import app.services.runs as runs\nwith mock.patch.object(runs, 'log_event'): pass",
+        "import app.services.runs\nwith patch.object(app.services.runs, 'log_event'): pass",
+        "from app.services.runs import Runs\n@patch.object(Runs, 'load')\ndef test(load): pass",
+        "from app.services import runs\nwith patch.object(target=runs, attribute='log'): pass",
+        "client = api_client(db=object())",
+        "session = object()",
+        "store = object()\nclient = api_client(scientific_db=store)",
     ],
 )
 def test_a_mocked_session_or_application_name_is_rejected(tmp_path, source):
@@ -152,6 +214,12 @@ def test_a_mocked_session_or_application_name_is_rejected(tmp_path, source):
         "with patch('app.services.jobs.utc_now'): pass",
         "with patch('app.workers.export.subprocess.run'): pass",
         "with patch('requests.get'): pass",
+        "with patch.object(requests, 'get'): pass",
+        "with patch.object(requests.Session, 'request'): pass",
+        "from app.services import jobs\nwith patch.object(jobs, 'utc_now'): pass",
+        "import app\n@pytest.mark.integration\n@patch.object(app.runs, 'log')\ndef test(log): pass",
+        "sentinel = object()",
+        "write_channels(Session(), run_id, [])",
         "@pytest.mark.integration\ndef test():\n    with patch('app.services.runs.log'): pass",
         "@pytest.mark.integration\n@patch('app.services.runs.log')\ndef test(log): pass",
         "pytestmark = [pytest.mark.integration]\nwith patch('app.services.runs.log'): pass",
