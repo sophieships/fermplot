@@ -8,6 +8,7 @@ export const DELEGATED_SCOPES = [
   'artifacts:read',
   'artifacts:draft',
   'templates:read',
+  'export:read',
 ] as const;
 export const DELEGATED_RESOURCE_MODES = ['workspace', 'runs'] as const;
 export const DELEGATED_ROLE_CEILINGS = ['viewer', 'technician', 'scientist'] as const;
