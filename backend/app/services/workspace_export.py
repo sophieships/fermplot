@@ -70,8 +70,8 @@ from app.services.superseded_snapshots import iter_verified_superseded_snapshot_
 from app.services.workspace_export_catalog import build_workspace_meta
 from app.services.workspace_export_experiments import build_experiment_record
 from app.services.workspace_export_outputs import (
+    build_experiment_effects_captures,
     build_workspace_boards,
-    build_workspace_effects_captures,
     iter_workspace_artifacts,
     iter_workspace_reports,
     preflight_output_bytes,
@@ -315,6 +315,10 @@ def _iter_workspace_members(
     include_superseded_snapshots: bool = False,
     include_audit: bool = True,
 ) -> Iterator[bytes]:
+    artifact_report_bytes, effects_bytes = preflight_output_bytes(db, workspace.id)
+    if artifact_report_bytes + effects_bytes > buffer.max_bytes:
+        raise BundleTooLarge()
+
     catalog_fp = scientific_catalog_fingerprint(db)
     run_catalog_fp = run_data_catalog_fingerprint(db)
     schemas = bundle_json_schemas()
@@ -336,7 +340,6 @@ def _iter_workspace_members(
     source_count = 0
     effects_capture_count = 0
     audit_counter = [0]
-    effects_by_experiment = build_workspace_effects_captures(db, workspace.id)
 
     with _TrackedBudgetedArchive(buffer) as archive:
         for schema_path, schema_doc in schemas.items():
@@ -349,7 +352,7 @@ def _iter_workspace_members(
             yield from _write_model_json(
                 archive, buffer, f"experiments/{experiment.id}/experiment.json", record
             )
-            effects_record = effects_by_experiment.get(experiment.id)
+            effects_record = build_experiment_effects_captures(db, workspace.id, experiment.id)
             if effects_record is not None:
                 effects_capture_count += len(effects_record.captures)
                 yield from _write_model_json(
@@ -427,7 +430,7 @@ def _iter_workspace_members(
                     )
                 )
 
-        if preflight_output_bytes(db, workspace.id) > buffer.max_bytes:
+        if buffer.member_bytes + artifact_report_bytes > buffer.max_bytes:
             raise BundleTooLarge()
 
         artifact_count = 0

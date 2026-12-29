@@ -303,3 +303,30 @@ def test_pending_snapshot_unlinked_on_implicit_session_close(tmp_path):
     assert pending_file.exists()
     session.close()
     assert not pending_file.exists()
+
+
+def test_rollback_cleanup_preserves_replaced_snapshot_inode(tmp_path):
+    import os
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.services.superseded_snapshots import _register_rollback_cleanup
+
+    engine = create_engine("sqlite:///:memory:")
+    target = tmp_path / "canonical.jsonl.gz"
+    target.write_bytes(b"first-attempt")
+
+    session = Session(engine)
+    session.begin()
+    _register_rollback_cleanup(session, target)
+
+    # Simulate a winning retry atomically replacing the same canonical path with a new inode.
+    replacement = tmp_path / "replacement.tmp"
+    replacement.write_bytes(b"winning-attempt")
+    os.replace(replacement, target)
+
+    session.rollback()
+    assert target.is_file()
+    assert target.read_bytes() == b"winning-attempt"
+    session.close()

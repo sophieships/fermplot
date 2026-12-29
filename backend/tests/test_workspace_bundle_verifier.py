@@ -1077,3 +1077,29 @@ def test_complete_outputs_verifier_rejects_corrupt_members(tmp_path, case, expec
     )
     assert report.ok is False
     assert any(expected_error in err for err in report.errors), report.errors
+
+
+def test_verifier_reports_corrupt_compressed_member_without_crashing(tmp_path):
+    archive_path = _write_complete_outputs_bundle(tmp_path / "corrupt-deflate.zip")
+    with zipfile.ZipFile(archive_path, "r") as archive:
+        target_info = next(
+            info
+            for info in archive.infolist()
+            if info.filename != MANIFEST_MEMBER and info.compress_size > 16
+        )
+        header_offset = target_info.header_offset
+        compress_size = target_info.compress_size
+
+    raw = bytearray(archive_path.read_bytes())
+    # Local file header is 30 bytes + filename + extra field; flip bytes inside the deflate stream.
+    fname_len = int.from_bytes(raw[header_offset + 26 : header_offset + 28], "little")
+    extra_len = int.from_bytes(raw[header_offset + 28 : header_offset + 30], "little")
+    data_start = header_offset + 30 + fname_len + extra_len
+    for idx in range(data_start, data_start + min(compress_size, 8)):
+        raw[idx] ^= 0xFF
+    corrupt_path = tmp_path / "corrupt-deflate-broken.zip"
+    corrupt_path.write_bytes(bytes(raw))
+
+    report = verify_workspace_bundle(corrupt_path)
+    assert report.ok is False
+    assert report.errors
