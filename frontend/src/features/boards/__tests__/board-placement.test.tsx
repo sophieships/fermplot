@@ -1,57 +1,43 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { artifactRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { artifactRead, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
   boardIds,
   boardReceipt,
   chartItem,
-  chartMaterialization,
   narrativeMaterialization,
-  versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
+import { renderApp } from '@/__tests__/test-app';
+import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
+import type { BoardReceipt } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
+import { ARTIFACT, ARTIFACTS, BOARD, chartItems, stubBoardApi, versioned } from './board-api-stub';
 
-vi.mock(
-  '@/lib/api/endpoints/boards',
-  () =>
-    ({
-      boardsAPI: {
-        list: vi.fn(),
-        get: vi.fn(),
-        create: vi.fn(),
-        update: vi.fn(),
-        archive: vi.fn(),
-      },
-      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
-);
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
 
-const update = vi.mocked(boardsAPI.update);
 const OTHER_CHART = '30000000-0000-4000-8000-000000000001';
 const OTHER_MATERIALIZATION = '30000000-0000-4000-8000-000000000002';
 
-function submitted(): BoardDocument {
-  return update.mock.calls[0][1];
+let api: ReturnType<typeof stubBoardApi>;
+const textSaves = () => api.requestsTo('post', ARTIFACTS);
+
+/** The first arrangement sent to the board. */
+async function submitted(): Promise<BoardDocument> {
+  await waitFor(() => expect(api.saves()).not.toEqual([]));
+  return api.saves()[0].body;
 }
+
+const openView = () =>
+  renderApp(<BoardEditorView boardId={boardIds.board} />, { auth: { role: 'technician' } });
+
+const add = (row: HTMLElement) => userEvent.click(within(row).getByRole('button', { name: 'Add' }));
 
 function narrativeDetail(citedMaterializationId: string) {
   return {
@@ -70,19 +56,27 @@ function narrativeDetail(citedMaterializationId: string) {
   };
 }
 
-function narrativeCreated() {
+function serveNarrative(reply: Response | Promise<Response>) {
+  api.on('get', ARTIFACT, ({ pathParams }) =>
+    pathParams.artifact_id === boardIds.narrativeArtifact
+      ? reply
+      : refusal(404, { code: 'not_found' })
+  );
+}
+
+function narrativeCreated(): ArtifactReceipt {
   return {
     receipt_id: boardIds.receipt,
     operation: 'artifacts.create',
     idempotency_key: 'ui-key',
     status_code: 201,
     committed_at: '2026-09-06T00:00:00Z',
-    result: { kind: 'artifact' as const, id: boardIds.narrativeArtifact, record_revision: '1' },
+    result: { kind: 'artifact', id: boardIds.narrativeArtifact, record_revision: '1' },
   };
 }
 
 async function openTextCell() {
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+  await openView();
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
   await userEvent.click(screen.getByRole('button', { name: 'Add text' }));
   const cell = screen.getByRole('region', { name: 'New text' });
@@ -91,13 +85,12 @@ async function openTextCell() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  update.mockResolvedValue(boardReceipt());
-  vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
-  vi.mocked(artifactsAPI.materialization).mockResolvedValue(chartMaterialization());
-  vi.mocked(artifactsAPI.list).mockResolvedValue({
-    schema_version: 1,
-    items: [
+  api = stubBoardApi();
+  api.serveBoard(boardDetail([chartItem()]));
+  api.on(
+    'get',
+    ARTIFACTS,
+    page([
       artifactRead({
         id: OTHER_CHART,
         title: 'Second chart',
@@ -120,15 +113,15 @@ beforeEach(() => {
         title: 'Interpretation',
         head_materialization_id: boardIds.narrative,
       }),
-    ],
-    next_cursor: null,
-  });
+    ])
+  );
 });
 
 async function openEditor() {
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+  await openView();
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
   await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
+  await screen.findByText('Second chart');
 }
 
 describe('placing a saved artifact', () => {
@@ -152,13 +145,12 @@ describe('placing a saved artifact', () => {
   it('places an evidence artifact under a fresh stable key and submits it in order', async () => {
     await openEditor();
     const row = screen.getByText('Second chart').closest('li') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: 'Add' }));
+    await add(row);
 
     await screen.findByRole('article', { name: 'Board item 2: Second chart' });
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
-    await waitFor(() => expect(update).toHaveBeenCalled());
 
-    const items = submitted().items;
+    const { items } = await submitted();
     expect(items.map((item) => item.item_key)).toEqual(['comparison', 'item-1']);
     expect(items[1]).toMatchObject({
       artifact_id: OTHER_CHART,
@@ -169,31 +161,28 @@ describe('placing a saved artifact', () => {
   });
 
   it('carries a narrative’s frozen pins when every cited artifact is on the board', async () => {
-    vi.mocked(artifactsAPI.get).mockResolvedValue(narrativeDetail(boardIds.chart));
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
     await openEditor();
 
     const row = screen.getByText('Interpretation').closest('li') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: 'Add' }));
+    await add(row);
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
-    await waitFor(() => expect(update).toHaveBeenCalled());
 
-    expect(submitted().items[1].citations).toEqual([
+    expect((await submitted()).items[1].citations).toEqual([
       { evidence_item_key: 'comparison', materialization_id: boardIds.chart },
     ]);
   });
 
   it('places a late narrative on the acknowledged draft with its latest caption', async () => {
     const user = userEvent.setup();
-    const save = Promise.withResolvers<ReturnType<typeof boardReceipt>>();
-    const read = Promise.withResolvers<ReturnType<typeof narrativeDetail>>();
-    update.mockReturnValueOnce(save.promise);
-    vi.mocked(artifactsAPI.get).mockReturnValueOnce(read.promise);
-    vi.mocked(boardsAPI.get).mockResolvedValueOnce(
-      versionedBoard(boardDetail([chartItem({ origin: 'template' })]))
-    );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+    const save = deferredReply<BoardReceipt>();
+    const read = deferredReply<never>();
+    api.on('put', BOARD, inTurn(save.promise, boardReceipt()));
+    serveNarrative(read.promise);
+    api.serveBoard(boardDetail([chartItem({ origin: 'template' })]));
+    await openView();
     await user.click(await screen.findByRole('button', { name: 'Detach from template' }));
     await user.click(screen.getByRole('button', { name: 'Save board' }));
     await user.click(screen.getByRole('button', { name: 'Add artifact' }));
@@ -201,47 +190,47 @@ describe('placing a saved artifact', () => {
     await user.click(within(row).getByRole('button', { name: 'Add' }));
     await user.keyboard('{Escape}');
 
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(boardDetail([chartItem({ origin: 'detached' })], { record_revision: 5 }))
-    );
+    api.serveBoard(boardDetail([chartItem({ origin: 'detached' })], { record_revision: 5 }));
     await act(async () => save.resolve(boardReceipt()));
     await screen.findByText('Detached from its template');
     await user.type(screen.getByRole('textbox', { name: 'Caption' }), ' Later.');
-    await act(async () => read.resolve(narrativeDetail(boardIds.chart)));
+    await act(async () => read.resolve(versioned(narrativeDetail(boardIds.chart))));
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     await user.click(screen.getByRole('button', { name: 'Save board' }));
-    expect(update).toHaveBeenCalledTimes(2);
-    expect(update.mock.calls[1][1].items[0]).toMatchObject({
+    await waitFor(() => expect(api.saves()).toHaveLength(2));
+    expect(api.saves()[1].body.items[0]).toMatchObject({
       detached: false,
       caption: 'Treatment against control. Later.',
     });
   });
 
   it('refuses a narrative whose cited artifact is absent, and places nothing', async () => {
-    vi.mocked(artifactsAPI.get).mockResolvedValue({
-      ...narrativeDetail(boardIds.chart),
-      data: {
-        ...narrativeDetail(boardIds.chart).data,
-        head_materialization: narrativeMaterialization(boardIds.chart, {
-          payload: {
-            ...(narrativeMaterialization().payload as Record<string, unknown>),
-            citations: [
-              {
-                artifact_id: boardIds.foreignArtifact,
-                label: 'Fig 1',
-                materialization_id: OTHER_MATERIALIZATION,
-                payload_hash: 'a'.repeat(64),
-                version_id: boardIds.chartVersion,
-              },
-            ],
-          },
-        }),
-      },
-    });
+    serveNarrative(
+      versioned({
+        ...narrativeDetail(boardIds.chart),
+        data: {
+          ...narrativeDetail(boardIds.chart).data,
+          head_materialization: narrativeMaterialization(boardIds.chart, {
+            payload: {
+              ...(narrativeMaterialization().payload as Record<string, unknown>),
+              citations: [
+                {
+                  artifact_id: boardIds.foreignArtifact,
+                  label: 'Fig 1',
+                  materialization_id: OTHER_MATERIALIZATION,
+                  payload_hash: 'a'.repeat(64),
+                  version_id: boardIds.chartVersion,
+                },
+              ],
+            },
+          }),
+        },
+      })
+    );
     await openEditor();
 
     const row = screen.getByText('Interpretation').closest('li') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: 'Add' }));
+    await add(row);
 
     expect(
       await screen.findByText(
@@ -286,8 +275,8 @@ describe('the artifact picker', () => {
 
 describe('writing text in place on the board', () => {
   it('reads the Markdown into narrative blocks, cites at the cursor and places the saved pins', async () => {
-    vi.mocked(artifactsAPI.create).mockResolvedValue(narrativeCreated());
-    vi.mocked(artifactsAPI.get).mockResolvedValue(narrativeDetail(boardIds.chart));
+    api.on('post', ARTIFACTS, narrativeCreated());
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
 
     const { cell, text } = await openTextCell();
     await userEvent.type(
@@ -313,47 +302,44 @@ describe('writing text in place on the board', () => {
 
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
 
-    expect(vi.mocked(artifactsAPI.create).mock.calls[0][0]).toEqual({
-      kind: 'markdown:v1',
-      schema_version: 1,
-      title: 'Interpretation',
-      blocks: [
-        { type: 'heading', level: 2, content: [{ type: 'text', value: 'Interpretation' }] },
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', value: 'Treated ran ' },
-            { type: 'emphasis', strong: false, value: 'higher' },
-            { type: 'citation', materialization_id: boardIds.chart, label: null },
-            { type: 'text', value: '.' },
-          ],
-        },
-        {
-          type: 'list',
-          ordered: false,
-          items: [[{ type: 'text', value: 'one' }], [{ type: 'text', value: 'two' }]],
-        },
-      ],
-    });
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
+    expect(textSaves()[0].body).toEqual({
+      spec: {
+        kind: 'markdown:v1',
+        schema_version: 1,
+        title: 'Interpretation',
+        blocks: [
+          { type: 'heading', level: 2, content: [{ type: 'text', value: 'Interpretation' }] },
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', value: 'Treated ran ' },
+              { type: 'emphasis', strong: false, value: 'higher' },
+              { type: 'citation', materialization_id: boardIds.chart, label: null },
+              { type: 'text', value: '.' },
+            ],
+          },
+          {
+            type: 'list',
+            ordered: false,
+            items: [[{ type: 'text', value: 'one' }], [{ type: 'text', value: 'two' }]],
+          },
+        ],
+      },
+    });
     expect(screen.queryByRole('region', { name: 'New text' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
-    await waitFor(() => expect(update).toHaveBeenCalled());
 
-    expect(submitted().items[1]).toMatchObject({
+    expect((await submitted()).items[1]).toMatchObject({
       artifact_id: boardIds.narrativeArtifact,
       citations: [{ evidence_item_key: 'comparison', materialization_id: boardIds.chart }],
     });
   });
 
   it('keeps board edits made while the text saves, and holds the text still', async () => {
-    let finish: (receipt: ReturnType<typeof narrativeCreated>) => void = () => undefined;
-    vi.mocked(artifactsAPI.create).mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      })
-    );
-    vi.mocked(artifactsAPI.get).mockResolvedValue(narrativeDetail(boardIds.chart));
+    const save = deferredReply<ArtifactReceipt>();
+    api.on('post', ARTIFACTS, save.promise);
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
     const { cell, text } = await openTextCell();
     await userEvent.type(text, 'Treated ran higher.');
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
@@ -364,20 +350,16 @@ describe('writing text in place on the board', () => {
     await userEvent.type(title, 'Renamed review');
     expect(text).toHaveValue('Treated ran higher.');
     expect(screen.getByRole('button', { name: 'Save board' })).toBeDisabled();
-    finish(narrativeCreated());
+    save.resolve(narrativeCreated());
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Renamed review');
   });
 
   it('places the already saved text on retry rather than writing it twice', async () => {
-    let finish: (receipt: ReturnType<typeof narrativeCreated>) => void = () => undefined;
-    vi.mocked(artifactsAPI.create).mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      })
-    );
-    vi.mocked(artifactsAPI.get).mockResolvedValue(narrativeDetail(boardIds.chart));
+    const save = deferredReply<ArtifactReceipt>();
+    api.on('post', ARTIFACTS, save.promise);
+    serveNarrative(versioned(narrativeDetail(boardIds.chart)));
     const { cell, text } = await openTextCell();
     await userEvent.type(text, 'Ran higher.');
     await chooseOption(
@@ -387,7 +369,7 @@ describe('writing text in place on the board', () => {
     );
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove from board' }));
-    finish(narrativeCreated());
+    save.resolve(narrativeCreated());
 
     expect(
       await within(cell).findByText(
@@ -397,11 +379,11 @@ describe('writing text in place on the board', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
     const row = (await screen.findByText('Synthetic titer')).closest('li') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: 'Add' }));
+    await add(row);
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
-    expect(artifactsAPI.create).toHaveBeenCalledTimes(1);
+    expect(textSaves()).toHaveLength(1);
   });
 
   it('holds archiving while text is open, until it is discarded', async () => {
@@ -417,25 +399,13 @@ describe('writing text in place on the board', () => {
   });
 
   it('refuses to add text once the board filled while the cell was open', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(
-        boardDetail(
-          Array.from({ length: BOARD_ITEM_LIMIT - 1 }, (_unused, index) =>
-            chartItem({
-              id: `10000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
-              item_key: index === 0 ? 'comparison' : `chart-${index}`,
-              position: index + 1,
-            })
-          )
-        )
-      )
-    );
+    api.serveBoard(boardDetail(chartItems(BOARD_ITEM_LIMIT - 1)));
     const { cell, text } = await openTextCell();
     await userEvent.click(text);
     await userEvent.paste('Treated ran higher.');
     await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
     const row = (await screen.findByText('Second chart')).closest('li') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: 'Add' }));
+    await add(row);
     await screen.findByRole('article', { name: 'Board item 24: Second chart' });
 
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
@@ -445,7 +415,7 @@ describe('writing text in place on the board', () => {
         'The board holds 24 items, the most it can take. Remove one before adding text.'
       )
     ).toBeInTheDocument();
-    expect(artifactsAPI.create).not.toHaveBeenCalled();
+    expect(textSaves()).toEqual([]);
   });
 
   it('returns the cursor after a citation that replaced the same citation', async () => {
@@ -485,20 +455,18 @@ describe('writing text in place on the board', () => {
   });
 
   it('numbers the preview citations in reading order and drops a deleted one', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(
-        boardDetail([
-          chartItem(),
-          chartItem({
-            id: '10000000-0000-4000-8000-000000000009',
-            item_key: 'second',
-            position: 2,
-            artifact_id: OTHER_CHART,
-            title: 'Second chart',
-            materialization_id: OTHER_MATERIALIZATION,
-          }),
-        ])
-      )
+    api.serveBoard(
+      boardDetail([
+        chartItem(),
+        chartItem({
+          id: '10000000-0000-4000-8000-000000000009',
+          item_key: 'second',
+          position: 2,
+          artifact_id: OTHER_CHART,
+          title: 'Second chart',
+          materialization_id: OTHER_MATERIALIZATION,
+        }),
+      ])
     );
     const { cell, text } = await openTextCell();
     const picker = within(cell).getByRole('combobox', { name: 'Insert citation' });
@@ -533,6 +501,6 @@ describe('writing text in place on the board', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
 
     expect(screen.getByText('Write some text before adding it to the board.')).toBeInTheDocument();
-    expect(artifactsAPI.create).not.toHaveBeenCalled();
+    expect(textSaves()).toEqual([]);
   });
 });

@@ -1,8 +1,8 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { flaggedSeriesFixture } from '@/__tests__/artifact-fixtures';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import { freshness } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -13,37 +13,14 @@ import {
   kpiMaterialization,
   narrativeItem,
   narrativeMaterialization,
-  versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
+import type { Theme } from '@/components/theme-provider';
 import { KpiPayloadSchema } from '@/lib/validation/artifacts.schema';
 import BoardEditorView from '../board-editor-view';
+import { BOARD, boardReply, MATERIALIZATION, stubBoardApi, unavailable } from './board-api-stub';
 
-vi.mock(
-  '@/lib/api/endpoints/boards',
-  () =>
-    ({
-      boardsAPI: {
-        list: vi.fn(),
-        get: vi.fn(),
-        create: vi.fn(),
-        update: vi.fn(),
-        archive: vi.fn(),
-      },
-      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
-);
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ width }: { width: number }) => <div data-testid="chart">{width}</div>,
 }));
@@ -51,22 +28,21 @@ vi.mock('@/components/charts/echart', () => ({
   EChart: () => <div data-testid="effects-plot" />,
 }));
 
+let api: ReturnType<typeof stubBoardApi>;
+
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard());
-  vi.mocked(artifactsAPI.list).mockResolvedValue({
-    schema_version: 1,
-    items: [],
-    next_cursor: null,
-  });
-  vi.mocked(artifactsAPI.materialization).mockImplementation(async (id: string) =>
-    id === boardIds.narrative ? narrativeMaterialization() : chartMaterialization()
-  );
+  api = stubBoardApi();
 });
+
+const openView = (initialTheme?: Theme) =>
+  renderWithProviders(<BoardEditorView boardId={boardIds.board} />, {
+    auth: { role: 'technician' },
+    initialTheme,
+  });
 
 describe('board editor layout', () => {
   it('keeps every item, its evidence and its controls reachable', async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+    await openView();
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
@@ -75,7 +51,7 @@ describe('board editor layout', () => {
   });
 
   it('names a document narrative and links to its artifact from its options', async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+    await openView();
     const narrative = await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
 
     expect(within(narrative).getByRole('heading', { name: 'Interpretation' })).toBeInTheDocument();
@@ -87,7 +63,7 @@ describe('board editor layout', () => {
   });
 
   it("reads as a document: no provenance, and status folded under each item's options", async () => {
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+    await openView();
     const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
     await screen.findByTestId('chart');
 
@@ -105,9 +81,9 @@ describe('board editor layout', () => {
 
   it('shows the run and retained value and reveals copyable provenance for one row at a time', async () => {
     const user = userEvent.setup();
-    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([kpiItem()])));
-    vi.mocked(artifactsAPI.materialization).mockResolvedValue(kpiMaterialization());
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+    api.serveBoard(boardDetail([kpiItem()]));
+    api.serveEvidence(kpiMaterialization());
+    await openView();
 
     const kpi = await screen.findByRole('article', { name: 'Board item 1: Mean titer' });
     const table = await within(kpi).findByRole('table');
@@ -144,12 +120,12 @@ describe('board editor layout', () => {
   });
 
   it('shows the maximum with its contributing run in the card headline', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([kpiItem()])));
+    api.serveBoard(boardDetail([kpiItem()]));
     const materialization = kpiMaterialization([
       { run_label: 'KOM510-OPT03-U01', value: 1.234, block_label: 'Week 1' },
       { run_label: 'KOM510-OPT03-U03', value: 2.859, block_label: 'Week 2' },
     ]);
-    vi.mocked(artifactsAPI.materialization).mockResolvedValue({
+    api.serveEvidence({
       ...materialization,
       payload: {
         ...KpiPayloadSchema.parse(materialization.payload),
@@ -158,7 +134,7 @@ describe('board editor layout', () => {
         unit_symbol: 'g/L',
       },
     });
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+    await openView();
 
     const statistic = await screen.findByRole('region', { name: 'Reported statistic' });
     expect(statistic).toHaveTextContent('2.859 g/L · KOM510-OPT03-U03');
@@ -168,36 +144,30 @@ describe('board editor layout', () => {
 
 describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initialTheme) => {
   it('states freshness, binding and citation state in words, never in colour alone', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(
-        boardDetail([
-          chartItem({
-            freshness: freshness({ data_state: 'stale', reasons: ['catalogue_changed'] }),
-          }),
-          narrativeItem({
-            citations: [
-              {
-                evidence_item_key: 'comparison',
-                artifact_id: boardIds.chartArtifact,
-                version_id: boardIds.chartVersion,
-                materialization_id: boardIds.chart,
-                payload_hash: 'a'.repeat(64),
-                state: 'older',
-              },
-            ],
-          }),
-        ])
-      )
+    api.serveBoard(
+      boardDetail([
+        chartItem({
+          freshness: freshness({ data_state: 'stale', reasons: ['catalogue_changed'] }),
+        }),
+        narrativeItem({
+          citations: [
+            {
+              evidence_item_key: 'comparison',
+              artifact_id: boardIds.chartArtifact,
+              version_id: boardIds.chartVersion,
+              materialization_id: boardIds.chart,
+              payload_hash: 'a'.repeat(64),
+              state: 'older',
+            },
+          ],
+        }),
+      ])
     );
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id: string) =>
-      id === boardIds.narrative
-        ? narrativeMaterialization()
-        : chartMaterialization({ payload: flaggedSeriesFixture() })
+    api.serveEvidence(
+      narrativeMaterialization(),
+      chartMaterialization({ payload: flaggedSeriesFixture() })
     );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, {
-      auth: signedInAs,
-      initialTheme,
-    });
+    await openView(initialTheme);
 
     const narrative = await screen.findByRole('article', {
       name: 'Board item 2: Interpretation',
@@ -214,10 +184,8 @@ describe.each(['light', 'dark'] as const)('board editor in the %s theme', (initi
 
 it('renders the frozen response label, terms and means on the board', async () => {
   const response = { ...effectsPayload.responses[0], label: 'Frozen titer', choices: [] };
-  vi.mocked(boardsAPI.get).mockResolvedValue(
-    versionedBoard(boardDetail([chartItem({ kind: 'effects:v1', title: 'Saved fit' })]))
-  );
-  vi.mocked(artifactsAPI.materialization).mockResolvedValue(
+  api.serveBoard(boardDetail([chartItem({ kind: 'effects:v1', title: 'Saved fit' })]));
+  api.serveEvidence(
     chartMaterialization({
       payload: {
         kind: 'effects:v1',
@@ -233,11 +201,58 @@ it('renders the frozen response label, terms and means on the board', async () =
     })
   );
 
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
+  await openView();
   const card = within(await screen.findByRole('article', { name: 'Board item 1: Saved fit' }));
   expect(await card.findByRole('heading', { name: 'Frozen titer' })).toBeVisible();
   expect(card.getByRole('region', { name: 'Terms for Frozen titer' })).toHaveTextContent(
     'Temperature'
   );
   expect(card.getByRole('table', { name: /cell means/i })).toHaveTextContent('0.1');
+});
+
+describe('board editor load errors', () => {
+  const UNAVAILABLE = 'The server is unavailable. Try again shortly.';
+  const chart = { name: 'Board item 1: Synthetic titer' };
+
+  it('says a foreign or absent board is not visible without echoing the id', async () => {
+    api.on('get', BOARD, refusal(404, { code: 'not_found' }));
+    await openView();
+    expect(
+      await screen.findByText('This board is not visible in this workspace.')
+    ).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(boardIds.board))).not.toBeInTheDocument();
+  });
+
+  it('shows a failed board read and loads the board on retry', async () => {
+    api.on('get', BOARD, inTurn(unavailable(), boardReply()));
+    await openView();
+    expect(await screen.findByText(UNAVAILABLE)).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('article', chart)).toBeInTheDocument();
+  });
+
+  it('reports an unavailable item’s evidence rather than drawing nothing', async () => {
+    api.serveBoard(boardDetail([chartItem()]));
+    api.serveEvidence();
+    await openView();
+    await screen.findByRole('article', chart);
+    expect(
+      await screen.findByText(
+        'The evidence this item shows is no longer visible in this workspace.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('shows a failed evidence read and draws the item on retry', async () => {
+    api.serveBoard(boardDetail([chartItem()]));
+    api.on('get', MATERIALIZATION, inTurn(unavailable(), chartMaterialization()));
+    await openView();
+    await screen.findByRole('article', chart);
+    expect(await screen.findByText(UNAVAILABLE)).toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    expect(screen.queryByText(UNAVAILABLE)).toBeNull();
+  });
 });

@@ -1,27 +1,30 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, expect, it } from 'vitest';
+import { deferredReply, inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { reportsAPI } from '@/lib/api/endpoints/reports';
-import { APIError } from '@/lib/api/errors';
+import type { ReportPublicationDetail } from '@/lib/api/endpoints/reports';
 import ReportsView from '../reports-view';
+import { unavailable } from './report-api-stub';
 import { reportDetail } from './report-test-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/reports',
-  () =>
-    ({ reportsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/reports')
-    >
-);
+const REPORTS = '/api/report-publications';
+const page = (
+  items: ReportPublicationDetail['publication'][],
+  next_cursor: string | null = null
+) => ({
+  schema_version: 1 as const,
+  items,
+  next_cursor,
+});
+let api: ReturnType<typeof stubApiFetch>;
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  api = stubApiFetch();
+  api.on('get', REPORTS, page([]));
 });
 
 it('shows an honest empty state and a keyboard-reachable board link', async () => {
-  vi.mocked(reportsAPI.list).mockResolvedValue({ schema_version: 1, items: [], next_cursor: null });
   await renderWithProviders(<ReportsView />);
   expect(
     await screen.findByText('No report has been published in this workspace yet.')
@@ -30,9 +33,7 @@ it('shows an honest empty state and a keyboard-reachable board link', async () =
   expect(screen.getByRole('link', { name: 'Open boards' })).toHaveFocus();
 });
 it('shows a failed list read without an empty state and loads the list on retry', async () => {
-  vi.mocked(reportsAPI.list)
-    .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
-    .mockResolvedValue({ schema_version: 1, items: [], next_cursor: null });
+  api.on('get', REPORTS, inTurn(unavailable(), page([])));
   await renderWithProviders(<ReportsView />);
   expect(
     await screen.findByText('The server is unavailable. Try again shortly.')
@@ -47,14 +48,8 @@ it('shows a failed list read without an empty state and loads the list on retry'
 
 it('retries only the next page when loading more fails', async () => {
   const edition = reportDetail().publication;
-  vi.mocked(reportsAPI.list)
-    .mockResolvedValueOnce({ schema_version: 1, items: [edition], next_cursor: 'cursor-page-2' })
-    .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
-    .mockResolvedValueOnce({
-      schema_version: 1,
-      items: [{ ...edition, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', edition_number: 2 }],
-      next_cursor: null,
-    });
+  const next = { ...edition, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', edition_number: 2 };
+  api.on('get', REPORTS, inTurn(page([edition], 'cursor-page-2'), unavailable(), page([next])));
   const user = userEvent.setup();
   await renderWithProviders(<ReportsView />);
   await user.click(await screen.findByRole('button', { name: 'Load more reports' }));
@@ -64,22 +59,13 @@ it('retries only the next page when loading more fails', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
-  expect(reportsAPI.list).toHaveBeenLastCalledWith(
-    { cursor: 'cursor-page-2' },
-    { signal: expect.any(AbortSignal) }
-  );
+  expect(api.lastRequest('get', REPORTS).query.get('cursor')).toBe('cursor-page-2');
 });
 
 it('pages by the returned cursor, with board, publisher, time and source status in separate columns', async () => {
   const edition = reportDetail({ source_state: 'newer', reasons: ['run_changed'] }).publication;
   const next = { ...edition, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', edition_number: 2 };
-  vi.mocked(reportsAPI.list)
-    .mockResolvedValueOnce({
-      schema_version: 1,
-      items: [edition],
-      next_cursor: 'cursor-page-2',
-    })
-    .mockResolvedValueOnce({ schema_version: 1, items: [next], next_cursor: null });
+  api.on('get', REPORTS, inTurn(page([edition], 'cursor-page-2'), page([next])));
   await renderWithProviders(<ReportsView />);
   const link = await screen.findByRole('link', { name: 'Titer study, edition 1 · edition 1' });
   expect(link).not.toHaveTextContent('Sources newer');
@@ -101,11 +87,22 @@ it('pages by the returned cursor, with board, publisher, time and source status 
   expect(screen.getByRole('button', { name: 'Load more reports' })).toHaveFocus();
   await user.keyboard('{Enter}');
   await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
-  expect(reportsAPI.list).toHaveBeenLastCalledWith(
-    { cursor: 'cursor-page-2' },
-    { signal: expect.any(AbortSignal) }
-  );
+  expect(api.lastRequest('get', REPORTS).query.get('cursor')).toBe('cursor-page-2');
   expect(screen.queryByRole('button', { name: 'Load more reports' })).not.toBeInTheDocument();
+});
+
+it('cancels a page still loading when the view closes', async () => {
+  const first = page([reportDetail().publication], 'cursor-page-2');
+  api.on('get', REPORTS, inTurn(first, deferredReply<never>().promise));
+  const { unmount } = await renderWithProviders(<ReportsView />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Load more reports' }));
+  await waitFor(() => expect(api.requestsTo('get', REPORTS)).toHaveLength(2));
+  const { query, signal } = api.lastRequest('get', REPORTS);
+  expect(query.get('cursor')).toBe('cursor-page-2');
+  expect(signal?.aborted).toBe(false);
+
+  unmount();
+  expect(signal?.aborted).toBe(true);
 });
 
 it('shows neutral labels for unfamiliar source, definition and evidence statuses', async () => {
@@ -114,11 +111,7 @@ it('shows neutral labels for unfamiliar source, definition and evidence statuses
   Reflect.set(edition.source_status, 'definition_state', 'constructor');
   Reflect.set(edition.source_status, 'evidence_state', '__proto__');
   Reflect.set(edition.source_status, 'reasons', ['constructor']);
-  vi.mocked(reportsAPI.list).mockResolvedValue({
-    schema_version: 1,
-    items: [edition],
-    next_cursor: null,
-  });
+  api.on('get', REPORTS, page([edition]));
   await renderWithProviders(<ReportsView />);
   expect(await screen.findByText('Source status unknown')).toBeInTheDocument();
   expect(

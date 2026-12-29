@@ -1,22 +1,14 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { jsonResponse } from '@/__tests__/json-response';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { toast } from '@/__tests__/toast-mock';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { Metric } from '@/lib/api/endpoints/metrics';
-import { APIError } from '@/lib/api/errors';
 import { MetricForm } from '../components/metric-form';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn() }));
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { create: mocks.create, update: mocks.update } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const glucose = metricFixture('glucose', 'Glucose concentration', {
@@ -26,23 +18,30 @@ const glucose = metricFixture('glucose', 'Glucose concentration', {
   species: 'glucose',
 });
 
+let api: ReturnType<typeof stubApiFetch>;
+
+/** The body of the one update sent, once the form has sent it. */
+async function sentUpdate(code = 'glucose') {
+  await waitFor(() => expect(api.requestsTo('put', '/api/metrics/{code}')).toHaveLength(1));
+  const { pathParams, body } = api.lastRequest('put', '/api/metrics/{code}');
+  expect(pathParams).toEqual({ code });
+  return body;
+}
+
 function renderForm(editingMetric?: Metric) {
   const onSuccess = vi.fn();
   const onOpenChange = vi.fn();
-  const client = new QueryClient();
   function element(metric?: Metric, open = true) {
     return (
-      <QueryClientProvider client={client}>
-        <MetricForm
-          open={open}
-          onOpenChange={onOpenChange}
-          editingMetric={metric}
-          onSuccess={onSuccess}
-        />
-      </QueryClientProvider>
+      <MetricForm
+        open={open}
+        onOpenChange={onOpenChange}
+        editingMetric={metric}
+        onSuccess={onSuccess}
+      />
     );
   }
-  const { rerender } = render(element(editingMetric));
+  const { rerender } = render(element(editingMetric), { wrapper: testQueryWrapper() });
   return {
     onSuccess,
     rerenderForm: (metric?: Metric, open = true) => rerender(element(metric, open)),
@@ -51,8 +50,9 @@ function renderForm(editingMetric?: Metric) {
 
 describe('MetricForm', () => {
   beforeEach(() => {
-    mocks.create.mockReset();
-    mocks.update.mockReset().mockResolvedValue(glucose);
+    api = stubApiFetch();
+    api.on('post', '/api/metrics', glucose);
+    api.on('put', '/api/metrics/{code}', glucose);
   });
 
   it('offers the analysis roles and creates a metric with the selected role', async () => {
@@ -72,8 +72,11 @@ describe('MetricForm', () => {
     await userEvent.click(screen.getByRole('option', { name: 'Product' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
 
-    expect(mocks.create).toHaveBeenCalledWith(
-      expect.objectContaining({ display_name: 'Lactate concentration', analysis_role: 'product' })
+    await waitFor(() =>
+      expect(api.lastRequest('post', '/api/metrics').body).toMatchObject({
+        display_name: 'Lactate concentration',
+        analysis_role: 'product',
+      })
     );
   });
 
@@ -86,10 +89,7 @@ describe('MetricForm', () => {
     await userEvent.click(screen.getByRole('option', { name: 'None' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(mocks.update).toHaveBeenCalledWith(
-      'glucose',
-      expect.objectContaining({ analysis_role: null })
-    );
+    expect(await sentUpdate()).toMatchObject({ analysis_role: null });
   });
 
   it('preserves unrecognized classifications when editing another metric field', async () => {
@@ -104,12 +104,11 @@ describe('MetricForm', () => {
     await userEvent.type(screen.getByLabelText('Display name'), ' (corrected)');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(mocks.update.mock.lastCall?.[1]).toMatchObject({
-      display_name: 'Glucose concentration (corrected)',
-    });
-    expect(mocks.update.mock.lastCall?.[1]).not.toHaveProperty('measurement_category');
-    expect(mocks.update.mock.lastCall?.[1]).not.toHaveProperty('quantity_kind');
-    expect(mocks.update.mock.lastCall?.[1]).not.toHaveProperty('species');
+    const sent = await sentUpdate();
+    expect(sent).toMatchObject({ display_name: 'Glucose concentration (corrected)' });
+    expect(sent).not.toHaveProperty('measurement_category');
+    expect(sent).not.toHaveProperty('quantity_kind');
+    expect(sent).not.toHaveProperty('species');
   });
 
   it.each([
@@ -128,7 +127,7 @@ describe('MetricForm', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
       expect(screen.getByText(message)).toBeInTheDocument();
-      expect(mocks.update).not.toHaveBeenCalled();
+      expect(api.requests).toEqual([]);
     }
   );
 
@@ -139,28 +138,62 @@ describe('MetricForm', () => {
     await userEvent.type(screen.getByLabelText('Species'), 'fructose');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(mocks.update).toHaveBeenCalledWith(
-      'glucose',
-      expect.objectContaining({ quantity_kind: 'concentration', species: 'fructose' })
-    );
+    expect(await sentUpdate()).toMatchObject({
+      quantity_kind: 'concentration',
+      species: 'fructose',
+    });
   });
 
-  it('shows the failure toast and keeps the metric draft after a refused save', async () => {
-    mocks.create.mockRejectedValueOnce(new APIError(403, 'Forbidden'));
-    const { onSuccess } = renderForm();
+  it.each([
+    ['a non-admin', 403, 'Forbidden', 'Only a platform administrator can change metrics.'],
+    [
+      'a duplicate code',
+      409,
+      "Metric with code 'titer' already exists",
+      'A metric with this code already exists.',
+    ],
+    [
+      'invalid limits',
+      422,
+      [
+        {
+          type: 'value_error',
+          loc: ['body', 'validation_max'],
+          msg: 'Value error, validation_max must be greater than validation_min',
+        },
+      ],
+      'Value error, validation_max must be greater than validation_min',
+    ],
+  ])(
+    'says why a create was refused for %s and keeps the draft',
+    async (_case, status, detail, message) => {
+      api.on('post', '/api/metrics', jsonResponse({ detail }, { status }));
+      const { onSuccess } = renderForm();
 
-    await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
-    await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
+      await userEvent.type(screen.getByLabelText('Display name'), 'Titer');
+      await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
 
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
-        'Only a platform administrator can change metrics.'
-      );
-      expect(screen.getByRole('button', { name: 'Create metric' })).toBeEnabled();
-    });
-    expect(onSuccess).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'Create metric' })).toBeVisible();
-    expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
+        expect(screen.getByRole('button', { name: 'Create metric' })).toBeEnabled();
+      });
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog', { name: 'Create metric' })).toBeVisible();
+      expect(screen.getByLabelText('Display name')).toHaveValue('Titer');
+    }
+  );
+
+  it('shows the shared busy message for a 409 command_busy, not the duplicate-code message', async () => {
+    api.on('put', '/api/metrics/{code}', refusal(409, { code: 'command_busy' }));
+    renderForm(glucose);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'Another command is still running. Try again in a moment.'
+      )
+    );
   });
 
   it.each([
@@ -173,10 +206,7 @@ describe('MetricForm', () => {
     expect(screen.getByLabelText('Species')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(mocks.update).toHaveBeenCalledWith(
-      code,
-      expect.objectContaining({ quantity_kind: kind, species: null })
-    );
+    expect(await sentUpdate(code)).toMatchObject({ quantity_kind: kind, species: null });
   });
 
   it('requires a species for an outlet gas fraction', async () => {
@@ -191,7 +221,7 @@ describe('MetricForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(api.requests).toEqual([]);
   });
 
   it('shows Analyzer sample flow for the stored sample-flow kind', () => {
@@ -216,25 +246,10 @@ describe('MetricForm', () => {
     expect(screen.getByLabelText('Species')).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
-    expect(mocks.update).toHaveBeenCalledWith(
-      'base_bottle_mass',
-      expect.objectContaining({ quantity_kind: 'bottle_mass', species: null })
-    );
-  });
-
-  it('requires a species for an outlet gas fraction', async () => {
-    renderForm({
-      ...glucose,
-      code: 'o2_percent',
-      quantity_kind: 'outlet_gas_fraction',
-      species: 'oxygen',
+    expect(await sentUpdate('base_bottle_mass')).toMatchObject({
+      quantity_kind: 'bottle_mass',
+      species: null,
     });
-
-    await userEvent.clear(screen.getByLabelText('Species'));
-    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-
-    expect(screen.getByText('Species is required for this quantity kind')).toBeInTheDocument();
-    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it('keeps the draft for the current record and resets it for a different record or reopening', async () => {

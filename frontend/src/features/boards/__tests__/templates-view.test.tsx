@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { deferredBody, refusal } from '@/__tests__/fetch-stub';
+import { ids } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardIds,
   boardReceipt,
@@ -12,141 +13,107 @@ import {
   templatePreview,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
-import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { templatesAPI } from '@/lib/api/endpoints/boards';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
 import TemplatesView from '../templates-view';
+import { catalogue, pending, sent, stubBoardApi, TEMPLATES } from './board-api-stub';
+import { METRIC_ID, RUN_A, RUN_B, serveExperiments, stubPickers } from './template-picker-stub';
 
-vi.mock(
-  '@/lib/api/endpoints/boards',
-  () =>
-    ({
-      boardsAPI: {
-        list: vi.fn(),
-        get: vi.fn(),
-        create: vi.fn(),
-        update: vi.fn(),
-        archive: vi.fn(),
-      },
-      templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>
-);
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/response-input-discovery',
-  () =>
-    ({
-      responseInputAPI: { metrics: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiments')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-responses',
-  () =>
-    ({
-      experimentResponsesAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
-);
-const session = vi.hoisted(() => ({ role: 'technician' }));
-
-const signedInAs = () => ({ role: session.role });
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
 
-const list = vi.mocked(templatesAPI.list);
-const preview = vi.mocked(templatesAPI.preview);
+const PREVIEW = '/api/templates/{key}/preview';
+const INSTANTIATE = '/api/templates/{key}/instantiate';
 
-const RUN_A = '64810e7e-e135-4bac-88bb-76d9e68a1663';
-const RUN_B = '7f2bcdaa-787f-49f6-8a05-9d44dd3f7699';
-const METRIC = '0e7c0c0b-d266-4b06-829d-9607ec6c5481';
-const EXPERIMENT = '3b0f6a52-5c1e-4c55-9a43-8e2f3d0b7a11';
-const RESPONSE = '5d7c1e2a-9f4b-4a63-8c1d-2e6f7a8b9c01';
-
+let api: ReturnType<typeof stubBoardApi>;
+const previews = () => api.requestsTo('post', PREVIEW);
+const creations = () => api.requestsTo('post', INSTANTIATE).map(sent);
 beforeEach(() => {
-  vi.clearAllMocks();
-  session.role = 'technician';
-  list.mockResolvedValue({ schema_version: 1, templates: [runComparisonTemplate()] });
-  vi.mocked(runsAPI.list).mockResolvedValue({
-    limit: 50,
-    offset: 0,
-    runs: [
-      runListItemFixture({ id: RUN_A, name: 'Fed-batch 12' }),
-      runListItemFixture({ id: RUN_B, name: 'Fed-batch 13' }),
-    ],
-    total: 2,
-  });
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
-    runAcquisitionPageFixture({ acquisitions: [] })
+  api = stubBoardApi();
+  stubPickers(api);
+  api.on('post', PREVIEW, templatePreview());
+  api.on('post', INSTANTIATE, ({ pathParams }) =>
+    pathParams.key === 'run-comparison:v2'
+      ? boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
+      : refusal(404, { code: 'not_found' })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [selectedMetricFixture({ id: METRIC })],
-    catalogue_epoch: '1',
-  });
-  vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [metricFixture('titer', 'Titer', { id: METRIC })],
-    total: 1,
-  });
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
-    experiments: [experimentFixture({ id: EXPERIMENT, name: 'Titer study' })],
-    total: 1,
-    limit: 50,
-    offset: 0,
-  });
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: {
-      responses: [responseDefinition({ id: RESPONSE, label: 'Final titer' })],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    },
-    etag: '"experiment:1:1"',
-  });
 });
 
-async function bind() {
-  const { router } = await renderWithProviders(<TemplatesView />, {
-    auth: signedInAs,
-    url: '/templates',
-  });
+const openLibrary = (role: TestUser['role'] = 'technician') =>
+  renderApp(<TemplatesView />, { auth: { role }, url: '/templates' });
+
+async function bind(role?: TestUser['role']) {
+  const { router } = await openLibrary(role);
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   return router;
 }
 
-describe('starter template library', () => {
+const requestPreview = () => userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+
+async function previewCompleteBinding() {
+  await bind();
+  await completeBinding();
+  await requestPreview();
+}
+
+describe('starter template catalogue', () => {
+  it('holds a skeleton while the catalogue is in flight', async () => {
+    api.on('get', TEMPLATES, pending());
+    const { container } = await openLibrary();
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+  });
+
+  it('offers a retry when the catalogue cannot be loaded', async () => {
+    api.on('get', TEMPLATES, new Response(null, { status: 500 }));
+    await openLibrary();
+    expect(
+      await screen.findByText('The server could not complete that. Try again shortly.')
+    ).toBeInTheDocument();
+
+    const reads = api.requestsTo('get', TEMPLATES).length;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.requestsTo('get', TEMPLATES).length).toBeGreaterThan(reads));
+  });
+
+  it('says so when this build ships no template', async () => {
+    api.on('get', TEMPLATES, catalogue());
+    await openLibrary();
+    expect(await screen.findByText('This build ships no starter template.')).toBeInTheDocument();
+  });
+
+  it('names every typed slot, its bounds and the items the template generates', async () => {
+    await openLibrary();
+    const slots = await screen.findByRole('region', {
+      name: 'Slots of Run comparison with interpretation',
+    });
+    expect(within(slots).getByText(/Required\. 2–12 entries\./)).toBeInTheDocument();
+
+    const items = screen.getByRole('region', {
+      name: 'Items of Run comparison with interpretation',
+    });
+    expect(within(items).getByText(/1\. Run comparison/)).toBeInTheDocument();
+    expect(within(items).getByText(/cites Run comparison/)).toBeInTheDocument();
+    expect(screen.queryByText(/run-comparison:v2/)).not.toBeInTheDocument();
+  });
+
+  it('names the items a narrative cites by their titles', async () => {
+    api.on('get', TEMPLATES, catalogue(studyResponseTemplate()));
+    await openLibrary();
+    const items = await screen.findByRole('region', {
+      name: 'Items of Study response table with indicator',
+    });
+    expect(
+      within(items).getByText(', cites Response table and Mean of the selected response')
+    ).toBeInTheDocument();
+  });
+
   it('shows an unsupported slot without rendering an input for it', async () => {
     const template = runComparisonTemplate();
     Reflect.set(template.slots[0], 'slot_type', '__proto__');
     Reflect.set(template.items[0], 'kind', '__proto__');
-    list.mockResolvedValue({ schema_version: 1, templates: [template] });
+    api.on('get', TEMPLATES, catalogue(template));
 
     await bind();
 
@@ -158,7 +125,7 @@ describe('starter template library', () => {
 
 describe('binding, preview and instantiation', () => {
   it('opens and closes the binder from one button that reports its state', async () => {
-    await renderWithProviders(<TemplatesView />, { auth: signedInAs });
+    await openLibrary();
     const toggle = await screen.findByRole('button', { name: 'Bind this template' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
@@ -172,8 +139,7 @@ describe('binding, preview and instantiation', () => {
   });
 
   it('lets a viewer preview a template but not create the board', async () => {
-    session.role = 'viewer';
-    await bind();
+    await bind('viewer');
 
     expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Create the board' })).not.toBeInTheDocument();
@@ -187,12 +153,12 @@ describe('binding, preview and instantiation', () => {
 
   it('refuses an incomplete binding without sending a request', async () => {
     await bind();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await requestPreview();
 
     expect(screen.getByText('Runs: this template needs a selection.')).toBeInTheDocument();
     expect(screen.getByText('Metric: this template needs a value.')).toBeInTheDocument();
     expect(screen.getByText('Nothing was prepared and no board was created.')).toBeInTheDocument();
-    expect(preview).not.toHaveBeenCalled();
+    expect(previews()).toEqual([]);
   });
 
   it('refuses a selection outside the size the template declares', async () => {
@@ -201,41 +167,35 @@ describe('binding, preview and instantiation', () => {
     await pickMetric();
     await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Aeration study');
     await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'Text.');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await requestPreview();
 
     expect(screen.getByText('Runs: at least 2 are needed; 1 given.')).toBeInTheDocument();
-    expect(preview).not.toHaveBeenCalled();
+    expect(previews()).toEqual([]);
   });
 
   it('previews the repaired binding and draws every prepared item', async () => {
-    preview.mockResolvedValue(templatePreview());
-    await bind();
-    await completeBinding();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await previewCompleteBinding();
 
     expect(await screen.findByRole('region', { name: 'Template preview' })).toBeInTheDocument();
-    expect(preview).toHaveBeenCalledWith(
-      'run-comparison:v2',
-      {
+    const [request] = previews();
+    expect(request.pathParams).toEqual({ key: 'run-comparison:v2' });
+    expect(request.body).toEqual({
+      bindings: {
         run_ids: [RUN_A, RUN_B],
         acquisition_ids: null,
-        metric_id: METRIC,
+        metric_id: METRIC_ID,
         experiment_id: null,
         response_id: null,
         title: 'Aeration study',
         narrative: 'The treated runs ran higher.',
       },
-      expect.anything()
-    );
+    });
     expect(await screen.findByTestId('chart')).toBeInTheDocument();
     expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
   });
 
   it('says a previewed narrative has no evidence until the template is instantiated', async () => {
-    preview.mockResolvedValue(templatePreview());
-    await bind();
-    await completeBinding();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await previewCompleteBinding();
 
     const item = await screen.findByRole('region', {
       name: 'Prepared item: Aeration study: interpretation',
@@ -247,17 +207,12 @@ describe('binding, preview and instantiation', () => {
   });
 
   it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
-    list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
-    preview.mockResolvedValue(templatePreview());
-    vi.mocked(experimentsAPI.list).mockResolvedValue({
-      experiments: [
-        experimentFixture({ id: EXPERIMENT, name: 'Titer study' }),
-        experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' }),
-      ],
-      total: 2,
-      limit: 50,
-      offset: 0,
-    });
+    api.on('get', TEMPLATES, catalogue(studyResponseTemplate()));
+    serveExperiments(
+      api,
+      experimentFixture({ id: ids.experiment, name: 'Titer study' }),
+      experimentFixture({ id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' })
+    );
     await bind();
     const experiment = screen.getByRole('combobox', { name: /^Experiment/ });
     const response = screen.getByRole('combobox', { name: /^Response/ });
@@ -273,39 +228,36 @@ describe('binding, preview and instantiation', () => {
     await chooseOption(response, 'Final titer', userEvent);
     await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Titer review');
     await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'Titer held.');
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await requestPreview();
 
-    await waitFor(() =>
-      expect(preview).toHaveBeenCalledWith(
-        'study-response-review:v4',
-        {
-          run_ids: null,
-          acquisition_ids: null,
-          metric_id: null,
-          experiment_id: EXPERIMENT,
-          response_id: RESPONSE,
-          title: 'Titer review',
-          narrative: 'Titer held.',
-        },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    const [request] = previews();
+    expect(request.pathParams).toEqual({ key: 'study-response-review:v4' });
+    expect(request.body).toEqual({
+      bindings: {
+        run_ids: null,
+        acquisition_ids: null,
+        metric_id: null,
+        experiment_id: ids.experiment,
+        response_id: ids.response,
+        title: 'Titer review',
+        narrative: 'Titer held.',
+      },
+    });
   });
 
   it('names the aggregate budget that refused the whole template', async () => {
-    preview.mockRejectedValue(
-      new APIError(422, 'Unprocessable', {
-        detail: {
-          code: 'template_budget_exceeded',
-          limit: 'retained_points',
-          requested: 240000,
-          allowed: 120000,
-        },
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(422, {
+        code: 'template_budget_exceeded',
+        limit: 'retained_points',
+        requested: 240000,
+        allowed: 120000,
       })
     );
-    await bind();
-    await completeBinding();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await previewCompleteBinding();
 
     expect(
       await screen.findByText(
@@ -316,17 +268,15 @@ describe('binding, preview and instantiation', () => {
   });
 
   it('names the bounded read that refused one item, in the words the artifact routes use', async () => {
-    preview.mockRejectedValue(
-      new APIError(422, 'Unprocessable', {
-        detail: {
-          code: 'scientific_query_refused',
-          refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
-        },
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(422, {
+        code: 'scientific_query_refused',
+        refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
       })
     );
-    await bind();
-    await completeBinding();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await previewCompleteBinding();
 
     expect(
       await screen.findByText(
@@ -337,14 +287,8 @@ describe('binding, preview and instantiation', () => {
   });
 
   it('says the whole template ran out of interactive time and prepared nothing', async () => {
-    preview.mockRejectedValue(
-      new APIError(503, 'Service Unavailable', {
-        detail: { code: 'template_deadline_exceeded' },
-      })
-    );
-    await bind();
-    await completeBinding();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    api.on('post', PREVIEW, refusal(503, { code: 'template_deadline_exceeded' }));
+    await previewCompleteBinding();
 
     expect(
       await screen.findByText(
@@ -355,10 +299,8 @@ describe('binding, preview and instantiation', () => {
   });
 
   it('shows no partial preview when a bound identity is not visible', async () => {
-    preview.mockRejectedValue(new APIError(404, 'Not Found', { detail: { code: 'not_found' } }));
-    await bind();
-    await completeBinding();
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    api.on('post', PREVIEW, refusal(404, { code: 'not_found' }));
+    await previewCompleteBinding();
 
     expect(
       await screen.findByText(
@@ -370,30 +312,23 @@ describe('binding, preview and instantiation', () => {
   });
 
   it('instantiates under one idempotency key and opens the board it made', async () => {
-    vi.mocked(templatesAPI.instantiate).mockResolvedValue(
-      boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
-    );
     const router = await bind();
     await completeBinding();
     await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
 
-    await waitFor(() => expect(templatesAPI.instantiate).toHaveBeenCalled());
-    expect(vi.mocked(templatesAPI.instantiate).mock.calls[0][2]).toMatch(/^ui-/);
     await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
     expect(router.history.length).toBe(2);
+    expect(creations()).toMatchObject([{ key: expect.stringMatching(/^ui-/) }]);
+    expect(api.lastRequest('post', INSTANTIATE).pathParams).toEqual({ key: 'run-comparison:v2' });
   });
 
   it('repairs a refused binding, previews it, then instantiates the board it drew', async () => {
-    preview.mockResolvedValue(templatePreview());
-    vi.mocked(templatesAPI.instantiate).mockResolvedValue(
-      boardReceipt({ operation: 'templates.instantiate', status_code: 201 })
-    );
     const router = await bind();
 
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Fed-batch 12' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await requestPreview();
     expect(screen.getByText('Runs: at least 2 are needed; 1 given.')).toBeInTheDocument();
-    expect(preview).not.toHaveBeenCalled();
+    expect(previews()).toEqual([]);
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
     await pickMetric();
@@ -402,7 +337,7 @@ describe('binding, preview and instantiation', () => {
       screen.getByRole('textbox', { name: /^Narrative/ }),
       'The treated runs ran higher.'
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await requestPreview();
 
     const drawn = await screen.findByRole('region', {
       name: 'Prepared item: Aeration study: comparison',
@@ -412,14 +347,14 @@ describe('binding, preview and instantiation', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
     await waitFor(() => expect(router.state.location.href).toBe(`/boards/${boardIds.board}`));
-    expect(templatesAPI.instantiate).toHaveBeenCalledTimes(1);
+    expect(creations()).toHaveLength(1);
   });
 
   it('reports an undeclared slot the server refused and creates no board', async () => {
-    vi.mocked(templatesAPI.instantiate).mockRejectedValue(
-      new APIError(422, 'Unprocessable', {
-        detail: { code: 'template_slot_unknown', slots: ['response_id'] },
-      })
+    api.on(
+      'post',
+      INSTANTIATE,
+      refusal(422, { code: 'template_slot_unknown', slots: ['response_id'] })
     );
     const router = await bind();
     await completeBinding();
@@ -430,4 +365,62 @@ describe('binding, preview and instantiation', () => {
     ).toBeInTheDocument();
     expect(router.state.location.href).toBe('/templates');
   });
+});
+
+describe('a template preview follows the binding it was prepared from', () => {
+  it('hides a preview once a slot is edited after it', async () => {
+    await previewCompleteBinding();
+    expect(await screen.findByRole('region', { name: 'Template preview' })).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), ' Again.');
+
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chart')).not.toBeInTheDocument();
+  });
+
+  it('drops a preview that answers after a slot was edited', async () => {
+    const answer = deferredBody<ReturnType<typeof templatePreview>>();
+    api.on('post', PREVIEW, answer.response);
+    await previewCompleteBinding();
+    expect(screen.getByRole('button', { name: 'Preparing preview…' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Fed-batch 13' }));
+    expect(previews()[0].signal?.aborted).toBe(true);
+    await act(async () => {
+      answer.resolve(templatePreview());
+      await new Promise((settled) => setTimeout(settled));
+    });
+
+    expect(await screen.findByRole('button', { name: 'Preview' })).toBeEnabled();
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+  });
+
+  it('instantiates the binding the form holds, not the one previewed before an edit', async () => {
+    await previewCompleteBinding();
+    expect(await screen.findByRole('region', { name: 'Template preview' })).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), ' 2');
+    expect(screen.queryByRole('region', { name: 'Template preview' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+
+    await waitFor(() => expect(creations()).toHaveLength(1));
+    expect(previews()[0].body).toMatchObject({ bindings: { title: 'Aeration study' } });
+    expect(creations()[0].body).toMatchObject({ bindings: { title: 'Aeration study 2' } });
+  });
+});
+
+it('keeps template creation closed for an unfamiliar committed result kind', async () => {
+  const receipt = boardReceipt();
+  Reflect.set(receipt.result, 'kind', 'scheduled_board');
+  api.on('post', INSTANTIATE, receipt);
+  const router = await bind();
+  await completeBinding();
+  await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));
+
+  expect(
+    await screen.findByText('Board created. The board link is unavailable.')
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create the board' })).toBeNull();
+  expect(creations()).toHaveLength(1);
+  expect(router.state.location.href).toBe('/templates');
 });

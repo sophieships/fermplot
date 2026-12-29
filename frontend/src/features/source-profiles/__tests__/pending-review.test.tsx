@@ -1,55 +1,37 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, it, vi } from 'vitest';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { beforeEach, expect, it } from 'vitest';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
 import {
   inspectionOf,
   previewAccounting,
   previewOf,
   STAGED_ID,
+  seriesListing,
   stagedReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import {
-  answerProfileCommands,
   NEXT_REVISION_ID,
   PROFILE_ID,
   profileReceipt,
   REVISION_ID,
   sourceProfile,
 } from '@/lib/api/endpoints/__tests__/source-profile-fixtures';
-import { APIError } from '@/lib/api/errors';
+import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
+import type { components } from '@/lib/api/generated/openapi';
 import SourceProfileView from '../source-profile-view';
+import { key, PROFILE_URL, routes, stubProfileApi } from './profile-api-stub';
 
-const api = vi.hoisted(() => ({
-  stage: vi.fn(),
-  inspect: vi.fn(),
-  preview: vi.fn(),
-  series: vi.fn(),
-}));
-const profiles = vi.hoisted(() => ({
-  create: vi.fn(),
-  get: vi.fn(),
-  revision: vi.fn(),
-  propose: vi.fn(),
-  approve: vi.fn(),
-  reject: vi.fn(),
-}));
-const auth = vi.hoisted(() => ({ role: 'technician' }));
-vi.mock('@/lib/api/endpoints/source-files', () => ({ sourceFilesAPI: api }));
-vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
-  sourceProfilesAPI: profiles,
-}));
-vi.mock('@/lib/api/endpoints/units', () => ({ unitsAPI: { list: async () => [] } }));
-const signedInAs = () => ({ role: auth.role });
+let api: ReturnType<typeof stubProfileApi>;
 
 const profile = sourceProfile();
-const revision = {
+const revision: components['schemas']['SourceProfileRevisionRead'] &
+  SourceProfile['revisions'][number] = {
   ...profile.revisions[0],
   example_source_file_id: STAGED_ID,
   profile_id: PROFILE_ID,
+  sample_order: null,
   channels: { Alarm: { action: 'ignore', reason: 'not_wanted' } },
   layout: { target: 'timeseries', header: { find: ['Time', 'Mass'] }, units: 'row_below_header' },
 };
@@ -76,7 +58,12 @@ const preview = previewOf({
     unread_sample: [{ row: 24, cells: ['Calibration', '8'] }],
   }),
 });
-const inspection = inspectionOf({
+const inspectionBody = (patch: Parameters<typeof inspectionOf>[0]) => ({
+  ...inspectionOf(patch),
+  proposal: null,
+  matches: [],
+});
+const inspection = inspectionBody({
   sha256: preview.sha256,
   sample: [
     { row: 1, cells: ['Time', 'Mass'] },
@@ -85,74 +72,89 @@ const inspection = inspectionOf({
 });
 
 beforeEach(() => {
-  vi.resetAllMocks();
-  auth.role = 'technician';
-  answerProfileCommands(profiles);
-  profiles.revision.mockResolvedValue(revision);
-  profiles.reject.mockResolvedValue(
-    profileReceipt('source_profiles.reject_revision', 'source_profile_revision', REVISION_ID)
-  );
-  api.inspect.mockResolvedValue(inspection);
-  api.preview.mockResolvedValue(preview);
+  api = stubProfileApi();
+  api.on('get', '/api/units', []);
+  api.on('get', routes.revision, revision);
+  api.on('get', routes.inspection, inspection);
+  api.on('post', routes.preview, preview);
 });
 
-async function review(id = REVISION_ID) {
-  await renderAt(
-    `/data-library/source-profiles/${PROFILE_ID}?revision=${id}`,
-    <QueryClientProvider client={createTestQueryClient()}>
-      <SourceProfileView profileId={PROFILE_ID} revisionId={id} />
-    </QueryClientProvider>,
-    { auth: signedInAs }
+/** Serves the profile with `pending` proposed after an approved first revision. */
+function serveSecondProposal(pending: typeof revision) {
+  const approved: typeof revision = { ...revision, state: 'approved' };
+  api.on('get', routes.profile, {
+    ...profile,
+    revisions: [pending, approved],
+    latest_approved_revision_id: REVISION_ID,
+  });
+  api.on('get', routes.revision, ({ pathParams }) =>
+    pathParams.revision_id === REVISION_ID ? approved : pending
   );
 }
 
+const second = { id: NEXT_REVISION_ID, sha256: 'f'.repeat(64) };
+
+/** Stages the second export as `second`, which previews as `changes` to the example's preview. */
+function serveSecondExport(changes: Partial<typeof preview>, example = preview) {
+  api.on('post', routes.stage, stagedReceipt(second.id));
+  api.on('get', routes.inspection, ({ pathParams }) =>
+    pathParams.source_file_id === STAGED_ID ? inspection : { ...inspection, ...second }
+  );
+  api.on('post', routes.preview, ({ pathParams }) =>
+    pathParams.source_file_id === STAGED_ID ? example : { ...preview, ...second, ...changes }
+  );
+}
+
+const review = (id = REVISION_ID, role: 'technician' | 'viewer' = 'technician') =>
+  renderApp(<SourceProfileView profileId={PROFILE_ID} revisionId={id} />, {
+    url: `${PROFILE_URL}?revision=${id}`,
+    auth: { role },
+  });
+
+const uploadSecond = (name: string) =>
+  userEvent.upload(screen.getByLabelText(/Check a second export/), new File(['second'], name));
+
 it('replays the first revision decision on its displayed digest after checking a changed unit', async () => {
-  const second = { id: NEXT_REVISION_ID, sha256: 'f'.repeat(64) };
-  api.stage.mockResolvedValue(stagedReceipt(second.id));
-  api.preview.mockImplementation(async (id) =>
-    id === STAGED_ID
-      ? preview
-      : {
-          ...preview,
-          ...second,
-          preview_digest: 'e'.repeat(64),
-          series: [{ ...series, unit_symbol: 'g' }],
-        }
+  serveSecondExport({
+    preview_digest: 'e'.repeat(64),
+    series: [{ ...series, unit_symbol: 'g' }],
+  });
+  api.on(
+    'post',
+    routes.approve,
+    inTurn(
+      () => Promise.reject(new TypeError('Connection lost')),
+      profileReceipt('source_profiles.approve_revision', 'source_profile_revision', REVISION_ID)
+    )
   );
-  api.inspect.mockImplementation(async (id) =>
-    id === STAGED_ID ? inspection : { ...inspection, ...second }
-  );
-  profiles.approve.mockRejectedValueOnce(new Error('Connection lost'));
   await review();
   expect(await screen.findByText('Calibration')).toBeVisible();
   expect(screen.getByText('Unread rows · 24')).toBeVisible();
-  await userEvent.upload(
-    screen.getByLabelText(/Check a second export/),
-    new File(['different'], 'later.csv')
-  );
+  await uploadSecond('later.csv');
   expect(await screen.findByText('Mass · kg → g')).toBeVisible();
-  expect(api.preview).toHaveBeenLastCalledWith(
-    second.id,
-    { layout_profile: revision.layout, channels: revision.channels, timezone: 'UTC' },
-    expect.anything()
-  );
+  const checked = api.lastRequest('post', routes.preview);
+  expect(checked.pathParams).toEqual({ source_file_id: second.id });
+  expect(checked.body).toEqual({
+    layout_profile: revision.layout,
+    channels: revision.channels,
+    timezone: 'UTC',
+  });
   await userEvent.click(screen.getByRole('button', { name: 'Approve revision 1' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Retry decision' }));
   await screen.findByText('Revision 1 approved.');
-  const key = profiles.approve.mock.calls[0][3];
-  expect(profiles.approve).toHaveBeenCalledTimes(2);
-  expect(profiles.approve).toHaveBeenLastCalledWith(
-    PROFILE_ID,
-    REVISION_ID,
-    { source_file_id: STAGED_ID, preview_digest: 'c'.repeat(64) },
-    key
-  );
-  expect(profiles.create).not.toHaveBeenCalled();
-  expect(profiles.propose).not.toHaveBeenCalled();
+  const approvals = api.requestsTo('post', routes.approve);
+  expect(approvals).toHaveLength(2);
+  const [lost, replayed] = approvals;
+  for (const { pathParams, body } of [lost, replayed]) {
+    expect(pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: REVISION_ID });
+    expect(body).toEqual({ source_file_id: STAGED_ID, preview_digest: 'c'.repeat(64) });
+  }
+  expect(key(replayed)).toBe(key(lost));
+  expect(key(lost)).toBeTruthy();
+  expect(api.requestsTo('post', /source-profiles(\/[^/]+\/revisions)?$/)).toEqual([]);
 });
 
 it('matches a longer export while showing its additional skipped rows', async () => {
-  const second = { id: NEXT_REVISION_ID, sha256: 'f'.repeat(64) };
   const accounting = previewAccounting({
     ...preview.accounting,
     total_rows: 52,
@@ -161,18 +163,10 @@ it('matches a longer export while showing its additional skipped rows', async ()
     rows_unread: 2,
     unread_row_numbers: [24, 48],
   });
-  api.stage.mockResolvedValue(stagedReceipt(second.id));
-  api.inspect.mockImplementation(async (id) =>
-    id === STAGED_ID ? inspection : { ...inspection, ...second }
-  );
-  api.preview.mockImplementation(async (id) =>
-    id === STAGED_ID ? preview : { ...preview, ...second, accounting }
-  );
+  serveSecondExport({ accounting });
   await review();
-  await userEvent.upload(
-    await screen.findByLabelText(/Check a second export/),
-    new File(['same layout'], 'second.csv')
-  );
+  await screen.findByLabelText(/Check a second export/);
+  await uploadSecond('second.csv');
   expect(await screen.findByText('Second export matches the example layout')).toBeVisible();
   expect(screen.getByText(/32 rows read, 16 excluded, 2 unread/)).toBeVisible();
 });
@@ -184,14 +178,8 @@ it('compares a subsequent proposal with the approved revision and allows rejecti
     revision_number: 2,
     example_timezone: 'Europe/Berlin',
   };
-  const approved = { ...revision, state: 'approved' };
-  profiles.get.mockResolvedValue({
-    ...profile,
-    revisions: [pending, approved],
-    latest_approved_revision_id: REVISION_ID,
-  });
-  profiles.revision.mockImplementation(async (_, id) => (id === REVISION_ID ? approved : pending));
-  api.preview.mockResolvedValue({
+  serveSecondProposal(pending);
+  api.on('post', routes.preview, {
     ...preview,
     refusal: { code: 'layout_unit_conflict', message: 'Unit conflict', context: {} },
   });
@@ -203,20 +191,25 @@ it('compares a subsequent proposal with the approved revision and allows rejecti
   expect(screen.getByRole('button', { name: 'Approve revision 2' })).toBeDisabled();
   await userEvent.click(screen.getByRole('button', { name: 'Reject revision' }));
   const confirmation = await screen.findByRole('alertdialog', { name: 'Reject revision 2?' });
-  expect(profiles.reject).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', routes.reject)).toEqual([]);
   await userEvent.click(within(confirmation).getByRole('button', { name: 'Reject revision' }));
-  expect(profiles.reject).toHaveBeenCalledWith(PROFILE_ID, NEXT_REVISION_ID, expect.any(String));
-  expect(profiles.propose).not.toHaveBeenCalled();
+  await waitFor(() => expect(api.requestsTo('post', routes.reject)).toHaveLength(1));
+  const rejected = api.lastRequest('post', routes.reject);
+  expect(rejected.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: NEXT_REVISION_ID });
+  expect(key(rejected)).toBeTruthy();
+  expect(api.requestsTo('post', routes.propose)).toEqual([]);
 });
 
 it('requires the same example bytes after expiry and refreshes a changed digest', async () => {
-  profiles.revision.mockResolvedValue({ ...revision, example_source_file_id: null });
-  api.stage.mockResolvedValueOnce(stagedReceipt('wrong')).mockResolvedValue(stagedReceipt());
-  api.preview.mockResolvedValueOnce(previewOf({ id: 'wrong' }));
-  api.inspect.mockResolvedValueOnce(inspectionOf({ id: 'wrong' }));
-  profiles.approve.mockRejectedValueOnce(
-    new APIError(409, 'Conflict', { detail: { code: 'preview_digest_mismatch' } })
+  api.on('get', routes.revision, { ...revision, example_source_file_id: null });
+  api.on('post', routes.stage, inTurn(stagedReceipt('wrong'), stagedReceipt()));
+  api.on('post', routes.preview, ({ pathParams }) =>
+    pathParams.source_file_id === 'wrong' ? previewOf({ id: 'wrong' }) : preview
   );
+  api.on('get', routes.inspection, ({ pathParams }) =>
+    pathParams.source_file_id === 'wrong' ? inspectionBody({ id: 'wrong' }) : inspection
+  );
+  api.on('post', routes.approve, refusal(409, { code: 'preview_digest_mismatch' }));
   await review();
   const input = await screen.findByLabelText('Restage example');
   await userEvent.upload(input, new File(['wrong'], 'file.csv'));
@@ -228,36 +221,34 @@ it('requires the same example bytes after expiry and refreshes a changed digest'
   await userEvent.click(approve);
   await screen.findByText(/The preview changed/);
   expect(approve).toBeDisabled();
-  api.preview.mockResolvedValue({ ...preview, preview_digest: '9'.repeat(64) });
+  api.on('post', routes.preview, { ...preview, preview_digest: '9'.repeat(64) });
   await userEvent.click(screen.getByRole('button', { name: 'Preview again' }));
   await waitFor(() => expect(approve).toBeEnabled());
   await userEvent.click(approve);
-  expect(profiles.approve).toHaveBeenLastCalledWith(
-    PROFILE_ID,
-    REVISION_ID,
-    { source_file_id: STAGED_ID, preview_digest: '9'.repeat(64) },
-    expect.any(String)
-  );
+  await waitFor(() => expect(api.requestsTo('post', routes.approve)).toHaveLength(2));
+  const approved = api.lastRequest('post', routes.approve);
+  expect(approved.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: REVISION_ID });
+  expect(approved.body).toEqual({ source_file_id: STAGED_ID, preview_digest: '9'.repeat(64) });
+  expect(key(approved)).toBeTruthy();
 });
 
 it('keeps review controls off a viewer’s direct link', async () => {
-  auth.role = 'viewer';
-  await review();
+  await review(REVISION_ID, 'viewer');
   await screen.findByRole('cell', { name: 'Proposed' });
   expect(screen.queryByRole('button', { name: /Approve|Reject/ })).toBeNull();
-  expect(api.preview).not.toHaveBeenCalled();
+  expect(api.requestsTo('post', routes.preview)).toEqual([]);
 });
 
 it('requests a smaller example for a new proposal when the preview exceeds its bound', async () => {
-  api.preview.mockRejectedValue(
-    new APIError(413, 'Too large', {
-      detail: {
-        code: 'preview_bound_exceeded',
-        message: 'Too many records',
-        bound: 'records',
-        limit: 300000,
-        found: 300001,
-      },
+  api.on(
+    'post',
+    routes.preview,
+    refusal(413, {
+      code: 'preview_bound_exceeded',
+      message: 'Too many records',
+      bound: 'records',
+      limit: 300000,
+      found: 300001,
     })
   );
   await review();
@@ -278,56 +269,34 @@ it('shows unread blocks and extra vessels on a second export before approving th
       series: { select: 'V1' },
     },
   };
-  const approved = { ...revision, state: 'approved' };
-  profiles.get.mockResolvedValue({
-    ...profile,
-    revisions: [pending, approved],
-    latest_approved_revision_id: REVISION_ID,
-  });
-  profiles.revision.mockImplementation(async (_, id) => (id === REVISION_ID ? approved : pending));
-  const second = { id: 'second', sha256: 'f'.repeat(64) };
-  api.stage.mockResolvedValue(stagedReceipt(second.id));
-  api.inspect.mockImplementation(async (id) =>
-    id === STAGED_ID ? inspection : { ...inspection, ...second }
+  serveSecondProposal(pending);
+  serveSecondExport(
+    { series: [] },
+    {
+      ...preview,
+      accounting: previewAccounting({
+        block_sample: [
+          { row: 1, cells: ['Rinse'], scope: 'unread', marker: 'Rinse' },
+          { row: 8, cells: ['Time', 'Mass'], scope: 'selected', marker: 'V1' },
+        ],
+        header_row: 8,
+      }),
+    }
   );
-  api.preview.mockImplementation(async (id) =>
-    id === STAGED_ID
-      ? {
-          ...preview,
-          accounting: previewAccounting({
-            block_sample: [
-              { row: 1, cells: ['Rinse'], scope: 'unread', marker: 'Rinse' },
-              { row: 8, cells: ['Time', 'Mass'], scope: 'selected', marker: 'V1' },
-            ],
-            header_row: 8,
-          }),
-        }
-      : { ...preview, ...second, series: [] }
-  );
-  api.series.mockImplementation(async (id) =>
-    id === STAGED_ID
-      ? { id, sha256: preview.sha256, series: [{ label: 'V1', row_count: 2 }] }
-      : {
-          ...second,
-          series: [
-            { label: 'V1', row_count: 2 },
-            { label: 'V2', row_count: 4 },
-          ],
-        }
+  api.on('post', routes.series, ({ pathParams }) =>
+    pathParams.source_file_id === STAGED_ID
+      ? { ...seriesListing(['V1']), sha256: preview.sha256 }
+      : { ...seriesListing(['V1', 'V2']), ...second }
   );
   await review(NEXT_REVISION_ID);
   expect(await screen.findByText('Unread block · Rinse')).toBeVisible();
-  await userEvent.upload(
-    screen.getByLabelText(/Check a second export/),
-    new File(['vessels'], 'two.csv')
-  );
+  await uploadSecond('two.csv');
   expect(await screen.findByText('Extra vessel · V2')).toBeVisible();
   expect(screen.getByText('Missing channel · Mass')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Approve revision 2' }));
-  expect(profiles.approve).toHaveBeenCalledWith(
-    PROFILE_ID,
-    NEXT_REVISION_ID,
-    { source_file_id: STAGED_ID, preview_digest: 'c'.repeat(64) },
-    expect.any(String)
-  );
+  await waitFor(() => expect(api.requestsTo('post', routes.approve)).toHaveLength(1));
+  const approved = api.lastRequest('post', routes.approve);
+  expect(approved.pathParams).toEqual({ profile_id: PROFILE_ID, revision_id: NEXT_REVISION_ID });
+  expect(approved.body).toEqual({ source_file_id: STAGED_ID, preview_digest: 'c'.repeat(64) });
+  expect(key(approved)).toBeTruthy();
 });

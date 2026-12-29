@@ -1,39 +1,15 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import {
-  type AuditLogEntry,
-  workspaceAuditLogsAPI,
-} from '@/lib/api/endpoints/workspace-audit-logs';
-import { APIError } from '@/lib/api/errors';
-import { downloadFile } from '@/lib/download';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { deferredReply, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
+import type { AuditLogEntry } from '@/lib/api/endpoints/workspace-audit-logs';
 import { WorkspaceAuditLogView } from '../workspace-audit-log-view';
 
-const access = vi.hoisted(() => ({
-  role: 'admin',
-  scopeKey: 'person:workspace-1',
-  isSwitching: false,
-}));
+const LOGS = '/api/workspace-audit-logs';
 
-vi.mock(
-  '@/lib/api/endpoints/workspace-audit-logs',
-  () =>
-    ({
-      workspaceAuditLogsAPI: { list: vi.fn(), exportCsv: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/workspace-audit-logs')>
-);
-
-vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
-
-const signedInAs = () => ({
-  scopeKey: access.scopeKey,
-  isSwitching: access.isSwitching,
-  role: access.role,
-  workspaceId: 'w-1',
-  workspaceName: 'Upstream',
-});
+let api: ReturnType<typeof stubApiFetch>;
 
 const updateEntry: AuditLogEntry = {
   id: 101,
@@ -69,36 +45,40 @@ const createEntry: AuditLogEntry = {
   change_reason_note: null,
 };
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  access.role = 'admin';
-  access.scopeKey = 'person:workspace-1';
-  access.isSwitching = false;
-  vi.mocked(workspaceAuditLogsAPI.list).mockResolvedValue({
-    total: 2,
-    has_more: false,
-    logs: [updateEntry, createEntry],
+const page = (logs: AuditLogEntry[], total = logs.length, has_more = false) => ({
+  logs,
+  total,
+  has_more,
+});
+const lastQuery = () => Object.fromEntries(api.lastRequest('get', LOGS).query);
+
+const openView = (auth: TestUser = {}) =>
+  renderApp(<WorkspaceAuditLogView />, {
+    auth: { role: 'admin', workspaceId: 'w-1', workspaceName: 'Upstream', ...auth },
   });
+
+beforeEach(() => {
+  api = stubApiFetch();
+  api.on('get', LOGS, page([updateEntry, createEntry]));
 });
 
 describe('WorkspaceAuditLogView', () => {
-  it.each(['scientist', 'technician', 'viewer'])(
+  it.each(['scientist', 'technician', 'viewer'] as const)(
     'guards the view for non-admin role %s without querying the API',
     async (role) => {
-      access.role = role;
-      await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+      await openView({ role });
 
       expect(
         screen.getByText('Only an admin of this workspace can view or export workspace audit logs.')
       ).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Export CSV' })).toBeNull();
       expect(screen.queryByLabelText('Actor')).toBeNull();
-      expect(workspaceAuditLogsAPI.list).not.toHaveBeenCalled();
+      expect(api.requestsTo('get', LOGS)).toEqual([]);
     }
   );
 
   it('renders audit rows with time, actor, action, target, change reason, and request ID', async () => {
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
 
     const updateRow = await screen.findByRole('row', { name: /alice@lab\.org/ });
     expect(updateRow).toHaveTextContent('Update');
@@ -117,7 +97,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('expands and collapses before/after JSON snapshots for a row', async () => {
     const user = userEvent.setup();
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
 
     await screen.findByRole('row', { name: /alice@lab\.org/ });
     const expandUpdate = screen.getByRole('button', { name: 'Expand snapshot for event 101' });
@@ -146,7 +126,7 @@ describe('WorkspaceAuditLogView', () => {
 
   it('applies actor, action, target type, target ID, change reason, and date filters and clears them', async () => {
     const user = userEvent.setup();
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     await user.type(screen.getByLabelText('Actor'), 'alice@lab.org');
@@ -159,54 +139,45 @@ describe('WorkspaceAuditLogView', () => {
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
 
     await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        {
-          actor: 'alice@lab.org',
-          action: 'update',
-          target_type: 'run',
-          target_id: 'run-77',
-          change_reason: 'recalibration',
-          from_date: '2026-09-01T00:00:00Z',
-          to_date: '2026-09-30T23:59:59.999Z',
-          limit: 50,
-          offset: 0,
-        },
-        expect.anything()
-      )
+      expect(lastQuery()).toEqual({
+        actor: 'alice@lab.org',
+        action: 'update',
+        target_type: 'run',
+        target_id: 'run-77',
+        change_reason: 'recalibration',
+        from_date: '2026-09-01T00:00:00Z',
+        to_date: '2026-09-30T23:59:59.999Z',
+        limit: '50',
+        offset: '0',
+      })
     );
 
     await user.click(screen.getByRole('button', { name: 'Clear' }));
-    await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { limit: 50, offset: 0 },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(lastQuery()).toEqual({ limit: '50', offset: '0' }));
   });
 
   it('refuses an inverted date range before sending a request', async () => {
     const user = userEvent.setup();
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
     await screen.findByRole('row', { name: /alice@lab\.org/ });
-    const callsBefore = vi.mocked(workspaceAuditLogsAPI.list).mock.calls.length;
+    const readsBefore = api.requestsTo('get', LOGS).length;
 
     await user.type(screen.getByLabelText('From date'), '2026-09-20');
     await user.type(screen.getByLabelText('To date'), '2026-09-10');
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
 
     expect(screen.getByText('From date must be on or before to date.')).toBeInTheDocument();
-    expect(workspaceAuditLogsAPI.list).toHaveBeenCalledTimes(callsBefore);
+    expect(api.requestsTo('get', LOGS)).toHaveLength(readsBefore);
   });
 
   it('paginates with limit, offset, total, and has_more and resets offset when filters change', async () => {
     const user = userEvent.setup();
-    vi.mocked(workspaceAuditLogsAPI.list).mockResolvedValueOnce({
-      total: 120,
-      has_more: true,
-      logs: [updateEntry],
+    api.on('get', LOGS, ({ query }) => {
+      const offset = Number(query.get('offset'));
+      return page([offset ? createEntry : updateEntry], 120, offset < 100);
     });
 
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     const pagination = screen.getByRole('navigation', { name: 'Audit log pages' });
@@ -214,19 +185,9 @@ describe('WorkspaceAuditLogView', () => {
     expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
 
-    vi.mocked(workspaceAuditLogsAPI.list).mockResolvedValueOnce({
-      total: 120,
-      has_more: true,
-      logs: [createEntry],
-    });
     await user.click(screen.getByRole('button', { name: 'Next' }));
 
-    await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { limit: 50, offset: 50 },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(lastQuery()).toEqual({ limit: '50', offset: '50' }));
     await waitFor(() =>
       expect(screen.getByRole('navigation', { name: 'Audit log pages' })).toHaveTextContent(
         'Page 2 of 3'
@@ -234,60 +195,49 @@ describe('WorkspaceAuditLogView', () => {
     );
     expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
 
-    vi.mocked(workspaceAuditLogsAPI.list).mockResolvedValueOnce({
-      total: 120,
-      has_more: false,
-      logs: [createEntry],
-    });
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { limit: 50, offset: 100 },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(lastQuery()).toEqual({ limit: '50', offset: '100' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled());
 
-    vi.mocked(workspaceAuditLogsAPI.list).mockResolvedValueOnce({
-      total: 120,
-      has_more: true,
-      logs: [createEntry],
-    });
     await user.click(screen.getByRole('button', { name: 'Previous' }));
-    await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { limit: 50, offset: 50 },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(lastQuery()).toEqual({ limit: '50', offset: '50' }));
 
     await user.selectOptions(screen.getByLabelText('Rows per page'), '25');
-    await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { limit: 25, offset: 0 },
-        expect.anything()
-      )
-    );
+    await waitFor(() => expect(lastQuery()).toEqual({ limit: '25', offset: '0' }));
 
     await user.type(screen.getByLabelText('Actor'), 'bob@lab.org');
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
     await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        { actor: 'bob@lab.org', limit: 25, offset: 0 },
-        expect.anything()
-      )
+      expect(lastQuery()).toEqual({ actor: 'bob@lab.org', limit: '25', offset: '0' })
     );
   });
 
   it('exports CSV with active filters and downloads the returned file', async () => {
     const user = userEvent.setup();
-    const blob = new Blob(['id,actor\n101,alice@lab.org\n'], { type: 'text/csv' });
-    vi.mocked(workspaceAuditLogsAPI.exportCsv).mockResolvedValue({
-      blob,
-      filename: 'workspace_audit_logs.csv',
+    const csv = 'id,actor\n101,alice@lab.org\n';
+    const saved: { blob: Blob; name: string }[] = [];
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:export');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      saved.push({ blob: createObjectURL.mock.lastCall?.[0] as Blob, name: this.download });
     });
+    onTestFinished(() => {
+      createObjectURL.mockRestore();
+      click.mockRestore();
+    });
+    api.on('get', LOGS, ({ query }) =>
+      query.get('format') === 'csv'
+        ? new Response(csv, {
+            headers: {
+              'Content-Type': 'text/csv',
+              'Content-Disposition': 'attachment; filename="workspace_audit_logs.csv"',
+            },
+          })
+        : page([updateEntry, createEntry])
+    );
 
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     await user.selectOptions(screen.getByLabelText('Action'), 'export');
@@ -295,40 +245,50 @@ describe('WorkspaceAuditLogView', () => {
     await user.type(screen.getByLabelText('From date'), '2026-09-01');
     await user.click(screen.getByRole('button', { name: 'Apply filters' }));
     await waitFor(() =>
-      expect(workspaceAuditLogsAPI.list).toHaveBeenLastCalledWith(
-        {
-          action: 'export',
-          target_type: 'workspace',
-          from_date: '2026-09-01T00:00:00Z',
-          limit: 50,
-          offset: 0,
-        },
-        expect.anything()
-      )
+      expect(lastQuery()).toEqual({
+        action: 'export',
+        target_type: 'workspace',
+        from_date: '2026-09-01T00:00:00Z',
+        limit: '50',
+        offset: '0',
+      })
     );
 
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
-    await waitFor(() =>
-      expect(workspaceAuditLogsAPI.exportCsv).toHaveBeenCalledWith(
-        {
-          action: 'export',
-          target_type: 'workspace',
-          from_date: '2026-09-01T00:00:00Z',
-        },
-        expect.objectContaining({ signal: expect.any(AbortSignal) })
-      )
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(lastQuery()).toEqual({
+      action: 'export',
+      target_type: 'workspace',
+      from_date: '2026-09-01T00:00:00Z',
+      format: 'csv',
+    });
+    expect(saved[0].name).toBe('workspace_audit_logs.csv');
+    expect(await saved[0].blob.text()).toBe(csv);
+  });
+
+  it('cancels an export still running when the view closes', async () => {
+    api.on('get', LOGS, ({ query }) =>
+      query.get('format') === 'csv' ? deferredReply<never>().promise : page([updateEntry])
     );
-    expect(downloadFile).toHaveBeenCalledWith(blob, 'workspace_audit_logs.csv');
+    const { unmount } = await openView();
+    await screen.findByRole('row', { name: /alice@lab\.org/ });
+    await userEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(lastQuery()).toEqual({ format: 'csv' }));
+    const { signal } = api.lastRequest('get', LOGS);
+    expect(signal?.aborted).toBe(false);
+
+    unmount();
+    expect(signal?.aborted).toBe(true);
   });
 
   it('surfaces CSV export failures cleanly', async () => {
     const user = userEvent.setup();
-    vi.mocked(workspaceAuditLogsAPI.exportCsv).mockRejectedValueOnce(
-      new APIError(429, 'Too Many Requests')
+    api.on('get', LOGS, ({ query }) =>
+      query.get('format') === 'csv' ? refusal(429, 'Too Many Requests') : page([updateEntry])
     );
 
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView();
     await screen.findByRole('row', { name: /alice@lab\.org/ });
 
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
@@ -336,12 +296,11 @@ describe('WorkspaceAuditLogView', () => {
     expect(
       await screen.findByText('Too many requests. Wait before trying again.')
     ).toBeInTheDocument();
-    expect(downloadFile).not.toHaveBeenCalled();
   });
 
   it('shows LoadError on read failure and retries cleanly', async () => {
-    vi.mocked(workspaceAuditLogsAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    api.on('get', LOGS, inTurn(new Response(null, { status: 503 }), page([updateEntry])));
+    await openView();
 
     expect(
       await screen.findByText('The server is unavailable. Try again shortly.')
@@ -353,9 +312,8 @@ describe('WorkspaceAuditLogView', () => {
   });
 
   it('keeps requests closed during a workspace switch', async () => {
-    access.isSwitching = true;
-    await renderWithProviders(<WorkspaceAuditLogView />, { auth: signedInAs });
+    await openView({ isSwitching: true });
     expect(screen.getByText('Loading audit log…')).toBeInTheDocument();
-    expect(workspaceAuditLogsAPI.list).not.toHaveBeenCalled();
+    expect(api.requestsTo('get', LOGS)).toEqual([]);
   });
 });
