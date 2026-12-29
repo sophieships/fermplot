@@ -24,6 +24,15 @@ if (missingMocks.length) {
   process.exit(1);
 }
 
+// A suppression would hide a mock from the allowlist, so not even --prune accepts one.
+const mockRule = 'fermplot/no-internal-module-mock';
+const suppressedMocks = Object.keys(suppressions).filter((path) => mockRule in suppressions[path]);
+if (suppressedMocks.length) {
+  console.error(`eslint-suppressions.json may not suppress ${mockRule}: ${suppressedMocks.join(', ')}`);
+  console.error('Remove the entries. frontend/internal-mock-allowlist.txt is the only baseline.');
+  process.exit(1);
+}
+
 const missingPaths = Object.keys(suppressions).filter(
   (path) => !existsSync(new URL(path, frontend))
 );
