@@ -24,4 +24,4 @@ replace the values safely. A workbook skeleton contains one sheet. Check the out
 before sharing it. Headers, units, sheet names, preamble keys and status words can
 contain identifying text. An existing destination or a failed scrub exits 1.
 
-The base install supports `fp inspect` and `fp validate` on Python 3.11 or later.
+The base install supports `fp inspect`, `fp validate` and `fp verify-bundle` on Python 3.11 or later.

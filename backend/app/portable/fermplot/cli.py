@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .draft import Draft
 from .study import Study
+from .workspace_bundle import verify_workspace_bundle
 
 
 def _check(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -45,9 +46,29 @@ def main() -> None:
     commands.add_parser("validate", help="Check a draft before review").add_argument(
         "draft", type=Path
     )
+    verify = commands.add_parser("verify-bundle", help="Verify a workspace export bundle offline")
+    verify.add_argument("path", type=Path, help="Workspace export ZIP bundle")
+    verify.add_argument("--json", action="store_true", help="Print a JSON report")
     args = parser.parse_args()
     if args.command == "check":
         _check(parser, args)
+        return
+    if args.command == "verify-bundle":
+        report = verify_workspace_bundle(args.path)
+        if args.json:
+            json.dump(report.model_dump(mode="json"), sys.stdout, indent=2)
+            print()
+        elif report.ok:
+            print(
+                f"OK: {report.workspace_name} ({report.workspace_id}) — "
+                f"{report.verified_members} members verified ({report.total_bytes} bytes)."
+            )
+        else:
+            print(f"FAILED: {len(report.errors)} verification error(s):")
+            for err in report.errors:
+                print(f"  - {err}")
+        if not report.ok:
+            raise SystemExit(1)
         return
     try:
         if args.command == "validate":
