@@ -1,73 +1,50 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture, comparisonFromSeriesFixture } from '@/__tests__/artifact-fixtures';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
   createReceipt,
   requestRead,
   saveInBackground,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { CompareAlignment } from '../lib/compare-alignment';
 import { compareEvidenceDraft } from '../lib/compare-evidence';
 
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: {
-        preview: vi.fn(),
-        create: vi.fn(),
-        request: vi.fn(),
-        requests: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/response-input-discovery',
-  () =>
-    ({
-      responseInputAPI: { metrics: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
-);
 const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string } }) => (
     <div data-testid="chart">{chart.metricName}</div>
   ),
 }));
-vi.mock('@/features/boards/components/add-to-board', () => ({ AddToBoard: () => null }));
 
-const api = vi.mocked(artifactsAPI);
+const ARTIFACTS = '/api/artifacts';
+const PREVIEW = '/api/artifacts/preview';
+const REQUESTS = '/api/artifact-materialization-requests';
+const REQUEST = '/api/artifact-materialization-requests/{request_id}';
 const payload = SeriesPayloadSchema.parse(artifactFixture('timeseries-v1'));
 const runIds = payload.series.map((series) => series.run_id);
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 const comparison = comparisonFromSeriesFixture(payload);
 
+const requestPage = (request: ReturnType<typeof requestRead>) => ({
+  schema_version: 1 as const,
+  items: [request],
+  next_cursor: null,
+});
+const created = () => api.requestsTo('post', ARTIFACTS);
+let api: ApiFetchStub;
+
 function prepareInBackground(state: 'running' | 'succeeded') {
-  api.create.mockResolvedValue(createReceipt('artifact_request'));
-  api.request.mockResolvedValue(requestRead({ state: 'queued' }));
-  api.requests.mockResolvedValue({
-    schema_version: 1,
-    items: [requestRead({ state })],
-    next_cursor: null,
-  });
+  api.on('post', ARTIFACTS, createReceipt('artifact_request'));
+  api.on('get', REQUEST, requestRead({ state: 'queued' }));
+  api.on('get', REQUESTS, requestPage(requestRead({ state })));
 }
 
 function expectArtifactLink(dialog: HTMLElement) {
@@ -109,12 +86,16 @@ async function openDialog(alignment: CompareAlignment = 'inoculation', edited = 
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(runsAPI.list).mockResolvedValue({ limit: 50, offset: 0, runs: [], total: 0 });
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+  api = stubApiFetch();
+  api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+  api.on('get', '/api/runs', { limit: 50, offset: 0, runs: [], total: 0 });
+  api.on(
+    'get',
+    '/api/runs/{run_id}/acquisitions',
     runAcquisitionPageFixture({ run_id: runIds[0], acquisitions: [] })
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [], catalogue_epoch: '1' });
+  api.on('get', '/api/metric-types/selected', { metrics: [], catalogue_epoch: '1' });
+  api.on('get', '/api/boards', { schema_version: 1, items: [], next_cursor: null });
 });
 
 describe('saving a Compare view as an artifact', () => {
@@ -140,7 +121,7 @@ describe('saving a Compare view as an artifact', () => {
   });
 
   it('previews the charts beside the form without technical text', async () => {
-    api.preview.mockResolvedValue({
+    api.on('post', PREVIEW, {
       schema_version: 1,
       kind: 'timeseries:v1',
       definition_hash: 'b'.repeat(64),
@@ -168,17 +149,13 @@ describe('saving a Compare view as an artifact', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
-    expect(api.create).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'timeseries:v1' }),
-      expect.stringMatching(/^ui-/)
-    );
+    expect(created()[0].body).toMatchObject({ spec: { kind: 'timeseries:v1' } });
+    expect(created()[0].headers.get('Idempotency-Key')).toEqual(expect.stringMatching(/^ui-/));
     expectArtifactLink(dialog);
   });
 
   it('shows the stale-capture refusal when the requested background save is refused', async () => {
-    api.create.mockRejectedValueOnce(
-      new APIError(409, 'Conflict', { detail: { code: 'compare_capture_inputs_changed' } })
-    );
+    api.on('post', ARTIFACTS, refusal(409, { code: 'compare_capture_inputs_changed' }));
     const user = userEvent.setup();
     await renderWithProviders(
       <SaveEvidenceDialog
@@ -209,15 +186,13 @@ describe('saving a Compare view as an artifact', () => {
     expect(await dialog.findByRole('alert')).toHaveTextContent(
       'The comparison inputs changed. Open the current comparison to save its evidence.'
     );
-    expect(api.create).toHaveBeenCalledWith(
-      expect.objectContaining({ compare_capture: expect.any(Object) }),
-      expect.any(String)
-    );
+    expect(created()[0].body).toMatchObject({ spec: { compare_capture: expect.any(Object) } });
+    expect(created()[0].headers.get('Idempotency-Key')).toEqual(expect.any(String));
     expect(save).toBeEnabled();
   });
 
   it('keeps Preview after a render the dialog cannot draw', async () => {
-    api.preview.mockResolvedValue({
+    api.on('post', PREVIEW, {
       schema_version: 1,
       kind: 'timeseries:v1',
       definition_hash: 'b'.repeat(64),
@@ -245,12 +220,12 @@ describe('saving a Compare view as an artifact', () => {
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Preview' })).toBeDisabled();
     expect(dialog.textContent).not.toMatch(/character\(s\)|String must contain/);
-    expect(api.create).not.toHaveBeenCalled();
+    expect(created()).toEqual([]);
   });
 
   it('does not create a second artifact when the saved link cannot be read', async () => {
-    api.create.mockResolvedValue(createReceipt('artifact_request'));
-    api.request.mockRejectedValue(new APIError(503, 'Unavailable'));
+    api.on('post', ARTIFACTS, createReceipt('artifact_request'));
+    api.on('get', REQUEST, refusal(503, 'Unavailable'));
     const { user, dialog } = await openDialog();
     const save = within(dialog).getByRole('button', { name: 'Save' });
     await user.click(save);
@@ -262,13 +237,13 @@ describe('saving a Compare view as an artifact', () => {
     );
     expect(save).toBeDisabled();
     await user.click(save);
-    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(created()).toHaveLength(1);
   });
 
   it('says the preparation could not be checked when the status read fails', async () => {
-    api.create.mockResolvedValue(createReceipt('artifact_request'));
-    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
-    api.requests.mockRejectedValue(new APIError(503, 'Unavailable'));
+    api.on('post', ARTIFACTS, createReceipt('artifact_request'));
+    api.on('get', REQUEST, requestRead({ state: 'queued' }));
+    api.on('get', REQUESTS, new Response(null, { status: 503 }));
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
@@ -278,11 +253,7 @@ describe('saving a Compare view as an artifact', () => {
     expect(within(dialog).getByRole('status')).toHaveTextContent('Saved.');
     expectArtifactLink(dialog);
 
-    api.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'succeeded' })],
-      next_cursor: null,
-    });
+    api.on('get', REQUESTS, requestPage(requestRead({ state: 'succeeded' })));
     await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
     await waitFor(() =>
       expect(within(dialog).getByRole('status')).toHaveTextContent('Saved and prepared.')
@@ -293,7 +264,7 @@ describe('saving a Compare view as an artifact', () => {
     prepareInBackground('running');
     const request = requestRead();
     Reflect.set(request, 'state', 'constructor');
-    api.requests.mockResolvedValue({ schema_version: 1, items: [request], next_cursor: null });
+    api.on('get', REQUESTS, requestPage(request));
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
@@ -322,10 +293,8 @@ describe('saving a Compare view as an artifact', () => {
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
     expectArtifactLink(dialog);
     expect(within(dialog).queryByRole('button', { name: 'Save artifact' })).not.toBeInTheDocument();
-    expect(api.create).toHaveBeenCalledTimes(1);
-    expect(api.create).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'timeseries:v1' }),
-      expect.stringMatching(/^ui-/)
-    );
+    expect(created()).toHaveLength(1);
+    expect(created()[0].body).toMatchObject({ spec: { kind: 'timeseries:v1' } });
+    expect(created()[0].headers.get('Idempotency-Key')).toEqual(expect.stringMatching(/^ui-/));
   });
 });

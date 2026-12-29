@@ -1,50 +1,23 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   comparisonRequestFixture,
   comparisonResponseFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import type { RunComparisonMissingReason, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-
-vi.mock('../hooks/use-cohort-metrics', () => ({
-  useCohortMetrics: () => ({
-    metrics: [{ code: 'titer', name: 'Titer', unit: 'g/L', category: null }],
-    runs: [],
-    loading: false,
-  }),
-}));
-
-vi.mock('../hooks/use-run-conditions', () => ({ useRunConditions: () => NO_CONDITIONS }));
-const NO_CONDITIONS = new Map();
-
-vi.mock('../hooks/use-comparison-data', () => ({
-  useComparisonData: () => ({
-    comparison: {
-      ...COMPARISON,
-      events: { [RUN_ID]: current.events, ...current.otherRunEvents },
-      series: current.series,
-      runs: [RUN, RUN_B],
-      warnings: current.warnings,
-      missing_series: current.missingSeries,
-    },
-    loading: false,
-    error: null,
-    fallbackNotice: null,
-    reload: vi.fn(),
-  }),
-}));
-
-import type { RunComparisonMissingReason, RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { useCohortPanels } from '../hooks/use-cohort-panels';
+import { COMPARE, stubCompareApi } from './compare-view-fixtures';
 
-const RUN_ID = 'run-a';
-const RUN_B_ID = 'run-b';
+const RUN_ID = 'aaaaaaaa-1111-4222-8333-444444444444';
+const RUN_B_ID = 'bbbbbbbb-1111-4222-8333-444444444444';
 const ORIGIN = '2025-01-01T00:00:00Z';
 const ANCHOR_EVENT_ID = '00000000-0000-4000-8000-0000000000a2';
 
@@ -151,16 +124,8 @@ interface Response {
   otherRunEvents: Record<string, RunEvents>;
 }
 
-let current: Response = {
-  events: [],
-  series: [],
-  warnings: [],
-  missingSeries: [],
-  otherRunEvents: {},
-};
-
-function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
-  current = {
+async function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
+  const { events, series, warnings, missingSeries, otherRunEvents }: Response = {
     events: EVENTS,
     series: [titerSeries(ANCHORED_VIEW)],
     warnings: [],
@@ -168,33 +133,50 @@ function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
     otherRunEvents: {},
     ...response,
   };
-  return renderHook(() =>
-    useCohortPanels({
-      runIds,
-      selectedMetrics: ['titer'],
-      preset: 'growth',
-      showAll: false,
-      alignment: 'inoculation',
-      units: 'warn',
-      runSlots: new Map([[RUN_ID, 0]]),
-      runCache: new Map([[RUN_ID, RUN]]),
-      onAlignmentFallback: vi.fn(),
-    })
-  ).result.current;
+  const api = stubCompareApi();
+  api.on('post', COMPARE, {
+    ...COMPARISON,
+    input_revisions: runIds.map((run_id) => ({ run_id, data_revision: '0' })),
+    events: { [RUN_ID]: events, ...otherRunEvents },
+    series,
+    runs: [RUN, RUN_B],
+    warnings,
+    missing_series: missingSeries,
+  });
+  const runSlots = new Map([[RUN_ID, 0]]);
+  const runCache = new Map([[RUN_ID, RUN]]);
+  const onAlignmentFallback = vi.fn();
+  const { result } = renderHook(
+    () =>
+      useCohortPanels({
+        runIds,
+        selectedMetrics: ['titer'],
+        preset: 'growth',
+        showAll: false,
+        alignment: 'inoculation',
+        units: 'warn',
+        runSlots,
+        runCache,
+        onAlignmentFallback,
+      }),
+    { wrapper: testQueryWrapper() }
+  );
+  await waitFor(() => expect(result.current.comparison).not.toBeNull());
+  return result.current;
 }
 
 // Run A's bands, measured from its 02:00 anchor, which the axis title names.
 const RUN_A_BANDS = [{ label: 'Induction', from: 24, to: 24, kind: 'induction', everyRun: true }];
 
 describe('cohort event bands', () => {
-  it('places the bands at the anchor the server aligned the curves on', () => {
-    const result = panelsFor({});
+  it('places the bands at the anchor the server aligned the curves on', async () => {
+    const result = await panelsFor({});
 
     expect(result.eventBands).toEqual(RUN_A_BANDS);
   });
 
-  it('drops the bands of a run the server could not anchor', () => {
-    const result = panelsFor({
+  it('drops the bands of a run the server could not anchor', async () => {
+    const result = await panelsFor({
       series: [],
       warnings: [{ code: 'missing_anchor', message: 'no inoculation', detail: { run_id: RUN_ID } }],
       missingSeries: missing('missing_anchor'),
@@ -203,8 +185,8 @@ describe('cohort event bands', () => {
     expect(result.eventBands).toEqual([]);
   });
 
-  it('draws no bands for a run that returned no series, whose anchor the client cannot know', () => {
-    const result = panelsFor(
+  it('draws no bands for a run that returned no series, whose anchor the client cannot know', async () => {
+    const result = await panelsFor(
       { otherRunEvents: { [RUN_B_ID]: [event('feed', 'feed_start', '2025-01-01T06:00:00Z')] } },
       [RUN_ID, RUN_B_ID]
     );
@@ -212,8 +194,8 @@ describe('cohort event bands', () => {
     expect(result.eventBands).toEqual(RUN_A_BANDS);
   });
 
-  it('draws no band for a series with no origin', () => {
-    const result = panelsFor({ series: [titerSeries(UNANCHORED_VIEW)] });
+  it('draws no band for a series with no origin', async () => {
+    const result = await panelsFor({ series: [titerSeries(UNANCHORED_VIEW)] });
 
     expect(result.eventBands).toEqual([]);
   });
@@ -237,8 +219,8 @@ describe('cohort diagnostics', () => {
     detail: { run_id: RUN_ID },
   };
 
-  it('reports an anchorless run whose metrics were dropped for another reason', () => {
-    const result = panelsFor({
+  it('reports an anchorless run whose metrics were dropped for another reason', async () => {
+    const result = await panelsFor({
       warnings: [missingAnchor],
       missingSeries: missing('no_numeric_measurements'),
     });
@@ -247,8 +229,8 @@ describe('cohort diagnostics', () => {
     expect(result.diagnostics.map((group) => group.code)).toEqual(['missing_anchor']);
   });
 
-  it('leaves the anchor warning to the exclusion sentence that states it', () => {
-    const result = panelsFor({
+  it('leaves the anchor warning to the exclusion sentence that states it', async () => {
+    const result = await panelsFor({
       warnings: [missingAnchor],
       missingSeries: missing('missing_anchor'),
     });

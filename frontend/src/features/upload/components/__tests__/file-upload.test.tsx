@@ -1,127 +1,71 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen } from '@testing-library/react';
-import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { APIError } from '@/lib/api/errors';
-import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
-import FileUpload from '../file-upload';
+import { type ApiFetchStub, deferredReply, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { ingestionJob, ingestionResult } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import type { IngestionJobDetail } from '@/lib/api/endpoints/ingestions';
+import type { FileUploadAcceptedResponse } from '@/lib/api/endpoints/upload';
+import {
+  FILE_KIND,
+  INSPECTION,
+  JOB,
+  RETRY_JOB,
+  replayKey,
+  STAGE,
+  settle,
+  stubUploadApi,
+  UPLOAD,
+  uploads,
+} from '../../__tests__/upload-api';
+import { plainUploadAccepted as accepted } from '../../__tests__/upload-fixtures';
+import {
+  press,
+  readAs,
+  renderUpload,
+  SCOPE,
+  selectFiles,
+  uploadButton,
+} from './file-upload-harness';
 
-const ingestionMocks = vi.hoisted(() => ({
-  get: vi.fn(),
-  retry: vi.fn(),
-}));
-const inferFileKind = vi.hoisted(() => vi.fn());
-const plainUpload = vi.hoisted(() => vi.fn());
-const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn() }));
-
-vi.mock(
-  '@/lib/api/client',
-  () =>
-    ({
-      apiClient: {
-        get: vi.fn(),
-        post: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/client')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/ingestions',
-  () =>
-    ({
-      ingestionsAPI: ingestionMocks,
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/upload',
-  () =>
-    ({
-      uploadAPI: { inferFileKind, plain: plainUpload },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/source-files',
-  () =>
-    ({
-      sourceFilesAPI: sourceFiles,
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>
-);
-
-function renderUpload(ui: ReactElement) {
-  const client = createTestQueryClient();
-  return renderAt('/', ui, {
-    auth: { scopeKey: 'user:workspace' },
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
-}
-
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { apiClient } from '@/lib/api/client';
-
-const accepted = plainUploadAccepted;
-
-const result = {
+const result = ingestionResult({
   file_id: accepted.file_id,
   run_id: accepted.run_id,
-  data_revision: '1',
   filename: accepted.filename,
   rows_processed: 3,
   columns_detected: ['Time (h)', 'OD 600'],
   time_ranges: { 'OD 600': [0, 24] },
-  resolution_status: {
-    resolved: ['OD 600'],
-    ambiguous: {},
-    unresolved: [],
-  },
-  skipped_measurements: [],
-  warnings: [],
-};
+  resolution_status: { resolved: ['OD 600'], ambiguous: {}, unresolved: [] },
+});
 
-function job(status: string, overrides: Record<string, unknown> = {}) {
-  return {
+function job(
+  status: IngestionJobDetail['status'],
+  overrides: Partial<IngestionJobDetail> = {}
+): IngestionJobDetail {
+  return ingestionJob({
     id: accepted.job_id,
     data_source_id: accepted.data_source_id,
     run_id: accepted.run_id,
     filename: accepted.filename,
     status,
-    actor: 'tester',
     current_step: status === 'pending' ? 'queued' : 'curate',
-    step_details: {},
-    failure_kind: null,
-    error_code: null,
-    safe_error_message: null,
-    retry_allowed: false,
     result: status === 'completed' ? result : null,
-    job_attempt: status === 'pending' ? 0 : 1,
-    last_error_at: null,
-    started_at: null,
-    completed_at: status === 'completed' ? '2026-08-29T12:00:05Z' : null,
-    created_at: '2026-08-29T12:00:00Z',
-    updated_at: '2026-08-29T12:00:00Z',
     ...overrides,
-  };
-}
-
-function selectFile(name = 'data.csv'): void {
-  const input = document.getElementById('file-browse-input') as HTMLInputElement;
-  fireEvent.change(input, {
-    target: { files: [new File(['a,b\n1,2'], name, { type: 'text/csv' })] },
   });
 }
 
-async function submitUpload(scopeKey = 'user:workspace') {
-  const view = await renderUpload(<FileUpload scopeKey={scopeKey} />);
-  selectFile();
-  await act(async () => {});
-  await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-  });
+let api: ApiFetchStub;
+const polls = () => api.requestsTo('get', JOB);
+const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+async function openWithFile(name = 'data.csv') {
+  const view = await renderUpload();
+  await selectFiles(name);
+  return view;
+}
+
+async function submitUpload(scopeKey = SCOPE) {
+  const view = await renderUpload({ scopeKey });
+  await selectFiles('data.csv');
+  await press('Upload');
   expect(screen.getByText('Upload queued')).toBeInTheDocument();
   return view;
 }
@@ -129,12 +73,10 @@ async function submitUpload(scopeKey = 'user:workspace') {
 describe('FileUpload durable ingestion progress', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.clearAllMocks();
-    vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
-    plainUpload.mockResolvedValue(accepted);
-    inferFileKind.mockResolvedValue({ file_kind: 'timeseries' });
-    ingestionMocks.get.mockResolvedValue(job('pending'));
-    ingestionMocks.retry.mockResolvedValue({
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    api = stubUploadApi();
+    api.on('get', JOB, job('pending'));
+    api.on('post', RETRY_JOB, {
       id: accepted.job_id,
       data_source_id: accepted.data_source_id,
       run_id: accepted.run_id,
@@ -147,20 +89,13 @@ describe('FileUpload durable ingestion progress', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('explains server storage exhaustion on a plain upload', async () => {
-    plainUpload.mockRejectedValue(
-      new APIError(409, 'Conflict', {
-        detail: { code: 'retained_capacity_exhausted' },
-      })
-    );
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile();
-    await act(async () => {});
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    });
+    api.on('post', UPLOAD, refusal(409, { code: 'retained_capacity_exhausted' }));
+    await openWithFile();
+    await press('Upload');
     expect(
       screen.getByText('Failed to upload data.csv: The server is out of storage for uploads.')
     ).toBeInTheDocument();
@@ -172,119 +107,89 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.getByText(/safely stored/i)).toBeInTheDocument();
     expect(screen.queryByText('Ingestion complete')).not.toBeInTheDocument();
     expect(screen.queryByText('Upload Analysis Complete')).not.toBeInTheDocument();
-    const formData = plainUpload.mock.calls[0][0] as FormData;
-    expect(formData.get('file_kind')).toBe('timeseries');
+    expect(uploads(api)[0].get('file_kind')).toBe('timeseries');
   });
 
   it('preselects the kind the header identifies and uploads with it', async () => {
-    inferFileKind.mockResolvedValue({ file_kind: 'assay' });
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile();
-    await act(async () => {});
+    api.on('post', FILE_KIND, { file_kind: 'assay' });
+    await openWithFile();
 
-    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
-      'Sample and assay results'
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    });
-    const formData = plainUpload.mock.calls[0][0] as FormData;
-    expect(formData.get('file_kind')).toBe('assay');
+    expect(readAs()).toHaveDisplayValue('Sample and assay results');
+    await press('Upload');
+    expect(uploads(api)[0].get('file_kind')).toBe('assay');
   });
 
   it('routes a header neither parser identifies to the layout review', async () => {
-    inferFileKind.mockResolvedValue({ file_kind: null });
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile();
-    await act(async () => {});
+    api.on('post', FILE_KIND, { file_kind: null });
+    await openWithFile();
 
-    const kind = screen.getByRole('combobox', { name: 'Read file as' });
+    const kind = readAs();
     expect(kind).toHaveDisplayValue('Another layout, reviewed');
     expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
 
     fireEvent.change(kind, { target: { value: 'assay' } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    });
-    const formData = plainUpload.mock.calls[0][0] as FormData;
-    expect(formData.get('file_kind')).toBe('assay');
+    await press('Upload');
+    expect(uploads(api)[0].get('file_kind')).toBe('assay');
   });
 
   it('defaults to a reviewed layout for a workbook', async () => {
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile('export.xlsx');
-    await act(async () => {});
+    await openWithFile('export.xlsx');
 
-    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
-      'Another layout, reviewed'
-    );
+    expect(readAs()).toHaveDisplayValue('Another layout, reviewed');
     expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
-    expect(inferFileKind).not.toHaveBeenCalled();
+    expect(api.requestsTo('post', FILE_KIND)).toEqual([]);
   });
 
   it.each(['.xls', '.xlsm'])('shows why a %s workbook cannot be reviewed', async (extension) => {
     const message = `A ${extension} workbook cannot be read; save it as .xlsx`;
-    sourceFiles.stage.mockRejectedValue(
-      new APIError(422, 'Unprocessable Content', {
-        detail: { extension, code: 'layout_workbook_format_unsupported', message },
-      })
+    api.on(
+      'post',
+      STAGE,
+      refusal(422, { extension, code: 'layout_workbook_format_unsupported', message })
     );
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile(`export${extension}`);
-    await act(async () => {});
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
-    });
+    await openWithFile(`export${extension}`);
+    await press('Review layout');
 
     expect(screen.getByText(message)).toBeVisible();
-    expect(sourceFiles.inspect).not.toHaveBeenCalled();
+    expect(api.requestsTo('get', INSPECTION)).toEqual([]);
   });
 
   it('keeps a kind chosen while the header is still being read', async () => {
-    let answer: (value: { file_kind: 'timeseries' }) => void = () => {};
-    inferFileKind.mockReturnValue(
-      new Promise((resolve) => {
-        answer = resolve;
-      })
-    );
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile();
-    await act(async () => {});
+    const header = deferredReply<{ file_kind: 'timeseries' }>();
+    api.on('post', FILE_KIND, header.promise);
+    await openWithFile();
 
-    const kind = screen.getByRole('combobox', { name: 'Read file as' });
+    const kind = readAs();
     expect(kind).toHaveDisplayValue('Reading the header…');
     fireEvent.change(kind, { target: { value: 'assay' } });
-    await act(async () => answer({ file_kind: 'timeseries' }));
+    header.resolve({ file_kind: 'timeseries' });
+    await settle();
 
     expect(kind).toHaveDisplayValue('Sample and assay results');
   });
 
   it('leaves the kind unchosen when the header cannot be checked', async () => {
-    inferFileKind.mockRejectedValue(new APIError(500, 'Internal Server Error', {}));
-    await renderUpload(<FileUpload scopeKey="user:workspace" />);
-    selectFile();
-    await act(async () => {});
+    api.on('post', FILE_KIND, refusal(500, 'Header unreadable'));
+    await openWithFile();
 
-    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
-      'Choose how to read this file'
-    );
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    expect(readAs()).toHaveDisplayValue('Choose how to read this file');
+    expect(uploadButton()).toBeDisabled();
   });
 
   it.each(['pending', 'completed'] as const)(
     'keeps a %s job receipt queued when it has an extra data revision',
     async (status) => {
-      plainUpload.mockResolvedValue({ ...accepted, status, data_revision: '4' });
+      const receipt: FileUploadAcceptedResponse & { data_revision: string } = {
+        ...accepted,
+        status,
+        data_revision: '4',
+      };
+      api.on('post', UPLOAD, receipt);
       const onUploadComplete = vi.fn();
-      await renderUpload(
-        <FileUpload scopeKey="user:workspace" onUploadComplete={onUploadComplete} />
-      );
-      selectFile();
-      await act(async () => {});
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-      });
+      await renderUpload({ onUploadComplete });
+      await selectFiles('data.csv');
+      await press('Upload');
 
       expect(screen.getByText('Upload queued')).toBeVisible();
       expect(onUploadComplete).not.toHaveBeenCalled();
@@ -292,10 +197,10 @@ describe('FileUpload durable ingestion progress', () => {
   );
 
   it('polls to completion and waits for the user to open the run', async () => {
-    ingestionMocks.get.mockResolvedValue(job('completed'));
+    api.on('get', JOB, job('completed'));
     await submitUpload();
 
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await advance(1000);
 
     expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
@@ -311,21 +216,18 @@ describe('FileUpload durable ingestion progress', () => {
       job_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
       filename: 'more.csv',
     };
-    plainUpload.mockResolvedValueOnce(accepted).mockResolvedValueOnce(second);
-    ingestionMocks.get.mockImplementation(async (jobId: string) =>
-      jobId === accepted.job_id
+    api.on('post', UPLOAD, inTurn(accepted, second));
+    api.on('get', JOB, ({ pathParams }) =>
+      pathParams.job_id === accepted.job_id
         ? job('completed')
         : job('completed', { id: second.job_id, result: { ...result, rows_processed: 7 } })
     );
     await submitUpload();
-    selectFile('more.csv');
-    await act(async () => {});
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
-    });
+    await selectFiles('more.csv');
+    await press('Upload');
     expect(screen.getAllByText('Upload queued')).toHaveLength(2);
 
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await advance(1000);
 
     expect(screen.getAllByText('Ingestion complete')).toHaveLength(2);
     expect(screen.getByText('3')).toBeInTheDocument();
@@ -334,59 +236,51 @@ describe('FileUpload durable ingestion progress', () => {
 
   it('refreshes immediately on reconnect instead of waiting for the timer', async () => {
     await submitUpload();
-    expect(ingestionMocks.get).not.toHaveBeenCalled();
+    expect(polls()).toEqual([]);
 
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
+    window.dispatchEvent(new Event('online'));
+    await settle();
 
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(1);
-    expect(ingestionMocks.get.mock.calls[0][0]).toBe(accepted.job_id);
+    expect(polls().map(({ pathParams }) => pathParams.job_id)).toEqual([accepted.job_id]);
   });
 
   it('backs polling off and caps the interval at five seconds', async () => {
     await submitUpload();
 
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
-    await act(async () => vi.advanceTimersByTimeAsync(4000));
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    await advance(1000);
+    await advance(2000);
+    await advance(4000);
+    await advance(5000);
 
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(4);
+    expect(polls()).toHaveLength(4);
   });
 
   it('aborts an outstanding poll when the component unmounts', async () => {
-    let pollSignal: AbortSignal | undefined;
-    ingestionMocks.get.mockImplementation((_jobId: string, config: { signal?: AbortSignal }) => {
-      pollSignal = config?.signal;
-      return new Promise(() => undefined);
-    });
+    api.on('get', JOB, deferredReply<IngestionJobDetail>().promise);
     const view = await submitUpload();
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await advance(1000);
 
     view.unmount();
 
-    expect(pollSignal?.aborted).toBe(true);
+    expect(polls().map(({ signal }) => signal?.aborted)).toEqual([true]);
   });
 
   it('aborts and clears old-workspace progress when scope changes', async () => {
-    let pollSignal: AbortSignal | undefined;
-    ingestionMocks.get.mockImplementation((_jobId: string, config: { signal?: AbortSignal }) => {
-      pollSignal = config?.signal;
-      return new Promise(() => undefined);
-    });
+    api.on('get', JOB, deferredReply<IngestionJobDetail>().promise);
     const view = await submitUpload('user:workspace-a');
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await advance(1000);
 
-    view.rerender(<FileUpload scopeKey="user:workspace-b" />);
+    view.update({ scopeKey: 'user:workspace-b' });
 
     expect(screen.queryByText('Upload queued')).not.toBeInTheDocument();
-    expect(pollSignal?.aborted).toBe(true);
-    expect(plainUpload).toHaveBeenCalledTimes(1);
+    expect(polls().map(({ signal }) => signal?.aborted)).toEqual([true]);
+    expect(uploads(api)).toHaveLength(1);
   });
 
   it('renders a safe terminal failure and resumes polling after retry', async () => {
-    ingestionMocks.get.mockResolvedValue(
+    api.on(
+      'get',
+      JOB,
       job('dead_letter', {
         failure_kind: 'exhausted',
         safe_error_message: 'Ingestion could not be completed. Retry later.',
@@ -394,43 +288,36 @@ describe('FileUpload durable ingestion progress', () => {
       })
     );
     await submitUpload();
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await advance(1000);
 
     expect(screen.getByText('Ingestion could not be completed')).toBeInTheDocument();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Retry ingestion' }));
-    });
+    await press('Retry ingestion');
 
-    expect(ingestionMocks.retry).toHaveBeenCalledTimes(1);
-    expect(ingestionMocks.retry).toHaveBeenCalledWith(
-      accepted.job_id,
-      expect.stringMatching(/^ui-/)
-    );
+    const retries = api.requestsTo('post', RETRY_JOB);
+    expect(retries).toHaveLength(1);
+    expect(retries[0].pathParams).toEqual({ job_id: accepted.job_id });
+    expect(replayKey(retries[0])).toMatch(/^ui-/);
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
   });
 
   it('retries an unconfirmed ingestion retry with the same key and names a refusal', async () => {
-    ingestionMocks.get.mockResolvedValue(job('dead_letter', { retry_allowed: true }));
-    ingestionMocks.retry
-      .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
-      .mockRejectedValueOnce(
-        new APIError(409, 'Conflict', { detail: { code: 'ingestion_not_retryable' } })
-      );
+    api.on('get', JOB, job('dead_letter', { retry_allowed: true }));
+    api.on(
+      'post',
+      RETRY_JOB,
+      inTurn(refusal(503, 'Unavailable'), refusal(409, { code: 'ingestion_not_retryable' }))
+    );
     await submitUpload();
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    const retry = () =>
-      act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Retry ingestion' }));
-      });
+    await advance(1000);
 
-    await retry();
+    await press('Retry ingestion');
     expect(
       screen.getByText(/Retry could not be queued: The result could not be confirmed/)
     ).toBeInTheDocument();
-    await retry();
+    await press('Retry ingestion');
 
-    const [[, firstKey], [, secondKey]] = ingestionMocks.retry.mock.calls;
-    expect(secondKey).toBe(firstKey);
+    const [first, second] = api.requestsTo('post', RETRY_JOB).map(replayKey);
+    expect(second).toBe(first);
     expect(
       screen.getByText('Retry could not be queued: This ingestion job can no longer be retried.')
     ).toBeInTheDocument();
@@ -438,69 +325,62 @@ describe('FileUpload durable ingestion progress', () => {
 
   it('preserves progress through rate limiting and clears the warning on recovery', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
-    ingestionMocks.get
-      .mockResolvedValueOnce(job('running'))
-      .mockRejectedValue(new APIError(429, 'Too many requests'));
+    api.on('get', JOB, inTurn(job('running'), refusal(429, 'Too many requests')));
     await submitUpload();
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    await advance(1000);
+    await advance(2000);
     expect(screen.getByText('Processing upload')).toBeInTheDocument();
     expect(screen.getByText(/Too many status requests/)).toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(1599));
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(2);
-    ingestionMocks.get.mockResolvedValue(job('completed'));
-    await act(async () => vi.advanceTimersByTimeAsync(1));
+    await advance(1599);
+    expect(polls()).toHaveLength(2);
+    api.on('get', JOB, job('completed'));
+    await advance(1);
     expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
     expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
-    vi.mocked(Math.random).mockRestore();
   });
 
   it.each([401, 403, 404])(
     'pauses %s until manual retry, including focus and visibility',
     async (status) => {
-      ingestionMocks.get.mockRejectedValue(new APIError(status, 'Unavailable'));
+      api.on('get', JOB, refusal(status, 'Unavailable'));
       await submitUpload();
-      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      await advance(1000);
       await act(async () => {
         window.dispatchEvent(new Event('focus'));
         document.dispatchEvent(new Event('visibilitychange'));
         window.dispatchEvent(new Event('online'));
         await vi.advanceTimersByTimeAsync(60000);
       });
-      expect(ingestionMocks.get).toHaveBeenCalledTimes(1);
-      ingestionMocks.get.mockResolvedValue(job('completed'));
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
-      });
+      expect(polls()).toHaveLength(1);
+      api.on('get', JOB, job('completed'));
+      await press('Retry status');
       expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
     }
   );
 
   it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0);
-    ingestionMocks.get.mockRejectedValue(new APIError(503, 'Unavailable'));
+    api.on('get', JOB, refusal(503, 'Unavailable'));
     await submitUpload();
-    await act(async () => vi.advanceTimersByTimeAsync(600000));
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(10);
+    await advance(600000);
+    expect(polls()).toHaveLength(10);
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
       window.dispatchEvent(new Event('online'));
       await vi.advanceTimersByTimeAsync(3600000);
     });
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(10);
+    expect(polls()).toHaveLength(10);
     expect(
       screen.getByText(/^Status checks are unavailable\. Any displayed progress/)
     ).toBeInTheDocument();
 
-    let finishRead: (value: ReturnType<typeof job>) => void = () => undefined;
-    ingestionMocks.get.mockImplementation(() => new Promise((resolve) => (finishRead = resolve)));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
-    });
-    expect(ingestionMocks.get).toHaveBeenCalledTimes(11);
+    const read = deferredReply<IngestionJobDetail>();
+    api.on('get', JOB, read.promise);
+    await press('Retry status');
+    expect(polls()).toHaveLength(11);
     expect(screen.getByRole('button', { name: 'Checking status…' })).toBeDisabled();
-    await act(async () => finishRead(job('completed')));
+    read.resolve(job('completed'));
+    await settle();
     expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
-    vi.mocked(Math.random).mockRestore();
   });
 });
