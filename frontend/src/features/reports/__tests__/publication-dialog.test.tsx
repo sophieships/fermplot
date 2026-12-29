@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { inTurn, refusal } from '@/__tests__/fetch-stub';
 import { artifactDependency, versionRead } from '@/__tests__/fixtures/artifact-test-fixtures';
 import {
   boardDetail,
@@ -11,89 +11,55 @@ import {
   kpiItem,
   kpiMaterialization,
   narrativeMaterialization,
-  versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
+import { jsonResponse } from '@/__tests__/json-response';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import { renderApp } from '@/__tests__/test-app';
+import { sent, VERSIONS, versionPage } from '@/features/artifacts/__tests__/artifact-api-stub';
+import { BOARD, stubBoardApi } from '@/features/boards/__tests__/board-api-stub';
 import { PublicationDialog } from '@/features/boards/components/publication-dialog';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { boardsAPI } from '@/lib/api/endpoints/boards';
-import { reportsAPI } from '@/lib/api/endpoints/reports';
-import { APIError, NetworkError } from '@/lib/api/errors';
+import type { ReportPublishRequest } from '@/lib/validation/reports.schema';
 import { publishReceipt } from './report-test-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/boards',
-  () =>
-    ({ boardsAPI: { get: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/boards')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: { materialization: vi.fn(), versions: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-vi.mock(
-  '@/lib/api/endpoints/reports',
-  () =>
-    ({ reportsAPI: { publish: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/reports')
-    >
-);
+const PUBLISH = '/api/boards/{board_id}/publish';
+let api: ReturnType<typeof stubBoardApi>;
 
-const caps = vi.hoisted(() => ({
-  enabled: true,
-  can: true,
-  loading: false,
-  error: null as Error | null,
-}));
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    enabled: () => caps.enabled,
-    can: () => caps.can,
-    isLoading: caps.loading,
-    error: caps.error,
-  }),
-}));
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div>Chart</div>,
 }));
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  caps.enabled = true;
-  caps.can = true;
-  caps.loading = false;
-  caps.error = null;
-  vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard());
-  vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-    id === boardIds.chart ? chartMaterialization() : narrativeMaterialization()
-  );
-  vi.mocked(artifactsAPI.versions).mockResolvedValue({
-    schema_version: 1,
-    items: [
+  api = stubBoardApi();
+  api.on(
+    'get',
+    VERSIONS,
+    versionPage([
       versionRead({ id: boardIds.narrativeVersion, artifact_id: boardIds.narrativeArtifact }),
-    ],
-    next_cursor: null,
-  });
-  vi.mocked(reportsAPI.publish).mockResolvedValue(publishReceipt());
-});
-async function renderDialog(client = createTestQueryClient()) {
-  await renderAt(
-    '/',
-    <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />,
-    { wrapper: testQueryWrapper(client) }
+    ])
   );
+  api.on('post', PUBLISH, publishReceipt());
+});
+
+const boardReads = () => api.requestsTo('get', BOARD).length;
+const publications = () =>
+  api
+    .requestsTo('post', PUBLISH)
+    .map((request) => ({ ...sent(request), body: request.body as ReportPublishRequest }));
+
+async function renderDialog() {
+  const { queryClient } = await renderApp(
+    <PublicationDialog boardId={boardIds.board} title="Strain review" disabled={false} />,
+    { auth: { role: 'scientist' } }
+  );
+  await screen.findByRole('button', { name: 'Publish' });
+  return queryClient;
 }
-async function openReview(client = createTestQueryClient()) {
-  await renderDialog(client);
+async function openReview() {
+  const client = await renderDialog();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Publish' }));
   await screen.findByRole('listitem', { name: 'Synthetic titer' });
-  return user;
+  return { user, client };
 }
 function publishButton() {
   return within(screen.getByRole('dialog')).getByRole('button', { name: 'Publish' });
@@ -124,10 +90,8 @@ describe('publication dialog', () => {
   });
 
   it('needs one confirmation and submits the reviewed board ETag and exact pins', async () => {
-    const board = versionedBoard();
-    board.data.board.title = 'Reviewed title';
-    vi.mocked(boardsAPI.get).mockResolvedValueOnce(board);
-    const user = await openReview();
+    api.serveBoard(boardDetail(undefined, { title: 'Reviewed title' }));
+    const { user } = await openReview();
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Publish Reviewed title');
     expect(publishButton()).toBeDisabled();
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
@@ -136,55 +100,58 @@ describe('publication dialog', () => {
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
     expect(screen.getByRole('status')).not.toHaveTextContent(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-    expect(reportsAPI.publish).toHaveBeenCalledWith(
-      boardIds.board,
+    expect(publications()).toEqual([
       {
-        title: 'Reviewed title',
-        items: [
-          {
-            item_key: 'comparison',
-            artifact_id: boardIds.chartArtifact,
-            version_id: boardIds.chartVersion,
-            materialization_id: boardIds.chart,
-            caption: 'Treatment against control.',
-            citations: [],
+        path: `/api/boards/${boardIds.board}/publish`,
+        body: {
+          title: 'Reviewed title',
+          items: [
+            {
+              item_key: 'comparison',
+              artifact_id: boardIds.chartArtifact,
+              version_id: boardIds.chartVersion,
+              materialization_id: boardIds.chart,
+              caption: 'Treatment against control.',
+              citations: [],
+            },
+            {
+              item_key: 'narrative',
+              artifact_id: boardIds.narrativeArtifact,
+              version_id: boardIds.narrativeVersion,
+              materialization_id: boardIds.narrative,
+              caption: null,
+              citations: [{ evidence_item_key: 'comparison', materialization_id: boardIds.chart }],
+            },
+          ],
+          acknowledgements: {
+            narrative: true,
+            sources_and_quality: true,
+            warnings: true,
+            pins: true,
           },
-          {
-            item_key: 'narrative',
-            artifact_id: boardIds.narrativeArtifact,
-            version_id: boardIds.narrativeVersion,
-            materialization_id: boardIds.narrative,
-            caption: null,
-            citations: [{ evidence_item_key: 'comparison', materialization_id: boardIds.chart }],
-          },
-        ],
-        acknowledgements: {
-          narrative: true,
-          sources_and_quality: true,
-          warnings: true,
-          pins: true,
         },
+        key: expect.stringMatching(/^ui-/),
+        etag: `"board:${boardIds.board}:4"`,
       },
-      expect.stringMatching(/^ui-/),
-      `"board:${boardIds.board}:4"`
-    );
+    ]);
   });
 
   it('keeps every replacement open until the new pins are confirmed', async () => {
-    const client = createTestQueryClient();
     const chart = chartItem({ materialization_id: boardIds.refreshedChart });
     const kpi = kpiItem({ position: 2 });
     const nextKpi = { ...kpi, materialization_id: boardIds.rewrittenNarrative };
-    vi.mocked(boardsAPI.get)
-      .mockResolvedValueOnce(versionedBoard(boardDetail([chartItem(), kpi])))
-      .mockResolvedValueOnce(versionedBoard(boardDetail([chart, kpi])))
-      .mockResolvedValue(versionedBoard(boardDetail([chart, nextKpi])));
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === kpi.materialization_id || id === nextKpi.materialization_id
-        ? { ...kpiMaterialization(), id }
-        : chartMaterialization({ id })
+    api.serveBoard(
+      boardDetail([chartItem(), kpi]),
+      boardDetail([chart, kpi]),
+      boardDetail([chart, nextKpi])
     );
-    const user = await openReview(client);
+    api.serveEvidence(
+      chartMaterialization(),
+      chartMaterialization({ id: boardIds.refreshedChart }),
+      kpiMaterialization(),
+      { ...kpiMaterialization(), id: boardIds.rewrittenNarrative }
+    );
+    const { user, client } = await openReview();
     await confirm(user);
     await act(() => client.refetchQueries());
     await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked());
@@ -197,27 +164,23 @@ describe('publication dialog', () => {
     expect(screen.getAllByText('Preview')).toHaveLength(2);
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
-    const request = vi.mocked(reportsAPI.publish).mock.calls[0][1];
-    expect(request.items.map((item) => item.materialization_id)).toEqual([
+    expect(publications()[0].body.items.map((item) => item.materialization_id)).toEqual([
       boardIds.refreshedChart,
       boardIds.rewrittenNarrative,
     ]);
   });
 
   it('keeps consent when a refetch resolves the same fixed pin', async () => {
-    const client = createTestQueryClient();
     const fixed = chartItem({ binding: 'pinned', pinned_version_id: boardIds.chartVersion });
-    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([fixed])));
-    const user = await openReview(client);
+    api.serveBoard(boardDetail([fixed]));
+    const { user, client } = await openReview();
     await confirm(user);
     await act(() => client.refetchQueries());
 
     expect(await screen.findByRole('checkbox')).toBeChecked();
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
-    expect(vi.mocked(reportsAPI.publish).mock.calls[0][1].items[0].materialization_id).toBe(
-      boardIds.chart
-    );
+    expect(publications()[0].body.items[0].materialization_id).toBe(boardIds.chart);
   });
 
   it('shows the exact reviewed narrative author under delegation', async () => {
@@ -231,30 +194,22 @@ describe('publication dialog', () => {
       principal_type: 'user',
       credential_kind: 'delegated',
     };
-    vi.mocked(artifactsAPI.versions)
-      .mockResolvedValueOnce({
-        schema_version: 1,
-        items: [versionRead()],
-        next_cursor: 'older-page',
-      })
-      .mockResolvedValueOnce({ schema_version: 1, items: [reviewed], next_cursor: null });
+    api.on(
+      'get',
+      VERSIONS,
+      inTurn(versionPage([versionRead()], 'older-page'), versionPage([reviewed]))
+    );
     await openReview();
     expect(screen.getByText(/^Analysis Assistant/)).toHaveTextContent(
       'Drafted by an agent credential'
     );
-    expect(artifactsAPI.versions).toHaveBeenLastCalledWith(
-      boardIds.narrativeArtifact,
-      { cursor: 'older-page' },
-      { signal: expect.any(AbortSignal) }
-    );
+    const older = api.lastRequest('get', VERSIONS);
+    expect(older.pathParams.artifact_id).toBe(boardIds.narrativeArtifact);
+    expect(older.query.get('cursor')).toBe('older-page');
   });
 
   it('withholds the confirmation and says why when the narrative version cannot be found', async () => {
-    vi.mocked(artifactsAPI.versions).mockResolvedValue({
-      schema_version: 1,
-      items: [versionRead()],
-      next_cursor: null,
-    });
+    api.on('get', VERSIONS, versionPage([versionRead()]));
     await renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -265,10 +220,7 @@ describe('publication dialog', () => {
   });
 
   it('names the item whose saved evidence cannot be read', async () => {
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) => {
-      if (id === boardIds.chart) throw new APIError(404, 'Not Found');
-      return narrativeMaterialization();
-    });
+    api.serveEvidence(narrativeMaterialization());
     await renderDialog();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -278,7 +230,7 @@ describe('publication dialog', () => {
   });
 
   it('says the board could not be loaded when the board request fails', async () => {
-    vi.mocked(boardsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
+    api.on('get', BOARD, new Response(null, { status: 503 }));
     await renderDialog();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Publish' }));
@@ -287,9 +239,9 @@ describe('publication dialog', () => {
     );
     expect(publishButton()).toBeDisabled();
 
-    const calls = vi.mocked(boardsAPI.get).mock.calls.length;
+    const reads = boardReads();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(vi.mocked(boardsAPI.get).mock.calls.length).toBeGreaterThan(calls));
+    await waitFor(() => expect(boardReads()).toBeGreaterThan(reads));
   });
 
   it('names blocking problems in plain words, withholds the confirmation and gives the reason', async () => {
@@ -322,9 +274,7 @@ describe('publication dialog', () => {
         catalogue_epoch: 1,
       }),
     ];
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === boardIds.chart ? chart : narrative
-    );
+    api.serveEvidence(chart, narrative);
     await openReview();
     const chartItem = screen.getByRole('listitem', { name: 'Synthetic titer' });
     expect(chartItem).toHaveTextContent('Blocks publishing');
@@ -343,9 +293,9 @@ describe('publication dialog', () => {
   });
 
   it('blocks an older citation and names the rebind the server asks for', async () => {
-    const board = versionedBoard();
-    board.data.items[1].citations[0].state = 'older';
-    vi.mocked(boardsAPI.get).mockResolvedValue(board);
+    const board = boardDetail();
+    board.items[1].citations[0].state = 'older';
+    api.serveBoard(board);
     await openReview();
     expect(screen.getByRole('listitem', { name: 'Interpretation' })).toHaveTextContent(
       'Blocks publishing'
@@ -361,11 +311,7 @@ describe('publication dialog', () => {
   });
 
   it('blocks a narrative whose saved text cites other evidence than the board', async () => {
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === boardIds.chart
-        ? chartMaterialization()
-        : narrativeMaterialization(boardIds.refreshedChart)
-    );
+    api.serveEvidence(chartMaterialization(), narrativeMaterialization(boardIds.refreshedChart));
     await openReview();
     expect(
       screen.getByText(
@@ -378,9 +324,7 @@ describe('publication dialog', () => {
   it('blocks an item with no data to show', async () => {
     const chart = chartMaterialization();
     chart.payload = { ...chart.payload, series: [], retained_point_count: 0 };
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === boardIds.chart ? chart : narrativeMaterialization()
-    );
+    api.serveEvidence(chart, narrativeMaterialization());
     await openReview();
     expect(screen.getByRole('listitem', { name: 'Synthetic titer' })).toHaveTextContent(
       'This item has no data to show.'
@@ -393,10 +337,9 @@ describe('publication dialog', () => {
     [16 * 1024 * 1024 + 1, '16,777,217 bytes of data; a published report holds 16,777,216 bytes'],
   ])('blocks a board whose %i bytes exceed what a report can hold', async (bytes, sizes) => {
     const narrative = narrativeMaterialization();
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === boardIds.chart
-        ? chartMaterialization({ payload_bytes: bytes - narrative.payload_bytes })
-        : narrative
+    api.serveEvidence(
+      chartMaterialization({ payload_bytes: bytes - narrative.payload_bytes }),
+      narrative
     );
     await openReview();
     for (const said of screen.getAllByText(
@@ -420,13 +363,33 @@ describe('publication dialog', () => {
         source_sha256: 'b'.repeat(64),
       }),
     ];
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === boardIds.chart ? chart : narrativeMaterialization()
-    );
+    api.serveEvidence(chart, narrativeMaterialization());
     await openReview();
     expect(visibleText(screen.getByRole('dialog'))).toContain(
       '2 source files, all with verified checksums.'
     );
+  });
+
+  it.each([
+    ['data_state', '__proto__'],
+    ['data_state', 'recomputing'],
+    ['reasons', '__proto__'],
+    ['reasons', 'recomputing'],
+  ])('blocks publishing when freshness %s contains %s', async (field, value) => {
+    const chart = chartMaterialization();
+    Reflect.set(chart.freshness, field, field === 'reasons' ? [value] : value);
+    api.serveBoard(boardDetail([chartItem()]));
+    api.serveEvidence(chart);
+    const { user } = await openReview();
+    expect(
+      within(screen.getByRole('listitem', { name: 'Synthetic titer' })).getByText(
+        'Freshness unknown'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /I have reviewed/ })).toBeNull();
+    expect(publishButton()).toBeDisabled();
+    await user.click(publishButton());
+    expect(publications()).toEqual([]);
   });
 
   it('lists captured warnings without blocking', async () => {
@@ -434,10 +397,8 @@ describe('publication dialog', () => {
     chart.warnings = [
       { code: 'quality_exclusions', message: 'Bad observations excluded.', detail: {} },
     ];
-    vi.mocked(artifactsAPI.materialization).mockImplementation(async (id) =>
-      id === boardIds.chart ? chart : narrativeMaterialization()
-    );
-    const user = await openReview();
+    api.serveEvidence(chart, narrativeMaterialization());
+    const { user } = await openReview();
     expect(screen.getByRole('listitem', { name: 'Synthetic titer' })).toHaveTextContent(
       'Check before publishing'
     );
@@ -447,7 +408,14 @@ describe('publication dialog', () => {
   });
 
   it('says why a viewer cannot publish', async () => {
-    caps.can = false;
+    api.on(
+      'get',
+      '/api/capabilities',
+      sessionCapabilities({
+        workspaceId: 'w',
+        capabilities: { reports: { enabled: true, operations: ['reports.read'] } },
+      })
+    );
     await openReview();
     expect(
       screen.getByText('You do not have permission to publish in this workspace.')
@@ -460,10 +428,8 @@ describe('publication dialog', () => {
     [409, 'publication_definition_not_current', 'saved from an older definition'],
     [412, 'precondition_failed', 'This board changed since it was reviewed'],
   ])('requires a new review after %s %s', async (status, code, message) => {
-    vi.mocked(reportsAPI.publish).mockRejectedValueOnce(
-      new APIError(status, 'Refused', { detail: { code } })
-    );
-    const user = await openReview();
+    api.on('post', PUBLISH, refusal(status, { code }));
+    const { user } = await openReview();
     await confirm(user);
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
@@ -471,28 +437,30 @@ describe('publication dialog', () => {
     expect(screen.getByText('The board changed. Reload it to continue.')).toBeVisible();
     expect(publishButton()).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Reload' }));
-    await waitFor(() => expect(boardsAPI.get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(boardReads()).toBe(2));
     expect(await screen.findByRole('checkbox', { name: /I have reviewed/ })).not.toBeChecked();
     expect(publishButton()).toBeDisabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('retries the original publication after reopening on a newer board', async () => {
-    vi.mocked(reportsAPI.publish)
-      .mockRejectedValueOnce(new NetworkError('Lost response'))
-      .mockRejectedValueOnce(new APIError(409, 'Busy', { detail: { code: 'command_busy' } }))
-      .mockRejectedValueOnce(
-        new APIError(429, 'Too Many Requests', { detail: 'Rate limit exceeded', limit: '5/minute' })
-      );
-    const user = await openReview();
+    api.on(
+      'post',
+      PUBLISH,
+      inTurn(
+        () => Promise.reject(new TypeError('Lost response')),
+        refusal(409, { code: 'command_busy' }),
+        jsonResponse({ detail: 'Rate limit exceeded', limit: '5/minute' }, { status: 429 }),
+        publishReceipt()
+      )
+    );
+    const { user } = await openReview();
     await confirm(user);
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent('Retry to recover the same command');
     await user.keyboard('{Escape}');
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(
-        boardDetail([chartItem({ caption: 'Updated caption.' })], { record_revision: 5 })
-      )
+    api.serveBoard(
+      boardDetail([chartItem({ caption: 'Updated caption.' })], { record_revision: 5 })
     );
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     await screen.findByText('Updated caption.');
@@ -506,10 +474,8 @@ describe('publication dialog', () => {
     expect(screen.getByRole('checkbox')).toHaveAccessibleName(/original submission/);
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });
-    const calls = vi.mocked(reportsAPI.publish).mock.calls;
-    expect(calls[1]).toEqual(calls[0]);
-    expect(calls[2]).toEqual(calls[0]);
-    expect(calls[3]).toEqual(calls[0]);
+    const [first] = publications();
+    expect(publications()).toEqual([first, first, first, first]);
   });
 
   it.each([
@@ -517,10 +483,8 @@ describe('publication dialog', () => {
     [403, 'human_publisher_required', 'Only a person using their own scientist session'],
     [503, 'capability_unavailable', 'Reports are not available in this workspace'],
   ])('shows %s %s as a refusal in the dialog', async (status, code, words) => {
-    vi.mocked(reportsAPI.publish).mockRejectedValue(
-      new APIError(status, 'Refused', { detail: { code } })
-    );
-    const user = await openReview();
+    api.on('post', PUBLISH, refusal(status, { code }));
+    const { user } = await openReview();
     await confirm(user);
     await user.click(publishButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
@@ -532,8 +496,8 @@ describe('publication dialog', () => {
   it('keeps the completed review closed for an unfamiliar receipt kind', async () => {
     const receipt = publishReceipt();
     Reflect.set(receipt.result, 'kind', 'scheduled_publication');
-    vi.mocked(reportsAPI.publish).mockResolvedValue(receipt);
-    const user = await openReview();
+    api.on('post', PUBLISH, receipt);
+    const { user } = await openReview();
     await confirm(user);
     await user.click(publishButton());
 
@@ -544,7 +508,7 @@ describe('publication dialog', () => {
   });
 
   it('starts a new review after closing a published receipt', async () => {
-    const user = await openReview();
+    const { user } = await openReview();
     await confirm(user);
     await user.click(publishButton());
     await screen.findByRole('link', { name: 'Open the published report' });

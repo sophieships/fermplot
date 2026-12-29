@@ -1,46 +1,28 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { inTurn, stubApiFetch } from '@/__tests__/fetch-stub';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { reportsAPI } from '@/lib/api/endpoints/reports';
-import { APIError } from '@/lib/api/errors';
+import { unavailable, versioned } from '@/features/artifacts/__tests__/artifact-api-stub';
 import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
 import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
 import { SourceStatus } from '../components/source-status';
 import ReportDetailView, { FrozenEdition } from '../report-detail-view';
 import { manifestFixture, versionedReport } from './report-test-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/reports',
-  () =>
-    ({
-      reportsAPI: { get: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>
-);
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-const signedInAs = { role: 'technician' };
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    enabled: () => true,
-    error: null,
-    isLoading: false,
-    data: { delegated: null },
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
+const EDITION = '/api/report-publications/{publication_id}';
+const artifactReads = () => api.requestsTo('get', /^\/api\/artifact/);
+let api: ReturnType<typeof stubApiFetch>;
+
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
 beforeEach(() => {
-  vi.clearAllMocks();
+  api = stubApiFetch();
+  api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
 });
 
 describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
@@ -60,8 +42,7 @@ describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) 
       'href',
       '/artifacts/ea55f98a-6f22-424d-b224-df6ed205cf3b'
     );
-    expect(artifactsAPI.get).not.toHaveBeenCalled();
-    expect(artifactsAPI.materialization).not.toHaveBeenCalled();
+    expect(artifactReads()).toEqual([]);
   });
 });
 
@@ -152,9 +133,7 @@ it('lists the reasons sources moved in words', async () => {
 });
 it('shows a failed edition read and loads the edition on retry', async () => {
   const response = versionedReport();
-  vi.mocked(reportsAPI.get)
-    .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
-    .mockResolvedValue(response);
+  api.on('get', EDITION, inTurn(unavailable(), versioned(response)));
   await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />, {
     auth: signedInAs,
   });
@@ -169,7 +148,7 @@ it('shows a failed edition read and loads the edition on retry', async () => {
 });
 it('shows the edition and links to its board when sources are newer', async () => {
   const response = versionedReport({ source_state: 'newer', reasons: ['run_changed'] });
-  vi.mocked(reportsAPI.get).mockResolvedValue(response);
+  api.on('get', EDITION, versioned(response));
   await renderWithProviders(<ReportDetailView publicationId={response.data.publication.id} />, {
     auth: signedInAs,
   });
@@ -183,7 +162,7 @@ it('shows the edition and links to its board when sources are newer', async () =
     'href',
     `/boards/${response.data.manifest.board_id}`
   );
-  expect(artifactsAPI.materialization).not.toHaveBeenCalled();
+  expect(artifactReads()).toEqual([]);
 });
 it('accepts the current manifest fields recorded by the backend publication test', async () => {
   const manifest = manifestFixture();
