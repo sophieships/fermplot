@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
+import { type ApiFetchStub, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
   artifactRead,
   createReceipt,
@@ -12,69 +12,21 @@ import {
   requestRead,
   saveInBackground,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
-import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
+import { runAcquisitionPageFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
 import { renderWithProviders } from '@/__tests__/test-utils';
-import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
-import { type RunAcquisitionPage, runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
+import type { RunAcquisitionPage } from '@/lib/api/endpoints/runs';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
+import {
+  ARTIFACTS,
+  METRIC_ID,
+  PREVIEW,
+  REQUEST,
+  stubPickers,
+  unavailable,
+} from './artifact-api-stub';
 
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: {
-        preview: vi.fn(),
-        create: vi.fn(),
-        list: vi.fn(),
-        request: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/response-input-discovery',
-  () =>
-    ({
-      responseInputAPI: { metrics: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiments',
-  () =>
-    ({ experimentsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/experiments')
-    >
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-responses',
-  () =>
-    ({
-      experimentResponsesAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
-);
 const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string } }) => (
@@ -83,7 +35,6 @@ vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
 }));
 
 const RUN_NAME = 'Fed-batch 12';
-const METRIC_ID = '88888888-8888-4888-8888-888888888888';
 const PROBE_ACQUISITION = '99999999-9999-4999-8999-999999999991';
 const UNLABELED_ACQUISITION = '99999999-9999-4999-8999-999999999992';
 const CITED_MATERIALIZATION = '77777777-7777-4777-8777-777777777777';
@@ -113,19 +64,16 @@ async function titleRun(user: ReturnType<typeof userEvent.setup>, scope = docume
   await pickRun(user);
 }
 
-const preview = vi.mocked(artifactsAPI.preview);
-const create = vi.mocked(artifactsAPI.create);
-const request = vi.mocked(artifactsAPI.request);
+let api: ApiFetchStub;
+const previews = () => api.requestsTo('post', PREVIEW);
+const creates = () => api.requestsTo('post', ARTIFACTS);
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(runsAPI.list).mockResolvedValue({
-    limit: 50,
-    offset: 0,
-    runs: [runListItemFixture({ id: ids.run, name: RUN_NAME })],
-    total: 1,
-  });
-  vi.mocked(runsAPI.acquisitions).mockResolvedValue(
+  api = stubApiFetch();
+  stubPickers(api);
+  api.on(
+    'get',
+    '/api/runs/{run_id}/acquisitions',
     runAcquisitionPageFixture({
       run_id: ids.run,
       total: 2,
@@ -135,35 +83,15 @@ beforeEach(() => {
       ],
     })
   );
-  vi.mocked(artifactsAPI.list).mockResolvedValue(
+  api.on(
+    'get',
+    ARTIFACTS,
     page([
       artifactRead({ title: 'Growth curve', head_materialization_id: CITED_MATERIALIZATION }),
       artifactRead({ id: ids.version, title: 'Never prepared', head_materialization_id: null }),
     ])
   );
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [selectedMetricFixture({ id: METRIC_ID })],
-    catalogue_epoch: '1',
-  });
-  vi.mocked(metricsAPI.list).mockResolvedValue({
-    metrics: [metricFixture('titer', 'Titer', { id: METRIC_ID })],
-    total: 1,
-  });
-  vi.mocked(experimentsAPI.list).mockResolvedValue({
-    experiments: [experimentFixture({ id: ids.experiment, name: 'Titer study' })],
-    total: 1,
-    limit: 50,
-    offset: 0,
-  });
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: {
-      responses: [responseDefinition({ id: ids.response, label: 'Final titer' })],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    },
-    etag: '"experiment:1:1"',
-  });
+  api.on('post', PREVIEW, previewRead(artifactFixture('timeseries-v1')));
 });
 
 async function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
@@ -181,11 +109,10 @@ describe('artifact authoring', () => {
     await editor();
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText('This definition is not complete:')).toBeInTheDocument();
-    expect(preview).not.toHaveBeenCalled();
+    expect(previews()).toEqual([]);
   });
 
   it('sends the closed specification the fields describe', async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
     await editor();
     await titleRun(user);
@@ -197,23 +124,24 @@ describe('artifact authoring', () => {
     await user.type(screen.getByLabelText(/Point budget/), '250');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
-    await waitFor(() => expect(preview).toHaveBeenCalled());
-    expect(preview.mock.calls[0][0]).toMatchObject({
-      kind: 'timeseries:v1',
-      title: 'Titer',
-      query: {
-        kind: 'series',
-        series_representation: 'acquisition-v1',
-        run_ids: [ids.run],
-        metric_ids: [METRIC_ID],
-        point_budget: 250,
-        quality: ['good', 'suspect'],
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    expect(previews()[0].body).toMatchObject({
+      spec: {
+        kind: 'timeseries:v1',
+        title: 'Titer',
+        query: {
+          kind: 'series',
+          series_representation: 'acquisition-v1',
+          run_ids: [ids.run],
+          metric_ids: [METRIC_ID],
+          point_budget: 250,
+          quality: ['good', 'suspect'],
+        },
       },
     });
   });
 
   it('draws the preview with the renderer the saved evidence uses', async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
     await editor();
     await titleRun(user);
@@ -224,7 +152,7 @@ describe('artifact authoring', () => {
   });
 
   it('reports a refused preview as preparing nothing', async () => {
-    preview.mockRejectedValue(new APIError(422, 'Unprocessable', { detail: { code: 'refused' } }));
+    api.on('post', PREVIEW, refusal(422, { code: 'refused' }));
     const user = userEvent.setup();
     await editor();
     await titleRun(user);
@@ -233,12 +161,12 @@ describe('artifact authoring', () => {
   });
 
   it('names the ceiling a refused selection exceeded', async () => {
-    preview.mockRejectedValue(
-      new APIError(422, 'Unprocessable', {
-        detail: {
-          code: 'scientific_query_refused',
-          refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
-        },
+    api.on(
+      'post',
+      PREVIEW,
+      refusal(422, {
+        code: 'scientific_query_refused',
+        refusals: [{ limit: 'series_runs', requested: 40, allowed: 12 }],
       })
     );
     const user = userEvent.setup();
@@ -251,11 +179,7 @@ describe('artifact authoring', () => {
   });
 
   it('reports a preparation the scientific reads could not answer as saving nothing', async () => {
-    preview.mockRejectedValue(
-      new APIError(503, 'Service Unavailable', {
-        detail: { code: 'scientific_read_unavailable' },
-      })
-    );
+    api.on('post', PREVIEW, refusal(503, { code: 'scientific_read_unavailable' }));
     const user = userEvent.setup();
     await editor();
     await titleRun(user);
@@ -266,7 +190,7 @@ describe('artifact authoring', () => {
   });
 
   it('reports an unsupported preview payload rather than drawing part of it', async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-unequal-lengths')));
+    api.on('post', PREVIEW, previewRead(artifactFixture('timeseries-unequal-lengths')));
     const user = userEvent.setup();
     await editor();
     await titleRun(user);
@@ -278,7 +202,7 @@ describe('artifact authoring', () => {
   });
 
   it('saves with an idempotency key and hands back the committed artifact', async () => {
-    create.mockResolvedValue(createReceipt('artifact'));
+    api.on('post', ARTIFACTS, createReceipt('artifact'));
     const user = userEvent.setup();
     const onSaved = await editor();
     await titleRun(user);
@@ -287,12 +211,12 @@ describe('artifact authoring', () => {
     await waitFor(() =>
       expect(onSaved).toHaveBeenCalledWith({ artifactId: ids.artifact, requestId: null })
     );
-    expect(create.mock.calls[0][1]).toMatch(/^ui-/);
+    expect(creates()[0].headers.get('Idempotency-Key')).toMatch(/^ui-/);
   });
 
   it('closes on a background save and opens the artifact while it is prepared', async () => {
-    create.mockResolvedValue(createReceipt('artifact_request'));
-    request.mockResolvedValue(requestRead({ state: 'queued' }));
+    api.on('post', ARTIFACTS, createReceipt('artifact_request'));
+    api.on('get', REQUEST, requestRead({ state: 'queued' }));
     const user = userEvent.setup();
     const { router } = await renderWithProviders(<ArtifactAuthoring />, {
       auth: signedInAs,
@@ -306,12 +230,12 @@ describe('artifact authoring', () => {
     await waitFor(() => expect(router.state.location.href).toBe(`/artifacts/${ids.artifact}`));
     expect(router.history.length).toBe(2);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(creates()).toHaveLength(1);
   });
 
   it('does not save a second artifact when the background request cannot be read', async () => {
-    create.mockResolvedValue(createReceipt('artifact_request'));
-    request.mockRejectedValue(new APIError(503, 'Unavailable'));
+    api.on('post', ARTIFACTS, createReceipt('artifact_request'));
+    api.on('get', REQUEST, unavailable());
     const user = userEvent.setup();
     const onSaved = await editor();
     await titleRun(user);
@@ -321,14 +245,14 @@ describe('artifact authoring', () => {
     expect(await screen.findByText(/link could not be loaded/)).toBeInTheDocument();
     expect(save).toBeDisabled();
     await user.click(save);
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(creates()).toHaveLength(1);
     expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('keeps Save closed when the server commits a new kind of receipt', async () => {
     const receipt = createReceipt('artifact');
     Reflect.set(receipt.result, 'kind', 'scheduled_artifact');
-    create.mockResolvedValue(receipt);
+    api.on('post', ARTIFACTS, receipt);
     const user = userEvent.setup();
     const onSaved = await editor();
     await titleRun(user);
@@ -354,7 +278,7 @@ describe('artifact authoring', () => {
     expect(
       await screen.findByText('sample_role: A role-scoped KPI names a descriptive statistic')
     ).toBeInTheDocument();
-    expect(preview).not.toHaveBeenCalled();
+    expect(previews()).toEqual([]);
   });
 
   it('reorders narrative blocks from the keyboard', async () => {
@@ -389,24 +313,25 @@ describe('artifact authoring', () => {
   });
 
   it('sends a narrative as closed nodes, never as markup', async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('markdown-v1')));
+    api.on('post', PREVIEW, previewRead(artifactFixture('markdown-v1')));
     const user = userEvent.setup();
     await editor('markdown:v1');
     await user.type(screen.getByLabelText('Title'), 'Findings');
     await user.type(screen.getByLabelText('Paragraph'), '<script>alert(1)</script>');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
-    await waitFor(() => expect(preview).toHaveBeenCalled());
-    expect(preview.mock.calls[0][0]).toMatchObject({
-      kind: 'markdown:v1',
-      blocks: [
-        { type: 'paragraph', content: [{ type: 'text', value: '<script>alert(1)</script>' }] },
-      ],
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    expect(previews()[0].body).toMatchObject({
+      spec: {
+        kind: 'markdown:v1',
+        blocks: [
+          { type: 'paragraph', content: [{ type: 'text', value: '<script>alert(1)</script>' }] },
+        ],
+      },
     });
   });
 
   it("picks acquisitions by name from the selected runs' time-series acquisitions", async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
     await editor();
     await titleRun(user);
@@ -414,13 +339,17 @@ describe('artifact authoring', () => {
     await user.click(screen.getByRole('checkbox', { name: `${RUN_NAME} · pH probe` }));
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
-    await waitFor(() => expect(preview).toHaveBeenCalled());
-    expect(vi.mocked(runsAPI.acquisitions).mock.calls[0].slice(0, 2)).toEqual([
-      ids.run,
-      { source_kind: 'timeseries', limit: 200 },
-    ]);
-    expect(preview.mock.calls[0][0]).toMatchObject({
-      query: { run_ids: [ids.run], acquisition_ids: [PROBE_ACQUISITION] },
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    const acquisitions = api.requestsTo('get', '/api/runs/{run_id}/acquisitions')[0];
+    expect(acquisitions.pathParams).toEqual({ run_id: ids.run });
+    expect(Object.fromEntries(acquisitions.query)).toMatchObject({
+      source_kind: 'timeseries',
+      limit: '200',
+    });
+    expect(previews()[0].body).toMatchObject({
+      spec: {
+        query: { run_ids: [ids.run], acquisition_ids: [PROBE_ACQUISITION] },
+      },
     });
   });
 
@@ -441,7 +370,7 @@ describe('artifact authoring', () => {
   });
 
   it('cites a workspace artifact by title and sends its saved evidence', async () => {
-    preview.mockResolvedValue(previewRead(artifactFixture('markdown-v1')));
+    api.on('post', PREVIEW, previewRead(artifactFixture('markdown-v1')));
     const user = userEvent.setup();
     await editor('markdown:v1');
     await user.type(screen.getByLabelText('Title'), 'Findings');
@@ -461,17 +390,19 @@ describe('artifact authoring', () => {
       within(screen.getByRole('region', { name: 'Citations' })).getByRole('listitem')
     ).toHaveTextContent('[1] Growth curve');
     await user.click(screen.getByRole('button', { name: 'Preview' }));
-    await waitFor(() => expect(preview).toHaveBeenCalled());
-    expect(preview.mock.calls[0][0]).toMatchObject({
-      blocks: [
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', value: 'Titer rose ' },
-            { type: 'citation', materialization_id: CITED_MATERIALIZATION, label: 'Fig 1' },
-          ],
-        },
-      ],
+    await waitFor(() => expect(previews()).toHaveLength(1));
+    expect(previews()[0].body).toMatchObject({
+      spec: {
+        blocks: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', value: 'Titer rose ' },
+              { type: 'citation', materialization_id: CITED_MATERIALIZATION, label: 'Fig 1' },
+            ],
+          },
+        ],
+      },
     });
   });
 });

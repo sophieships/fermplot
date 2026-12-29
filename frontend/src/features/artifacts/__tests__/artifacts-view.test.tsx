@@ -1,44 +1,27 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { artifactRead, freshness, ids, page } from '@/__tests__/fixtures/artifact-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { APIError } from '@/lib/api/errors';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
 import ArtifactsView from '../artifacts-view';
+import { ARTIFACTS, pending } from './artifact-api-stub';
 
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: {
-        list: vi.fn(),
-        get: vi.fn(),
-        versions: vi.fn(),
-        preview: vi.fn(),
-        create: vi.fn(),
-        requests: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-const session = vi.hoisted(() => ({ role: 'technician' }));
-
-const signedInAs = () => ({ role: session.role });
-
-const list = vi.mocked(artifactsAPI.list);
+let api: ApiFetchStub;
+const lastQuery = () => Object.fromEntries(api.lastRequest('get', ARTIFACTS).query);
+const openList = (auth: TestUser = {}) =>
+  renderApp(<ArtifactsView />, { auth: { role: 'technician', ...auth } });
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  session.role = 'technician';
+  api = stubApiFetch();
+  api.on('get', ARTIFACTS, page([]));
 });
 
 describe('artifacts list', () => {
   it('offers a viewer no way to create an artifact', async () => {
-    session.role = 'viewer';
-    list.mockResolvedValue(page([]));
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList({ role: 'viewer' });
     expect(
       await screen.findByText('No artifact has been saved in this workspace yet.')
     ).toBeInTheDocument();
@@ -46,29 +29,27 @@ describe('artifacts list', () => {
   });
 
   it('offers a technician to create an artifact', async () => {
-    list.mockResolvedValue(page([]));
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     expect(await screen.findByRole('button', { name: 'New artifact' })).toBeInTheDocument();
   });
 
   it('reports an empty workspace rather than an empty table', async () => {
-    list.mockResolvedValue(page([]));
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     expect(
       await screen.findByText('No artifact has been saved in this workspace yet.')
     ).toBeInTheDocument();
   });
 
   it('holds the table skeleton while the first page is in flight', async () => {
-    list.mockReturnValue(new Promise(() => undefined));
-    const { container } = await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    api.on('get', ARTIFACTS, pending());
+    const { container } = await openList();
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the list cannot be loaded', async () => {
-    list.mockRejectedValue(new APIError(500, 'Server error'));
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    api.on('get', ARTIFACTS, new Response(null, { status: 500 }));
+    await openList();
     expect(
       await screen.findByText('The server could not complete that. Try again shortly.')
     ).toBeInTheDocument();
@@ -77,16 +58,14 @@ describe('artifacts list', () => {
       screen.queryByText('No artifact has been saved in this workspace yet.')
     ).not.toBeInTheDocument();
 
-    const calls = list.mock.calls.length;
+    const reads = api.requestsTo('get', ARTIFACTS).length;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(calls));
+    await waitFor(() => expect(api.requestsTo('get', ARTIFACTS).length).toBeGreaterThan(reads));
   });
 
   it('says a stale cursor belongs to another search rather than reporting a failure', async () => {
-    list.mockRejectedValue(
-      new APIError(422, 'Unprocessable', { detail: { code: 'invalid_cursor' } })
-    );
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    api.on('get', ARTIFACTS, refusal(422, { code: 'invalid_cursor' }));
+    await openList();
     expect(
       await screen.findByText(
         'This page cursor belongs to a different search. Start the listing again.'
@@ -101,9 +80,9 @@ describe('artifacts list', () => {
     const artifact = artifactRead({ freshness: artifactFreshness });
     Reflect.set(artifact, 'state', 'paused');
     Reflect.set(artifact, 'kind', '__proto__');
-    list.mockResolvedValue(page([artifact]));
+    api.on('get', ARTIFACTS, page([artifact]));
 
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
 
     const row = await screen.findByRole('row', { name: /Synthetic titer/ });
     expect(row).toHaveTextContent('Unknown artifact kind');
@@ -114,7 +93,9 @@ describe('artifacts list', () => {
   });
 
   it('shows one status, the most severe, and lists every problem in its title', async () => {
-    list.mockResolvedValue(
+    api.on(
+      'get',
+      ARTIFACTS,
       page([
         artifactRead({
           freshness: freshness({
@@ -126,7 +107,7 @@ describe('artifacts list', () => {
         }),
       ])
     );
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(row.getByText('Cannot display')).toBeInTheDocument();
     expect(
@@ -135,7 +116,9 @@ describe('artifacts list', () => {
   });
 
   it('shows Up to date for a fresh artifact and Data changed for a stale artifact', async () => {
-    list.mockResolvedValue(
+    api.on(
+      'get',
+      ARTIFACTS,
       page([
         artifactRead(),
         artifactRead({
@@ -145,7 +128,7 @@ describe('artifacts list', () => {
         }),
       ])
     );
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
 
     const freshRow = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(freshRow.getByRole('cell', { name: 'Up to date' })).toBeInTheDocument();
@@ -156,7 +139,9 @@ describe('artifacts list', () => {
   });
 
   it('says what each artifact covers, when it was created and by whom', async () => {
-    list.mockResolvedValue(
+    api.on(
+      'get',
+      ARTIFACTS,
       page([
         artifactRead({
           scope: { run_count: 3, metric_count: 1, response_count: null, citation_count: null },
@@ -164,7 +149,7 @@ describe('artifacts list', () => {
         }),
       ])
     );
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(row.getByText('3 runs · 1 metric')).toBeInTheDocument();
     expect(row.getByText('15 Sep 2026')).toBeInTheDocument();
@@ -172,29 +157,31 @@ describe('artifacts list', () => {
   });
 
   it('says an artifact has no results yet instead of showing a blank cell', async () => {
-    list.mockResolvedValue(
+    api.on(
+      'get',
+      ARTIFACTS,
       page([artifactRead({ head_materialization_id: null, freshness: null, version_count: 1 })])
     );
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     expect(await screen.findByText('No results yet')).toBeInTheDocument();
   });
 
   it('asks the server to narrow by state, kind and data freshness', async () => {
-    list.mockResolvedValue(page([artifactRead()]));
+    api.on('get', ARTIFACTS, page([artifactRead()]));
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     await screen.findByText('Synthetic titer');
-    expect(list.mock.calls[0][0]).toMatchObject({ state: 'active' });
+    expect(lastQuery()).toMatchObject({ state: 'active' });
 
     await chooseOption(screen.getByLabelText('State'), 'Archived', user);
-    await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ state: 'archived' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ state: 'archived' }));
 
     await chooseOption(screen.getByLabelText('Kind'), 'KPI', user);
-    await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'kpi:v1' }));
+    await waitFor(() => expect(lastQuery()).toMatchObject({ kind: 'kpi:v1' }));
 
     await chooseOption(screen.getByLabelText('Data'), 'Data changed', user);
     await waitFor(() =>
-      expect(list.mock.calls.at(-1)?.[0]).toMatchObject({
+      expect(lastQuery()).toMatchObject({
         state: 'archived',
         kind: 'kpi:v1',
         freshness: 'stale',
@@ -204,7 +191,9 @@ describe('artifacts list', () => {
   });
 
   it('narrows by version across the loaded pages and says that is what it did', async () => {
-    list.mockResolvedValue(
+    api.on(
+      'get',
+      ARTIFACTS,
       page([
         artifactRead(),
         artifactRead({
@@ -215,20 +204,20 @@ describe('artifacts list', () => {
       ])
     );
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     await screen.findByText('Synthetic titer');
 
     await chooseOption(screen.getByLabelText('Display'), 'Shows an older version', user);
     await waitFor(() => expect(screen.queryByText('Synthetic titer')).not.toBeInTheDocument());
     expect(screen.getByText('Older definition artifact')).toBeInTheDocument();
-    expect(list.mock.calls.at(-1)?.[0]).not.toHaveProperty('definition');
+    expect(lastQuery()).not.toHaveProperty('definition');
     expect(screen.getByText(/narrows the 2 artifacts loaded so far/)).toBeInTheDocument();
   });
 
   it('keeps a short freshness-narrowed page open when the scan offers more', async () => {
-    list.mockResolvedValue(page([], 'scan-2'));
+    api.on('get', ARTIFACTS, page([], 'scan-2'));
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     await chooseOption(screen.getByLabelText('Data'), 'Data unavailable', user);
     expect(
       await screen.findByText(
@@ -239,16 +228,20 @@ describe('artifacts list', () => {
   });
 
   it('follows the server cursor for the next page', async () => {
-    list.mockResolvedValueOnce(page([artifactRead()], 'cursor-2'));
-    list.mockResolvedValueOnce(
-      page([artifactRead({ id: ids.version, title: 'Second page artifact' })])
+    api.on(
+      'get',
+      ARTIFACTS,
+      inTurn(
+        page([artifactRead()], 'cursor-2'),
+        page([artifactRead({ id: ids.version, title: 'Second page artifact' })])
+      )
     );
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
+    await openList();
     await screen.findByText('Synthetic titer');
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Second page artifact')).toBeInTheDocument();
-    expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ cursor: 'cursor-2' });
+    expect(lastQuery()).toMatchObject({ cursor: 'cursor-2' });
   });
 });
