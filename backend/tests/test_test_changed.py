@@ -331,24 +331,30 @@ def test_the_inner_loop_runs_the_bounded_gate_for_a_sensitive_diff(_cli):
     assert "full lanes" not in plan
 
 
-@pytest.mark.parametrize("extra_paths", [[], ["Makefile"]], ids=["migration", "migration-and-gate"])
-def test_a_migration_runs_its_full_lanes_and_checks_doc_style(_cli, extra_paths):
-    paths = ["backend/alembic/versions/0040_example.py", "docs/architecture.md", *extra_paths]
+@pytest.mark.parametrize(
+    "changes",
+    [
+        ["backend/alembic/versions/0040_example.py"],
+        ["backend/alembic/versions/0040_example.py", "Makefile"],
+    ],
+    ids=["migration", "migration-and-gate"],
+)
+def test_storage_changes_run_full_integration_and_check_doc_style(_cli, changes):
+    paths = [*changes, "docs/architecture.md"]
 
     assert _cli("--mode", paths=paths).stdout.strip() == "mode=full"
 
     result = _cli("--gate", "--dry-run", paths=paths)
 
     assert result.returncode == 0
-    assert "full lanes" in result.stderr
-    assert "ci-doc-style" in result.stderr.split()
-    for lanes in ("integration", "rest"):
+    assert {"ci-integration", "ci-doc-style", "lint-fake-db-doubles"} <= set(result.stderr.split())
+    for lanes in ("integration", "rest", "backend"):
         filtered = _cli("--gate", "--dry-run", "--lanes", lanes, paths=paths)
         assert filtered.returncode == 0
         assert filtered.stderr == result.stderr
 
 
-@pytest.mark.parametrize("lanes", ["integration", "rest"])
+@pytest.mark.parametrize("lanes", ["integration", "rest", "backend"])
 def test_a_split_gate_job_refuses_a_diff_it_cannot_resolve(monkeypatch, capsys, lanes):
     monkeypatch.setattr(test_changed, "github_paths", lambda: None)
     monkeypatch.setattr(test_changed, "run", lambda *_, **__: pytest.fail("ran lanes"))
