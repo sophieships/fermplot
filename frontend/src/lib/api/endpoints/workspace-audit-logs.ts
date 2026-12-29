@@ -1,8 +1,10 @@
+import type { ChangeReason } from '@/lib/change-reason';
 import { apiClient, type BlobDownload } from '../client';
 import type { components, operations } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
+export type { ChangeReason };
 export type AuditAction = components['schemas']['AuditAction'];
 export type AuditTargetType = components['schemas']['TargetType'];
 export type AuditLogEntry = components['schemas']['AuditLogEntry'];
@@ -19,6 +21,7 @@ type CleanAuditQuery = {
   action?: AuditAction;
   target_type?: AuditTargetType;
   target_id?: string;
+  change_reason?: ChangeReason;
   from_date?: string;
   to_date?: string;
   limit?: number;
@@ -33,6 +36,7 @@ function cleanParams(params: WorkspaceAuditLogParams): CleanAuditQuery {
   if (params.target_type) query.target_type = params.target_type;
   const targetId = params.target_id?.trim();
   if (targetId) query.target_id = targetId;
+  if (params.change_reason) query.change_reason = params.change_reason;
   const fromDate = params.from_date?.trim();
   if (fromDate) query.from_date = fromDate;
   const toDate = params.to_date?.trim();

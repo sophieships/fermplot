@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 from io import StringIO
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -25,7 +25,7 @@ from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditAction, AuditLog, TargetType
+from app.models.domain import AuditAction, AuditLog, ChangeReason, TargetType
 from app.schemas.audit import AuditLogEntry, AuditLogListResponse
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
@@ -53,6 +53,7 @@ def _apply_filters(
     action: AuditAction | None,
     target_type: TargetType | None,
     target_id: str | None,
+    change_reason: ChangeReason | None,
     from_date: datetime | None,
     to_date: datetime | None,
 ) -> SAQuery[AuditLog]:
@@ -65,6 +66,8 @@ def _apply_filters(
         query = query.filter(AuditLog.target_type == TargetType(target_type).value)
     if target_id not in (None, ""):
         query = query.filter(AuditLog.target_id == target_id)
+    if change_reason is not None:
+        query = query.filter(AuditLog.change_reason == ChangeReason(change_reason).value)
     if from_date:
         query = query.filter(AuditLog.event_time >= from_date)
     if to_date:
@@ -80,6 +83,7 @@ def _filtered_query(
     action: AuditAction | None,
     target_type: TargetType | None,
     target_id: str | None,
+    change_reason: ChangeReason | None,
     from_date: datetime | None,
     to_date: datetime | None,
 ) -> SAQuery[AuditLog]:
@@ -92,6 +96,7 @@ def _filtered_query(
         action=action,
         target_type=target_type,
         target_id=target_id,
+        change_reason=change_reason,
         from_date=from_date,
         to_date=to_date,
     )
@@ -106,6 +111,7 @@ def _iter_export_batches(
     action: AuditAction | None,
     target_type: TargetType | None,
     target_id: str | None,
+    change_reason: ChangeReason | None,
     from_date: datetime | None,
     to_date: datetime | None,
     limit: int | None,
@@ -123,6 +129,7 @@ def _iter_export_batches(
             action=action,
             target_type=target_type,
             target_id=target_id,
+            change_reason=change_reason,
             from_date=from_date,
             to_date=to_date,
         )
@@ -205,6 +212,7 @@ def _list_or_export_audit_logs(
     action: AuditAction | None,
     target_type: TargetType | None,
     target_id: str | None,
+    change_reason: ChangeReason | None,
     from_date: datetime | None,
     to_date: datetime | None,
     limit: int | None,
@@ -235,6 +243,7 @@ def _list_or_export_audit_logs(
                     "action": action.value if action is not None else None,
                     "target_type": target_type.value if target_type is not None else None,
                     "target_id": target_id,
+                    "change_reason": change_reason.value if change_reason is not None else None,
                     "from_date": from_date.isoformat() if from_date is not None else None,
                     "to_date": to_date.isoformat() if to_date is not None else None,
                     "limit": limit,
@@ -249,6 +258,7 @@ def _list_or_export_audit_logs(
             action=action,
             target_type=target_type,
             target_id=target_id,
+            change_reason=change_reason,
             from_date=from_date,
             to_date=to_date,
             limit=limit,
@@ -274,6 +284,7 @@ def _list_or_export_audit_logs(
         action=action,
         target_type=target_type,
         target_id=target_id,
+        change_reason=change_reason,
         from_date=from_date,
         to_date=to_date,
     )
@@ -310,6 +321,7 @@ def get_audit_logs(
     limit: int | None = Query(None, ge=1, le=200),
     offset: Offset = 0,
     response_format: Literal["csv", "jsonl"] | None = Query(None, alias="format"),
+    change_reason: Annotated[ChangeReason | None, Query()] = None,
     actor: Principal = Depends(require_platform_admin),
     db: Session = Depends(get_db),
 ) -> AuditLogListResponse | StreamingResponse:
@@ -324,6 +336,7 @@ def get_audit_logs(
         action=action,
         target_type=target_type,
         target_id=target_id,
+        change_reason=change_reason,
         from_date=from_date,
         to_date=to_date,
         limit=limit,
@@ -350,6 +363,7 @@ def get_workspace_audit_logs(
     limit: int | None = Query(None, ge=1, le=200),
     offset: Offset = 0,
     response_format: Literal["csv", "jsonl"] | None = Query(None, alias="format"),
+    change_reason: Annotated[ChangeReason | None, Query()] = None,
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ) -> AuditLogListResponse | StreamingResponse:
@@ -365,6 +379,7 @@ def get_workspace_audit_logs(
         action=action,
         target_type=target_type,
         target_id=target_id,
+        change_reason=change_reason,
         from_date=from_date,
         to_date=to_date,
         limit=limit,

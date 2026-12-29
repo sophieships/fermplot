@@ -216,6 +216,7 @@ def count_discovered_series(
             acquisition_ids=sorted({key[1] for key, _ in divided.values()}),
             start_hours=start_hours,
             end_hours=end_hours,
+            include_source_value=False,
         ):
             if stored.channel.id not in divided:
                 continue

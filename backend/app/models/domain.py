@@ -140,7 +140,13 @@ from app.models.artifacts import (
     _artifact_edge_shape as _artifact_edge_shape,
 )
 from app.models.audit_vocabulary import (
+    CHANGE_REASON_NOTE_MAX_LENGTH as CHANGE_REASON_NOTE_MAX_LENGTH,
+)
+from app.models.audit_vocabulary import (
     AuditAction as AuditAction,
+)
+from app.models.audit_vocabulary import (
+    ChangeReason as ChangeReason,
 )
 from app.models.audit_vocabulary import (
     TargetType as TargetType,

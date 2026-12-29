@@ -117,6 +117,7 @@ def _summary_quality(
                 workspace_id,
                 run_ids=sorted({row.run_id for row in curated}),
                 channel_ids=[row.id for row in curated],
+                include_source_value=False,
             )
         }
         if curated
@@ -351,7 +352,13 @@ def _summaries(
                 and (part.eligibility.reason is None or part.eligibility.reviewed)
             ]
             if ids:
-                for item in fetch_stored_channels(db, workspace, run_ids=visible, channel_ids=ids):
+                for item in fetch_stored_channels(
+                    db,
+                    workspace,
+                    run_ids=visible,
+                    channel_ids=ids,
+                    include_source_value=False,
+                ):
                     stored[item.channel.id] = item
             for key, chunks in pending.items():
                 results[key] = _point_summary(chunks, stored, fingerprints, key[1] == candidate)

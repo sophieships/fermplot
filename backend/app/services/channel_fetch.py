@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -17,7 +16,6 @@ from sqlalchemy.sql.selectable import Exists
 
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
-    CHANNEL_VALUE_CONDITION_CODES,
     Acquisition,
     CurationAction,
     MeasurementChannel,
@@ -25,7 +23,10 @@ from app.models.domain import (
     MeasurementType,
     Run,
     Unit,
-    ValueCondition,
+)
+from app.services.channel_binary_arrays import (
+    CHANNEL_ARRAY_DTYPES,
+    fetch_channel_arrays,
 )
 from app.services.stored_channel_eligibility import (
     ChannelIneligibility,
@@ -36,7 +37,6 @@ NO_INSTANT = np.iinfo(np.int64).min
 EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
 MICROSECOND = timedelta(microseconds=1)
 _MICROSECONDS_PER_HOUR = 3_600_000_000
-_FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 CHANNEL_UNIT_SYMBOL = func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol)
 _CONSTANTS = (
     MeasurementChannel.id,
@@ -58,15 +58,6 @@ _CONSTANTS = (
     MeasurementChannel.unit_review,
     MeasurementChannel.metric_mapping_id,
 )
-_ARRAYS = {
-    "time_hours": np.dtype(">f8"),
-    "value": np.dtype(">f8"),
-    "row_index": np.dtype(">i4"),
-    "ts_utc": np.dtype(">i8"),
-    "quality": np.dtype(">i2"),
-    "value_condition": np.dtype(">i2"),
-    "source_value": np.dtype(">f8"),
-}
 
 
 @dataclass(frozen=True, eq=False)
@@ -86,7 +77,7 @@ class StoredChannel:
         value: Value of every point, NaN where there is no number.
         stored_value: Value of every point as ingestion stored it, before point overrides.
         source_value: Value of every point in the source unit, NaN where the cell held no
-            number; None where the row stores none.
+            number; None where the row stores none or it was not requested.
         row_index: Source row of every point.
         instants: Microseconds since 2000-01-01 UTC, ``NO_INSTANT`` where there is none.
         quality: Index of every point's quality in ``CHANNEL_QUALITY_CODES``.
@@ -118,39 +109,6 @@ class _PointOverride(NamedTuple):
     quality: str | None
     value: float | None
     action_id: UUID
-
-
-def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
-    """Return a one-dimensional array from PostgreSQL's binary array form, as ``array_send``."""
-    dimensions, has_null, _element_type = struct.unpack_from(">iii", data)
-    if not dimensions:
-        return np.empty(0, dtype=native)
-    count = struct.unpack_from(">i", data, 12)[0]
-    width = 4 + wire.itemsize
-    if not has_null:
-        cells = np.frombuffer(data, dtype=np.uint8, count=count * width, offset=20)
-        elements = np.ascontiguousarray(cells.reshape(count, width)[:, 4:])
-        return elements.view(wire).reshape(count).astype(native)
-    decoded = np.full(count, null, dtype=native)
-    if wire.itemsize == 8:
-        words = np.frombuffer(data, dtype=">i4", offset=20)
-        headers = np.flatnonzero(words == 8)
-        # Each cell has one length word and each present value adds two words.
-        # Extra matches are payload bits, so only trust an exact count.
-        if words.size == count + 2 * headers.size:
-            if headers.size:
-                payloads = np.ndarray(
-                    words.size - 2, dtype=wire, buffer=data, offset=24, strides=(4,)
-                )
-                decoded[headers - 2 * np.arange(headers.size)] = payloads[headers]
-            return decoded
-    offset = 20
-    for position in range(count):
-        if struct.unpack_from(">i", data, offset)[0] >= 0:
-            decoded[position] = np.frombuffer(data, dtype=wire, count=1, offset=offset + 4)[0]
-            offset += wire.itemsize
-        offset += 4
-    return decoded
 
 
 @dataclass(frozen=True)
@@ -328,7 +286,7 @@ def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray
     )
 
 
-def stored_channel_statement(
+def _stored_channel_metadata_statement(
     workspace_id: UUID,
     *,
     run_ids: Sequence[str | UUID],
@@ -347,14 +305,8 @@ def stored_channel_statement(
     str | None,
     str | None,
     str,
-    bytes,
-    *tuple[object, ...],
 ]:
-    """Build the one statement that fetches the channel rows of a selection.
-
-    Every point array is selected through ``array_send``, so it crosses the wire in
-    PostgreSQL's binary array form.
-    """
+    """Select channel metadata, acquisition, metric, and run origin without point arrays."""
     filters = [
         MeasurementChannel.run_id.in_(run_ids),
         MeasurementChannel.workspace_id == workspace_id,
@@ -382,10 +334,6 @@ def stored_channel_statement(
             MeasurementType.method,
             MeasurementType.basis,
             CHANNEL_UNIT_SYMBOL,
-            *(
-                func.array_send(getattr(MeasurementChannel, name), type_=LargeBinary())
-                for name in _ARRAYS
-            ),
         )
         .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
         .join(Acquisition, Acquisition.id == MeasurementChannel.acquisition_id)
@@ -401,6 +349,47 @@ def stored_channel_statement(
     )
 
 
+def stored_channel_statement(
+    workspace_id: UUID,
+    *,
+    run_ids: Sequence[str | UUID],
+    metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
+    channel_ids: Sequence[UUID] | None = None,
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+    include_source_value: bool = True,
+) -> Select[
+    MeasurementChannel,
+    Acquisition,
+    datetime | None,
+    str,
+    int,
+    str,
+    str | None,
+    str | None,
+    str,
+    bytes,
+    *tuple[object, ...],
+]:
+    """Build the statement that selects channel rows and their binary point arrays."""
+    return _stored_channel_metadata_statement(
+        workspace_id,
+        run_ids=run_ids,
+        metric_codes=metric_codes,
+        acquisition_ids=acquisition_ids,
+        channel_ids=channel_ids,
+        start_hours=start_hours,
+        end_hours=end_hours,
+    ).add_columns(
+        *(
+            func.array_send(getattr(MeasurementChannel, name), type_=LargeBinary())
+            for name in CHANNEL_ARRAY_DTYPES
+            if include_source_value or name != "source_value"
+        )
+    )
+
+
 def fetch_stored_channels(
     db: Session,
     workspace_id: UUID,
@@ -412,14 +401,15 @@ def fetch_stored_channels(
     start_hours: float | None = None,
     end_hours: float | None = None,
     include_quality_actions: bool = False,
+    include_source_value: bool = True,
 ) -> list[StoredChannel]:
     """Fetch every channel row of the runs that can hold a point of the selection.
 
-    The arrays are decoded without a per-element parse. A channel whose time is projected
+    Point arrays are read over PostgreSQL's binary protocol and decoded directly into NumPy
+    without text hex-encoding or per-element Python boxing. A channel whose time is projected
     stores no instants, so each is the run origin plus the point's elapsed hours, as the
     curated row holds it (``docs/contracts/source-interpretation.md``). Each point's quality
-    and value are
-    the ones the latest applied curation action that set them left
+    and value are the ones the latest applied curation action that set them left
     (``docs/contracts/measurement-rw.md``, "Point overrides"). The hour window only leaves
     out rows wholly outside it.
 
@@ -433,9 +423,11 @@ def fetch_stored_channels(
         start_hours: Earliest elapsed hour the selection can hold.
         end_hours: Latest elapsed hour the selection can hold.
         include_quality_actions: Include the latest action that set each overridden quality.
+        include_source_value: Include the ``source_value`` array when stored; pass ``False``
+            for callers that only inspect canonical values.
     """
     rows = db.execute(
-        stored_channel_statement(
+        _stored_channel_metadata_statement(
             workspace_id,
             run_ids=run_ids,
             metric_codes=metric_codes,
@@ -445,6 +437,14 @@ def fetch_stored_channels(
             end_hours=end_hours,
         )
     ).all()
+    if not rows:
+        return []
+    arrays_by_id = fetch_channel_arrays(
+        db,
+        [row[0].id for row in rows],
+        include_source_value=include_source_value,
+        no_instant=NO_INSTANT,
+    )
     overrides = _overrides(
         db, workspace_id, {(row[0].data_source_id, row[0].column_name) for row in rows}
     )
@@ -459,34 +459,23 @@ def fetch_stored_channels(
         method,
         basis,
         unit,
-        times_wire,
-        *arrays,
     ) in rows:
-        values_wire, rows_wire, instants_wire, quality_wire, conditions_wire, source_wire = arrays
-        assert isinstance(values_wire, bytes) and isinstance(rows_wire, bytes)
-        times = _decoded(times_wire, _ARRAYS["time_hours"], np.float64, np.nan)
-        values = _decoded(values_wire, _ARRAYS["value"], np.float64, np.nan)
-        row_index = _decoded(rows_wire, _ARRAYS["row_index"], np.int64, 0)
+        decoded = arrays_by_id.get(channel.id)
+        if decoded is None:
+            continue
+        times = decoded.time_hours
+        values = decoded.value
+        row_index = decoded.row_index
         count = times.size
-        if instants_wire is not None:
-            assert isinstance(instants_wire, bytes)
-            instants = _decoded(instants_wire, _ARRAYS["ts_utc"], np.int64, NO_INSTANT)
+        if decoded.instants is not None:
+            instants = decoded.instants
         elif channel.time_source == "projected" and origin is not None:
             instants = _projected_instants(times, origin)
         else:
             instants = np.full(count, NO_INSTANT, dtype=np.int64)
-        assert quality_wire is None or isinstance(quality_wire, bytes)
-        assert conditions_wire is None or isinstance(conditions_wire, bytes)
-        assert source_wire is None or isinstance(source_wire, bytes)
-        quality = (
-            np.zeros(count, dtype=np.int16)
-            if quality_wire is None
-            else _decoded(quality_wire, _ARRAYS["quality"], np.int16, 0)
-        )
+        quality = np.zeros(count, dtype=np.int16) if decoded.quality is None else decoded.quality
         unavailable = (
-            np.zeros(count, dtype=np.bool_)
-            if conditions_wire is None
-            else _decoded(conditions_wire, _ARRAYS["value_condition"], np.int16, _FINITE) != _FINITE
+            np.zeros(count, dtype=np.bool_) if decoded.unavailable is None else decoded.unavailable
         )
         column_overrides = overrides.get((channel.data_source_id, channel.column_name), [])
         stored_values = values.copy() if column_overrides else values
@@ -504,9 +493,7 @@ def fetch_stored_channels(
                 time_hours=times,
                 value=values,
                 stored_value=stored_values,
-                source_value=None
-                if source_wire is None
-                else _decoded(source_wire, _ARRAYS["source_value"], np.float64, np.nan),
+                source_value=decoded.source_value,
                 row_index=row_index,
                 instants=instants,
                 quality=quality,
