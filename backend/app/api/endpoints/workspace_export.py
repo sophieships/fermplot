@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
-from app.api.bundle_response import PreparedBundleResponse
+from app.api.bundle_response import PreparedBundleResponse, register_prepared_bundle
 from app.api.refusals import TEXT, coded_refusal, refusal_responses
 from app.auth import active_workspace, require_workspace_viewer
 from app.core.rate_limit import EXPORT_LIMIT, limiter
@@ -121,6 +121,7 @@ def export_workspace_bundle(
                 )
             else:
                 prepared = prepare_workspace_bundle(snapshot, actor)
+            register_prepared_bundle(request, prepared.path)
         record_export_audit(
             bind,
             request=request,

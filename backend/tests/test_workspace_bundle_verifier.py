@@ -627,6 +627,29 @@ def test_scientific_export_scope_verification_rules(tmp_path):
         f"missing required member: {AUDIT_MEMBER}" in err for err in missing_audit_report.errors
     )
 
+    nested_name = f"runs/{uuid4()}/audit.jsonl"
+    nested_audit_path = tmp_path / "scientific-nested-audit.zip"
+    with (
+        zipfile.ZipFile(valid_scientific, "r") as src,
+        zipfile.ZipFile(nested_audit_path, "w", zipfile.ZIP_DEFLATED) as dst,
+    ):
+        for info in src.infolist():
+            if info.filename != MANIFEST_MEMBER:
+                dst.writestr(info.filename, src.read(info.filename))
+        nested_bytes = b"{}\n"
+        dst.writestr(nested_name, nested_bytes)
+        manifest_doc = json.loads(src.read(MANIFEST_MEMBER))
+        manifest_doc["members"].append(
+            {"path": nested_name, "sha256": sha256_hex(nested_bytes), "bytes": len(nested_bytes)}
+        )
+        dst.writestr(MANIFEST_MEMBER, json.dumps(manifest_doc, indent=2))
+    nested_report = verify_workspace_bundle(nested_audit_path)
+    assert nested_report.ok is False
+    assert any(
+        f"unexpected member for scientific export: {nested_name}" in err
+        for err in nested_report.errors
+    )
+
 
 def _write_complete_outputs_bundle(
     path: Path,

@@ -2,8 +2,18 @@
 
 from pathlib import Path
 
+from fastapi import Request
 from fastapi.responses import FileResponse
 from starlette.types import Receive, Scope, Send
+
+
+def register_prepared_bundle(request: Request, path: Path) -> None:
+    """Attach a prepared archive path to request state so refusal-before-send unlinks it."""
+    paths: list[Path] | None = getattr(request.state, "prepared_bundle_paths", None)
+    if paths is None:
+        paths = []
+        request.state.prepared_bundle_paths = paths
+    paths.append(path)
 
 
 class PreparedBundleResponse(FileResponse):

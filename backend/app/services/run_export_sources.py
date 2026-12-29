@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, Run, UploadedFile
+from app.models.domain import CurationAction, DataSource, Run, UploadedFile
+from app.schemas.auth import Principal
 from app.services.source_profile_references import profile_reference, profiled_revisions
 from app.services.upload_storage import resolve_upload_path
 
@@ -24,6 +26,9 @@ MISSING_SOURCE_FILE = "no stored file at the recorded path"
 NO_SOURCE_PATH = "no durable path recorded for the upload"
 UNSAFE_SOURCE_PATH = "recorded path resolves outside the upload storage root"
 NO_DURABLE_UPLOAD = "data source has no retained upload"
+SHARED_UPLOAD_OUTSIDE_SCOPE = (
+    "source upload is shared with runs outside this credential's allow-list"
+)
 _NOT_PROFILED: dict[str, Any] = {"sheet": None, "source_profile": None}
 _CONTROL_OR_SEPARATOR = re.compile(r"[\\:\x00-\x1f\x7f]")
 
@@ -56,6 +61,7 @@ def resolve_sources(
     run: Run,
     *,
     member_prefix: str = SOURCES_PREFIX,
+    allowed_run_ids: frozenset[UUID] | None = None,
 ) -> SourceSelection:
     """Split the run's data sources into files the bundle carries and reasons."""
     included: list[Source] = []
@@ -63,8 +69,32 @@ def resolve_sources(
     used: set[str] = set()
     sources = _data_source_uploads(db, run)
     profiled = _read_under(db, (data_source for data_source, _ in sources))
+    shared_outside = _uploads_shared_outside_scope(
+        db,
+        (uploaded.id for _, uploaded in sources if uploaded is not None),
+        allowed_run_ids,
+    )
     for data_source, uploaded in sources:
         read_under = profiled.get(data_source.source_profile_revision_id, _NOT_PROFILED)
+        if uploaded is not None and uploaded.id in shared_outside:
+            omitted.append(
+                {
+                    "filename": uploaded.filename,
+                    "data_source_id": str(data_source.id),
+                    **read_under,
+                    "source_type": data_source.source_type,
+                    "reason": SHARED_UPLOAD_OUTSIDE_SCOPE,
+                }
+            )
+            logger.warning(
+                "Run export omitted a shared source file outside delegated scope",
+                extra={
+                    "run_id": str(run.id),
+                    "data_source_id": str(data_source.id),
+                    "reason": SHARED_UPLOAD_OUTSIDE_SCOPE,
+                },
+            )
+            continue
         path, reason = _source_status(uploaded)
         if uploaded is None or path is None:
             omitted.append(
@@ -96,6 +126,52 @@ def resolve_sources(
             )
         )
     return SourceSelection(included=included, omitted=omitted)
+
+
+def delegated_allowed_run_ids(actor: Principal) -> frozenset[UUID] | None:
+    """Return the fixed-run allow-list for a delegated ``runs`` credential, else ``None``."""
+    if actor.delegated is not None and actor.delegated.resource_mode == "runs":
+        return actor.delegated.run_ids
+    return None
+
+
+def curation_action_in_scope(
+    action: CurationAction,
+    allowed_run_ids: frozenset[UUID] | None,
+) -> bool:
+    """Return whether ``action`` touches only runs inside ``allowed_run_ids``."""
+    if allowed_run_ids is None:
+        return True
+    allowed_strs = {str(run_id) for run_id in allowed_run_ids}
+    action_run_ids = (action.audit_target_metadata or {}).get("run_ids")
+    return (
+        isinstance(action_run_ids, list)
+        and bool(action_run_ids)
+        and all(isinstance(item, str) and item in allowed_strs for item in action_run_ids)
+    )
+
+
+def _uploads_shared_outside_scope(
+    db: Session,
+    upload_ids: Iterable[UUID],
+    allowed_run_ids: frozenset[UUID] | None,
+) -> set[UUID]:
+    """Return upload IDs also referenced by any data source outside ``allowed_run_ids``."""
+    if allowed_run_ids is None:
+        return set()
+    candidates = set(upload_ids)
+    if not candidates:
+        return set()
+    rows = (
+        db.query(DataSource.uploaded_file_id)
+        .filter(
+            DataSource.uploaded_file_id.in_(candidates),
+            or_(DataSource.run_id.is_(None), ~DataSource.run_id.in_(allowed_run_ids)),
+        )
+        .distinct()
+        .all()
+    )
+    return {upload_id for (upload_id,) in rows if upload_id is not None}
 
 
 def _data_source_uploads(

@@ -5,7 +5,10 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.admission import demo_preparation
-from app.api.bundle_response import PreparedBundleResponse as _PreparedBundleResponse
+from app.api.bundle_response import (
+    PreparedBundleResponse as _PreparedBundleResponse,
+)
+from app.api.bundle_response import register_prepared_bundle
 from app.api.refusals import TEXT, coded_refusal, refusal_responses
 from app.auth import (
     active_workspace,
@@ -82,6 +85,7 @@ def export_run_bundle(
             workspace_id = run.workspace_id
             filename = bundle_filename(run)
             path = prepare_run_bundle(snapshot, actor, run, components)
+            register_prepared_bundle(request, path)
         workspace = active_workspace(actor)
         delivered_components = sorted(
             component

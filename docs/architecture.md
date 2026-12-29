@@ -138,10 +138,14 @@ flowchart LR
   download individual snapshots at `GET /api/runs/{run_id}/superseded-snapshots/{job_id}`.
 - **Delegated `export:read` scope:** off by default and mintable only by workspace admins
   while staying within the `scientist` role ceiling (`viewer` / `technician` / `scientist`,
-  never `admin`). It opens `GET /api/runs/{run_id}/export` (enforcing fixed-run allow-lists
-  when `resource_mode == "runs"` and excluding `audit.jsonl`) and `GET /api/workspace-export`
-  (in `workspace` mode only, returning a `scientific`-scoped Workspace Bundle v1 without
-  `audit.jsonl` or superseded snapshots; `include_superseded_snapshots=true` and
+  never `admin`); demoting the issuing admin immediately closes live `export:read` access.
+  It opens `GET /api/runs/{run_id}/export` (enforcing fixed-run allow-lists when
+  `resource_mode == "runs"`, omitting split/shared source files and multi-run curation
+  actions that span unlisted runs, and excluding `audit.jsonl`) and
+  `GET /api/workspace-export` (in `workspace` mode only, returning a `scientific`-scoped
+  Workspace Bundle v1 without `audit.jsonl`, superseded snapshots, or membership/email PII,
+  while retaining scientific record attribution display names;
+  `include_superseded_snapshots=true` and
   `GET /api/runs/{run_id}/superseded-snapshots/{job_id}` remain refused). Every export logs
   an `AuditAction.EXPORT` row recording both the owning human principal and, when delegated,
   the delegated credential ID and fingerprint.

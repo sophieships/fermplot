@@ -191,6 +191,9 @@ def _verify_bundle_contents(
     if manifest.export_scope == "scientific":
         if AUDIT_MEMBER in member_names:
             errors.append(f"unexpected member for scientific export: {AUDIT_MEMBER}")
+        for name in sorted(member_names):
+            if name.startswith("runs/") and name.endswith("/audit.jsonl"):
+                errors.append(f"unexpected member for scientific export: {name}")
         if manifest.counts.audit_events != 0:
             errors.append("scientific export must declare manifest.counts.audit_events == 0")
     elif AUDIT_MEMBER not in member_names:

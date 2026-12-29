@@ -31,9 +31,9 @@ from app.auth.delegated_credentials import (
 from app.core.delegated_inventory import CLASSIFIED_OPERATIONS, allowance_for
 from app.db.database import SessionLocal, engine
 from app.kernel.refusals import Refusal, RefusalKind
-from app.kernel.roles import WORKSPACE_ROLES
+from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import NO_STORE, WORKSPACE_ID_HEADER
-from app.models.domain import Role, Workspace, WorkspaceMembership
+from app.models.domain import DelegatedScope, Role, Workspace, WorkspaceMembership
 from app.schemas.auth import DelegatedGrant, Principal
 
 logger = logging.getLogger(__name__)
@@ -82,18 +82,26 @@ def matched_operation(scope: Scope) -> str | None:
 
 
 def _assert_live_workspace(
-    db: Session, request: Request, principal: Principal, grant: DelegatedGrant
+    db: Session,
+    request: Request,
+    principal: Principal,
+    grant: DelegatedGrant,
+    operation: str | None,
 ) -> None:
     """Refuse a request the credential's workspace grant no longer supports.
 
     Every allowed operation runs this, including the global metric catalogue, which
-    reads no workspace of its own and would otherwise never test the grant.
+    reads no workspace of its own and would otherwise never test the grant. Admin-minted
+    ``export:read`` operations also verify the holder still retains a live ``admin``
+    membership so demoting an admin closes export access immediately while keeping
+    the effective role clamped to ``role_ceiling``.
 
     Raises:
         Refusal: 404 ``workspace_not_found`` when the request selects another
             workspace, when the bearer's membership of the granted one is gone or
             inactive, when that workspace is not active, or when the live role is not
-            one the ceiling can be compared against.
+            one the ceiling can be compared against; 403 ``workspace_permission_denied``
+            when an ``export:read`` operation is called after the holder lost ``admin``.
     """
     selected = _parse_workspace_id(request.headers.get(WORKSPACE_ID_HEADER))
     if selected is not None and selected != grant.workspace_id:
@@ -112,6 +120,13 @@ def _assert_live_workspace(
     )
     if role not in WORKSPACE_ROLES:
         raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
+    allowance = allowance_for(operation) if operation is not None else None
+    if (
+        allowance is not None
+        and DelegatedScope.EXPORT_READ.value in allowance.scopes
+        and not role_at_least(role, "admin")
+    ):
+        raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied", headers=NO_STORE)
 
 
 def _authorize(operation: str | None, grant: DelegatedGrant) -> None:
@@ -182,7 +197,7 @@ def resolve_delegated_request(request: Request) -> Principal:
         principal.credential_expires_at = grant.expires_at
         charge_to_principal(request, principal)
         _authorize(operation, grant)
-        _assert_live_workspace(authority, request, principal, grant)
+        _assert_live_workspace(authority, request, principal, grant, operation)
         stale = last_use_due(authority, grant.credential_id)
     finally:
         authority.close()
@@ -218,4 +233,9 @@ def enforce_delegated_policy(request: Request) -> Iterator[None]:
     operation = matched_operation(request.scope) if "route" in request.scope else None
     _authorize(operation, principal.delegated)
     yield
-    assert_credential_undisturbed(principal.delegated.credential_id)
+    try:
+        assert_credential_undisturbed(principal.delegated.credential_id)
+    except BaseException:
+        for prepared_path in getattr(request.state, "prepared_bundle_paths", ()):
+            prepared_path.unlink(missing_ok=True)
+        raise
