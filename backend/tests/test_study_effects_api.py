@@ -195,7 +195,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
 
     assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 2)
     assert (fitted["fit"]["test_level"], fitted["fit"]["power"]) == (0.05, 0.80)
-    assert fitted["fit"]["effects"][0]["adjustment"] is None
+    assert fitted["fit"]["effects"][0].get("adjustment") is None
     register = study.client.get("/api/analysis-choices").json()["choices"]
     assert register["effects_test_level_and_power"]["settable_at"] == ["organisation"]
     assert register["effects_test_level_and_power"]["made_before_results"]

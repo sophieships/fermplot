@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.analysis_plan_fixtures import refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
 from tests.contract_conformance._harness import authorized_headers, check_case, registered, schema
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -64,7 +65,7 @@ CONFIRMATIONS = "/api/experiments/{experiment_id}/effects/confirmations"
     "operation", [registered(schema[CONFIRMATIONS][method]) for method in ("post", "get")]
 )
 def test_confirmation_scope(operation, study, scalar_fixture):
-    study.refresh(study.run_ids)
+    refresh_effects_values(study, [2.9, 3.1, 3.1, 2.9])
     effects = study.client.get(study.root + "/effects").json()
     query = {
         "response_id": effects["responses"][0]["response_id"],
