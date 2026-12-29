@@ -1,32 +1,70 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { makeAssay, makeSample, runPhaseFixture } from '@/__tests__/fixtures/run';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import { TestAuthProvider } from '@/__tests__/test-app';
-import { fourUnitRun } from '@/components/charts/__tests__/fixtures/synthetic-runs';
-import { type RunDataResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { describe, expect, it } from 'vitest';
+import { deferredBody, stubApiFetch } from '@/__tests__/fetch-stub';
+import { makeSample, runDataWireFixture, runPhaseFixture } from '@/__tests__/fixtures/run';
+import { testQueryWrapper } from '@/__tests__/query-client';
+import type { components } from '@/lib/api/generated/openapi';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+} from '@/lib/validation/__tests__/series-fixtures';
 import { useRunData } from '../use-run-data';
 
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({ runsAPI: { getData: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/runs')
-    >
-);
+type WireRunData = components['schemas']['RunDataResponse'];
 
-function dataset(revision: string): RunDataResponse {
+const DATA = '/api/runs/{run_id}/data';
+const RUN_ID = 'run-1';
+
+function variable(name: string): WireRunData['variables'][number] {
   return {
-    ...fourUnitRun,
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(),
+    observation_origins: [fixtureOrigin(0), fixtureOrigin(1)],
+    series_id: name,
+    variable_name: name,
+    variable_display_name: name,
+    unit: 'g/L',
+    times: [0, 6],
+    values: [1, 2],
+    qualities: ['good', 'good'],
+    breaks: [],
+    median_interval_hours: 6,
+    terminal_gap_reason: null,
+    original_point_count: 2,
+    downsampled: false,
+  };
+}
+
+function phAssay(id: string): WireRunData['assay_results'][number] {
+  return {
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    descriptor: fixtureDescriptor(),
+    metric_code: 'pH',
+    metric_display_name: 'pH',
+    canonical_status: 'converted',
+    unit_symbol: 'g/L',
+    positions: [0],
+    ids: [id],
+    sample_ids: ['sample-1'],
+    observation_origins: [fixtureOrigin()],
+    reported_values: [7],
+    canonical_values: [7],
+    qualities: ['good'],
+    censoring: [null],
+  };
+}
+
+function dataset(revision: string, overrides: Partial<WireRunData> = {}): WireRunData {
+  return runDataWireFixture({
     data_revision: revision,
+    unified_time: [0, 6],
+    variables: ['TEMP', 'OD600', 'DO', 'pH'].map(variable),
     samples: [makeSample({ id: revision, sample_code: revision })],
-    assay_results: [makeAssay({ id: revision })],
+    assay_results: [phAssay(revision)],
     sample_total: 1,
     assay_result_total: 1,
-    assay_censored_results: [makeAssay({ id: `${revision}-censored` })],
+    assay_censored_results: [phAssay(`${revision}-censored`)],
     assay_censored_total: 1,
     events: [
       {
@@ -41,43 +79,34 @@ function dataset(revision: string): RunDataResponse {
       },
     ],
     phases: [runPhaseFixture({ id: revision })],
-  };
+    ...overrides,
+  });
 }
-
-beforeEach(() => vi.clearAllMocks());
 
 describe('atomic scientific datasets', () => {
   it('reuses discovery for all plotted metrics and reads a narrower selection separately', async () => {
-    const full = dataset('0');
-    vi.mocked(runsAPI.getData).mockResolvedValue(full);
-    const client = createTestQueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>
-        <TestAuthProvider>{children}</TestAuthProvider>
-      </QueryClientProvider>
-    );
+    const api = stubApiFetch();
+    api.on('get', DATA, dataset('0'));
     const { result, rerender } = renderHook(
-      (metrics: [string, ...string[]] | undefined) => useRunData(full.run_id, '0', { metrics }),
-      { wrapper, initialProps: undefined }
+      (metrics: [string, ...string[]] | undefined) => useRunData(RUN_ID, '0', { metrics }),
+      { wrapper: testQueryWrapper(), initialProps: undefined }
     );
     await waitFor(() => expect(result.current.data?.variables).toHaveLength(4));
 
     rerender(['TEMP', 'OD600', 'DO', 'pH']);
-    expect(runsAPI.getData).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', DATA)).toHaveLength(1);
     rerender(['pH']);
-    await waitFor(() => expect(runsAPI.getData).toHaveBeenCalledTimes(2));
-    expect(runsAPI.getData).toHaveBeenLastCalledWith(
-      full.run_id,
-      expect.objectContaining({ metrics: ['pH'] }),
-      expect.anything()
-    );
+    await waitFor(() => expect(api.requestsTo('get', DATA)).toHaveLength(2));
+    expect(api.lastRequest('get', DATA).query.getAll('metrics')).toEqual(['pH']);
+    for (const { pathParams } of api.requestsTo('get', DATA)) {
+      expect(pathParams).toEqual({ run_id: RUN_ID });
+    }
   });
 
   it('retains withheld signal diagnostics when the visible plot selects another metric', async () => {
-    const full = dataset('0');
-    full.eligibility_exclusions = [
+    const withheld: WireRunData['eligibility_exclusions'] = [
       {
-        run_id: full.run_id,
+        run_id: RUN_ID,
         acquisition_id: null,
         measurement_type_id: '00000000-0000-0000-0000-000000000002',
         variable_name: 'ph',
@@ -87,69 +116,62 @@ describe('atomic scientific datasets', () => {
         count: 193,
       },
     ];
-    const selected = { ...full, eligibility_exclusions: [] };
-    vi.mocked(runsAPI.getData).mockImplementation(async (_id, params) =>
-      params?.metrics ? selected : full
+    stubApiFetch().on('get', DATA, ({ query }) =>
+      dataset('0', { eligibility_exclusions: query.has('metrics') ? [] : withheld })
     );
-    const client = createTestQueryClient();
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>
-        <TestAuthProvider>{children}</TestAuthProvider>
-      </QueryClientProvider>
-    );
-    const { result } = renderHook(() => useRunData(full.run_id, '0', { metrics: ['glucose'] }), {
-      wrapper,
+    const { result } = renderHook(() => useRunData(RUN_ID, '0', { metrics: ['glucose'] }), {
+      wrapper: testQueryWrapper(),
     });
+
     await waitFor(() => expect(result.current.data?.eligibility_exclusions).toHaveLength(0));
-    expect(result.current.availableExclusions).toMatchObject([
-      { ineligibility_reason: 'reported_unit_missing', count: 193 },
-    ]);
+    await waitFor(() =>
+      expect(result.current.availableExclusions).toMatchObject([
+        { ineligibility_reason: 'reported_unit_missing', count: 193 },
+      ])
+    );
   });
 
-  it.each(['older-first', 'newer-first'])(
-    'keeps every companion with its curves when %s resolves',
-    async (order) => {
-      const old = dataset('0');
-      const pending = new Map<string, (value: RunDataResponse) => void>();
-      vi.mocked(runsAPI.getData).mockImplementation((_runId, params) => {
-        if (params?.rev === '0') return Promise.resolve(old);
-        return new Promise((resolve) => pending.set(params?.rev ?? '', resolve));
+  it.each([
+    ['older', ['1', '2']],
+    ['newer', ['2', '1']],
+  ] as const)(
+    'keeps every companion with its curves when the %s read resolves first',
+    async (_case, order) => {
+      const pending = { '1': deferredBody<WireRunData>(), '2': deferredBody<WireRunData>() };
+      const api = stubApiFetch();
+      api.on('get', DATA, ({ query }) => {
+        const revision = query.get('rev');
+        return revision === '1' || revision === '2' ? pending[revision].response : dataset('0');
       });
-      const client = createTestQueryClient();
-      const wrapper = ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>
-          <TestAuthProvider>{children}</TestAuthProvider>
-        </QueryClientProvider>
-      );
-      const { result, rerender } = renderHook(
-        (revision: string) =>
-          useRunData(old.run_id, revision, { catalog: old.catalog_fingerprint }),
-        {
-          initialProps: '0',
-          wrapper,
-        }
-      );
-      await waitFor(() => expect(result.current.data?.data_revision).toBe('0'));
-      rerender('1');
-      await waitFor(() => expect(pending.has('1')).toBe(true));
-      rerender('2');
-      await waitFor(() => expect(pending.has('2')).toBe(true));
-      expect(result.current.data?.data_revision).toBe('0');
-      expect(result.current.overlay.samples.map((sample) => sample.sample_code)).toEqual(['0']);
-      expect(result.current.overlay.results.map((assay) => assay.id)).toEqual(['0', '0-censored']);
-      const current = dataset('2');
-      if (order === 'older-first') {
-        await act(async () => pending.get('1')?.(dataset('1')));
-        expect(result.current.data?.data_revision).toBe('0');
+      const { result, rerender } = renderHook((revision: string) => useRunData(RUN_ID, revision), {
+        wrapper: testQueryWrapper(),
+        initialProps: '0',
+      });
+      function expectRevision(revision: string) {
+        const { data, overlay } = result.current;
+        expect(data?.data_revision).toBe(revision);
+        expect(overlay.samples.map((sample) => sample.sample_code)).toEqual([revision]);
+        expect(overlay.results.map((assay) => assay.id)).toEqual([
+          revision,
+          `${revision}-censored`,
+        ]);
+        expect(data?.events[0].id).toBe(revision);
+        expect(data?.phases[0].id).toBe(revision);
       }
-      await act(async () => pending.get('2')?.(current));
-      await waitFor(() => expect(result.current.data?.data_revision).toBe('2'));
-      if (order === 'newer-first') await act(async () => pending.get('1')?.(dataset('1')));
-      expect(result.current.overlay.samples.map((sample) => sample.sample_code)).toEqual(['2']);
-      expect(result.current.overlay.results.map((assay) => assay.id)).toEqual(['2', '2-censored']);
-      expect(result.current.data?.events[0].id).toBe('2');
-      expect(result.current.data?.phases[0].id).toBe('2');
-      expect(result.current.data?.data_revision).toBe('2');
+      await waitFor(() => expectRevision('0'));
+
+      for (const revision of ['1', '2']) {
+        rerender(revision);
+        await waitFor(() => expect(api.lastRequest('get', DATA).query.get('rev')).toBe(revision));
+      }
+      expectRevision('0');
+
+      for (const revision of order) {
+        await act(async () => pending[revision].resolve(dataset(revision)));
+        if (revision === '1' && order[0] === '1') expectRevision('0');
+        else await waitFor(() => expectRevision('2'));
+      }
+      expectRevision('2');
     }
   );
 });

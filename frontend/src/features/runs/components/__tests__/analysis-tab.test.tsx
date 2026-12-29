@@ -1,63 +1,31 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { jsonResponse } from '@/__tests__/json-response';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
-import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
-import { APIError } from '@/lib/api/errors';
+import { describe, expect, it } from 'vitest';
+import { inTurn, type Reply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
+import { ANALYSIS_RUNS, analysisPage } from '@/features/runs/__tests__/run-detail-page';
 import { AnalysisTab } from '../analysis-tab';
 import { analysisRun, carbonLedger, studyClosure } from './analysis-tab-fixtures';
 import { fixtureSuggestedGrowth, SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
 
-vi.mock(
-  '@/lib/api/endpoints/analysis',
-  () =>
-    ({
-      analysisAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
-);
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: { growthSuggestion: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
+type Page = ReturnType<typeof analysisPage>;
 
-const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
-const { runsAPI } = await import('@/lib/api/endpoints/runs');
-
-const listRuns = vi.mocked(analysisAPI.list);
-
-function runsResponse(analysisRuns: AnalysisRunListItem[]) {
-  return {
-    analysis_runs: analysisRuns,
-    total: analysisRuns.length,
-    limit: 20,
-    offset: 0,
-    has_more: false,
-  };
+function serve(reply: Reply<Page> = analysisPage()) {
+  const api = stubApiFetch();
+  api.on('get', ANALYSIS_RUNS, reply);
+  api.on('get', '/api/runs/{run_id}/growth-suggestion', fixtureSuggestedGrowth());
+  return api;
 }
 
-function renderTab() {
-  return renderAt(
-    '/',
-    <QueryClientProvider client={createTestQueryClient()}>
-      <AnalysisTab runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} />
-    </QueryClientProvider>
-  );
+const renderAnalysis = () =>
+  renderApp(<AnalysisTab runId={runId} dataRevision="3" catalogFingerprint={'a'.repeat(64)} />);
+
+function renderTab(reply?: Reply<Page>) {
+  serve(reply);
+  return renderAnalysis();
 }
 
 describe('AnalysisTab', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(runsAPI.growthSuggestion).mockResolvedValue(fixtureSuggestedGrowth());
-    listRuns.mockResolvedValue(runsResponse([]));
-  });
-
   it('shows the suggested growth window above the analysis runs', async () => {
     await renderTab();
 
@@ -87,11 +55,7 @@ describe('AnalysisTab', () => {
       id: 'older-closure',
       created_at: '2026-08-09T09:00:00Z',
     };
-    listRuns.mockImplementation(async (params) =>
-      runsResponse(params?.older_than ? [older] : [latest])
-    );
-
-    await renderTab();
+    await renderTab(({ query }) => analysisPage(query.has('older_than') ? older : latest));
 
     const card = await screen.findByRole('region', { name: /Carbon recovery/ });
     expect(within(card).getByText('0.9833 mol/mol')).toBeVisible();
@@ -108,12 +72,11 @@ describe('AnalysisTab', () => {
   });
 
   it('shows the mass ratio in grams per gram in the analysis runs list', async () => {
-    listRuns.mockResolvedValue(
-      runsResponse([
-        studyClosure('Mass recovery', { method: 'mass_closure:v1', basis: 'g/g', value: 1.012 }),
-      ])
+    await renderTab(
+      analysisPage(
+        studyClosure('Mass recovery', { method: 'mass_closure:v1', basis: 'g/g', value: 1.012 })
+      )
     );
-    await renderTab();
 
     const history = await screen.findByTestId('analysis-run-history');
     expect(within(history).getByText('Mass recovery · Mass closure · 1.012 g/g')).toBeVisible();
@@ -122,9 +85,7 @@ describe('AnalysisTab', () => {
   it('shows a neutral badge for a new analysis status', async () => {
     const unfamiliar = analysisRun();
     Reflect.set(unfamiliar, 'status', 'partial');
-    listRuns.mockResolvedValue(runsResponse([unfamiliar]));
-
-    await renderTab();
+    await renderTab(analysisPage(unfamiliar));
 
     expect(await screen.findByText('Unknown status')).toBeInTheDocument();
   });
@@ -176,10 +137,9 @@ describe('AnalysisTab', () => {
       ],
       older_execution_count: 0,
     };
-    listRuns.mockImplementation(async (params) =>
-      runsResponse(params?.older_than === newest.id ? [older] : [newest])
+    await renderTab(({ query }) =>
+      analysisPage(query.get('older_than') === newest.id ? older : newest)
     );
-    await renderTab();
 
     const history = await screen.findByTestId('analysis-run-history');
     expect(history).toHaveTextContent('Product at harvest · Maximum · 2.86 g/L');
@@ -222,8 +182,7 @@ describe('AnalysisTab', () => {
         },
       ],
     });
-    listRuns.mockResolvedValue(runsResponse([execution]));
-    await renderTab();
+    await renderTab(analysisPage(execution));
 
     const history = await screen.findByTestId('analysis-run-history');
     expect(history).toHaveTextContent(
@@ -232,8 +191,8 @@ describe('AnalysisTab', () => {
   });
 
   it('shows the metric and scalar value for a growth-rate analysis', async () => {
-    listRuns.mockResolvedValue(
-      runsResponse([
+    await renderTab(
+      analysisPage(
         analysisRun({
           results: [
             {
@@ -250,10 +209,9 @@ describe('AnalysisTab', () => {
               warnings: null,
             },
           ],
-        }),
-      ])
+        })
+      )
     );
-    await renderTab();
 
     const history = await screen.findByTestId('analysis-run-history');
     expect(history).toHaveTextContent('Dry Cell Weight · Growth rate · 0 1/h');
@@ -261,38 +219,22 @@ describe('AnalysisTab', () => {
   });
 
   it('shows quality filters that the client does not recognize', async () => {
-    const { analysisAPI: realAPI } = await vi.importActual<
-      typeof import('@/lib/api/endpoints/analysis')
-    >('@/lib/api/endpoints/analysis');
-    listRuns.mockImplementation(realAPI.list);
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(
-        jsonResponse(runsResponse([analysisRun({ quality_filter: ['good', 'great'] })]))
-      );
-    vi.stubGlobal('fetch', fetch);
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
-
-    await renderTab();
+    await renderTab(analysisPage(analysisRun({ quality_filter: ['good', 'great'] })));
 
     expect(await screen.findByText('quality good, great')).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('expands the warnings an analysis run recorded', async () => {
-    listRuns.mockResolvedValue(
-      runsResponse([
+    await renderTab(
+      analysisPage(
         analysisRun({
           warnings: [
             { code: 'unit_mismatch', message: 'Biomass units differ.', detail: {} },
             { code: 'sparse_data', message: 'growth_rate has too few points.', detail: {} },
           ],
-        }),
-      ])
+        })
+      )
     );
-    await renderTab();
 
     const trigger = await screen.findByRole('button', { name: '2 warnings' });
     expect(screen.queryByText('Biomass units differ.')).not.toBeInTheDocument();
@@ -302,8 +244,7 @@ describe('AnalysisTab', () => {
   });
 
   it('reports a failed history read instead of claiming the run has no analysis runs', async () => {
-    listRuns.mockRejectedValueOnce(new APIError(500, 'Server Error'));
-    await renderTab();
+    await renderTab(inTurn(new Response('gateway', { status: 500 }), analysisPage()));
 
     expect(
       await screen.findByText('The server could not complete that. Try again shortly.')
@@ -317,10 +258,7 @@ describe('AnalysisTab', () => {
   });
 
   it('tells a caller who lost access why the history is gone', async () => {
-    listRuns.mockRejectedValue(
-      new APIError(403, 'Forbidden', { detail: { code: 'workspace_permission_denied' } })
-    );
-    await renderTab();
+    await renderTab(refusal(403, { code: 'workspace_permission_denied' }));
 
     expect(
       await screen.findByText("You no longer have access to this run's analysis in this workspace.")
@@ -331,11 +269,11 @@ describe('AnalysisTab', () => {
     const firstPage = Array.from({ length: 20 }, (_, index) =>
       analysisRun({ id: `analysis-${index + 1}` })
     );
-    listRuns.mockImplementation(async (params) => {
-      if (params?.offset === 20) throw new APIError(500, 'Server Error');
-      return { ...runsResponse(firstPage), total: 21, has_more: true };
-    });
-    await renderTab();
+    await renderTab(({ query }) =>
+      query.get('offset') === '20'
+        ? refusal(500, 'Server Error')
+        : { ...analysisPage(...firstPage), total: 21, has_more: true }
+    );
 
     const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
     await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
@@ -354,12 +292,12 @@ describe('AnalysisTab', () => {
       ...Array.from({ length: 19 }, (_, index) => analysisRun({ id: `analysis-${index + 1}` })),
     ];
     const laterPage = studyClosure('Another response', { closure: carbonLedger });
-    listRuns.mockImplementation(async (params) =>
-      params?.offset === 20
-        ? { ...runsResponse([laterPage]), total: 21, offset: 20 }
-        : { ...runsResponse(firstPage), total: 21, has_more: true }
+    const api = serve(({ query }) =>
+      query.get('offset') === '20'
+        ? { ...analysisPage(laterPage), total: 21, offset: 20 }
+        : { ...analysisPage(...firstPage), total: 21, has_more: true }
     );
-    await renderTab();
+    await renderAnalysis();
 
     const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
     const card = screen.getByRole('region', { name: /Carbon recovery/ });
@@ -370,11 +308,11 @@ describe('AnalysisTab', () => {
     await userEvent.click(within(pages).getByRole('button', { name: 'Next' }));
 
     expect(await within(pages).findByText('Page 2 of 2')).toBeInTheDocument();
-    expect(listRuns).toHaveBeenLastCalledWith({
+    expect(Object.fromEntries(api.lastRequest('get', ANALYSIS_RUNS).query)).toEqual({
       run_id: runId,
-      limit: 20,
-      offset: 20,
-      group_responses: true,
+      limit: '20',
+      offset: '20',
+      group_responses: 'true',
     });
     expect(
       within(screen.getByTestId('analysis-run-history')).getAllByRole('listitem')

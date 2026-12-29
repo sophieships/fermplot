@@ -1,117 +1,91 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
-import { jsonResponse } from '@/__tests__/json-response';
-import { APIError } from '@/lib/api/errors';
-import { AssayEntryForm } from '../assay-entry-form';
-import { AssaysTab } from '../assays-tab';
-
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({
-      metricsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
-);
-
-const signedInAs = { role: 'scientist' } as const;
-
-vi.mock(
-  '@/lib/api/endpoints/units',
-  () =>
-    ({
-      unitsAPI: { list: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/samples',
-  () =>
-    ({
-      samplesAPI: { create: vi.fn(), listAllRun: vi.fn() },
-      assayResultsAPI: {
-        create: vi.fn(),
-        listAllRun: vi.fn(),
-        listRun: vi.fn(),
-        corrections: vi.fn(),
-        correct: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/samples')>
-);
-
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
-import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+import { type ApiFetchStub, inTurn, refusal } from '@/__tests__/fetch-stub';
+import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
+import { renderApp } from '@/__tests__/test-app';
+import type { SampleReceipt } from '@/lib/api/endpoints/samples';
+import { AssayCorrectionDialog } from '../assay-correction-dialog';
 import {
+  assayPosted,
+  assayReceipt,
   chooseAnalyte,
   chooseUnit,
-  expectAssayPosted,
   fillRequiredFields,
   openAnalytes,
+  RESULT_CORRECTIONS,
+  RESULTS,
   RUN_ID,
-  render,
+  renderAssays,
+  renderForm,
+  resultPage,
   SAMPLE_ID,
+  SAMPLE_RESULTS,
+  SAMPLES,
+  samplePage,
   save,
   serveCommands,
 } from './assay-entry-form-fixtures';
 
-afterEach(() => vi.unstubAllGlobals());
+const SAMPLE_CORRECTIONS = '/api/samples/{sample_id}/corrections';
+const RESULT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+const sample = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
+const glucosePosted = {
+  measurement_type_code: 'glucose',
+  unit_symbol: 'g/L',
+  value_numeric: 4.2,
+  quality: 'good',
+};
+const newSample = {
+  sample_code: 'S-001',
+  sample_time_hours: 24,
+  time_source: 'manual',
+  source_type: 'manual',
+};
 
-describe('AssayEntryForm samples', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    serveCommands();
-  });
+let api: ApiFetchStub;
+beforeEach(() => {
+  api = serveCommands();
+});
 
-  it('opens Correct for the result named by a duplicate refusal', async () => {
-    const existingId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
-    const sample = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
+const samplesPosted = () => api.requestsTo('post', SAMPLES);
+const assaysPosted = () => api.requestsTo('post', SAMPLE_RESULTS);
+const enterVolume = (volume: string) =>
+  userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), volume);
+
+describe('a duplicate refusal', () => {
+  const duplicate = () =>
+    refusal(409, {
+      code: 'assay_result_exists',
+      message: 'An assay result already exists for this sample, analyte, and method.',
+      existing_result_id: RESULT_ID,
+    });
+
+  it('opens Correct for the result it names', async () => {
     const assay = makeAssay({
-      id: existingId,
+      id: RESULT_ID,
       run_id: RUN_ID,
       sample_id: SAMPLE_ID,
       unit_symbol: 'g/L',
       value_numeric: 3.3,
     });
-    vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
-      items: [sample],
-      total: 1,
-      truncated: false,
-    });
-    vi.mocked(assayResultsAPI.listAllRun)
-      .mockResolvedValueOnce({ items: [], total: 0, truncated: false })
-      .mockResolvedValue({
-        items: [{ ...assay, id: 'another-result' }],
-        total: 2,
-        truncated: true,
-      });
-    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
-      new APIError(409, 'Conflict', {
-        detail: {
-          code: 'assay_result_exists',
-          message: 'An assay result already exists for this sample, analyte, and method.',
-          existing_result_id: existingId,
-        },
-      })
+    const listed = inTurn(
+      resultPage([]),
+      resultPage([{ ...assay, id: 'another-result' }], { total: 2 })
     );
-    vi.mocked(assayResultsAPI.listRun).mockResolvedValue({
-      assay_results: [assay],
-      total: 1,
-      limit: 1,
-      offset: 0,
-      has_more: false,
-      next_cursor: null,
-    });
-    vi.mocked(assayResultsAPI.corrections).mockResolvedValue({
-      observation_id: existingId,
-      corrections: [],
-    });
-    vi.mocked(assayResultsAPI.correct).mockResolvedValue(
-      commandReceipt('assay_result.correct', 'assay_result', existingId, '4')
+    api.on('get', SAMPLES, samplePage([sample]));
+    api.on('get', RESULTS, (request) =>
+      request.query.get('result_id') === RESULT_ID ? resultPage([assay]) : listed(request)
     );
-    const onAssaysChanged = vi.fn();
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />, signedInAs);
+    api.on('post', SAMPLE_RESULTS, duplicate());
+    api.on('get', RESULT_CORRECTIONS, { observation_id: RESULT_ID, corrections: [] });
+    api.on(
+      'post',
+      RESULT_CORRECTIONS,
+      commandReceipt('assay_result.correct', 'assay_result', RESULT_ID, '4')
+    );
+    const { onAssaysChanged } = await renderAssays('scientist');
 
     await screen.findByLabelText('Sample code');
     await fillRequiredFields();
@@ -119,230 +93,234 @@ describe('AssayEntryForm samples', () => {
 
     expect(await screen.findByText(/An assay result already exists/)).toBeVisible();
     await userEvent.click(await screen.findByRole('button', { name: /^Correct$/ }));
-    const dialog = screen.getByRole('dialog', { name: 'Correct result' });
-    const value = within(dialog).getByLabelText('Reported value (g/L)');
+    const dialog = within(screen.getByRole('dialog', { name: 'Correct result' }));
+    const value = dialog.getByLabelText('Reported value (g/L)');
     expect(value).toHaveValue(3.3);
     await userEvent.clear(value);
     await userEvent.type(value, '4.2');
-    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Checked instrument output');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Checked instrument output');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save correction' }));
 
     await waitFor(() => expect(onAssaysChanged).toHaveBeenCalledWith('4'));
-    expect(assayResultsAPI.correct).toHaveBeenCalledWith(
-      existingId,
-      { value_numeric: 4.2, reason: 'Checked instrument output' },
-      expect.any(String)
-    );
-    expect(assayResultsAPI.create).toHaveBeenCalledTimes(1);
+    const { pathParams, body, headers } = api.lastRequest('post', RESULT_CORRECTIONS);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(pathParams.result_id).toBe(RESULT_ID);
+    expect(body).toEqual({ value_numeric: 4.2, reason: 'Checked instrument output' });
+    expect(assaysPosted()).toHaveLength(1);
   });
 
-  it('posts a repeat for the same sample after a duplicate refusal', async () => {
-    const resultId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
-    const sample = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
-    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
-      new APIError(409, 'Conflict', {
-        detail: { code: 'assay_result_exists', existing_result_id: resultId },
-      })
-    );
-    const onCreated = vi.fn();
-    render(
-      <AssayEntryForm runId={RUN_ID} existingSamples={[sample]} onCreated={onCreated} />,
-      signedInAs
-    );
+  it('posts a repeat for the same sample on request', async () => {
+    api.on('get', RESULTS, resultPage([makeAssay({ id: RESULT_ID })]));
+    api.on('post', SAMPLE_RESULTS, inTurn(duplicate(), assayReceipt('9')));
+    const onCreated = await renderForm({ existingSamples: [sample] }, 'scientist');
 
     await fillRequiredFields();
     await save();
     await userEvent.click(await screen.findByRole('button', { name: 'Add a repeat' }));
 
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
-    expect(samplesAPI.create).not.toHaveBeenCalled();
-    expect(assayResultsAPI.create).toHaveBeenLastCalledWith(
-      SAMPLE_ID,
-      expect.objectContaining({ add_repeat: true, measurement_type_code: 'glucose' }),
-      expect.any(String)
-    );
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, { ...glucosePosted, add_repeat: true }]);
   });
+});
 
-  it('creates a sample then posts the assay result and refreshes', async () => {
-    const onCreated = vi.fn();
-    render(
-      <AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />,
-      signedInAs
-    );
+describe('the sample of a new result', () => {
+  it('is created before the assay result is posted', async () => {
+    const onCreated = await renderForm();
 
     await fillRequiredFields();
     await save();
 
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expect(samplesAPI.create).toHaveBeenCalledWith(
-      RUN_ID,
-      {
-        sample_code: 'S-001',
-        sample_time_hours: 24,
-        time_source: 'manual',
-        source_type: 'manual',
-      },
-      expect.any(String)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('9'));
+    const [created] = samplesPosted();
+    expect(created.pathParams.run_id).toBe(RUN_ID);
+    expect(created.body).toEqual(newSample);
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, glucosePosted]);
+    const [sampleKey, assayKey] = [created, assaysPosted()[0]].map(({ headers }) =>
+      headers.get('Idempotency-Key')
     );
-    expectAssayPosted({
-      measurement_type_code: 'glucose',
-      unit_symbol: 'g/L',
-      value_numeric: 4.2,
-      quality: 'good',
-    });
-    const [, , sampleKey] = vi.mocked(samplesAPI.create).mock.calls[0];
-    const [, , assayKey] = vi.mocked(assayResultsAPI.create).mock.calls[0];
+    expect(sampleKey).toBeTruthy();
+    expect(assayKey).toBeTruthy();
     expect(sampleKey).not.toBe(assayKey);
-    expect(onCreated).toHaveBeenCalledWith('9');
   });
 
-  it('records the sample volume when it creates the sample', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />, signedInAs);
+  it('is reused when its code exists, and then takes no volume', async () => {
+    await renderForm({ existingSamples: [sample] });
 
     await fillRequiredFields();
-    await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
+    await enterVolume('5');
     await save();
-
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expect(samplesAPI.create).toHaveBeenCalledWith(
-      RUN_ID,
-      {
-        sample_code: 'S-001',
-        sample_time_hours: 24,
-        time_source: 'manual',
-        source_type: 'manual',
-        volume_ml: 5.5,
-      },
-      expect.any(String)
-    );
-  });
-
-  it('refuses a volume for a sample that already exists', async () => {
-    const existing = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
-    render(
-      <AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />,
-      signedInAs
-    );
-
-    await fillRequiredFields();
-    await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5');
-    await save();
-
     expect(
       await screen.findByText(
         "Use Correct sample to change an existing sample's withdrawal volume."
       )
     ).toBeInTheDocument();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+    expect(assaysPosted()).toHaveLength(0);
+
+    await userEvent.clear(screen.getByLabelText('Sample volume (mL, optional)'));
+    await save();
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, glucosePosted]);
   });
 
-  it('rejects an unexpected sample receipt kind and reuses the key on retry', async () => {
-    const { samplesAPI: actualSamples } = await vi.importActual<
-      typeof import('@/lib/api/endpoints/samples')
-    >('@/lib/api/endpoints/samples');
-    vi.mocked(samplesAPI.create)
-      .mockImplementationOnce(actualSamples.create)
-      .mockImplementationOnce(actualSamples.create);
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(jsonResponse(commandReceipt('sample.create', 'run', RUN_ID)))
-      .mockResolvedValueOnce(
-        jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'))
-      );
-    vi.stubGlobal('fetch', fetch);
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />, signedInAs);
+  it('is not confirmed by a receipt of another kind, and is retried with the same key', async () => {
+    api.on(
+      'post',
+      SAMPLES,
+      inTurn<SampleReceipt>(
+        commandReceipt('sample.create', 'run', RUN_ID),
+        commandReceipt('sample.create', 'sample', SAMPLE_ID, '8')
+      )
+    );
+    await renderForm();
 
     await fillRequiredFields();
     await save();
-
     expect(
       await screen.findByText(
         'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.'
       )
     ).toBeInTheDocument();
-    expect(assayResultsAPI.create).not.toHaveBeenCalled();
+    expect(assaysPosted()).toHaveLength(0);
 
     await save();
-
     expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
-    const keys = fetch.mock.calls.map(([, init]) =>
-      new Headers(init?.headers).get('Idempotency-Key')
-    );
-    expect(keys[0]).toEqual(expect.any(String));
+    const keys = samplesPosted().map(({ headers }) => headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
   });
 
-  it('reuses an existing sample with the same code instead of creating one', async () => {
-    const existing = makeSample({
-      id: SAMPLE_ID,
-      run_id: RUN_ID,
-      sample_code: 'S-001',
-      sample_time_hours: 24,
-      time_source: 'manual',
-      created_at: '2026-06-01T00:00:00Z',
-      updated_at: '2026-06-01T00:00:00Z',
-    });
-    render(
-      <AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />,
-      signedInAs
-    );
+  it('is created once with its volume, across a refused assay and a second analyte', async () => {
+    const incompatible = {
+      code: 'assay_unit_incompatible',
+      message: 'Unit RPM is not a concentration',
+    };
+    api.on('post', SAMPLE_RESULTS, inTurn(refusal(422, incompatible), assayReceipt('9')));
+    const onCreated = await renderForm();
 
     await fillRequiredFields();
-    await save();
-
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(1));
-    expect(samplesAPI.create).not.toHaveBeenCalled();
-    expectAssayPosted(expect.any(Object));
-  });
-
-  it('retries a refused assay after creating its sample with a volume', async () => {
-    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
-      new APIError(422, 'Unprocessable Entity', {
-        detail: { code: 'assay_unit_incompatible', message: 'Unit RPM is not a concentration' },
-      })
-    );
-    const onCreated = vi.fn();
-    render(
-      <AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />,
-      signedInAs
-    );
-
-    await fillRequiredFields();
-    await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
+    await enterVolume('5.5');
     await save();
     expect(await screen.findByText('Unit RPM is not a concentration')).toBeInTheDocument();
     expect(onCreated).not.toHaveBeenCalled();
 
     await save();
-
     expect(await screen.findByText('Assay result saved.')).toBeVisible();
-    await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(2));
-    expect(samplesAPI.create).toHaveBeenCalledTimes(1);
-    expectAssayPosted(expect.any(Object));
     expect(onCreated).toHaveBeenCalledWith('9');
-  });
-
-  it('saves a second analyte after creating its sample with a volume', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />, signedInAs);
-
-    await fillRequiredFields();
-    await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
-    await save();
-    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+    expect(assayPosted(api)).toEqual([SAMPLE_ID, glucosePosted]);
 
     await openAnalytes();
     await chooseAnalyte('Dissolved Oxygen');
     await chooseUnit('%');
     await userEvent.type(screen.getByLabelText('Value'), '41');
     await save();
-
+    await waitFor(() => expect(assaysPosted()).toHaveLength(3));
     expect(await screen.findByText('Assay result saved.')).toBeVisible();
-    expect(samplesAPI.create).toHaveBeenCalledTimes(1);
-    expectAssayPosted({
-      measurement_type_code: 'do_percent',
-      unit_symbol: '%',
-      value_numeric: 41,
-      quality: 'good',
+    expect(assayPosted(api)).toEqual([
+      SAMPLE_ID,
+      { measurement_type_code: 'do_percent', unit_symbol: '%', value_numeric: 41, quality: 'good' },
+    ]);
+    expect(samplesPosted().map(({ body }) => body)).toEqual([{ ...newSample, volume_ml: 5.5 }]);
+  });
+});
+
+describe('AssayCorrectionDialog', () => {
+  it('corrects an existing result and shows its prior reported value', async () => {
+    const result = makeAssay({ id: 'r1', unit_symbol: 'g/L', value_numeric: 4.2 });
+    const changed = vi.fn();
+    api.on('get', RESULT_CORRECTIONS, {
+      observation_id: 'r1',
+      corrections: [
+        {
+          actor: 'Alex',
+          actor_principal_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          reason: 'Reviewed instrument output',
+          corrected_at: '2025-02-19T20:00:00Z',
+          data_revision: '3',
+          before: { value_numeric: 4.1 },
+          after: { value_numeric: 4.2 },
+        },
+      ],
     });
+    api.on(
+      'post',
+      RESULT_CORRECTIONS,
+      commandReceipt('assay_result.correct', 'assay_result', 'r1', '4')
+    );
+    await renderApp(
+      <AssayCorrectionDialog
+        runId={result.run_id}
+        target={{ result, sampleCode: 'S-2' }}
+        canCorrect
+        onCorrected={changed}
+      />
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Correct result' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByText('Reviewed instrument output')).toBeInTheDocument();
+    expect(dialog.getByText('4.1 → 4.2')).toBeInTheDocument();
+    const value = dialog.getByLabelText('Reported value (g/L)');
+    await userEvent.clear(value);
+    await userEvent.type(value, '4.3');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Checked dilution');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save correction' }));
+
+    await waitFor(() => expect(changed).toHaveBeenCalledWith('4'));
+    const { pathParams, body, headers } = api.lastRequest('post', RESULT_CORRECTIONS);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(pathParams.result_id).toBe('r1');
+    expect(body).toEqual({ value_numeric: 4.3, reason: 'Checked dilution' });
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assaysPosted()).toHaveLength(0);
+  });
+
+  it('corrects the withdrawal and offset-bearing timestamp for a selected sample', async () => {
+    const withdrawn = makeSample({ id: 's2', sample_code: 'S-2', volume_ml: 20 });
+    const changed = vi.fn();
+    api.on('get', SAMPLE_CORRECTIONS, { observation_id: 's2', corrections: [] });
+    api.on('post', SAMPLE_CORRECTIONS, commandReceipt('sample.correct', 'sample', 's2', '5'));
+    await renderApp(
+      <AssayCorrectionDialog
+        runId={withdrawn.run_id}
+        dataRevision="4"
+        target={{ samples: [withdrawn] }}
+        canCorrect
+        onCorrected={changed}
+      />
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Correct sample' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(dialog.getByRole('combobox', { name: 'Sample' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'S-2' }));
+    await userEvent.type(dialog.getByLabelText('Withdrawal volume (mL)'), '25');
+    await userEvent.selectOptions(dialog.getByLabelText('Withdrawal kind'), 'partial_harvest');
+    const timestamp = dialog.getByLabelText('Collection timestamp (ISO 8601 with offset)');
+    await userEvent.type(timestamp, '2026-03-08T04:00:00');
+    await userEvent.type(dialog.getByLabelText('Reason'), 'Checked collection log');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save correction' }));
+    expect(
+      await dialog.findByText(/enter an ISO 8601 timestamp with a UTC offset/i)
+    ).toBeInTheDocument();
+    expect(api.requestsTo('post', SAMPLE_CORRECTIONS)).toHaveLength(0);
+
+    await userEvent.type(timestamp, '-08:00');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save correction' }));
+
+    await waitFor(() => expect(changed).toHaveBeenCalledWith('5'));
+    const { pathParams, body, headers } = api.lastRequest('post', SAMPLE_CORRECTIONS);
+    expect(pathParams.sample_id).toBe('s2');
+    expect(headers.get('If-Match')).toBe(`"run:${withdrawn.run_id}:4"`);
+    expect(headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(body).toEqual({
+      sample_ts_utc: '2026-03-08T04:00:00-08:00',
+      volume_ml: 25,
+      withdrawal_kind: 'partial_harvest',
+      reason: 'Checked collection log',
+    });
+    expect(samplesPosted()).toHaveLength(0);
+    expect(assaysPosted()).toHaveLength(0);
   });
 });

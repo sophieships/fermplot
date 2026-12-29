@@ -2,37 +2,33 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import {
+  type ApiFetchStub,
+  deferredReply,
+  inTurn,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { TestAuthProvider } from '@/__tests__/test-app';
-import type { ConditionalGetResult } from '@/lib/api/client';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
 import { RUN_DATA_REVISION_CHANNEL } from '@/lib/run-data-revision-sync';
 import { runKeys } from '@/lib/run-query-keys';
 import { useRunDetail } from '../use-run-detail';
 
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: {
-        get: vi.fn(),
-        getConditional: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
-function run(dataRevision: string) {
-  return runDetailFixture({
-    id: RUN_ID,
-    data_revision: dataRevision,
+const RUN = '/api/runs/{run_id}';
+
+function run(dataRevision: string, { etag = `"run-${dataRevision}"`, name = 'Run A' } = {}) {
+  return jsonResponse(runDetailFixture({ id: RUN_ID, name, data_revision: dataRevision }), {
+    headers: { ETag: etag },
   });
 }
+
+const notModified = (etag: string) => new Response(null, { status: 304, headers: { ETag: etag } });
 
 class FakeBroadcastChannel {
   static instances: FakeBroadcastChannel[] = [];
@@ -57,6 +53,9 @@ function wrapperFor(client: QueryClient) {
   };
 }
 
+const ifNoneMatch = (api: ApiFetchStub) =>
+  api.requestsTo('get', RUN).map(({ headers }) => headers.get('If-None-Match'));
+
 function refocus() {
   act(() => focusManager.setFocused(false));
   act(() => focusManager.setFocused(true));
@@ -64,7 +63,6 @@ function refocus() {
 
 describe('useRunDetail revision freshness', () => {
   beforeEach(() => {
-    vi.mocked(runsAPI.getConditional).mockReset();
     FakeBroadcastChannel.instances = [];
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
   });
@@ -74,11 +72,7 @@ describe('useRunDetail revision freshness', () => {
   });
 
   it('caches the record under the run key and installs a mutation revision over it', async () => {
-    vi.mocked(runsAPI.getConditional).mockResolvedValue({
-      notModified: false,
-      data: run('7'),
-      etag: '"run-7"',
-    });
+    stubApiFetch().on('get', RUN, run('7'));
     const client = createTestQueryClient();
     const oldKey = runKeys.data('workspace-1', RUN_ID, { rev: '7' });
     client.setQueryData(oldKey, { stale: true });
@@ -102,32 +96,22 @@ describe('useRunDetail revision freshness', () => {
   });
 
   it('uses the ETag on focus and keeps the current record after a 304', async () => {
-    vi.mocked(runsAPI.getConditional)
-      .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
-      .mockResolvedValueOnce({ notModified: true, etag: '"run-7"' });
+    const api = stubApiFetch();
+    api.on('get', RUN, inTurn(run('7'), notModified('"run-7"')));
     const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
 
     refocus();
 
-    await waitFor(() => expect(runsAPI.getConditional).toHaveBeenCalledTimes(2));
-    expect(runsAPI.getConditional).toHaveBeenLastCalledWith(
-      RUN_ID,
-      '"run-7"',
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    await waitFor(() => expect(api.requestsTo('get', RUN)).toHaveLength(2));
+    expect(ifNoneMatch(api)).toEqual([null, '"run-7"']);
     expect(result.current.run?.data_revision).toBe('7');
   });
 
   it('refetches the record when a command invalidates the run key', async () => {
-    vi.mocked(runsAPI.getConditional)
-      .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
-      .mockResolvedValueOnce({
-        notModified: false,
-        data: Object.assign({}, run('7'), { name: 'Renamed' }),
-        etag: '"run-7b"',
-      });
+    const renamed = run('7', { etag: '"run-7b"', name: 'Renamed' });
+    stubApiFetch().on('get', RUN, inTurn(run('7'), renamed));
     const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.name).toBe('Run A'));
@@ -140,11 +124,7 @@ describe('useRunDetail revision freshness', () => {
   });
 
   it('accepts a newer same-workspace cross-tab revision and ignores other scopes', async () => {
-    vi.mocked(runsAPI.getConditional).mockResolvedValue({
-      notModified: false,
-      data: run('7'),
-      etag: '"run-7"',
-    });
+    stubApiFetch().on('get', RUN, run('7'));
     const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
@@ -168,50 +148,37 @@ describe('useRunDetail revision freshness', () => {
   });
 
   it('keeps the installed revision and its ETag when an older read resolves late', async () => {
-    let finishRefresh: ((value: ConditionalGetResult<RunDetail>) => void) | undefined;
-    vi.mocked(runsAPI.getConditional)
-      .mockResolvedValueOnce({ notModified: false, data: run('7'), etag: '"run-7"' })
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishRefresh = resolve;
-          })
-      )
-      .mockResolvedValueOnce({ notModified: true, etag: '"run-7"' });
+    const refresh = deferredReply<RunDetail>();
+    const api = stubApiFetch();
+    api.on('get', RUN, inTurn(run('7'), refresh.promise, notModified('"run-7"')));
     const client = createTestQueryClient();
     const removeQueries = vi.spyOn(client, 'removeQueries');
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.run?.data_revision).toBe('7'));
     refocus();
-    await waitFor(() => expect(finishRefresh).toBeDefined());
+    await waitFor(() => expect(api.requestsTo('get', RUN)).toHaveLength(2));
     act(() => result.current.refreshData('8'));
     await waitFor(() => expect(removeQueries).toHaveBeenCalledTimes(1));
     removeQueries.mockClear();
 
-    await act(async () =>
-      finishRefresh?.({ notModified: false, data: run('7'), etag: '"stale-7"' })
-    );
+    await act(async () => refresh.resolve(run('7', { etag: '"stale-7"' })));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
 
     expect(result.current.run?.data_revision).toBe('8');
     expect(removeQueries).not.toHaveBeenCalled();
     refocus();
-    await waitFor(() => expect(runsAPI.getConditional).toHaveBeenCalledTimes(3));
-    expect(runsAPI.getConditional).toHaveBeenLastCalledWith(
-      RUN_ID,
-      '"run-7"',
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
+    await waitFor(() => expect(api.requestsTo('get', RUN)).toHaveLength(3));
+    expect(ifNoneMatch(api)).toEqual([null, '"run-7"', '"run-7"']);
   });
 
   it('reports a 404 as not found', async () => {
-    vi.mocked(runsAPI.getConditional).mockRejectedValue(
-      new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
-    );
+    const api = stubApiFetch();
+    api.on('get', RUN, refusal(404, { code: 'not_found' }));
     const client = createTestQueryClient();
     const { result } = renderHook(() => useRunDetail(RUN_ID), { wrapper: wrapperFor(client) });
 
     await waitFor(() => expect(result.current.notFound).toBe(true));
     expect(result.current.error).toBeNull();
-    expect(runsAPI.getConditional).toHaveBeenCalledTimes(1);
+    expect(api.requestsTo('get', RUN)).toHaveLength(1);
   });
 });

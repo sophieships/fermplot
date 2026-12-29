@@ -1,34 +1,15 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders as render } from '@/__tests__/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+import { commandReceipt } from '@/__tests__/command-receipt';
+import { refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { renderApp } from '@/__tests__/test-app';
+import type { TestUser } from '@/__tests__/test-auth';
+import type { RunDataSource, RunDataSourceListResponse } from '@/lib/api/endpoints/data-sources';
 import { DataSourcesPanel } from '../components/data-sources-panel';
 
-const auth = vi.hoisted(() => ({ role: 'technician' }));
-
-const signedInAs = () => ({ role: auth.role });
-
-vi.mock(
-  '@/lib/api/endpoints/data-sources',
-  () =>
-    ({
-      dataSourcesAPI: {
-        listForRun: vi.fn(),
-        declareClockAlignment: vi.fn(),
-        withdrawClockAlignment: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/data-sources')>
-);
-
-import {
-  type DataSourceReceipt,
-  dataSourcesAPI,
-  type RunDataSource,
-  type RunDataSourceListResponse,
-} from '@/lib/api/endpoints/data-sources';
-import { APIError } from '@/lib/api/errors';
-
+const SOURCES = '/api/runs/{run_id}/data-sources';
+const ALIGNMENT = '/api/data-sources/{data_source_id}/clock-alignment';
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const elapsedId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const stampedId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -65,39 +46,25 @@ function listing(...sources: RunDataSource[]): RunDataSourceListResponse {
   return { run_id: runId, data_sources: sources, total: sources.length, limit: 100, offset: 0 };
 }
 
-function receipt(operation: string): DataSourceReceipt {
-  return {
-    receipt_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
-    operation,
-    idempotency_key: 'key',
-    status_code: 200,
-    committed_at: '2026-11-02T09:30:00Z',
-    result: { kind: 'data_source', id: elapsedId, data_revision: '4' },
-  };
-}
-
-async function renderPanel() {
+async function renderPanel(
+  sources: RunDataSource[] | Response,
+  { role = 'technician' }: { role?: TestUser['role'] } = {}
+) {
+  const api = stubApiFetch();
+  api.on('get', SOURCES, Array.isArray(sources) ? listing(...sources) : sources);
   const onRunDataChanged = vi.fn();
-  await render(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />, {
-    auth: signedInAs,
+  await renderApp(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />, {
+    auth: { role },
   });
-  return onRunDataChanged;
+  return { api, onRunDataChanged };
 }
 
 describe('DataSourcesPanel', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    auth.role = 'technician';
-  });
-
   it('reports a failed sources read and reads again on retry', async () => {
-    vi.mocked(dataSourcesAPI.listForRun)
-      .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'Sources are offline.' }))
-      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv')));
-
-    await renderPanel();
+    const { api } = await renderPanel(refusal(500, 'Sources are offline.'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Sources are offline.');
+    api.on('get', SOURCES, listing(source(elapsedId, 'elapsed.csv')));
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByText('elapsed.csv')).toBeInTheDocument();
@@ -105,14 +72,10 @@ describe('DataSourcesPanel', () => {
   });
 
   it('shows an unaligned elapsed-time source as unchecked and no control for a timestamped one', async () => {
-    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(
-        source(elapsedId, 'elapsed.csv'),
-        source(stampedId, 'stamped.csv', { origin_provenance: null })
-      )
-    );
-
-    await renderPanel();
+    await renderPanel([
+      source(elapsedId, 'elapsed.csv'),
+      source(stampedId, 'stamped.csv', { origin_provenance: null }),
+    ]);
 
     expect(await screen.findByText('stamped.csv')).toBeInTheDocument();
     const controls = screen.getAllByRole('checkbox', { name: CLAIM });
@@ -123,11 +86,7 @@ describe('DataSourcesPanel', () => {
   });
 
   it('shows who declared an aligned source and when', async () => {
-    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
-    );
-
-    await renderPanel();
+    await renderPanel([source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })]);
 
     expect(await screen.findByRole('checkbox', { name: CLAIM })).toBeChecked();
     expect(screen.getByText(/declared by dana tech, 2 nov 2026/i)).toBeInTheDocument();
@@ -135,21 +94,17 @@ describe('DataSourcesPanel', () => {
 
   it('names the profile revision a source was read under', async () => {
     const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(
-        source(stampedId, 'stamped.csv', {
-          origin_provenance: null,
-          source_profile: {
-            id: profileId,
-            name: 'Bioreactor export',
-            revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 2 },
-          },
-        }),
-        source(elapsedId, 'elapsed.csv')
-      )
-    );
-
-    await renderPanel();
+    await renderPanel([
+      source(stampedId, 'stamped.csv', {
+        origin_provenance: null,
+        source_profile: {
+          id: profileId,
+          name: 'Bioreactor export',
+          revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 2 },
+        },
+      }),
+      source(elapsedId, 'elapsed.csv'),
+    ]);
 
     const profile = await screen.findByRole('link', { name: 'Bioreactor export, revision 2' });
     expect(profile).toHaveAttribute('href', `/data-library/source-profiles/${profileId}`);
@@ -159,111 +114,104 @@ describe('DataSourcesPanel', () => {
   });
 
   it('declares the alignment with an idempotency key and reports the new revision', async () => {
-    vi.mocked(dataSourcesAPI.listForRun)
-      .mockResolvedValueOnce(listing(source(elapsedId, 'elapsed.csv')))
-      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })));
-    vi.mocked(dataSourcesAPI.declareClockAlignment).mockResolvedValue(
-      receipt('data_source.clock_alignment.declare')
-    );
-    const onRunDataChanged = await renderPanel();
+    const { api, onRunDataChanged } = await renderPanel([source(elapsedId, 'elapsed.csv')]);
+    api.on('put', ALIGNMENT, () => {
+      api.on(
+        'get',
+        SOURCES,
+        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
+      );
+      return commandReceipt('data_source.clock_alignment.declare', 'data_source', elapsedId, '4');
+    });
 
     await userEvent.click(await screen.findByRole('checkbox', { name: CLAIM }));
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('4'));
-    expect(dataSourcesAPI.declareClockAlignment).toHaveBeenCalledWith(
-      elapsedId,
-      expect.stringMatching(/.+/)
-    );
-    expect(dataSourcesAPI.withdrawClockAlignment).not.toHaveBeenCalled();
+    const { pathParams, headers } = api.lastRequest('put', ALIGNMENT);
+    expect(pathParams).toEqual({ data_source_id: elapsedId });
+    expect(headers.get('Idempotency-Key')).toBeTruthy();
+    expect(api.requestsTo('delete', ALIGNMENT)).toHaveLength(0);
     expect(await screen.findByText(/declared by dana tech/i)).toBeInTheDocument();
   });
 
-  it.each(['technician', 'viewer'])('shows the stale source badge for a %s', async (role) => {
-    auth.role = role;
-    const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
-    const pin = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-    const profile = {
-      id: profileId,
-      name: 'Bioreactor export',
-      revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 1 },
-    };
-    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(
-        source(stampedId, 'stamped.csv', {
-          source_profile: profile,
-          channel_rules_revision_id: pin,
-          rules_stale: true,
-        }),
-        source(elapsedId, 'elapsed.csv', {
-          source_profile: profile,
-          channel_rules_revision_id: profile.revision.id,
-        })
-      )
-    );
-
-    await renderPanel();
-
-    expect(await screen.findByText('Rules out of date')).toBeVisible();
-    const [, stale, fresh] = screen.getAllByRole('row');
-    const link = within(stale).queryByRole('link', { name: 'Rules out of date' });
-    if (role === 'technician') {
-      expect(link).toHaveAttribute(
-        'href',
-        `/data-library/source-profiles/${profileId}/repair?revision=${pin}`
+  it.each(['technician', 'viewer'] as const)(
+    'shows the stale source badge for a %s',
+    async (role) => {
+      const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      const pin = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+      const profile = {
+        id: profileId,
+        name: 'Bioreactor export',
+        revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 1 },
+      };
+      await renderPanel(
+        [
+          source(stampedId, 'stamped.csv', {
+            source_profile: profile,
+            channel_rules_revision_id: pin,
+            rules_stale: true,
+          }),
+          source(elapsedId, 'elapsed.csv', {
+            source_profile: profile,
+            channel_rules_revision_id: profile.revision.id,
+          }),
+        ],
+        { role }
       );
-    } else {
-      expect(link).not.toBeInTheDocument();
+
+      expect(await screen.findByText('Rules out of date')).toBeVisible();
+      const [, stale, fresh] = screen.getAllByRole('row');
+      const link = within(stale).queryByRole('link', { name: 'Rules out of date' });
+      if (role === 'technician') {
+        expect(link).toHaveAttribute(
+          'href',
+          `/data-library/source-profiles/${profileId}/repair?revision=${pin}`
+        );
+      } else {
+        expect(link).not.toBeInTheDocument();
+      }
+      expect(fresh).not.toHaveTextContent('Rules out of date');
     }
-    expect(fresh).not.toHaveTextContent('Rules out of date');
-  });
+  );
 
   it('withdraws a declared alignment', async () => {
-    vi.mocked(dataSourcesAPI.listForRun)
-      .mockResolvedValueOnce(
-        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
-      )
-      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv')));
-    vi.mocked(dataSourcesAPI.withdrawClockAlignment).mockResolvedValue(
-      receipt('data_source.clock_alignment.withdraw')
-    );
-    const onRunDataChanged = await renderPanel();
+    const { api, onRunDataChanged } = await renderPanel([
+      source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }),
+    ]);
+    api.on('delete', ALIGNMENT, () => {
+      api.on('get', SOURCES, listing(source(elapsedId, 'elapsed.csv')));
+      return commandReceipt('data_source.clock_alignment.withdraw', 'data_source', elapsedId, '4');
+    });
 
     await userEvent.click(await screen.findByRole('checkbox', { name: CLAIM }));
 
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('4'));
-    expect(dataSourcesAPI.withdrawClockAlignment).toHaveBeenCalledWith(
-      elapsedId,
-      expect.stringMatching(/.+/)
-    );
-    expect(dataSourcesAPI.declareClockAlignment).not.toHaveBeenCalled();
+    const { pathParams, headers } = api.lastRequest('delete', ALIGNMENT);
+    expect(pathParams).toEqual({ data_source_id: elapsedId });
+    expect(headers.get('Idempotency-Key')).toBeTruthy();
+    expect(api.requestsTo('put', ALIGNMENT)).toHaveLength(0);
     await waitFor(() => expect(screen.getByRole('checkbox', { name: CLAIM })).not.toBeChecked());
   });
 
   it('shows a viewer the state with the control disabled and why', async () => {
-    auth.role = 'viewer';
-    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED }))
+    const { api } = await renderPanel(
+      [source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })],
+      { role: 'viewer' }
     );
-
-    await renderPanel();
 
     const control = await screen.findByRole('checkbox', { name: CLAIM });
     expect(control).toBeChecked();
     expect(control).toBeDisabled();
     expect(screen.getByText(/needs the technician role/i)).toBeInTheDocument();
     await userEvent.click(control);
-    expect(dataSourcesAPI.withdrawClockAlignment).not.toHaveBeenCalled();
+    expect(api.requestsTo('delete', ALIGNMENT)).toHaveLength(0);
   });
 });
 
 it('shows an unrecognized clock alignment without a change control', async () => {
   const alignment = { ...ALIGNED };
   Reflect.set(alignment, 'kind', 'offset');
-  vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
-    listing(source(elapsedId, 'elapsed.csv', { clock_alignment: alignment }))
-  );
-
-  await renderPanel();
+  await renderPanel([source(elapsedId, 'elapsed.csv', { clock_alignment: alignment })]);
 
   expect(await screen.findByText('Unknown clock alignment')).toBeVisible();
   expect(screen.queryByRole('checkbox', { name: CLAIM })).toBeNull();

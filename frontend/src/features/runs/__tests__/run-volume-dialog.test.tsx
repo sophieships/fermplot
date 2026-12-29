@@ -1,38 +1,22 @@
 import { render as renderComponent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  type ApiFetchStub,
+  deferredReply,
+  inTurn,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders as render } from '@/__tests__/test-utils';
+import { renderApp as render } from '@/__tests__/test-app';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import type { DeclaredVolume, VolumeSourceRead } from '@/lib/api/endpoints/run-volumes';
 import { makeQueryClient } from '@/lib/query-client';
 import { RunVolumeDialog } from '../components/run-volume-dialog';
 
-vi.mock(
-  '@/lib/api/endpoints/run-volumes',
-  () =>
-    ({
-      runVolumesAPI: { get: vi.fn(), declare: vi.fn(), remove: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/run-volumes')>
-);
-
-vi.mock(
-  '@/lib/api/endpoints/metrics',
-  () =>
-    ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api/endpoints/metrics')
-    >
-);
-
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import {
-  type DeclaredVolume,
-  runVolumesAPI,
-  type VolumeSourceRead,
-} from '@/lib/api/endpoints/run-volumes';
-import { APIError } from '@/lib/api/errors';
-
+const VOLUME_SOURCE = '/api/runs/{run_id}/volume-source';
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const METRICS = [
   metricFixture('broth_mass', 'Broth mass', { quantity_kind: 'vessel_mass' }),
@@ -42,6 +26,7 @@ const METRICS = [
     quantity_kind: 'cumulative_amount_removed',
   }),
 ];
+const METRIC_PAGE = { metrics: METRICS, total: METRICS.length, limit: 200, offset: 0 };
 const RECEIPT = {
   receipt_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
   operation: 'run.volume_source.declare',
@@ -64,26 +49,42 @@ const CONTROLLER: DeclaredVolume = {
   declared_at: '2026-12-01T09:00:00Z',
 };
 
-async function open(declared: DeclaredVolume | null) {
-  vi.mocked(runVolumesAPI.get).mockResolvedValue({
-    run_id: runId,
-    data_revision: '1',
-    volume_source: declared,
-  });
+const stored = (
+  volume_source: DeclaredVolume | null = null,
+  data_revision = '1'
+): VolumeSourceRead => ({ run_id: runId, data_revision, volume_source });
+
+function serve(declared: DeclaredVolume | null = null): ApiFetchStub {
+  const api = stubApiFetch();
+  api.on('get', VOLUME_SOURCE, stored(declared));
+  api.on('get', '/api/metrics', METRIC_PAGE);
+  api.on('put', VOLUME_SOURCE, RECEIPT);
+  api.on('delete', VOLUME_SOURCE, RECEIPT);
+  return api;
+}
+
+async function open(declared: DeclaredVolume | null, api = serve(declared)) {
   const onOpenChange = vi.fn();
   await render(<RunVolumeDialog runId={runId} open onOpenChange={onOpenChange} />);
   await screen.findByLabelText('Source');
-  return onOpenChange;
+  return { api, onOpenChange };
+}
+
+async function expectDeclared(api: ApiFetchStub, body: unknown, revision = '1') {
+  await waitFor(() => expect(api.requestsTo('put', VOLUME_SOURCE)).toHaveLength(1));
+  const sent = api.lastRequest('put', VOLUME_SOURCE);
+  expect(sent.body).toEqual(body);
+  expect(sent.headers.get('If-Match')).toBe(`"run:${runId}:${revision}"`);
+  expect(sent.headers.get('Idempotency-Key')).toBeTruthy();
+}
+
+function expectRemovedOnce(api: ApiFetchStub) {
+  const sent = api.requestsTo('delete', VOLUME_SOURCE);
+  expect(sent.map(({ headers }) => headers.get('If-Match'))).toEqual([`"run:${runId}:1"`]);
+  expect(sent[0].headers.get('Idempotency-Key')).toBeTruthy();
 }
 
 describe('RunVolumeDialog', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: METRICS, total: METRICS.length });
-    vi.mocked(runVolumesAPI.declare).mockResolvedValue(RECEIPT);
-    vi.mocked(runVolumesAPI.remove).mockResolvedValue(RECEIPT);
-  });
-
   it('shows the saved volume and density options when their metrics are inactive', async () => {
     const user = userEvent.setup();
     await open({
@@ -113,11 +114,8 @@ describe('RunVolumeDialog', () => {
     const dialog = (open: boolean) => (
       <RunVolumeDialog runId={runId} open={open} onOpenChange={onOpenChange} />
     );
-    vi.mocked(runVolumesAPI.get).mockResolvedValue({
-      run_id: runId,
-      data_revision: '0',
-      volume_source: null,
-    });
+    const api = serve();
+    api.on('get', VOLUME_SOURCE, stored(null, '0'));
     const { rerender } = renderComponent(dialog(true), {
       wrapper: testQueryWrapper(makeQueryClient()),
     });
@@ -126,37 +124,24 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     rerender(dialog(false));
 
-    const pendingRead = Promise.withResolvers<VolumeSourceRead>();
-    vi.mocked(runVolumesAPI.get).mockReturnValueOnce(pendingRead.promise);
+    const pendingRead = deferredReply<VolumeSourceRead>();
+    api.on('get', VOLUME_SOURCE, pendingRead.promise);
     rerender(dialog(true));
     expect(await screen.findByText('Loading volume source…')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    pendingRead.resolve({ run_id: runId, data_revision: '2', volume_source: CONTROLLER });
+    pendingRead.resolve(stored(CONTROLLER, '2'));
 
     expect(await screen.findByLabelText('Source')).toHaveTextContent('Controller volume');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(runVolumesAPI.declare).toHaveBeenCalledWith(
-        runId,
-        { source: 'controller', metric_id: 'id-vessel_volume' },
-        '2',
-        expect.any(String)
-      )
-    );
-    expect(runVolumesAPI.remove).not.toHaveBeenCalled();
+    await expectDeclared(api, { source: 'controller', metric_id: 'id-vessel_volume' }, '2');
+    expect(api.requestsTo('delete', VOLUME_SOURCE)).toHaveLength(0);
   });
 
   it('keeps a stale draft visible and disables saving again after a conflict', async () => {
     const user = userEvent.setup();
-    const onOpenChange = await open(null);
-    vi.mocked(runVolumesAPI.get).mockResolvedValue({
-      run_id: runId,
-      data_revision: '2',
-      volume_source: CONTROLLER,
-    });
-    vi.mocked(runVolumesAPI.remove).mockRejectedValueOnce(
-      new APIError(412, 'Precondition Failed', { detail: { code: 'precondition_failed' } })
-    );
+    const { api, onOpenChange } = await open(null);
+    api.on('get', VOLUME_SOURCE, stored(CONTROLLER, '2'));
+    api.on('delete', VOLUME_SOURCE, refusal(412, { code: 'precondition_failed' }));
 
     const save = screen.getByRole('button', { name: 'Save' });
     await user.click(save);
@@ -166,14 +151,13 @@ describe('RunVolumeDialog', () => {
     );
     expect(await screen.findByLabelText('Source')).toHaveTextContent('None');
     expect(save).toBeDisabled();
-    expect(runVolumesAPI.remove).toHaveBeenCalledWith(runId, '1', expect.any(String));
+    expectRemovedOnce(api);
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
   it('reports a failed volume source read and reads again on retry', async () => {
-    vi.mocked(runVolumesAPI.get)
-      .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'Volumes are offline.' }))
-      .mockResolvedValue({ run_id: runId, data_revision: '0', volume_source: null });
+    const api = serve();
+    api.on('get', VOLUME_SOURCE, inTurn(refusal(500, 'Volumes are offline.'), stored()));
     await render(<RunVolumeDialog runId={runId} open onOpenChange={vi.fn()} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Volumes are offline.');
@@ -184,21 +168,20 @@ describe('RunVolumeDialog', () => {
   });
 
   it('reports a failed metric catalogue and reads it again on retry', async () => {
-    vi.mocked(metricsAPI.list).mockRejectedValueOnce(
-      new APIError(500, 'Server Error', { detail: 'Metrics are offline.' })
-    );
-    await open(null);
+    const api = serve();
+    api.on('get', '/api/metrics', inTurn(refusal(500, 'Metrics are offline.'), METRIC_PAGE));
+    await open(null, api);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(metricsAPI.list).toHaveBeenCalledTimes(2);
+    expect(api.requestsTo('get', '/api/metrics')).toHaveLength(2);
   });
 
   it('declares a tared broth mass with a constant density and an evaporation channel', async () => {
     const user = userEvent.setup();
-    const onOpenChange = await open(null);
+    const { api, onOpenChange } = await open(null);
 
     await chooseOption(screen.getByLabelText('Source'), 'Broth mass over density', user);
     await chooseOption(screen.getByLabelText('Broth mass'), 'Broth mass', user);
@@ -210,23 +193,18 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(runVolumesAPI.declare).toHaveBeenCalledWith(
-      runId,
-      {
-        source: 'weight_over_density',
-        metric_id: 'id-broth_mass',
-        broth_mass_tared: true,
-        density: { form: 'constant', g_per_l: 1070, source: 'Supplier sheet' },
-        evaporation: { form: 'series', metric_id: 'id-evaporated_water' },
-      },
-      '1',
-      expect.any(String)
-    );
+    await expectDeclared(api, {
+      source: 'weight_over_density',
+      metric_id: 'id-broth_mass',
+      broth_mass_tared: true,
+      density: { form: 'constant', g_per_l: 1070, source: 'Supplier sheet' },
+      evaporation: { form: 'series', metric_id: 'id-evaporated_water' },
+    });
   });
 
   it('declares a measured volume with a density channel and an evaporation rate', async () => {
     const user = userEvent.setup();
-    const onOpenChange = await open(null);
+    const { api, onOpenChange } = await open(null);
 
     await chooseOption(screen.getByLabelText('Source'), 'Measured volume', user);
     await chooseOption(screen.getByLabelText('Volume'), 'Vessel volume', user);
@@ -238,23 +216,18 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(runVolumesAPI.declare).toHaveBeenCalledWith(
-      runId,
-      {
-        source: 'measured',
-        metric_id: 'id-vessel_volume',
-        reading: 'ungassed_volume',
-        density: { form: 'series', metric_id: 'id-broth_density' },
-        evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
-      },
-      '1',
-      expect.any(String)
-    );
+    await expectDeclared(api, {
+      source: 'measured',
+      metric_id: 'id-vessel_volume',
+      reading: 'ungassed_volume',
+      density: { form: 'series', metric_id: 'id-broth_density' },
+      evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
+    });
   });
 
   it('hides density and evaporation when switching to a controller source', async () => {
     const user = userEvent.setup();
-    const onOpenChange = await open({
+    const { api, onOpenChange } = await open({
       ...CONTROLLER,
       source: 'measured',
       reading: 'ungassed_volume',
@@ -269,17 +242,12 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(runVolumesAPI.declare).toHaveBeenCalledWith(
-      runId,
-      { source: 'controller', metric_id: 'id-vessel_volume' },
-      '1',
-      expect.any(String)
-    );
+    await expectDeclared(api, { source: 'controller', metric_id: 'id-vessel_volume' });
   });
 
   it('offers only volume metrics for a measured volume and sends its reading', async () => {
     const user = userEvent.setup();
-    await open(null);
+    const { api } = await open(null);
 
     await chooseOption(screen.getByLabelText('Source'), 'Measured volume', user);
     await user.click(screen.getByLabelText('Volume'));
@@ -289,19 +257,16 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(options.map((option) => option.textContent)).toEqual(['Vessel volume']);
-    await waitFor(() =>
-      expect(runVolumesAPI.declare).toHaveBeenCalledWith(
-        runId,
-        { source: 'measured', metric_id: 'id-vessel_volume', reading: 'gassed_level' },
-        '1',
-        expect.any(String)
-      )
-    );
+    await expectDeclared(api, {
+      source: 'measured',
+      metric_id: 'id-vessel_volume',
+      reading: 'gassed_level',
+    });
   });
 
   it('requires an accounting status and sends the declared evaporation rate', async () => {
     const user = userEvent.setup();
-    await open(null);
+    const { api } = await open(null);
 
     await chooseOption(screen.getByLabelText('Source'), 'Reconstructed volume', user);
     await chooseOption(screen.getByLabelText('Volume'), 'Vessel volume', user);
@@ -309,7 +274,7 @@ describe('RunVolumeDialog', () => {
     expect(
       screen.getByText('Choose whether gas exchange and evaporation are counted.')
     ).toBeVisible();
-    expect(runVolumesAPI.declare).not.toHaveBeenCalled();
+    expect(api.requestsTo('put', VOLUME_SOURCE)).toHaveLength(0);
 
     await chooseOption(screen.getByLabelText('Gas exchange and evaporation'), 'Not counted', user);
     await chooseOption(screen.getByLabelText('Evaporation'), 'Constant rate', user);
@@ -317,45 +282,38 @@ describe('RunVolumeDialog', () => {
     await user.type(screen.getByLabelText('Evaporation source'), 'Condensate trap');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(runVolumesAPI.declare).toHaveBeenCalledWith(
-        runId,
-        {
-          source: 'reconstructed',
-          metric_id: 'id-vessel_volume',
-          gas_and_evaporation: 'not_counted',
-          evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
-        },
-        '1',
-        expect.any(String)
-      )
-    );
+    await expectDeclared(api, {
+      source: 'reconstructed',
+      metric_id: 'id-vessel_volume',
+      gas_and_evaporation: 'not_counted',
+      evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
+    });
   });
 
   it('removes the declaration when the source is set to none', async () => {
     const user = userEvent.setup();
-    const onOpenChange = await open(CONTROLLER);
+    const { api, onOpenChange } = await open(CONTROLLER);
 
     await chooseOption(screen.getByLabelText('Source'), 'None', user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(runVolumesAPI.remove).toHaveBeenCalledWith(runId, '1', expect.any(String));
-    expect(runVolumesAPI.declare).not.toHaveBeenCalled();
+    expectRemovedOnce(api);
+    expect(api.requestsTo('put', VOLUME_SOURCE)).toHaveLength(0);
   });
 
   it('keeps the dialog open and shows the refusal when the server refuses', async () => {
     const user = userEvent.setup();
-    vi.mocked(runVolumesAPI.declare).mockRejectedValue(
-      new APIError(422, 'Unprocessable Entity', {
-        detail: {
-          code: 'volume_source_invalid',
-          message: 'The metric is not a volume.',
-          field: 'metric_id',
-        },
+    const { api, onOpenChange } = await open(CONTROLLER);
+    api.on(
+      'put',
+      VOLUME_SOURCE,
+      refusal(422, {
+        code: 'volume_source_invalid',
+        message: 'The metric is not a volume.',
+        field: 'metric_id',
       })
     );
-    const onOpenChange = await open(CONTROLLER);
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -365,7 +323,7 @@ describe('RunVolumeDialog', () => {
 
   it('refuses to send a density value without both times', async () => {
     const user = userEvent.setup();
-    await open(null);
+    const { api } = await open(null);
 
     await chooseOption(screen.getByLabelText('Source'), 'Broth mass over density', user);
     await chooseOption(screen.getByLabelText('Broth mass'), 'Broth mass', user);
@@ -375,6 +333,6 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(screen.getByText('Enter both times.')).toBeInTheDocument();
-    expect(runVolumesAPI.declare).not.toHaveBeenCalled();
+    expect(api.requestsTo('put', VOLUME_SOURCE)).toHaveLength(0);
   });
 });

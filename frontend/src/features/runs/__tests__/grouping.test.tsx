@@ -8,7 +8,7 @@ import {
   runCheckbox,
 } from '@/__tests__/test-utils';
 import { RunsTable } from '../components/runs-table';
-import { groupData } from '../lib/grouping';
+import { groupByExperiment, groupData } from '../lib/grouping';
 
 const runs = generateTestRuns(4).map((run, index) => ({
   ...run,
@@ -19,6 +19,26 @@ const runs = generateTestRuns(4).map((run, index) => ({
     undefined,
   ][index],
 }));
+
+it('groups runs of no experiment together, apart from the named ones', () => {
+  const [first, ...rest] = generateTestRuns(3);
+  const grouped = groupByExperiment(
+    [
+      { ...first, experimentId: 'exp-1' },
+      ...rest.map((run) => ({ ...run, experimentId: undefined })),
+    ],
+    new Set()
+  );
+
+  const headers = grouped.filter((row) => row.rowType === 'group');
+  expect(headers.map((row) => [row.groupKey, row.groupCount])).toEqual(
+    expect.arrayContaining([
+      ['experiment-exp-1', 1],
+      ['experiment-no-experiment', 2],
+    ])
+  );
+  expect(headers).toHaveLength(2);
+});
 
 describe('RunsTable grouping', () => {
   it('names each group, keeps its selected rows, and expands from the keyboard', async () => {

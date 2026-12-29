@@ -13,24 +13,7 @@ import { buildRunMetricPanels } from '../../lib/run-panel-data';
 const state = vi.hoisted(() => ({
   throwFor: new Set<string>(),
   cursorHours: 50,
-  nearestCalls: [] as unknown[][],
 }));
-
-vi.mock('@/lib/temporal-nearest', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/temporal-nearest')>();
-  return {
-    ...actual,
-    nearestTemporalObservation: <T,>(
-      observations: readonly T[],
-      cursorHours: number,
-      toleranceHours: number,
-      hoursOf: (observation: T) => number
-    ) => {
-      state.nearestCalls.push([observations, cursorHours, toleranceHours, hoursOf]);
-      return actual.nearestTemporalObservation(observations, cursorHours, toleranceHours, hoursOf);
-    },
-  };
-});
 
 // The real panel mounts ECharts on a canvas happy-dom cannot paint.
 vi.mock('@/components/charts/metric-panel', () => ({
@@ -109,7 +92,6 @@ function renderGrid(
 beforeEach(() => {
   state.throwFor = new Set();
   state.cursorHours = 50;
-  state.nearestCalls = [];
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -430,14 +412,17 @@ describe('MetricHoverCard', () => {
     expect(card.lastElementChild).toHaveTextContent('Suspect: Titer');
   });
 
-  it('passes the memoised panel tolerance into the linear nearest search', async () => {
-    const user = userEvent.setup();
+  it('shows a reading only while the cursor is within the panel tolerance', async () => {
     renderGrid([panel('Titer', { points: [[48, 4.2]], toleranceHours: 2.75 })]);
-
     fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
-    await user.click(screen.getByTestId('metric-panel'));
 
-    expect(state.nearestCalls).toContainEqual([[[48, 4.2]], 50, 2.75, expect.any(Function)]);
+    state.cursorHours = 50.75;
+    await userEvent.click(screen.getByTestId('metric-panel'));
+    expect(screen.getByTestId('hover-row-value-titer')).toHaveTextContent('4.2 g/L');
+
+    state.cursorHours = 50.8;
+    await userEvent.click(screen.getByTestId('metric-panel'));
+    expect(screen.getByTestId('hover-row-value-titer')).not.toHaveTextContent('4.2');
   });
 });
 

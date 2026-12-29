@@ -1,288 +1,201 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { deferredReply, refusal } from '@/__tests__/fetch-stub';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
-import { signedIn } from '@/__tests__/test-auth';
+import { signedIn, type TestUser } from '@/__tests__/test-auth';
 import { toast } from '@/__tests__/toast-mock';
-import { renderPage } from '@/features/runs/__tests__/run-detail-page';
+import { renderPage, serveRunPage } from '@/features/runs/__tests__/run-detail-page';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
-import { apiClient } from '@/lib/api/client';
-import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError, NetworkError, TimeoutError } from '@/lib/api/errors';
 
-const runId = 'run-a';
-
-const state = vi.hoisted(() => ({
-  get: vi.fn<typeof runsAPI.get>(),
-  getEvents: vi.fn<typeof runsAPI.getEvents>(),
-  getBlob: vi.fn(),
-  listAnalysisRuns: vi.fn(),
-  downloadFile: vi.fn(),
-  role: 'admin' as string | undefined,
-}));
-
-vi.mock(
-  '@/lib/api/endpoints/runs',
-  () =>
-    ({
-      runsAPI: {
-        get: state.get,
-        getConditional: vi.fn<typeof runsAPI.getConditional>(async (id, _etag, config) => ({
-          notModified: false,
-          data: await state.get(id, config),
-          etag: null,
-        })),
-        getEvents: state.getEvents,
-        update: vi.fn(),
-        archive: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
-);
-vi.mock(
-  '@/lib/api/endpoints/analysis',
-  () =>
-    ({
-      analysisAPI: {
-        list: state.listAnalysisRuns,
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
-);
-const signedInAs = () => ({ role: state.role });
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('@/lib/download', () => ({ downloadFile: state.downloadFile }));
 
-function run(): RunDetail {
-  return runDetailFixture({ id: runId, description: null });
-}
+const EXPORT = '/api/runs/{run_id}/export';
+const saved = vi.fn<(filename: string, href: string) => void>();
 
-async function openDialog() {
-  const user = userEvent.setup();
-  await renderPage(`/runs/${runId}`, { auth: signedInAs });
-  await user.click(await screen.findByTestId('export-bundle-button'));
-  return user;
-}
+const zip = (content = 'PK') =>
+  new Response(content, {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': 'attachment; filename="run-a-1234abcd.zip"',
+    },
+  });
 
 beforeEach(() => {
-  state.role = 'admin';
-  state.getBlob.mockReset();
-  vi.spyOn(apiClient, 'getBlob').mockImplementation(state.getBlob);
-  state.downloadFile.mockReset();
-  state.get.mockResolvedValue(run());
-  state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
-  state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
-  state.getBlob.mockResolvedValue({
-    blob: new Blob(['PK'], { type: 'application/zip' }),
-    filename: 'run-a-1234abcd.zip',
+  saved.mockReset();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement
+  ) {
+    saved(this.download, this.href);
   });
 });
 
-describe('export bundle dialog', () => {
-  it('sends every component as one comma-separated include value', async () => {
-    const user = await openDialog();
+async function openDialog(role: TestUser['role'] = 'admin') {
+  const api = serveRunPage();
+  api.on('get', EXPORT, zip());
+  await renderPage('/runs/run-1', { auth: { role } });
+  await userEvent.click(await screen.findByTestId('export-bundle-button'));
+  // Scoped to the dialog: "Events" is also a tab on the page behind it.
+  return { api, dialog: within(await screen.findByRole('dialog')) };
+}
 
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
+const download = () => userEvent.click(screen.getByRole('button', { name: 'Download' }));
+
+describe('export bundle dialog', () => {
+  it('requests every component as one value and saves under the name the server chose', async () => {
+    const { api } = await openDialog();
+
+    await download();
 
     await waitFor(() =>
-      expect(state.getBlob).toHaveBeenCalledWith(`/runs/${runId}/export`, {
-        // Asserted whole, not with objectContaining: the timeout is part of the contract,
-        // since a rebuild of the whole archive can outlast the client's default.
-        params: {
-          // One string: an array would reach the route as repeated params.
-          include: 'metadata,timeseries,assays,events,phases,sources,audit',
-        },
-        timeout: 120_000,
-        signal: expect.any(AbortSignal),
-      })
+      expect(saved).toHaveBeenCalledWith('run-a-1234abcd.zip', expect.stringMatching(/^blob:/))
     );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const { pathParams, query } = api.lastRequest('get', EXPORT);
+    expect(pathParams).toEqual({ run_id: 'run-1' });
+    expect([...query]).toEqual([
+      ['include', 'metadata,timeseries,assays,events,phases,sources,audit'],
+    ]);
   });
 
   it('drops the components the user unticked, keeping the server order', async () => {
-    const user = await openDialog();
+    const { api, dialog } = await openDialog();
 
-    await user.click(await screen.findByLabelText('Time series'));
-    await user.click(screen.getByLabelText('Original files'));
-    await user.click(screen.getByRole('button', { name: 'Download' }));
+    await userEvent.click(dialog.getByLabelText('Time series'));
+    await userEvent.click(dialog.getByLabelText('Original files'));
+    await download();
 
     await waitFor(() =>
-      expect(state.getBlob).toHaveBeenCalledWith(
-        `/runs/${runId}/export`,
-        expect.objectContaining({
-          params: { include: 'metadata,assays,events,phases,audit' },
-        })
+      expect(api.lastRequest('get', EXPORT).query.get('include')).toBe(
+        'metadata,assays,events,phases,audit'
       )
     );
   });
 
-  it('hands the archive to the browser under the name the server chose', async () => {
-    const user = await openDialog();
-
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
-
-    await waitFor(() =>
-      expect(state.downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'run-a-1234abcd.zip')
-    );
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
   it('refuses to request an empty bundle, and says why', async () => {
-    const user = await openDialog();
-    // Scoped to the dialog: "Events" is also a tab on the page behind it.
-    const dialog = within(await screen.findByRole('dialog'));
+    const { api, dialog } = await openDialog();
 
     for (const checkbox of dialog.getAllByRole('checkbox')) {
-      await user.click(checkbox);
+      await userEvent.click(checkbox);
     }
 
     expect(dialog.getByRole('button', { name: 'Download' })).toBeDisabled();
     expect(dialog.getByText('Select at least one component to export.')).toBeInTheDocument();
-    expect(state.getBlob).not.toHaveBeenCalled();
+    expect(api.requestsTo('get', EXPORT)).toHaveLength(0);
   });
 
-  it('hides the audit component from a non-admin', async () => {
-    state.role = 'scientist';
-    const user = await openDialog();
+  it('withholds the audit trail from a non-admin and says so', async () => {
+    const { api, dialog } = await openDialog('scientist');
 
-    expect(await screen.findByLabelText('Time series')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Audit trail')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('Time series')).toBeInTheDocument();
+    expect(dialog.queryByLabelText('Audit trail')).not.toBeInTheDocument();
+    expect(
+      dialog.getByText('The audit trail travels only for a workspace admin.')
+    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Download' }));
+    await download();
     await waitFor(() =>
-      expect(state.getBlob).toHaveBeenCalledWith(
-        `/runs/${runId}/export`,
-        expect.objectContaining({
-          params: { include: 'metadata,timeseries,assays,events,phases,sources' },
-        })
+      expect(api.lastRequest('get', EXPORT).query.get('include')).toBe(
+        'metadata,timeseries,assays,events,phases,sources'
       )
     );
   });
 
   it('keeps every component ticked when the role resolves after mount', async () => {
-    // Rendered directly so the role can change under a mounted dialog.
-    const user = userEvent.setup();
-    const { rerender } = render(<ExportBundleDialog run={run()} workspaceRole={undefined} />, {
-      wrapper: signedIn(signedInAs),
+    const run = runDetailFixture();
+    const { rerender } = render(<ExportBundleDialog run={run} workspaceRole={undefined} />, {
+      wrapper: signedIn(),
     });
-    await user.click(screen.getByTestId('export-bundle-button'));
+    await userEvent.click(screen.getByTestId('export-bundle-button'));
     expect(screen.queryByLabelText('Audit trail')).not.toBeInTheDocument();
 
-    rerender(<ExportBundleDialog run={run()} workspaceRole="admin" />);
+    rerender(<ExportBundleDialog run={run} workspaceRole="admin" />);
 
     expect(await screen.findByLabelText('Audit trail')).toBeChecked();
   });
 
   it('starts from the default selection again when reopened', async () => {
-    const user = await openDialog();
-    const dialog = within(await screen.findByRole('dialog'));
-    await user.click(dialog.getByLabelText('Time series'));
-    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    const { dialog } = await openDialog();
+    await userEvent.click(dialog.getByLabelText('Time series'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
 
-    await user.click(await screen.findByTestId('export-bundle-button'));
+    await userEvent.click(await screen.findByTestId('export-bundle-button'));
 
     expect(within(await screen.findByRole('dialog')).getByLabelText('Time series')).toBeChecked();
   });
 
-  it('refuses to save a zero-byte archive as a file', async () => {
-    state.getBlob.mockResolvedValue({ blob: new Blob([]), filename: 'run-a.zip' });
-    const user = await openDialog();
-
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
-
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(state.downloadFile).not.toHaveBeenCalled();
-  });
-
-  it('explains a 403 rather than saving the error page', async () => {
-    state.getBlob.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
-    const user = await openDialog();
-
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Exporting this run needs access to its workspace.')
-    );
-    expect(state.downloadFile).not.toHaveBeenCalled();
-  });
-
-  it('tells a non-admin the audit trail is withheld', async () => {
-    state.role = 'scientist';
-    await openDialog();
-
-    expect(
-      within(await screen.findByRole('dialog')).getByText(
-        'The audit trail travels only for a workspace admin.'
-      )
-    ).toBeInTheDocument();
-  });
-
-  it.each([
-    ['Escape', async (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
-    [
-      'the close button',
-      async (user: ReturnType<typeof userEvent.setup>) =>
-        user.click(screen.getByRole('button', { name: 'Close' })),
-    ],
-    [
-      'Cancel',
-      async (user: ReturnType<typeof userEvent.setup>) =>
-        user.click(screen.getByRole('button', { name: 'Cancel' })),
-    ],
-  ])('cancels the download when dismissed with %s', async (_name, dismiss) => {
-    // The close button calls onOpenChange directly and bypasses the Radix handler props.
-    let signal: AbortSignal | undefined;
-    state.getBlob.mockImplementation((_endpoint: string, config: { signal?: AbortSignal }) => {
-      signal = config.signal;
-      return new Promise(() => {});
-    });
-    const user = await openDialog();
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
-    await screen.findByRole('status');
-
-    await dismiss(user);
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(signal?.aborted).toBe(true);
-    expect(state.downloadFile).not.toHaveBeenCalled();
-    expect(toast.error).not.toHaveBeenCalled();
-  });
-
   it.each([
     [
-      new APIError(500, 'Server Error', { detail: '<html>gateway</html>' }),
+      'an empty archive',
+      () => zip(''),
+      'The export came back empty. Try again, or select fewer components.',
+    ],
+    [
+      'a 403',
+      () => refusal(403, { code: 'x' }),
+      'Exporting this run needs access to its workspace.',
+    ],
+    [
+      'a gateway failure',
+      () => new Response('<html>gateway</html>', { status: 500 }),
       'The server could not build the bundle. Try again shortly.',
     ],
     [
-      new NetworkError('Network request failed'),
+      'a lost connection',
+      () => Promise.reject(new TypeError('Failed to fetch')),
       'Could not reach the server. Check your connection and try again.',
     ],
-    [
-      new TimeoutError('Request timed out after 120000ms', 120_000),
-      'The bundle took too long to build. Try exporting fewer components.',
-    ],
-  ])('turns %s into an actionable sentence', async (error, expected) => {
-    state.getBlob.mockRejectedValue(error);
-    const user = await openDialog();
+  ])('explains %s and saves no file', async (_case, reply, shown) => {
+    const { api } = await openDialog();
+    api.on('get', EXPORT, reply);
 
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
+    await download();
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(shown));
+    expect(saved).not.toHaveBeenCalled();
   });
 
-  it('says the bundle is building while it streams', async () => {
-    let release: (value: { blob: Blob; filename: string | null }) => void = () => {};
-    state.getBlob.mockReturnValue(
-      new Promise((resolve) => {
-        release = resolve;
-      })
-    );
-    const user = await openDialog();
+  it.each([
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+    // The close button calls onOpenChange directly and bypasses the Radix handler props.
+    ['the close button', () => userEvent.click(screen.getByRole('button', { name: 'Close' }))],
+    ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+  ])('cancels the download when dismissed with %s', async (_name, dismiss) => {
+    const { api } = await openDialog();
+    api.on('get', EXPORT, () => new Promise(() => {}));
+    await download();
+    await screen.findByRole('status');
 
-    await user.click(await screen.findByRole('button', { name: 'Download' }));
+    await dismiss();
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Building the bundle');
-    expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.lastRequest('get', EXPORT).signal?.aborted).toBe(true);
+    expect(saved).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 
-    release({ blob: new Blob(['PK']), filename: 'run-a.zip' });
-    await waitFor(() => expect(state.downloadFile).toHaveBeenCalled());
+  it('says the bundle is building, and gives a large run two minutes', async () => {
+    const { api } = await openDialog();
+    const reply = deferredReply<never>();
+    api.on('get', EXPORT, reply.promise);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByRole('button', { name: 'Download' }));
+      expect(screen.getByRole('status')).toHaveTextContent('Building the bundle');
+      expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
+
+      await vi.advanceTimersByTimeAsync(110_000);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      expect(toast.error).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(toast.error).toHaveBeenCalledWith(
+        'The bundle took too long to build. Try exporting fewer components.'
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
