@@ -28,6 +28,7 @@ from .workspace_bundle_models import (
     WorkspaceMeta,
     bundle_json_schemas,
 )
+from .workspace_bundle_outputs import verify_output_members
 
 _STREAM_CHUNK_BYTES = 64 * 1024
 
@@ -232,6 +233,8 @@ def _verify_bundle_contents(
         if not name.startswith("experiments/"):
             continue
         parts = name.split("/")
+        if len(parts) == 3 and parts[2] == "effects_captures.json":
+            continue
         if len(parts) != 3 or parts[2] != "experiment.json":
             errors.append(f"unexpected experiment member path: {name}")
             continue
@@ -350,6 +353,14 @@ def _verify_bundle_contents(
     for omitted in manifest.omitted_sources:
         if str(omitted.run_id) not in runs_members:
             errors.append(f"omitted source references unknown run_id {omitted.run_id}")
+
+    verify_output_members(
+        manifest,
+        member_names,
+        experiment_ids,
+        read_member=lambda member: _read_bounded_bytes(archive, member, max_bytes=max_bytes),
+        errors=errors,
+    )
 
 
 def verify_workspace_bundle(
