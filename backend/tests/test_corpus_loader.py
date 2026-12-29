@@ -65,7 +65,11 @@ from app.models.domain import (
 from app.services import retained_storage
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.retained_input_files import install_retained_chunk
-from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
+from app.services.retained_storage import (
+    RetainedStorageError,
+    assert_retained_paths_unpinned,
+    retained_file_exclusion,
+)
 from app.services.upload_storage import resolve_upload_path
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace, _source_kinds
 from tests.database_synchronization import wait_for_advisory_lock_waiter
@@ -768,36 +772,6 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
     assert changed_csv.paths == (directory / csv_path.name,)
 
 
-def test_orphan_sweep_deletes_only_unheld_unpinned_directories(tmp_path, monkeypatch):
-    monkeypatch.setattr(retained_storage, "LOCK_WAIT_SECONDS", 0.015)
-    base_dir, entry = _generated_entry(tmp_path)
-    storage_root = tmp_path / "retained"
-    workspace_id = uuid4()
-    _, held = _retained_copy(base_dir, entry, storage_root, workspace_id)
-    _, pinned = _retained_copy(base_dir, entry, storage_root, workspace_id)
-    _, orphan = _retained_copy(base_dir, entry, storage_root, workspace_id)
-    db = MagicMock()
-    db.get.return_value = None
-    db.scalar.return_value = None
-
-    def refuse_pinned(db, *, storage_root, paths):
-        with pytest.raises(RetainedStorageError, match="busy"):
-            with retained_file_exclusion(storage_root, paths):
-                pytest.fail("pin check must run under the sweep's own exclusion")
-        if paths == (pinned,):
-            raise RetainedStorageError("retained_evidence_pinned")
-
-    monkeypatch.setattr(
-        "app.db.corpus.retained_sources.assert_retained_paths_unpinned", refuse_pinned
-    )
-    with retained_file_exclusion(storage_root, (held,)):
-        remove_orphaned_retained_sources(db, workspace_id, storage_root=storage_root, warnings=[])
-
-    assert held.exists()
-    assert pinned.exists()
-    assert not orphan.exists()
-
-
 def _configure_capacity(db, storage_root, *, minimum_free_bytes):
     storage_root.mkdir(parents=True, exist_ok=True)
     capacity = RetainedStorageCapacity(
@@ -814,7 +788,7 @@ def _configure_capacity(db, storage_root, *, minimum_free_bytes):
     return capacity
 
 
-def _pin_original_source(db, *, workspace, source, uploaded, storage_root):
+def _pin_original_source(db, *, workspace, source, uploaded, storage_root, storage_key=None):
     """Publish a minimal complete retained graph that pins this source's original upload."""
     capacity = db.get_one(RetainedStorageCapacity, 1)
     reservation = ScientificStorageReservation(
@@ -887,7 +861,7 @@ def _pin_original_source(db, *, workspace, source, uploaded, storage_root):
             data_source_id=source.id,
             uploaded_file_id=uploaded.id,
             original_storage_key=uploaded.file_path,
-            storage_key=uploaded.file_path,
+            storage_key=storage_key or uploaded.file_path,
             role="original_upload",
             sha256=source.checksum,
             byte_length=resolve_upload_path(uploaded.file_path, storage_root=storage_root)
@@ -1209,6 +1183,64 @@ def test_a_directory_already_at_the_new_source_path_is_left_untouched(
         assert db.query(ScientificStorageReservation).count() == 0
     finally:
         db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_orphan_sweep_deletes_only_unheld_unpinned_directories(
+    requires_postgres, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(retained_storage, "LOCK_WAIT_SECONDS", 0.015)
+    base_dir, entry = _generated_entry(tmp_path)
+    storage_root = tmp_path / "retained"
+    session_factory, engine = _session_factory()
+    try:
+        with session_factory() as db:
+            workspace = _seed_workspace(db, "orphan-sweep")
+            _configure_capacity(db, storage_root, minimum_free_bytes=0)
+            loaded = load_corpus(
+                db,
+                _one_entry_manifest(tmp_path / "load"),
+                workspace=workspace,
+                actor="acceptance-test",
+                storage_root=storage_root,
+            )
+            assert loaded.created == 1
+            source = db.query(DataSource).filter_by(source_kind="timeseries").one()
+            uploaded = db.get_one(UploadedFile, source.uploaded_file_id)
+            held, pinned, orphan = (
+                _retained_copy(base_dir, entry, storage_root, workspace.id)[1] for _ in range(3)
+            )
+            _pin_original_source(
+                db,
+                workspace=workspace,
+                source=source,
+                uploaded=uploaded,
+                storage_root=storage_root,
+                storage_key=f"{pinned.name}/{entry['csv_path']}",
+            )
+
+            def check_pins_under_exclusion(db, *, storage_root, paths):
+                with pytest.raises(RetainedStorageError, match="busy"):
+                    with retained_file_exclusion(storage_root, paths):
+                        pytest.fail("pin check must run under the sweep's own exclusion")
+                assert_retained_paths_unpinned(db, storage_root=storage_root, paths=paths)
+
+            monkeypatch.setattr(
+                "app.db.corpus.retained_sources.assert_retained_paths_unpinned",
+                check_pins_under_exclusion,
+            )
+            with retained_file_exclusion(storage_root, (held,)):
+                remove_orphaned_retained_sources(
+                    db, workspace.id, storage_root=storage_root, warnings=[]
+                )
+
+            assert (storage_root / str(source.id)).exists()
+            assert held.exists()
+            assert pinned.exists()
+            assert not orphan.exists()
+    finally:
         engine.dispose()
 
 

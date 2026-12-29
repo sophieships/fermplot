@@ -1,21 +1,22 @@
 import { act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactElement, useLayoutEffect } from 'react';
-import { afterEach, beforeEach, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { onTestFinished, vi } from 'vitest';
+import { type ApiFetchStub, stubApiFetch } from '@/__tests__/fetch-stub';
 import {
   comparisonRequestFixture,
   emptyRunFacets,
   runDetailFixture,
   runListItemFixture,
 } from '@/__tests__/fixtures/run';
-import type { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import type { TestUser } from '@/__tests__/test-auth';
 import type {
   RunComparisonResponse,
   RunComparisonSeries,
   RunListItem,
-  runsAPI,
 } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
@@ -24,6 +25,8 @@ import {
 import { cohortXDomain } from '../lib/compare-cohort';
 import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 
+export const COMPARE = '/api/runs/compare';
+type CompareRequest = components['schemas']['RunComparisonRequest-Input'];
 export const RUN_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 export const RUN_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
@@ -122,7 +125,8 @@ const grid: TreatmentGrid = {
   times: [0, 12],
 };
 
-export function mockTreatments(
+/** A cohort of `sizes` treatments, the answer to each compare request for it, and its URL. */
+export function treatmentCohort(
   sizes: readonly number[],
   { withAssay = false, withReference = false } = {}
 ) {
@@ -195,18 +199,25 @@ export function mockTreatments(
       })
     ),
   };
-  mockCompareRuns.runsAPI.compare.mockImplementation(async (request) => {
+  const respond = (request: CompareRequest): RunComparisonResponse => {
     if (request.group_by !== 'treatment') return { ...raw, metrics };
     return request.include_members ? grouped : { ...grouped, series: [], assay_series: [] };
-  });
+  };
   return {
     grouped,
+    respond,
     search: `runs=${ids.join(',')}&align=elapsed&group=treatment&metrics=${metrics.map(({ variable_name }) => variable_name).join(',')}`,
   };
 }
 
+export function serveTreatments(api: ApiFetchStub, ...cohort: Parameters<typeof treatmentCohort>) {
+  const { respond, ...served } = treatmentCohort(...cohort);
+  serveCompare(api, respond);
+  return served;
+}
+
 export function treatmentZoomProps(showMembers: boolean) {
-  const { grouped: comparison } = mockTreatments([3]);
+  const { grouped: comparison } = treatmentCohort([3]);
   comparison.treatment_grids![0].times = [0, 23.7];
   comparison.series = comparison.runs.map(({ id }) =>
     series(id, { descriptor: { ...series(id).descriptor, metric_id: RUN_A, unit_id: null } })
@@ -235,30 +246,34 @@ export function treatmentZoomProps(showMembers: boolean) {
   };
 }
 
-export async function renderView(ui: ReactElement, search = `runs=${RUN_A},${RUN_B}`) {
+export async function renderView(
+  ui: ReactElement,
+  search = `runs=${RUN_A},${RUN_B}`,
+  role?: TestUser['role']
+) {
   const { renderWithProviders } = await import('@/__tests__/test-utils');
   return renderWithProviders(ui, {
     url: search ? `/analytics/compare?${search}` : '/analytics/compare',
-    auth: () => session,
+    auth: { role },
   });
 }
 
-export const mockCompareRuns = {
-  runsAPI: {
-    get: vi.fn<typeof runsAPI.get>(),
-    list: vi.fn<typeof runsAPI.list>(),
-    compare: vi.fn<typeof runsAPI.compare>(),
-    facets: vi.fn<typeof runsAPI.facets>(),
-    getEvents: vi.fn<typeof runsAPI.getEvents>(),
-    eventKinds: vi.fn<typeof runsAPI.eventKinds>(),
-  },
-} satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>;
+type CompareReply = RunComparisonResponse | Response | Promise<RunComparisonResponse>;
 
-export const mockCompareMetrics = {
-  metricsAPI: { list: vi.fn<typeof metricsAPI.list>() },
-} satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>;
+export function serveCompare(
+  api: ApiFetchStub,
+  respond: (request: CompareRequest) => CompareReply
+) {
+  api.on('post', COMPARE, ({ body }) => respond(body as CompareRequest));
+}
 
-export const session = { role: undefined as string | undefined };
+/** The body of each compare request sent, in order. */
+export const compared = (api: ApiFetchStub) =>
+  api.requestsTo('post', COMPARE).map(({ body }) => body as CompareRequest);
+
+/** The requests for the drawn series; the others only list the cohort's metrics. */
+export const plottedRequests = (api: ApiFetchStub) =>
+  compared(api).filter((body) => body.max_points_per_series !== 10);
 
 // happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
 // into a live chart through its instance, are what gets asserted.
@@ -300,54 +315,55 @@ export async function followUrl({ router }: Awaited<ReturnType<typeof renderView
   return new URLSearchParams(router.state.location.searchStr);
 }
 
-export function setupCompareView() {
-  afterEach(() => {
-    vi.useRealTimers();
+/** Two runs with one shared metric, and what the page around the comparison reads. */
+export function stubCompareApi(): ApiFetchStub {
+  onTestFinished(() => void vi.useRealTimers());
+  charted.options = [];
+  charted.patches = [];
+  const api = stubApiFetch();
+  api.on('get', '/api/capabilities', sessionCapabilities({ workspaceId: 'w' }));
+  api.on('get', '/api/runs/{run_id}', ({ pathParams }) =>
+    runDetailFixture({
+      id: pathParams.run_id,
+      data_revision: '0',
+      catalog_fingerprint: 'a'.repeat(64),
+    })
+  );
+  api.on('get', '/api/runs', ({ query }) => {
+    const asked = query.getAll('ids');
+    const ids = asked.length > 0 ? asked : [RUN_A, RUN_B];
+    return {
+      runs: ids.map((id) => ({ ...runSummary(id, `run_${id[0]}`), data_revision: '0' })),
+      total: ids.length,
+      limit: 50,
+      offset: 0,
+    };
   });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    session.role = undefined;
-    mockCompareRuns.runsAPI.get.mockImplementation(async (runId) =>
-      runDetailFixture({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) })
-    );
-    window.localStorage.clear();
-    mockCompareRuns.runsAPI.list.mockImplementation(async (params) => {
-      const ids = params?.ids ?? [RUN_A, RUN_B];
-      return {
-        runs: ids.map((id) => ({ ...runSummary(id, `run_${id[0]}`), data_revision: '0' })),
-        total: ids.length,
-        limit: 50,
-        offset: 0,
-      };
-    });
-    mockCompareRuns.runsAPI.facets.mockResolvedValue({
-      total: 2,
-      facets: {
-        ...emptyRunFacets,
-        program: { buckets: [{ value: 'FP-MAB-411', count: 2 }], missing_count: 0 },
-        site: { buckets: [{ value: 'Singapore MSAT', count: 2 }], missing_count: 0 },
-      },
-    });
-    mockCompareRuns.runsAPI.getEvents.mockResolvedValue({ run_id: RUN_A, events: [], total: 0 });
-    mockCompareRuns.runsAPI.eventKinds.mockResolvedValue(
-      Object.entries({
-        inoculation: 'Inoculation',
-        induction: 'Induction or production start',
-        temperature_shift: 'Temperature shift',
-        feed: 'Feed',
-      }).map(([code, label], position) => ({
-        code,
-        label,
-        position,
-        aliases: [],
-        retired_at: null,
-      }))
-    );
-    mockCompareMetrics.metricsAPI.list.mockResolvedValue({
-      metrics: [{ code: 'product_concentration', measurement_category: 'process_variable' }],
-      total: 1,
-    } as never);
-    mockCompareRuns.runsAPI.compare.mockResolvedValue(comparison([series(RUN_A), series(RUN_B)]));
+  api.on('get', '/api/runs/facets', {
+    total: 2,
+    facets: {
+      ...emptyRunFacets,
+      program: { buckets: [{ value: 'FP-MAB-411', count: 2 }], missing_count: 0 },
+      site: { buckets: [{ value: 'Singapore MSAT', count: 2 }], missing_count: 0 },
+    },
   });
+  api.on(
+    'get',
+    '/api/event-kinds',
+    Object.entries({
+      inoculation: 'Inoculation',
+      induction: 'Induction or production start',
+      temperature_shift: 'Temperature shift',
+      feed: 'Feed',
+    }).map(([code, label], position) => ({
+      code,
+      label,
+      position,
+      aliases: [],
+      retired_at: null,
+    }))
+  );
+  api.on('get', '/api/experiments', { experiments: [], total: 0, limit: 200, offset: 0 });
+  api.on('post', COMPARE, comparison([series(RUN_A), series(RUN_B)]));
+  return api;
 }

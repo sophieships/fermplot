@@ -1,136 +1,133 @@
 """The bulk-insert helper: one binary COPY per column pattern, never a statement per row."""
 
-from datetime import datetime, timezone
-from unittest.mock import MagicMock
-from uuid import UUID, uuid4
+from datetime import UTC, datetime
+from uuid import uuid4
 
-from psycopg.types.json import Jsonb
+import pytest
+from sqlalchemy import create_engine, func, select, text
+from sqlalchemy.orm import Session
 
 from app.db.bulk import insert_models_in_batches
-from app.models.domain import MeasurementChannel
+from app.db.database import SessionLocal
+from app.models.domain import MeasurementChannel, MeasurementType, Workspace
+from tests.upload_fixtures import ingested_channel_source, measurement_channel
+
+pytestmark = pytest.mark.core
 
 
-def _channel_row(index: int, **overrides):
-    fields = {
-        "id": uuid4(),
-        "workspace_id": uuid4(),
-        "run_id": uuid4(),
-        "data_source_id": uuid4(),
-        "ingestion_job_id": uuid4(),
-        "acquisition_id": uuid4(),
-        "acquisition_source_segment_id": uuid4(),
-        "chunk_no": index,
-        "column_name": "OD 600",
-        "measurement_type_id": uuid4(),
-        "unit_resolution": "absent",
-        "time_hours": [0.0],
-        "value": [1.0],
-        "row_index": [index],
-        "point_count": 1,
-        "first_time_hours": 0.0,
-        "last_time_hours": 0.0,
-    }
-    fields.update(overrides)
-    return MeasurementChannel(**fields)
+@pytest.fixture
+def channels(guarded_database):
+    """Yield a session, a channel row builder and a reader of the insert statements so far."""
+    owner = create_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
+        connection.execute(
+            text("""
+            CREATE TABLE channel_inserts (id serial, statement text, row_count bigint);
+            CREATE FUNCTION record_channel_insert() RETURNS trigger
+            LANGUAGE plpgsql SECURITY DEFINER AS $$
+            BEGIN
+              INSERT INTO public.channel_inserts (statement, row_count)
+              SELECT current_query(), count(*) FROM added;
+              RETURN NULL;
+            END $$;
+            CREATE TRIGGER record_channel_insert AFTER INSERT ON measurement_channels
+            REFERENCING NEW TABLE AS added
+            FOR EACH STATEMENT EXECUTE FUNCTION record_channel_insert();
+            """)
+        )
+    try:
+        with SessionLocal() as db:
+            workspace = Workspace(id=uuid4(), slug=str(uuid4()), name="Bulk insert")
+            metric = MeasurementType(id=uuid4(), code=f"bulk-{uuid4().hex}", name="Bulk metric")
+            db.add_all([workspace, metric])
+            db.flush()
+            lineage = ingested_channel_source(db, workspace.id)
 
+            def row(index: int, **changes) -> MeasurementChannel:
+                return measurement_channel(
+                    lineage, metric.id, **{"id": uuid4(), "chunk_no": index, **changes}
+                )
 
-def _session_with_copy_capture():
-    """A fake session whose DBAPI cursor records every COPY statement, type list, and row."""
-    db = MagicMock()
-    copies: list[tuple[str, list[str], list[tuple]]] = []
+            def inserts() -> list[tuple[str, int]]:
+                db.commit()
+                with owner.connect() as connection:
+                    recorded = connection.execute(
+                        text("SELECT statement, row_count FROM channel_inserts ORDER BY id")
+                    )
+                    return [(statement, count) for statement, count in recorded]
 
-    def copy(statement):
-        types: list[str] = []
-        rows: list[tuple] = []
-        copies.append((statement.as_string(), types, rows))
-        handle = MagicMock()
-        handle.__enter__.return_value.set_types.side_effect = types.extend
-        handle.__enter__.return_value.write_row.side_effect = rows.append
-        return handle
-
-    cursor = MagicMock()
-    cursor.__enter__.return_value.copy.side_effect = copy
-    db.connection.return_value.connection.dbapi_connection.cursor.return_value = cursor
-    return db, copies
-
-
-def test_many_rows_are_one_copy_not_one_statement_each():
-    db, copies = _session_with_copy_capture()
-
-    insert_models_in_batches(db, [_channel_row(index) for index in range(2_001)])
-
-    assert len(copies) == 1
-    statement, types, rows = copies[0]
-    assert statement.startswith('COPY "measurement_channels" (') and statement.endswith(
-        "FROM STDIN (FORMAT BINARY)"
-    )
-    names = statement.split("(", 1)[1].split(")", 1)[0].replace('"', "").split(", ")
-    type_by_name = dict(zip(names, types, strict=True))
-    assert type_by_name["time_hours"] == "float8[]"
-    assert type_by_name["value"] == "float8[]"
-    assert type_by_name["row_index"] == "int4[]"
-    assert len(rows) == 2_001
-    db.execute.assert_not_called()
-
-
-def test_rows_with_different_null_patterns_go_in_separate_copies():
-    """One COPY has one column list, so rows omitting different columns cannot share it."""
-    db, copies = _session_with_copy_capture()
-
-    insert_models_in_batches(db, [_channel_row(0, min_value=1.5), _channel_row(1), _channel_row(2)])
-
-    assert len(copies) == 2
-    with_value, without_value = copies
-    assert '"min_value"' in with_value[0] and '"min_value"' not in without_value[0]
-    assert [len(rows) for _, _, rows in copies] == [1, 2]
-
-
-def test_jsonb_values_are_wrapped_for_copy():
-    db, copies = _session_with_copy_capture()
-
-    insert_models_in_batches(db, [_channel_row(0, unit_evidence={"unit_origin": "header"})])
-
-    ((statement, _, rows),) = copies
-    names = statement.split("(", 1)[1].split(")", 1)[0].replace('"', "").split(", ")
-    value = rows[0][names.index("unit_evidence")]
-    assert isinstance(value, Jsonb)
-    assert value.obj == {"unit_origin": "header"}
-
-
-def test_binary_copy_adapts_string_uuids_and_naive_timestamps():
-    db, copies = _session_with_copy_capture()
-    workspace_id = uuid4()
-    naive_stamp = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc).replace(tzinfo=None)
-
-    insert_models_in_batches(
-        db,
-        [
-            _channel_row(
-                0,
-                workspace_id=str(workspace_id),
-                ts_utc=[naive_stamp],
-                quality=[1],
-                value_condition=[1],
+            yield db, row, inserts
+    finally:
+        with owner.begin() as connection:
+            connection.execute(
+                text(
+                    "DROP TRIGGER record_channel_insert ON measurement_channels; "
+                    "DROP FUNCTION record_channel_insert(); DROP TABLE channel_inserts"
+                )
             )
-        ],
-    )
+        owner.dispose()
 
-    ((statement, types, rows),) = copies
-    names = statement.split("(", 1)[1].split(")", 1)[0].replace('"', "").split(", ")
-    type_by_name = dict(zip(names, types, strict=True))
-    assert type_by_name["workspace_id"] == "uuid"
-    assert type_by_name["ts_utc"] == "timestamptz[]"
-    assert type_by_name["quality"] == "int2[]"
-    assert type_by_name["value_condition"] == "int2[]"
-    assert rows[0][names.index("workspace_id")] == workspace_id
-    assert isinstance(rows[0][names.index("workspace_id")], UUID)
-    assert rows[0][names.index("ts_utc")] == [datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)]
+
+@pytest.mark.integration
+def test_many_rows_are_one_binary_copy_not_one_statement_each(channels):
+    db, row, inserts = channels
+
+    insert_models_in_batches(db, [row(index) for index in range(2_001)])
+
+    ((statement, count),) = inserts()
+    assert statement.startswith("COPY ") and "FORMAT BINARY" in statement
+    assert count == 2_001
+    assert db.scalar(select(func.count()).select_from(MeasurementChannel)) == 2_001
+
+
+@pytest.mark.integration
+def test_rows_with_different_null_patterns_go_in_separate_copies(channels):
+    """One COPY has one column list, so rows omitting different columns cannot share it."""
+    db, row, inserts = channels
+    # A JSON null would be a value here, so the omitted column must stay SQL NULL.
+    flagged = row(0, flag_detail={"1": [{"rule": "spike", "severity": "warning"}]})
+
+    insert_models_in_batches(db, [flagged, row(1), row(2)])
+
+    with_detail, without_detail = inserts()
+    assert '"flag_detail"' in with_detail[0] and '"flag_detail"' not in without_detail[0]
+    assert (with_detail[1], without_detail[1]) == (1, 2)
+    stored = db.execute(
+        select(MeasurementChannel.flag_detail, MeasurementChannel.flag_detail.is_(None)).order_by(
+            MeasurementChannel.chunk_no
+        )
+    ).all()
+    assert [tuple(item) for item in stored] == [
+        ({"1": [{"rule": "spike", "severity": "warning"}]}, False),
+        (None, True),
+        (None, True),
+    ]
+
+
+@pytest.mark.integration
+def test_binary_copy_adapts_string_uuids_and_naive_timestamps(channels):
+    db, row, _ = channels
+    channel = row(
+        0,
+        ts_utc=[
+            datetime(2026, 1, 1, hour, tzinfo=UTC).replace(tzinfo=None) for hour in (12, 13, 14)
+        ],
+        quality=[1, 0, 2],
+        value_condition=[1, 0, 0],
+    )
+    channel_id, workspace_id = channel.id, channel.workspace_id
+    channel.workspace_id = str(workspace_id)
+    db.execute(text("SET LOCAL TIME ZONE 'America/Chicago'"))
+
+    insert_models_in_batches(db, [channel])
+    db.commit()
+
+    stored = db.get_one(MeasurementChannel, channel_id)
+    assert stored.workspace_id == workspace_id
+    assert stored.ts_utc == [datetime(2026, 1, 1, hour, tzinfo=UTC) for hour in (12, 13, 14)]
+    assert (stored.quality, stored.value_condition) == ([1, 0, 2], [1, 0, 0])
+    assert stored.row_index == [0, 1, 2]
 
 
 def test_nothing_to_insert_touches_no_connection():
-    db = MagicMock()
-
-    insert_models_in_batches(db, [])
-
-    db.connection.assert_not_called()
-    db.execute.assert_not_called()
+    insert_models_in_batches(Session(), [])

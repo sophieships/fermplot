@@ -4,6 +4,7 @@ from dataclasses import replace
 from functools import partial
 from threading import Event
 from time import monotonic
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -18,9 +19,13 @@ from app.models.domain import (
     ScientificPreparationAdmission,
 )
 from app.services.response_preview import cancel_preview
-from app.workers import job_backends, job_queue
+from app.workers import attempt_updates, job_backends, job_queue
 from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
-from app.workers.attempt_updates import control_engine
+from app.workers.attempt_updates import (
+    control_engine,
+    name_backend,
+    stop_registered_backend,
+)
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import JobRefused
@@ -475,3 +480,25 @@ def test_a_statement_started_after_the_cancel_ends_with_its_backend_after_the_gr
     assert ended == ["57P01"]
     assert len(seen) == 1
     _assert_cancelled(engine)
+
+
+@pytest.mark.core
+def test_only_a_confirmed_exit_counts_as_an_absent_backend(guarded_database, monkeypatch):
+    """A delivered cancel, or a termination still pending at its limit, is not absence."""
+    engine = control_engine(guarded_database.database_url, "backend-control")
+    with engine.connect() as first, engine.connect() as second, Session(engine) as db:
+        backend = SimpleNamespace(**name_backend(first, "attempt"))
+        identity = _identity(backend)
+        assert stop_registered_backend(db, backend, terminate=False) is False
+        assert backend_alive(engine, **identity)
+        with monkeypatch.context() as impatient:
+            impatient.setattr(attempt_updates, "TERMINATE_WAIT_SECONDS", 0.001)
+            assert stop_registered_backend(db, backend, terminate=True) is False
+        wait_until(lambda: not backend_alive(engine, **identity))
+        assert stop_registered_backend(db, backend, terminate=False) is True
+        _assert_disconnected(first)
+
+        terminated = SimpleNamespace(**name_backend(second, "attempt"))
+        assert stop_registered_backend(db, terminated, terminate=True) is True
+        assert not backend_alive(engine, **_identity(terminated))
+        _assert_disconnected(second)
