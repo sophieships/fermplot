@@ -1,69 +1,43 @@
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { shortcutMocks } from '@/__tests__/keyboard-shortcuts-mock';
-import { renderAt } from '@/__tests__/memory-router';
-import { SidebarProvider } from '@/components/ui/sidebar';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { openModalId, renderInChrome } from '@/__tests__/app-chrome';
+import { type ApiFetchStub, deferredReply, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
+import type { TestUser } from '@/__tests__/test-auth';
+import type { SessionCapabilities } from '@/lib/api/endpoints/capabilities';
 import { AppSidebar } from '../app-sidebar';
 
-const authMocks = vi.hoisted(() => ({ platformRoles: [] as string[] }));
-const capabilityMocks = vi.hoisted(() => ({
-  artifacts: false,
-  reports: false,
-  loading: false,
-  error: null as Error | null,
-}));
-const accessRequestMocks = vi.hoisted(() => ({
-  pendingCount: null as number | null,
-  usePendingAccessRequestCount: vi.fn(),
-}));
+const workspaceId = 'ffffffff-1111-4222-8333-444444444444';
+const user = { workspaceId };
+const platformAdmin = { workspaceId, principal: { platform_roles: ['admin'] } };
 
-vi.mock(
-  '@/components/keyboard-shortcuts-provider',
-  () => import('@/__tests__/keyboard-shortcuts-mock')
-);
+let api: ApiFetchStub;
 
-vi.mock('@/hooks/use-pending-access-request-count', () => ({
-  usePendingAccessRequestCount: (options: { enabled: boolean }) => {
-    accessRequestMocks.usePendingAccessRequestCount(options);
-    return accessRequestMocks.pendingCount;
-  },
-}));
-
-vi.mock('@/components/nav-user', () => ({ NavUser: () => null }));
-vi.mock('@/components/modals/settings-modal', () => ({ SettingsModal: () => null }));
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    enabled: (capability: string) =>
-      capability === 'artifacts'
-        ? capabilityMocks.artifacts
-        : capability === 'reports' && capabilityMocks.reports,
-    isLoading: capabilityMocks.loading,
-    error: capabilityMocks.error,
-  }),
-}));
-
-function renderSidebar(url = '/') {
-  return renderAt(
-    url,
-    <SidebarProvider>
-      <AppSidebar />
-    </SidebarProvider>,
-    { auth: () => ({ principal: { platform_roles: authMocks.platformRoles } }) }
-  );
+function capabilities(enabled: { artifacts?: boolean; reports?: boolean } = {}) {
+  return sessionCapabilities({
+    workspaceId,
+    capabilities: {
+      artifacts: { enabled: enabled.artifacts ?? false, operations: [] },
+      reports: { enabled: enabled.reports ?? false, operations: [] },
+    },
+  });
 }
 
-describe('AppSidebar information architecture', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    authMocks.platformRoles = [];
-    accessRequestMocks.pendingCount = null;
-    capabilityMocks.artifacts = false;
-    capabilityMocks.reports = false;
-    capabilityMocks.loading = false;
-    capabilityMocks.error = null;
-  });
+/** Renders the sidebar and waits until the capability answer has reached it. */
+async function renderSidebar({ url = '/', auth = user }: { url?: string; auth?: TestUser } = {}) {
+  const view = await renderInChrome(<AppSidebar />, { url, auth });
+  await waitFor(() => expect(view.queryClient.isFetching()).toBe(0));
+  return view;
+}
 
+beforeEach(() => {
+  api = stubApiFetch();
+  api.on('get', '/api/capabilities', capabilities());
+  api.on('get', '/api/access-requests', { requests: [], total: 0 });
+});
+
+describe('AppSidebar information architecture', () => {
   it('lists the saved-evidence surfaces only while the artifacts capability is on', async () => {
     const { unmount } = await renderSidebar();
     for (const name of ['Artifacts', 'Boards']) {
@@ -71,7 +45,7 @@ describe('AppSidebar information architecture', () => {
     }
     unmount();
 
-    capabilityMocks.artifacts = true;
+    api.on('get', '/api/capabilities', capabilities({ artifacts: true }));
     await renderSidebar();
     expect(screen.getByRole('link', { name: 'Artifacts' })).toHaveAttribute('href', '/artifacts');
     expect(screen.getByRole('link', { name: 'Boards' })).toHaveAttribute('href', '/boards');
@@ -103,8 +77,7 @@ describe('AppSidebar information architecture', () => {
     expect(screen.queryByText('Admin')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Access requests' })).not.toBeInTheDocument();
 
-    authMocks.platformRoles = ['admin'];
-    await renderSidebar();
+    await renderSidebar({ auth: platformAdmin });
     expect(screen.getByText('Admin')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Access requests' })).toHaveAttribute(
       'href',
@@ -114,26 +87,22 @@ describe('AppSidebar information architecture', () => {
 
   it('asks for the pending count only on behalf of platform admins', async () => {
     await renderSidebar();
-    expect(accessRequestMocks.usePendingAccessRequestCount).toHaveBeenCalledWith({
-      enabled: false,
-    });
+    expect(api.requestsTo('get', '/api/access-requests')).toHaveLength(0);
 
-    authMocks.platformRoles = ['admin'];
-    await renderSidebar();
-    expect(accessRequestMocks.usePendingAccessRequestCount).toHaveBeenLastCalledWith({
-      enabled: true,
-    });
+    await renderSidebar({ auth: platformAdmin });
+    const request = api.lastRequest('get', '/api/access-requests');
+    expect(request.query.get('status')).toBe('pending');
+    expect(request.headers.has('X-Workspace-ID')).toBe(false);
   });
 
   it('shows the pending count beside Access requests, and nothing when it is unknown', async () => {
-    authMocks.platformRoles = ['admin'];
-    accessRequestMocks.pendingCount = 3;
-    const { unmount } = await renderSidebar();
+    api.on('get', '/api/access-requests', { requests: [], total: 3 });
+    const { unmount } = await renderSidebar({ auth: platformAdmin });
     expect(screen.getByRole('status', { name: '3 pending' })).toHaveTextContent('3');
     unmount();
 
-    accessRequestMocks.pendingCount = null;
-    await renderSidebar();
+    api.on('get', '/api/access-requests', refusal(503, 'Unavailable'));
+    await renderSidebar({ auth: platformAdmin });
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
@@ -142,7 +111,7 @@ describe('AppSidebar information architecture', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Get help' }));
 
-    expect(shortcutMocks.openModal).toHaveBeenCalledWith('help');
+    expect(openModalId()).toBe('help');
   });
 
   it('routes no secondary item to a link', async () => {
@@ -155,12 +124,6 @@ describe('AppSidebar information architecture', () => {
 });
 
 describe('AppSidebar active item', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    authMocks.platformRoles = ['admin'];
-    accessRequestMocks.pendingCount = null;
-  });
-
   function activeLinkNames(): string[] {
     return screen
       .getAllByRole('link')
@@ -182,43 +145,46 @@ describe('AppSidebar active item', () => {
     ['/upload', 'Upload'],
     ['/admin/access-requests', 'Access requests'],
   ])('marks exactly one item active on %s', async (pathname, expected) => {
-    await renderSidebar(pathname);
+    await renderSidebar({ url: pathname, auth: platformAdmin });
 
     expect(activeLinkNames()).toEqual([expected]);
   });
 
   it('marks nothing active on a route no nav item owns', async () => {
-    await renderSidebar('/settings/profile');
+    await renderSidebar({ url: '/settings/profile', auth: platformAdmin });
 
     expect(activeLinkNames()).toEqual([]);
   });
 });
 
 it('shows Reports only after successful enabled discovery', async () => {
-  capabilityMocks.reports = true;
-  const view = await renderSidebar();
-  expect(screen.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
-  capabilityMocks.loading = true;
-  view.rerender(
-    <SidebarProvider>
-      <AppSidebar />
-    </SidebarProvider>
-  );
-  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
-  capabilityMocks.loading = false;
-  capabilityMocks.error = new Error('Discovery failed');
-  view.rerender(
-    <SidebarProvider>
-      <AppSidebar />
-    </SidebarProvider>
-  );
-  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
-  capabilityMocks.error = null;
-  capabilityMocks.reports = false;
-  view.rerender(
-    <SidebarProvider>
-      <AppSidebar />
-    </SidebarProvider>
-  );
-  expect(screen.queryByRole('link', { name: 'Reports' })).toBeNull();
+  const reportsLink = () => screen.queryByRole('link', { name: 'Reports' });
+  const discovery = deferredReply<SessionCapabilities>();
+  api.on('get', '/api/capabilities', discovery.promise);
+  let auth: TestUser = user;
+  const view = await renderInChrome(<AppSidebar />, { auth: () => auth });
+  expect(reportsLink()).toBeNull();
+
+  discovery.resolve(capabilities({ reports: true }));
+  expect(await screen.findByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports');
+
+  auth = { ...user, isSwitching: true };
+  view.rerender(<AppSidebar />);
+  expect(reportsLink()).toBeNull();
+  auth = user;
+  view.rerender(<AppSidebar />);
+  expect(await screen.findByRole('link', { name: 'Reports' })).toBeInTheDocument();
+
+  const rediscover = () =>
+    act(() => view.queryClient.refetchQueries({ queryKey: ['session-capabilities'] }));
+  api.on('get', '/api/capabilities', refusal(500, 'Discovery failed'));
+  await rediscover();
+  await waitFor(() => expect(reportsLink()).toBeNull());
+
+  api.on('get', '/api/capabilities', capabilities({ reports: true }));
+  await rediscover();
+  expect(await screen.findByRole('link', { name: 'Reports' })).toBeInTheDocument();
+  api.on('get', '/api/capabilities', capabilities({ reports: false }));
+  await rediscover();
+  await waitFor(() => expect(reportsLink()).toBeNull());
 });

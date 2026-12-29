@@ -1,20 +1,23 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { deferredBody } from '@/__tests__/fetch-stub';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { apiClient } from '@/lib/api/client';
-import { authAPI, type Principal } from '@/lib/api/endpoints/auth';
-import { APIError } from '@/lib/api/errors';
+import type { Principal } from '@/lib/api/endpoints/auth';
 import {
   admin,
   adminId,
+  answerMe,
+  askedWorkspaces,
   cleanUpAuthHarness,
   company,
   companyId,
+  failure,
   flush,
-  pendingUntilAborted,
+  meRequests,
+  noAnswer,
   rememberWorkspace,
   renderProvider,
   resetAuthHarness,
@@ -22,23 +25,8 @@ import {
   sandboxId,
   scientist,
   text,
+  unreachable,
 } from './auth-provider-harness';
-
-vi.mock(
-  '@/lib/api/endpoints/auth',
-  () =>
-    ({
-      authAPI: {
-        me: vi.fn(),
-        logout: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
-);
-
-vi.mock('@/lib/dev-auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/dev-auth')>()),
-  devPersonaSelectionEnabled: () => true,
-}));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
@@ -52,63 +40,59 @@ describe('AuthProvider identity load', () => {
   describe('remembered workspace', () => {
     it('asks again without a workspace when the answer names another active workspace', async () => {
       rememberWorkspace(adminId, companyId);
-      vi.mocked(authAPI.me)
-        .mockResolvedValueOnce(admin({ active_workspace: sandbox }))
-        .mockResolvedValueOnce(admin({ active_workspace: null, context_required: true }));
+      answerMe(
+        admin({ active_workspace: sandbox }),
+        admin({ active_workspace: null, context_required: true })
+      );
 
       await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('none'));
-      expect(authAPI.me).toHaveBeenCalledTimes(2);
-      expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
+      expect(meRequests()).toHaveLength(2);
+      expect(askedWorkspaces()[1]).toBe(null);
       expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${adminId}`);
     });
 
     it('asks again when the active workspace is missing from the memberships', async () => {
       rememberWorkspace(adminId, companyId);
-      vi.mocked(authAPI.me)
-        .mockResolvedValueOnce(admin({ workspaces: [sandbox], active_workspace: company }))
-        .mockResolvedValueOnce(admin({ workspaces: [sandbox], active_workspace: sandbox }));
+      answerMe(
+        admin({ workspaces: [sandbox], active_workspace: company }),
+        admin({ workspaces: [sandbox], active_workspace: sandbox })
+      );
 
       await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
-      expect(authAPI.me).toHaveBeenCalledTimes(2);
+      expect(meRequests()).toHaveLength(2);
     });
 
     it('forgets a remembered workspace the server refuses with 422', async () => {
       rememberWorkspace(adminId, companyId);
-      vi.mocked(authAPI.me)
-        .mockRejectedValueOnce(new APIError(422, 'Unprocessable'))
-        .mockResolvedValueOnce(admin());
+      answerMe(failure(422, 'Unprocessable'), admin());
 
       await renderProvider();
 
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
-      expect(authAPI.me).toHaveBeenNthCalledWith(2, null, expect.any(Object));
+      expect(askedWorkspaces()[1]).toBe(null);
       expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${adminId}`);
     });
 
     it('reports a server failure while checking the remembered workspace', async () => {
       rememberWorkspace(adminId, companyId);
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      vi.mocked(authAPI.me)
-        .mockRejectedValueOnce(new APIError(503, 'Service unavailable'))
-        .mockResolvedValue(admin());
+      answerMe(failure(503, 'Service unavailable'), admin());
 
       await renderProvider();
 
       await waitFor(() => expect(text('error')).toBe('API Error: 503 Service unavailable'));
-      expect(authAPI.me).toHaveBeenCalledTimes(1);
+      expect(meRequests()).toHaveLength(1);
       expect(text('name')).toBe('anonymous');
     });
   });
 
   describe('first sign-in workspace', () => {
     it('leaves a single owned workspace unselected when there is no example workspace', async () => {
-      vi.mocked(authAPI.me).mockResolvedValue(
-        admin({ workspaces: [sandbox], active_workspace: null, context_required: true })
-      );
+      answerMe(admin({ workspaces: [sandbox], active_workspace: null, context_required: true }));
 
       await renderProvider();
 
@@ -118,7 +102,7 @@ describe('AuthProvider identity load', () => {
     });
 
     it('leaves a service principal without a selected workspace', async () => {
-      vi.mocked(authAPI.me).mockResolvedValue(
+      answerMe(
         admin({
           principal_type: 'service',
           workspaces: [company, sandbox],
@@ -136,7 +120,7 @@ describe('AuthProvider identity load', () => {
     });
 
     it('shows the workspace chooser for an unknown principal type', async () => {
-      vi.mocked(authAPI.me).mockResolvedValue(
+      answerMe(
         admin({
           principal_type: 'automation' as Principal['principal_type'],
           workspaces: [company, sandbox],
@@ -162,7 +146,7 @@ describe('AuthProvider identity load', () => {
   describe('identity load', () => {
     it('shows a non-401 API failure instead of redirecting to sign-in', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      vi.mocked(authAPI.me).mockRejectedValue(new APIError(503, 'Service unavailable'));
+      answerMe(failure(503, 'Service unavailable'));
 
       const { router } = await renderProvider({ url: '/runs' });
 
@@ -173,10 +157,10 @@ describe('AuthProvider identity load', () => {
 
     it('logs each failed load with its attempt number', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      vi.mocked(authAPI.me).mockRejectedValue(new Error('Identity unavailable'));
+      answerMe(unreachable);
       const user = userEvent.setup();
       await renderProvider();
-      await waitFor(() => expect(text('error')).toBe('Identity unavailable'));
+      await waitFor(() => expect(text('error')).toBe('Network request failed'));
       expect(consoleError).toHaveBeenLastCalledWith(
         expect.any(String),
         expect.objectContaining({ context: expect.objectContaining({ attempt: 1 }) })
@@ -184,7 +168,7 @@ describe('AuthProvider identity load', () => {
 
       await user.click(screen.getByRole('button', { name: 'Retry' }));
 
-      await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(meRequests()).toHaveLength(2));
       await waitFor(() =>
         expect(consoleError).toHaveBeenLastCalledWith(
           expect.any(String),
@@ -194,37 +178,30 @@ describe('AuthProvider identity load', () => {
     });
 
     it('cancels a pending load and keeps loading when retried', async () => {
-      const signals: AbortSignal[] = [];
-      vi.mocked(authAPI.me).mockImplementation((workspaceId, config) => {
-        if (config?.signal) signals.push(config.signal);
-        return pendingUntilAborted()(workspaceId, config);
-      });
+      answerMe(noAnswer);
       const user = userEvent.setup();
       await renderProvider();
       expect(text('workspace')).toBe('loading');
 
       await user.click(screen.getByRole('button', { name: 'Retry' }));
 
-      await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(meRequests()).toHaveLength(2));
       await flush();
-      expect(signals[0].aborted).toBe(true);
-      expect(signals[1].aborted).toBe(false);
+      expect(meRequests().map(({ signal }) => signal?.aborted)).toEqual([true, false]);
       expect(text('workspace')).toBe('loading');
     });
 
     it('ignores a load that resolves after sign-in', async () => {
-      let resolveLoad: (value: Principal) => void = () => undefined;
-      vi.mocked(authAPI.me).mockReturnValue(
-        new Promise<Principal>((resolve) => {
-          resolveLoad = resolve;
-        })
-      );
+      const load = deferredBody<Principal>();
+      answerMe(load.response);
       const user = userEvent.setup();
       await renderProvider();
+      await flush();
 
       await user.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(meRequests()[0].signal?.aborted).toBe(true);
       await waitFor(() => expect(text('name')).toBe('Administrator'));
-      resolveLoad(scientist());
+      load.resolve(scientist());
       await flush();
 
       expect(text('name')).toBe('Administrator');
@@ -233,7 +210,7 @@ describe('AuthProvider identity load', () => {
 
     it('keeps the session when the navigation timer has nothing pending', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      vi.mocked(authAPI.me).mockResolvedValue(admin());
+      answerMe(admin());
       await renderProvider();
       await waitFor(() => expect(text('workspace')).toBe('Sandbox'));
 

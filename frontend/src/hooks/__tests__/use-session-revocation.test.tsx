@@ -1,14 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { act, screen, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryProvider } from '@/components/query-provider';
 import { SessionBoundary } from '@/components/session-boundary';
 import { APIError } from '@/lib/api/errors';
 import { getQueryClient } from '@/lib/query-client';
 
-vi.mock('@/lib/query-client', () => ({ getQueryClient: vi.fn() }));
+// The app's own client: the shell reads it through QueryProvider.
+const client = getQueryClient();
+
+beforeEach(() => {
+  client.clear();
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  return () => vi.restoreAllMocks();
+});
 
 function PrivateView() {
   const query = useQuery({
@@ -39,8 +45,6 @@ it.each([
 ])(
   'clears cached results and removes painted private rows on %s %j',
   async (status, detail, source) => {
-    const client = createTestQueryClient();
-    vi.mocked(getQueryClient).mockReturnValue(client);
     const { router } = await renderPrivateView();
     await screen.findByText('Private run name');
     const secret = client
@@ -71,6 +75,7 @@ it.each([
         await client
           .fetchQuery({
             queryKey: ['refused'],
+            retry: false,
             queryFn: async () => {
               throw error;
             },
@@ -94,14 +99,13 @@ it.each([
 );
 
 it('keeps the session for an ordinary hidden-object refusal', async () => {
-  const client = createTestQueryClient();
-  vi.mocked(getQueryClient).mockReturnValue(client);
   const { router } = await renderPrivateView();
   await screen.findByText('Private run name');
   await act(async () => {
     await client
       .fetchQuery({
         queryKey: ['hidden'],
+        retry: false,
         queryFn: async () => {
           throw new APIError(404, 'Not Found', { detail: { code: 'not_found' } });
         },

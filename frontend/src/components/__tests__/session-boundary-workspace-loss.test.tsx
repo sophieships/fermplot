@@ -2,26 +2,18 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useMatch } from '@tanstack/react-router';
 import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { type ApiFetchStub, inTurn, refusal, stubApiFetch } from '@/__tests__/fetch-stub';
 import { principalFixture } from '@/__tests__/fixtures/principal';
+import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { inRouter, routerAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { SessionBoundary } from '@/components/session-boundary';
 import { LoginForm } from '@/features/auth/components/login-form';
 import { apiClient } from '@/lib/api/client';
-import { authAPI, type Principal, type WorkspaceAccess } from '@/lib/api/endpoints/auth';
-import { APIError } from '@/lib/api/errors';
+import type { Principal, WorkspaceAccess } from '@/lib/api/endpoints/auth';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { setAuthMode } from '@/lib/auth-mode';
 import { AuthProvider, useCurrentUser } from '@/providers/auth-provider';
-
-vi.mock(
-  '@/lib/api/endpoints/auth',
-  () =>
-    ({
-      authAPI: { me: vi.fn(), logout: vi.fn(), login: vi.fn(), demoAvailability: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>
-);
-vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 const lost: WorkspaceAccess = {
   id: '00000000-0000-0000-0000-000000000100',
@@ -51,22 +43,21 @@ function principal(workspaces: WorkspaceAccess[], active: WorkspaceAccess | null
   });
 }
 
-const lostWorkspaceRequests = vi.fn();
+let api: ApiFetchStub;
+
+const lostWorkspaceRequests = () =>
+  api
+    .requestsTo('get', '/api/runs')
+    .filter(({ headers }) => headers.get('X-Workspace-ID') === lost.id);
 
 function RunsPage(): React.ReactElement {
   const { isWorkspaceReady } = useCurrentUser();
   const runs = useQuery({
     queryKey: ['runs'],
     enabled: isWorkspaceReady,
-    queryFn: async () => {
-      if (apiClient.getActiveWorkspace() === lost.id) {
-        lostWorkspaceRequests();
-        throw new APIError(404, 'Not Found', { detail: { code: 'workspace_not_found' } });
-      }
-      return 'Run list';
-    },
+    queryFn: ({ signal }) => runsAPI.list(undefined, { signal }),
   });
-  return <p>{isWorkspaceReady ? runs.data : 'Choose a workspace'}</p>;
+  return <p>{isWorkspaceReady ? runs.data?.runs[0].name : 'Choose a workspace'}</p>;
 }
 
 function Page(): React.ReactElement {
@@ -81,9 +72,7 @@ function Page(): React.ReactElement {
 }
 
 async function renderSession(afterLoss: Principal) {
-  vi.mocked(authAPI.me)
-    .mockResolvedValueOnce(principal([lost], lost))
-    .mockResolvedValueOnce(afterLoss);
+  api.on('get', '/api/auth/me', inTurn<Principal>(principal([lost], lost), afterLoss));
   const router = await routerAt('/runs/run-1');
   const visited: string[] = [];
   router.history.subscribe(({ location }) => {
@@ -103,8 +92,14 @@ async function renderSession(afterLoss: Principal) {
 beforeEach(() => {
   vi.clearAllMocks();
   setAuthMode('jwt');
-  vi.mocked(authAPI.demoAvailability).mockResolvedValue({ available: false });
-  vi.mocked(authAPI.logout).mockResolvedValue(null);
+  api = stubApiFetch();
+  api.on('get', '/api/auth/demo', { available: false });
+  api.on('post', '/api/auth/logout', new Response(null, { status: 204 }));
+  api.on('get', '/api/runs', ({ headers }) =>
+    headers.get('X-Workspace-ID') === lost.id
+      ? refusal(404, { code: 'workspace_not_found' })
+      : { runs: [runListItemFixture({ name: 'Run list' })], total: 1, limit: 50, offset: 0 }
+  );
   apiClient.setActiveWorkspace(null);
 });
 
@@ -116,8 +111,8 @@ it('signs out a user left with no workspace and stays on sign-in', async () => {
 
   expect(router.state.location.pathname).toBe('/login');
   expect(visited.slice(visited.indexOf('/login') + 1)).toEqual([]);
-  expect(lostWorkspaceRequests).toHaveBeenCalledTimes(1);
-  expect(authAPI.logout).toHaveBeenCalledTimes(1);
+  expect(lostWorkspaceRequests()).toHaveLength(1);
+  expect(api.requestsTo('post', '/api/auth/logout')).toHaveLength(1);
   expect(apiClient.getActiveWorkspace()).toBeNull();
   expect(localStorage.removeItem).toHaveBeenCalledWith(
     `fermplot.workspace.${principal([], null).id}`
@@ -137,9 +132,10 @@ it.each([
 
   expect(visited).toEqual(['/runs']);
   expect(router.history.length).toBe(1);
-  expect(lostWorkspaceRequests).toHaveBeenCalledTimes(1);
-  expect(authAPI.me).toHaveBeenLastCalledWith(null, expect.anything());
-  expect(authAPI.logout).not.toHaveBeenCalled();
+  expect(lostWorkspaceRequests()).toHaveLength(1);
+  const { headers } = api.lastRequest('get', '/api/auth/me');
+  expect(headers.has('X-Workspace-ID')).toBe(false);
+  expect(api.requestsTo('post', '/api/auth/logout')).toHaveLength(0);
   expect(apiClient.getActiveWorkspace()).toBe(active);
   expect(localStorage.removeItem).toHaveBeenCalledWith(`fermplot.workspace.${afterLoss.id}`);
   expect(screen.queryByText(/Hidden Lab/)).toBeNull();

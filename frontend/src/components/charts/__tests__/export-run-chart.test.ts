@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureDownloads } from '@/__tests__/downloads';
 import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
-import { downloadFile } from '@/lib/download';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
 interface InitCall {
@@ -49,8 +49,6 @@ vi.mock('echarts/core', async (importOriginal) => {
 import { pngWithProvenance } from '../chart-export-provenance';
 import { type ExportMetricPanelInput, exportMetricPanelChart } from '../export-run-chart';
 
-vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
-
 const panel: ExportMetricPanelInput['chart'] = {
   metricName: 'Acidity (pH)',
   unit: null,
@@ -73,9 +71,12 @@ const panel: ExportMetricPanelInput['chart'] = {
   slot: 0,
 };
 
+let downloads: ReturnType<typeof captureDownloads>;
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-08-16T09:30:00Z'));
+  downloads = captureDownloads();
 });
 
 afterEach(() => {
@@ -84,7 +85,6 @@ afterEach(() => {
   mocks.initCalls.length = 0;
   mocks.setOptions.length = 0;
   mocks.dataURLCalls.length = 0;
-  vi.mocked(downloadFile).mockReset();
 });
 
 function exportPanel(runName = 'Fed-batch Run 42'): void {
@@ -139,23 +139,21 @@ describe('exportMetricPanelChart', () => {
   it('names the file after the run, the metric and the day', () => {
     exportPanel();
 
-    expect(downloadFile).toHaveBeenCalledExactlyOnceWith(
-      mocks.pngDataURL,
-      'fed-batch-run-42-acidity-ph-2026-08-16.png'
-    );
+    expect(downloads).toEqual([
+      { source: mocks.pngDataURL, filename: 'fed-batch-run-42-acidity-ph-2026-08-16.png' },
+    ]);
   });
 
   it('names the file after nothing sluggable with a generic stand-in', () => {
     exportPanel('—');
 
-    expect(downloadFile).toHaveBeenCalledExactlyOnceWith(
-      mocks.pngDataURL,
-      'run-acidity-ph-2026-08-16.png'
-    );
+    expect(downloads).toEqual([
+      { source: mocks.pngDataURL, filename: 'run-acidity-ph-2026-08-16.png' },
+    ]);
   });
 
   it('disposes the offscreen instance when the download fails', () => {
-    vi.mocked(downloadFile).mockImplementationOnce(() => {
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementationOnce(() => {
       throw new Error('download blocked');
     });
 

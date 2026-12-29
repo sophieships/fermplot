@@ -1,41 +1,38 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderAt } from '@/__tests__/memory-router';
+import { openModalId, renderInChrome } from '@/__tests__/app-chrome';
+import { BreadcrumbTitleProvider, usePublishBreadcrumbTitle } from '../breadcrumb-title-provider';
 import { SiteHeader } from '../site-header';
 
-const mocks = vi.hoisted(() => ({ openModal: vi.fn() }));
-const breadcrumbMock = vi.hoisted(() => ({ override: null as string | null }));
+function PublishedTitle({ title }: { title: string | null }): null {
+  usePublishBreadcrumbTitle(title);
+  return null;
+}
 
-vi.mock('@/components/breadcrumb-title-provider', () => ({
-  useBreadcrumbTitleOverride: () => breadcrumbMock.override,
-}));
-
-vi.mock('@/components/keyboard-shortcuts-provider', () => ({
-  useKeyboardShortcuts: () => ({ openModal: mocks.openModal, isMac: true }),
-}));
-
-vi.mock('@/components/theme-toggle', () => ({ ThemeToggleButton: () => null }));
-
-vi.mock('@/components/ui/sidebar', () => ({ SidebarTrigger: () => <button type="button" /> }));
+function renderHeader(url: string, title: string | null = null) {
+  return renderInChrome(
+    <BreadcrumbTitleProvider>
+      <SiteHeader />
+      <PublishedTitle title={title} />
+    </BreadcrumbTitleProvider>,
+    { url }
+  );
+}
 
 function trail(): HTMLElement {
   return screen.getByRole('navigation', { name: 'breadcrumb' });
 }
 
 describe('SiteHeader breadcrumbs', () => {
-  beforeEach(() => {
-    breadcrumbMock.override = null;
-  });
-
   it('shows the route as a single crumb', async () => {
-    await renderAt('/runs', <SiteHeader />);
+    await renderHeader('/runs');
 
     expect(within(trail()).getByText('Runs')).toHaveAttribute('aria-current', 'page');
     expect(trail().querySelectorAll('a')).toHaveLength(0);
   });
 
   it('links the parent of a nested route', async () => {
-    await renderAt('/data-library/metrics', <SiteHeader />);
+    await renderHeader('/data-library/metrics');
 
     expect(within(trail()).getByRole('link', { name: 'Data library' })).toHaveAttribute(
       'href',
@@ -45,22 +42,21 @@ describe('SiteHeader breadcrumbs', () => {
   });
 
   it('names Compare alone, as the sidebar lists it', async () => {
-    await renderAt('/analytics/compare', <SiteHeader />);
+    await renderHeader('/analytics/compare');
 
     expect(within(trail()).getByText('Compare')).toHaveAttribute('aria-current', 'page');
     expect(trail().querySelectorAll('a')).toHaveLength(0);
   });
 
   it('shows the run name once the run page publishes it', async () => {
-    breadcrumbMock.override = 'Fed-batch 12';
-    await renderAt('/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', <SiteHeader />);
+    await renderHeader('/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Fed-batch 12');
 
     expect(within(trail()).getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
     expect(within(trail()).getByText('Fed-batch 12')).toHaveAttribute('aria-current', 'page');
   });
 
   it('marks exactly one crumb as the current page', async () => {
-    await renderAt('/data-library/metrics', <SiteHeader />);
+    await renderHeader('/data-library/metrics');
 
     expect(trail().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   });
@@ -68,16 +64,17 @@ describe('SiteHeader breadcrumbs', () => {
 
 describe('SiteHeader search', () => {
   beforeEach(() => {
-    breadcrumbMock.override = null;
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)');
+    return () => vi.restoreAllMocks();
   });
 
   it('opens the command palette from the search trigger', async () => {
-    await renderAt('/runs', <SiteHeader />);
+    await renderHeader('/runs');
 
     const trigger = screen.getByRole('button', { name: /Search/ });
     expect(trigger).toHaveTextContent('⌘ + K');
 
     fireEvent.click(trigger);
-    expect(mocks.openModal).toHaveBeenCalledWith('search');
+    expect(openModalId()).toBe('search');
   });
 });
