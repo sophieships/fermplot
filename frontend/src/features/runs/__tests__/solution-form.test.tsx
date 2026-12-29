@@ -11,9 +11,6 @@ import { type Species, speciesAPI } from '@/lib/api/endpoints/species';
 import { APIError } from '@/lib/api/errors';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
 vi.mock(
   '@/lib/api/endpoints/metrics',
   () =>
@@ -90,7 +87,7 @@ const receipt = {
 async function open(solutions: DeclaredSolution[] = [], action = 'Declare solution') {
   vi.mocked(runSolutionsAPI.list).mockResolvedValue({ run_id: runId, solutions });
   const user = userEvent.setup();
-  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />);
+  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />, {});
   await user.click(await screen.findByRole('button', { name: action }));
   return user;
 }

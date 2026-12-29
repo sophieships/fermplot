@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   headerRowOutOfRange,
   offlineTableInspection,
@@ -40,9 +41,6 @@ vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
   sourceProfilesAPI: profiles,
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const STAGED = workbookInspection.id;
 const readings = previewOf();
@@ -75,13 +73,15 @@ function openReview(inspection?: SourceFileInspection) {
   if (inspection) api.inspect.mockResolvedValueOnce(inspection);
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <LayoutReview
-        file={new File(['PK'], 'Run 7.xlsx')}
-        timezone="UTC"
-        busy={false}
-        blockedReason={null}
-        onUpload={onUpload}
-      />
+      <TestAuthProvider>
+        <LayoutReview
+          file={new File(['PK'], 'Run 7.xlsx')}
+          timezone="UTC"
+          busy={false}
+          blockedReason={null}
+          onUpload={onUpload}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));

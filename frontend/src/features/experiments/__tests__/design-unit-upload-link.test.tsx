@@ -32,7 +32,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiments')
     >
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
 function unit(id: string, overrides: Partial<PlannedUnit> = {}): PlannedUnit {

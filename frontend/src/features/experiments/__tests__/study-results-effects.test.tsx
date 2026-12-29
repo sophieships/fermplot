@@ -60,12 +60,6 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'viewer' } },
-  }),
-}));
 
 const read = () => structuredClone(effectsPayload);
 
@@ -119,7 +113,9 @@ beforeEach(() => {
 async function openEffects(effects?: StudyEffectsRead) {
   if (effects) vi.mocked(studyResultsAPI.effects).mockResolvedValue(effects);
   const user = userEvent.setup();
-  await renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />, {
+    auth: { role: 'viewer' },
+  });
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Effects' }));
   return screen.findByRole('region', { name: 'Effects of Titer' });

@@ -23,12 +23,6 @@ vi.mock(
   () => import('@/__tests__/keyboard-shortcuts-mock')
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    principal: { platform_roles: authMocks.platformRoles },
-  }),
-}));
-
 vi.mock('@/hooks/use-pending-access-request-count', () => ({
   usePendingAccessRequestCount: (options: { enabled: boolean }) => {
     accessRequestMocks.usePendingAccessRequestCount(options);
@@ -54,7 +48,8 @@ function renderSidebar(url = '/') {
     url,
     <SidebarProvider>
       <AppSidebar />
-    </SidebarProvider>
+    </SidebarProvider>,
+    { auth: () => ({ principal: { platform_roles: authMocks.platformRoles } }) }
   );
 }
 

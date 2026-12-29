@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseSaveReceipt as receipt, responseDefinition } from '@/__tests__/fixtures/response';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import type {
   experimentResponsesAPI,
   ResponseBatch,
@@ -14,7 +15,6 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { ids } from './study-results-fixtures';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock(
   '@/lib/api/endpoints/experiments',
   () =>
@@ -48,7 +48,9 @@ function setupCommand() {
       }),
     {
       wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <TestAuthProvider>{children}</TestAuthProvider>
+        </QueryClientProvider>
       ),
     }
   );

@@ -12,10 +12,6 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 vi.mock(
   '@/lib/api/endpoints/units',
   () =>

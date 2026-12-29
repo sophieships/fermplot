@@ -5,13 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { makeAssay, makeSample, runPhaseFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { fourUnitRun } from '@/components/charts/__tests__/fixtures/synthetic-runs';
 import { type RunDataResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { useRunData } from '../use-run-data';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'workspace-1' }),
-}));
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -54,7 +52,9 @@ describe('atomic scientific datasets', () => {
     vi.mocked(runsAPI.getData).mockResolvedValue(full);
     const client = createTestQueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <TestAuthProvider>{children}</TestAuthProvider>
+      </QueryClientProvider>
     );
     const { result, rerender } = renderHook(
       (metrics: [string, ...string[]] | undefined) => useRunData(full.run_id, '0', { metrics }),
@@ -93,7 +93,9 @@ describe('atomic scientific datasets', () => {
     );
     const client = createTestQueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <TestAuthProvider>{children}</TestAuthProvider>
+      </QueryClientProvider>
     );
     const { result } = renderHook(() => useRunData(full.run_id, '0', { metrics: ['glucose'] }), {
       wrapper,
@@ -115,7 +117,9 @@ describe('atomic scientific datasets', () => {
       });
       const client = createTestQueryClient();
       const wrapper = ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <TestAuthProvider>{children}</TestAuthProvider>
+        </QueryClientProvider>
       );
       const { result, rerender } = renderHook(
         (revision: string) =>

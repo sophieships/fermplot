@@ -27,10 +27,6 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
-}));
-
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { SelectionToolbar } from '@/features/runs/components/selection-toolbar';
 import { runsAPI } from '@/lib/api/endpoints/runs';

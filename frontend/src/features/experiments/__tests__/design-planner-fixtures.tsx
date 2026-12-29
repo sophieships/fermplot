@@ -12,12 +12,6 @@ import { experiment, plan, respond } from './analysis-plan-fixtures';
 import { factor, id, snapshot } from './experiment-design-fixtures';
 
 export const session = vi.fn(() => ({ scopeKey: 'viewer', role: 'viewer' }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => {
-    const { scopeKey, role } = session();
-    return { scopeKey, principal: { active_workspace: { role } } };
-  },
-}));
 export const canRead = vi.fn((operation: string) => operation === 'experiments.read');
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
@@ -228,7 +222,10 @@ export async function renderPlanner(
     })
   );
   const client = createTestQueryClient();
-  const view = await renderAt('/', design(study), { wrapper: testQueryWrapper(client) });
+  const view = await renderAt('/', design(study), {
+    auth: session,
+    wrapper: testQueryWrapper(client),
+  });
   const user = userEvent.setup();
   await user.click(await screen.findByRole('tab', { name: 'Planner' }));
   if (unavailable) await screen.findByText(unavailable);

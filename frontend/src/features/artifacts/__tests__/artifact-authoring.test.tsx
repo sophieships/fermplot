@@ -75,14 +75,8 @@ vi.mock(
       experimentResponsesAPI: { list: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
-vi.mock('../components/artifact-chart-canvas', () => ({
+const signedInAs = { role: 'technician' } as const;
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string } }) => (
     <div data-testid="chart">{chart.metricName}</div>
   ),
@@ -175,7 +169,8 @@ beforeEach(() => {
 async function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
   const onSaved = vi.fn();
   await renderWithProviders(
-    <ArtifactEditor initial={emptyDraft(kind)} onSaved={onSaved} onCancel={vi.fn()} />
+    <ArtifactEditor initial={emptyDraft(kind)} onSaved={onSaved} onCancel={vi.fn()} />,
+    { auth: signedInAs }
   );
   return onSaved;
 }
@@ -299,7 +294,10 @@ describe('artifact authoring', () => {
     create.mockResolvedValue(createReceipt('artifact_request'));
     request.mockResolvedValue(requestRead({ state: 'queued' }));
     const user = userEvent.setup();
-    const { router } = await renderWithProviders(<ArtifactAuthoring />, { url: '/artifacts' });
+    const { router } = await renderWithProviders(<ArtifactAuthoring />, {
+      auth: signedInAs,
+      url: '/artifacts',
+    });
     await user.click(screen.getByRole('button', { name: 'New artifact' }));
     const dialog = await screen.findByRole('dialog', { name: 'New artifact' });
     await titleRun(user, dialog);

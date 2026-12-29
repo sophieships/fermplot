@@ -26,9 +26,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/metrics')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
-}));
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { DataTab } from '@/features/runs/components/data-tab';

@@ -8,8 +8,7 @@ import { APIError, isAPIError, NetworkError } from '@/lib/api/errors';
 import { removeSignedInStorage, signedInStorageKey } from '@/lib/storage';
 import { useDurableCommand } from '../use-durable-command';
 
-const user = vi.hoisted(() => ({ scopeKey: 'alice:ws-1' }));
-vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => user }));
+const user = { scopeKey: 'alice:ws-1' };
 
 type Body = { name: string };
 const send = vi.fn<(body: Body, key: string) => Promise<{ id: string }>>();
@@ -21,7 +20,7 @@ function mount(
   target = 'target-1',
   { client = createTestQueryClient(), invalidate = [['things']] } = {}
 ) {
-  const Query = testQueryWrapper(client);
+  const Query = testQueryWrapper(client, () => user);
   return renderHook(
     (props: { target: string }) =>
       useDurableCommand({

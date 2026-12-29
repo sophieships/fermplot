@@ -77,9 +77,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/source-profiles')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 function inspection(overrides: Partial<SourceFileInspection>) {
   return inspectionOf({
@@ -102,7 +99,8 @@ async function reviewLayout(filename = 'export.txt') {
     '/',
     <QueryClientProvider client={client}>
       <FileUpload scopeKey="user:workspace" />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { auth: { scopeKey: 'user:workspace' } }
   );
   const input = document.getElementById('file-browse-input') as HTMLInputElement;
   fireEvent.change(input, {

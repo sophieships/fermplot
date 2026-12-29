@@ -1,12 +1,8 @@
 import { screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { RunHeader } from '@/features/runs/components/run-header';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),
-}));
 
 const relativeRun = runDetailFixture({
   id: 'run-relative',

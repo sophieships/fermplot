@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import {
   inspectionOf,
@@ -51,9 +52,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/units')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const STAGED = '11111111-1111-4111-8111-111111111111';
 const GLUCOSE = { id: '88888888-8888-4888-8888-888888888888', code: 'glucose', name: 'Glucose' };
@@ -148,13 +146,15 @@ function renderReview() {
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <LayoutReview
-        file={new File(['Time (h),GLC'], 'glucose.csv')}
-        timezone="UTC"
-        busy={false}
-        blockedReason={null}
-        onUpload={onUpload}
-      />
+      <TestAuthProvider>
+        <LayoutReview
+          file={new File(['Time (h),GLC'], 'glucose.csv')}
+          timezone="UTC"
+          busy={false}
+          blockedReason={null}
+          onUpload={onUpload}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   return user;

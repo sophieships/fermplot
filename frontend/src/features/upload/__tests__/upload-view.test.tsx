@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   ingestionJob,
   ingestionListItem,
@@ -70,20 +71,18 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'user:workspace',
-    principal: { active_workspace: { id: 'w', role: state.role } },
-  }),
-}));
+const signedInAs = () => ({ role: state.role });
 
 function renderView() {
   const client = createTestQueryClient();
   return renderAt(
     '/upload',
     <QueryClientProvider client={client}>
-      <UploadView />
-    </QueryClientProvider>
+      <TestAuthProvider auth={signedInAs}>
+        <UploadView />
+      </TestAuthProvider>
+    </QueryClientProvider>,
+    { auth: signedInAs }
   );
 }
 

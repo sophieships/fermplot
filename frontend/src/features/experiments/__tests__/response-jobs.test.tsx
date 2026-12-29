@@ -65,12 +65,7 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 
 const jobs = vi.mocked(experimentResponsesAPI.jobs);
 const page = (rows: ResponseJobPage['jobs']): ResponseJobPage => ({
@@ -101,7 +96,7 @@ afterEach(() => {
 
 async function openJobs() {
   const user = userEvent.setup();
-  await renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Jobs' }));
   await screen.findByRole('region', { name: 'Job list' });
@@ -226,7 +221,9 @@ describe('Response job polling', () => {
   it('polls an active job quickly, slows down and stops once every job is terminal', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />, {
+      auth: signedInAs,
+    });
     await screen.findByRole('row', { name: /Run A/ });
     await user.click(screen.getByRole('tab', { name: 'Jobs' }));
     await screen.findByRole('region', { name: 'Job list' });
@@ -286,12 +283,16 @@ describe('a remount after a refresh whose result was lost', () => {
   it('queues nothing again once the matrix shows the first refresh queued', async () => {
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(withRefresh('needed'));
     vi.mocked(experimentResponsesAPI.refresh).mockRejectedValue(new APIError(503, 'Unavailable'));
-    const first = await renderWithProviders(<StudyResults experiment={experiment} active />);
+    const first = await renderWithProviders(<StudyResults experiment={experiment} active />, {
+      auth: signedInAs,
+    });
     await screen.findByRole('button', { name: 'Retry the saved refresh request' });
     first.unmount();
 
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(withRefresh('queued'));
-    await renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />, {
+      auth: signedInAs,
+    });
     await screen.findByText('Refreshing this selection…');
 
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
@@ -309,7 +310,9 @@ describe('a command after an unconfirmed recompute', () => {
       study({ rows: [run(), run({ id: ids.secondRun, name: 'Run B' })] })
     );
     recompute.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-    await renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />, {
+      auth: signedInAs,
+    });
     await screen.findByRole('row', { name: /Run B/ });
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));

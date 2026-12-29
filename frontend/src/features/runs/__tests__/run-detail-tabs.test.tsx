@@ -49,12 +49,8 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
+
+const signedInAs = { role: 'scientist' };
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(hasData = true): RunDetail {
@@ -67,7 +63,7 @@ function run(hasData = true): RunDetail {
 }
 
 function renderOverview() {
-  return renderPage(`${runUrl}?tab=overview`);
+  return renderPage(`${runUrl}?tab=overview`, { auth: signedInAs });
 }
 
 function analysisRun() {
@@ -103,7 +99,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('opens the tab named in the URL', async () => {
-    await renderPage(`${runUrl}?tab=analysis`);
+    await renderPage(`${runUrl}?tab=analysis`, { auth: signedInAs });
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     await waitFor(() =>
@@ -116,7 +112,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('opens a run with data on its charts', async () => {
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
@@ -135,7 +131,7 @@ describe('run detail tab addressing', () => {
         license: 'CC BY 4.0',
       },
     });
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
 
     const link = await screen.findByRole('link', { name: '10.5281/zenodo.12345' });
     expect(link).toHaveAttribute('href', 'https://doi.org/10.5281/zenodo.12345');
@@ -146,7 +142,7 @@ describe('run detail tab addressing', () => {
 
   it('opens a run without data on the overview', async () => {
     state.get.mockResolvedValue(run(false));
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
@@ -160,7 +156,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('falls back to the landing tab for a tab name it does not know', async () => {
-    await renderPage(`${runUrl}?tab=not-a-tab`);
+    await renderPage(`${runUrl}?tab=not-a-tab`, { auth: signedInAs });
 
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
@@ -187,7 +183,7 @@ describe('run detail tab addressing', () => {
       `${runUrl}?foo=bar&tab=analysis`,
     ],
   ])('%s', async (_case, url, tab, written) => {
-    const { router } = await renderPage(url);
+    const { router } = await renderPage(url, { auth: signedInAs });
     await screen.findByTestId('run-detail-title');
 
     await userEvent.click(screen.getByRole('tab', { name: tab }));
@@ -198,7 +194,7 @@ describe('run detail tab addressing', () => {
 
   it('switches the rendered panel when the URL changes', async () => {
     state.get.mockResolvedValue(run(false));
-    const { router } = await renderPage(runUrl);
+    const { router } = await renderPage(runUrl, { auth: signedInAs });
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
 
     await act(() => router.navigate({ href: `${runUrl}?tab=analysis` }));
@@ -236,7 +232,7 @@ describe('run detail tab addressing', () => {
         },
       ],
     });
-    await renderPage(`${runUrl}?tab=events`);
+    await renderPage(`${runUrl}?tab=events`, { auth: signedInAs });
 
     expect(await screen.findByRole('cell', { name: 'Feed started' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Events 1' })).toBeInTheDocument();
@@ -361,7 +357,7 @@ describe('run detail header', () => {
 
   it('opens a comparison of this run from its Compare button', async () => {
     state.get.mockResolvedValue(run());
-    const { router } = await renderPage(runUrl);
+    const { router } = await renderPage(runUrl, { auth: signedInAs });
 
     await userEvent.click(await screen.findByTestId('compare-run-button'));
 

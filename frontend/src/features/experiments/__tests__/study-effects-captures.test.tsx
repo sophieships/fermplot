@@ -80,12 +80,7 @@ vi.mock(
       experimentsAPI: { list: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: access.role } },
-  }),
-}));
+const signedInAs = () => ({ role: access.role });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -110,7 +105,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function renderStudy(ui: ReactElement) {
-  return renderAt('/', ui, { wrapper: testQueryWrapper() });
+  return renderAt('/', ui, { auth: signedInAs, wrapper: testQueryWrapper() });
 }
 
 it('renders the completion fit and refusal in the Effects tab', async () => {

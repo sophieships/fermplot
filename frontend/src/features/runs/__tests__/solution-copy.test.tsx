@@ -9,10 +9,6 @@ import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures'
 import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 const destination = '/api/runs/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/solutions';
 const source = '/api/runs/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/solutions';
 const fetchRequests = vi.fn<typeof fetch>();

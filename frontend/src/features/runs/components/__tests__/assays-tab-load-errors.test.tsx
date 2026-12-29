@@ -6,13 +6,6 @@ import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { AssaysTab } from '../assays-tab';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-  }),
-}));
-
 vi.mock(
   '@/lib/api/endpoints/metrics',
   () =>
@@ -39,6 +32,7 @@ vi.mock(
 );
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 
@@ -48,7 +42,9 @@ function renderTab() {
   const client = createTestQueryClient();
   return render(
     <QueryClientProvider client={client}>
-      <AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />
+      <TestAuthProvider auth={{ role: 'technician' }}>
+        <AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 }

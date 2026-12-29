@@ -40,13 +40,7 @@ vi.mock(
       artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -88,7 +82,7 @@ function narrativeCreated() {
 }
 
 async function openTextCell() {
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
   await userEvent.click(screen.getByRole('button', { name: 'Add text' }));
   const cell = screen.getByRole('region', { name: 'New text' });
@@ -132,7 +126,7 @@ beforeEach(() => {
 });
 
 async function openEditor() {
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
   await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
 }
@@ -199,7 +193,7 @@ describe('placing a saved artifact', () => {
     vi.mocked(boardsAPI.get).mockResolvedValueOnce(
       versionedBoard(boardDetail([chartItem({ origin: 'template' })]))
     );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
     await user.click(await screen.findByRole('button', { name: 'Detach from template' }));
     await user.click(screen.getByRole('button', { name: 'Save board' }));
     await user.click(screen.getByRole('button', { name: 'Add artifact' }));

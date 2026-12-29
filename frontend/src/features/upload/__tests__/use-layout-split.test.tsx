@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { sessionStore } from '@/__tests__/session-storage';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   seriesListing,
   splitOutcome,
@@ -21,9 +22,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/source-files')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const TIMESERIES: LayoutFields = { target: 'timeseries' };
 
@@ -40,7 +38,9 @@ function renderSplit(profile = TIMESERIES) {
   const client = createTestQueryClient();
   return renderHook(() => useLayoutSplit('staged', profile, 'UTC'), {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <TestAuthProvider>{children}</TestAuthProvider>
+      </QueryClientProvider>
     ),
   });
 }
@@ -103,7 +103,9 @@ it('reads the split again until no series is still ingesting', async () => {
   const client = createTestQueryClient();
   const { result } = renderHook(() => useLayoutSplit('staged', { target: 'timeseries' }, 'UTC'), {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <TestAuthProvider>{children}</TestAuthProvider>
+      </QueryClientProvider>
     ),
   });
   await waitFor(() => expect(result.current.rows).toHaveLength(2));

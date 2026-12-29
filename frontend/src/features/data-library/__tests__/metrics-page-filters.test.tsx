@@ -18,13 +18,6 @@ vi.mock(
       metricsAPI: { list: mocks.list, get: mocks.get, create: mocks.create },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'user:workspace-a',
-    hasRole: (role: string) => role === 'admin' && mocks.isAdmin,
-    isLoading: false,
-  }),
-}));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function metric(code: string, displayName: string, isReviewed = true): Metric {
@@ -49,7 +42,8 @@ function renderPage(url = '/data-library/metrics') {
     url,
     <QueryClientProvider client={client}>
       <MetricsPage />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { auth: { principal: { roles: mocks.isAdmin ? ['admin'] : [] } } }
   );
 }
 

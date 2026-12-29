@@ -12,10 +12,6 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunCalibrationsDialog } from '../components/run-calibrations-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 const calibration: DeclaredCalibration = {
   id: 'calibration-1',
   metric: { id: 'id-od_600', code: 'od_600', name: 'OD 600' },
@@ -156,7 +152,10 @@ describe('Calibrations on the run page', () => {
   it('reports a failed calibrations read and reads again on retry', async () => {
     const { requests } = serve([calibration]);
     failFirstRead(requests, '/api/runs/run-1/calibrations', 'Calibrations are offline.');
-    await render(<RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />);
+    await render(
+      <RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />,
+      {}
+    );
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Calibrations are offline.');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
@@ -169,7 +168,10 @@ describe('Calibrations on the run page', () => {
     const { requests } = serve();
     failFirstRead(requests, '/api/metrics', 'Metrics are offline.');
     const user = userEvent.setup();
-    await render(<RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />);
+    await render(
+      <RunCalibrationsDialog run={runDetailFixture()} open onOpenChange={vi.fn()} />,
+      {}
+    );
     await user.click(await screen.findByRole('button', { name: 'Declare calibration' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Metrics are offline.');

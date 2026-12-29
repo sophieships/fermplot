@@ -1,14 +1,10 @@
-import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { catalogueStatusAPI } from '@/lib/api/endpoints/catalogue-status';
 import { StaleCatalogueBanner } from '../stale-catalogue-banner';
 
 const auth = vi.hoisted(() => ({ isSwitching: false }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => currentUser(),
-}));
 
 vi.mock('@/lib/api/endpoints/catalogue-status', () => ({
   catalogueStatusAPI: { get: vi.fn() },
@@ -28,24 +24,10 @@ const catalogueStatus = {
   },
 } as const;
 
-function currentUser() {
-  return {
-    principal: { active_workspace: { id: WORKSPACE_ID } },
-    isLoading: false,
-    isSwitching: auth.isSwitching,
-    isAuthenticated: true,
-    isWorkspaceReady: true,
-    scopeKey: 'principal:workspace-a',
-    error: null,
-  };
-}
+const signedInAs = () => ({ workspaceId: WORKSPACE_ID, isSwitching: auth.isSwitching });
 
 function renderBanner(client = createTestQueryClient()) {
-  return render(
-    <QueryClientProvider client={client}>
-      <StaleCatalogueBanner />
-    </QueryClientProvider>
-  );
+  return render(<StaleCatalogueBanner />, { wrapper: testQueryWrapper(client, signedInAs) });
 }
 
 describe('StaleCatalogueBanner', () => {
@@ -76,7 +58,7 @@ describe('StaleCatalogueBanner', () => {
     renderBanner(client);
     await vi.waitFor(() =>
       expect(
-        client.getQueryState(['catalogue-status', 'principal:workspace-a', WORKSPACE_ID])?.status
+        client.getQueryState(['catalogue-status', 'person:workspace', WORKSPACE_ID])?.status
       ).toBe('success')
     );
     expect(screen.queryByRole('link', { name: /Review and repair/ })).not.toBeInTheDocument();

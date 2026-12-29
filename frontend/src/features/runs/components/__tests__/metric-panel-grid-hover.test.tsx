@@ -19,10 +19,6 @@ const instances = vi.hoisted(() => ({
   plotLeft: new Map<unknown, number>(),
 }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
-
 // The real panels, with ECharts replaced: happy-dom cannot paint a canvas. Each instance
 // maps 10 px to an hour across a 120 px grid from the 54 px y gutter of a 182 px plot, and
 // records the actions it is sent.
@@ -59,6 +55,7 @@ vi.mock('echarts-for-react/lib/core', async () => {
   };
 });
 
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { MetricPanelGrid, type MetricPanelSpec } from '../metric-panel-grid';
 
 function panel(name: string, overrides: Partial<MetricPanelSpec>): MetricPanelSpec {
@@ -348,12 +345,14 @@ async function hoverGas(series: GasSeries[], chart: string, x: number) {
   );
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <RunGasPanels
-        runId={runId}
-        dataRevision="0"
-        variables={[controllerRQ]}
-        slotColor={() => 'red'}
-      />
+      <TestAuthProvider>
+        <RunGasPanels
+          runId={runId}
+          dataRevision="0"
+          variables={[controllerRQ]}
+          slotColor={() => 'red'}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   const plot = await screen.findByRole('img', { name: `${chart} against elapsed hours` });

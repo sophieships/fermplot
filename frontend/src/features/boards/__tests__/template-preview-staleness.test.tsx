@@ -53,13 +53,7 @@ vi.mock(
       responseInputAPI: { metrics: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'technician' } as const;
 vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: () => <div data-testid="chart" />,
 }));
@@ -97,7 +91,7 @@ beforeEach(() => {
 });
 
 async function previewCompleteBinding() {
-  await renderWithProviders(<TemplatesView />);
+  await renderWithProviders(<TemplatesView />, { auth: signedInAs });
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   await completeBinding();
   await userEvent.click(screen.getByRole('button', { name: 'Preview' }));
@@ -150,7 +144,10 @@ it('keeps template creation closed for an unfamiliar committed result kind', asy
   const receipt = boardReceipt();
   Reflect.set(receipt.result, 'kind', 'scheduled_board');
   instantiate.mockResolvedValue(receipt);
-  const { router } = await renderWithProviders(<TemplatesView />, { url: '/templates' });
+  const { router } = await renderWithProviders(<TemplatesView />, {
+    auth: signedInAs,
+    url: '/templates',
+  });
   await userEvent.click(await screen.findByRole('button', { name: 'Bind this template' }));
   await completeBinding();
   await userEvent.click(screen.getByRole('button', { name: 'Create the board' }));

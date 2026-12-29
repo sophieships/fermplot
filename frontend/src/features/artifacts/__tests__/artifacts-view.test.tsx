@@ -25,13 +25,7 @@ vi.mock(
 );
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 
 const list = vi.mocked(artifactsAPI.list);
 
@@ -44,7 +38,7 @@ describe('artifacts list', () => {
   it('offers a viewer no way to create an artifact', async () => {
     session.role = 'viewer';
     list.mockResolvedValue(page([]));
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(
       await screen.findByText('No artifact has been saved in this workspace yet.')
     ).toBeInTheDocument();
@@ -53,13 +47,13 @@ describe('artifacts list', () => {
 
   it('offers a technician to create an artifact', async () => {
     list.mockResolvedValue(page([]));
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(await screen.findByRole('button', { name: 'New artifact' })).toBeInTheDocument();
   });
 
   it('reports an empty workspace rather than an empty table', async () => {
     list.mockResolvedValue(page([]));
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(
       await screen.findByText('No artifact has been saved in this workspace yet.')
     ).toBeInTheDocument();
@@ -67,14 +61,14 @@ describe('artifacts list', () => {
 
   it('holds the table skeleton while the first page is in flight', async () => {
     list.mockReturnValue(new Promise(() => undefined));
-    const { container } = await renderWithProviders(<ArtifactsView />);
+    const { container } = await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the list cannot be loaded', async () => {
     list.mockRejectedValue(new APIError(500, 'Server error'));
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(
       await screen.findByText('The server could not complete that. Try again shortly.')
     ).toBeInTheDocument();
@@ -92,7 +86,7 @@ describe('artifacts list', () => {
     list.mockRejectedValue(
       new APIError(422, 'Unprocessable', { detail: { code: 'invalid_cursor' } })
     );
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(
       await screen.findByText(
         'This page cursor belongs to a different search. Start the listing again.'
@@ -109,7 +103,7 @@ describe('artifacts list', () => {
     Reflect.set(artifact, 'kind', '__proto__');
     list.mockResolvedValue(page([artifact]));
 
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
 
     const row = await screen.findByRole('row', { name: /Synthetic titer/ });
     expect(row).toHaveTextContent('Unknown artifact kind');
@@ -132,7 +126,7 @@ describe('artifacts list', () => {
         }),
       ])
     );
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(row.getByText('Cannot display')).toBeInTheDocument();
     expect(
@@ -151,7 +145,7 @@ describe('artifacts list', () => {
         }),
       ])
     );
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
 
     const freshRow = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(freshRow.getByRole('cell', { name: 'Up to date' })).toBeInTheDocument();
@@ -170,7 +164,7 @@ describe('artifacts list', () => {
         }),
       ])
     );
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(row.getByText('3 runs · 1 metric')).toBeInTheDocument();
     expect(row.getByText('15 Sep 2026')).toBeInTheDocument();
@@ -181,14 +175,14 @@ describe('artifacts list', () => {
     list.mockResolvedValue(
       page([artifactRead({ head_materialization_id: null, freshness: null, version_count: 1 })])
     );
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     expect(await screen.findByText('No results yet')).toBeInTheDocument();
   });
 
   it('asks the server to narrow by state, kind and data freshness', async () => {
     list.mockResolvedValue(page([artifactRead()]));
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     await screen.findByText('Synthetic titer');
     expect(list.mock.calls[0][0]).toMatchObject({ state: 'active' });
 
@@ -221,7 +215,7 @@ describe('artifacts list', () => {
       ])
     );
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     await screen.findByText('Synthetic titer');
 
     await chooseOption(screen.getByLabelText('Display'), 'Shows an older version', user);
@@ -234,7 +228,7 @@ describe('artifacts list', () => {
   it('keeps a short freshness-narrowed page open when the scan offers more', async () => {
     list.mockResolvedValue(page([], 'scan-2'));
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     await chooseOption(screen.getByLabelText('Data'), 'Data unavailable', user);
     expect(
       await screen.findByText(
@@ -250,7 +244,7 @@ describe('artifacts list', () => {
       page([artifactRead({ id: ids.version, title: 'Second page artifact' })])
     );
     const user = userEvent.setup();
-    await renderWithProviders(<ArtifactsView />);
+    await renderWithProviders(<ArtifactsView />, { auth: signedInAs });
     await screen.findByText('Synthetic titer');
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));

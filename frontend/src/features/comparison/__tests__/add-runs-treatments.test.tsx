@@ -6,6 +6,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { AddRunsSheet } from '../components/add-runs-sheet';
@@ -25,10 +26,6 @@ vi.mock(
       experimentsAPI: { list: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
-}));
 
 const EXPERIMENT = 'experiment-doe';
 
@@ -66,21 +63,23 @@ it('can add a replicate at 12 treatments and refuses an additional treatment', a
   const onApply = vi.fn();
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <AddRunsSheet
-        open
-        onOpenChange={vi.fn()}
-        cohort={rows.slice(0, 12).map(({ id, name }, slot) => ({
-          id,
-          name,
-          slot,
-          dash: 0,
-          condition: null,
-        }))}
-        cap={48}
-        group="treatment"
-        experimentId={EXPERIMENT}
-        onApply={onApply}
-      />
+      <TestAuthProvider>
+        <AddRunsSheet
+          open
+          onOpenChange={vi.fn()}
+          cohort={rows.slice(0, 12).map(({ id, name }, slot) => ({
+            id,
+            name,
+            slot,
+            dash: 0,
+            condition: null,
+          }))}
+          cap={48}
+          group="treatment"
+          experimentId={EXPERIMENT}
+          onApply={onApply}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   const user = userEvent.setup();

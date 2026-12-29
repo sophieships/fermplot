@@ -12,7 +12,6 @@ import { downloadFile } from '@/lib/download';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));

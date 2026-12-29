@@ -42,9 +42,6 @@ vi.mock(
       sourceFilesAPI: { stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 function csv(name: string): File {
   return new File(['a,b\n1,2'], name, { type: 'text/csv' });
@@ -66,6 +63,7 @@ function renderUpload(ui: ReactElement) {
   const client = createTestQueryClient();
   return act(() =>
     renderAt('/', ui, {
+      auth: { scopeKey: 'user:workspace' },
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),

@@ -47,18 +47,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    isSwitching: false,
-    selectWorkspace: vi.fn(),
-    recoverLostWorkspace: vi.fn(),
-    principal: {
-      active_workspace: { id: 'active-workspace', role: 'admin' },
-      workspaces: [],
-    },
-  }),
-}));
+const signedInAs = { role: 'admin', workspaceId: 'active-workspace' };
 
 const EMPTY_SUMMARY_RESPONSE = {
   sparkline_metric: null,
@@ -83,7 +72,10 @@ const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 preloadRunsTable();
 
 function renderRuns(search = '') {
-  return renderWithProviders(<RunsView />, { url: search ? `/runs?${search}` : '/runs' });
+  return renderWithProviders(<RunsView />, {
+    auth: signedInAs,
+    url: search ? `/runs?${search}` : '/runs',
+  });
 }
 
 beforeEach(() => {

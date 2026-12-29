@@ -1,15 +1,21 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import {
+  type ApiFetchStub,
+  deferredReply,
+  type Reply,
+  refusal,
+  stubApiFetch,
+} from '@/__tests__/fetch-stub';
 import { responseDefinition } from '@/__tests__/fixtures/response';
+import { jsonResponse } from '@/__tests__/json-response';
+import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { FAST_POLL_MS } from '@/hooks/use-active-poll-interval';
-import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
-import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
-import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
-import { APIError } from '@/lib/api/errors';
+import type { PreparedCell, PreparedStudy } from '@/lib/api/endpoints/study-results';
 import { RunStatus } from '@/lib/run-status';
+import type { SessionOperation } from '@/lib/validation/capabilities.schema';
 import type { Freshness, Outcome } from '@/lib/validation/prepared-study.schema';
 import { MatrixPageControls, MatrixTable, TotalsSummary } from '../components/results-matrix';
 import { StudyResults } from '../components/study-results';
@@ -32,123 +38,136 @@ import {
   withBalance,
 } from './study-results-fixtures';
 
-const access = vi.hoisted(() => ({ recompute: true }));
-vi.mock(
-  '@/lib/api/endpoints/study-results',
-  () =>
-    ({
-      studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), exportMatrix: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-responses',
-  () =>
-    ({
-      experimentResponsesAPI: {
-        list: vi.fn(),
-        jobs: vi.fn(),
-        job: vi.fn(),
-        cancelJob: vi.fn(),
-        recompute: vi.fn(),
-        refresh: vi.fn(),
-        history: vi.fn(),
-        diff: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-actions',
-  () =>
-    ({
-      experimentActionsAPI: { references: vi.fn() },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>
-);
-vi.mock(
-  '@/lib/api/endpoints/experiment-design',
-  () =>
-    ({
-      experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
-);
-vi.mock('@/hooks/use-session-capabilities', () => ({
-  useSessionCapabilities: () => ({
-    can: (operation: string) => operation !== 'responses.recompute' || access.recompute,
-    retains: (operation: string) => operation !== 'responses.recompute' || access.recompute,
-    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
-  }),
-}));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
+const MATRIX = '/api/experiments/{experiment_id}/matrix';
+const EXPORT = '/api/experiments/{experiment_id}/export';
+const REFRESH = '/api/experiments/{experiment_id}/responses/refresh';
+const RECOMPUTE = '/api/experiments/{experiment_id}/responses/recompute';
+const ETAG = `"experiment:${ids.experiment}:7"`;
+
+type CellOverrides = Parameters<typeof cell>[0];
+type LatestJob = NonNullable<PreparedCell['latest_job']>;
 
 const definition = responseDefinition();
+const refreshReceipt = {
+  ...recomputeReceipt(),
+  operation: 'experiment.responses.refresh' as const,
+};
+const oneCell = (overrides: CellOverrides) => study({ rows: [run({ cells: [cell(overrides)] })] });
+const latestJob = (state: LatestJob['state'], failure_code: LatestJob['failure_code'] = null) => ({
+  id: ids.job,
+  spec_version_id: ids.specVersion,
+  state,
+  failure_code,
+  control_revision: '9007199254740993',
+  created_at: '2026-09-05T00:00:00Z',
+});
 
-const matrix = vi.mocked(studyResultsAPI.matrix);
-const lastParams = () => matrix.mock.calls.at(-1)![1];
+let api: ApiFetchStub;
+const serveMatrix = (reply: Reply<PreparedStudy>) => api.on('get', MATRIX, reply);
+const lastQuery = () => api.lastRequest('get', MATRIX).query;
+const lastParams = () => Object.fromEntries(lastQuery());
+const refreshes = () => api.requestsTo('post', REFRESH);
+/** The results remount once capabilities load, so tests count the reads one event caused. */
+const matrixReads = () => api.requestsTo('get', MATRIX).length;
+const readsAfterRefresh = () => {
+  const sent = api.requests.slice(api.requests.indexOf(refreshes()[0]));
+  return sent.filter(({ path }) => path.endsWith('/matrix')).length;
+};
+
+function serveCapabilities(withheld?: SessionOperation) {
+  const { capabilities } = sessionCapabilities({ workspaceId: 'w' });
+  const { responses } = capabilities;
+  const operations = responses.operations.filter((operation) => operation !== withheld);
+  api.on(
+    'get',
+    '/api/capabilities',
+    sessionCapabilities({
+      workspaceId: 'w',
+      capabilities: { responses: { ...responses, operations } },
+    })
+  );
+}
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  access.recompute = true;
-  matrix.mockResolvedValue(study());
-  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
-    data: {
-      responses: [
-        definition,
-        {
-          ...definition,
-          id: ids.secondResponse,
-          label: 'Final biomass',
-          position: 2,
-          is_primary: false,
-        },
-      ],
-      total: 2,
-      limit: 20,
-      offset: 0,
-    },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
-  vi.mocked(experimentResponsesAPI.jobs).mockResolvedValue({
+  api = stubApiFetch();
+  serveCapabilities();
+  serveMatrix(study());
+  api.on('get', '/api/units', []);
+  api.on('post', REFRESH, refreshReceipt);
+  api.on('get', '/api/experiments/{experiment_id}/responses', () =>
+    jsonResponse(
+      {
+        responses: [
+          definition,
+          {
+            ...definition,
+            id: ids.secondResponse,
+            label: 'Final biomass',
+            position: 2,
+            is_primary: false,
+          },
+        ],
+        total: 2,
+        limit: 20,
+        offset: 0,
+      },
+      { headers: { ETag: ETAG } }
+    )
+  );
+  api.on('get', '/api/experiments/{experiment_id}/response-jobs', {
     jobs: [],
     total: 0,
     limit: 50,
     offset: 0,
   });
-  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
-    data: {
-      references: [
-        {
-          id: ids.referenceEntry,
-          run_id: ids.reference,
-          run_name: 'Historic run',
-          run_status: RunStatus.COMPLETED,
-          label: 'Prior best',
-          position: 1,
-          added_at: '2026-09-05T00:00:00Z',
-          added_change_id: ids.referenceEntry,
-          removed_at: null,
-          removed_change_id: null,
-          historical: true,
-        },
-      ],
-      total: 1,
-      limit: 20,
-      offset: 0,
-    },
-    etag: `"experiment:${ids.experiment}:7"`,
-  });
+  api.on('get', '/api/experiments/{experiment_id}/reference-runs', () =>
+    jsonResponse(
+      {
+        references: [
+          {
+            id: ids.referenceEntry,
+            run_id: ids.reference,
+            run_name: 'Historic run',
+            run_status: RunStatus.COMPLETED,
+            label: 'Prior best',
+            position: 1,
+            added_at: '2026-09-05T00:00:00Z',
+            added_change_id: ids.referenceEntry,
+            removed_at: null,
+            removed_change_id: null,
+            historical: true,
+          },
+        ],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      },
+      { headers: { ETag: ETAG } }
+    )
+  );
 });
 
-function render() {
-  return renderWithProviders(<StudyResults experiment={experiment} active />);
+function render(props: Partial<Parameters<typeof StudyResults>[0]> = {}) {
+  return renderWithProviders(<StudyResults experiment={experiment} active {...props} />, {
+    auth: { role: 'scientist' },
+  });
+}
+
+async function renderSettled(props?: Parameters<typeof render>[0]) {
+  const view = await render(props);
+  await waitFor(() => expect(view.queryClient.isFetching()).toBe(0));
+  return view;
+}
+
+async function renderReady() {
+  const view = await renderSettled();
+  const row = await screen.findByRole('row', { name: /Run A/ });
+  return { ...view, row, user: userEvent.setup() };
 }
 
 it('offers draft review when the Results tab becomes active', async () => {
   const user = userEvent.setup();
-  const view = await renderWithProviders(<StudyResults experiment={experiment} active={false} />);
+  const view = await render({ active: false });
   const trigger = { name: 'Open analysis draft' };
   expect(screen.queryByRole('button', trigger)).not.toBeInTheDocument();
 
@@ -159,25 +178,20 @@ it('offers draft review when the Results tab becomes active', async () => {
 
 describe('Prepared results matrix', () => {
   it('reads the server default selection and renders the retained value with its output unit', async () => {
-    vi.mocked(studyResultsAPI.matrix).mockResolvedValue(
-      study({ rows: [run({ cells: [cell({ non_default_choices: ['response_window'] })] })] })
-    );
-    await render();
-    const row = await screen.findByRole('row', { name: /Run A/ });
+    serveMatrix(oneCell({ non_default_choices: ['response_window'] }));
+    const { row } = await renderReady();
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).toHaveTextContent('Non-default choices');
     expect(row).not.toHaveTextContent('Current');
     expect(row).toHaveTextContent('Treatment · Block A');
-    expect(lastParams()).toEqual({ limit: 50, offset: 0, condition_kind: 'planned' });
+    expect(lastParams()).toEqual({ limit: '50', offset: '0', condition_kind: 'planned' });
     expect(screen.queryByText(/planned units with no execution/)).not.toBeInTheDocument();
     expect(screen.queryByText(/experiment runs?, .* references? ·/)).not.toBeInTheDocument();
   });
 
   it('omits the subtitle for a treatment without a block', async () => {
     const row = run();
-    matrix.mockResolvedValue(
-      study({ rows: [{ ...row, unit: { ...row.unit!, block_label: null } }] })
-    );
+    serveMatrix(study({ rows: [{ ...row, unit: { ...row.unit!, block_label: null } }] }));
     await render();
     const heading = await screen.findByRole('rowheader', { name: /^Run A/ });
     expect(heading).not.toHaveTextContent('Treatment');
@@ -223,15 +237,13 @@ describe('Prepared results matrix', () => {
   });
 
   it('reflects displayed response columns and keeps at least one selected', async () => {
-    const user = userEvent.setup();
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    const { user } = await renderReady();
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
     await waitFor(() =>
-      expect(lastParams().response_ids).toEqual([ids.response, ids.secondResponse])
+      expect(lastQuery().getAll('response_ids')).toEqual([ids.response, ids.secondResponse])
     );
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
-    await waitFor(() => expect(lastParams().response_ids).toEqual([ids.response]));
+    await waitFor(() => expect(lastQuery().getAll('response_ids')).toEqual([ids.response]));
     expect(
       within(screen.getByRole('group', { name: 'Response columns' })).getByRole('checkbox', {
         name: 'Peak titer',
@@ -240,18 +252,14 @@ describe('Prepared results matrix', () => {
   });
 
   it('opts into a labeled reference run only when it is explicitly chosen', async () => {
-    const user = userEvent.setup();
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
-    expect(lastParams().reference_run_ids).toBeUndefined();
+    const { user } = await renderReady();
+    expect(lastQuery().has('reference_run_ids')).toBe(false);
     await user.click(screen.getByRole('checkbox', { name: /Prior best/ }));
-    await waitFor(() => expect(lastParams().reference_run_ids).toEqual([ids.reference]));
+    await waitFor(() => expect(lastQuery().getAll('reference_run_ids')).toEqual([ids.reference]));
   });
 
   it('asks the server to sort by one column and toggles the direction', async () => {
-    const user = userEvent.setup();
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    const { user } = await renderReady();
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
     await waitFor(() =>
       expect(lastParams()).toMatchObject({
@@ -260,7 +268,7 @@ describe('Prepared results matrix', () => {
     );
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer descending/ }));
     await waitFor(() =>
-      expect(JSON.parse(lastParams().sort!)).toEqual({
+      expect(JSON.parse(lastParams().sort)).toEqual({
         kind: 'response',
         response_id: ids.response,
         direction: 'desc',
@@ -269,17 +277,15 @@ describe('Prepared results matrix', () => {
   });
 
   it('pages with the server limit and offset', async () => {
-    const user = userEvent.setup();
-    matrix.mockResolvedValue(study({ totals: { ...study().totals, runs: 120, home_runs: 120 } }));
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    serveMatrix(study({ totals: { ...study().totals, runs: 120, home_runs: 120 } }));
+    const { user } = await renderReady();
     await user.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() =>
-      expect(lastParams()).toEqual({ limit: 50, offset: 50, condition_kind: 'planned' })
+      expect(lastParams()).toEqual({ limit: '50', offset: '50', condition_kind: 'planned' })
     );
     await user.selectOptions(screen.getByLabelText('Runs per page'), '200');
     await waitFor(() =>
-      expect(lastParams()).toEqual({ limit: 200, offset: 0, condition_kind: 'planned' })
+      expect(lastParams()).toEqual({ limit: '200', offset: '0', condition_kind: 'planned' })
     );
   });
 
@@ -293,28 +299,19 @@ describe('Prepared results matrix', () => {
     'renders a %s outcome that is %s',
     async (outcome, freshness, text, badge) => {
       const scalar = cell().scalar!;
-      matrix.mockResolvedValue(
-        study({
-          rows: [
-            run({
-              cells: [
-                cell({
-                  freshness,
-                  freshness_reasons: freshness === 'stale' ? ['run_changed'] : [],
-                  scalar: {
-                    ...scalar,
-                    outcome,
-                    value: outcome === 'value' ? 13.5 : null,
-                    reason: outcome === 'value' ? null : 'no_eligible_observations',
-                  },
-                }),
-              ],
-            }),
-          ],
+      serveMatrix(
+        oneCell({
+          freshness,
+          freshness_reasons: freshness === 'stale' ? ['run_changed'] : [],
+          scalar: {
+            ...scalar,
+            outcome,
+            value: outcome === 'value' ? 13.5 : null,
+            reason: outcome === 'value' ? null : 'no_eligible_observations',
+          },
         })
       );
-      await render();
-      const row = await screen.findByRole('row', { name: /Run A/ });
+      const { row } = await renderReady();
       expect(row).toHaveTextContent(text);
       if (freshness !== 'current')
         expect(within(row).getByTitle(new RegExp(`^${badge}`))).toBeInTheDocument();
@@ -324,53 +321,28 @@ describe('Prepared results matrix', () => {
   );
 
   it('shows an unavailable payload as unavailable and never as missing science', async () => {
-    matrix.mockResolvedValue(
-      study({
-        rows: [
-          run({
-            cells: [
-              cell({
-                freshness: 'unavailable',
-                unavailable_reason: 'retained_payload_unavailable',
-                scalar: null,
-                evidence: null,
-              }),
-            ],
-          }),
-        ],
+    serveMatrix(
+      oneCell({
+        freshness: 'unavailable',
+        unavailable_reason: 'retained_payload_unavailable',
+        scalar: null,
+        evidence: null,
       })
     );
-    await render();
-    const row = await screen.findByRole('row', { name: /Run A/ });
+    const { row } = await renderReady();
     expect(row).toHaveTextContent('Unavailable');
     expect(row).toHaveTextContent('the retained result can no longer be read');
   });
 
   it('keeps a stale number and a running job visible together', async () => {
-    matrix.mockResolvedValue(
-      study({
-        rows: [
-          run({
-            cells: [
-              cell({
-                freshness: 'stale',
-                freshness_reasons: ['spec_changed'],
-                latest_job: {
-                  id: ids.job,
-                  spec_version_id: ids.specVersion,
-                  state: 'running',
-                  failure_code: null,
-                  control_revision: '9007199254740993',
-                  created_at: '2026-09-05T00:00:00Z',
-                },
-              }),
-            ],
-          }),
-        ],
+    serveMatrix(
+      oneCell({
+        freshness: 'stale',
+        freshness_reasons: ['spec_changed'],
+        latest_job: latestJob('running'),
       })
     );
-    await render();
-    const row = await screen.findByRole('row', { name: /Run A/ });
+    const { row } = await renderReady();
     expect(row).toHaveTextContent('13.5 frozen g/L');
     expect(row).toHaveTextContent('Stale: the definition changed');
     expect(within(row).getByTitle('Latest job running')).toBeInTheDocument();
@@ -387,17 +359,10 @@ describe('Prepared results matrix', () => {
     Reflect.set(row.cells[0], 'freshness_reasons', ['constructor']);
     Reflect.set(row.cells[0].scalar!, 'outcome', 'constructor');
     Reflect.set(row.cells[0].scalar!, 'reason', '__proto__');
-    row.cells[0].latest_job = {
-      id: ids.job,
-      spec_version_id: ids.specVersion,
-      control_revision: '1',
-      created_at: '2026-09-12T00:00:00Z',
-      state: 'queued',
-      failure_code: null,
-    };
+    row.cells[0].latest_job = latestJob('queued');
     Reflect.set(row.cells[0].latest_job, 'state', 'constructor');
     Reflect.set(row.cells[0].latest_job, 'failure_code', 'constructor');
-    matrix.mockResolvedValue(result);
+    serveMatrix(result);
     await renderWithProviders(
       <>
         <TotalsSummary study={result} />
@@ -423,30 +388,14 @@ describe('Prepared results matrix', () => {
   });
 
   it('renders freshness and job chips as shared badges with their tooltips', async () => {
-    matrix.mockResolvedValue(
-      study({
-        rows: [
-          run({
-            cells: [
-              cell({
-                freshness: 'stale',
-                freshness_reasons: ['spec_changed'],
-                latest_job: {
-                  id: ids.job,
-                  spec_version_id: ids.specVersion,
-                  state: 'failed',
-                  failure_code: 'storage_refused',
-                  control_revision: '9007199254740993',
-                  created_at: '2026-09-05T00:00:00Z',
-                },
-              }),
-            ],
-          }),
-        ],
+    serveMatrix(
+      oneCell({
+        freshness: 'stale',
+        freshness_reasons: ['spec_changed'],
+        latest_job: latestJob('failed', 'storage_refused'),
       })
     );
-    await render();
-    const row = await screen.findByRole('row', { name: /Run A/ });
+    const { row } = await renderReady();
     const freshnessChip = within(row).getByTitle('Stale: the definition changed');
     expect(freshnessChip).toHaveAttribute('data-slot', 'badge');
     expect(freshnessChip).toHaveTextContent(/^Stale$/);
@@ -458,60 +407,52 @@ describe('Prepared results matrix', () => {
   });
 
   it('refuses an over-capacity cohort explicitly and offers no value sort', async () => {
-    matrix.mockResolvedValue(study({ cohort_complete: false, over_capacity: true }));
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    serveMatrix(study({ cohort_complete: false, over_capacity: true }));
+    await renderReady();
     expect(screen.getByText(/too many runs to sort by value/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sort by Peak titer/ })).toBeNull();
   });
 
   it('queues an explicit run and version selection at the current study revision', async () => {
-    const user = userEvent.setup();
-    vi.mocked(experimentResponsesAPI.recompute).mockResolvedValue(recomputeReceipt());
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    api.on('post', RECOMPUTE, recomputeReceipt());
+    const { user } = await renderReady();
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     await screen.findByText(/Queued batch/);
-    const [experimentId, body, key, etag] = vi.mocked(experimentResponsesAPI.recompute).mock
-      .calls[0];
-    expect(experimentId).toBe(ids.experiment);
-    expect(body).toEqual({
+    const [request, ...repeats] = api.requestsTo('post', RECOMPUTE);
+    expect(repeats).toEqual([]);
+    expect(request.pathParams.experiment_id).toBe(ids.experiment);
+    expect(request.body).toEqual({
       run_ids: [ids.run],
       spec_version_ids: [preparedResponse.spec_version_id],
     });
-    expect(key).toMatch(/^ui-/);
-    expect(etag).toBe(`"experiment:${ids.experiment}:7"`);
+    expect(request.headers.get('Idempotency-Key')).toMatch(/^ui-/);
+    expect(request.headers.get('If-Match')).toBe(ETAG);
   });
 
   it('preserves the selection and offers a reload when the study revision moved', async () => {
-    const user = userEvent.setup();
-    vi.mocked(experimentResponsesAPI.recompute).mockRejectedValue(
-      new APIError(412, 'Precondition Failed')
-    );
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    api.on('post', RECOMPUTE, refusal(412, 'Precondition Failed'));
+    const { user } = await renderReady();
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     await screen.findByText(/This experiment changed/);
     expect(screen.getByRole('checkbox', { name: 'Select run Run A' })).toBeChecked();
+    const before = matrixReads();
     await user.click(screen.getByRole('button', { name: 'Reload results' }));
-    await waitFor(() => expect(matrix.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(() => expect(matrixReads()).toBe(before + 1));
   });
 
   it('names each refused run and version from the server diagnostics', async () => {
-    const user = userEvent.setup();
-    vi.mocked(experimentResponsesAPI.recompute).mockRejectedValue(
-      new APIError(409, 'Conflict', {
-        detail: {
-          code: 'selection_ineligible',
-          errors: [{ pointer: '/run_ids/0', code: 'run_archived' }],
-          error_total: 1,
-        },
+    api.on(
+      'post',
+      RECOMPUTE,
+      refusal(409, {
+        code: 'selection_ineligible',
+        errors: [{ pointer: '/run_ids/0', code: 'run_archived' }],
+        error_total: 1,
       })
     );
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    const { user } = await renderReady();
     await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
     await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
     expect(await screen.findByText(/Nothing was queued/)).toBeInTheDocument();
@@ -519,54 +460,23 @@ describe('Prepared results matrix', () => {
   });
 
   it('shows Jobs without recompute permission', async () => {
-    access.recompute = false;
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    serveCapabilities('responses.recompute');
+    await renderReady();
     expect(screen.queryByRole('checkbox', { name: 'Select run Run A' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Recompute/ })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Jobs' })).toBeVisible();
   });
 
   it('follows a queued cell to its finished value without a page reload', async () => {
-    const queued = study({
-      rows: [
-        run({
-          cells: [
-            cell({
-              freshness: 'uncomputed',
-              scalar: null,
-              latest_job: {
-                id: ids.job,
-                spec_version_id: ids.specVersion,
-                state: 'queued',
-                failure_code: null,
-                control_revision: '2',
-                created_at: '2026-09-05T00:00:00Z',
-              },
-            }),
-          ],
-        }),
-      ],
+    const queued = oneCell({
+      freshness: 'uncomputed',
+      scalar: null,
+      latest_job: latestJob('queued'),
     });
-    const finished = study({
-      rows: [
-        run({
-          cells: [
-            cell({
-              latest_job: {
-                id: ids.job,
-                spec_version_id: ids.specVersion,
-                state: 'succeeded',
-                failure_code: null,
-                control_revision: '2',
-                created_at: '2026-09-05T00:00:00Z',
-              },
-            }),
-          ],
-        }),
-      ],
+    const finished = oneCell({
+      latest_job: latestJob('succeeded'),
     });
-    matrix.mockResolvedValueOnce(queued).mockResolvedValue(finished);
+    serveMatrix(queued);
     vi.useFakeTimers();
     try {
       await render();
@@ -576,6 +486,8 @@ describe('Prepared results matrix', () => {
       const queuedRow = screen.getByRole('row', { name: /Run A/ });
       expect(queuedRow).toHaveTextContent('Queued');
       expect(queuedRow).not.toHaveTextContent('13.5 frozen g/L');
+      serveMatrix(finished);
+      const before = matrixReads();
 
       // One interval reaches the finished jobs; the next renders them and asks for nothing
       // more, because no cell still names a job that can change.
@@ -588,43 +500,63 @@ describe('Prepared results matrix', () => {
       const finishedRow = screen.getByRole('row', { name: /Run A/ });
       expect(finishedRow).not.toHaveTextContent('Succeeded');
       expect(finishedRow).toHaveTextContent('13.5 frozen g/L');
-      expect(matrix).toHaveBeenCalledTimes(2);
+      expect(matrixReads()).toBe(before + 1);
     } finally {
       vi.useRealTimers();
     }
   });
 
   it('unmounts the private cohort when the study is no longer visible', async () => {
-    matrix.mockRejectedValue(new APIError(404, 'Not Found'));
+    serveMatrix(refusal(404, 'Not Found'));
     await render();
-    expect(await screen.findByText(/This experiment design is unavailable/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText(/This experiment design is unavailable/)).toBeInTheDocument()
+    );
     expect(screen.queryByRole('region', { name: 'Response results' })).toBeNull();
   });
 });
 
 describe('Matrix export', () => {
-  it('exports the selection currently shown, in the chosen format', async () => {
-    const user = userEvent.setup();
-    vi.mocked(studyResultsAPI.exportMatrix).mockResolvedValue({
-      blob: new Blob(['run,value\n'], { type: 'text/csv' }),
-      filename: 'experiment-matrix.csv',
+  // happy-dom follows the download link, which leaves the page without an origin to fetch from.
+  const downloaded: string[] = [];
+  beforeEach(() => {
+    downloaded.length = 0;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      downloaded.push(this.download);
     });
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    return () => click.mockRestore();
+  });
+
+  const exportedFile = () =>
+    new Response('run,value\n', {
+      headers: {
+        'Content-Type': 'text/csv',
+        'Content-Disposition': 'attachment; filename="experiment-matrix.csv"',
+      },
+    });
+
+  it('exports the selection currently shown, in the chosen format', async () => {
+    api.on('get', EXPORT, exportedFile);
+    const { user } = await renderReady();
     await user.click(screen.getByRole('checkbox', { name: 'Final biomass' }));
     await waitFor(() =>
-      expect(lastParams().response_ids).toEqual([ids.response, ids.secondResponse])
+      expect(lastQuery().getAll('response_ids')).toEqual([ids.response, ids.secondResponse])
     );
     await user.click(screen.getByRole('button', { name: /Sort by Peak titer ascending/ }));
-    await waitFor(() => expect(JSON.parse(lastParams().sort!).response_id).toBe(ids.response));
+    await waitFor(() => expect(JSON.parse(lastParams().sort).response_id).toBe(ids.response));
     await user.selectOptions(screen.getByLabelText('Export format'), 'json');
     await user.click(screen.getByRole('button', { name: 'Export current matrix' }));
     await screen.findByText(/Downloaded the exact selection/);
-    expect(studyResultsAPI.exportMatrix).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(studyResultsAPI.exportMatrix).mock.calls[0][1]).toEqual({
-      response_ids: [ids.response],
-      limit: 50,
-      offset: 0,
+    expect(downloaded).toEqual(['experiment-matrix.csv']);
+    const exports = api.requestsTo('get', EXPORT);
+    expect(exports).toHaveLength(1);
+    expect(Object.fromEntries(exports[0].query)).toEqual({
+      representation: 'matrix',
+      response_ids: ids.response,
+      limit: '50',
+      offset: '0',
       condition_kind: 'planned',
       sort: JSON.stringify({ kind: 'response', response_id: ids.response, direction: 'asc' }),
       format: 'json',
@@ -632,177 +564,120 @@ describe('Matrix export', () => {
   });
 
   it('issues one export request however many clicks land before it resolves', async () => {
-    let release: (file: { blob: Blob; filename: string }) => void = () => {};
-    vi.mocked(studyResultsAPI.exportMatrix).mockReturnValue(
-      new Promise((resolve) => {
-        release = resolve;
-      })
-    );
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    const download = deferredReply<Response>();
+    api.on('get', EXPORT, download.promise);
+    await renderReady();
     const button = screen.getByRole('button', { name: 'Export current matrix' });
     await act(async () => {
       fireEvent.click(button);
       fireEvent.click(button);
     });
-    expect(studyResultsAPI.exportMatrix).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      release({ blob: new Blob(['run,value\n'], { type: 'text/csv' }), filename: 'matrix.csv' });
-    });
+    await waitFor(() => expect(api.requestsTo('get', EXPORT)).toHaveLength(1));
+    await act(async () => download.resolve(exportedFile()));
     await screen.findByText(/Downloaded the exact selection/);
+    expect(downloaded).toEqual(['experiment-matrix.csv']);
+    expect(api.requestsTo('get', EXPORT)).toHaveLength(1);
   });
 
   it('shows the server refusal and offers no client-side substitute', async () => {
-    const user = userEvent.setup();
-    vi.mocked(studyResultsAPI.exportMatrix).mockRejectedValue(
-      new APIError(422, 'Unprocessable Entity', { detail: { code: 'invalid_representation' } })
-    );
-    await render();
-    await screen.findByRole('row', { name: /Run A/ });
+    api.on('get', EXPORT, refusal(422, { code: 'invalid_representation' }));
+    const { user } = await renderReady();
     await user.click(screen.getByRole('button', { name: 'Export current matrix' }));
     expect(
       await screen.findByText('The server refused this export: 422 invalid_representation')
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Downloaded/)).toBeNull();
+    expect(downloaded).toEqual([]);
   });
 });
 
 describe('refreshing the visible selection', () => {
   const staleStudy = (digest = 'd') =>
-    study({
-      rows: [
-        run({
-          cells: [
-            cell({
-              freshness: 'stale',
-              refresh: { dependency_digest: digest.repeat(64), status: 'needed', job_id: null },
-            }),
-          ],
-        }),
-      ],
+    oneCell({
+      freshness: 'stale',
+      refresh: { dependency_digest: digest.repeat(64), status: 'needed', job_id: null },
     });
 
   it('submits a separate refresh once per selected dependency identity', async () => {
     const mixed = withBalance(staleStudy(), true);
-    matrix.mockResolvedValue(mixed);
-    vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
-      ...recomputeReceipt(),
-      operation: 'experiment.responses.refresh',
-    });
+    serveMatrix(mixed);
     const rendered = await render();
-    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1));
-    expect(experimentResponsesAPI.refresh).toHaveBeenCalledWith(
-      ids.experiment,
-      {
-        run_ids: [ids.run],
-        spec_version_ids: [ids.specVersion, mixed.responses[1].spec_version_id],
-      },
-      expect.any(String),
-      `"experiment:${ids.experiment}:7"`,
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    );
-    await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
-    expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
-    matrix.mockResolvedValue(withBalance(staleStudy('e'), true));
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    const [{ body, headers }] = refreshes();
+    expect(body).toEqual({
+      run_ids: [ids.run],
+      spec_version_ids: [ids.specVersion, mixed.responses[1].spec_version_id],
+    });
+    expect(headers.get('Idempotency-Key')).toBeTruthy();
+    expect(headers.get('If-Match')).toBe(ETAG);
+    await waitFor(() => expect(readsAfterRefresh()).toBe(1));
+    expect(refreshes()).toHaveLength(1);
+    serveMatrix(withBalance(staleStudy('e'), true));
     rendered.rerender(
       <StudyResults experiment={{ ...experiment, context_revision: '4' }} active />
     );
-    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(2));
-    expect(experimentResponsesAPI.recompute).not.toHaveBeenCalled();
+    await waitFor(() => expect(refreshes()).toHaveLength(2));
+    expect(api.requestsTo('post', RECOMPUTE)).toEqual([]);
   });
 
   it('does not traverse a sorted cohort when success moves new runs into the visible page', async () => {
-    matrix.mockResolvedValueOnce(staleStudy()).mockResolvedValue(
-      study({
-        rows: [
-          run({
-            id: ids.secondRun,
-            name: 'Run B',
-            cells: [
-              cell({
-                refresh: { dependency_digest: 'e'.repeat(64), status: 'needed', job_id: null },
-              }),
-            ],
-          }),
-        ],
-      })
-    );
-    vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
-      ...recomputeReceipt(),
-      operation: 'experiment.responses.refresh',
+    const next = cell({
+      refresh: { dependency_digest: 'e'.repeat(64), status: 'needed', job_id: null },
     });
+    const moved = study({ rows: [run({ id: ids.secondRun, name: 'Run B', cells: [next] })] });
+    serveMatrix(() => (refreshes().length ? moved : staleStudy()));
     await render();
     await screen.findByRole('row', { name: /Run B/ });
-    await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
-    expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(readsAfterRefresh()).toBe(1));
+    expect(refreshes()).toHaveLength(1);
     await userEvent.click(screen.getByRole('button', { name: 'Sort by Peak titer ascending' }));
-    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(experimentResponsesAPI.refresh).mock.calls[1][1].run_ids).toEqual([
-      ids.secondRun,
-    ]);
+    await waitFor(() => expect(refreshes()).toHaveLength(2));
+    expect(refreshes()[1].body).toMatchObject({ run_ids: [ids.secondRun] });
   });
 
   it.each(['viewer', 'completed', 'inactive'] as const)(
     'does not refresh a %s view',
     async (state) => {
-      matrix.mockResolvedValue(staleStudy());
-      access.recompute = state !== 'viewer';
-      await renderWithProviders(
-        <StudyResults
-          experiment={
-            state === 'completed'
-              ? { ...experiment, status: 'completed', editable: false }
-              : { ...experiment, status: 'active' }
-          }
-          active={state !== 'inactive'}
-        />
-      );
+      serveMatrix(staleStudy());
+      if (state === 'viewer') serveCapabilities('responses.recompute');
+      await renderSettled({
+        active: state !== 'inactive',
+        experiment:
+          state === 'completed'
+            ? { ...experiment, status: 'completed', editable: false }
+            : experiment,
+      });
       if (state !== 'inactive') await screen.findByRole('row', { name: /Run A/ });
-      expect(experimentResponsesAPI.refresh).not.toHaveBeenCalled();
+      expect(refreshes()).toEqual([]);
     }
   );
 
   it('keeps the previous value after a failed refresh and explicitly resubmits with current access', async () => {
-    matrix.mockResolvedValue(
-      study({
-        rows: [
-          run({
-            cells: [
-              cell({
-                freshness: 'stale',
-                refresh: {
-                  dependency_digest: 'd'.repeat(64),
-                  status: 'failed',
-                  job_id: ids.job,
-                },
-              }),
-            ],
-          }),
-        ],
+    serveMatrix(
+      oneCell({
+        freshness: 'stale',
+        refresh: {
+          dependency_digest: 'd'.repeat(64),
+          status: 'failed',
+          job_id: ids.job,
+        },
       })
     );
-    vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
-      ...recomputeReceipt(),
-      operation: 'experiment.responses.refresh',
-    });
     await render();
     const button = await screen.findByRole('button', {
       name: 'Resubmit refresh with current access',
     });
     expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5 frozen g/L');
-    expect(experimentResponsesAPI.refresh).not.toHaveBeenCalled();
+    expect(refreshes()).toEqual([]);
     await userEvent.click(button);
-    await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(experimentResponsesAPI.refresh).mock.calls[0][1].retry_failed).toBe(true);
+    await waitFor(() => expect(refreshes()).toHaveLength(1));
+    expect(refreshes()[0].body).toMatchObject({ retry_failed: true });
     expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('13.5 frozen g/L');
   });
 
   it('announces an updated execution while preserving a keyboard history affordance', async () => {
     const rendered = await render();
     await screen.findByRole('row', { name: /Run A/ });
-    matrix.mockResolvedValue(
-      study({ rows: [run({ cells: [cell({ analysis_run_id: ids.secondRun })] })] })
-    );
+    serveMatrix(oneCell({ analysis_run_id: ids.secondRun }));
     rendered.rerender(
       <StudyResults experiment={{ ...experiment, context_revision: '4' }} active />
     );
@@ -826,7 +701,7 @@ it('opens immutable history, compares exact science separately from metadata, an
       spec: { ...entry.science.spec, output: { unit_id: null, dimensionless: true } },
     },
   };
-  vi.mocked(experimentResponsesAPI.history).mockResolvedValue({
+  api.on('get', '/api/experiments/{experiment_id}/responses/{response_id}/history', {
     experiment_id: ids.experiment,
     response_id: ids.response,
     run_id: ids.run,
@@ -835,7 +710,7 @@ it('opens immutable history, compares exact science separately from metadata, an
     limit: 20,
     offset: 0,
   });
-  vi.mocked(experimentResponsesAPI.diff).mockResolvedValue({
+  api.on('get', '/api/experiments/{experiment_id}/responses/{response_id}/diff', {
     experiment_id: ids.experiment,
     response_id: ids.response,
     run_id: ids.run,
@@ -968,11 +843,12 @@ describe('typed table controls', () => {
   });
 
   it('hides and restores a factor, applies one server filter and clears factor dependencies on source change', async () => {
-    matrix.mockImplementation(async (_id, params) =>
-      study({
+    serveMatrix(({ query }) => {
+      const params = Object.fromEntries(query);
+      return study({
         selection: {
           ...study().selection,
-          condition_kind: params.condition_kind,
+          condition_kind: params.condition_kind === 'recorded' ? 'recorded' : 'planned',
           factor_version_ids: params.factor_version_ids
             ? JSON.parse(params.factor_version_ids)
             : [factorVersion],
@@ -983,15 +859,15 @@ describe('typed table controls', () => {
             : [column],
         filtered_runs: params.value_filter ? 1 : 120,
         totals: { ...study().totals, runs: 120 },
-      })
-    );
+      });
+    });
     const user = userEvent.setup();
     await render();
     await screen.findByRole('checkbox', { name: 'Feed' });
     await user.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(lastParams().offset).toBe(50));
+    await waitFor(() => expect(lastParams().offset).toBe('50'));
     await user.click(screen.getByRole('button', { name: 'Sort by Feed ascending' }));
-    await waitFor(() => expect(lastParams().offset).toBe(0));
+    await waitFor(() => expect(lastParams().offset).toBe('0'));
     await user.click(screen.getByRole('checkbox', { name: 'Feed' }));
     await waitFor(() => expect(lastParams().factor_version_ids).toBe('[]'));
     expect(lastParams().sort).toBeUndefined();
@@ -1018,7 +894,7 @@ describe('typed table controls', () => {
     await screen.findByText('No recorded factor assignments.');
     expect(lastParams()).toMatchObject({
       condition_kind: 'recorded',
-      offset: 0,
+      offset: '0',
       group_by: 'treatment',
     });
     expect(lastParams().value_filter).toBeUndefined();

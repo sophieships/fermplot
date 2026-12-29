@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { apiTokensAPI, type DelegatedCredentialSummary } from '@/lib/api/endpoints/api-tokens';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
@@ -30,13 +31,13 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: access.scopeKey,
-    isSwitching: access.isSwitching,
-    principal: { active_workspace: { id: 'w', role: access.role, name: 'Upstream' } },
-  }),
-}));
+const signedInAs = () => ({
+  scopeKey: access.scopeKey,
+  isSwitching: access.isSwitching,
+  role: access.role,
+  workspaceId: 'w',
+  workspaceName: 'Upstream',
+});
 
 const live: DelegatedCredentialSummary = {
   id: 'aaaaaaaa-1111-4222-8333-444444444444',
@@ -78,7 +79,7 @@ beforeEach(() => {
 
 it('refuses a technician with the backend rule before asking the server', async () => {
   access.role = 'technician';
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   expect(
     screen.getByText(
       'Only a scientist or admin of this workspace can mint, list or revoke agent credentials.'
@@ -90,7 +91,7 @@ it('refuses a technician with the backend rule before asking the server', async 
 
 it('shows the read failure and retries instead of claiming nothing was minted', async () => {
   vi.mocked(apiTokensAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   expect(
     await screen.findByText('The server is unavailable. Try again shortly.')
   ).toBeInTheDocument();
@@ -106,14 +107,14 @@ it('names a refusal the server gave for the credential list', async () => {
   vi.mocked(apiTokensAPI.list).mockRejectedValueOnce(
     new APIError(403, 'Forbidden', { detail: { code: 'human_session_required' } })
   );
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   expect(
     await screen.findByText('Only a signed-in person can mint, list or revoke a credential.')
   ).toBeInTheDocument();
 });
 
 it('lists the fingerprint, reach, scopes, expiry, last use and revoked state', async () => {
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
   expect(row).toHaveTextContent('0123456789abcdef');
   expect(row).toHaveTextContent('Whole workspace');
@@ -139,7 +140,7 @@ it('labels unknown credential values without offering revocation', async () => {
     ],
   });
 
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
 
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
   expect(row).toHaveTextContent('Unknown status');
@@ -166,7 +167,7 @@ it('counts a credential of unknown status toward the limit of 20', async () => {
     ],
   });
 
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
 
   await screen.findByRole('row', { name: /Suspended agent/ });
   expect(screen.getByRole('button', { name: 'New credential' })).toBeDisabled();
@@ -183,7 +184,9 @@ it('shows a minted secret once, then discards it with no way back', async () => 
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <AgentCredentialsView />
+      <TestAuthProvider auth={signedInAs}>
+        <AgentCredentialsView />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   await screen.findByRole('row', { name: /Nightly reporter/ });
@@ -232,7 +235,7 @@ it('mints under one idempotency key and says a replay carries no secret', async 
     secret: null,
     secret_available: false,
   });
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
 
   await user.click(screen.getByRole('button', { name: 'New credential' }));
@@ -247,7 +250,7 @@ it('mints under one idempotency key and says a replay carries no secret', async 
 
 it('refuses the experiment draft scope under a ceiling below scientist', async () => {
   const user = userEvent.setup();
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
 
   await user.click(screen.getByRole('button', { name: 'New credential' }));
@@ -264,7 +267,7 @@ it('refuses the experiment draft scope under a ceiling below scientist', async (
 
 it('refuses a fixed-run credential with no runs chosen before it reaches the server', async () => {
   const user = userEvent.setup();
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
 
   await user.click(screen.getByRole('button', { name: 'New credential' }));
@@ -279,7 +282,7 @@ it('refuses a fixed-run credential with no runs chosen before it reaches the ser
 it('revokes only after the confirmation is accepted', async () => {
   const user = userEvent.setup();
   vi.mocked(apiTokensAPI.revoke).mockResolvedValue({ ...live, status: 'revoked' });
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
 
   await user.click(screen.getByRole('button', { name: 'Revoke Nightly reporter' }));
@@ -296,7 +299,7 @@ it('names the server message when the workspace is already at its ceiling', asyn
   vi.mocked(apiTokensAPI.create).mockRejectedValue(
     new APIError(409, 'Conflict', { detail: { code: 'delegated_credential_limit_reached' } })
   );
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
 
   await user.click(screen.getByRole('button', { name: 'New credential' }));
@@ -311,7 +314,7 @@ it('names the server message when the workspace is already at its ceiling', asyn
 it('clears the failed attempt when opening a new create dialog', async () => {
   const user = userEvent.setup();
   vi.mocked(apiTokensAPI.create).mockRejectedValue(new APIError(429, 'Too Many Requests'));
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.type(screen.getByLabelText('Name'), 'Attempt');
   await user.click(screen.getByRole('button', { name: 'Mint credential' }));
@@ -327,7 +330,7 @@ it('clears the failed attempt when opening a new create dialog', async () => {
 it('tells the holder to inspect the list after an unreadable create response', async () => {
   const user = userEvent.setup();
   vi.mocked(apiTokensAPI.create).mockRejectedValue(new ValidationError('Invalid response', []));
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.type(screen.getByLabelText('Name'), 'Attempt');
   await user.click(screen.getByRole('button', { name: 'Mint credential' }));
@@ -348,7 +351,7 @@ it('reports clipboard refusal while keeping the secret selectable', async () => 
     secret,
     secret_available: true,
   });
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.type(screen.getByLabelText('Name'), 'Attempt');
   await user.click(screen.getByRole('button', { name: 'Mint credential' }));
@@ -385,7 +388,9 @@ it('pages fixed runs, names checkboxes, and never reuses another workspace page'
   });
   const view = render(
     <QueryClientProvider client={client}>
-      <AgentCredentialsView />
+      <TestAuthProvider auth={signedInAs}>
+        <AgentCredentialsView />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   await user.click(screen.getByRole('button', { name: 'New credential' }));
@@ -402,7 +407,9 @@ it('pages fixed runs, names checkboxes, and never reuses another workspace page'
   vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0, limit: 50, offset: 0 });
   view.rerender(
     <QueryClientProvider client={client}>
-      <AgentCredentialsView />
+      <TestAuthProvider auth={signedInAs}>
+        <AgentCredentialsView />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   await user.click(screen.getByRole('button', { name: 'New credential' }));
@@ -420,7 +427,7 @@ it('pages fixed runs, names checkboxes, and never reuses another workspace page'
 it('shows a read failure instead of claiming the workspace has no runs', async () => {
   const user = userEvent.setup();
   vi.mocked(runsAPI.list).mockRejectedValue(new APIError(503, 'Unavailable'));
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
   expect(
@@ -436,7 +443,7 @@ it('shows a read failure instead of claiming the workspace has no runs', async (
 it('keeps run requests closed during a workspace switch', async () => {
   const user = userEvent.setup();
   access.isSwitching = true;
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   await user.selectOptions(screen.getByLabelText('Reach'), 'runs');
   expect(screen.getByText('Loading runs…')).toBeInTheDocument();
@@ -452,14 +459,14 @@ it('hides export:read from a non-admin scientist and offers it off-by-default to
     secret_available: true,
   });
 
-  const scientistView = await renderWithProviders(<AgentCredentialsView />);
+  const scientistView = await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
   expect(screen.queryByLabelText('Export scientific bundles')).toBeNull();
   scientistView.unmount();
 
   access.role = 'admin';
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   await screen.findByRole('row', { name: /Nightly reporter/ });
   await user.click(screen.getByRole('button', { name: 'New credential' }));
 
@@ -491,7 +498,7 @@ it('renders export:read label on listed credentials', async () => {
   vi.mocked(apiTokensAPI.list).mockResolvedValueOnce({
     credentials: [{ ...live, scopes: ['export:read'] }],
   });
-  await renderWithProviders(<AgentCredentialsView />);
+  await renderWithProviders(<AgentCredentialsView />, { auth: signedInAs });
   const row = await screen.findByRole('row', { name: /Nightly reporter/ });
   expect(row).toHaveTextContent('Export scientific bundles');
 });

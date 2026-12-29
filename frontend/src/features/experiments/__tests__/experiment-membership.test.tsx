@@ -57,12 +57,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
@@ -215,7 +210,12 @@ it('warns that a new control unit has no planned values before assigning the run
     },
   });
   await renderWithProviders(
-    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+    <ExperimentRunBinding
+      experiment={experiment}
+      readOnlyReason={null}
+      onPendingChange={vi.fn()}
+    />,
+    { auth: signedInAs }
   );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Assign existing runs' }));
@@ -243,7 +243,12 @@ async function chooseExistingUnit() {
 it('allows an ordinary validation unit but disables prediction checks for a running run', async () => {
   offerUnits(check, { ...unit, id: runId(2), design_role: 'validation', label: 'Reserved' });
   await renderWithProviders(
-    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+    <ExperimentRunBinding
+      experiment={experiment}
+      readOnlyReason={null}
+      onPendingChange={vi.fn()}
+    />,
+    { auth: signedInAs }
   );
   await openUnitPicker();
   expect(await screen.findByRole('button', { name: 'Choose unit Feed slot' })).toBeDisabled();
@@ -256,7 +261,12 @@ it('offers a draft for an awaiting check and blocks reuse after a stale review',
   offerUnits(check, { ...check, id: runId(2), label: 'Withdrawn', confirmation_status: 'closed' });
   vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new APIError(412, 'Changed'));
   await renderWithProviders(
-    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+    <ExperimentRunBinding
+      experiment={experiment}
+      readOnlyReason={null}
+      onPendingChange={vi.fn()}
+    />,
+    { auth: signedInAs }
   );
   const user = await chooseExistingUnit();
   expect(screen.getByRole('button', { name: 'Choose unit Withdrawn' })).toBeDisabled();
@@ -279,7 +289,12 @@ it('offers a draft for an awaiting check and blocks reuse after a stale review',
 it('allows a running unhomed run and safely replays the exact saved binding after closing', async () => {
   vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new NetworkError('Lost response'));
   await renderWithProviders(
-    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+    <ExperimentRunBinding
+      experiment={experiment}
+      readOnlyReason={null}
+      onPendingChange={vi.fn()}
+    />,
+    { auth: signedInAs }
   );
   const user = await chooseExistingUnit();
   expect(vi.mocked(runsAPI.list).mock.calls[0][0]).toMatchObject({
@@ -301,7 +316,12 @@ it('allows a running unhomed run and safely replays the exact saved binding afte
 it('preserves a stale binding draft and refuses an occupied latest unit', async () => {
   vi.mocked(experimentMembershipAPI.bind).mockRejectedValueOnce(new APIError(412, 'Changed'));
   await renderWithProviders(
-    <ExperimentRunBinding experiment={experiment} readOnlyReason={null} onPendingChange={vi.fn()} />
+    <ExperimentRunBinding
+      experiment={experiment}
+      readOnlyReason={null}
+      onPendingChange={vi.fn()}
+    />,
+    { auth: signedInAs }
   );
   const user = await chooseExistingUnit();
   await user.click(screen.getByRole('button', { name: 'Assign 1 run' }));
@@ -330,7 +350,8 @@ async function openUnassignment(closed = vi.fn()) {
       onPendingChange={vi.fn()}
       onRestoreFocus={vi.fn()}
       onUnassigned={vi.fn()}
-    />
+    />,
+    { auth: signedInAs }
   );
 }
 it('skips the closure warning for a run on an ordinary unit', async () => {
@@ -402,7 +423,7 @@ it('warns before moving a run bound to a prediction check on a later unit page',
     },
     etag: `"experiment:${id}:1"`,
   }));
-  await renderWithProviders(<ExperimentMove experiment={experiment} />);
+  await renderWithProviders(<ExperimentMove experiment={experiment} />, { auth: signedInAs });
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Move runs between experiments' }));
   await user.click(await screen.findByRole('button', { name: 'Select Execution 1' }));

@@ -33,9 +33,6 @@ vi.mock(
       studyResultsAPI: { exportMatrix: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
-}));
 
 const snapshotId = ids.experiment;
 

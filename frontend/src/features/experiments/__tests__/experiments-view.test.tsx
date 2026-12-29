@@ -17,13 +17,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiments')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
@@ -100,6 +94,7 @@ function RefreshQueries() {
 
 function renderLibrary(search = '') {
   return renderWithProviders(<ExperimentsView />, {
+    auth: signedInAs,
     url: search ? `/experiments?${search}` : '/experiments',
   });
 }
@@ -300,7 +295,7 @@ it('hides loaded rows when a refetch denies access', async () => {
       <ExperimentsView />
       <RefreshQueries />
     </>,
-    { url: '/experiments' }
+    { auth: signedInAs, url: '/experiments' }
   );
   await screen.findByRole('link', { name: 'Experiment 1' });
   listExperiments.mockRejectedValue(new APIError(404, 'Not Found'));

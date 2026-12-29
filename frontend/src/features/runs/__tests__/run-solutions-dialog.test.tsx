@@ -9,10 +9,6 @@ import { APIError } from '@/lib/api/errors';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 vi.mock(
   '@/lib/api/endpoints/run-solutions',
   () =>
@@ -35,7 +31,7 @@ const stock: DeclaredSolution = {
 
 async function open() {
   const user = userEvent.setup();
-  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />);
+  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />, {});
   await screen.findByRole('heading', { name: 'Stock A' });
   return user;
 }
@@ -71,7 +67,7 @@ describe('RunSolutionsDialog', () => {
     vi.mocked(runSolutionsAPI.list).mockRejectedValueOnce(
       new APIError(500, 'Server Error', { detail: 'Solutions are offline.' })
     );
-    await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />);
+    await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />, {});
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Solutions are offline.');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));

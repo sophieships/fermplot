@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   previewAccounting,
   seriesListing,
@@ -51,9 +52,6 @@ vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
   sourceProfilesAPI: profiles,
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 function refused(context: Record<string, unknown>) {
   return {
@@ -71,13 +69,15 @@ function openReview(inspection: object = semicolon) {
   const client = createTestQueryClient();
   render(
     <QueryClientProvider client={client}>
-      <LayoutReview
-        file={new File(['Timestamp;pH'], 'export.csv')}
-        timezone="UTC"
-        busy={false}
-        blockedReason={null}
-        onUpload={onUpload}
-      />
+      <TestAuthProvider>
+        <LayoutReview
+          file={new File(['Timestamp;pH'], 'export.csv')}
+          timezone="UTC"
+          busy={false}
+          blockedReason={null}
+          onUpload={onUpload}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));

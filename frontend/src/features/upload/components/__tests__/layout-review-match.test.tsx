@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   inspectionOf,
   previewAccounting,
@@ -43,9 +44,6 @@ const profiles = vi.hoisted(() => ({
 vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
   sourceProfilesAPI: profiles,
-}));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
 const STAGED = '11111111-1111-4111-8111-111111111111';
@@ -106,13 +104,15 @@ let client = createTestQueryClient();
 function review(blockedReason: string | null) {
   return (
     <QueryClientProvider client={client}>
-      <LayoutReview
-        file={file}
-        timezone="UTC"
-        busy={false}
-        blockedReason={blockedReason}
-        onUpload={onUpload}
-      />
+      <TestAuthProvider>
+        <LayoutReview
+          file={file}
+          timezone="UTC"
+          busy={false}
+          blockedReason={blockedReason}
+          onUpload={onUpload}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 }

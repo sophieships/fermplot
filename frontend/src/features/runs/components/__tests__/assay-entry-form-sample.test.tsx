@@ -15,12 +15,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 
 vi.mock(
   '@/lib/api/endpoints/units',
@@ -116,7 +111,7 @@ describe('AssayEntryForm samples', () => {
       commandReceipt('assay_result.correct', 'assay_result', existingId, '4')
     );
     const onAssaysChanged = vi.fn();
-    render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />);
+    render(<AssaysTab runId={RUN_ID} onAssaysChanged={onAssaysChanged} />, signedInAs);
 
     await screen.findByLabelText('Sample code');
     await fillRequiredFields();
@@ -150,7 +145,10 @@ describe('AssayEntryForm samples', () => {
       })
     );
     const onCreated = vi.fn();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[sample]} onCreated={onCreated} />);
+    render(
+      <AssayEntryForm runId={RUN_ID} existingSamples={[sample]} onCreated={onCreated} />,
+      signedInAs
+    );
 
     await fillRequiredFields();
     await save();
@@ -167,7 +165,10 @@ describe('AssayEntryForm samples', () => {
 
   it('creates a sample then posts the assay result and refreshes', async () => {
     const onCreated = vi.fn();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
+    render(
+      <AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />,
+      signedInAs
+    );
 
     await fillRequiredFields();
     await save();
@@ -196,7 +197,7 @@ describe('AssayEntryForm samples', () => {
   });
 
   it('records the sample volume when it creates the sample', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />, signedInAs);
 
     await fillRequiredFields();
     await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
@@ -218,7 +219,10 @@ describe('AssayEntryForm samples', () => {
 
   it('refuses a volume for a sample that already exists', async () => {
     const existing = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />);
+    render(
+      <AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />,
+      signedInAs
+    );
 
     await fillRequiredFields();
     await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5');
@@ -246,7 +250,7 @@ describe('AssayEntryForm samples', () => {
         jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID, '8'))
       );
     vi.stubGlobal('fetch', fetch);
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />, signedInAs);
 
     await fillRequiredFields();
     await save();
@@ -278,7 +282,10 @@ describe('AssayEntryForm samples', () => {
       created_at: '2026-06-01T00:00:00Z',
       updated_at: '2026-06-01T00:00:00Z',
     });
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />);
+    render(
+      <AssayEntryForm runId={RUN_ID} existingSamples={[existing]} onCreated={vi.fn()} />,
+      signedInAs
+    );
 
     await fillRequiredFields();
     await save();
@@ -295,7 +302,10 @@ describe('AssayEntryForm samples', () => {
       })
     );
     const onCreated = vi.fn();
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
+    render(
+      <AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />,
+      signedInAs
+    );
 
     await fillRequiredFields();
     await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
@@ -313,7 +323,7 @@ describe('AssayEntryForm samples', () => {
   });
 
   it('saves a second analyte after creating its sample with a volume', async () => {
-    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />, signedInAs);
 
     await fillRequiredFields();
     await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');

@@ -50,12 +50,7 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -81,7 +76,7 @@ beforeEach(() => {
 
 it('offers Save as artifact for a selection a definition can express', async () => {
   vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
-  await renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />, { auth: signedInAs });
 
   expect(await screen.findByRole('button', { name: 'Save as artifact' })).toBeEnabled();
   expect(
@@ -97,7 +92,9 @@ it.each(['__proto__', 'descending_nulls_last'])(
     const result = study();
     Reflect.set(result.selection, 'sort', { kind: 'run_name', direction });
     vi.mocked(studyResultsAPI.matrix).mockResolvedValue(result);
-    await renderWithProviders(<StudyResults experiment={experiment} active />);
+    await renderWithProviders(<StudyResults experiment={experiment} active />, {
+      auth: signedInAs,
+    });
 
     expect(
       await screen.findByText(

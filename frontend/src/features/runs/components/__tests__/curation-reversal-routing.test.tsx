@@ -5,17 +5,12 @@ import type { ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { curationMutationFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { CurationPanel } from '../curation-panel';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
 vi.mock(
   '@/lib/api/endpoints/curation',
   () =>
@@ -75,7 +70,9 @@ it('follows the queued job when a reversal receipt also carries run_data_revisio
   const client = createTestQueryClient();
   render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />, {
     wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <TestAuthProvider auth={{ role: 'scientist' }}>{children}</TestAuthProvider>
+      </QueryClientProvider>
     ),
   });
 

@@ -3,17 +3,11 @@ import { act, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { BindingRunSelection } from '../components/binding-selection';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'admin' } },
-    isSwitching: false,
-  }),
-}));
 vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
@@ -34,12 +28,14 @@ it('notifies once per refused run read and recovers on a later successful read',
   function renderSelection(notify: () => void) {
     return (
       <QueryClientProvider client={client}>
-        <BindingRunSelection
-          selectedIds={[]}
-          disabled={false}
-          onSelect={vi.fn()}
-          onDenied={notify}
-        />
+        <TestAuthProvider auth={{ role: 'admin' }}>
+          <BindingRunSelection
+            selectedIds={[]}
+            disabled={false}
+            onSelect={vi.fn()}
+            onDenied={notify}
+          />
+        </TestAuthProvider>
       </QueryClientProvider>
     );
   }

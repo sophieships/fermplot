@@ -9,10 +9,6 @@ import { isValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
 import { experimentDesignAPI } from '../experiment-design';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 global.fetch = vi.fn();
 
 Object.defineProperty(window, 'location', {

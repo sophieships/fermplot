@@ -23,9 +23,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/species')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace-a', hasRole: () => false, isLoading: false }),
-}));
 vi.mock('../hooks/use-metric-mutations', () => ({
   useMetricMutations: () => ({
     delete: { mutate: vi.fn() },

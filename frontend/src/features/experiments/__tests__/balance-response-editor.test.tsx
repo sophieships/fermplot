@@ -19,12 +19,6 @@ import {
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
 
 const experiment = experimentFixture();
 const etag = `"experiment:${experiment.id}:1"`;
@@ -82,6 +76,7 @@ function setup(responses: ResponseDefinition[] = [], refusal?: Response) {
     save,
     metricSearch,
     rendered: renderAt('/', <ExperimentResponses experiment={experiment} active />, {
+      auth: { role: 'scientist' },
       wrapper: testQueryWrapper(),
     }),
   };

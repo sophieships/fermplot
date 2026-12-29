@@ -48,12 +48,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiments')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
@@ -112,7 +107,9 @@ it.each(['inputs_changed', 'scientific_catalogue_changed'])(
     vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(
       new APIError(409, 'Conflict', { detail: { code } })
     );
-    await renderWithProviders(<DesignUnitsPanel experimentId={id} active readOnlyReason={null} />);
+    await renderWithProviders(<DesignUnitsPanel experimentId={id} active readOnlyReason={null} />, {
+      auth: signedInAs,
+    });
     await user.click(await screen.findByRole('button', { name: 'Edit Selected unit' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sample role' }), 'control');
     const save = () => user.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -160,7 +157,8 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
         data: { ...snapshot.data, factors: [unsupported, pressure], total: 2 },
       });
       await renderWithProviders(
-        <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />
+        <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />,
+        { auth: signedInAs }
       );
       const user = userEvent.setup();
 
@@ -201,7 +199,8 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
         data: { assignments: [], total: 0, limit: 2, offset: 0 },
       });
       await renderWithProviders(
-        <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+        <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />,
+        { auth: signedInAs }
       );
       const user = userEvent.setup();
       const select = await screen.findByLabelText('Planned unit');
@@ -217,7 +216,8 @@ describe.each(unknownKinds)('factor kind %s', (unknown) => {
         errors: ['Temperature — planned: Unknown factor type'],
       });
       const editor = await renderWithProviders(
-        <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />
+        <ConditionDraftEditor draft={draft} kind="planned" units={[]} update={vi.fn()} />,
+        { auth: signedInAs }
       );
       expect(within(editor.container).getByText('Unknown factor type')).toBeVisible();
       expect(within(editor.container).queryByLabelText(/Planned value/)).not.toBeInTheDocument();
@@ -235,7 +235,8 @@ it.each(['', '__proto__', 'paired_batch'])(
       replicate_kind: value,
     });
     await renderWithProviders(
-      <UnitDraftEditor draft={draft} index={0} update={vi.fn()} onRemove={vi.fn()} />
+      <UnitDraftEditor draft={draft} index={0} update={vi.fn()} onRemove={vi.fn()} />,
+      { auth: signedInAs }
     );
 
     expect(screen.getByLabelText('Sample role')).toHaveDisplayValue('Unknown');
@@ -255,7 +256,8 @@ it.each(['__proto__', 'paused'])(
   async (status) => {
     const onAssignRuns = vi.fn();
     const view = await renderWithProviders(
-      <ExperimentDesign experiment={experiment} active onAssignRuns={onAssignRuns} />
+      <ExperimentDesign experiment={experiment} active onAssignRuns={onAssignRuns} />,
+      { auth: signedInAs }
     );
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
@@ -291,7 +293,8 @@ it.each(['__proto__', 'paused'])(
       record_revision: '2',
     });
     await renderWithProviders(
-      <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />
+      <DesignFactorsPanel experimentId={id} active readOnlyReason={null} />,
+      { auth: signedInAs }
     );
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
@@ -357,14 +360,18 @@ it('offers no page edit when every factor on the page is retired', async () => {
     ...snapshot,
     data: { ...snapshot.data, factors: [{ ...factor, retired_at: experiment.created_at }] },
   });
-  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />, {
+    auth: signedInAs,
+  });
   await screen.findByRole('button', { name: 'Add factor' });
   expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
 });
 it('recovers a lost-response batch with the same body, key and original revision', async () => {
   vi.mocked(experimentDesignAPI.save).mockRejectedValueOnce(new NetworkError('Lost response'));
   const user = userEvent.setup();
-  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />, {
+    auth: signedInAs,
+  });
   await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'Feed');
@@ -382,7 +389,9 @@ it('retains a conflicted draft and requires explicit revision review before anot
     new APIError(412, 'Precondition failed')
   );
   const user = userEvent.setup();
-  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />);
+  await renderWithProviders(<DesignFactorsPanel experimentId={id} active readOnlyReason={null} />, {
+    auth: signedInAs,
+  });
   await user.click(await screen.findByRole('button', { name: 'Edit factor Temperature' }));
   await user.clear(screen.getByLabelText('Name'));
   await user.type(screen.getByLabelText('Name'), 'My draft');
@@ -411,7 +420,8 @@ it('advances the suggested order for repeated paste and preserves an explicitly 
   const onApply = vi.fn();
   const user = userEvent.setup();
   const view = await renderWithProviders(
-    <DesignUnitPaste firstPosition={1} disabled={false} onApply={onApply} />
+    <DesignUnitPaste firstPosition={1} disabled={false} onApply={onApply} />,
+    { auth: signedInAs }
   );
   await user.click(screen.getByText('Paste planned units'));
   await user.type(
@@ -451,7 +461,8 @@ it('requires a run only for recorded condition edits', async () => {
   });
   const user = userEvent.setup();
   await renderWithProviders(
-    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />,
+    { auth: signedInAs }
   );
   const select = await screen.findByLabelText('Planned unit');
   await user.selectOptions(select, plannedUnit.id);
@@ -484,7 +495,8 @@ it('validates pasted conditions using the selected planned unit identity', async
   const prepare = vi.spyOn(designDrafts, 'prepareConditions');
   const user = userEvent.setup();
   await renderWithProviders(
-    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />,
+    { auth: signedInAs }
   );
   await user.selectOptions(await screen.findByLabelText('Planned unit'), unitId);
   await user.click(await screen.findByRole('button', { name: 'Edit planned conditions' }));
@@ -510,7 +522,8 @@ it('keeps a planned value editable when the control preview fails before submiss
   vi.mocked(experimentDesignAPI.controlPreview).mockRejectedValueOnce(new NetworkError('Offline'));
   const user = userEvent.setup();
   await renderWithProviders(
-    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />
+    <DesignConditionsPanel experimentId={id} active readOnlyReason={null} />,
+    { auth: signedInAs }
   );
   await user.selectOptions(await screen.findByLabelText('Planned unit'), plannedUnit.id);
   await user.click(await screen.findByRole('button', { name: 'Edit planned conditions' }));

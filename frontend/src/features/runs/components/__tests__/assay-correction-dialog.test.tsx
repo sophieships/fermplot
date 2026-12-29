@@ -5,12 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { commandReceipt } from '@/__tests__/command-receipt';
 import { makeAssay, makeSample } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 import { AssayCorrectionDialog } from '../assay-correction-dialog';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
 
 vi.mock('@/lib/api/endpoints/samples', () => ({
   assayResultsAPI: { corrections: vi.fn(), correct: vi.fn(), create: vi.fn() },
@@ -40,12 +37,14 @@ describe('AssayCorrectionDialog', () => {
     );
     render(
       <QueryClientProvider client={createTestQueryClient()}>
-        <AssayCorrectionDialog
-          runId={result.run_id}
-          target={{ result, sampleCode: 'S-2' }}
-          canCorrect
-          onCorrected={changed}
-        />
+        <TestAuthProvider>
+          <AssayCorrectionDialog
+            runId={result.run_id}
+            target={{ result, sampleCode: 'S-2' }}
+            canCorrect
+            onCorrected={changed}
+          />
+        </TestAuthProvider>
       </QueryClientProvider>
     );
 
@@ -77,13 +76,15 @@ describe('AssayCorrectionDialog', () => {
     );
     render(
       <QueryClientProvider client={createTestQueryClient()}>
-        <AssayCorrectionDialog
-          runId={sample.run_id}
-          dataRevision="4"
-          target={{ samples: [sample] }}
-          canCorrect
-          onCorrected={changed}
-        />
+        <TestAuthProvider>
+          <AssayCorrectionDialog
+            runId={sample.run_id}
+            dataRevision="4"
+            target={{ samples: [sample] }}
+            canCorrect
+            onCorrected={changed}
+          />
+        </TestAuthProvider>
       </QueryClientProvider>
     );
     await userEvent.click(screen.getByRole('button', { name: 'Correct sample' }));

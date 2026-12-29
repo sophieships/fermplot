@@ -3,16 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { principalFixture } from '@/__tests__/fixtures/principal';
 import { renderAt } from '@/__tests__/memory-router';
+import { type TestUser } from '@/__tests__/test-auth';
 import { toast } from '@/__tests__/toast-mock';
 import { NavUser } from '@/components/nav-user';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import type { Principal } from '@/lib/api/endpoints/auth';
 import { setAuthMode } from '@/lib/auth-mode';
-import { useCurrentUser } from '@/providers/auth-provider';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
-}));
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
@@ -49,34 +45,16 @@ function workspaceAdminPrincipal(): Principal {
   };
 }
 
-function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {}) {
-  return {
-    principal: principal('developer@fermplot.local'),
-    isLoading: false,
-    isSwitching: false,
-    isAuthenticated: true,
-    isWorkspaceReady: true,
-    activeDevPersona: null,
-    devPersonaSelectionEnabled: false,
-    scopeKey: 'developer:sandbox',
-    hasRole: () => false,
-    selectDevPersona: vi.fn(),
-    selectWorkspace: vi.fn(),
-    recoverLostWorkspace: vi.fn(),
-    signIn: vi.fn(),
-    signOut: vi.fn().mockResolvedValue(undefined),
-    retry: vi.fn(),
-    error: null,
-    ...overrides,
-  } satisfies ReturnType<typeof useCurrentUser>;
-}
+const developer = { principal: principal('developer@fermplot.local') } satisfies TestUser;
+let signedInAs: TestUser;
 
 async function renderNav(): Promise<void> {
   await renderAt(
     '/',
     <SidebarProvider>
       <NavUser />
-    </SidebarProvider>
+    </SidebarProvider>,
+    { auth: signedInAs }
   );
 }
 
@@ -90,7 +68,7 @@ describe('NavUser', () => {
   });
 
   it('renders the server principal and removes unsupported account actions', async () => {
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser());
+    signedInAs = developer;
     const user = userEvent.setup();
     await renderNav();
 
@@ -110,7 +88,7 @@ describe('NavUser', () => {
   });
 
   it('omits the email row when the principal has no email', async () => {
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser({ principal: principal(null) }));
+    signedInAs = { ...developer, principal: principal(null) };
     await renderNav();
 
     expect(screen.getByText('Developer')).toBeInTheDocument();
@@ -120,15 +98,14 @@ describe('NavUser', () => {
 
   it('shows an honest retry state when identity loading fails', async () => {
     const retry = vi.fn();
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({
-        principal: null,
-        isAuthenticated: false,
-        isWorkspaceReady: false,
-        retry,
-        error: new Error('offline'),
-      })
-    );
+    signedInAs = {
+      ...developer,
+      principal: null,
+      isAuthenticated: false,
+      isWorkspaceReady: false,
+      retry,
+      error: new Error('offline'),
+    };
     const user = userEvent.setup();
     await renderNav();
 
@@ -138,12 +115,7 @@ describe('NavUser', () => {
 
   it('exposes a semantic workspace switcher only for multi-membership users', async () => {
     const selectWorkspace = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({
-        principal: workspaceAdminPrincipal(),
-        selectWorkspace,
-      })
-    );
+    signedInAs = { ...developer, principal: workspaceAdminPrincipal(), selectWorkspace };
     const user = userEvent.setup();
     await renderNav();
 
@@ -163,12 +135,7 @@ describe('NavUser', () => {
 
   it('tells the user when the workspace switch fails', async () => {
     const selectWorkspace = vi.fn().mockRejectedValue(new Error('switch refused'));
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({
-        principal: workspaceAdminPrincipal(),
-        selectWorkspace,
-      })
-    );
+    signedInAs = { ...developer, principal: workspaceAdminPrincipal(), selectWorkspace };
     const user = userEvent.setup();
     await renderNav();
 
@@ -188,12 +155,7 @@ describe('NavUser', () => {
 
   it('supports keyboard navigation and selection in the workspace switcher', async () => {
     const selectWorkspace = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({
-        principal: workspaceAdminPrincipal(),
-        selectWorkspace,
-      })
-    );
+    signedInAs = { ...developer, principal: workspaceAdminPrincipal(), selectWorkspace };
     const user = userEvent.setup();
     await renderNav();
     const profileButton = screen.getByRole('button', {
@@ -210,13 +172,12 @@ describe('NavUser', () => {
 
   it('exposes the persona selector only when development gating is active', async () => {
     const selectDevPersona = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({
-        activeDevPersona: 'developer',
-        devPersonaSelectionEnabled: true,
-        selectDevPersona,
-      })
-    );
+    signedInAs = {
+      ...developer,
+      activeDevPersona: 'developer',
+      devPersonaSelectionEnabled: true,
+      selectDevPersona,
+    };
     const user = userEvent.setup();
     await renderNav();
 
@@ -232,7 +193,7 @@ describe('NavUser', () => {
   });
   it('offers Sign out at the bottom of the menu under jwt mode', async () => {
     const signOut = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser({ signOut }));
+    signedInAs = { ...developer, signOut };
     const user = userEvent.setup();
     await renderNav();
 
@@ -250,9 +211,7 @@ describe('NavUser', () => {
 
   it('hides Sign out and keeps the persona group intact in disabled mode', async () => {
     setAuthMode('disabled');
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({ activeDevPersona: 'developer', devPersonaSelectionEnabled: true })
-    );
+    signedInAs = { ...developer, activeDevPersona: 'developer', devPersonaSelectionEnabled: true };
     const user = userEvent.setup();
     await renderNav();
 
@@ -267,9 +226,7 @@ describe('NavUser', () => {
   });
 
   it('links the signed-out row to /login under jwt mode, and stays inert otherwise', async () => {
-    vi.mocked(useCurrentUser).mockReturnValue(
-      currentUser({ principal: null, isAuthenticated: false, isWorkspaceReady: false })
-    );
+    signedInAs = { ...developer, principal: null, isAuthenticated: false, isWorkspaceReady: false };
     await renderNav();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     cleanup();

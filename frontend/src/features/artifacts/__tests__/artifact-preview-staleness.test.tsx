@@ -47,14 +47,8 @@ vi.mock(
       responseInputAPI: { metrics: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
-    isSwitching: false,
-  }),
-}));
-vi.mock('../components/artifact-chart-canvas', () => ({
+
+vi.mock('@/features/artifacts/components/artifact-chart-canvas', () => ({
   default: ({ chart }: { chart: { metricName: string } }) => (
     <div data-testid="chart">{chart.metricName}</div>
   ),
@@ -86,7 +80,8 @@ beforeEach(() => {
 async function previewTitledRun(user: ReturnType<typeof userEvent.setup>) {
   const onSaved = vi.fn();
   await renderWithProviders(
-    <ArtifactEditor initial={emptyDraft('timeseries:v1')} onSaved={onSaved} onCancel={vi.fn()} />
+    <ArtifactEditor initial={emptyDraft('timeseries:v1')} onSaved={onSaved} onCancel={vi.fn()} />,
+    { auth: { role: 'technician' } }
   );
   await user.type(screen.getByLabelText('Title'), 'Titer');
   await user.click(await screen.findByRole('checkbox', { name: RUN_NAME }));

@@ -21,6 +21,7 @@ import {
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
@@ -52,13 +53,7 @@ vi.mock(
 );
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     enabled: () => true,
@@ -102,7 +97,7 @@ beforeEach(() => {
 });
 
 async function open() {
-  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+  await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
   await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
 }
 
@@ -127,7 +122,9 @@ describe('board editor states', () => {
 
   it('holds a skeleton while the board is in flight', async () => {
     get.mockReturnValue(new Promise(() => undefined));
-    const { container } = await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    const { container } = await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, {
+      auth: signedInAs,
+    });
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
   });
 
@@ -146,7 +143,7 @@ describe('board editor states', () => {
 
   it('reports an empty board rather than an empty arrangement', async () => {
     get.mockResolvedValue(versionedBoard(boardDetail([])));
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
     expect(await screen.findByText(/This board holds nothing yet/)).toBeInTheDocument();
   });
 
@@ -384,7 +381,9 @@ describe('board commands', () => {
     const client = createTestQueryClient();
     const { result } = renderHook(() => useBoardCommand(boardIds.board), {
       wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <TestAuthProvider auth={signedInAs}>{children}</TestAuthProvider>
+        </QueryClientProvider>
       ),
     });
     const submit = result.current.update;
@@ -552,7 +551,7 @@ describe('board commands', () => {
         )
       )
     );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />, { auth: signedInAs });
     await screen.findByRole('article', { name: 'Board item 24: Synthetic titer' });
 
     expect(

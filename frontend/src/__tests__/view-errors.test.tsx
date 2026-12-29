@@ -10,9 +10,9 @@ vi.mock('@/components/query-provider', async () => {
   return { QueryProvider: testQueryWrapper() };
 });
 
-vi.mock('@/providers/auth-provider', () => ({
+vi.mock('@/providers/auth-provider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/providers/auth-provider')>()),
   AuthProvider: ({ children }: { children: React.ReactNode }) => children,
-  useCurrentUser: () => ({ scopeKey: 'person:workspace', isSwitching: false }),
 }));
 
 vi.mock('@/components/session-boundary', () => ({

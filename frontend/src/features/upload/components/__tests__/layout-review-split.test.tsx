@@ -5,6 +5,7 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import {
   PLATE,
   seriesListing,
@@ -51,9 +52,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiment-design')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const STAGED = '11111111-1111-4111-8111-111111111111';
 const RUN = '44444444-4444-4444-8444-444444444444';
@@ -74,13 +72,15 @@ function openSplit(labels: string[]) {
   api.series.mockResolvedValue(seriesListing(labels));
   render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <LayoutReviewSplit
-        stagedId={STAGED}
-        stem="plate"
-        profile={PROFILE}
-        timezone="UTC"
-        onBack={vi.fn()}
-      />
+      <TestAuthProvider>
+        <LayoutReviewSplit
+          stagedId={STAGED}
+          stem="plate"
+          profile={PROFILE}
+          timezone="UTC"
+          onBack={vi.fn()}
+        />
+      </TestAuthProvider>
     </QueryClientProvider>
   );
 }

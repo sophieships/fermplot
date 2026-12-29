@@ -26,7 +26,6 @@ vi.mock(
       runsAPI: { growthSuggestion: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
 const { runsAPI } = await import('@/lib/api/endpoints/runs');

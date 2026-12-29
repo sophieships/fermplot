@@ -51,13 +51,10 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
-
 function renderUpload(ui: ReactElement) {
   const client = createTestQueryClient();
   return renderAt('/', ui, {
+    auth: { scopeKey: 'user:workspace' },
     wrapper: ({ children }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     ),

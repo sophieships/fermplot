@@ -666,6 +666,6 @@ def test_focused_chart_change_executes_its_side_effect_importer(
     command, options = calls[0]
     assert "test-frontend" in command
     assert (
-        f"src/components/charts/__tests__/{guard}.test.tsx"
+        f"src/components/charts/__tests__/{guard}.test.ts"
         in options["env"]["FRONTEND_TEST_PATHS"].split()
     )

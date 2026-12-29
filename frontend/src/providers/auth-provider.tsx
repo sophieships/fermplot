@@ -33,7 +33,7 @@ import {
 } from './remembered-workspace';
 import { type ObservedRoute, RouteObserver } from './route-observer';
 
-interface CurrentUser {
+export interface CurrentUser {
   principal: Principal | null;
   isLoading: boolean;
   isSwitching: boolean;
@@ -52,7 +52,7 @@ interface CurrentUser {
   error: Error | null;
 }
 
-const AuthContext = createContext<CurrentUser | null>(null);
+export const AuthContext = createContext<CurrentUser | null>(null);
 
 interface PendingScopeTransition {
   principal: Principal;

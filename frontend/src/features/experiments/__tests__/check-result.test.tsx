@@ -13,9 +13,7 @@ import { CheckResult } from '../components/check-result';
 import ResultComparison from '../components/result-comparison';
 import { ids } from './study-results-fixtures';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'viewer:w', principal: { active_workspace: { id: 'w' } } }),
-}));
+const signedInAs = { workspaceId: 'w' } as const;
 vi.mock('@/lib/api/endpoints/artifacts', () => ({ checkResult: vi.fn() }));
 
 function draftReview(): ResultReview {
@@ -70,7 +68,7 @@ it('keeps author prose separate from native values and only widens the selection
       whole_current: true,
       effects: effectsPayload.responses[0],
     });
-  await renderWithProviders(<CheckResult experimentId={ids.experiment} />);
+  await renderWithProviders(<CheckResult experimentId={ids.experiment} />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'Open analysis draft' }));
   const file = new File(['{}'], 'draft.json', { type: 'application/json' });
   await user.upload(screen.getByLabelText(/Analysis draft/), file);
@@ -99,7 +97,7 @@ it('offers a whole-study preview only when planned conditions are available ther
     .mockRejectedValueOnce(refused(true, 'Only the whole study has planned conditions.'))
     .mockRejectedValueOnce(refused(false, 'The plan changed.'));
   const saved = kpiMaterialization();
-  await renderWithProviders(<CheckResult saved={saved} />);
+  await renderWithProviders(<CheckResult saved={saved} />, { auth: signedInAs });
   await user.click(screen.getByRole('button', { name: 'Check this result' }));
   expect(await screen.findByText('No planned conditions.')).toBeInTheDocument();
   const preview = { name: 'Preview whole current study' };
@@ -172,7 +170,7 @@ function comparison(reversed: boolean, value: number, current = versions) {
 it('keeps both citations on the original factor versions after a swap', async () => {
   const review = comparison(true, 10);
   const show = (data: ResultReview) => <ResultComparison review={data} switchScope={vi.fn()} />;
-  const { rerender } = await renderWithProviders(show(review));
+  const { rerender } = await renderWithProviders(show(review), { auth: signedInAs });
   expect(
     screen.getAllByText(/^Current (run summary|Effects) ·/).map((el) => el.textContent)
   ).toEqual([
@@ -219,7 +217,7 @@ it('prints saved and current cell means inside their intervals and marks a print
       switchScope={vi.fn()}
     />
   );
-  const { rerender } = await renderWithProviders(show(10.00028));
+  const { rerender } = await renderWithProviders(show(10.00028), { auth: signedInAs });
   const [saved, current] = screen.getAllByRole('table');
   expect(within(saved).getByText('10.0002 g/L')).toBeVisible();
   expect(within(saved).getAllByText('95% · 10.0001 to 10.0003')).toHaveLength(2);
@@ -272,7 +270,8 @@ it('identifies changed fitted units only when both fits show their membership', 
     show([
       { ...first, run_ids: [ids.run] },
       { ...second, run_ids: [ids.secondRun] },
-    ])
+    ]),
+    { auth: signedInAs }
   );
   expect(screen.getAllByText(/Fitted unit changed · Saved with Alpha, Beta/)).toHaveLength(2);
   rerender(show([{ ...first, run_ids: [...pair].reverse() }]));
@@ -309,7 +308,7 @@ it('compares saved values across a swap only at matching levels and numeric cent
       </>
     );
   };
-  const { rerender } = await renderWithProviders(show(10.000000000000007));
+  const { rerender } = await renderWithProviders(show(10.000000000000007), { auth: signedInAs });
   expect(screen.queryByText('Result value changed')).toBeNull();
   rerender(show(12, { ...versions, Temperature: ids.factor }));
   expect(screen.queryByText('Result value changed')).toBeNull();

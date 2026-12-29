@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { previewOf } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useRulePreview } from '../use-rule-preview';
@@ -21,9 +22,6 @@ vi.mock(
   '@/lib/api/endpoints/units',
   () => ({ unitsAPI: units }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const STAGED = '11111111-1111-4111-8111-111111111111';
 const CELSIUS = { id: '22222222-2222-4222-8222-222222222222', symbol: 'C' };
@@ -77,7 +75,9 @@ const sentChannels = () => api.preview.mock.calls.at(-1)?.[1].channels;
 it('keeps a rule set on one sheet off a same-named column of another', async () => {
   const client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <TestAuthProvider>{children}</TestAuthProvider>
+    </QueryClientProvider>
   );
   const { result, rerender } = renderHook(
     ({ layout }: { layout: LayoutFields }) => useRulePreview(STAGED, layout, 'UTC'),

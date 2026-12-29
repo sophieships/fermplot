@@ -13,12 +13,6 @@ import { balanceResult, experiment, ids } from './study-results-fixtures';
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
 
 const responses = `/api/experiments/${experiment.id}/responses`;
 const runs = `/api/experiments/${experiment.id}/response-input-runs`;
@@ -73,6 +67,7 @@ async function openEditor(result: Result) {
   });
   const user = userEvent.setup();
   await renderAt('/', <ExperimentResponses experiment={experiment} active />, {
+    auth: { role: 'scientist' },
     wrapper: testQueryWrapper(),
   });
   const edit = await screen.findByRole('button', { name: 'Edit response Glucose formed' });

@@ -65,9 +65,6 @@ vi.mock(
       experimentDesignAPI: { units: mocks.units },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
-}));
 
 const serveStudy = studyServer(mocks);
 
@@ -77,7 +74,8 @@ async function renderUpload(): Promise<void> {
     '/',
     <QueryClientProvider client={client}>
       <FileUpload scopeKey="user:workspace" destinationAccess={access} />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    { auth: { scopeKey: 'user:workspace' } }
   );
 }
 

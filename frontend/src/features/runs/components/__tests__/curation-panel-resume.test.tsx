@@ -15,12 +15,7 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
 import { CurationPanel } from '../curation-panel';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
+const signedInAs = { role: 'scientist' } as const;
 vi.mock(
   '@/lib/api/endpoints/curation',
   () =>
@@ -64,7 +59,9 @@ async function mountWithOpenReversal() {
     ],
   });
   const onRunDataChanged = vi.fn();
-  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />, {
+    auth: signedInAs,
+  });
   return onRunDataChanged;
 }
 
@@ -168,7 +165,9 @@ it('marks an applied action that a reprocess orphaned on one of its sources and 
   });
   vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
   vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+  await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />, {
+    auth: signedInAs,
+  });
 
   const replayedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
   const orphanedRow = screen.getByRole('cell', { name: 'Edit value' }).closest('tr')!;
@@ -203,7 +202,9 @@ it.each(['needs_review', 'completed', 'constructor'])(
     });
     vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
     vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
-    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />, {
+      auth: signedInAs,
+    });
 
     const row = await screen.findByRole('row', { name: /Mark suspect/ });
     expect(within(row).getByText('Unknown status')).toBeInTheDocument();
@@ -281,7 +282,10 @@ describe('reversing a remap', () => {
   async function reverseWithJob(job: Partial<IngestionJobDetail>) {
     vi.mocked(ingestionsAPI.get).mockResolvedValue(ingestionJob({ id: JOB_ID, ...job }));
     const onRunDataChanged = vi.fn();
-    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+    await renderWithProviders(
+      <CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />,
+      { auth: signedInAs }
+    );
     await reverseRemap();
     return onRunDataChanged;
   }
@@ -294,7 +298,10 @@ describe('reversing a remap', () => {
       })
     );
     const onRunDataChanged = vi.fn();
-    await renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+    await renderWithProviders(
+      <CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />,
+      { auth: signedInAs }
+    );
 
     const button = await reverseRemap();
 

@@ -45,12 +45,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
 );
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: authMocks.role }, workspaces: [] },
-  }),
-}));
+const signedInAs = () => ({ role: authMocks.role });
 
 const archiveReceipt = {
   receipt_id: '11111111-1111-4111-8111-111111111111',
@@ -66,7 +61,7 @@ const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 preloadRunsTable();
 
 function renderRuns() {
-  return renderWithProviders(<RunsView />, { url: '/runs' });
+  return renderWithProviders(<RunsView />, { auth: signedInAs, url: '/runs' });
 }
 
 describe('RunsViewContent bulk archive', () => {

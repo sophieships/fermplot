@@ -9,12 +9,6 @@ import { EffectsPredict } from '../components/results-effects-predict';
 import StudyEffectsPanel from '../components/study-effects-panel';
 import { experiment } from './study-results-fixtures';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { role: 'scientist' } },
-  }),
-}));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (name: string) => name === 'experiments.design.write',
@@ -183,6 +177,7 @@ it('keeps the entered setting but withdraws confirmation after an unrelated stud
   );
   const client = createTestQueryClient();
   await renderAt('/', <StudyEffectsPanel experiment={experiment} />, {
+    auth: { role: 'scientist' },
     wrapper: testQueryWrapper(client),
   });
   const user = userEvent.setup();

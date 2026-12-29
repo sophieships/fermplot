@@ -21,9 +21,6 @@ vi.mock(
       experimentResponsesAPI: { history: vi.fn(), diff: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
 
 async function renderHistory(entry: ResponseHistoryEntry) {
   vi.mocked(experimentResponsesAPI.history).mockResolvedValue({

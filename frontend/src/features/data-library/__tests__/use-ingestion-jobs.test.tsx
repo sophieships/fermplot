@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { useIngestionJobs } from '@/features/upload/hooks/use-ingestion-jobs';
 import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionJobListResponse } from '@/lib/api/endpoints/ingestions';
@@ -17,9 +18,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/ingestions')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: mocks.scopeKey }),
-}));
+const signedInAs = () => ({ scopeKey: mocks.scopeKey });
 
 function listing(
   statuses: IngestionJobListResponse['jobs'][number]['status'][]
@@ -36,7 +35,9 @@ function listing(
 function setup(limit = 25) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <TestAuthProvider auth={signedInAs}>{children}</TestAuthProvider>
+    </QueryClientProvider>
   );
   return renderHook(() => ({ ...useIngestionJobs({ limit }) }), { wrapper });
 }

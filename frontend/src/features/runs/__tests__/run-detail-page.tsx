@@ -1,12 +1,6 @@
-import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderAt } from '@/__tests__/memory-router';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { type RenderAppOptions, renderApp } from '@/__tests__/test-app';
 import RunDetailView from '@/features/runs/run-detail-view';
 
-export function renderPage(url: string, client: QueryClient = createTestQueryClient()) {
-  return renderAt(url, <RunDetailView />, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
+export function renderPage(url: string, options: Omit<RenderAppOptions, 'url'> = {}) {
+  return renderApp(<RunDetailView />, { ...options, url });
 }

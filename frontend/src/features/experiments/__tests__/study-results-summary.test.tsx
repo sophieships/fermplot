@@ -55,12 +55,6 @@ vi.mock('@/hooks/use-session-capabilities', () => ({
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'scientist' } },
-  }),
-}));
 
 const summaryRead = vi.mocked(studyResultsAPI.summary);
 const lastParams = () => summaryRead.mock.calls.at(-1)![1];
@@ -116,7 +110,9 @@ beforeEach(() => {
 
 async function openSummary() {
   const user = userEvent.setup();
-  await renderWithProviders(<StudyResults experiment={experiment} active />);
+  await renderWithProviders(<StudyResults experiment={experiment} active />, {
+    auth: { role: 'scientist' },
+  });
   await screen.findByRole('row', { name: /Run A/ });
   await user.click(screen.getByRole('tab', { name: 'Summary' }));
   await screen.findByRole('region', { name: /Eligible runs for Peak titer/ });

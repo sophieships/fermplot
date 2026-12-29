@@ -14,10 +14,6 @@ import {
 } from './analysis-plan-fixtures';
 import { factor } from './experiment-design-fixtures';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 afterEach(() => vi.unstubAllGlobals());
 
 it('shows the suggested quadratic and numeric coding and lets the scientist replace both', async () => {

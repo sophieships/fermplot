@@ -2,12 +2,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderAt } from '@/__tests__/memory-router';
-import { useCurrentUser } from '@/providers/auth-provider';
+import { type TestUser } from '@/__tests__/test-auth';
 import { WorkspaceAppShell } from '../workspace-app-shell';
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: vi.fn(),
-}));
 
 vi.mock('@/components/stale-catalogue-banner', () => ({
   StaleCatalogueBanner: () => null,
@@ -41,18 +37,7 @@ vi.mock('@/components/site-header', () => ({
   SiteHeader: () => <header>Header</header>,
 }));
 
-function currentUser(scopeKey: string) {
-  return {
-    principal: {},
-    isLoading: false,
-    isSwitching: false,
-    isAuthenticated: true,
-    isWorkspaceReady: true,
-    scopeKey,
-    error: null,
-    retry: vi.fn(),
-  };
-}
+let signedInAs: TestUser;
 
 function StatefulWorkspace(): React.ReactElement {
   const [selectionCount, setSelectionCount] = useState(0);
@@ -66,7 +51,7 @@ function StatefulWorkspace(): React.ReactElement {
 describe('WorkspaceAppShell', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser('principal:workspace-a') as never);
+    signedInAs = { scopeKey: 'principal:workspace-a', principal: {} };
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -74,17 +59,32 @@ describe('WorkspaceAppShell', () => {
   it.each([
     [null, 'Demo workspace: read-only, simulated data.'],
     [
-      { name: 'Public example', dataset_citation: { doi: '10.5281/zenodo.5846028' } },
+      {
+        id: 'public',
+        name: 'Public example',
+        role: 'viewer',
+        slug: 'public-example',
+        dataset_citation: {
+          authors: ['A. Author'],
+          doi: '10.5281/zenodo.5846028',
+          license: 'CC-BY-4.0',
+          publisher: 'Zenodo',
+          title: 'Example dataset',
+          year: 2022,
+        },
+      },
       'Public example is read-only.',
     ],
   ])(
     'marks a demo session as read-only and links to the access request form (%j)',
     async (workspace, banner) => {
-      vi.mocked(useCurrentUser).mockReturnValue({
-        ...currentUser('principal:workspace-a'),
+      signedInAs = {
+        scopeKey: 'principal:workspace-a',
         principal: { demo: true, active_workspace: workspace },
-      } as never);
-      const { router } = await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
+      };
+      const { router } = await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>, {
+        auth: () => signedInAs,
+      });
       expect(screen.getByRole('status', { name: banner })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('link', { name: 'Request access' }));
       await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
@@ -92,11 +92,13 @@ describe('WorkspaceAppShell', () => {
   );
 
   it('shows no demo banner to an ordinary session', async () => {
-    vi.mocked(useCurrentUser).mockReturnValue({
-      ...currentUser('principal:workspace-a'),
+    signedInAs = {
+      scopeKey: 'principal:workspace-a',
       principal: { demo: false },
-    } as never);
-    await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
+    };
+    await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>, {
+      auth: () => signedInAs,
+    });
     expect(screen.queryByText(/Demo workspace/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Request access' })).not.toBeInTheDocument();
   });
@@ -106,13 +108,14 @@ describe('WorkspaceAppShell', () => {
       '/runs',
       <WorkspaceAppShell>
         <StatefulWorkspace />
-      </WorkspaceAppShell>
+      </WorkspaceAppShell>,
+      { auth: () => signedInAs }
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Selected 0' }));
     expect(screen.getByRole('button', { name: 'Selected 1' })).toBeInTheDocument();
 
-    vi.mocked(useCurrentUser).mockReturnValue(currentUser('principal:workspace-b') as never);
+    signedInAs = { scopeKey: 'principal:workspace-b', principal: {} };
     rendered.rerender(
       <WorkspaceAppShell>
         <StatefulWorkspace />
@@ -124,20 +127,21 @@ describe('WorkspaceAppShell', () => {
 
   it('offers a direct retry when identity loading fails', async () => {
     const retry = vi.fn();
-    vi.mocked(useCurrentUser).mockReturnValue({
-      ...currentUser('anonymous'),
+    signedInAs = {
+      scopeKey: 'anonymous',
       principal: null,
       isAuthenticated: false,
       isWorkspaceReady: false,
       error: new Error('backend unavailable'),
       retry,
-    } as never);
+    };
 
     await renderAt(
       '/runs',
       <WorkspaceAppShell>
         <p>Hidden content</p>
-      </WorkspaceAppShell>
+      </WorkspaceAppShell>,
+      { auth: () => signedInAs }
     );
 
     expect(screen.getByText('Identity unavailable')).toBeInTheDocument();

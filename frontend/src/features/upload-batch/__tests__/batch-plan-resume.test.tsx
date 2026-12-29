@@ -51,9 +51,6 @@ vi.mock(
   '@/lib/api/endpoints/runs',
   () => ({ runsAPI: runs }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
-}));
 
 function open(names: string[]) {
   files.list.mockResolvedValue(staged(names));

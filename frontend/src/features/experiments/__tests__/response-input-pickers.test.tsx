@@ -28,7 +28,7 @@ vi.mock(
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>
 );
 const auth = vi.hoisted(() => ({ scopeKey: 'person:workspace' }));
-vi.mock('@/providers/auth-provider', () => ({ useCurrentUser: () => auth }));
+const signedInAs = () => auth;
 const study = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '3',
@@ -97,7 +97,7 @@ describe('Response binding discovery', () => {
       offset: 0,
       selection_mode: 'page',
     });
-    await renderWithProviders(<ResponseBindingsEditor {...props} />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} />, { auth: signedInAs });
     expect(
       await screen.findByRole('option', { name: 'Fermenter A · Unknown membership' })
     ).toBeVisible();
@@ -113,7 +113,8 @@ describe('Response binding discovery', () => {
         {...props}
         sourceKind={'future_source' as SpecDraft['sourceKind']}
         bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
-      />
+      />,
+      { auth: signedInAs }
     );
     expect(await screen.findByText(/Unknown acquisition source/)).toBeVisible();
     expect(await screen.findByText('Fermenter A · Experiment run')).toBeVisible();
@@ -138,7 +139,9 @@ describe('Response binding discovery', () => {
       selection_mode: 'page',
     }));
     vi.mocked(responseInputAPI.acquisitions).mockResolvedValue(acquisitionPage(reference));
-    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />);
+    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />, {
+      auth: signedInAs,
+    });
     await waitFor(() =>
       expect(responseInputAPI.runs).toHaveBeenCalledWith(
         study.experiment_id,
@@ -189,7 +192,8 @@ describe('Response binding discovery', () => {
       <ResponseBindingsEditor
         {...props}
         bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
-      />
+      />,
+      { auth: signedInAs }
     );
     await screen.findByText(/Run unavailable/);
     expect(responseInputAPI.runs).toHaveBeenCalledWith(
@@ -215,7 +219,9 @@ describe('Response binding discovery', () => {
           settle = resolve;
         })
     );
-    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />);
+    const view = await renderWithProviders(<ResponseBindingsEditor {...props} />, {
+      auth: signedInAs,
+    });
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await waitFor(() => expect(responseInputAPI.acquisitions).toHaveBeenCalled());
@@ -267,7 +273,8 @@ describe('Response binding discovery', () => {
         {...props}
         kind="event"
         bindings={[{ run_id: run.id, instance_id: acquisition.id }]}
-      />
+      />,
+      { auth: signedInAs }
     );
     await screen.findByText(/Feed · Untimed/);
     expect(responseInputAPI.events).toHaveBeenCalledWith(
@@ -317,7 +324,9 @@ describe('Event and phase choices', () => {
         },
       ],
     });
-    await renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} kind="event" />, {
+      auth: signedInAs,
+    });
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await screen.findByRole('option', { name: 'Harvest · Untimed' });
@@ -350,7 +359,9 @@ describe('Event and phase choices', () => {
         { ...phase, id: eventId(6), end_time_hours: 72 },
       ],
     });
-    await renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />);
+    await renderWithProviders(<ResponseBindingsEditor {...props} kind="phase" />, {
+      auth: signedInAs,
+    });
     await screen.findByRole('option', { name: /Fermenter A/ });
     await user.selectOptions(screen.getByLabelText('Run'), run.id);
     await screen.findByRole('option', { name: 'Fed-batch · Event – 72 h (native)' });

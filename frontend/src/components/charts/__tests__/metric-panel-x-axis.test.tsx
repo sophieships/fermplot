@@ -10,7 +10,7 @@ import {
 
 function xTickLabels(svg: string): string[] {
   return [
-    ...svg.matchAll(/<text[^>]*text-anchor="middle"[^>]*font-family: monospace;[^>]*>([^<]+)</g),
+    ...svg.matchAll(/<text[^>]*text-anchor="middle"[^>]*font-family:monospace;[^>]*>([^<]+)</g),
   ].map((match) => match[1]);
 }
 

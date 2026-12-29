@@ -8,10 +8,6 @@ import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures'
 import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
-
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const solution: DeclaredSolution = {
   id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -56,7 +52,7 @@ async function open(existing = solution, action = 'Edit Feed') {
     throw new Error(`Unexpected GET ${pathname}`);
   });
   const user = userEvent.setup();
-  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />);
+  await render(<RunSolutionsDialog runId={runId} open onOpenChange={vi.fn()} />, {});
   await user.click(await screen.findByRole('button', { name: action }));
   return { user, write, server };
 }

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readAllowlist } from '../eslint-rules/internal-mock-allowlist.mjs';
 
 const frontend = new URL('../', import.meta.url);
 const suppressionsFile = new URL('eslint-suppressions.json', frontend);
@@ -13,6 +14,24 @@ const prune = process.argv[2] === '--prune';
 const suppressions = JSON.parse(readFileSync(suppressionsFile, 'utf8'));
 const metrics = readFileSync(metricsFile, 'utf8');
 const recordedMetrics = JSON.parse(metrics).metrics;
+
+// ESLint compares the counts, but never visits a file that is gone.
+const missingMocks = Object.keys(readAllowlist()).filter(
+  (path) => !existsSync(new URL(path, frontend))
+);
+if (missingMocks.length) {
+  console.error(`internal-mock-allowlist.txt names deleted files: ${missingMocks.join(', ')}`);
+  process.exit(1);
+}
+
+// A suppression would hide a mock from the allowlist, so not even --prune accepts one.
+const mockRule = 'fermplot/no-internal-module-mock';
+const suppressedMocks = Object.keys(suppressions).filter((path) => mockRule in suppressions[path]);
+if (suppressedMocks.length) {
+  console.error(`eslint-suppressions.json may not suppress ${mockRule}: ${suppressedMocks.join(', ')}`);
+  console.error('Remove the entries. frontend/internal-mock-allowlist.txt is the only baseline.');
+  process.exit(1);
+}
 
 const missingPaths = Object.keys(suppressions).filter(
   (path) => !existsSync(new URL(path, frontend))

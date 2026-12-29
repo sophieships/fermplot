@@ -10,12 +10,7 @@ import { AssaysTab } from '../assays-tab';
 
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 
 const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
@@ -56,6 +51,7 @@ vi.mock(
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { commandReceipt } from '@/__tests__/command-receipt';
+import { TestAuthProvider } from '@/__tests__/test-app';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { type AssayResultRead, assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 
@@ -101,7 +97,9 @@ const results = [
 
 function renderTab(ui: ReactElement, client: QueryClient = createTestQueryClient()) {
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <TestAuthProvider auth={signedInAs}>{children}</TestAuthProvider>
+    </QueryClientProvider>
   );
   return render(ui, { wrapper });
 }

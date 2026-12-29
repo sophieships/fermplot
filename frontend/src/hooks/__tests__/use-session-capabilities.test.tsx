@@ -1,10 +1,9 @@
-import { focusManager, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { createTestQueryClient } from '@/__tests__/query-client';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { CapabilityGate } from '@/components/capability-gate';
 import { capabilitiesAPI, type SessionCapabilities } from '@/lib/api/endpoints/capabilities';
@@ -16,13 +15,12 @@ const auth = vi.hoisted(() => ({
   switching: false,
   role: 'scientist',
 }));
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    principal: { active_workspace: { id: auth.workspaceId, role: auth.role } },
-    scopeKey: `person:${auth.workspaceId}`,
-    isSwitching: auth.switching,
-  }),
-}));
+const signedInAs = () => ({
+  role: auth.role,
+  workspaceId: auth.workspaceId,
+  scopeKey: `person:${auth.workspaceId}`,
+  isSwitching: auth.switching,
+});
 vi.mock(
   '@/lib/api/endpoints/capabilities',
   () =>
@@ -49,11 +47,8 @@ function payload(): SessionCapabilities {
   };
 }
 function setup() {
-  const client = createTestQueryClient();
   return renderHook(() => useSessionCapabilities(), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
+    wrapper: testQueryWrapper(undefined, signedInAs),
   });
 }
 beforeEach(() => {
@@ -156,11 +151,10 @@ function artifacts(enabled: boolean) {
 async function typeDraftThenRefocus(refetch: () => void) {
   vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValueOnce(artifacts(true));
   render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <CapabilityGate capability="artifacts">
-        <textarea aria-label="Board note" />
-      </CapabilityGate>
-    </QueryClientProvider>
+    <CapabilityGate capability="artifacts">
+      <textarea aria-label="Board note" />
+    </CapabilityGate>,
+    { wrapper: testQueryWrapper(undefined, signedInAs) }
   );
   await userEvent.type(await screen.findByLabelText('Board note'), 'unsaved draft');
   refetch();

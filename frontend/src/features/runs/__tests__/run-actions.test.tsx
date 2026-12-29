@@ -49,12 +49,8 @@ vi.mock(
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'principal:workspace',
-    principal: { active_workspace: { role: state.role } },
-  }),
-}));
+
+const signedInAs = () => ({ role: state.role });
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
@@ -78,7 +74,7 @@ async function applyUpdate(_runId: string, body: Partial<RunDetail>): Promise<Ru
   return receipt('run.update');
 }
 
-const experimentRunsKey = ['experiment', 'principal:workspace', 'E1', 'runs', {}];
+const experimentRunsKey = ['experiment', 'person:workspace', 'E1', 'runs', {}];
 const otherWorkspaceRunsKey = ['experiment', 'principal:other', 'E1', 'runs', {}];
 
 function clientWithCachedRunListing(): QueryClient {
@@ -126,7 +122,7 @@ beforeEach(() => {
 describe('rename from run detail', () => {
   it('submits the trimmed body and shows the new title', async () => {
     state.update.mockImplementation(applyUpdate);
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -153,7 +149,7 @@ describe('rename from run detail', () => {
         throw new TypeError('Connection lost');
       })
       .mockImplementation(applyUpdate);
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
     const submitName = async (name: string) => {
       const field = await screen.findByLabelText('Name');
@@ -188,7 +184,7 @@ describe('rename from run detail', () => {
   it('marks cached run listings in this workspace stale', async () => {
     state.update.mockImplementation(applyUpdate);
     const client = clientWithCachedRunListing();
-    await renderPage(runUrl, client);
+    await renderPage(runUrl, { auth: signedInAs, queryClient: client });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -201,7 +197,7 @@ describe('rename from run detail', () => {
 
   it('clears a description with null rather than an empty string', async () => {
     state.update.mockImplementation(applyUpdate);
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -219,7 +215,7 @@ describe('rename from run detail', () => {
   });
 
   it('refuses a blank name without calling the API', async () => {
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -231,7 +227,7 @@ describe('rename from run detail', () => {
   });
 
   it('requires a change reason before renaming', async () => {
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -243,7 +239,7 @@ describe('rename from run detail', () => {
 
   it('does not blame permissions for a failure that is not a 403', async () => {
     state.update.mockRejectedValue(new APIError(500, 'Server Error', { detail: 'boom' }));
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -262,7 +258,7 @@ describe('rename from run detail', () => {
 
   it('explains a 403 rather than reporting a generic failure', async () => {
     state.update.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openActionsMenu();
 
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
@@ -278,7 +274,7 @@ describe('rename from run detail', () => {
 describe('archive from run detail', () => {
   it('confirms first, then archives with the reason and leaves the run', async () => {
     state.archive.mockResolvedValue(receipt('run.archive'));
-    const { router } = await renderPage(runUrl);
+    const { router } = await renderPage(runUrl, { auth: signedInAs });
     const user = await openArchiveForm();
 
     expect(state.archive).not.toHaveBeenCalled();
@@ -299,7 +295,7 @@ describe('archive from run detail', () => {
   it('marks cached run listings stale after archiving', async () => {
     state.archive.mockResolvedValue(receipt('run.archive'));
     const client = clientWithCachedRunListing();
-    const { router } = await renderPage(runUrl, client);
+    const { router } = await renderPage(runUrl, { auth: signedInAs, queryClient: client });
     const user = await openArchiveForm();
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
@@ -317,7 +313,7 @@ describe('archive from run detail', () => {
     ],
   ] as const)('reuses the archive key when the %s', async (_name, failure, message) => {
     state.archive.mockRejectedValueOnce(failure).mockResolvedValueOnce(receipt('run.archive'));
-    const { router } = await renderPage(runUrl);
+    const { router } = await renderPage(runUrl, { auth: signedInAs });
     const user = await openArchiveForm('Other', 'Probe drift');
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
@@ -345,7 +341,7 @@ describe('archive from run detail', () => {
   it('leaves cached run listings alone when the archive fails', async () => {
     state.archive.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
     const client = clientWithCachedRunListing();
-    await renderPage(runUrl, client);
+    await renderPage(runUrl, { auth: signedInAs, queryClient: client });
     const user = await openArchiveForm();
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
@@ -356,7 +352,7 @@ describe('archive from run detail', () => {
 
   it('is not offered for a run that is already archived', async () => {
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     await screen.findByTestId('run-archived-banner');
     await openActionsMenu();
 
@@ -365,7 +361,7 @@ describe('archive from run detail', () => {
   });
 
   it('refuses to archive without a reason', async () => {
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = await openArchiveForm(null, '');
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
@@ -378,7 +374,7 @@ describe('archive from run detail', () => {
     ['names the run it is about to archive', 'Archive run Run A?'],
     ['says the run stays reachable', /It stays in Compare and exports until it is restored/],
   ])('%s', async (_name, shown) => {
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     await openArchiveForm(null, '');
 
     expect(screen.getByText(shown)).toBeInTheDocument();
@@ -386,7 +382,7 @@ describe('archive from run detail', () => {
 
   it('keeps the form usable inside the menu', async () => {
     // Radix menu content prevents Tab and feeds every character to its own typeahead.
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     await openArchiveForm('Other', 'Probe drift');
 
     expect(await screen.findByLabelText('Note (required)')).toHaveValue('Probe drift');
@@ -394,7 +390,7 @@ describe('archive from run detail', () => {
 
   it('stays on the run when the archive fails', async () => {
     state.archive.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
-    const { router } = await renderPage(runUrl);
+    const { router } = await renderPage(runUrl, { auth: signedInAs });
     const user = await openArchiveForm();
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
@@ -408,7 +404,7 @@ describe('archive from run detail', () => {
 
 describe('restore banner', () => {
   it('is absent for a live run', async () => {
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
 
     await screen.findByTestId('run-detail-title');
     expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument();
@@ -417,7 +413,7 @@ describe('restore banner', () => {
   it('keeps the banner and reports the reason when a restore fails', async () => {
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
     state.update.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
@@ -436,7 +432,7 @@ describe('restore banner', () => {
   it('disables restore for a viewer and says why', async () => {
     state.role = 'viewer';
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
 
     await screen.findByTestId('run-archived-banner');
     expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
@@ -453,7 +449,7 @@ describe('restore banner', () => {
       run({ status: RunStatus.ARCHIVED, has_curated_generation: curated })
     );
     state.update.mockImplementation(applyUpdate);
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
@@ -477,7 +473,7 @@ describe('restore banner', () => {
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
     state.update.mockImplementation(applyUpdate);
     const client = clientWithCachedRunListing();
-    await renderPage(runUrl, client);
+    await renderPage(runUrl, { auth: signedInAs, queryClient: client });
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
@@ -492,7 +488,7 @@ describe('restore banner', () => {
 describe('role gating', () => {
   it('disables rename for a viewer and says why, and offers no archive at all', async () => {
     state.role = 'viewer';
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     await openActionsMenu();
 
     expect(await screen.findByRole('menuitem', { name: 'Rename run' })).toHaveAttribute(
@@ -510,7 +506,7 @@ describe('role gating', () => {
 
   it('leaves rename open to a scientist and archive out of the menu', async () => {
     state.role = 'scientist';
-    await renderPage(runUrl);
+    await renderPage(runUrl, { auth: signedInAs });
     await openActionsMenu();
 
     expect(await screen.findByRole('menuitem', { name: 'Rename run' })).not.toHaveAttribute(

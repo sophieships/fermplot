@@ -32,13 +32,7 @@ vi.mock(
 );
 const session = vi.hoisted(() => ({ role: 'technician' }));
 
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-    isSwitching: false,
-  }),
-}));
+const signedInAs = () => ({ role: session.role });
 
 const list = vi.mocked(boardsAPI.list);
 
@@ -55,7 +49,7 @@ describe('boards list', () => {
   it('offers a viewer no way to create a board', async () => {
     session.role = 'viewer';
     list.mockResolvedValue(boardPage([]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     expect(await screen.findByText('No active boards.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New board' })).not.toBeInTheDocument();
@@ -64,7 +58,7 @@ describe('boards list', () => {
 
   it('offers a technician both ways to create a board', async () => {
     list.mockResolvedValue(boardPage([]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     expect(await screen.findByRole('button', { name: 'New board' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Start from a template' })).toHaveAttribute(
@@ -75,7 +69,7 @@ describe('boards list', () => {
 
   it('reports an empty workspace rather than an empty table', async () => {
     list.mockResolvedValue(boardPage([]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     await chooseOption(screen.getByRole('combobox', { name: 'State' }), 'Any state', userEvent);
 
@@ -86,7 +80,7 @@ describe('boards list', () => {
 
   it('says no board is active rather than that none was ever created', async () => {
     list.mockResolvedValue(boardPage([]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     expect(await screen.findByText('No active boards.')).toBeInTheDocument();
     expect(
@@ -96,14 +90,14 @@ describe('boards list', () => {
 
   it('holds a skeleton while the first page is in flight', async () => {
     list.mockReturnValue(new Promise(() => undefined));
-    const { container } = await renderWithProviders(<BoardsView />);
+    const { container } = await renderWithProviders(<BoardsView />, { auth: signedInAs });
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the list cannot be loaded', async () => {
     list.mockRejectedValue(new APIError(500, 'Server error'));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
     expect(
       await screen.findByText('The server could not complete that. Try again shortly.')
     ).toBeInTheDocument();
@@ -120,7 +114,7 @@ describe('boards list', () => {
   it('says no board is archived rather than that none was ever created', async () => {
     list.mockResolvedValueOnce(boardPage([boardRead()]));
     list.mockResolvedValue(boardPage([]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
     await screen.findByRole('link', { name: 'Strain review' });
 
     await chooseOption(screen.getByRole('combobox', { name: 'State' }), 'Archived', userEvent);
@@ -147,7 +141,7 @@ describe('boards list', () => {
         }),
       ])
     );
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
     expect(within(row).getByText('3')).toBeInTheDocument();
@@ -171,7 +165,7 @@ describe('boards list', () => {
         }),
       ])
     );
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
     await waitFor(() => expect(templatesAPI.list).toHaveBeenCalled());
@@ -186,7 +180,7 @@ describe('boards list', () => {
         }),
       ])
     );
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
     expect(await within(row).findByText('From a starter template')).toBeInTheDocument();
@@ -195,7 +189,7 @@ describe('boards list', () => {
 
   it('carries no handoff note on a board a person wrote', async () => {
     list.mockResolvedValue(boardPage([boardRead()]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
     expect(within(row).getByText('Written by a person')).not.toHaveAttribute('title');
@@ -207,7 +201,7 @@ describe('boards list', () => {
     Reflect.set(board, 'authorship', 'constructor');
     list.mockResolvedValue(boardPage([board]));
 
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     expect(await screen.findByText('Unknown status')).toBeInTheDocument();
     expect(screen.getByText('Authorship unknown')).toBeInTheDocument();
@@ -215,7 +209,7 @@ describe('boards list', () => {
 
   it('marks an archived board and keeps it reachable', async () => {
     list.mockResolvedValue(boardPage([boardRead({ state: 'archived' })]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     const link = await screen.findByRole('link', { name: 'Strain review' });
     expect(link).toHaveAttribute('href', `/boards/${boardIds.board}`);
@@ -242,7 +236,7 @@ describe('boards list', () => {
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     const link = await screen.findByRole('link', { name: 'Strain review' });
     expect(link).toHaveAttribute('href', `/boards/${boardIds.board}`);
@@ -255,7 +249,7 @@ describe('boards list', () => {
     list.mockResolvedValueOnce(
       boardPage([boardRead({ id: '20000000-0000-4000-8000-000000000001', title: 'Second' })])
     );
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Second')).toBeInTheDocument();
@@ -270,7 +264,10 @@ describe('boards list', () => {
     vi.mocked(boardsAPI.create).mockResolvedValue(
       boardReceipt({ operation: 'boards.create', status_code: 201 })
     );
-    const { router } = await renderWithProviders(<BoardsView />, { url: '/boards' });
+    const { router } = await renderWithProviders(<BoardsView />, {
+      auth: signedInAs,
+      url: '/boards',
+    });
 
     await userEvent.click(await screen.findByRole('button', { name: 'New board' }));
     await userEvent.type(screen.getByRole('textbox'), 'Aeration review');
@@ -302,7 +299,10 @@ describe('boards list', () => {
         .mockRejectedValueOnce(new NetworkError('Lost response'))
         .mockRejectedValueOnce(interruption)
         .mockResolvedValueOnce(boardReceipt({ operation: 'boards.create', status_code: 201 }));
-      const { router } = await renderWithProviders(<BoardsView />, { url: '/boards' });
+      const { router } = await renderWithProviders(<BoardsView />, {
+        auth: signedInAs,
+        url: '/boards',
+      });
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: 'New board' }));
       await user.type(screen.getByRole('textbox'), 'Shared review');
@@ -326,7 +326,10 @@ describe('boards list', () => {
     const receipt = boardReceipt();
     Reflect.set(receipt.result, 'kind', 'scheduled_board');
     vi.mocked(boardsAPI.create).mockResolvedValue(receipt);
-    const { router } = await renderWithProviders(<BoardsView />, { url: '/boards' });
+    const { router } = await renderWithProviders(<BoardsView />, {
+      auth: signedInAs,
+      url: '/boards',
+    });
 
     await userEvent.click(await screen.findByRole('button', { name: 'New board' }));
     await userEvent.type(screen.getByRole('textbox'), 'Aeration review');
@@ -344,7 +347,7 @@ describe('boards list', () => {
 
   it('refuses to create a board with no title without sending a request', async () => {
     list.mockResolvedValue(boardPage([]));
-    await renderWithProviders(<BoardsView />);
+    await renderWithProviders(<BoardsView />, { auth: signedInAs });
 
     await userEvent.click(await screen.findByRole('button', { name: 'New board' }));
     expect(screen.getByRole('button', { name: 'Create board' })).toBeDisabled();

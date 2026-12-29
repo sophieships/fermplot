@@ -14,9 +14,6 @@ vi.mock(
       typeof import('@/lib/api/endpoints/ingestions')
     >
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'user:workspace-a' }),
-}));
 
 const RUN_ID = 'run-1';
 
